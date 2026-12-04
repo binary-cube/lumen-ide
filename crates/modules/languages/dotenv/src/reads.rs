@@ -106,7 +106,7 @@ fn matches(text: &str, access: &EnvAccess) -> Vec<Range<usize>> {
         if (access.word && !starts_word(text, at)) || escaped(text, at, access) {
             continue;
         }
-        if let Some(name) = name_after(text, bytes, at + access.prefix.len(), access) {
+        if let Some(name) = name_after((text, bytes), (at + access.prefix.len(), access)) {
             out.push(name);
         }
     }
@@ -114,7 +114,10 @@ fn matches(text: &str, access: &EnvAccess) -> Vec<Range<usize>> {
 }
 
 /// The name `access` reads right after its prefix (ending at `from`).
-fn name_after(text: &str, bytes: &[u8], from: usize, access: &EnvAccess) -> Option<Range<usize>> {
+fn name_after(
+    (text, bytes): (&str, &[u8]),
+    (from, access): (usize, &EnvAccess),
+) -> Option<Range<usize>> {
     let quoted = access.quoting == Quoting::Quoted;
     let mut at = from;
     if quoted {

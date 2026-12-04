@@ -28,6 +28,8 @@ impl Module for JsonModule {
     }
 
     fn activate(&self, ctx: &mut ModuleContext<'_>) -> Result<(), ModuleError> {
+        // Its place in the Languages page's chooser (the usual languages first).
+        ctx.contribute(languages::LanguageRank { id: "json", rank: 100 });
         ctx.contribute(
             LanguageDescriptor::new("json", "JSON")
                 .icon_sample(3, "package.json")
@@ -40,10 +42,7 @@ impl Module for JsonModule {
         ctx.contribute(grammar());
         ctx.contribute::<Arc<dyn ContentSniffer>>(Arc::new(JsonSniffer));
         // Its language server, as data (started, if chosen, by the language servers' module).
-        ctx.contribute(code_intelligence::servers::ServerData {
-            module: "lang.json",
-            toml: include_str!("../data/language-servers.toml"),
-        });
+        ctx.contribute(SERVERS);
         Ok(())
     }
 }
@@ -141,6 +140,14 @@ fn looks_like_json(text: &str) -> bool {
     }
     false
 }
+
+/// Its language server's description, the one way it reaches the language servers' module
+/// (as data, contributed: started, if chosen, by that module).
+pub(crate) const SERVERS: code_intelligence::servers::ServerData =
+    code_intelligence::servers::ServerData {
+        module: "lang.json",
+        toml: include_str!("../data/language-servers.toml"),
+    };
 
 #[cfg(test)]
 #[path = "../tests/unit/lib.rs"]

@@ -10,6 +10,8 @@ publish.workspace = true
 doctest = false
 
 [dependencies]
+lang-dockerfile-domain.workspace = true
+lang-dockerfile-infra.workspace = true
 extensions.workspace = true
 languages.workspace = true
 syntax-ts.workspace = true
@@ -21,4 +23,3 @@ workspace = true
 
 [dev-dependencies]
 document.workspace = true
-tree-sitter-bash.workspace = true

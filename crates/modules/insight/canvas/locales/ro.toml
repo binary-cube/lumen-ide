@@ -1,0 +1,23 @@
+# The module's texts (see i18n::module_texts!): its sections here, the app's in the core.
+
+[tooltip]
+canvas = "Pânza: cum se leagă fișierele"
+
+[canvas]
+title = "Pânză"
+lines = "{count, plural, one {# linie} few {# linii} other {# de linii}}"
+unconnected = "neconectat"
+called_from = "apelat din {place}"
+loading = "Se construiește graful…"
+editing = "editezi"
+search = "Sari la fișier sau funcție"
+no_results = "Nimic găsit"
+
+[command]
+canvas_zoom_in = "Mărește (pânza)"
+canvas_zoom_out = "Micșorează (pânza)"
+canvas_fit = "Potrivește (pânza)"
+canvas_functions = "Funcții (pânza)"
+canvas_files = "Fișiere (pânza)"
+canvas_code = "Cod (pânza)"
+view_canvas_search = "Salt pe pânză"

@@ -6,13 +6,11 @@ use crate::mermaid::scene::{self, Line};
 fn sample() -> Scene {
     let mut s = Scene { width: 300.0, height: 200.0, ..Scene::default() };
     s.rect(
-        Rect::new(10.0, 10.0, 120.0, 80.0),
-        8.0,
-        Some(Rgba::rgb(0xdd3322)),
-        Some(Line::solid(Rgba::rgb(0x112233), 2.0)),
+        (Rect::new((10.0, 10.0), (120.0, 80.0)), 8.0),
+        (Some(Rgba::rgb(0xdd3322)), Some(Line::solid(Rgba::rgb(0x112233), 2.0))),
     );
     s.path(
-        scene::ellipse(Rect::new(80.0, 40.0, 100.0, 100.0)),
+        scene::ellipse(Rect::new((80.0, 40.0), (100.0, 100.0))),
         Some(Rgba::rgb(0x3355ee).with_alpha(0.8)),
         None,
     );
@@ -55,7 +53,7 @@ fn masks_draw_what_painting_does_in_a_quarter_of_the_memory() {
     pixmap.fill(tiny_skia::Color::BLACK);
     let mut s = scene;
     s.prims.retain(|p| matches!(p, Prim::Path { .. }));
-    let png = scene::picture(&s, k, Rgba::BLACK, &mut NoText).expect("picture").2;
+    let png = scene::picture((&s, k), Rgba::BLACK, &mut NoText).expect("picture").2;
     let mine = composite(&masks, w, h, [0.0, 0.0, 0.0]);
     let mut worst = 0.0f32;
     for i in 0..(w * h) as usize {
@@ -76,9 +74,9 @@ fn masks_draw_what_painting_does_in_a_quarter_of_the_memory() {
 #[test]
 fn empty_tiles_cost_nothing() {
     let mut s = Scene { width: 2000.0, height: 2000.0, ..Scene::default() };
-    s.rect(Rect::new(10.0, 10.0, 50.0, 50.0), 0.0, Some(Rgba::WHITE), None);
-    assert!(!tile(&s, 1.0, 0, 0).is_empty());
-    assert!(tile(&s, 1.0, 3, 3).is_empty());
+    s.rect((Rect::new((10.0, 10.0), (50.0, 50.0)), 0.0), (Some(Rgba::WHITE), None));
+    assert!(!tile(&s, 1.0, (0, 0)).is_empty());
+    assert!(tile(&s, 1.0, (3, 3)).is_empty());
     assert_eq!(grid(&s, 1.0), (4, 4));
 }
 
@@ -98,10 +96,8 @@ fn a_box_over_a_line_hides_it() {
         Line::solid(Rgba::rgb(0xaaaaaa), 2.0),
     );
     s.rect(
-        Rect::new(20.0, 40.0, 60.0, 20.0),
-        3.0,
-        Some(Rgba::rgb(0x202020).with_alpha(0.92)),
-        None,
+        (Rect::new((20.0, 40.0), (60.0, 20.0)), 3.0),
+        (Some(Rgba::rgb(0x202020).with_alpha(0.92)), None),
     );
     let masks = all(&s, 1.0);
     let mine = composite(&masks, 100, 100, [0.125, 0.125, 0.125]);

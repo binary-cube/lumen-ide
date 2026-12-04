@@ -1,8 +1,8 @@
 //! A console's result edited and submitted (plan 39l), as the data view's grid is: its
-//! changes ([`crate::result_source::ResultSource`]) become the domain's statements
+//! changes ([`crate::views::result_source::ResultSource`]) become the domain's statements
 //! ([`database::transaction::apply_script`]: each update and delete changing exactly one row,
 //! a row changed since it was read being a conflict), shown first in the console's modal
-//! ([`crate::confirm`]: the statements exactly as they'll run, the rows deleted, the source's
+//! ([`crate::views::confirm`]: the statements exactly as they'll run, the rows deleted, the source's
 //! "production" label), then run by the console's runner on its own connection
 //! ([`crate::runner::Runner::submit`]) — in `Tx: Auto` committed at once (on production,
 //! "I understand" ticked first), in `Manual` inside the console's transaction, waiting for its
@@ -21,8 +21,8 @@ use database::{Change, ChangeSet, transaction};
 use ui_components::ServiceId;
 use workbench_model::{Notification, WorkbenchHost};
 
-use crate::confirm::{Answer, ConfirmKind, ConfirmRequest};
 use crate::runner::{Runner, SubmitJob};
+use crate::views::confirm::{Answer, ConfirmKind, ConfirmRequest};
 
 /// The kind a result's view gives its actions' keys (`When::View`): Submit, Add Row…
 pub const VIEW: &str = "view-console-result";
@@ -80,12 +80,8 @@ pub fn kinds(set: &ChangeSet) -> Vec<StatementKind> {
 /// The confirmation of `script`'s statements (`set`'s changes) on `brief`'s source:
 /// `joins` — they go into the console's transaction (nothing permanent before its Commit).
 pub fn request(
-    console: &str,
-    brief: &SourceBrief,
-    production: bool,
-    statements: Vec<String>,
-    set: &ChangeSet,
-    joins: bool,
+    (console, brief, production): (&str, &SourceBrief, bool),
+    (statements, set, joins): (Vec<String>, &ChangeSet, bool),
 ) -> ConfirmRequest {
     let mut request = ConfirmRequest::new(ConfirmKind::Submit, console, brief.name.clone());
     request.color = brief.color;
@@ -160,7 +156,7 @@ pub fn submit(host: &mut dyn WorkbenchHost, asked: SubmitAsk) -> bool {
     let joins = runner.in_transaction() || spec.tx == TxMode::Manual;
     let production = brief.production || access.production(spec.source);
     let statements = script.steps.iter().map(|s| s.sql.clone()).collect();
-    let request = request(&spec.name, &brief, production, statements, &asked.set, joins);
+    let request = request((&spec.name, &brief, production), (statements, &asked.set, joins));
     let job = SubmitJob {
         result: asked.result,
         kinds: kinds(&asked.set),
@@ -169,7 +165,7 @@ pub fn submit(host: &mut dyn WorkbenchHost, asked: SubmitAsk) -> bool {
         tx: spec.tx,
         isolation: spec.isolation,
     };
-    crate::confirm::ask(
+    crate::views::confirm::ask(
         host,
         request,
         Box::new(move |host, answer| {

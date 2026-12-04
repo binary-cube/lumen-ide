@@ -1,0 +1,17 @@
+[package]
+name = "viewer-charts-infra"
+description = "The viewer-charts module's infrastructure: a chart saved on the local disk (SVG as it is, PNG rasterized), implementing its domain's port."
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+image-decode.workspace = true
+kernel.workspace = true
+data-tables.workspace = true
+
+[lints]
+workspace = true

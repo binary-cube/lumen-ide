@@ -25,5 +25,5 @@ Part of the project's rules: [index](project-conventions.md). Related: [writing 
 - The user chooses the level and the folder (Settings → Log); `EDITOR_LOG` / `RUST_LOG`
   win over them.
 - **Per-module levels** are set in Settings → Log (each active module a dropdown); a
-  module's lines carry its crate as `target`, so a new module is registered in
-  `crates/app/src/modules.rs` with `add(…, "<crate>")`.
+  module's lines carry its crate as `target` (the registration written from `modules.toml`
+  gives it).

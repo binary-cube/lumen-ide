@@ -4,10 +4,11 @@
 //! that has some, up to the root (a monorepo's apps each have theirs). One catalog per open
 //! project ([`of`]), gone with it.
 
+use kernel::sync::Locked;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use code_intelligence::env::EnvFileOrder;
 use kernel::ProjectId;
@@ -60,6 +61,8 @@ enum Folder {
 pub struct Catalog {
     root: PathBuf,
     language_of: LanguageOf,
+    /// The load's languages' environment (its frameworks' load orders).
+    joined: Arc<crate::Joined>,
     /// Called once a folder was read (from the reading thread): the app woken, what
     /// depends on the files (the checks) done again.
     read: Arc<dyn Fn() + Send + Sync>,
@@ -79,13 +82,13 @@ impl std::fmt::Debug for Catalog {
 impl Catalog {
     /// The catalog of the project at `root`; its root's files are read at once.
     pub fn new(
-        root: PathBuf,
-        language_of: LanguageOf,
-        read: Arc<dyn Fn() + Send + Sync>,
+        (root, language_of): (PathBuf, LanguageOf),
+        (joined, read): (Arc<crate::Joined>, Arc<dyn Fn() + Send + Sync>),
     ) -> Arc<Self> {
         let catalog = Arc::new(Self {
             root,
             language_of,
+            joined,
             read,
             order: OnceLock::new(),
             folders: Mutex::default(),
@@ -102,7 +105,7 @@ impl Catalog {
     /// The order the project's `.env` files are loaded in (its framework's).
     pub fn order(&self) -> &EnvFileOrder {
         self.order.get_or_init(|| {
-            *order::of_project(&code_intelligence::env::orders(), &|m| self.root.join(m).exists())
+            *order::of_project(&self.joined.orders(), &|m| self.root.join(m).exists())
         })
     }
 
@@ -190,7 +193,7 @@ impl Catalog {
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<PathBuf, Folder>> {
-        self.folders.lock().unwrap_or_else(PoisonError::into_inner)
+        self.folders.locked()
     }
 
     /// Reads `folder`'s files in the background.
@@ -207,15 +210,10 @@ impl Catalog {
 
     /// `folder`'s `.env` files, in the order they're loaded.
     fn read_folder(&self, folder: &Path) -> Arc<[EnvDoc]> {
-        let mut docs: Vec<EnvDoc> = std::fs::read_dir(folder)
+        let mut docs: Vec<EnvDoc> = crate::disk::files_in(folder, MAX_FILE)
             .into_iter()
-            .flatten()
-            .flatten()
-            .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
-            .filter(|e| e.metadata().is_ok_and(|m| m.len() <= MAX_FILE))
-            .map(|e| e.path())
-            .filter(|p| self.is_env(p))
-            .filter_map(|p| Some(EnvDoc::new(p.clone(), std::fs::read_to_string(&p).ok()?.into())))
+            .filter(|(p, _)| self.is_env(p))
+            .map(|(p, text)| EnvDoc::new(p, text.into()))
             .collect();
         order::sort(&mut docs, self.order(), |d| &d.name);
         docs.into()

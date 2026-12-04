@@ -49,6 +49,7 @@ pub const INDENT_CHOICES: [i64; 3] = [2, 4, 8];
 pub const WIDTH_CHOICES: [i64; 5] = [80, 100, 120, 160, 200];
 
 /// The options in use (the defaults until configured).
+// process-wide: the module's settings as applied (`apply`), the same for every project.
 static OPTIONS: RwLock<Option<FormatOptions>> = RwLock::new(None);
 
 /// How SQL is laid out now.

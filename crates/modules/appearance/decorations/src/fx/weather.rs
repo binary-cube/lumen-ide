@@ -36,7 +36,7 @@ pub fn node_layout(e: &EffectSpec, window: Rect, scale: f32) -> Vec<Node> {
         .collect()
 }
 
-pub fn node_at(n: &Node, e: &EffectSpec, window: Rect, time: f32) -> Point {
+pub fn node_at((n, e): (&Node, &EffectSpec), window: Rect, time: f32) -> Point {
     let t = time * (0.3 + 1.7 * e.speed) * std::f32::consts::TAU;
     Point::new(
         window.min_x() + n.x * window.size.width + n.drift * (t * n.f1 + n.phase).sin(),
@@ -61,7 +61,7 @@ impl ConstellationPainter {
 
     pub fn paint(&mut self, e: &EffectSpec, f: &FxFrame<'_>, layer: &mut Layer) {
         self.at.clear();
-        self.at.extend(self.nodes.iter().map(|n| node_at(n, e, f.window, f.time)));
+        self.at.extend(self.nodes.iter().map(|n| node_at((n, e), f.window, f.time)));
         let reach = (70.0 + 130.0 * e.size) * f.scale;
         let color = e.colors.first().copied().unwrap_or(Rgba::WHITE);
         let step = 3.0 * f.scale;
@@ -83,23 +83,22 @@ impl ConstellationPainter {
                 for k in 1..n {
                     let t = k as f32 / n as f32;
                     let p = Point::new(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t);
-                    let r = Rect::new(p.x - line, p.y - line, 2.0 * line, 2.0 * line);
+                    let r = Rect::new((p.x - line, p.y - line), (2.0 * line, 2.0 * line));
                     if hidden(&r, f.covered) {
                         continue;
                     }
                     layer.quads.push(Quad::filled(
-                        Rect::new(p.x - line / 2.0, p.y - line / 2.0, line, line),
+                        Rect::new((p.x - line / 2.0, p.y - line / 2.0), (line, line)),
                         color.with_alpha(alpha),
                     ));
                 }
             }
             let d = 2.6 * f.scale;
-            let r = Rect::new(a.x - d, a.y - d, 2.0 * d, 2.0 * d);
+            let r = Rect::new((a.x - d, a.y - d), (2.0 * d, 2.0 * d));
             if !hidden(&r, f.covered) {
                 dot(
                     layer,
-                    *a,
-                    d,
+                    (*a, d),
                     color.mix(Rgba::WHITE, 0.3).with_alpha((e.opacity * 2.0).min(1.0)),
                 );
             }
@@ -150,7 +149,8 @@ impl SynthwavePainter {
             (window.size.width * GRID_DETAIL).round() as u32,
             (ground * GRID_DETAIL).round() as u32,
         );
-        self.fan = Some(image(art::grid_fan(w, h, 26, grid, (1.1 * scale * GRID_DETAIL).max(0.6))));
+        self.fan =
+            Some(image(art::grid_fan((w, h), (26, grid), (1.1 * scale * GRID_DETAIL).max(0.6))));
         self.sun = (e.style == "sun").then(|| {
             let top = e.colors.get(1).copied().unwrap_or(SUN_TOP);
             let bottom = e.colors.get(2).copied().unwrap_or(SUN_BOTTOM);
@@ -161,10 +161,8 @@ impl SynthwavePainter {
             // Dark buildings tinted by the second color, their windows lit in the first.
             let body = e.colors.get(1).copied().unwrap_or(grid).mix(Rgba::BLACK, 0.8);
             image(art::skyline(
-                w,
-                ((Self::city_height(band)) * GRID_DETAIL).round() as u32,
-                body,
-                grid,
+                (w, ((Self::city_height(band)) * GRID_DETAIL).round() as u32),
+                (body, grid),
                 17,
             ))
         });
@@ -182,9 +180,9 @@ impl SynthwavePainter {
         let horizon = (w.max_y() - band * 0.55).round();
         if let Some(city) = &self.city {
             let h = Self::city_height(band);
-            let r = Rect::new(w.min_x(), horizon - h, w.size.width, h);
+            let r = Rect::new((w.min_x(), horizon - h), (w.size.width, h));
             if !hidden(&r, f.covered) {
-                push(layer, city, r, (e.opacity * 2.4).min(1.0));
+                push(layer, (city, r), (e.opacity * 2.4).min(1.0));
             }
         }
         let ground = w.max_y() - horizon;
@@ -192,24 +190,22 @@ impl SynthwavePainter {
             let (sw, sh) = (sun.width as f32 / SUN_DETAIL, sun.height as f32 / SUN_DETAIL);
             // Sitting on the horizon, its lower part behind it.
             let r = Rect::new(
-                (w.min_x() + (w.size.width - sw) / 2.0).round(),
-                horizon - sh * 0.62,
-                sw,
-                sh,
+                ((w.min_x() + (w.size.width - sw) / 2.0).round(), horizon - sh * 0.62),
+                (sw, sh),
             );
             if !hidden(&r, f.covered) {
-                push(layer, sun, r, (e.opacity * 1.8).min(1.0));
+                push(layer, (sun, r), (e.opacity * 1.8).min(1.0));
             }
         }
         if let Some(fan) = &self.fan {
-            let r = Rect::new(w.min_x(), horizon, w.size.width, ground);
-            push(layer, fan, r, (e.opacity * 2.0).min(1.0));
+            let r = Rect::new((w.min_x(), horizon), (w.size.width, ground));
+            push(layer, (fan, r), (e.opacity * 2.0).min(1.0));
         }
         // The horizon, and lines coming toward you from it.
         let grid = e.colors.first().copied().unwrap_or(Rgba::WHITE);
         let line = (1.0 * f.scale).round().max(1.0);
         layer.quads.push(Quad::filled(
-            Rect::new(w.min_x(), horizon, w.size.width, line),
+            Rect::new((w.min_x(), horizon), (w.size.width, line)),
             grid.mix(Rgba::WHITE, 0.3 * e.glow).with_alpha((e.opacity * 2.0).min(1.0)),
         ));
         // Its glow: a few wider, fainter bands round the line (still, so never redrawn).
@@ -221,7 +217,7 @@ impl SynthwavePainter {
                     continue;
                 }
                 layer.quads.push(Quad::filled(
-                    Rect::new(w.min_x(), horizon - h, w.size.width, 2.0 * h + line),
+                    Rect::new((w.min_x(), horizon - h), (w.size.width, 2.0 * h + line)),
                     grid.with_alpha(a),
                 ));
             }
@@ -231,7 +227,7 @@ impl SynthwavePainter {
         for k in 0..LINES {
             let z = ((k as f32 + flow) / LINES as f32).rem_euclid(1.0);
             let y = horizon + ground * z.powf(2.2);
-            let r = Rect::new(w.min_x(), y.round(), w.size.width, line);
+            let r = Rect::new((w.min_x(), y.round()), (w.size.width, line));
             let alpha = (e.opacity * 2.0 * (0.25 + 0.75 * z)).min(1.0);
             layer.quads.push(Quad::filled(r, grid.with_alpha(alpha)));
         }
@@ -314,14 +310,14 @@ impl LightningPainter {
         let x0 = w.min_x() + (0.12 + 0.76 * hash(kk * 13 + 1)) * w.size.width;
         // The sky, lit from the top.
         if let Some(sky) = &self.sky {
-            let r = Rect::new(w.min_x(), w.min_y(), w.size.width, w.size.height * 0.8);
-            push(layer, sky, r, (e.opacity * (0.35 + 0.6 * e.glow) * level).min(1.0));
+            let r = Rect::new((w.min_x(), w.min_y()), (w.size.width, w.size.height * 0.8));
+            push(layer, (sky, r), (e.opacity * (0.35 + 0.6 * e.glow) * level).min(1.0));
         }
         if let Some(halo) = &self.halo {
             let d = (160.0 + 200.0 * e.size) * f.scale;
-            let r = Rect::new(x0 - d / 2.0, w.min_y() - d * 0.3, d, d);
+            let r = Rect::new((x0 - d / 2.0, w.min_y() - d * 0.3), (d, d));
             if !hidden(&r, f.covered) {
-                push(layer, halo, r, (e.opacity * 1.4 * e.glow * level).min(1.0));
+                push(layer, (halo, r), (e.opacity * 1.4 * e.glow * level).min(1.0));
             }
         }
         if e.style == "flash" {
@@ -342,7 +338,7 @@ impl LightningPainter {
             let dx = (hash(kk * 97 + j * 3 + 1) - 0.5) * step * 1.7 + lean * step * 0.15;
             let next = Point::new(at.x + dx, at.y + dy);
             let taper = 1.0 - 0.55 * j as f32 / SEGMENTS as f32;
-            bolt_segment(layer, f, (at, next), core * taper, color, alpha, e.glow);
+            bolt_segment((layer, f), ((at, next), core * taper), ((color, alpha), e.glow));
             if j == 4 || j == 9 {
                 forks[(j / 9) as usize] = (next, -lean * (0.6 + 0.6 * hash(kk * 97 + j)));
             }
@@ -357,7 +353,11 @@ impl LightningPainter {
                 let dx = bend * step * 0.8 + (hash(seed + 1) - 0.5) * step * 1.2;
                 let next = Point::new(at.x + dx, at.y + dy);
                 let taper = 0.55 * (1.0 - j as f32 / 8.0);
-                bolt_segment(layer, f, (at, next), core * taper, color, alpha * 0.8, e.glow);
+                bolt_segment(
+                    (layer, f),
+                    ((at, next), core * taper),
+                    ((color, alpha * 0.8), e.glow),
+                );
                 at = next;
             }
         }
@@ -370,13 +370,9 @@ impl LightningPainter {
 
 /// A piece of a bolt: dots along it, a faint wider glow every few.
 fn bolt_segment(
-    layer: &mut Layer,
-    f: &FxFrame<'_>,
-    (a, b): (Point, Point),
-    d: f32,
-    color: Rgba,
-    alpha: f32,
-    glow: f32,
+    (layer, f): (&mut Layer, &FxFrame<'_>),
+    ((a, b), d): ((Point, Point), f32),
+    ((color, alpha), glow): ((Rgba, f32), f32),
 ) {
     let d = d.max(1.0);
     let len = (b.x - a.x).hypot(b.y - a.y);
@@ -385,14 +381,14 @@ fn bolt_segment(
     for i in 0..n {
         let t = i as f32 / n as f32;
         let p = Point::new(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t);
-        let r = Rect::new(p.x - 3.0 * d, p.y - 3.0 * d, 6.0 * d, 6.0 * d);
+        let r = Rect::new((p.x - 3.0 * d, p.y - 3.0 * d), (6.0 * d, 6.0 * d));
         if hidden(&r, f.covered) {
             continue;
         }
         if i % 3 == 0 && glow > 0.0 {
-            dot(layer, p, d * 5.0, color.with_alpha(alpha * 0.1 * glow));
+            dot(layer, (p, d * 5.0), color.with_alpha(alpha * 0.1 * glow));
         }
-        dot(layer, p, d, color.with_alpha(alpha));
+        dot(layer, (p, d), color.with_alpha(alpha));
     }
 }
 
@@ -436,7 +432,11 @@ pub fn drop_layout(e: &EffectSpec, window: Rect, scale: f32) -> Vec<Drop> {
 }
 
 /// A drop at `time`: its middle, where its slide began (its trail's top), how visible.
-pub fn drop_at(d: &Drop, e: &EffectSpec, window: Rect, scale: f32, time: f32) -> (Point, f32, f32) {
+pub fn drop_at(
+    (d, e): (&Drop, &EffectSpec),
+    (window, scale): (Rect, f32),
+    time: f32,
+) -> (Point, f32, f32) {
     let period = d.period / (0.4 + 1.2 * e.speed);
     let t = (time / period + d.phase).rem_euclid(1.0);
     let x = window.min_x() + d.x * window.size.width;
@@ -492,13 +492,13 @@ impl RaindropPainter {
             else {
                 continue;
             };
-            let (p, top, alpha) = drop_at(d, e, f.window, f.scale, f.time);
+            let (p, top, alpha) = drop_at((d, e), (f.window, f.scale), f.time);
             if alpha <= 0.01 {
                 continue;
             }
             let (w, h) = (sprite.width as f32, sprite.height as f32);
             // The sprite's round part is near its bottom: the drop's middle there.
-            let bounds = Rect::new(p.x - w / 2.0, p.y - h + w / 2.0, w, h);
+            let bounds = Rect::new((p.x - w / 2.0, p.y - h + w / 2.0), (w, h));
             // Its trail: small dots from where it started to just above it.
             let slid = p.y - top;
             let c = e.colors.get(usize::from(d.color)).copied().unwrap_or(Rgba::WHITE);
@@ -507,15 +507,15 @@ impl RaindropPainter {
                     let t = (k as f32 + 1.0) / (TRAIL as f32 + 1.0);
                     let q = Point::new(p.x, top + (slid - r) * t);
                     let size = r * (0.35 + 0.3 * t);
-                    let rect = Rect::new(q.x - size, q.y - size, 2.0 * size, 2.0 * size);
+                    let rect = Rect::new((q.x - size, q.y - size), (2.0 * size, 2.0 * size));
                     if hidden(&rect, f.covered) {
                         continue;
                     }
-                    dot(layer, q, size, c.with_alpha((e.opacity * 1.3 * t * alpha).min(1.0)));
+                    dot(layer, (q, size), c.with_alpha((e.opacity * 1.3 * t * alpha).min(1.0)));
                 }
             }
             if !hidden(&bounds, f.covered) {
-                push(layer, sprite, bounds, (e.opacity * 2.0 * alpha).min(1.0));
+                push(layer, (sprite, bounds), (e.opacity * 2.0 * alpha).min(1.0));
             }
         }
     }
@@ -575,7 +575,11 @@ fn cloud_size(e: &EffectSpec, i: usize) -> (f32, f32) {
 
 /// Cloud `c` at `time`: its bounds (whole physical pixels: when it moved by less, the
 /// frame is the same) and its opacity.
-pub fn cloud_at(c: &Cloud, e: &EffectSpec, window: Rect, scale: f32, time: f32) -> (Rect, f32) {
+pub fn cloud_at(
+    (c, e): (&Cloud, &EffectSpec),
+    (window, scale): (Rect, f32),
+    time: f32,
+) -> (Rect, f32) {
     let (w, h) = cloud_size(e, usize::from(c.shape));
     let k = 0.6 + 0.4 * c.depth;
     let (w, h) = (w * k * scale, h * k * scale);
@@ -583,7 +587,7 @@ pub fn cloud_at(c: &Cloud, e: &EffectSpec, window: Rect, scale: f32, time: f32) 
     let span = window.size.width + w;
     let x = window.min_x() - w + (c.x * span + time * speed).rem_euclid(span);
     let y = window.min_y() - h * 0.3 + c.y * window.size.height * 0.12;
-    (Rect::new(x.round(), y.round(), w.round(), h.round()), (0.55 + 0.45 * c.depth))
+    (Rect::new((x.round(), y.round()), (w.round(), h.round())), (0.55 + 0.45 * c.depth))
 }
 
 #[derive(Debug, Default)]
@@ -609,7 +613,7 @@ impl CloudPainter {
             .map(|i| {
                 let (w, h) = cloud_size(e, i);
                 let (tw, th) = ((w / CLOUD_TEXEL).round() as u32, (h / CLOUD_TEXEL).round() as u32);
-                image(art::cloud(tw, th, top, under, i as u32 + 1))
+                image(art::cloud((tw, th), (top, under), i as u32 + 1))
             })
             .collect();
         self.art_key = Some(key);
@@ -618,9 +622,9 @@ impl CloudPainter {
     pub fn paint(&self, e: &EffectSpec, f: &FxFrame<'_>, layer: &mut Layer) {
         for c in &self.clouds {
             let Some(sprite) = self.sprites.get(usize::from(c.shape)) else { continue };
-            let (r, level) = cloud_at(c, e, f.window, f.scale, f.time);
+            let (r, level) = cloud_at((c, e), (f.window, f.scale), f.time);
             if !hidden(&r, f.covered) {
-                push(layer, sprite, r, (e.opacity * 2.0 * level).min(1.0));
+                push(layer, (sprite, r), (e.opacity * 2.0 * level).min(1.0));
             }
         }
     }
@@ -672,7 +676,7 @@ impl FogPainter {
             .map(|(i, (w, h))| {
                 let c = e.colors[i % e.colors.len().max(1)];
                 let (tw, th) = ((w / FOG_TEXEL).round() as u32, (h / FOG_TEXEL).round() as u32);
-                image(art::fog_band(tw, th, c, i as u32 + 1, ground))
+                image(art::fog_band((tw, th), (c, i as u32 + 1), ground))
             })
             .collect();
         self.art_key = Some(key);
@@ -696,9 +700,9 @@ impl FogPainter {
             let opacity = (e.opacity * 2.0 * (1.0 - 0.2 * i as f32)).min(1.0);
             let mut x = f.window.min_x() - offset;
             while x < f.window.max_x() {
-                let r = Rect::new(x, y.round(), w, h.round());
+                let r = Rect::new((x, y.round()), (w, h.round()));
                 if !hidden(&r, f.covered) {
-                    push(layer, tile, r, opacity);
+                    push(layer, (tile, r), opacity);
                 }
                 x += w;
             }

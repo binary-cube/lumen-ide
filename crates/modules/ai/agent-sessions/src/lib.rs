@@ -5,11 +5,13 @@
 //! names the terminal). Its button shows only while some agent is offered.
 
 mod age;
+mod application;
 mod favorites;
 mod folders;
 mod follow;
 mod panel;
 
+use kernel::sync::Locked;
 use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Instant;
@@ -38,11 +40,34 @@ static MANIFEST: ModuleManifest = ModuleManifest {
 };
 
 #[derive(Debug, Default)]
-pub struct SessionsModule;
+pub struct SessionsModule {
+    joined: Arc<Joined>,
+}
+
+/// The load this module is part of, told once every module contributed: the agents it
+/// lists are its ([`Joined::agents`]).
+#[derive(Debug, Default)]
+struct Joined(std::sync::OnceLock<Arc<extensions::Loaded>>);
+
+impl Joined {
+    /// The load's agents (none before it's told).
+    fn agents(&self) -> Vec<Arc<dyn agents::AgentProvider>> {
+        self.0.get().map(|loaded| agents::by_id(loaded.all())).unwrap_or_default()
+    }
+}
 
 impl Module for SessionsModule {
     fn manifest(&self) -> &ModuleManifest {
         &MANIFEST
+    }
+
+    fn joined(&self, loaded: &Arc<extensions::Loaded>) {
+        let _ = self.joined.0.set(Arc::clone(loaded));
+    }
+
+    /// The follower of every window's sessions stops (nothing followed any more).
+    fn deactivate(&self) {
+        follow::forget_all();
     }
 
     fn activate(&self, ctx: &mut ModuleContext<'_>) -> Result<(), ModuleError> {
@@ -60,7 +85,9 @@ impl Module for SessionsModule {
             icon: Some(FAVORITE_ICON),
             handler: Arc::new(ForgetMissing),
         });
-        ctx.contribute::<Arc<dyn ToolWindowProvider>>(Arc::new(SessionsTool));
+        ctx.contribute::<Arc<dyn ToolWindowProvider>>(Arc::new(SessionsTool(Arc::clone(
+            &self.joined,
+        ))));
         ctx.contribute::<Arc<dyn workbench_model::ProjectService>>(Arc::new(Renamer));
         // A session's tab renamed by the user: the session too, in its agent's files once the
         // agent ends (nothing typed into it: what the user was writing there stays theirs).
@@ -79,7 +106,7 @@ impl Module for SessionsModule {
 
 /// The window: on the left, right under the project's; its panel made when first shown.
 #[derive(Debug)]
-struct SessionsTool;
+struct SessionsTool(Arc<Joined>);
 
 impl ToolWindowProvider for SessionsTool {
     fn id(&self) -> &'static str {
@@ -109,7 +136,7 @@ impl ToolWindowProvider for SessionsTool {
 
     /// Only while some agent offered is installed (none: nothing to list or start).
     fn available(&self) -> bool {
-        agents::any(|a| a.installed())
+        self.0.agents().iter().any(|a| a.installed())
     }
 
     fn create(&self) -> Option<Box<dyn ToolPanel>> {
@@ -159,10 +186,7 @@ impl workbench_model::ProjectService for Renamer {
                 |key: &str| host.ask(TerminalRunning { key: key.to_owned() }).unwrap_or(false);
             for (agent, folder, id, title) in follow::due(&mut runs) {
                 kernel::work::run("agent-sessions", move || {
-                    let renamed = agents::provider(agent)
-                        .map_or(Err("no such agent".into()), |a| {
-                            a.rename_session(&folder, &id, &title)
-                        });
+                    let renamed = agent.0.rename_session(&folder, &id, &title);
                     if let Err(e) = renamed {
                         tracing::warn!(error = %e, "a session wasn't renamed in its agent");
                     }
@@ -202,18 +226,19 @@ impl workbench_model::ProjectService for Renamer {
 }
 
 /// When the sessions' terminals were last asked what they hold, and how often.
+// process-wide: the one follower of every window's agent sessions.
 static STATES: Mutex<Option<Instant>> = Mutex::new(None);
 const STATE_EVERY: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// When the names waiting for their agents were last looked at, and how often.
+// process-wide: the one follower of every window's agent sessions.
 static LOOKED: Mutex<Option<Instant>> = Mutex::new(None);
 const LOOK_EVERY: std::time::Duration = std::time::Duration::from_millis(500);
 
 /// A title as given to an agent: one line, no control characters, trimmed, at most 100
 /// characters (written into its files: nothing in it may break a line).
 pub(crate) fn one_line(title: &str) -> String {
-    let line: String = title.chars().filter(|c| !c.is_control()).take(100).collect();
-    line.trim().to_owned()
+    kernel::Text::of(title).without_controls().limit(100).trim().into_string()
 }
 
 /// A favorite's star (contributed: of our own drawing).
@@ -243,12 +268,13 @@ impl workbench_model::CommandHandler for ForgetMissing {
 }
 
 /// How many new sessions of each agent were started (their tabs' names apart).
+// process-wide: the sessions started in this run, the same for every window.
 static STARTED: LazyLock<Mutex<HashMap<String, u32>>> = LazyLock::new(Default::default);
 
 /// A new session's tab name: the agent's, then "(2)", "(3)"… — a tab asked for with a name
 /// already open is brought to the front, not started again.
 pub(crate) fn next_title(agent: &str) -> String {
-    let mut started = panel::lock(&STARTED);
+    let mut started = STARTED.locked();
     let n = started.entry(agent.to_owned()).or_default();
     *n += 1;
     match *n {
@@ -256,6 +282,9 @@ pub(crate) fn next_title(agent: &str) -> String {
         n => format!("{agent} ({n})"),
     }
 }
+
+// Its texts: `locales/{ro,en}.toml`.
+i18n::module_texts!();
 
 #[cfg(test)]
 #[path = "../tests/unit/lib.rs"]

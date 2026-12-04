@@ -10,6 +10,7 @@ publish.workspace = true
 doctest = false
 
 [dependencies]
+database-postgres-domain.workspace = true
 database.workspace = true
 db-postgres.workspace = true
 extensions.workspace = true

@@ -5,8 +5,8 @@
 //! one serving meanwhile), let go after a while unused.
 
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::Receiver;
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use kernel::{EventBus, Subscription};
@@ -20,15 +20,13 @@ pub const LIMIT: usize = workspace::search::FILE_LIMIT;
 /// How long the index is kept unused before it's let go (rebuilt on the next search).
 const IDLE: Duration = Duration::from_secs(10 * 60);
 
-type Waker = Arc<dyn Fn() + Send + Sync>;
-
 #[derive(Default)]
 struct State {
     files: Option<Arc<Vec<String>>>,
     folders: Option<Arc<Vec<String>>>,
     /// The files `.gitignore` leaves out (found by name only).
     ignored: Option<Arc<Vec<String>>>,
-    building: Option<Receiver<PathIndex>>,
+    building: kernel::work::Pending<PathIndex>,
     used: Option<Instant>,
     /// Entries were made / removed since it was built: rebuilt on its next use.
     stale: bool,
@@ -38,10 +36,22 @@ struct State {
 
 pub struct Paths {
     root: PathBuf,
-    wake: Waker,
+    wake: kernel::Wake,
     marks: workspace::marks::ProjectMarks,
-    state: Arc<Mutex<State>>,
+    state: Mutex<State>,
+    /// What the project's events said since the state was last looked at, taken then.
+    heard: Arc<Heard>,
     _subscriptions: Vec<Subscription>,
+}
+
+/// What the project's events tell the index (on whoever publishes them): flags only, the
+/// state taking them in when it's next looked at.
+#[derive(Default)]
+struct Heard {
+    /// Entries were made, removed or renamed: rebuilt on its next use.
+    stale: AtomicBool,
+    /// A reindex from scratch was asked: forgotten.
+    forget: AtomicBool,
 }
 
 impl std::fmt::Debug for Paths {
@@ -53,29 +63,23 @@ impl std::fmt::Debug for Paths {
 impl Paths {
     /// The index of `root`'s paths, marked out of date by `events`.
     pub fn new(
-        root: &Path,
-        events: &EventBus,
-        wake: Waker,
-        marks: workspace::marks::ProjectMarks,
+        (root, marks): (&Path, workspace::marks::ProjectMarks),
+        (events, wake): (&EventBus, kernel::Wake),
     ) -> Self {
-        let state: Arc<Mutex<State>> = Arc::default();
-        let stale = |state: &Arc<Mutex<State>>| {
-            let state = Arc::clone(state);
-            move || {
-                if let Ok(mut state) = state.lock() {
-                    state.stale = true;
-                }
-            }
+        let heard: Arc<Heard> = Arc::default();
+        let stale = |heard: &Arc<Heard>| {
+            let heard = Arc::clone(heard);
+            move || heard.stale.store(true, Ordering::Release)
         };
         let (changed, deleted, renamed, rescan, ended, remarked) = (
-            stale(&state),
-            stale(&state),
-            stale(&state),
-            stale(&state),
-            stale(&state),
-            stale(&state),
+            stale(&heard),
+            stale(&heard),
+            stale(&heard),
+            stale(&heard),
+            stale(&heard),
+            stale(&heard),
         );
-        let forget = Arc::clone(&state);
+        let forget = Arc::clone(&heard);
         // The project's own events (its bus): nothing of another project's comes here.
         let subscriptions = vec![
             events.subscribe(move |_: &EntriesChanged| changed()),
@@ -86,30 +90,43 @@ impl Paths {
             events.subscribe(move |_: &workspace::events::PathMarksChanged| remarked()),
             // From scratch: forgotten, built again when asked.
             events.subscribe(move |_: &ReindexRequested| {
-                if let Ok(mut state) = forget.lock() {
-                    *state = State::default();
-                }
+                forget.forget.store(true, Ordering::Release)
             }),
         ];
-        Self { marks, root: root.to_path_buf(), wake, state, _subscriptions: subscriptions }
+        let state = Mutex::default();
+        Self { marks, root: root.to_path_buf(), wake, state, heard, _subscriptions: subscriptions }
+    }
+
+    /// The state, with what the events said since taken in.
+    fn state(&self) -> Option<MutexGuard<'_, State>> {
+        let mut state = self.state.lock().ok()?;
+        if self.heard.forget.swap(false, Ordering::AcqRel) {
+            *state = State::default();
+        }
+        if self.heard.stale.swap(false, Ordering::AcqRel) {
+            state.stale = true;
+        }
+        Some(state)
     }
 
     /// Starts building the index in the background, if it's missing or out of date (and not
     /// being built already). `true` if a build started.
     pub fn ensure(&self) -> bool {
-        let Ok(mut state) = self.state.lock() else { return false };
+        let Some(mut state) = self.state() else { return false };
         state.used = Some(Instant::now());
-        if (state.files.is_some() && !state.stale) || state.building.is_some() {
+        if (state.files.is_some() && !state.stale) || state.building.is_busy() {
             return false;
         }
         state.stale = false;
-        let (tx, rx) = std::sync::mpsc::channel();
-        let (root, wake) = (self.root.clone(), Arc::clone(&self.wake));
+        let root = self.root.clone();
         let marks = self.marks.get();
-        kernel::work::run("file-index", move || {
+        state.building.set_waker(&Some(Arc::clone(&self.wake)));
+        state.building.start("file-index", move || {
             let started = Instant::now();
-            let found =
-                workspace::search::index_marked(&root, &fs_local::LocalFileSystem, LIMIT, &marks);
+            let found = workspace::search::index_marked(
+                (&root, &fs_local::LocalFileSystem),
+                (LIMIT, &marks),
+            );
             let index = found.unwrap_or_else(|e| {
                 tracing::warn!(root = %root.display(), error = %e, "can't index");
                 PathIndex::default()
@@ -120,23 +137,18 @@ impl Paths {
                 elapsed = ?started.elapsed(),
                 "files indexed"
             );
-            let _ = tx.send(index);
-            wake();
+            index
         });
-        state.building = Some(rx);
         true
     }
 
     /// A build finished since the last call (taken in: what shows paths refreshes).
     pub fn take_built(&self) -> bool {
-        let Ok(mut state) = self.state.lock() else { return false };
-        if let Some(rx) = &state.building
-            && let Ok(index) = rx.try_recv()
-        {
+        let Some(mut state) = self.state() else { return false };
+        if let Some(index) = state.building.take() {
             state.files = Some(Arc::new(index.files));
             state.folders = Some(Arc::new(index.folders));
             state.ignored = Some(Arc::new(index.ignored));
-            state.building = None;
             state.built = true;
         }
         std::mem::take(&mut state.built)
@@ -144,12 +156,12 @@ impl Paths {
 
     /// Being built, with nothing to serve yet (the search shows "indexing…").
     pub fn first_build(&self) -> bool {
-        self.state.lock().is_ok_and(|s| s.building.is_some() && s.files.is_none())
+        self.state().is_some_and(|s| s.building.is_busy() && s.files.is_none())
     }
 
     /// The project's files (relative, with `/`), if indexed; counts as a use.
     pub fn files(&self) -> Option<Arc<Vec<String>>> {
-        let mut state = self.state.lock().ok()?;
+        let mut state = self.state()?;
         if state.files.is_some() {
             state.used = Some(Instant::now());
         }
@@ -158,17 +170,17 @@ impl Paths {
 
     /// The files without counting as a use.
     pub fn peek(&self) -> Option<Arc<Vec<String>>> {
-        self.state.lock().ok()?.files.clone()
+        self.state()?.files.clone()
     }
 
     /// The folders without counting as a use.
     pub fn peek_folders(&self) -> Option<Arc<Vec<String>>> {
-        self.state.lock().ok()?.folders.clone()
+        self.state()?.folders.clone()
     }
 
     /// The files `.gitignore` leaves out, without counting as a use.
     pub fn peek_ignored(&self) -> Option<Arc<Vec<String>>> {
-        self.state.lock().ok()?.ignored.clone()
+        self.state()?.ignored.clone()
     }
 
     /// The one path search (folders and files, fuzzy; the ignored files by name too):
@@ -177,13 +189,13 @@ impl Paths {
         let Some(files) = self.files() else { return PathResults::default() };
         let folders = self.peek_folders().unwrap_or_default();
         let ignored = self.peek_ignored().unwrap_or_default();
-        workspace::search_paths_with(&files, &ignored, &folders, query)
+        workspace::search_paths_with((&files, &ignored, &folders), query)
     }
 
     /// Lets the index go after a while unused. `true` if it did.
     pub fn release_if_idle(&self) -> bool {
-        let Ok(mut state) = self.state.lock() else { return false };
-        if state.used.is_some_and(|t| t.elapsed() > IDLE) && state.building.is_none() {
+        let Some(mut state) = self.state() else { return false };
+        if state.used.is_some_and(|t| t.elapsed() > IDLE) && !state.building.is_busy() {
             *state = State::default();
             return true;
         }

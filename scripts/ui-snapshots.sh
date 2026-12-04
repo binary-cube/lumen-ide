@@ -43,7 +43,9 @@ project_dir="$(sed -n 's/^project_dir *= *"\(.*\)"/\1/p' "$root/brand.toml" | he
 (cd "$root" && cargo build --quiet -p app --features snapshot) || { echo "the build failed" >&2; exit 2; }
 [[ -x "$bin" ]] || { echo "no binary at $bin" >&2; exit 2; }
 
-work="${TMPDIR:-/tmp}/ui-snapshots"
+# Where it builds its sample project and home (`SNAPSHOT_WORK=<dir>`: another, e.g. under
+# a sandbox that keeps `$TMPDIR` out of reach).
+work="${SNAPSHOT_WORK:-${TMPDIR:-/tmp}/ui-snapshots}"
 project="$work/project"
 rm -rf "$work"
 mkdir -p "$project/src" "$project/lib" "$work/home" "$out"
@@ -447,6 +449,8 @@ cases=(
     "modals|menu|MENU=1|src/Shop.php"
     "modals|copy|COPY=1|src/Shop.php"
     "modals|settings-query|SETTINGS=0;EDITOR_SNAPSHOT_SETTINGS_QUERY=tema|src/Shop.php"
+    # A module turned off, not applied yet: the band over the Modules page, the modules by group.
+    "modals|settings-modules-pending|SETTINGS=0;SETTINGS_PAGE=modules;SETTINGS_TOGGLE=lang.zig|src/Shop.php"
     "editor|editor||src/Shop.php"
     "editor|editor-css||style.css"
     "editor|editor-error||src/Broken.php"
@@ -545,17 +549,17 @@ cases=(
     "settings|settings-page-tasks|SETTINGS=0;SETTINGS_PAGE=tasks|src/Shop.php"
     "settings|settings-page-notifications|SETTINGS=0;SETTINGS_PAGE=notifications|src/Shop.php"
     "settings|settings-narrow|SIZE=760x620;SETTINGS=0;SETTINGS_PAGE=languages|src/Shop.php"
-    "modules|git-head|GIT=head|src/Shop.php"
-    "modules|git-history|GIT=history|src/Shop.php"
-    "modules|git-log|GIT=log|src/Shop.php"
-    "modules|git-changes|GIT=changes|src/Shop.php"
-    "modules|git-blame|GIT=blame|src/Shop.php"
-    "modules|git-annotated|GIT=annotated|src/Shop.php"
-    "modules|git-diff|GIT=diff|src/Shop.php"
+    "modules|git-head|STEPS=run:git.compare_head|src/Shop.php"
+    "modules|git-history|STEPS=run:git.compare_revision>wait-jobs|src/Shop.php"
+    "modules|git-log|STEPS=run:git.log>wait>key:down>wait|src/Shop.php"
+    "modules|git-changes|STEPS=run:git.changes>wait-services>wait|src/Shop.php"
+    "modules|git-blame|STEPS=run:git.annotate>wait-annotations|src/Shop.php"
+    "modules|git-annotated|STEPS=run:git.annotate>wait-annotations>run:git.annotated_commit>wait>frame>wait|src/Shop.php"
+    "modules|git-diff|STEPS=run:git.log>wait>key:down>wait>key:enter>wait|src/Shop.php"
     # A file's history: a long message and 54 files, scrolled to the files; its menus.
-    "modules|git-file-history-scrolled|GIT=file-history-scrolled|history:.phpactor.json"
-    "modules|git-file-history-commit-menu|GIT=file-history-commit-menu|history:.phpactor.json"
-    "modules|git-file-history-file-menu|GIT=file-history-file-menu|history:.phpactor.json"
+    "modules|git-file-history-scrolled|STEPS=run:git.file_history>wait>key:down>wait>frame>tool-menu:commit.all-files>frame>scroll-at:-240,-120>frame|history:.phpactor.json"
+    "modules|git-file-history-commit-menu|STEPS=run:git.file_history>wait>key:down>wait>frame>tool-menu-at:25%,140>wait>frame>settle:220|history:.phpactor.json"
+    "modules|git-file-history-file-menu|STEPS=run:git.file_history>wait>key:down>wait>frame>tool-menu:commit.all-files>frame>scroll-at:-240,-120>frame>tool-menu-at:-420,-80>frame>settle:220|history:.phpactor.json"
     "modules|rename|SELECT=function total;RENAME=sum|src/Shop.php"
     "modules|usages|SELECT=items;USAGES=1|src/Shop.php"
     # Find Usages from the fake language server's references joined with the built-in

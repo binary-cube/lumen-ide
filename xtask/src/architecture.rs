@@ -25,6 +25,8 @@ pub struct Architecture {
     /// The infrastructure any module may use, and what's one feature's.
     pub module_infra: Vec<String>,
     pub module_owned_infra: BTreeMap<String, Vec<String>>,
+    /// What a module takes from outside its family (`[host_zone]`, every list of it).
+    pub host_zone: Vec<String>,
 }
 
 fn strings(value: Option<&toml::Value>) -> Option<Vec<String>> {
@@ -55,15 +57,25 @@ impl Architecture {
 
     pub fn parse(text: &str) -> Result<Self, String> {
         let file: toml::Table = text.parse().map_err(|e| format!("architecture.toml: {e}"))?;
-        let mut layers = Vec::new();
+        let mut layers: Vec<LayerRules> = Vec::new();
         for layer in file.get("layer").and_then(|l| l.as_array()).into_iter().flatten() {
             let name =
                 layer.get("name").and_then(|n| n.as_str()).ok_or("a layer without a name")?;
+            // `externals_of`: the external crates of a layer above it in the file, as its own.
+            let external = match layer.get("externals_of").and_then(|e| e.as_str()) {
+                Some(of) => {
+                    let of = layers.iter().find(|l| l.name == of);
+                    Some(of.and_then(|l| l.external.clone()).ok_or(format!(
+                        "{name}: externals_of names no layer above it with external crates"
+                    ))?)
+                }
+                None => strings(layer.get("external")),
+            };
             layers.push(LayerRules {
                 name: name.to_owned(),
                 paths: strings(layer.get("paths")).ok_or(format!("{name}: no paths"))?,
                 may_use: strings(layer.get("may_use")),
-                external: strings(layer.get("external")),
+                external,
             });
         }
         for used in layers.iter().flat_map(|l| l.may_use.iter().flatten()) {
@@ -87,6 +99,13 @@ impl Architecture {
                 .into_iter()
                 .flatten()
                 .filter_map(|(k, v)| Some((k.clone(), strings(Some(v))?)))
+                .collect(),
+            host_zone: file
+                .get("host_zone")
+                .and_then(|z| z.as_table())
+                .into_iter()
+                .flatten()
+                .flat_map(|(_, list)| strings(Some(list)).unwrap_or_default())
                 .collect(),
         })
     }

@@ -6,6 +6,11 @@
 use super::*;
 use crate::fake::{FakeAccess, FakeHost, Manual, Project, consoles};
 use render_api::Scene;
+use ui_components::InTab;
+use ui_components::Pointing;
+use ui_components::Selecting;
+use ui_components::TextEditing;
+use ui_components::Zoomable;
 
 struct Setup {
     _project: Project,
@@ -34,7 +39,7 @@ fn paint(view: &mut ProfileView, width: f32) {
     let icons = icons::Icons::builtin();
     let mut scene = Scene::default();
     view.paint(ViewerPaint {
-        bounds: Rect::new(0.0, 0.0, width, 700.0),
+        bounds: Rect::new((0.0, 0.0), (width, 700.0)),
         scale: 1.0,
         text: &mut text,
         scene: &mut scene,
@@ -206,7 +211,7 @@ fn the_profile_is_exported_and_opened_in_a_tab() {
     s._manual.run_all();
     assert!(view.poll());
     assert!(std::fs::read_to_string(&path).unwrap().contains("\"format\""));
-    let _ = std::fs::remove_dir_all(&dir);
+    kernel::scratch::remove_all(&dir);
     // Open in Tab: the editor's tab of the same profile, its breadcrumb and color.
     assert!(view.command("open_in_tab"));
     let Some(ViewerAction::OpenView(opened)) = view.take_action() else {
@@ -258,12 +263,9 @@ fn a_console_s_sqlite_profile_is_its_tab() {
     };
     let connector = access.connector(access.shop, &Overrides::default()).unwrap();
     assert!(runner.explain(
-        statements.remove(0),
-        true,
-        connector,
-        "shop".into(),
-        sql::Flavor::Sqlite,
-        Arc::from(text)
+        (statements.remove(0), true),
+        (connector, "shop".into()),
+        (sql::Flavor::Sqlite, Arc::from(text))
     ));
     manual.run_all();
     let tab = runner.result_tabs().into_iter().find(|t| t.plan).unwrap();
@@ -500,12 +502,9 @@ fn the_tables_statistics_are_read_when_the_view_opens() {
     };
     let connector = access.connector(access.shop, &Overrides::default()).unwrap();
     assert!(runner.explain(
-        statements.remove(0),
-        true,
-        connector,
-        "shop".into(),
-        sql::Flavor::Sqlite,
-        Arc::from(text)
+        (statements.remove(0), true),
+        (connector, "shop".into()),
+        (sql::Flavor::Sqlite, Arc::from(text))
     ));
     manual.run_all();
     let tab = runner.result_tabs().into_iter().find(|t| t.plan).unwrap();

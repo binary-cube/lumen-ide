@@ -1,72 +1,69 @@
-//! The layout built: right away or on a worker, taken when it comes, installed with its
-//! palette.
+//! The layout built through the preview's model: right away (the caches lent) or on its
+//! pool, taken when it comes, installed with its palette.
 
 use super::*;
+use crate::application::layout_build::LayoutMessage;
+use reactive::Handoff;
 
 impl MarkdownViewer {
-    /// A layout built for `want`: right away when the caches say so (tests) or when there's
-    /// nothing to show yet and the text is small (no empty frame on opening); otherwise on
-    /// a worker, the layout there is drawn meanwhile. With the caches away (a build on its
-    /// way), nothing: what's wanted is built once they're back.
-    pub(super) fn build(&mut self, want: build::Want, text: &mut text_layout::TextSystem) {
-        let Some(mut caches) = self.caches.take() else { return };
-        self.dirty = false;
-        let inline = caches.is_inline()
-            || (self.layout.is_none() && self.source.len() <= build::FIRST_INLINE);
-        if inline {
-            let page = Page {
-                source: &self.source,
-                version: want.version,
-                width: want.width,
-                scale: want.scale,
-                dir: &self.dir,
-                toggled: &self.toggled,
-            };
-            let layout = Layout::build(page, &mut caches, text, &want.palette);
-            let text = self.layout_text.take();
-            self.install(build::Built { layout, caches, text }, want.palette);
-            return;
-        }
-        self.caches_ram = caches.memory();
-        let input = build::Input {
-            source: self.source.clone(),
-            dir: self.dir.clone(),
-            toggled: self.toggled.clone(),
-        };
-        let text = self.layout_text.clone();
-        self.building = Some(build::start(want, input, caches, text, self.waker.clone()));
+    /// `message` applied to the layout's model now.
+    pub(super) fn tell_layout(&mut self, message: LayoutMessage) {
+        self.layout_model.send(message);
+        self.layout_model.drain();
     }
 
-    /// The layout built on a worker, put in place once it's there. One that gave nothing
-    /// back (it panicked) leaves the caches anew and isn't tried again for the same.
-    pub(super) fn take_built(&mut self) {
-        let Some(building) = &self.building else { return };
-        let built = match building.rx.try_recv() {
-            Ok(built) => Some(built),
-            Err(std::sync::mpsc::TryRecvError::Empty) => return,
-            Err(std::sync::mpsc::TryRecvError::Disconnected) => None,
+    /// A layout built for `want`: right away when the caches say so (tests) or when there's
+    /// nothing to show yet and the text is small (no empty frame on opening); otherwise on
+    /// the pool, the layout there is drawn meanwhile. With the caches away (a build on its
+    /// way), nothing: what's wanted is built once they're back.
+    pub(super) fn build(&mut self, want: build::Want, text: &mut text_layout::TextSystem) {
+        if !self.layout_model.model().home() {
+            return;
+        }
+        self.dirty = false;
+        let inline = self.layout_model.model().inline()
+            || (self.layout.is_none() && self.source.len() <= build::FIRST_INLINE);
+        if !inline {
+            let input = build::Input {
+                source: self.source.clone(),
+                dir: self.dir.clone(),
+                toggled: self.toggled.clone(),
+            };
+            self.tell_layout(LayoutMessage::Build(Box::new((want, input))));
+            return;
+        }
+        self.tell_layout(LayoutMessage::Lend);
+        let lent = self.layout_model.model().lent.get().as_ref().and_then(Handoff::take);
+        let Some((mut caches, kept)) = lent else { return };
+        let page = Page {
+            source: &self.source,
+            version: want.version,
+            width: want.width,
+            scale: want.scale,
+            dir: &self.dir,
+            toggled: &self.toggled,
         };
-        let Some(building) = self.building.take() else { return };
-        match built {
-            Some(built) => self.install(built, building.want.palette),
-            None => {
-                tracing::warn!("a markdown layout could not be built");
-                let mut caches = layout::Caches::default();
-                caches.set_waker(self.waker.clone());
-                self.caches = Some(caches);
-                self.failed = Some(building.want);
-            }
+        let layout = Layout::build(page, &mut caches, (text, &want.palette));
+        self.tell_layout(LayoutMessage::Give(Box::new((caches, kept))));
+        self.install(layout, want.palette);
+    }
+
+    /// The layout built on the pool, put in place once it's there.
+    pub(super) fn take_built(&mut self) {
+        self.layout_model.drain();
+        if !self.built_seen.changed(self.layout_model.model().built.stamp()) {
+            return;
+        }
+        let built = self.layout_model.model().built.get().as_ref().and_then(Handoff::take);
+        if let Some((layout, palette)) = built {
+            self.install(layout, palette);
         }
     }
 
     /// A layout put in place (built with `palette`): the line at the top stays there (or
     /// the source line asked for comes to the top), what was selected in another text goes,
     /// the pixels of pictures it no longer shows go.
-    fn install(&mut self, built: build::Built, palette: ui_components::Palette) {
-        let build::Built { layout, caches, text } = built;
-        self.caches = Some(caches);
-        self.layout_text = text;
-        self.failed = None;
+    fn install(&mut self, layout: Layout, palette: ui_components::Palette) {
         if self.layout.as_ref().is_some_and(|l| l.version != layout.version) {
             self.selection = None;
             self.selecting = None;

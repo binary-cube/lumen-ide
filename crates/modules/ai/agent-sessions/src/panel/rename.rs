@@ -76,7 +76,7 @@ impl SessionsPanel {
             && self.favorite.get(i).copied().unwrap_or(false)
         {
             // A favorite keeps the name it's known by when gone.
-            crate::favorites::retitle(project, agent, &id, &title);
+            crate::favorites::retitle((project, agent, &id), &title);
         }
         // Its tab open: its name there now, in the agent's files once it ends.
         if let Some(key) = crate::follow::key_of(agent, &id) {
@@ -84,8 +84,9 @@ impl SessionsPanel {
             crate::follow::rename_tab(key, title);
             return;
         }
+        let provider = self.agents().into_iter().find(|a| a.id() == agent);
         kernel::work::run("agent-sessions", move || {
-            let renamed = agents::provider(agent)
+            let renamed = provider
                 .map_or(Err("no such agent".into()), |a| a.rename_session(&folder, &id, &title));
             if let Err(e) = renamed {
                 tracing::warn!(error = %e, "a session wasn't renamed in its agent");

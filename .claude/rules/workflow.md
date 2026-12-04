@@ -4,11 +4,16 @@ Part of the project's rules: [index](project-conventions.md). Related: [writing 
 
 - Plans in `docs/plan/NN-*.md` (Romanian): each step gets **Făcut** (what was done, how)
   and **Lăsat** (what wasn't, why) once done.
+- **A plan over many parts keeps their list** (asked 2026-12-01): every module (or part) it
+  touches, in a table in the plan, with what each needs and its state; one is marked `done`
+  only after its step's gate, so none is left out.
 - **Gate before every commit**: `./scripts/check.sh` (fmt, clippy host + Windows, tests,
   check-deps, and web-host's fmt and clippy where a CEF is there) must give only `ok`
   lines (a `skipped` web-host clippy is fine without a CEF); run it in the background. One commit per step, a
   descriptive message (title, then what changed and why), ending with the
-  `Co-Authored-By` line. Never commit `.lumen/`, `.codegraph/` or `.claude/` — except
+  `Co-Authored-By` line. **The title starts with the step it belongs to** (`104c: …`; asked
+  2026-12-01): a step's commits are found with `git log --grep '^104c:'` and taken back with
+  `git revert`, without touching the others. Never commit `.lumen/`, `.codegraph/` or `.claude/` — except
   `.claude/rules/` (these rules: committed, kept current).
 - After a large piece, a **review by a separate agent** (not anchored on the author's view),
   then the findings verified and fixed (or weighed and written down).

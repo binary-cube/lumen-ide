@@ -1,0 +1,24 @@
+# The module's texts (see i18n::module_texts!): its sections here, the app's in the core.
+
+[command]
+marks_excluded = "Exclude from Index"
+marks_clear = "Clear Indexing Choice"
+marks_library = "Index as Library"
+marks_generated = "Index, Skip Text Search"
+marks_normal = "Index as Project Code"
+
+[marks]
+state_excluded = "not indexed (the files stay on disk)"
+state_library = "indexed as a library"
+state_generated = "indexed, left out of text search"
+state_normal = "indexed as project code"
+in_memory = "{holds}, about {size} in memory"
+page = "What's Indexed"
+page_detail = "What goes in the index, the search and the suggestions; it never touches the files or what's synced. Right-click a folder in the tree: Indexing."
+none = "Nothing is marked in this project."
+no_project = "Open a project to see what it marks."
+counting = "counting…"
+holds = "{files} files, {size}"
+suggested = "{path} is large ({holds}): worth excluding?"
+rules = "Left to the languages' rules: {folders}."
+not_saved = "The marks couldn't be saved"

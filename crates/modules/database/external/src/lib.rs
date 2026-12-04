@@ -4,8 +4,8 @@
 //! (`db-protocol`) and is one more driver of the data sources — the explorer never knows
 //! it's external, but for the mark the `+` menu shows.
 //!
-//! Lazy: the manifests are read the first time a driver is asked for
-//! ([`database::drivers::register_discovery`]), nothing is started then; a driver's
+//! Lazy: the manifests are read the first time a driver is asked for (the
+//! [`database::DriverSource`] it contributes), nothing is started then; a driver's
 //! program runs only while a session of it is open. A manifest naming one of the app's own
 //! drivers is left out (it never takes its place), one that can't be read is said in the
 //! log.
@@ -17,7 +17,9 @@ use db_protocol::dto;
 use db_protocol::manifest::{self, ProgramLaunch};
 use extensions::{Module, ModuleContext, ModuleError, ModuleId, ModuleManifest};
 use ui_components::data_grid::CellClass;
-use ui_components::data_grid::value_editor::{self, ValueEditorSpec, ValueFormat};
+use ui_components::data_grid::value_editor::{
+    ValueEditorProvider, ValueEditorSource, ValueEditorSpec, ValueFormat,
+};
 
 /// The module's id.
 pub const MODULE_ID: &str = "database.external";
@@ -77,10 +79,11 @@ pub fn value_editor(declared: &dto::ValueEditor) -> ValueEditorSpec {
     spec
 }
 
-/// Registers the drivers installed under `dir` (their factories, their files, their
-/// value editors): the ids of those registered.
-pub fn install(dir: &Path) -> Vec<String> {
-    let mut installed = Vec::new();
+/// What the drivers installed under `dir` bring: their factories and files, and their value
+/// editors.
+pub fn install(dir: &Path) -> (database::Found, Vec<ValueEditorSpec>) {
+    let mut installed = database::Found::default();
+    let mut editors = Vec::new();
     for found in manifest::discover(dir) {
         let driver = match found {
             Ok(driver) => driver,
@@ -91,21 +94,49 @@ pub fn install(dir: &Path) -> Vec<String> {
         };
         let m = &driver.manifest;
         let id = m.driver.id.clone();
-        if database::drivers::is_registered(&id) {
-            tracing::warn!(driver = %id, "an installed driver has the id of one already there: left out");
-            continue;
-        }
-        database::drivers::register(manifest::factory(m, Arc::new(ProgramLaunch::of(&driver))));
+        installed.factories.push(manifest::factory(m, Arc::new(ProgramLaunch::of(&driver))));
         if let Some(files) = manifest::files(m) {
-            database::drivers::register_files(files);
+            installed.files.push(files);
         }
-        for editor in &m.driver.value_editors {
-            value_editor::register(Arc::new(value_editor(editor)));
-        }
+        editors.extend(m.driver.value_editors.iter().map(value_editor));
         tracing::debug!(driver = %id, dir = %driver.dir.display(), "an external driver installed");
-        installed.push(id);
     }
-    installed
+    (installed, editors)
+}
+
+/// The drivers installed apart, found the first time the drivers are asked for (their
+/// manifests read then, once), kept after.
+struct Installed {
+    dir: PathBuf,
+    found: std::sync::OnceLock<(database::Found, Vec<ValueEditorSpec>)>,
+}
+
+impl Installed {
+    fn read(&self) -> &(database::Found, Vec<ValueEditorSpec>) {
+        self.found.get_or_init(|| install(&self.dir))
+    }
+}
+
+impl std::fmt::Debug for Installed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Installed").field("dir", &self.dir).finish_non_exhaustive()
+    }
+}
+
+impl database::DriverSource for Installed {
+    fn found(&self) -> database::Found {
+        self.read().0.clone()
+    }
+}
+
+/// Only what's read already: asked as a grid's cell is edited (on the UI thread), never the
+/// first read of the drivers' folder. A driver's own editors matter only for its data, and
+/// connecting with it has read them.
+impl ValueEditorSource for Installed {
+    fn editors(&self) -> Vec<Arc<dyn ValueEditorProvider>> {
+        let Some((_, editors)) = self.found.get() else { return Vec::new() };
+        editors.iter().map(|e| Arc::new(e.clone()) as Arc<dyn ValueEditorProvider>).collect()
+    }
 }
 
 #[derive(Debug, Default)]
@@ -116,12 +147,12 @@ impl Module for DatabaseExternalModule {
         &MANIFEST
     }
 
-    fn activate(&self, _ctx: &mut ModuleContext<'_>) -> Result<(), ModuleError> {
+    fn activate(&self, ctx: &mut ModuleContext<'_>) -> Result<(), ModuleError> {
         // Read the first time a driver is asked for, not now.
         if let Some(dir) = drivers_dir() {
-            database::drivers::register_discovery(move || {
-                install(&dir);
-            });
+            let installed = Arc::new(Installed { dir, found: std::sync::OnceLock::new() });
+            ctx.contribute::<Arc<dyn database::DriverSource>>(installed.clone());
+            ctx.contribute::<Arc<dyn ValueEditorSource>>(installed);
         }
         Ok(())
     }

@@ -16,8 +16,7 @@ use crate::worker::{Request, Response, Source};
 /// Runs `request` on `session`.
 pub(crate) fn run(
     session: &mut dyn Session,
-    request: &Request,
-    source: &Source,
+    (request, source): (&Request, &Source),
     cancel: &Cancel,
 ) -> Result<Response, DbError> {
     match request {
@@ -29,26 +28,26 @@ pub(crate) fn run(
         }
         Request::Structure(table) => session.structure(table).map(Response::Structure),
         Request::Count { table, filter } => {
-            count(session, source, table, filter.as_ref(), cancel).map(Response::Count)
+            count((session, cancel), (source, table, filter.as_ref())).map(Response::Count)
         }
         Request::RowCount(table) => {
-            count(session, source, table, None, cancel).map(Response::Count)
+            count((session, cancel), (source, table, None)).map(Response::Count)
         }
         Request::ReadPage { table, page, .. } => {
             let mut rows = Collect::default();
-            session.read(table, page, &mut rows, cancel)?;
+            session.read((table, page), (&mut rows, cancel))?;
             if cancel.is_cancelled() {
                 return Err(DbError::Cancelled);
             }
             Ok(Response::Page(rows.into()))
         }
-        Request::Apply(set) => apply(session, source, set, cancel).map(Response::Applied),
+        Request::Apply(set) => apply(session, source, (set, cancel)).map(Response::Applied),
         Request::Alter(changes) => {
-            alter(session, source, changes, None, cancel).map(Response::Applied)
+            alter((session, cancel), (source, changes, None)).map(Response::Applied)
         }
         Request::PlanAlter(changes) => plan(session, source, changes).map(Response::Plan),
         Request::AlterAsShown { changes, shown } => {
-            alter(session, source, changes, Some(shown.as_ref()), cancel).map(Response::Applied)
+            alter((session, cancel), (source, changes, Some(shown.as_ref()))).map(Response::Applied)
         }
         Request::CatalogDdl(sql) => {
             writable(source)?;
@@ -84,11 +83,8 @@ pub(crate) fn changed_tables(request: &Request) -> Vec<(TableRef, bool)> {
 }
 
 fn count(
-    session: &mut dyn Session,
-    source: &Source,
-    table: &TableRef,
-    filter: Option<&Filter>,
-    cancel: &Cancel,
+    (session, cancel): (&mut dyn Session, &Cancel),
+    (source, table, filter): (&Source, &TableRef, Option<&Filter>),
 ) -> Result<u64, DbError> {
     let Some(dialect) = dialect(session, source) else {
         return session.count(table, filter, cancel);
@@ -123,8 +119,7 @@ fn writable(source: &Source) -> Result<(), DbError> {
 fn apply(
     session: &mut dyn Session,
     source: &Source,
-    set: &ChangeSet,
-    cancel: &Cancel,
+    (set, cancel): (&ChangeSet, &Cancel),
 ) -> Result<Applied, DbError> {
     writable(source)?;
     if !source.capabilities.edit_rows {
@@ -177,11 +172,8 @@ fn plan(
 /// Makes `changes`: with `shown` (what the user saw), only if planning them again gives
 /// exactly that script.
 fn alter(
-    session: &mut dyn Session,
-    source: &Source,
-    changes: &[SchemaChange],
-    shown: Option<Option<&Script>>,
-    cancel: &Cancel,
+    (session, cancel): (&mut dyn Session, &Cancel),
+    (source, changes, shown): (&Source, &[SchemaChange], Option<Option<&Script>>),
 ) -> Result<Applied, DbError> {
     alterable(source, changes)?;
     if changes.is_empty() {
@@ -218,9 +210,13 @@ pub fn run_script(
     script: &Script,
     cancel: &Cancel,
 ) -> Result<Applied, DbError> {
-    transaction::run(session, script, cancel, &mut |sql, e| {
-        tracing::warn!(%sql, error = %e, "a statement around a transaction failed");
-    })
+    transaction::run(
+        session,
+        script,
+        (cancel, &mut |sql, e| {
+            tracing::warn!(%sql, error = %e, "a statement around a transaction failed");
+        }),
+    )
 }
 
 /// The first value of the first row (a count).

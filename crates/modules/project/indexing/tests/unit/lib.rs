@@ -73,7 +73,7 @@ impl code_intelligence::LanguageIntelligence for Fake {
 #[test]
 fn an_index_opens_follows_its_project_and_reports_itself() {
     let dir = std::env::temp_dir().join(format!("indexing-module-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
+    kernel::scratch::remove_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("a.fk"), "class Alpha\n").unwrap();
     let dir = dir.canonicalize().unwrap();
@@ -90,14 +90,12 @@ fn an_index_opens_follows_its_project_and_reports_itself() {
         })
         .unwrap();
     let wait = |done: &dyn Fn() -> bool| {
-        let started = std::time::Instant::now();
-        while started.elapsed() < std::time::Duration::from_secs(10) {
+        kernel::eventually::until(std::time::Duration::from_secs(10), || {
             if done() {
                 return true;
             }
-            std::thread::sleep(std::time::Duration::from_millis(10));
-        }
-        false
+            false
+        })
     };
     let declares = |name: &str| {
         index
@@ -136,7 +134,7 @@ fn an_index_opens_follows_its_project_and_reports_itself() {
     let build = part.activities.iter().find(|a| a.kind == ActivityKind::Index).expect("its build");
     assert_eq!((build.project, build.running()), (Some(id), false));
     drop(index);
-    let _ = std::fs::remove_dir_all(&dir);
+    kernel::scratch::remove_all(&dir);
 }
 
 #[test]
@@ -151,7 +149,7 @@ fn a_selection_on_one_line_fills_the_search() {
 #[test]
 fn a_left_project_rests_until_it_comes_forward() {
     let dir = std::env::temp_dir().join(format!("indexing-left-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
+    kernel::scratch::remove_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("a.fk"), "class Alpha\n").unwrap();
     let dir = dir.canonicalize().unwrap();
@@ -177,14 +175,12 @@ fn a_left_project_rests_until_it_comes_forward() {
             .any(|(_, f)| f.symbols.iter().any(|s| s.name == "Alpha".into()))
     };
     let wait = |done: &dyn Fn() -> bool| {
-        let started = std::time::Instant::now();
-        while started.elapsed() < std::time::Duration::from_secs(10) {
+        kernel::eventually::until(std::time::Duration::from_secs(10), || {
             if done() {
                 return true;
             }
-            std::thread::sleep(std::time::Duration::from_millis(5));
-        }
-        false
+            false
+        })
     };
     assert!(wait(&|| declares() && !index.is_busy()), "built");
     assert!(wait(&|| !declares()), "rested once left");
@@ -197,5 +193,5 @@ fn a_left_project_rests_until_it_comes_forward() {
     std::thread::sleep(std::time::Duration::from_millis(50));
     assert!(declares());
     drop(index);
-    let _ = std::fs::remove_dir_all(&dir);
+    kernel::scratch::remove_all(&dir);
 }

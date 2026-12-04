@@ -80,7 +80,8 @@ fn only_what_a_comment_writes_as_code_leads_somewhere() {
     }
     let path = std::path::Path::new("/p/start.js");
     let found = |at: usize| {
-        let found = code_intelligence::definition(&js, &index, path, text, at, &Project::none());
+        let found =
+            code_intelligence::definition((&js, &index, &Project::none()), (path, text), at);
         found.first().map(|l| (l.path.display().to_string(), l.offset))
     };
     assert_eq!(found(text.find("runtime.").unwrap() + 2), None, "a word of the text");

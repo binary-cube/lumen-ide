@@ -54,19 +54,36 @@ fn contributes_the_provider_and_the_git_menu() {
     assert_eq!(label.len(), 1);
     assert_eq!(label[0].command, SWITCH_BRANCH);
     assert_eq!(contributions.take::<Arc<dyn ProjectService>>().len(), 1);
-    // The Git menu: the repository's operations everywhere, a file's where there's one.
+    // The Git menu (plan 108): a file's operations on a file; the repository's only where
+    // Git is the subject (its button, the project's root), never on a file or a folder.
     let menus = contributions.take::<MenuContribution>();
     assert_eq!(menus.len(), 1);
-    let rows = menus[0].rows_in(MenuPlace::TreeFolder, &|_| true);
-    assert!(rows.contains(&MenuRow::Command(PULL, EVERYWHERE)));
-    assert!(!rows.iter().any(|r| matches!(r, MenuRow::Command(id, _) if *id == FILE_HISTORY)));
+    let on = |place, target: workbench_model::Target| {
+        let context = workbench_model::ActionContext::new(place, vec![target]);
+        menus[0]
+            .rows_in(&context, &|_| true)
+            .iter()
+            .filter_map(MenuRow::command)
+            .collect::<Vec<_>>()
+    };
+    let folder = on(MenuPlace::TreeFolder, workbench_model::Target::new("/p/src".into(), true));
+    assert!(!folder.contains(&PULL) && !folder.contains(&FILE_HISTORY), "{folder:?}");
+    let file = on(MenuPlace::TreeFile, workbench_model::Target::new("/p/a.php".into(), false));
+    assert!(file.contains(&FILE_HISTORY) && !file.contains(&PULL) && !file.contains(&COMMIT));
+    let root =
+        workbench_model::Target::new("/p".into(), true).of_kind(workbench_model::kinds::ROOT);
+    let root = on(MenuPlace::TreeFolder, root);
+    assert!(root.contains(&PULL) && root.contains(&COMMIT), "{root:?}");
     assert!(commands.iter().all(|c| c.spec.menu.is_some()
         || [RELOAD_LOG, COMMIT_NOW, POP_SWITCH_STASH].contains(&c.spec.id)));
     // The button's menu: the log first; the changes aren't in it (the Commit tab shows
     // them), only in the command palette.
-    let strip = menus[0].rows_in(MenuPlace::ToolStrip, &|_| true);
-    assert_eq!(strip[0], MenuRow::Command(SHOW_LOG, &[MenuPlace::ToolStrip]));
-    assert!(!strip.contains(&MenuRow::Command(SHOW_CHANGES, &[MenuPlace::ToolStrip])));
+    let button = workbench_model::ActionContext::empty(MenuPlace::ToolStrip).about("git");
+    let strip: Vec<_> =
+        menus[0].rows_in(&button, &|_| true).iter().filter_map(MenuRow::command).collect();
+    assert_eq!(strip.first(), Some(&SHOW_LOG));
+    assert!(!strip.contains(&SHOW_CHANGES) && !strip.contains(&FILE_HISTORY), "{strip:?}");
+    assert!(strip.contains(&PULL));
 }
 
 #[test]
@@ -81,19 +98,15 @@ fn opens_this_repository_and_nothing_elsewhere() {
 }
 
 mod commit_view_tests {
+    use ui_components::TextEditing;
     use ui_components::{Viewer, ViewerKey};
 
-    use crate::commit_view::{CommitData, CommitView};
     use crate::fake::FakeRepository;
+    use crate::views::commit_view::{CommitData, CommitView};
 
     /// Polled until nothing is waited for (at most 5 s).
     fn settle(view: &mut CommitView) {
-        for _ in 0..1000 {
-            if !view.poll() {
-                return;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(5));
-        }
+        kernel::eventually::until(std::time::Duration::from_secs(5), || !view.poll());
     }
 
     #[test]

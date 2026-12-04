@@ -123,7 +123,7 @@ impl LanguageIntelligence for HtmlIntelligence {
             return code_intelligence::StatementMove::Lines;
         }
         match parser.parse(text, None) {
-            Some(tree) => syntax_ts::statement_move(&tree, text, lines, up, MOVED_WHOLE),
+            Some(tree) => syntax_ts::statement_move((&tree, text), (lines, up), MOVED_WHOLE),
             None => code_intelligence::StatementMove::Lines,
         }
     }

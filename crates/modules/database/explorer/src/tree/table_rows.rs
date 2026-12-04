@@ -14,17 +14,14 @@ impl SourceTree {
     /// under `parent` (the source's row, or its database's).
     pub(super) fn schema_rows(
         &self,
-        source: &TreeSource,
-        parent: &NodeKey,
-        tables: &[TableInfo],
-        filter: &ListFilter,
-        words: &Words,
+        (source, (parent, tables)): (&TreeSource, (&NodeKey, &[TableInfo])),
+        (filter, words): (&ListFilter, &Words),
         out: &mut Vec<Row>,
     ) {
         let id = source.id;
         let filtering = !filter.is_empty();
         if tables.is_empty() {
-            out.push(status(parent, 1, RowKind::Hint, &words.no_tables));
+            out.push(status((parent, 1), (RowKind::Hint, &words.no_tables)));
             return;
         }
         // The tables by schema, in the order the schemas first come, grouped in one pass
@@ -70,7 +67,7 @@ impl SourceTree {
                     let mut rows = Vec::new();
                     if group_open {
                         for info in &listed {
-                            self.table_rows(id, info, depth + 1, filter, words, &mut rows);
+                            self.table_rows((id, (info, depth + 1)), (filter, words), &mut rows);
                         }
                     }
                     if filtering && rows.is_empty() && !filter.matches(label) {
@@ -118,11 +115,8 @@ impl SourceTree {
     /// A table and, opened, its structure's parts.
     pub(super) fn table_rows(
         &self,
-        id: DataSourceId,
-        info: &TableInfo,
-        depth: u16,
-        filter: &ListFilter,
-        words: &Words,
+        (id, (info, depth)): (DataSourceId, (&TableInfo, u16)),
+        (filter, words): (&ListFilter, &Words),
         out: &mut Vec<Row>,
     ) {
         // Named like the filter: its parts as without one.
@@ -138,12 +132,12 @@ impl SourceTree {
         if open {
             match load {
                 Some(Load::Ready(s)) => {
-                    self.part_rows(id, info, s, depth + 1, (filter, words), &mut children)
+                    self.part_rows((id, info, s, depth + 1), (filter, words), &mut children)
                 }
                 Some(Load::Failed(why)) => {
-                    children.push(status(&key, depth + 1, RowKind::Error, why))
+                    children.push(status((&key, depth + 1), (RowKind::Error, why)))
                 }
-                _ => children.push(status(&key, depth + 1, RowKind::Loading, &words.loading)),
+                _ => children.push(status((&key, depth + 1), (RowKind::Loading, &words.loading))),
             }
         }
         if filtering {
@@ -170,10 +164,7 @@ impl SourceTree {
     /// A table's columns, indexes and foreign keys (each part only when it has some).
     fn part_rows(
         &self,
-        id: DataSourceId,
-        info: &TableInfo,
-        s: &Structure,
-        depth: u16,
+        (id, info, s, depth): (DataSourceId, &TableInfo, &Structure, u16),
         (filter, words): (&ListFilter, &Words),
         out: &mut Vec<Row>,
     ) {

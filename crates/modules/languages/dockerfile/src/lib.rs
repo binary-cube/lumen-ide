@@ -34,10 +34,7 @@ impl Module for DockerfileModule {
         ctx.contribute(descriptor());
         ctx.contribute(grammar());
         // Its language server, as data (started, if chosen, by the language servers' module).
-        ctx.contribute(code_intelligence::servers::ServerData {
-            module: "lang.dockerfile",
-            toml: include_str!("../data/language-servers.toml"),
-        });
+        ctx.contribute(SERVERS);
         // Docker Compose's interpolation (`${TAG:-latest}`, `$PORT`), from its `.env` file
         // or the shell: not flagged when no `.env` file defines it.
         ctx.contribute(
@@ -78,6 +75,14 @@ pub fn grammar() -> Grammar {
         own_errors: true,
     }
 }
+
+/// Its language server's description, the one way it reaches the language servers' module
+/// (as data, contributed: started, if chosen, by that module).
+pub(crate) const SERVERS: code_intelligence::servers::ServerData =
+    code_intelligence::servers::ServerData {
+        module: "lang.dockerfile",
+        toml: include_str!("../data/language-servers.toml"),
+    };
 
 #[cfg(test)]
 #[path = "../tests/unit/lib.rs"]

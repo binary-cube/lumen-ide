@@ -1,0 +1,17 @@
+[package]
+name = "task-manager-domain"
+description = "The Task Manager's domain: what a look finds (the frame), the values over time (the history) and how the parts are grouped. Pure."
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+kernel.workspace = true
+workbench-model.workspace = true
+i18n.workspace = true
+
+[lints]
+workspace = true

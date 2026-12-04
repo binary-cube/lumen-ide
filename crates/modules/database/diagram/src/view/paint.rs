@@ -3,6 +3,8 @@
 //! the lines lit (the selected table's, the hovered one's, the line selected or under the
 //! mouse) placed where they cover no card, and a line's popover over everything.
 
+mod relations;
+mod toolbar;
 use database::TableKind;
 use database::diagram::{Cardinality, GraphTable, Link, Origin, SchemaGraph};
 use database::relations::{Confidence, RelationKinds, VirtualKey};
@@ -13,6 +15,7 @@ use ui_components::diagram::{
     self, CardFonts, CardLook, Dir, EdgeStyle, Head, Header, ROW_H, Row, clamp_into, clear_of,
     contains_rect,
 };
+use ui_components::ds::ScenePen;
 use ui_components::ds::{self, ButtonKind, ButtonSpec, Ctx, Pen, Tone, button_size, radius};
 use ui_components::{Palette, ViewerPaint};
 use ui_kit::{draw_icon, draw_text};
@@ -79,7 +82,7 @@ impl RelationsView {
                 .or(self.focus)
                 .and_then(|t| self.layout.card_of(t))
                 .map(|c| self.layout.layout.cards[c].rect);
-            self.view.fit(self.layout.layout.bounds, focus, FIT_MIN, FIT_MAX);
+            self.view.fit(self.layout.layout.bounds, focus, (FIT_MIN, FIT_MAX));
         }
         self.hits.clear();
         self.tips.clear();
@@ -92,9 +95,7 @@ impl RelationsView {
         let message = match (&self.graph, &self.error) {
             (_, Some(error)) => Some((t("relations.failed_title"), Some(failed(error)))),
             (None, None) => {
-                let progress = self.reading.as_ref().map(|r| {
-                    (r.progress.0.load(Ordering::Relaxed), r.progress.1.load(Ordering::Relaxed))
-                });
+                let progress = self.schema.model().progress();
                 let detail = progress.filter(|(_, total)| *total > 0).map(|(done, total)| {
                     tr!("relations.read_progress", done = done, total = total)
                 });
@@ -103,490 +104,44 @@ impl RelationsView {
             (Some(graph), None) if graph.tables.is_empty() => {
                 Some((t("relations.no_tables"), None))
             }
-            (Some(_), None) if self.shown.tables.is_empty() && self.laying.is_none() => {
+            (Some(_), None)
+                if self.shown.tables.is_empty() && self.schema.model().laying.is_none() =>
+            {
                 Some((t("relations.no_match"), None))
             }
             _ => None,
         };
         if let Some((title, detail)) = message {
             let layer = ctx.scene.push_layer(Some(b));
-            ds::empty_state(layer, ctx.text, &ds, area, &title, detail.as_deref());
+            ds::empty_state(
+                &mut Pen { layer, text: ctx.text, icons: ctx.icons, ds: &ds },
+                area,
+                (&title, detail.as_deref()),
+            );
         } else if self.graph.is_some() {
             // The graph the layout was made from (a decision's new one is laid out next).
             let graph = Arc::clone(&self.drawn);
-            self.paint_diagram(&graph, &ds, ctx.text, ctx.scene, ctx.icons, area);
-            self.paint_controls(&ds, ctx.text, ctx.scene, ctx.icons, area);
+            self.paint_diagram((&graph, area), &ds, (ctx.text, ctx.scene, ctx.icons));
+            self.paint_controls(
+                &mut ScenePen { scene: ctx.scene, text: ctx.text, icons: ctx.icons, ds: &ds },
+                area,
+            );
             if self.list_open {
-                self.paint_list(&ds, ctx.text, ctx.scene, ctx.icons, area);
-            }
-            self.paint_popover(&ds, ctx.text, ctx.scene, ctx.icons, area);
-        }
-        self.paint_toolbar(&ds, ctx.text, ctx.scene, ctx.icons, b, ctx.focused);
-    }
-
-    /// The tables touched by the lines shown with their labels: the one selected, the one
-    /// under the mouse.
-    fn lit(&self) -> [Option<usize>; 2] {
-        [self.selected, self.hover.and_then(Hit::table)]
-    }
-
-    fn paint_diagram(
-        &mut self,
-        graph: &SchemaGraph,
-        ds: &Ctx<'_>,
-        text: &mut TextSystem,
-        scene: &mut render_api::Scene,
-        icons: &icons::Icons,
-        area: Rect,
-    ) {
-        let p = ds.palette;
-        let k = self.view.k();
-        let layout = Arc::clone(&self.layout);
-        // What of the diagram is in view (a line or a card outside it isn't drawn).
-        let (a, z) = (
-            self.view.to_diagram(Point::new(area.min_x(), area.min_y())),
-            self.view.to_diagram(Point::new(area.max_x(), area.max_y())),
-        );
-        let seen = Rect::new(a.x - 4.0, a.y - 4.0, z.x - a.x + 8.0, z.y - a.y + 8.0);
-        let lit = self.lit();
-        // The lines asked for: the one selected, the one under the mouse.
-        let picked = self.edge.as_ref().and_then(|e| e.find(graph));
-        let hovered = match self.hover {
-            Some(Hit::Edge(l)) => Some(l),
-            _ => None,
-        };
-        let asked = |l: usize| Some(l) == picked || Some(l) == hovered;
-        let touches = |l: &Link| lit.iter().flatten().any(|&t| l.from == t || l.to == t);
-
-        let edges = scene.push_layer(Some(area));
-        // Those lit: (their place in the edges, their color), the lines asked for first.
-        let mut labelled: Vec<(usize, Rgba)> = Vec::new();
-        for (e, edge) in layout.layout.edges.iter().enumerate() {
-            let Some(link) = graph.links.get(edge.kind) else { continue };
-            let hot = touches(link) || asked(edge.kind);
-            if !hot && edge.bounds().intersect(&seen).is_none() {
-                continue;
-            }
-            let style = edge_style(link.origin, hot, p);
-            let color = style.color;
-            let points: Vec<Point> = edge.points.iter().map(|&q| self.view.to_screen(q)).collect();
-            let mut wide = style;
-            if asked(edge.kind) {
-                // The line asked for, thicker under its own.
-                wide.color = color.with_alpha(0.25);
-                wide.dashed = false;
-                wide.head = Head::None;
-                let w = (5.0 * k).max(3.0 * self.view.scale);
-                for pair in points.windows(2) {
-                    diagram::segment(edges, pair[0], pair[1], w, false, wide.color);
-                }
-            }
-            diagram::edge(edges, &points, edge.dir, k, style);
-            if hot && (asked(edge.kind) || labelled.len() < LABELS) {
-                labelled.push((e, color));
-            }
-        }
-        labelled.sort_by_key(|&(e, _)| {
-            let link = layout.layout.edges[e].kind;
-            (Some(link) != picked, Some(link) != hovered)
-        });
-
-        let fonts = CardFonts::new(p, k);
-        let rows = self.view.zoom >= ROWS_FROM;
-        let layer = scene.push_layer(Some(area));
-        for (c, card) in layout.layout.cards.iter().enumerate() {
-            if card.rect.intersect(&seen).is_none() {
-                continue;
-            }
-            let Some(table) = graph.tables.get(card.node) else { continue };
-            let r = self.view.rect_to_screen(card.rect);
-            let t = card.node;
-            let hovered = self.hover.and_then(Hit::table) == Some(t);
-            let look = CardLook { focus: self.selected == Some(t), hovered, muted: table.external };
-            diagram::card_frame(layer, ds, r, look, k, self.view.zoom, self.view.scale);
-            let header =
-                card_header(Pen { layer, text, ds }, &fonts, self.several_schemas, table, r, k);
-            self.hits.push((header, Hit::Card(t)));
-            if !rows || card.shown + card.more == 0 {
-                continue;
-            }
-            diagram::header_divider(layer, ds, r, header);
-            let row_h = ROW_H * k;
-            let mut y = header.max_y() + 4.0 * k;
-            for &column in &layout.rows[c] {
-                let hit = Hit::Row(t, column);
-                let rect = self.paint_row(
-                    Pen { layer, text, ds },
-                    icons,
-                    &fonts,
-                    (graph, t, column),
-                    (r, y, row_h, k),
-                    self.hover == Some(hit),
+                self.paint_list(
+                    &mut ScenePen { scene: ctx.scene, text: ctx.text, icons: ctx.icons, ds: &ds },
+                    area,
                 );
-                self.hits.push((rect, hit));
-                y += row_h;
             }
-            if card.more > 0 {
-                let more = tr!("relations.more", count = card.more);
-                diagram::more_row(Pen { layer, text, ds }, &fonts.sub, r, y, row_h, k, &more);
-            }
+            self.paint_popover(
+                &mut ScenePen { scene: ctx.scene, text: ctx.text, icons: ctx.icons, ds: &ds },
+                area,
+            );
         }
-
-        // Over the cards: how many rows meet at each end, and what joins them.
-        let labels = scene.push_layer(Some(area));
-        if k >= 0.45 {
-            for &(e, color) in &labelled {
-                let edge = &layout.layout.edges[e];
-                let Some(link) = graph.links.get(edge.kind) else { continue };
-                let points: Vec<Point> =
-                    edge.points.iter().map(|&q| self.view.to_screen(q)).collect();
-                let pen = Pen { layer: labels, text, ds };
-                cardinality(pen, &points, edge.dir, k, link.cardinality, color);
-            }
-        }
-        // Labels: the lines asked for whole, the others short; zoomed far out, only those
-        // asked for.
-        let lines: Vec<(usize, bool)> = labelled
-            .iter()
-            .map(|&(e, _)| (e, asked(layout.layout.edges[e].kind)))
-            .filter(|&(_, whole)| whole || self.view.zoom >= LABEL_ZOOM)
-            .collect();
-        let font = Font::new(
-            p.ui_font.clone(),
-            ((p.ui_font_size - LABEL_FONT) * k).round().max((LABEL_MIN * ds.scale).round()),
+        self.paint_toolbar(
+            &mut ScenePen { scene: ctx.scene, text: ctx.text, icons: ctx.icons, ds: &ds },
+            b,
+            ctx.focused,
         );
-        self.place_labels(graph, &layout, lines, &font, text, ds);
-        let colors: std::collections::HashMap<usize, Rgba> = labelled.iter().copied().collect();
-        let visible = self.view.visible();
-        let mut drawn: Vec<Rect> = Vec::new();
-        let items = std::mem::take(&mut self.labels.items);
-        // The line whose popover is open: the popover says it.
-        let told = self.popover.as_ref().and_then(|(e, _)| e.find(graph));
-        for item in items.iter().filter(|i| Some(i.link) != told) {
-            let screen = |r: Rect| self.view.rect_to_screen(r);
-            let free = |r: Rect, drawn: &[Rect]| contains_rect(visible, r) && clear_of(r, drawn);
-            let mut at = item.chosen.map(|i| screen(item.spots[i])).filter(|&r| free(r, &drawn));
-            if at.is_none() && item.chosen.is_some() {
-                // Out of view: another of its spots that is in it, else kept in view.
-                at = item
-                    .spots
-                    .iter()
-                    .zip(&item.clear)
-                    .filter(|(_, clear)| **clear)
-                    .map(|(&r, _)| screen(r))
-                    .find(|&r| free(r, &drawn));
-                if at.is_none() {
-                    let r = clamp_into(screen(item.spots[item.chosen.unwrap_or(0)]), visible);
-                    let (a, z) = (
-                        self.view.to_diagram(Point::new(r.min_x(), r.min_y())),
-                        self.view.to_diagram(Point::new(r.max_x(), r.max_y())),
-                    );
-                    let back = Rect::new(a.x, a.y, z.x - a.x, z.y - a.y);
-                    let edge = layout.layout.edges[item.edge].bounds();
-                    let near = diagram::inflate(edge, 40.0).intersect(&back).is_some();
-                    if near && clear_of(back, &self.labels.cards) && clear_of(r, &drawn) {
-                        at = Some(r);
-                    }
-                }
-            }
-            // The line asked for: its label shown whatever it covers.
-            if at.is_none() && item.whole {
-                let best = item.chosen.or_else(|| item.clear.iter().position(|c| *c));
-                let r = screen(item.spots[best.unwrap_or(0)]);
-                at = Some(clamp_into(r, visible));
-            }
-            let Some(r) = at else { continue };
-            let color = colors.get(&item.edge).copied().unwrap_or(p.text_muted);
-            label(Pen { layer: labels, text, ds }, r, &item.text, &font, color, item.whole);
-            drawn.push(r);
-            self.hits.push((r, Hit::Edge(item.link)));
-        }
-        self.labels.items = items;
-    }
-
-    /// The labels of `lines` placed (diagram space) unless they were for the same layout,
-    /// lines and zoom.
-    fn place_labels(
-        &mut self,
-        graph: &SchemaGraph,
-        layout: &DiagramLayout,
-        lines: Vec<(usize, bool)>,
-        font: &Font,
-        text: &mut TextSystem,
-        ds: &Ctx<'_>,
-    ) {
-        let k = self.view.k();
-        let key = LabelKey {
-            layout: self.layout_generation,
-            lines,
-            font: font.size.to_bits(),
-            k: k.to_bits(),
-        };
-        if self.labels.key.as_ref() == Some(&key) {
-            return;
-        }
-        // A card's margin: a label never touches it.
-        let margin = 4.0;
-        if self.labels.key.as_ref().is_none_or(|old| old.layout != key.layout) {
-            self.labels.cards =
-                layout.layout.cards.iter().map(|c| diagram::inflate(c.rect, margin)).collect();
-        }
-        let mut items = Vec::with_capacity(key.lines.len());
-        for &(e, whole) in &key.lines {
-            let edge = &layout.layout.edges[e];
-            let Some(link) = graph.links.get(edge.kind) else { continue };
-            let label = if whole { whole_label(graph, link) } else { short_label(graph, link) };
-            let shaped = text.shape_line(&label, font);
-            let (w, h) = (shaped.width + font.size * 1.1, (font.size * 1.75).round());
-            let spots = diagram::label_spots(&edge.points, (w / k, h / k), ds.px(5.0) / k);
-            let clear = spots.iter().map(|&r| clear_of(r, &self.labels.cards)).collect();
-            items.push(Label {
-                edge: e,
-                link: edge.kind,
-                text: label,
-                whole,
-                spots,
-                clear,
-                chosen: None,
-            });
-        }
-        let spots: Vec<Vec<Rect>> = items.iter().map(|i| i.spots.clone()).collect();
-        for (item, chosen) in
-            items.iter_mut().zip(diagram::place_labels(&spots, &self.labels.cards))
-        {
-            item.chosen = chosen;
-        }
-        self.labels.items = items;
-        self.labels.key = Some(key);
-    }
-
-    /// A column's row: its key's mark (the primary key's, a foreign key's), its name, its
-    /// type (or the table it points to). Returns its rectangle.
-    fn paint_row(
-        &self,
-        pen: Pen<'_, '_>,
-        icons: &icons::Icons,
-        fonts: &CardFonts,
-        (graph, t, column): (&SchemaGraph, usize, usize),
-        (r, y, row_h, k): (Rect, f32, f32, f32),
-        hovered: bool,
-    ) -> Rect {
-        let Pen { layer, text, ds } = pen;
-        let p = ds.palette;
-        let table = &graph.tables[t];
-        let Some(c) = table.structure.columns.get(column) else { return Rect::default() };
-        // The link it starts (among those shown), its color its kind's.
-        let link = self
-            .row_links
-            .get(&t)
-            .and_then(|columns| columns.get(c.name.as_str()))
-            .and_then(|&l| graph.links.get(l));
-        let points_to = link.and_then(|l| graph.tables.get(l.to));
-        let tint = link.map_or(p.accent, |l| match l.origin {
-            Origin::Real => p.accent,
-            _ => edge_style(l.origin, true, p).color,
-        });
-        let target = points_to.map(|to| format!("→ {}", to.table().name));
-        let declared = c.declared_type.to_lowercase();
-        let detail = match &target {
-            Some(target) => Some((target.as_str(), tint)),
-            None if declared.is_empty() => None,
-            None => Some((declared.as_str(), p.text_muted)),
-        };
-        let keyed = c.in_key || points_to.is_some();
-        let row = Row {
-            mark: "",
-            mark_color: p.text_muted,
-            label: &c.name,
-            color: if keyed { p.text } else { p.text.with_alpha(0.8) },
-            detail,
-            hovered,
-        };
-        let (rect, _) = diagram::card_row(Pen { layer, text, ds }, &fonts.row, r, y, row_h, k, row);
-        let icon = if c.in_key {
-            Some(("key", p.terminal_ansi[3]))
-        } else if points_to.is_some() {
-            Some(("key-foreign", tint))
-        } else {
-            None
-        };
-        if let Some((name, color)) = icon
-            && let Some(id) = icons.id(name)
-        {
-            let size = (11.0 * k).round().max(4.0);
-            let at = Rect::new(r.min_x() + 11.0 * k, y + (row_h - size) / 2.0, size, size);
-            draw_icon(layer, icons, id, at, color);
-        }
-        rect
-    }
-
-    fn paint_toolbar(
-        &mut self,
-        ds: &Ctx<'_>,
-        text: &mut TextSystem,
-        scene: &mut render_api::Scene,
-        icons: &icons::Icons,
-        b: Rect,
-        focused: bool,
-    ) {
-        let p = ds.palette;
-        let px = |v: f32| ds.px(v);
-        let layer = scene.push_layer(Some(b));
-        let bar = diagram::toolbar(layer, ds, b, TOOLBAR_H);
-        self.hits.push((bar, Hit::Bar));
-        let mid = bar.min_y() + bar.size.height / 2.0;
-        let mut x = bar.min_x() + px(20.0);
-        if !self.history.is_empty() {
-            let r = ds::square_button(ds, (x - px(6.0), mid), ds::button_size::LARGE);
-            diagram::back_button(Pen { layer, text, ds }, icons, r, self.hover == Some(Hit::Back));
-            self.hits.push((r, Hit::Back));
-            self.tip(Hit::Back, r, "relations.tip_back", Some("database.diagram_back"));
-            x = r.max_x() + px(10.0);
-        }
-        x = diagram::toolbar_title(text, layer, ds, bar, x, &t("relations.title")) + px(12.0);
-        if let Some(request) = &self.request {
-            let name = match &request.schema {
-                Some(schema) => format!("{} · {schema}", request.access.name()),
-                None => request.access.name(),
-            };
-            let spec =
-                ds::BadgeSpec { label: &name, x, mid, align_right: false, tone: Tone::Accent };
-            x = ds::badge(layer, text, ds, spec).max_x() + px(16.0);
-        }
-
-        // The legend, on the right (as room allows): the kinds of lines drawn.
-        let small = ds.ui_font(-1.5);
-        let mut right = bar.max_x() - px(20.0);
-        let legend = t("relations.legend_key");
-        let shaped = text.shape_line(&legend, &small);
-        let legend_w = shaped.width + px(40.0);
-        let extra: Vec<(String, EdgeStyle, String)> = [
-            (1, "relations.legend_virtual", "relations.tip_legend_virtual", Origin::Virtual),
-            (
-                2,
-                "relations.legend_inferred",
-                "relations.tip_legend_inferred",
-                Origin::Inferred(Confidence::High),
-            ),
-        ]
-        .into_iter()
-        .filter(|(i, ..)| self.kinds_drawn[*i])
-        .map(|(_, key, tip, origin)| (t(key), edge_style(origin, true, p), t(tip)))
-        .collect();
-
-        // The filter.
-        let field_w = px(230.0);
-        if x + field_w + px(200.0) < right {
-            let f = Rect::new(x, mid - px(16.0), field_w, px(32.0));
-            self.paint_filter(Pen { layer, text, ds }, icons, f, focused && self.typing());
-            x = f.max_x() + px(16.0);
-        }
-        // A table's neighbors: how far, and every table again.
-        if let Some(name) = self
-            .focus
-            .and_then(|f| self.graph.as_ref()?.tables.get(f))
-            .map(|t| t.table().name.clone())
-        {
-            let caption = text.shape_line(&tr!("relations.neighbors_of", table = name), &small);
-            if x + caption.width < right - px(220.0) {
-                draw_text(
-                    layer,
-                    &caption,
-                    x,
-                    ds::optical_baseline(bar.min_y(), bar.size.height, &small),
-                    p.text_muted,
-                );
-                x += caption.width + px(10.0);
-            }
-            let labels: Vec<String> = DEPTHS.iter().map(ToString::to_string).collect();
-            let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
-            let width = ds::segmented_width(text, ds, &labels);
-            let hovered = match self.hover {
-                Some(Hit::Depth(d)) => DEPTHS.iter().position(|&x| x == d),
-                _ => None,
-            };
-            let selected = DEPTHS.iter().position(|&d| d == self.depth).unwrap_or(0);
-            let spec =
-                ds::SegmentedSpec { right: x + width, mid, labels: &labels, selected, hovered };
-            for (seg, d) in ds::segmented(layer, text, ds, spec).into_iter().zip(DEPTHS) {
-                self.hits.push((seg, Hit::Depth(d)));
-                let tip = Tip::new(seg, tr!("relations.tip_depth", count = d));
-                self.tips.push((Hit::Depth(d), tip));
-            }
-            x += width + px(12.0);
-            let all = t("relations.show_all");
-            let spec = ButtonSpec::new(ButtonKind::Ghost)
-                .label(&all)
-                .tone(Tone::Accent)
-                .hovered(self.hover == Some(Hit::ShowAll));
-            let h = px(button_size::LARGE);
-            let w = ds::button_width(text, ds, &spec, h);
-            let r = Rect::new(x - px(6.0), (mid - h / 2.0).round(), w, h);
-            ds::button(layer, text, icons, ds, r, spec);
-            self.hits.push((r, Hit::ShowAll));
-            x = r.max_x() + px(16.0);
-        }
-        // The kinds besides the engine's keys, right to left, while they fit.
-        let mut room = right - legend_w - x;
-        for (label, style, tip) in extra.iter().rev() {
-            let item = text.shape_line(label, &small);
-            let w = item.width + px(40.0) + px(16.0);
-            if room < w {
-                break;
-            }
-            room -= w;
-            right -= item.width;
-            draw_text(
-                layer,
-                &item,
-                right,
-                ds::optical_baseline(bar.min_y(), bar.size.height, &small),
-                p.text_muted,
-            );
-            let x1 = right - px(8.0);
-            diagram::legend_sample(layer, ds, x1 - px(26.0), x1, mid, *style);
-            let area = Rect::new(x1 - px(26.0), mid - px(12.0), item.width + px(34.0), px(24.0));
-            self.tips.push((Hit::Bar, Tip::new(area, tip.clone())));
-            right = x1 - px(26.0) - px(16.0);
-        }
-        if right - legend_w > x {
-            right -= shaped.width;
-            draw_text(
-                layer,
-                &shaped,
-                right,
-                ds::optical_baseline(bar.min_y(), bar.size.height, &small),
-                p.text_muted,
-            );
-            let x1 = right - px(8.0);
-            let x0 = x1 - px(26.0);
-            let area = Rect::new(x0, mid - px(12.0), shaped.width + px(34.0), px(24.0));
-            self.tips.push((Hit::Bar, Tip::new(area, t("relations.tip_legend_key"))));
-            let style = EdgeStyle {
-                color: p.text_muted,
-                dashed: false,
-                head: Head::Arrow { hollow: None },
-                width: EdgeStyle::LINE,
-            };
-            diagram::legend_sample(layer, ds, x0, x1, mid, style);
-        }
-    }
-
-    /// A control's tooltip (`key` translated), with command `command`'s keys when it has
-    /// any.
-    fn tip(&mut self, hit: Hit, anchor: Rect, key: &str, command: Option<&str>) {
-        let keys = command.and_then(ui_components::shortcuts::label);
-        self.tips.push((hit, Tip::new(anchor, t(key)).with_shortcut(keys)));
-    }
-
-    /// The filter: the app's search field (the magnifier, the text or what it's for, ×
-    /// once there's text, the caret while it has the keys).
-    fn paint_filter(&mut self, pen: Pen<'_, '_>, icons: &icons::Icons, f: Rect, typing: bool) {
-        let Pen { layer, text, ds } = pen;
-        self.hits.push((f, Hit::Field));
-        self.filter_shown = true;
-        self.tip(Hit::Field, f, "relations.tip_filter", Some("database.diagram_find"));
-        self.filter.paint(layer, text, icons, ds, (f, typing), &t("relations.filter"));
     }
 }
 
@@ -645,28 +200,20 @@ fn key_label(key: &VirtualKey) -> String {
 /// A soft button's rect for `spec`, ending at `right`, centered on `mid` (as tall as the
 /// diagram's small buttons).
 fn soft_rect(
-    text: &mut TextSystem,
-    ds: &Ctx<'_>,
+    (text, ds): (&mut TextSystem, &Ctx<'_>),
     spec: &ButtonSpec<'_>,
-    right: f32,
-    mid: f32,
+    (right, mid): (f32, f32),
 ) -> Rect {
     let h = ds.px(button_size::MEDIUM);
-    let w = ds::button_width(text, ds, spec, h);
-    Rect::new((right - w).round(), (mid - h / 2.0).round(), w, h)
+    let w = ds::button_width((text, ds), spec, h);
+    Rect::new(((right - w).round(), (mid - h / 2.0).round()), (w, h))
 }
 
 impl RelationsView {
     /// Under the diagram, on its left: which relations are shown, and the list of those
     /// found from names (how many wait for a decision).
-    fn paint_controls(
-        &mut self,
-        ds: &Ctx<'_>,
-        text: &mut TextSystem,
-        scene: &mut render_api::Scene,
-        icons: &icons::Icons,
-        area: Rect,
-    ) {
+    fn paint_controls(&mut self, pen: &mut ScenePen<'_, '_>, area: Rect) {
+        let ScenePen { scene, text, icons, ds } = pen.lend();
         let p = ds.palette;
         let px = |v: f32| ds.px(v);
         let layer = scene.push_layer(Some(area));
@@ -683,11 +230,15 @@ impl RelationsView {
             .tone(tone)
             .on(self.list_open)
             .hovered(self.hover == Some(Hit::Found));
-        let found_w = ds::button_width(text, ds, &found_spec, px(button_size::MEDIUM));
+        let found_w = ds::button_width((text, ds), &found_spec, px(button_size::MEDIUM));
         let mid = area.max_y() - px(36.0);
         let left = area.min_x() + px(16.0);
-        let back = Rect::new(left, mid - px(24.0), width + found_w + px(28.0), px(48.0));
-        ds::surface_with(layer, ds, back, ds::Elevation::Low, radius::LG, p.editor_background);
+        let back = Rect::new((left, mid - px(24.0)), (width + found_w + px(28.0), px(48.0)));
+        ds::surface_with(
+            (layer, ds),
+            back,
+            ((ds::Elevation::Low, radius::LG), p.editor_background),
+        );
         self.hits.push((back, Hit::Bar));
         self.bar = back;
         let x = left + px(8.0);
@@ -699,50 +250,48 @@ impl RelationsView {
         let spec = ds::SegmentedSpec { right: x + width, mid, labels: &labels, selected, hovered };
         let kind_tips =
             ["relations.tip_kind_real", "relations.tip_kind_inferred", "relations.tip_kind_both"];
-        for ((seg, kind), tip) in
-            ds::segmented(layer, text, ds, spec).into_iter().zip(kinds).zip(kind_tips)
+        for ((seg, kind), tip) in ds::segmented(&mut Pen { layer, text, icons, ds }, spec)
+            .into_iter()
+            .zip(kinds)
+            .zip(kind_tips)
         {
             self.hits.push((seg, Hit::Kinds(kind)));
-            self.tip(Hit::Kinds(kind), seg, tip, None);
+            self.tip(Hit::Kinds(kind), seg, (tip, None));
         }
-        let r = soft_rect(text, ds, &found_spec, back.max_x() - px(8.0), mid);
-        ds::button(layer, text, icons, ds, r, found_spec);
+        let r = soft_rect((text, ds), &found_spec, (back.max_x() - px(8.0), mid));
+        ds::button(&mut Pen { layer, text, icons, ds }, r, found_spec);
         self.hits.push((r, Hit::Found));
-        self.tip(Hit::Found, r, "relations.tip_found", None);
+        self.tip(Hit::Found, r, ("relations.tip_found", None));
     }
 
     /// The list of the relations found from names, over the diagram's right side: those
     /// waiting (accept, set aside), those accepted and those set aside (each undone).
-    fn paint_list(
-        &mut self,
-        ds: &Ctx<'_>,
-        text: &mut TextSystem,
-        scene: &mut render_api::Scene,
-        icons: &icons::Icons,
-        area: Rect,
-    ) {
+    fn paint_list(&mut self, pen: &mut ScenePen<'_, '_>, area: Rect) {
+        let ScenePen { scene, text, icons, ds } = pen.lend();
         let p = ds.palette;
         let px = |v: f32| ds.px(v);
         let w = super::list_width(area.size.width, ds.scale);
         let panel = Rect::new(
-            area.max_x() - w - px(16.0),
-            area.min_y() + px(16.0),
-            w,
-            area.size.height - px(32.0),
+            (area.max_x() - w - px(16.0), area.min_y() + px(16.0)),
+            (w, area.size.height - px(32.0)),
         );
         let layer = scene.push_layer(Some(area));
-        ds::surface(layer, ds, panel, ds::Elevation::Medium, radius::LG);
+        ds::surface((layer, ds), panel, (ds::Elevation::Medium, radius::LG));
         self.hits.push((panel, Hit::List));
         let pad = px(16.0);
         let title_font = ds.ui_font(0.5).with_weight(Font::SEMIBOLD);
-        let head = Rect::new(panel.min_x(), panel.min_y(), panel.size.width, px(48.0));
+        let head = Rect::new((panel.min_x(), panel.min_y()), (panel.size.width, px(48.0)));
         let title = text.shape_line(&t("relations.found_title"), &title_font);
         draw_text(
             layer,
-            &title,
-            head.min_x() + pad,
-            ds::optical_baseline(head.min_y(), head.size.height, &title_font),
-            p.text,
+            (
+                &title,
+                (
+                    head.min_x() + pad,
+                    ds::optical_baseline(head.min_y(), head.size.height, &title_font),
+                ),
+                p.text,
+            ),
         );
         let close = ds::square_button(
             ds,
@@ -751,17 +300,15 @@ impl RelationsView {
         );
         let spec =
             ButtonSpec::new(ButtonKind::Ghost).icon("x").hovered(self.hover == Some(Hit::Found));
-        ds::button(layer, text, icons, ds, close, spec);
+        ds::button(&mut Pen { layer, text, icons, ds }, close, spec);
         self.hits.push((close, Hit::Found));
-        self.tip(Hit::Found, close, "relations.tip_close_list", None);
-        ds::divider(layer, ds, panel.min_x(), panel.max_x(), head.max_y());
+        self.tip(Hit::Found, close, ("relations.tip_close_list", None));
+        ds::divider((layer, ds), (panel.min_x(), panel.max_x()), head.max_y());
 
         // The rows, scrolled, clipped to the panel.
         let body = Rect::new(
-            panel.min_x(),
-            head.max_y() + ds.line(),
-            panel.size.width,
-            panel.max_y() - head.max_y() - px(6.0),
+            (panel.min_x(), head.max_y() + ds.line()),
+            (panel.size.width, panel.max_y() - head.max_y() - px(6.0)),
         );
         let rows = scene.push_layer(Some(body));
         let row_h = px(52.0);
@@ -775,12 +322,9 @@ impl RelationsView {
         let ignored = self.notes.ignored.clone();
         if undecided.is_empty() && accepted.is_empty() && ignored.is_empty() {
             ds::empty_state(
-                rows,
-                text,
-                ds,
+                &mut Pen { layer: rows, text, icons, ds },
                 body,
-                &t("relations.found_none"),
-                Some(&t("relations.found_none_detail")),
+                (&t("relations.found_none"), Some(&t("relations.found_none_detail"))),
             );
             return;
         }
@@ -789,10 +333,11 @@ impl RelationsView {
                 let shaped = text.shape_line(&title, &small);
                 draw_text(
                     rows,
-                    &shaped,
-                    body.min_x() + pad,
-                    ds::optical_baseline(*y, section_h, &small),
-                    p.text_muted,
+                    (
+                        &shaped,
+                        (body.min_x() + pad, ds::optical_baseline(*y, section_h, &small)),
+                        p.text_muted,
+                    ),
                 );
                 *y += section_h;
             };
@@ -818,7 +363,7 @@ impl RelationsView {
             if let Some(title) = title {
                 section(rows, text, &mut y, title);
             }
-            let r = Rect::new(body.min_x() + px(6.0), y, body.size.width - px(12.0), row_h);
+            let r = Rect::new((body.min_x() + px(6.0), y), (body.size.width - px(12.0), row_h));
             y += row_h;
             if r.max_y() < body.min_y() || r.min_y() > body.max_y() {
                 continue;
@@ -855,16 +400,16 @@ impl RelationsView {
                     .label(&label)
                     .tone(tone)
                     .hovered(self.hover == Some(hit));
-                let b = soft_rect(text, ds, &spec, right, mid);
-                ds::button(rows, text, icons, ds, b, spec);
+                let b = soft_rect((text, ds), &spec, (right, mid));
+                ds::button(&mut Pen { layer: rows, text, icons, ds }, b, spec);
                 right = b.min_x() - px(6.0);
                 button_hits.push((b, hit));
             }
             let lx = r.min_x() + px(10.0);
             let max = (right - lx - px(8.0)).max(0.0);
-            let label = ds::ellipsize(text, &key_label(&key), &label_font, max);
+            let label = ds::ellipsize(text, (&key_label(&key), &label_font), max);
             let shaped = text.shape_line(&label, &label_font);
-            draw_text(rows, &shaped, lx, (r.min_y() + r.size.height * 0.45).round(), p.text);
+            draw_text(rows, (&shaped, (lx, (r.min_y() + r.size.height * 0.45).round()), p.text));
             let note = match (&kind, confidence) {
                 (Kind::Waiting(_), Some(c)) => {
                     format!("{} · {}", t("relations.inferred"), confidence_word(c))
@@ -877,9 +422,12 @@ impl RelationsView {
                 (Kind::Accepted(_), _) => p.terminal_ansi[2],
                 _ => p.text_muted,
             };
-            let note = ds::ellipsize(text, &note, &small, max);
+            let note = ds::ellipsize(text, (&note, &small), max);
             let shaped = text.shape_line(&note, &small);
-            draw_text(rows, &shaped, lx, (r.min_y() + r.size.height * 0.80).round(), note_color);
+            draw_text(
+                rows,
+                (&shaped, (lx, (r.min_y() + r.size.height * 0.80).round()), note_color),
+            );
             if let Some(hit) = row_hit {
                 self.hits.push((r, hit));
             }
@@ -892,11 +440,8 @@ impl RelationsView {
 /// several (else its rows, as the engine estimates them; a table only named: why).
 fn card_header(
     pen: Pen<'_, '_>,
-    fonts: &CardFonts,
-    several_schemas: bool,
-    table: &GraphTable,
-    r: Rect,
-    k: f32,
+    (fonts, several_schemas, table): (&CardFonts, bool, &GraphTable),
+    (r, k): (Rect, f32),
 ) -> Rect {
     let p: &Palette = pen.ds.palette;
     let (glyph, color) = match (table.external, table.kind) {
@@ -918,20 +463,17 @@ fn card_header(
         subtitle: &subtitle,
         muted: table.external,
     };
-    diagram::card_header(pen, fonts, header, r, k)
+    diagram::card_header(pen, (fonts, header), (r, k))
 }
 
 /// How many rows meet at each end of a line through screen `points`: `1` where it ends
 /// (the table pointed to), `n` (or `1`) where it starts.
 fn cardinality(
     pen: Pen<'_, '_>,
-    points: &[Point],
-    dir: Dir,
-    k: f32,
-    cardinality: Cardinality,
-    color: Rgba,
+    (points, dir, k): (&[Point], Dir, f32),
+    (cardinality, color): (Cardinality, Rgba),
 ) {
-    let Pen { layer, text, ds } = pen;
+    let Pen { layer, text, ds, .. } = pen;
     let (Some(&start), Some(&next), Some(&tip)) = (points.first(), points.get(1), points.last())
     else {
         return;
@@ -944,20 +486,20 @@ fn cardinality(
     };
     let shaped = text.shape_line(many, &font);
     let x = if next.x < start.x { start.x - 5.0 * k - shaped.width } else { start.x + 5.0 * k };
-    draw_text(layer, &shaped, x.round(), (start.y + 13.0 * k).round(), color);
+    draw_text(layer, (&shaped, (x.round(), (start.y + 13.0 * k).round()), color));
     let one = text.shape_line("1", &font);
     let head = (10.0 * k).max(5.0);
     let x = match dir {
         Dir::Left => tip.x + head + 3.0 * k,
         _ => tip.x - head - 3.0 * k - one.width,
     };
-    draw_text(layer, &one, x.round(), (tip.y + 13.0 * k).round(), color);
+    draw_text(layer, (&one, (x.round(), (tip.y + 13.0 * k).round()), color));
 }
 
 /// What joins two tables, in a pill at `r` beside its line (the line itself left in view);
 /// the line asked for (`strong`) outlined in its color.
-fn label(pen: Pen<'_, '_>, r: Rect, label: &str, font: &Font, color: Rgba, strong: bool) {
-    let Pen { layer, text, ds } = pen;
+fn label(pen: Pen<'_, '_>, (r, label): (Rect, &str), (font, color, strong): (&Font, Rgba, bool)) {
+    let Pen { layer, text, icons, ds } = pen;
     let p = ds.palette;
     // The pill is the place found for it: its sizes given back in logical pixels.
     let logical = |v: f32| v / ds.scale;
@@ -970,7 +512,7 @@ fn label(pen: Pen<'_, '_>, r: Rect, label: &str, font: &Font, color: Rgba, stron
         .min_width(logical(r.size.width))
         .pad(0.0)
         .centered()
-        .paint(layer, text, ds, r.min_x(), r.min_y() + r.size.height / 2.0);
+        .paint(&mut Pen { layer, text, icons, ds }, r.min_x(), r.min_y() + r.size.height / 2.0);
 }
 
 /// A line's label's outline: its alpha of the line's color, and the line asked for's.
@@ -1018,14 +560,8 @@ impl RelationsView {
     /// set aside, undo), and its two tables to go to. Under where it was clicked (over it
     /// when there's no room), in what the bars leave of the area, `POPOVER_GAP` from the
     /// bar of controls.
-    fn paint_popover(
-        &mut self,
-        ds: &Ctx<'_>,
-        text: &mut TextSystem,
-        scene: &mut render_api::Scene,
-        icons: &icons::Icons,
-        area: Rect,
-    ) {
+    fn paint_popover(&mut self, pen: &mut ScenePen<'_, '_>, area: Rect) {
+        let ScenePen { scene, text, icons, ds } = pen.lend();
         let Some((key, at)) = self.popover.clone() else { return };
         let Some(graph) = self.graph.clone() else { return };
         let Some(link) = key.find(&graph).and_then(|l| graph.links.get(l)) else { return };
@@ -1069,7 +605,7 @@ impl RelationsView {
         let gap = px(6.0);
         let button_h = px(button_size::MEDIUM);
         let soft_w = |text: &mut TextSystem, label: &str| {
-            ds::button_width(text, ds, &ButtonSpec::new(ButtonKind::Soft).label(label), button_h)
+            ds::button_width((text, ds), &ButtonSpec::new(ButtonKind::Soft).label(label), button_h)
         };
         let row_w = |text: &mut TextSystem, labels: &[&str]| {
             labels.iter().map(|l| soft_w(text, l)).sum::<f32>()
@@ -1095,31 +631,31 @@ impl RelationsView {
         let visible = self.view.visible();
         let floor = visible.max_y().min(self.bar.min_y() - px(ds::POPOVER_GAP));
         let room = Rect::new(
-            visible.min_x() + px(8.0),
-            visible.min_y() + px(8.0),
-            (visible.size.width - px(16.0)).max(w),
-            (floor - visible.min_y() - px(8.0)).max(h),
+            (visible.min_x() + px(8.0), visible.min_y() + px(8.0)),
+            ((visible.size.width - px(16.0)).max(w), (floor - visible.min_y() - px(8.0)).max(h)),
         );
         let below = anchor.y + px(ds::POPOVER_GAP);
         let top =
             if below + h <= room.max_y() { below } else { anchor.y - px(ds::POPOVER_GAP) - h };
-        let r =
-            clamp_into(Rect::new((anchor.x - w / 2.0).round(), top.round(), w, h.round()), room);
-        let r = Rect::new(r.min_x().round(), r.min_y().round(), w, h.round());
+        let r = clamp_into(
+            Rect::new(((anchor.x - w / 2.0).round(), top.round()), (w, h.round())),
+            room,
+        );
+        let r = Rect::new((r.min_x().round(), r.min_y().round()), (w, h.round()));
 
         let layer = scene.push_layer(Some(area));
-        ds::surface(layer, ds, r, ds::Elevation::Medium, radius::LG);
+        ds::surface((layer, ds), r, (ds::Elevation::Medium, radius::LG));
         self.hits.push((r, Hit::Popover));
         let x = r.min_x() + pad;
         let max = r.size.width - 2.0 * pad;
         let mut y = r.min_y() + pad;
-        let shown = ds::ellipsize(text, &title, &title_font, max);
+        let shown = ds::ellipsize(text, (&title, &title_font), max);
         let shaped = text.shape_line(&shown, &title_font);
-        draw_text(layer, &shaped, x, ds::optical_baseline(y, title_h, &title_font), p.text);
+        draw_text(layer, (&shaped, (x, ds::optical_baseline(y, title_h, &title_font)), p.text));
         y += title_h;
-        let shown = ds::ellipsize(text, &note, &note_font, max);
+        let shown = ds::ellipsize(text, (&note, &note_font), max);
         let shaped = text.shape_line(&shown, &note_font);
-        draw_text(layer, &shaped, x, ds::optical_baseline(y, note_h, &note_font), note_color);
+        draw_text(layer, (&shaped, (x, ds::optical_baseline(y, note_h, &note_font)), note_color));
         y += note_h + px(10.0);
         let mut row = |text: &mut TextSystem, items: Vec<(String, Tone, Hit)>, y: f32| {
             let mut left = x;
@@ -1128,9 +664,9 @@ impl RelationsView {
                     .label(&label)
                     .tone(tone)
                     .hovered(self.hover == Some(hit));
-                let w = ds::button_width(text, ds, &spec, button_h);
-                let b = soft_rect(text, ds, &spec, left + w, y + button_h / 2.0);
-                ds::button(layer, text, icons, ds, b, spec);
+                let w = ds::button_width((text, ds), &spec, button_h);
+                let b = soft_rect((text, ds), &spec, (left + w, y + button_h / 2.0));
+                ds::button(&mut Pen { layer, text, icons, ds }, b, spec);
                 self.hits.push((b, hit));
                 left = b.max_x() + gap;
             }

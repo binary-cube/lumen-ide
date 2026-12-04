@@ -8,10 +8,9 @@
 //! the rows come lent as `charts_model::Tabular`, what it asks goes back as a request, its
 //! state as text its host keeps.
 
-mod export;
-pub mod file_view;
-mod pane;
-mod panel;
+mod views;
+pub use views::file_view;
+mod application;
 pub mod settings;
 
 use std::sync::Arc;
@@ -20,7 +19,7 @@ use extensions::{Module, ModuleContext, ModuleError, ModuleId, ModuleManifest};
 use languages::IconSvg;
 use ui_components::result_pane::{ResultPane, ResultPaneProvider};
 
-pub use pane::ChartPane;
+pub use views::pane::ChartPane;
 
 static MANIFEST: ModuleManifest = ModuleManifest {
     id: ModuleId::new_static("viewer.charts"),
@@ -46,6 +45,8 @@ const ICONS: &[IconSvg] = &[
 
 /// The threads it prepares charts on (with the shared chart's rasterizing).
 pub(crate) const PREPARE_THREAD: &str = "chart-prepare";
+/// The threads its pool may have.
+const PREPARE_THREADS: usize = 2;
 
 #[derive(Debug, Default)]
 pub struct ChartsModule;
@@ -56,32 +57,42 @@ impl Module for ChartsModule {
     }
 
     fn activate(&self, ctx: &mut ModuleContext<'_>) -> Result<(), ModuleError> {
+        // Two at a time: a chart's preparing, an export, a document read (shared by all tabs).
+        kernel::work::limit(PREPARE_THREAD, PREPARE_THREADS);
         ctx.contribute(workbench_model::ModuleThreads(&[PREPARE_THREAD, "chart-raster"]));
         for icon in ICONS {
             ctx.contribute(*icon);
         }
-        ctx.contribute::<Arc<dyn ResultPaneProvider>>(Arc::new(ChartPaneProvider));
+        // The disk the charts are saved to (the module's infrastructure).
+        let files: Arc<dyn data_tables::files::ChartFiles> =
+            Arc::new(viewer_charts_infra::LocalFiles);
+        let panes = ChartPaneProvider { files: Arc::clone(&files) };
+        ctx.contribute::<Arc<dyn ResultPaneProvider>>(Arc::new(panes));
         // Any data as a chart: "Open as Chart" and its tab.
         ctx.contribute::<Arc<dyn ui_components::ViewerProvider>>(Arc::new(
-            file_view::ChartFileProvider,
+            views::file_view::ChartFileProvider { files },
         ));
         ctx.contribute(workbench_model::CommandContribution {
             spec: command_model::CommandSpec {
-                id: command_model::CommandId(file_view::OPEN_COMMAND),
+                id: command_model::CommandId(views::file_view::OPEN_COMMAND),
                 label: "Open as Chart",
                 menu: None,
                 shortcuts: &[],
             },
             icon: Some("chart"),
-            handler: Arc::new(file_view::OpenAsChart),
+            handler: Arc::new(views::file_view::OpenAsChart),
         });
         // In the editor's and its tab's right-click menus (the file as the editor has it).
-        ctx.contribute(workbench_model::ContextMenuItem::new(
-            command_model::CommandId(file_view::OPEN_COMMAND),
-            &[workbench_model::MenuPlace::Editor, workbench_model::MenuPlace::Tab],
-            workbench_model::MenuSection::Compare,
-            50,
-        ));
+        // In the editor and on a tab, under "Open As ›" (what shows it another way; plan
+        // 108: not a comparison): "Chart".
+        let open = command_model::CommandId(views::file_view::OPEN_COMMAND);
+        ctx.contribute(
+            workbench_model::ContextMenuItem::new(
+                (open, &[workbench_model::MenuPlace::Editor, workbench_model::MenuPlace::Tab]),
+                (workbench_model::MenuSection::OpenAs, 10),
+            )
+            .label("charts.open_as"),
+        );
         ctx.contribute::<Arc<dyn workbench_model::SettingsContribution>>(Arc::new(
             settings::ChartSettings,
         ));
@@ -91,7 +102,9 @@ impl Module for ChartsModule {
 
 /// The pane's kind, as offered to the hosts.
 #[derive(Debug)]
-struct ChartPaneProvider;
+struct ChartPaneProvider {
+    files: Arc<dyn data_tables::files::ChartFiles>,
+}
 
 impl ResultPaneProvider for ChartPaneProvider {
     fn id(&self) -> &'static str {
@@ -107,9 +120,12 @@ impl ResultPaneProvider for ChartPaneProvider {
     }
 
     fn make(&self) -> Box<dyn ResultPane> {
-        Box::new(ChartPane::new())
+        Box::new(ChartPane::new(Arc::clone(&self.files)))
     }
 }
+
+// Its texts: `locales/{ro,en}.toml`.
+i18n::module_texts!();
 
 #[cfg(test)]
 #[path = "../tests/unit/lib.rs"]

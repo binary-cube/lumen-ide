@@ -21,8 +21,7 @@ fn setup(db: FakeDb, sql: bool) -> Setup {
     let bus = EventBus::new();
     let worker = SessionWorker::new(
         driver.source(DataSourceId::new()),
-        manual.runtime(),
-        Some(bus.clone()),
+        (manual.runtime(), Some(bus.clone())),
         None,
     );
     Setup { manual, driver, worker, bus }
@@ -31,7 +30,7 @@ fn setup(db: FakeDb, sql: bool) -> Setup {
 impl Setup {
     fn repository(&self, limit: usize) -> SessionRepository {
         let (wake, _) = counted_wake();
-        SessionRepository::new(&self.worker, users(), wake, Some(&self.bus), limit)
+        SessionRepository::new((&self.worker, users()), (wake, Some(&self.bus)), limit)
     }
 
     fn reads(&self) -> Vec<u64> {

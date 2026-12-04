@@ -31,13 +31,9 @@ pub struct Analysis {
 /// their structures, and their statistics when `auxiliary` queries are allowed and the
 /// driver has them. What fails is left unknown (a rule needing it says nothing).
 pub fn gather(
-    session: &mut dyn Session,
-    profile: &Profile,
-    statement: &str,
-    flavor: Flavor,
-    auxiliary: bool,
-    notes: RelationNotes,
-    cancel: &Cancel,
+    (session, cancel): (&mut dyn Session, &Cancel),
+    (profile, statement, flavor): (&Profile, &str, Flavor),
+    (auxiliary, notes): (bool, RelationNotes),
 ) -> Facts {
     let map = SqlMap::new(statement, flavor);
     let tables: Vec<TableRef> = rules::tables_of(profile, &map);
@@ -73,15 +69,13 @@ pub fn gather(
 
 /// What the rules find in `report`, sorted (the hot spot first).
 pub fn analyze(
-    report: &ProfileReport,
-    facts: &Facts,
-    statement: &PlannedStatement,
-    flavor: Flavor,
-    recent: &RecentRuns,
-    production: bool,
+    (report, facts): (&ProfileReport, &Facts),
+    (statement, flavor): (&PlannedStatement, Flavor),
+    (recent, production): (&RecentRuns, bool),
 ) -> Vec<Finding> {
     let thresholds = Thresholds::DEFAULT;
-    let cx = RuleContext::new(report, facts, statement, flavor, recent, &thresholds, production);
+    let cx =
+        RuleContext::new((report, facts), (statement, flavor), (recent, &thresholds, production));
     rules::analyze(&cx)
 }
 

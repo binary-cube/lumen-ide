@@ -21,11 +21,14 @@ fn setup(rows: usize, page: Option<u32>, sorting: Sorting) -> Setup {
     let manual = Manual::new();
     let driver = FakeDriver::new(FakeDb::users(rows), true);
     let worker =
-        SessionWorker::new(driver.source(DataSourceId::new()), manual.runtime(), None, None);
+        SessionWorker::new(driver.source(DataSourceId::new()), (manual.runtime(), None), None);
     let (wake, _) = counted_wake();
     let bus = EventBus::new();
-    let repo =
-        SessionRepository::new(&worker, TableRef::new("users"), wake, Some(&bus), DEFAULT_LIMIT);
+    let repo = SessionRepository::new(
+        (&worker, TableRef::new("users")),
+        (wake, Some(&bus)),
+        DEFAULT_LIMIT,
+    );
     let abilities = Abilities {
         sorting,
         edit_rows: true,
@@ -34,7 +37,8 @@ fn setup(rows: usize, page: Option<u32>, sorting: Sorting) -> Setup {
         bytes: Some(10),
         cancel: true,
     };
-    let source = TableSource::new(Box::new(repo), TableRef::new("users"), abilities, page, None);
+    let source =
+        TableSource::new(Box::new(repo), (TableRef::new("users"), abilities), (page, None));
     Setup { manual, driver, source }
 }
 

@@ -1,7 +1,7 @@
 # The product's name, in one place: change it here to rename the app. Read by the code at
 # build time (`kernel::brand`), by `scripts/build.sh` and the packaging templates.
 # The crates have plain technical names (no brand in them); the binary's name (`[[bin]]` in
-# `crates/app/Cargo.toml`) must equal `id` (checked by `cargo xtask check-deps`).
+# `crates/app/app/Cargo.toml`) must equal `id` (checked by `cargo xtask check-deps`).
 
 # Shown to people: windows, menus, About, packages.
 name = "Lumen"

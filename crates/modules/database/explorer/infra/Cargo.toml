@@ -1,0 +1,15 @@
+[package]
+name = "database-explorer-infra"
+description = "The database-explorer module's infrastructure: what it reads and removes on the disk beside its drivers."
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+database-explorer-domain.workspace = true
+
+[lints]
+workspace = true

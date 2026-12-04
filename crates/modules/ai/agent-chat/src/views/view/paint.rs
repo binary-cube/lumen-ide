@@ -1,0 +1,268 @@
+//! The chat's drawing: its foot (the permission waited for, the field, the status line) and
+//! its conversation's items.
+
+use super::*;
+use ui_components::ds::Pen;
+
+impl ChatView {
+    /// The foot: the permission waited for, the field, the status line. Returns where the
+    /// conversation ends (its bottom).
+    pub(super) fn paint_foot(
+        &mut self,
+        ctx: &mut ViewerPaint<'_>,
+        ds: &Ctx<'_>,
+        column: Rect,
+    ) -> f32 {
+        let p = ds.palette;
+        let px = |v: f32| ds.px(v);
+        let b = ctx.bounds;
+        let layer = ctx.scene.push_layer(Some(b));
+        let status_h = px(30.0);
+        let status_top = b.max_y() - px(8.0) - status_h;
+        // The status line: who, how it stands; "Terminal" on its right.
+        let small = ds.ui_font(-1.0);
+        let name = self.agent().map(|a| a.name()).unwrap_or_default();
+        let state = match self.phase() {
+            Phase::Idle | Phase::Starting => t("chat.starting"),
+            Phase::Missing(_) => t("chat.missing"),
+            Phase::Failed(why) => why.clone(),
+            Phase::Moved => String::new(),
+            Phase::Running(_) if self.chat.model().session.get().is_none() => t("chat.opening"),
+            Phase::Running(_) if self.conversation().running => t("chat.working"),
+            Phase::Running(_) => {
+                self.chat.model().problem.get().clone().unwrap_or_else(|| t("chat.ready"))
+            }
+        };
+        let line = if name.is_empty() { state } else { format!("{name} · {state}") };
+        let room = column.size.width - px(120.0);
+        let line = ds::ellipsize(ctx.text, (&line, &small), room.max(0.0));
+        let shaped = ctx.text.shape_line(&line, &small);
+        draw_text(
+            layer,
+            (
+                &shaped,
+                (column.min_x(), ds::optical_baseline(status_top, status_h, &small)),
+                p.text_muted,
+            ),
+        );
+        if self.start.is_some() && !matches!(self.phase(), Phase::Moved) {
+            let label = t("chat.terminal");
+            let width = ds::button_width(
+                (ctx.text, ds),
+                &ButtonSpec::new(ButtonKind::Secondary).label(&label),
+                px(TEXT_BUTTON_H),
+            );
+            let x = column.max_x() - width;
+            let hovered = self.hover == Some(Hit::Terminal);
+            let r = text_button(
+                (layer, (ctx.text, ctx.icons), ds),
+                ((x, status_top + status_h / 2.0), &label),
+                (hovered, false),
+            );
+            self.hits.push((r, Hit::Terminal));
+        }
+        // The field, with send (or stop while a turn runs).
+        let field = Rect::new(
+            (column.min_x(), status_top - px(6.0) - px(FIELD_H)),
+            (column.size.width, px(FIELD_H)),
+        );
+        self.field = field;
+        let focused = ctx.focused;
+        let size = px(button_size::SPACIOUS);
+        let button = Rect::new((field.max_x() - px(36.0), field.min_y() + px(6.0)), (size, size));
+        let running = self.conversation().running;
+        // Send in the accent, Stop in the danger color: a filled circle while it can act.
+        let (hit, icon, kind) = if running {
+            (Hit::Stop, "stop", ButtonKind::Danger)
+        } else {
+            (Hit::Send, "arrow-up", ButtonKind::Primary)
+        };
+        let ready = self.chat.model().ready();
+        let spec = ButtonSpec::new(kind)
+            .icon(icon)
+            .icon_size(SEND_ICON)
+            .round()
+            .enabled(ready && (running || !self.input.text().trim().is_empty()))
+            .hovered(self.hover == Some(hit));
+        // The shared field, send kept in its room on the right (the text scrolls short of it).
+        let style = ui_kit::TextInputStyle {
+            radius: px(radius::LG),
+            padding: px(FIELD_PADDING),
+            trail: field.max_x() - button.min_x() - px(FIELD_PADDING) * 0.5 + px(SEND_GAP),
+            ..ds::field_style(ds, ds.ui_font(0.0), false)
+        };
+        self.input.paint((layer, ctx.text), (field, focused), (&t("chat.placeholder"), &style));
+        ds::button(&mut Pen { layer, text: ctx.text, icons: ctx.icons, ds }, button, spec);
+        self.hits.push((button, hit));
+        let mut bottom = field.min_y() - px(10.0);
+        // A permission waited for: what for, its choices.
+        if let Some(permission) = self.conversation().permission.clone() {
+            let card_h = px(76.0);
+            let card = Rect::new((column.min_x(), bottom - card_h), (column.size.width, card_h));
+            layer.quad(
+                Quad::filled(card, p.accent.with_alpha(0.06))
+                    .rounded(px(radius::LG))
+                    .bordered(ds.line(), p.accent.with_alpha(0.3)),
+            );
+            let font = ds.ui_font(-0.5);
+            let what = if permission.title.is_empty() {
+                t("chat.permission")
+            } else {
+                permission.title.clone()
+            };
+            let what = ds::ellipsize(ctx.text, (&what, &font), card.size.width - px(28.0));
+            let shaped = ctx.text.shape_line(&what, &font);
+            draw_text(layer, (&shaped, (card.min_x() + px(14.0), card.min_y() + px(24.0)), p.text));
+            let mut x = card.min_x() + px(14.0);
+            let mid = card.max_y() - px(22.0);
+            for (i, choice) in permission.choices.iter().enumerate() {
+                let primary = choice.kind.starts_with("allow");
+                let hovered = self.hover == Some(Hit::Choice(i));
+                let r = text_button(
+                    (layer, (ctx.text, ctx.icons), ds),
+                    ((x, mid), &choice.name),
+                    (hovered, primary),
+                );
+                self.hits.push((r, Hit::Choice(i)));
+                x = r.max_x() + px(8.0);
+            }
+            bottom = card.min_y() - px(10.0);
+        }
+        // Its adapter missing: how it's installed.
+        if let Phase::Missing(install) = self.phase() {
+            let font = ds.ui_font(-0.5);
+            let says = install.as_ref().map_or_else(|| t("chat.missing_detail"), |l| l.display());
+            let says = ds::ellipsize(ctx.text, (&says, &font), column.size.width);
+            let shaped = ctx.text.shape_line(&says, &font);
+            draw_text(layer, (&shaped, (column.min_x(), bottom - px(48.0)), p.text_muted));
+            if install.is_some() {
+                let hovered = self.hover == Some(Hit::Install);
+                let r = text_button(
+                    (layer, (ctx.text, ctx.icons), ds),
+                    ((column.min_x(), bottom - px(20.0)), &t("chat.install")),
+                    (hovered, true),
+                );
+                self.hits.push((r, Hit::Install));
+            }
+            bottom -= px(64.0);
+        }
+        bottom
+    }
+
+    pub(super) fn paint_items(
+        &mut self,
+        (ctx, ds): (&mut ViewerPaint<'_>, &Ctx<'_>),
+        (column, bottom): (Rect, f32),
+    ) {
+        let p = ds.palette;
+        let px = |v: f32| ds.px(v);
+        let font = ds.ui_font(0.0);
+        let line_h = (font.size * LINE).round();
+        let gap = px(14.0);
+        let bubble_pad = px(10.0);
+        self.lay_out(ctx.text, &font, column.size.width);
+        self.area = Rect::new(
+            (ctx.bounds.min_x(), ctx.bounds.min_y()),
+            (ctx.bounds.size.width, (bottom - ctx.bounds.min_y()).max(0.0)),
+        );
+        let heights: Vec<f32> = self
+            .laid
+            .iter()
+            .map(|l| l.lines.len() as f32 * line_h + if l.bubble { bubble_pad * 2.0 } else { 0.0 })
+            .collect();
+        let content = heights.iter().sum::<f32>() + gap * heights.len() as f32 + px(16.0);
+        self.max_scroll = (content - self.area.size.height).max(0.0);
+        if self.following {
+            self.scroll = self.max_scroll;
+        }
+        self.scroll = self.scroll.min(self.max_scroll);
+        let scroll = self.scroll.round();
+        let layer = ctx.scene.push_layer(Some(self.area));
+        let mut y = self.area.min_y() + px(16.0) - scroll;
+        for (laid, h) in self.laid.iter().zip(&heights) {
+            if y > self.area.max_y() {
+                break;
+            }
+            if y + h < self.area.min_y() {
+                y += h + gap;
+                continue;
+            }
+            let mut x = column.min_x();
+            let mut top = y;
+            if laid.bubble {
+                let widest = laid
+                    .lines
+                    .iter()
+                    .map(|l| ctx.text.shape_line(&l.text, &font).width)
+                    .fold(0.0, f32::max);
+                let w = widest + bubble_pad * 2.0;
+                let r = Rect::new((column.max_x() - w, y), (w, *h));
+                layer.quad(Quad::filled(r, p.accent.with_alpha(0.1)).rounded(px(radius::LG)));
+                x = r.min_x() + bubble_pad;
+                top += bubble_pad;
+            }
+            for line in &laid.lines {
+                let color = match line.ink {
+                    Ink::Text => p.text,
+                    Ink::Muted => p.text_muted,
+                    Ink::Accent => p.accent,
+                    Ink::Danger => p.danger,
+                };
+                let mut lx = x + px(line.indent);
+                if let Some(id) = line.icon.and_then(|i| ctx.icons.id(i)) {
+                    let s = px(13.0);
+                    ui_kit::draw_icon(
+                        (layer, ctx.icons),
+                        (id, Rect::new((lx, top + (line_h - s) / 2.0), (s, s)), color),
+                    );
+                    lx += px(22.0);
+                }
+                let shaped = ctx.text.shape_line(&line.text, &font);
+                draw_text(layer, (&shaped, (lx, ds::optical_baseline(top, line_h, &font)), color));
+                if let Some(link) = line.link {
+                    let r = Rect::new((lx, top), (shaped.width, line_h));
+                    if self.hover == Some(Hit::Link(link)) {
+                        let under =
+                            Rect::new((lx, top + line_h - px(5.0)), (shaped.width, ds.line()));
+                        layer.quad(Quad::filled(under, color));
+                    }
+                    if let Some(visible) = r.intersect(&self.area) {
+                        self.hits.push((visible, Hit::Link(link)));
+                    }
+                }
+                top += line_h;
+            }
+            y += h + gap;
+        }
+        let total = self.max_scroll + self.area.size.height;
+        self.bar.paint(ctx.scene, (p, ctx.scale), (self.area, total, scroll));
+    }
+}
+
+impl ChatView {
+    /// Draws the view (its [`Viewer::paint`]).
+    pub(super) fn paint_view(&mut self, mut ctx: ViewerPaint<'_>) {
+        if ctx.waker.is_some() {
+            self.waker.clone_from(&ctx.waker);
+        }
+        #[cfg(feature = "snapshot")]
+        let sample = self.sample;
+        #[cfg(not(feature = "snapshot"))]
+        let sample = false;
+        if matches!(self.phase(), Phase::Idle) && !sample {
+            self.begin();
+        }
+        self.take();
+        let ds = Ctx::new(ctx.palette, ctx.scale);
+        let b = ctx.bounds;
+        ctx.scene.push_layer(Some(b)).quad(Quad::filled(b, ctx.palette.editor_background));
+        let width = ds.px(COLUMN).min(b.size.width - ds.px(48.0)).max(ds.px(200.0));
+        let column = Rect::new(
+            ((b.min_x() + (b.size.width - width) / 2.0).round(), b.min_y()),
+            (width, b.size.height),
+        );
+        self.hits.clear();
+        let bottom = self.paint_foot(&mut ctx, &ds, column);
+        self.paint_items((&mut ctx, &ds), (column, bottom));
+    }
+}

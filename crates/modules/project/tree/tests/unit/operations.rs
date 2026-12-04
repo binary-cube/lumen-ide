@@ -1,4 +1,5 @@
 use super::*;
+use kernel::sync::Locked;
 use workbench_model::{ActionContext, MenuPlace, Target};
 use workbench_model::{EditorHost, RefactoringHost, ServicesHost, SystemHost, ViewHost};
 
@@ -95,6 +96,9 @@ impl ViewHost for Host {
             Some(EntriesRequest::Reveal { path, .. }) => {
                 format!("{tool}: reveal {}", kernel::paths::file_name(path))
             }
+            Some(EntriesRequest::ReadAgain { path }) => {
+                format!("{tool}: read again {}", kernel::paths::file_name(path))
+            }
             _ => return false,
         };
         self.told.push(told);
@@ -116,12 +120,12 @@ impl ServicesHost for Host {}
 /// The tests copying, cutting and pasting take turns: the clipboard is the process's.
 fn alone() -> std::sync::MutexGuard<'static, ()> {
     static CLIPBOARD_TESTS: Mutex<()> = Mutex::new(());
-    CLIPBOARD_TESTS.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    CLIPBOARD_TESTS.locked()
 }
 
 fn project(name: &str) -> PathBuf {
     let root = std::env::temp_dir().join(format!("tree-ops-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
+    kernel::scratch::remove_all(&root);
     std::fs::create_dir_all(root.join("src")).unwrap();
     std::fs::write(root.join("a.txt"), "a").unwrap();
     std::fs::write(root.join("src/b.txt"), "b").unwrap();
@@ -194,7 +198,7 @@ fn copied_or_cut_entries_are_pasted_where_the_menu_was_opened() {
     // Used up: nothing more to paste.
     host.on(&root.join("src"));
     assert!(!command(PASTE, &operations).run(&mut host));
-    let _ = std::fs::remove_dir_all(&root);
+    kernel::scratch::remove_all(&root);
 }
 
 /// Delete asks, then moves the entry to the trash: announced (`EntriesDeleted`), its folder
@@ -232,7 +236,7 @@ fn delete_asks_and_the_rest_act_on_the_targets() {
         assert_eq!(*deleted.lock().unwrap(), [root.join("a.txt")]);
         assert!(host.relisted.contains(&root));
     }
-    let _ = std::fs::remove_dir_all(&root);
+    kernel::scratch::remove_all(&root);
 }
 
 /// For the Task Manager: a paste is an operation of its project (by identity), counted in
@@ -274,7 +278,7 @@ fn a_paste_is_an_operation_of_its_project() {
     // The project closed: its record goes.
     drop(held);
     assert!(Reporter.report().iter().all(|p| p.project != Some(id)));
-    let _ = std::fs::remove_dir_all(&root);
+    kernel::scratch::remove_all(&root);
 }
 
 /// A paste ends in its own project's window: another project's window polling first leaves
@@ -317,7 +321,7 @@ fn a_paste_whose_project_closed_is_ended_by_any_window() {
     assert!(operations.paste.lock().unwrap().is_none(), "ended by another window");
     assert_eq!(*ended.lock().unwrap(), 1, "its batch ended on its project's events");
     drop(files);
-    let _ = std::fs::remove_dir_all(&root);
+    kernel::scratch::remove_all(&root);
 }
 
 #[test]
@@ -346,7 +350,7 @@ fn a_paste_ends_in_its_own_project_s_window() {
     assert!(operations.paste.lock().unwrap().is_some(), "left for its own window");
     finish_paste(&operations, &mut host);
     assert_eq!(ended.lock().unwrap().len(), 1, "its batch ended on its project's events");
-    let _ = std::fs::remove_dir_all(&root);
+    kernel::scratch::remove_all(&root);
 }
 
 /// Many deleted are listed from the project's root, `/`-separated.
@@ -356,4 +360,26 @@ fn the_deleted_are_listed_from_the_root() {
     let paths =
         [PathBuf::from("/p/src/a.php"), PathBuf::from("/p/b"), PathBuf::from("/elsewhere/c")];
     assert_eq!(listed(&paths, root), ["src/a.php", "b", "/elsewhere/c"]);
+}
+
+/// Several entries chosen (plan 108): the project's root among them can't be cut or deleted,
+/// the file manager shows one entry only, each of them is read again from the disk.
+#[test]
+fn several_chosen_are_acted_on_together() {
+    let root = project("several");
+    let operations = Arc::new(Operations::default());
+    let mut host = Host::new(&root);
+    let entry = |p: &Path| Target::new(p.to_path_buf(), p.is_dir());
+    let two = vec![entry(&root.join("a.txt")), entry(&root.join("src"))];
+    host.context = ActionContext::new(MenuPlace::TreeFile, two);
+    assert!(command(CUT, &operations).enabled(&host));
+    assert!(!command(REVEAL, &operations).enabled(&host), "one entry shown");
+    assert!(command(READ_AGAIN, &operations).run(&mut host));
+    assert_eq!(host.told, ["project: read again a.txt", "project: read again src"]);
+    let with_root = vec![entry(&root.join("a.txt")), entry(&root)];
+    host.context = ActionContext::new(MenuPlace::TreeFile, with_root);
+    for id in [CUT, DELETE] {
+        assert!(!command(id, &operations).enabled(&host), "{id:?}: the root among them");
+    }
+    kernel::scratch::remove_all(&root);
 }

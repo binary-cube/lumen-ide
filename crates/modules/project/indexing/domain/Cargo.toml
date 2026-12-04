@@ -1,0 +1,25 @@
+[package]
+name = "indexing-domain"
+description = "The indexing module's domain: a project search's rules and data over the project's queries (what it's asked and finds, every occurrence found and replaced, what's typed read as a pattern). Pure."
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+doctest = false
+
+[features]
+# The ports' fakes, for the tests of the module.
+fakes = []
+
+[dependencies]
+document.workspace = true
+workbench-model.workspace = true
+workspace.workspace = true
+refactor.workspace = true
+text-search.workspace = true
+code-intelligence.workspace = true
+kernel.workspace = true
+
+[lints]
+workspace = true

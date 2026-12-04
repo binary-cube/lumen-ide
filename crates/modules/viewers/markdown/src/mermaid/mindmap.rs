@@ -18,14 +18,14 @@ pub fn layout(m: &Mindmap, look: &Look, measure: &mut dyn Measure) -> Scene {
     let size = look.size;
     // Long texts wrapped, as Mermaid does.
     let texts: Vec<String> =
-        m.nodes.iter().map(|n| super::charts::wrap(measure, &n.text, size, 200.0)).collect();
+        m.nodes.iter().map(|n| super::charts::wrap(measure, &n.text, (size, 200.0))).collect();
     let sizes: Vec<(f32, f32)> = m
         .nodes
         .iter()
         .enumerate()
         .map(|(i, n)| {
             let s = if n.depth == 0 { size * 1.15 } else { size };
-            let (w, h) = text_size(measure, &texts[i], s, n.depth == 0);
+            let (w, h) = text_size(measure, &texts[i], (s, n.depth == 0));
             match n.shape {
                 Shape::Circle => {
                     let d = w.max(h) + 28.0;
@@ -64,7 +64,7 @@ pub fn layout(m: &Mindmap, look: &Look, measure: &mut dyn Measure) -> Scene {
     // Each node's branch color.
     let mut branch = vec![0usize; m.nodes.len()];
     for (b, &top) in first.iter().enumerate() {
-        mark(m, top, b, &mut branch);
+        mark(m, (top, b), &mut branch);
     }
     let tone = |i: usize| -> Rgba { look.series[branch[i] % look.series.len()] };
     // Lines first.
@@ -116,8 +116,8 @@ pub fn layout(m: &Mindmap, look: &Look, measure: &mut dyn Measure) -> Scene {
         let line = Some(Line::solid(tone(i).mix(look.background, 0.1), 1.2));
         match n.shape {
             Shape::Circle => scene.path(scene::ellipse(r), Some(fill), None),
-            Shape::Square => scene.rect(r, 2.0, Some(fill), line),
-            Shape::Rounded => scene.rect(r, 10.0, Some(fill), line),
+            Shape::Square => scene.rect((r, 2.0), (Some(fill), line)),
+            Shape::Rounded => scene.rect((r, 10.0), (Some(fill), line)),
             Shape::Hexagon => {
                 let (x0, x1, y0, y1, c) = (r.min_x(), r.max_x(), r.min_y(), r.max_y(), r.center());
                 let s = r.size.height * 0.35;
@@ -139,14 +139,14 @@ pub fn layout(m: &Mindmap, look: &Look, measure: &mut dyn Measure) -> Scene {
             Shape::Bang => bang(&mut scene, r, fill),
             Shape::Plain => {
                 if i == root {
-                    scene.rect(r, r.size.height / 2.0, Some(fill), None);
+                    scene.rect((r, r.size.height / 2.0), (Some(fill), None));
                 } else {
-                    scene.rect(r, 6.0, Some(fill), None);
+                    scene.rect((r, 6.0), (Some(fill), None));
                 }
             }
         }
         let s = if n.depth == 0 { size * 1.15 } else { size };
-        label_texts(&mut scene, &texts[i], r.center(), s, text, n.depth <= 1);
+        label_texts(&mut scene, (&texts[i], r.center()), (s, text, n.depth <= 1));
     }
     scene
 }
@@ -171,7 +171,7 @@ fn two_sides(m: &Mindmap, sizes: &[(f32, f32)]) -> (Vec<Rect>, Vec<bool>) {
     let side = |branches: &[usize]| -> Vec<Rect> {
         let mut children: Vec<Vec<usize>> = m.nodes.iter().map(|n| n.children.clone()).collect();
         children[root] = branches.to_vec();
-        tidy(&children, &[root], sizes, Flow::Right, gaps)
+        tidy((&children, &[root], sizes), (Flow::Right, gaps))
     };
     let right = side(&first[..half]);
     let left = side(&first[half..]);
@@ -186,7 +186,7 @@ fn two_sides(m: &Mindmap, sizes: &[(f32, f32)]) -> (Vec<Rect>, Vec<bool>) {
         }
         let x = r0.min_x() + r0.size.width - (r.max_x() - l0.min_x());
         let y = r.min_y() - l0.min_y() + r0.min_y();
-        rects[i] = Rect::new(x - r0.size.width, y, r.size.width, r.size.height);
+        rects[i] = Rect::new((x - r0.size.width, y), (r.size.width, r.size.height));
         on_left[i] = true;
     }
     (rects, on_left)
@@ -254,7 +254,7 @@ fn radial(m: &Mindmap, sizes: &[(f32, f32)]) -> Vec<Rect> {
             let angle = start + sweep / 2.0;
             let r = if d == 0 { 0.0 } else { radius[d] };
             let (w, h) = sizes[i];
-            Rect::new(r * angle.cos() - w / 2.0, r * angle.sin() - h / 2.0, w, h)
+            Rect::new((r * angle.cos() - w / 2.0, r * angle.sin() - h / 2.0), (w, h))
         })
         .collect()
 }
@@ -272,10 +272,10 @@ fn in_branch(m: &Mindmap, mut node: usize, branches: &[usize]) -> bool {
     }
 }
 
-fn mark(m: &Mindmap, node: usize, b: usize, out: &mut [usize]) {
+fn mark(m: &Mindmap, (node, b): (usize, usize), out: &mut [usize]) {
     out[node] = b;
     for &c in &m.nodes[node].children {
-        mark(m, c, b, out);
+        mark(m, (c, b), out);
     }
 }
 

@@ -62,13 +62,15 @@ for dir in $( (grep -rlE 'cfg!?\(([a-z_]+\()*(windows|unix|target_os|target_fami
     WINDOWS+=("-p" "$name")
 done
 
+# Each job with how long it took (what to look at when the check gets slow).
 run() {
     local name="$1"
     shift
+    local start=$SECONDS
     if "$@" >"$LOGS/$name.log" 2>&1; then
-        echo "ok      $name"
+        echo "ok      $name  ($((SECONDS - start)) s)"
     else
-        echo "FAILED  $name  (target/checks/$name.log)"
+        echo "FAILED  $name  (target/checks/$name.log, $((SECONDS - start)) s)"
         return 1
     fi
 }
@@ -93,12 +95,15 @@ units_to() {
 }
 
 # The app with its snapshots too (the `snapshot` feature, only in the builds that render
-# them): after the rest, in the same target dir (only the app is built again).
+# them): after the rest, in the same target dir (only the app is built again). Then the app
+# with no module at all (modules.toml's features off): it builds, so it names none.
 clippy_host() {
     export CARGO_INCREMENTAL=0 CARGO_TARGET_DIR="$ROOT/target/check-host"
     cargo clippy --workspace --all-targets --message-format=json-render-diagnostics \
         >"$RUN/clippy-host.json" \
         && cargo clippy -p app --all-targets --features snapshot \
+            --message-format=json-render-diagnostics >>"$RUN/clippy-host.json" \
+        && cargo clippy -p app --bins --no-default-features \
             --message-format=json-render-diagnostics >>"$RUN/clippy-host.json"
 }
 
@@ -132,9 +137,12 @@ web_host_clippy() {
         cargo clippy --locked --all-targets)
 }
 
+# The test binaries built here (cargo's environment as every other job's), then run a few at
+# a time (scripts/run-tests.py).
 tests() {
-    cargo test -q --message-format=json-render-diagnostics "${SCOPE[@]}" \
-        | units_to "$RUN/tests.json"
+    cargo test --no-run --message-format=json-render-diagnostics "${SCOPE[@]}" \
+        | units_to "$RUN/tests.json" \
+        && python3 "$ROOT/scripts/run-tests.py" "$RUN/tests.json"
 }
 
 # `cargo xtask check-deps`, its build's units seen too.

@@ -8,7 +8,6 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, channel};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -24,25 +23,12 @@ use kernel::{EventBus, ProjectId};
 const WAIT: Duration = Duration::from_secs(20);
 
 /// A folder of the system's temp dir, gone with it.
-struct TempDir(PathBuf);
+struct TempDir(kernel::Scratch);
 
 impl TempDir {
+    /// A folder of its own for test `name`, gone with it.
     fn new(name: &str) -> Self {
-        static NEXT: AtomicUsize = AtomicUsize::new(0);
-        let dir = std::env::temp_dir().join(format!(
-            "explorer-sqlite-{name}-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        Self(dir)
-    }
-}
-
-impl Drop for TempDir {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
+        Self(kernel::Scratch::new(&format!("explorer-sqlite-{name}")))
     }
 }
 
@@ -116,12 +102,13 @@ impl Drop for Open {
     }
 }
 
-/// `shop.db` of `dir` as the project's source, its driver found by id among those
-/// registered (as the app registers the modules' contributions).
+/// `shop.db` of `dir` as the project's source, its driver found by id among
+/// the load's (as the module gives each project's sessions).
 fn open(dir: &TempDir, read_only: bool) -> Open {
-    database::drivers::register(db_sqlite::factory());
     let events = EventBus::new();
-    let sessions = Sessions::new(ProjectId::new(), &dir.0, events.clone(), Runtime::pool(), None);
+    let sessions =
+        Sessions::new((ProjectId::new(), &dir.0), (events.clone(), Runtime::pool()), None);
+    sessions.set_load_drivers(database::Drivers::default().with(db_sqlite::factory()));
     let mut source = DataSource::new("shop", "sqlite", Scope::Project);
     source.file = Some(PathBuf::from("shop.db"));
     source.read_only = read_only;
@@ -194,7 +181,8 @@ fn a_table_is_read_and_changed_through_the_repository() {
     let dir = project("repository");
     let open = open(&dir, false);
     let (wake, rx) = waker();
-    let mut repo = SessionRepository::new(&open.worker, users(), wake, Some(&open.events), 1 << 20);
+    let mut repo =
+        SessionRepository::new((&open.worker, users()), (wake, Some(&open.events)), 1 << 20);
 
     let structure = ready(&mut repo, &rx, |r| r.structure()).unwrap();
     assert_eq!(structure.primary_key(), vec!["id".to_owned()]);
@@ -252,7 +240,8 @@ fn a_row_changed_since_it_was_read_writes_nothing() {
     let dir = project("conflict");
     let open = open(&dir, false);
     let (wake, rx) = waker();
-    let mut repo = SessionRepository::new(&open.worker, users(), wake, Some(&open.events), 1 << 20);
+    let mut repo =
+        SessionRepository::new((&open.worker, users()), (wake, Some(&open.events)), 1 << 20);
     ready(&mut repo, &rx, |r| r.structure()).unwrap();
     // Changed by another program after it was read.
     look(&dir.0, "UPDATE users SET name = 'BOB' WHERE id = 2");
@@ -372,9 +361,9 @@ fn a_long_query_is_cancelled_and_the_session_goes_on() {
         ahead: false,
     });
     // Running (nothing left waiting), then cancelled.
-    while open.worker.waiting() > 0 || !open.worker.busy() {
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    kernel::eventually::surely("the read running", Duration::from_secs(10), || {
+        open.worker.waiting() == 0 && open.worker.busy()
+    });
     std::thread::sleep(Duration::from_millis(50));
     client.cancel(ticket);
     let reply = reply(&client, &rx);
@@ -390,7 +379,8 @@ fn a_read_only_source_is_read_and_never_written() {
     let before = std::fs::read(&file).unwrap();
     let open = open(&dir, true);
     let (wake, rx) = waker();
-    let mut repo = SessionRepository::new(&open.worker, users(), wake, Some(&open.events), 1 << 20);
+    let mut repo =
+        SessionRepository::new((&open.worker, users()), (wake, Some(&open.events)), 1 << 20);
     assert_eq!(ready(&mut repo, &rx, |r| r.count(None)), Ok(5));
     repo.apply(ChangeSet { table: users(), changes: vec![Change::Delete { key: key(1) }] });
     let events = until(&mut repo, &rx, |e| applied(e).is_some());

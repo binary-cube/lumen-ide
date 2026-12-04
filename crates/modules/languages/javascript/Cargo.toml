@@ -10,6 +10,9 @@ publish.workspace = true
 doctest = false
 
 [dependencies]
+lang-javascript-domain.workspace = true
+lang-javascript-infra.workspace = true
+i18n.workspace = true
 markup.workspace = true
 kernel.workspace = true
 extensions.workspace = true

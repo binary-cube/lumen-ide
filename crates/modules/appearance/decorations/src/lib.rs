@@ -107,6 +107,9 @@ impl DecorationsProvider for Provider {
     }
 }
 
+// Its texts: `locales/{ro,en}.toml`.
+i18n::module_texts!();
+
 #[cfg(test)]
 #[path = "../tests/unit/lib.rs"]
 mod tests;

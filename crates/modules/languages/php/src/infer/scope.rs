@@ -62,7 +62,7 @@ impl<'a> Infer<'a> {
         let scope = std::iter::successors(at.parent(), |n| n.parent()).find(|n| is_scope(n.kind()));
         let scope = match scope {
             Some(s) => s,
-            None => return self.in_body(self.root_of(at), name, pos, at),
+            None => return self.in_body(self.root_of(at), (name, pos), at),
         };
         let params = scope.child_by_field_name("parameters");
         let param = params.and_then(|ps| {
@@ -86,7 +86,7 @@ impl<'a> Infer<'a> {
                     .flat_map(named_children)
                     .any(|v| self.src(v).trim_start_matches('&').trim_start_matches('$') == name);
                 let body = scope.child_by_field_name("body")?;
-                let inside = self.in_body(body, name, pos, at);
+                let inside = self.in_body(body, (name, pos), at);
                 match inside {
                     Some(b) => Some(b),
                     None if used => self.binding(name, scope, scope.start_byte()),
@@ -95,7 +95,7 @@ impl<'a> Infer<'a> {
             }
             _ => {
                 let body = scope.child_by_field_name("body");
-                let inside = body.and_then(|b| self.in_body(b, name, pos, at));
+                let inside = body.and_then(|b| self.in_body(b, (name, pos), at));
                 inside.or_else(|| param.map(|p| Binding::Parameter(p, scope)))
             }
         }
@@ -110,8 +110,7 @@ impl<'a> Infer<'a> {
     fn in_body<'t>(
         &self,
         body: Node<'t>,
-        name: &str,
-        pos: usize,
+        (name, pos): (&str, usize),
         at: Node<'t>,
     ) -> Option<Binding<'t>> {
         let mut last: Option<(usize, Binding<'t>)> = None;

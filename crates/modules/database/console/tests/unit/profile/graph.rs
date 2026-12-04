@@ -109,13 +109,13 @@ fn the_arrows_walk_the_tree_by_the_flow() {
     let report = sample();
     let root = report.profile.roots[0];
     let child = report.profile.node(root).children[0];
-    assert_eq!(GraphView::step_from(&report, root, K::Down, Flow::Down), Some(child));
-    assert_eq!(GraphView::step_from(&report, child, K::Up, Flow::Down), Some(root));
-    assert_eq!(GraphView::step_from(&report, root, K::Right, Flow::Right), Some(child));
-    assert_eq!(GraphView::step_from(&report, child, K::Left, Flow::Right), Some(root));
+    assert_eq!(GraphView::step_from((&report, root), (K::Down, Flow::Down)), Some(child));
+    assert_eq!(GraphView::step_from((&report, child), (K::Up, Flow::Down)), Some(root));
+    assert_eq!(GraphView::step_from((&report, root), (K::Right, Flow::Right)), Some(child));
+    assert_eq!(GraphView::step_from((&report, child), (K::Left, Flow::Right)), Some(root));
     let join = report.profile.nodes.iter().position(|n| n.name == "Parallel Hash Join").unwrap();
     let kids = report.profile.nodes[join].children.clone();
-    assert_eq!(GraphView::step_from(&report, kids[0], K::Right, Flow::Down), Some(kids[1]));
-    assert_eq!(GraphView::step_from(&report, kids[1], K::Left, Flow::Down), Some(kids[0]));
-    assert_eq!(GraphView::step_from(&report, kids[0], K::Left, Flow::Down), None);
+    assert_eq!(GraphView::step_from((&report, kids[0]), (K::Right, Flow::Down)), Some(kids[1]));
+    assert_eq!(GraphView::step_from((&report, kids[1]), (K::Left, Flow::Down)), Some(kids[0]));
+    assert_eq!(GraphView::step_from((&report, kids[0]), (K::Left, Flow::Down)), None);
 }

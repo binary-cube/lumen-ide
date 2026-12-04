@@ -7,34 +7,53 @@
 //! ([`LineDecorator`]); the module's commands read the same state (the committed text to
 //! revert to, the annotated commit) and show / hide the annotations.
 
-use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::Arc;
 
-use kernel::work::{self, Pool, Priority};
-use kernel::{Cancel, DocumentId, EventBus, ProjectId};
+use kernel::work::{self, OnPools, Pool, Priority};
+use kernel::{DocumentId, EventBus, ProjectId};
+use reactive::Shared;
 use version_control::application::blame_annotations;
-use version_control::{
-    BlameHunk, ChangeKind, Commit, HeadChanged, LineChange, Repository, Revision,
-};
+use version_control::{BlameHunk, ChangeKind, LineChange};
 use workbench_model::{
     DecoratorContext, DocumentDecorations, LineAnnotation, LineDecorator, LineMark, MarkKind,
     ProjectDecorations, ResourceUse, ShownDocument, WorkbenchHost,
 };
 
+use crate::application::decorations::{BLAMES, DecoMessage, Decorated, Doc, Looks, READS, Shown};
 use crate::gutter_diff::{GutterDiff, Job};
 
 /// The committed versions read (the Task Manager's disk column, on Git's row).
+// process-wide: a counter of what the git reads took from the disk, every project's.
 static DISK: workbench_model::DiskIo = workbench_model::DiskIo::new();
 
+/// A committed version read: counted on Git's row.
+pub(crate) fn count_read(bytes: u64) {
+    DISK.read(bytes);
+}
+
 /// Each open project's decorations (held by the workbench: gone with the project).
-static PROJECTS: workbench_model::PerProject<Shared> = workbench_model::PerProject::new();
+static PROJECTS: workbench_model::PerProject<Project> = workbench_model::PerProject::new();
 
 /// The width of the annotation column, in characters (`2026-10-20  Author name`).
 const ANNOTATION_CHARS: usize = 30;
 
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+/// A project's decorations: their model, on the project's own pools, and its bus.
+struct Project {
+    set: Shared<Decorated>,
+    events: EventBus,
+}
+
+impl Project {
+    /// `read` of the model (any thread; what came is taken in at the poll).
+    fn read<R>(&self, read: impl FnOnce(&Decorated) -> R) -> R {
+        self.set.read(|s| read(s.model()))
+    }
+
+    /// `message` applied now (the UI thread's).
+    fn tell(&self, message: DecoMessage) {
+        self.set.send(message);
+        self.set.drain();
+    }
 }
 
 /// Decorates the documents of the projects in a repository.
@@ -44,30 +63,43 @@ pub(crate) struct GitDecorator;
 impl LineDecorator for GitDecorator {
     fn open(&self, project: &DecoratorContext<'_>) -> Option<Box<dyn ProjectDecorations>> {
         let repo = project.repository.clone()?;
-        let shared = Arc::new(Shared {
-            repo,
-            events: project.events.clone(),
-            wake: Arc::clone(&project.wake),
-            cancel: Cancel::new(),
-            reads: Pool::new("git-read", work::default_limit(), work::IDLE),
-            blames: Pool::new("git-blame", 2, work::IDLE),
-            state: Mutex::default(),
-            dirty: AtomicBool::new(false),
-            looking: AtomicBool::new(false),
-            again: AtomicBool::new(false),
-        });
+        // The project's own pools: another project's reads never wait for them.
+        let runner = OnPools {
+            pools: vec![
+                (READS, Pool::new(READS, work::default_limit(), work::IDLE)),
+                (BLAMES, Pool::new(BLAMES, 2, work::IDLE)),
+            ],
+            priority: Priority::Soon,
+        };
+        let looks = Looks { mark, annotations };
+        let store = reactive::Store::run_by(Decorated::new(repo, looks), Arc::new(runner));
+        let set = Shared::from_store(store);
+        let woken = set.add_waker(Arc::clone(&project.wake));
+        let shared = Arc::new(Project { set, events: project.events.clone() });
         PROJECTS.insert(project.id, &shared);
-        shared.look();
-        Some(Box::new(GitDecorations { project: project.id, shared, diff: None }))
+        shared.tell(DecoMessage::Look);
+        Some(Box::new(GitDecorations {
+            project: project.id,
+            shared,
+            diff: None,
+            news: None,
+            wake: Arc::clone(&project.wake),
+            _woken: woken,
+        }))
     }
 }
 
 /// A project's decorations, as the workbench holds them.
 pub(crate) struct GitDecorations {
     project: ProjectId,
-    shared: Arc<Shared>,
+    shared: Arc<Project>,
     /// The thread finding the documents' changed lines (started on the first request).
     diff: Option<GutterDiff>,
+    /// What was read or found, as last seen.
+    news: Option<reactive::Generation>,
+    /// The project's window (woken when the changed lines are found).
+    wake: kernel::Wake,
+    _woken: kernel::Subscription,
 }
 
 impl std::fmt::Debug for GitDecorations {
@@ -77,224 +109,9 @@ impl std::fmt::Debug for GitDecorations {
 }
 
 impl Drop for GitDecorations {
-    /// The project closed: what's still to be read is dropped, not read.
+    /// The project closed: its model goes with it (what's still to be read is dropped).
     fn drop(&mut self) {
-        self.shared.cancel.cancel();
         PROJECTS.remove(self.project);
-    }
-}
-
-/// What the workbench's object, the background reads and the module's commands share.
-struct Shared {
-    repo: Arc<dyn Repository>,
-    events: EventBus,
-    wake: Arc<dyn Fn() + Send + Sync>,
-    /// Cancelled with the project.
-    cancel: Cancel,
-    /// The committed texts of the open documents (their gutter bars).
-    reads: Pool,
-    /// Blames (the annotations): heavier, two at a time.
-    blames: Pool,
-    state: Mutex<State>,
-    /// Something read in the background since the last poll.
-    dirty: AtomicBool,
-    /// The repository's state is being read; another look was asked for meanwhile.
-    looking: AtomicBool,
-    again: AtomicBool,
-}
-
-#[derive(Debug, Default)]
-struct State {
-    /// `HEAD`'s id when the committed texts were read (a commit / checkout changes it).
-    head: Option<String>,
-    /// The branch shown.
-    branch: Option<String>,
-    /// `HEAD` on a commit, not a branch.
-    detached: bool,
-    /// An operation left in progress (a rebase, a merge), shown with the branch.
-    operation: Option<version_control::Operation>,
-    /// The repository's state was read at least once (the first read announces nothing).
-    known: bool,
-    /// A new `HEAD` found in the background, announced from the UI thread at the next poll.
-    announce: Option<HeadChanged>,
-    docs: HashMap<DocumentId, Doc>,
-    /// When a document was last asked for (any: the editor drew). A document not asked for
-    /// [`UNASKED`] before it is off screen; time with nothing drawn (a window left standing)
-    /// doesn't count.
-    last_asked: Option<std::time::Instant>,
-}
-
-/// A document's git state.
-#[derive(Debug, Default)]
-struct Doc {
-    /// The committed text and the `HEAD` it was read at.
-    base: Option<(String, Option<Arc<str>>)>,
-    /// The `HEAD` whose text is being read.
-    pending: Option<String>,
-    /// The changed lines (and their marks), for the document version they were found for.
-    changes: Vec<LineChange>,
-    marks: Arc<Vec<LineMark>>,
-    version: Option<u64>,
-    /// The document version whose changed lines are being found (in the background).
-    requested: Option<u64>,
-    /// The blame annotations are shown in the gutter.
-    annotate: bool,
-    /// The blame of the committed file (read in the background), and the `HEAD` it's for.
-    blame: Option<(String, Arc<Vec<BlameHunk>>)>,
-    blame_pending: bool,
-    /// Per line, its annotation; and the document version they match.
-    annotations: Arc<Vec<Option<LineAnnotation>>>,
-    annotations_version: Option<u64>,
-    /// When it was last asked for (`sync`: its tab shown, or kept current).
-    asked: Option<std::time::Instant>,
-}
-
-/// How long a document may go unasked (its tab off screen) before what was read for it goes.
-const UNASKED: std::time::Duration = std::time::Duration::from_secs(300);
-
-impl Doc {
-    /// What was read for it let go (the committed text, the blame, its annotations), its
-    /// bars and its annotate switch kept: asked again, it's read again in the background.
-    fn let_go(&mut self) {
-        if self.base.is_none() && self.blame.is_none() && self.pending.is_none() {
-            return;
-        }
-        self.base = None;
-        self.pending = None;
-        self.blame = None;
-        self.blame_pending = false;
-        self.annotations = Arc::new(Vec::new());
-        self.annotations_version = None;
-        // Found again from the text read next (the bars shown meanwhile are these).
-        self.version = None;
-        self.requested = None;
-    }
-
-    /// The memory it holds (bytes): the committed text, the changed lines, the blame and
-    /// its annotations.
-    fn memory(&self) -> u64 {
-        use std::mem::size_of;
-        let base = self
-            .base
-            .as_ref()
-            .map_or(0, |(head, text)| head.capacity() + text.as_ref().map_or(0, |t| t.len()));
-        let changes = self.changes.capacity() * size_of::<LineChange>()
-            + self.marks.capacity() * size_of::<LineMark>();
-        let blame = self.blame.as_ref().map_or(0, |(head, hunks)| {
-            head.capacity()
-                + hunks.capacity() * size_of::<BlameHunk>()
-                + hunks
-                    .iter()
-                    .map(|h| {
-                        h.commit.id.capacity()
-                            + h.commit.author.capacity()
-                            + h.commit.summary.capacity()
-                    })
-                    .sum::<usize>()
-        });
-        let annotations = self.annotations.capacity() * size_of::<Option<LineAnnotation>>()
-            + self.annotations.iter().flatten().map(|a| a.text.capacity()).sum::<usize>();
-        (base + changes + blame + annotations) as u64
-    }
-
-    /// The commit annotated on `line` (0-based).
-    fn commit_on(&self, line: usize) -> Option<&Commit> {
-        let (_, blame) = self.blame.as_ref()?;
-        let index = version_control::blame_lines(&self.changes, blame, line + 1).pop()??;
-        Some(&blame.get(index)?.commit)
-    }
-}
-
-impl Shared {
-    fn lock(&self) -> MutexGuard<'_, State> {
-        lock(&self.state)
-    }
-
-    /// Something was read: the workbench polls.
-    fn read_done(&self) {
-        self.dirty.store(true, Ordering::Release);
-        (self.wake)();
-    }
-
-    /// Reads `HEAD`, the branch and an operation in progress on a background thread: what
-    /// changes is taken at the next poll. Asked again meanwhile: read once more after.
-    fn look(self: &Arc<Self>) {
-        if self.looking.swap(true, Ordering::AcqRel) {
-            self.again.store(true, Ordering::Release);
-            return;
-        }
-        let (weak, repo) = (Arc::downgrade(self), Arc::clone(&self.repo));
-        self.reads.spawn(Priority::Interactive, Some(&self.cancel), move || {
-            let (head, branch) = (repo.head_id(), repo.branch());
-            let (detached, operation) = (repo.detached(), repo.operation());
-            let Some(shared) = weak.upgrade() else { return };
-            let changed = {
-                let mut state = shared.lock();
-                let changed = !state.known
-                    || head != state.head
-                    || branch != state.branch
-                    || detached != state.detached
-                    || operation != state.operation;
-                if changed && state.known {
-                    // A commit, a checkout, a reset: the branches as they are now.
-                    crate::refs_store::moved(repo.root());
-                    let root = repo.root().to_path_buf();
-                    let (head, branch) = (head.clone(), branch.clone());
-                    state.announce = Some(HeadChanged { root, head, branch });
-                }
-                state.known = true;
-                state.head = head;
-                state.branch = branch;
-                state.detached = detached;
-                state.operation = operation;
-                changed
-            };
-            shared.looking.store(false, Ordering::Release);
-            if changed {
-                shared.read_done();
-            }
-            if shared.again.swap(false, Ordering::AcqRel) {
-                shared.look();
-            }
-        });
-    }
-
-    /// Reads the file's text at `HEAD` on a background thread.
-    fn read_base(self: &Arc<Self>, head: &str, path: String, doc: DocumentId) {
-        let (weak, repo, head) = (Arc::downgrade(self), Arc::clone(&self.repo), head.to_owned());
-        self.reads.spawn(Priority::Interactive, Some(&self.cancel), move || {
-            let text = repo.text_at(&Revision::Head, &path);
-            if let Some(text) = &text {
-                DISK.read(text.len() as u64);
-            }
-            let Some(shared) = weak.upgrade() else { return };
-            {
-                let mut state = shared.lock();
-                let Some(d) = state.docs.get_mut(&doc) else { return };
-                d.base = Some((head, text.map(Arc::from)));
-                d.pending = None;
-                d.version = None;
-                d.requested = None;
-            }
-            shared.read_done();
-        });
-    }
-
-    /// Reads the file's blame on a background thread.
-    fn read_blame(self: &Arc<Self>, head: &str, path: String, doc: DocumentId) {
-        let (weak, repo, head) = (Arc::downgrade(self), Arc::clone(&self.repo), head.to_owned());
-        self.blames.spawn(Priority::Interactive, Some(&self.cancel), move || {
-            let hunks = repo.blame(&path);
-            let Some(shared) = weak.upgrade() else { return };
-            {
-                let mut state = shared.lock();
-                let Some(d) = state.docs.get_mut(&doc) else { return };
-                d.blame = Some((head, Arc::new(hunks)));
-                d.blame_pending = false;
-                d.annotations_version = None;
-            }
-            shared.read_done();
-        });
     }
 }
 
@@ -302,52 +119,21 @@ impl ProjectDecorations for GitDecorations {
     /// Reads the committed text when missing (in the background) and finds the changed
     /// lines again when the document changed; the blame too while it's annotated.
     fn sync(&mut self, shown: &ShownDocument<'_>) {
-        let shared = Arc::clone(&self.shared);
-        let mut state = shared.lock();
-        let State { head, docs, last_asked, .. } = &mut *state;
-        let Some(head) = head.as_deref() else { return };
-        let now = std::time::Instant::now();
-        *last_asked = Some(now);
-        let doc = docs.entry(shown.id).or_default();
-        doc.asked = Some(now);
-        let fresh = doc.base.as_ref().is_some_and(|(h, _)| h == head);
-        let reading = doc.pending.as_deref() == Some(head);
-        if !fresh && !reading {
-            let Some(path) = version_control::relative_path(shared.repo.root(), shown.path) else {
-                return;
-            };
-            shared.read_base(head, path, shown.id);
-            doc.pending = Some(head.to_owned());
-        }
-        if doc.annotate {
-            let stale = doc.blame.as_ref().is_none_or(|(h, _)| h != head);
-            if stale
-                && !doc.blame_pending
-                && let Some(path) = version_control::relative_path(shared.repo.root(), shown.path)
-            {
-                shared.read_blame(head, path, shown.id);
-                doc.blame_pending = true;
-            }
-        }
-        let version = shown.version;
-        if doc.annotate
-            && doc.version == Some(version)
-            && doc.annotations_version != Some(version)
-            && let Some((_, blame)) = &doc.blame
-        {
-            doc.annotations = Arc::new(annotations(&doc.changes, blame, shown.text.line_count()));
-            doc.annotations_version = Some(version);
-        }
-        if doc.version == Some(version) || doc.requested == Some(version) {
-            return;
-        }
-        if let Some((_, base)) = &doc.base {
+        let root = self.shared.read(|d| d.repo().root().to_path_buf());
+        let asked = Shown {
+            id: shown.id,
+            path: version_control::relative_path(&root, shown.path),
+            version: shown.version,
+            lines: shown.text.line_count(),
+            now: std::time::Instant::now(),
+        };
+        self.shared.tell(DecoMessage::Sync(asked));
+        let diffs = self.shared.read(Decorated::take_diffs);
+        for (doc, version, base) in diffs {
             // Found on a thread: the bars follow a moment later, typing never waits.
-            let job =
-                Job { doc: shown.id, version, base: base.clone(), text: shown.text.snapshot() };
-            doc.requested = Some(version);
+            let job = Job { doc, version, base, text: shown.text.snapshot() };
             if self.diff.is_none() {
-                self.diff = GutterDiff::start(Arc::clone(&shared.wake));
+                self.diff = GutterDiff::start(Arc::clone(&self.wake));
             }
             match &self.diff {
                 Some(worker) => worker.request(job),
@@ -357,105 +143,91 @@ impl ProjectDecorations for GitDecorations {
     }
 
     fn poll(&mut self) -> bool {
-        let mut changed = self.shared.dirty.swap(false, Ordering::AcqRel);
-        let announce = self.shared.lock().announce.take();
+        let diffed = self.diff.as_ref().map(GutterDiff::take).unwrap_or_default();
+        if !diffed.is_empty() {
+            self.shared.set.send(DecoMessage::Diffed(diffed));
+        }
+        self.shared.set.drain();
+        let announce =
+            self.shared.read(|d| d.announce.get().as_ref().and_then(reactive::Handoff::take));
         if let Some(event) = announce {
             self.shared.events.publish(&event);
         }
-        let diffed = self.diff.as_ref().map(GutterDiff::take).unwrap_or_default();
-        if diffed.is_empty() {
-            return changed;
-        }
-        let mut state = self.shared.lock();
-        for (id, version, changes) in diffed {
-            // Only for the version last asked for (a newer one is already requested).
-            if let Some(doc) = state.docs.get_mut(&id).filter(|d| d.requested == Some(version)) {
-                doc.marks = Arc::new(changes.iter().map(mark).collect());
-                doc.changes = changes;
-                doc.version = Some(version);
-                changed = true;
-            }
-        }
-        changed
+        let news = self.shared.read(|d| d.news.stamp());
+        self.news.replace(news) != Some(news)
     }
 
     /// A new `HEAD` (commit, checkout) rereads the committed texts; the branch shown is
     /// refreshed too, with an operation left in progress (another program's: SourceTree's,
     /// the terminal's). Looked at in the background: what changed comes with a poll.
     fn vcs_changed(&mut self) -> bool {
-        self.shared.look();
+        self.shared.tell(DecoMessage::Look);
         false
     }
 
     fn keep(&mut self, open: &[DocumentId]) {
-        let mut state = self.shared.lock();
-        state.docs.retain(|id, _| open.contains(id));
-        // Not asked for a while the others were (its tab off screen): the committed text and
-        // the blame go, read again when it's next asked for; the bars and the annotate
-        // switch stay.
-        let Some(last) = state.last_asked else { return };
-        for doc in state.docs.values_mut() {
-            if doc.asked.is_some_and(|at| last.saturating_duration_since(at) > UNASKED) {
-                doc.let_go();
-            }
-        }
+        self.shared.tell(DecoMessage::Keep(open.to_vec()));
     }
 
     fn decorations(&self, doc: DocumentId) -> Option<DocumentDecorations> {
-        let state = self.shared.lock();
-        let d = state.docs.get(&doc)?;
-        Some(DocumentDecorations {
-            marks: Arc::clone(&d.marks),
-            annotations: d.annotate.then(|| Arc::clone(&d.annotations)),
+        self.shared.read(|state| {
+            let d = state.docs.get(&doc)?;
+            Some(DocumentDecorations {
+                marks: Arc::clone(&d.marks),
+                annotations: d.annotate.then(|| Arc::clone(&d.annotations)),
+            })
         })
     }
 
     fn annotation_chars(&self, doc: DocumentId) -> usize {
-        let state = self.shared.lock();
-        // A file outside the repository (nothing read for it) has none.
-        let shown = state.head.is_some()
-            && state
-                .docs
-                .get(&doc)
-                .is_some_and(|d| d.annotate && (d.base.is_some() || d.pending.is_some()));
-        if shown { ANNOTATION_CHARS } else { 0 }
+        self.shared.read(|state| {
+            // A file outside the repository (nothing read for it) has none.
+            let shown = state.looked.head.is_some()
+                && state
+                    .docs
+                    .get(&doc)
+                    .is_some_and(|d| d.annotate && (d.base.is_some() || d.pending.is_some()));
+            if shown { ANNOTATION_CHARS } else { 0 }
+        })
     }
 
     /// The commit (id, author, date, message).
     fn annotation_tip(&self, doc: DocumentId, line: usize) -> Option<String> {
-        let state = self.shared.lock();
-        let commit = state.docs.get(&doc).filter(|d| d.annotate)?.commit_on(line)?;
-        let (y, m, d) = crate::local_time::date(commit.time);
-        Some(format!(
-            "{} · {} · {y}-{m:02}-{d:02}\n{}",
-            commit.short(),
-            commit.author,
-            commit.summary
-        ))
+        self.shared.read(|state| {
+            let commit = state.docs.get(&doc).filter(|d| d.annotate)?.commit_on(line)?;
+            let (y, m, d) = crate::local_time::date(commit.time);
+            Some(format!(
+                "{} · {} · {y}-{m:02}-{d:02}\n{}",
+                commit.short(),
+                commit.author,
+                commit.summary
+            ))
+        })
     }
 
     /// The file compared with its last commit (as before the change actions, when they
     /// decline).
     fn mark_clicked(&self, doc: DocumentId, line: usize) -> Option<command_model::CommandId> {
-        let state = self.shared.lock();
-        let marked = state.docs.get(&doc)?.marks.iter().any(|m| m.lines.start == line);
+        let marked = self.shared.read(|state| {
+            state.docs.get(&doc).is_some_and(|d| d.marks.iter().any(|m| m.lines.start == line))
+        });
         marked.then_some(crate::COMPARE_HEAD)
     }
 
     fn settled(&self, doc: DocumentId, version: u64) -> bool {
-        let state = self.shared.lock();
-        if !state.known {
-            return false;
-        }
-        state
-            .docs
-            .get(&doc)
-            .is_none_or(|d| d.pending.is_none() && (d.base.is_none() || d.version == Some(version)))
+        self.shared.read(|state| {
+            state.known
+                && state.docs.get(&doc).is_none_or(|d| {
+                    d.pending.is_none() && (d.base.is_none() || d.version == Some(version))
+                })
+        })
     }
 
     fn label(&self) -> Option<String> {
-        let state = self.shared.lock();
-        Some(label(state.branch.as_deref()?, state.detached, state.operation.as_ref()))
+        self.shared.read(|state| {
+            let looked = &state.looked;
+            Some(label(looked.branch.as_deref()?, looked.detached, looked.operation.as_ref()))
+        })
     }
 }
 
@@ -522,7 +294,7 @@ fn annotations(
 }
 
 /// The active project's decorations, while it's open.
-fn project(host: &dyn WorkbenchHost) -> Option<Arc<Shared>> {
+fn project(host: &dyn WorkbenchHost) -> Option<Arc<Project>> {
     let id = host.project_id()?;
     PROJECTS.get(id)
 }
@@ -531,10 +303,11 @@ fn project(host: &dyn WorkbenchHost) -> Option<Arc<Shared>> {
 pub(crate) fn committed_text(host: &dyn WorkbenchHost) -> Option<Arc<str>> {
     let shared = project(host)?;
     let doc = host.active_document()?;
-    let state = shared.lock();
-    let head = state.head.as_ref()?;
-    let (at, text) = state.docs.get(&doc)?.base.as_ref()?;
-    (at == head).then(|| text.clone()).flatten()
+    shared.read(|state| {
+        let head = state.looked.head.as_ref()?;
+        let (at, text) = state.docs.get(&doc)?.base.as_ref()?;
+        (at == head).then(|| text.clone()).flatten()
+    })
 }
 
 /// The commit (its id) annotated on the active line, while the annotations are shown.
@@ -542,31 +315,30 @@ pub(crate) fn annotated_commit(host: &dyn WorkbenchHost) -> Option<String> {
     let shared = project(host)?;
     let doc = host.active_document()?;
     let line = host.active_file()?.line;
-    let state = shared.lock();
-    Some(state.docs.get(&doc).filter(|d| d.annotate)?.commit_on(line)?.id.clone())
+    shared.read(|state| {
+        Some(state.docs.get(&doc).filter(|d| d.annotate)?.commit_on(line)?.id.clone())
+    })
 }
 
 /// Shows / hides the blame annotations of the active file.
 pub(crate) fn toggle_annotations(host: &dyn WorkbenchHost) -> bool {
-    set_annotations(host, |on| !on)
+    set_annotations(host, true)
 }
 
 /// Shows the blame annotations of the active file.
 pub(crate) fn show_annotations(host: &dyn WorkbenchHost) -> bool {
-    set_annotations(host, |_| true)
+    set_annotations(host, false)
 }
 
-fn set_annotations(host: &dyn WorkbenchHost, wanted: impl FnOnce(bool) -> bool) -> bool {
+/// The active file's annotations shown (`toggle`: or hidden, the other way).
+fn set_annotations(host: &dyn WorkbenchHost, toggle: bool) -> bool {
     let (Some(shared), Some(doc)) = (project(host), host.active_document()) else {
         return false;
     };
     if host.active_file().is_none() {
         return false;
     }
-    let mut state = shared.lock();
-    let d = state.docs.entry(doc).or_default();
-    d.annotate = wanted(d.annotate);
-    d.annotations_version = None;
+    shared.tell(DecoMessage::Annotate(doc, toggle));
     true
 }
 
@@ -591,8 +363,10 @@ impl workbench_model::ResourceReporter for DecorationsCost {
         part.group = workbench_model::resources::PROGRAMS;
         DISK.report(&mut part);
         let projects = PROJECTS.all();
-        let held: u64 =
-            projects.iter().map(|s| s.lock().docs.values().map(Doc::memory).sum::<u64>()).sum();
+        let held: u64 = projects
+            .iter()
+            .map(|s| s.read(|d| d.docs.values().map(Doc::memory).sum::<u64>()))
+            .sum();
         part.memory = (held > 0).then_some(held);
         vec![part]
     }

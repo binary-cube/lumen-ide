@@ -11,7 +11,7 @@ use kernel::Rgba;
 use std::sync::Arc;
 
 mod named;
-mod picker_view;
+mod views;
 
 static MANIFEST: ModuleManifest = ModuleManifest {
     id: ModuleId::new_static("editor.colors"),
@@ -32,7 +32,7 @@ impl Module for ColorsModule {
     fn activate(&self, ctx: &mut ModuleContext<'_>) -> Result<(), ModuleError> {
         ctx.contribute::<Arc<dyn ColorProvider>>(Arc::new(Colors));
         ctx.contribute::<Arc<dyn ui_components::ViewerProvider>>(Arc::new(
-            picker_view::PickerProvider,
+            views::picker_view::PickerProvider,
         ));
         Ok(())
     }
@@ -191,20 +191,22 @@ fn literal_at(text: &str, at: usize) -> Option<ColorLiteral> {
     };
     let color = match format {
         ColorFormat::Rgb => Rgba::new(
-            number(parts[0], 255.0)? / 255.0,
-            number(parts[1], 255.0)? / 255.0,
-            number(parts[2], 255.0)? / 255.0,
+            (
+                number(parts[0], 255.0)? / 255.0,
+                number(parts[1], 255.0)? / 255.0,
+                number(parts[2], 255.0)? / 255.0,
+            ),
             alpha,
         ),
         _ => {
             let h = parts[0].trim_end_matches("deg").parse::<f32>().ok()?;
             let s = number(parts[1], 1.0)?;
             let l = number(parts[2], 1.0)?;
-            Rgba::from_hsl(h, s, l, alpha)
+            Rgba::from_hsl((h, s, l), alpha)
         }
     };
     let clamp = |c: f32| c.clamp(0.0, 1.0);
-    let color = Rgba::new(clamp(color.r), clamp(color.g), clamp(color.b), clamp(color.a));
+    let color = Rgba::new((clamp(color.r), clamp(color.g), clamp(color.b)), clamp(color.a));
     Some(ColorLiteral { range: at..at + close + 1, color, format })
 }
 

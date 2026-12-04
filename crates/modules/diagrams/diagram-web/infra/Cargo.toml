@@ -1,0 +1,21 @@
+[package]
+name = "diagram-web-infra"
+description = "The diagram-web module's infrastructure: draw.io's package downloaded, checked and unpacked; a diagram's file read, written, its stamp read."
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+diagram-web-domain.workspace = true
+files.workspace = true
+kernel.workspace = true
+pinned-downloads.workspace = true
+
+[dev-dependencies]
+pinned-downloads = { workspace = true, features = ["fake"] }
+
+[lints]
+workspace = true

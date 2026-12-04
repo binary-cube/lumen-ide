@@ -61,17 +61,17 @@ pub fn rows(refs: &[RefLabel], collapsed: &HashSet<String>, query: &str) -> Vec<
             // Tags aren't foldered (`v1.2/…` is rare and reads better flat).
             if kind == RefKind::Tag {
                 for (name, _) in entries {
-                    out.push(leaf(1, name, name, kind));
+                    out.push(leaf(1, (name, name), kind));
                 }
             } else {
-                tree(&mut out, &entries, key, 1, kind, collapsed);
+                tree(&mut out, (&entries, key), (1, kind, collapsed));
             }
         }
     }
     out
 }
 
-fn leaf(depth: usize, name: &str, label: &str, kind: RefKind) -> BranchRow {
+fn leaf(depth: usize, (name, label): (&str, &str), kind: RefKind) -> BranchRow {
     BranchRow {
         depth,
         item: BranchItem::Ref { name: name.to_owned(), label: label.to_owned(), kind },
@@ -81,17 +81,14 @@ fn leaf(depth: usize, name: &str, label: &str, kind: RefKind) -> BranchRow {
 /// `entries` (full name, the rest under the current folder) as folders and leaves.
 fn tree(
     out: &mut Vec<BranchRow>,
-    entries: &[(&str, &str)],
-    key: &str,
-    depth: usize,
-    kind: RefKind,
-    collapsed: &HashSet<String>,
+    (entries, key): (&[(&str, &str)], &str),
+    (depth, kind, collapsed): (usize, RefKind, &HashSet<String>),
 ) {
     let mut i = 0;
     while i < entries.len() {
         let (name, rest) = entries[i];
         let Some((folder, _)) = rest.split_once('/') else {
-            out.push(leaf(depth, name, rest, kind));
+            out.push(leaf(depth, (name, rest), kind));
             i += 1;
             continue;
         };
@@ -109,7 +106,7 @@ fn tree(
             item: BranchItem::Group { key: key.clone(), label: folder.to_owned(), expanded },
         });
         if expanded {
-            tree(out, &inside, &key, depth + 1, kind, collapsed);
+            tree(out, (&inside, &key), (depth + 1, kind, collapsed));
         }
         i += count;
     }

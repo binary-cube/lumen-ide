@@ -16,6 +16,7 @@ you're about to do; when two differ, the more specific wins, and `CLAUDE.md` ove
 | The log (`tracing`, fields, levels, secrets) | [logging.md](logging.md) |
 | Privacy: no telemetry, anonymous recordings, consent | [privacy.md](privacy.md) |
 | Working on a step (plans, gate, commits, review, snapshots, replies) | [workflow.md](workflow.md) |
+| Design patterns (each with its page in `docs/patterns/`) and DDD (`docs/ddd/`): the known shapes, used when they fit | [design-patterns.md](design-patterns.md) |
 | Features with rules of their own (HTTP client, diagrams, the two releases: app and web engine) | [features.md](features.md) |
 
 When the user asks for the same thing a second time, it becomes a rule in the file of its

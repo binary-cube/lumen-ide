@@ -1,6 +1,7 @@
 //! Formulas (inline and as blocks, typeset once each) and the diagrams' numbering.
 
 use super::*;
+use kernel::sync::Locked;
 
 impl Walk<'_> {
     /// A formula set (cached by what it's made of): `display` for a block's.
@@ -21,8 +22,8 @@ impl Walk<'_> {
         self.uses_math = true;
         let source = tex.to_owned();
         let t = self.caches.math.get(key, move || {
-            let mut text = font.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-            crate::math::typeset(&source, display, size, color, error, &mut text, s)
+            let mut text = font.locked();
+            crate::math::typeset((&source, display), (size, color, error), (&mut text, s))
         })?;
         // Its masks freed out of sight (the budget, the renderer): set again.
         if t.as_ref().is_ok_and(|f| f.masks.iter().any(|(i, _)| i.is_lost())) {
@@ -66,7 +67,7 @@ impl Walk<'_> {
                 let at = kernel::Point::new(x, self.b.y);
                 self.b.formula(&f, at);
                 let h = (f.scene.height * s).round();
-                self.b.whole(Rect::new(x, self.b.y, w, h), format!("$${}$$", tex.trim()));
+                self.b.whole(Rect::new((x, self.b.y), (w, h)), format!("$${}$$", tex.trim()));
                 self.b.y += (f.scene.height * s).round() + self.b.px(6.0);
             }
             None => {

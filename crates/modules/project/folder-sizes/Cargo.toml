@@ -10,6 +10,9 @@ publish.workspace = true
 doctest = false
 
 [dependencies]
+reactive.workspace = true
+folder-sizes-domain.workspace = true
+folder-sizes-infra.workspace = true
 kernel.workspace = true
 extensions.workspace = true
 command-model.workspace = true
@@ -23,8 +26,6 @@ text-layout.workspace = true
 render-api.workspace = true
 icons.workspace = true
 chrono.workspace = true
-serde.workspace = true
-serde_json.workspace = true
 tracing.workspace = true
 
 [lints]

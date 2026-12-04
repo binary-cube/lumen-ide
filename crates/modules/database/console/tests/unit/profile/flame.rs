@@ -31,8 +31,10 @@ fn bars_follow_the_steps_times_and_problems() {
 fn an_estimated_plan_is_drawn_by_its_cost() {
     use database::profile::testing::{ProfileBuilder, planned};
     let profile = ProfileBuilder::new("postgres", database::profile::ProfileDepth::Estimated)
-        .child(database::profile::node::OpKind::Sort, "Sort", |n| planned(n, 10.0, 120.0, 5.0))
-        .node(database::profile::node::OpKind::SeqScan, "Seq Scan", |n| planned(n, 0.0, 100.0, 5.0))
+        .child(database::profile::node::OpKind::Sort, "Sort", |n| planned(n, (10.0, 120.0), 5.0))
+        .node(database::profile::node::OpKind::SeqScan, "Seq Scan", |n| {
+            planned(n, (0.0, 100.0), 5.0)
+        })
         .build();
     let report = database::profile::derive(profile);
     let bars = nodes(&report, &[]);

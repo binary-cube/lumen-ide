@@ -9,9 +9,9 @@ pub fn glow_dot(radius: f32, color: Rgba) -> Canvas {
     let side = (2.0 * radius).ceil().max(3.0) as u32;
     let mut c = Canvas::new(side, side, color);
     let m = side as f32 / 2.0;
-    c.glow(m, m, radius, color, 0.55);
-    c.glow(m, m, radius * 0.45, lighter(color, 0.35), 0.8);
-    c.disc(m, m, (radius * 0.16).max(0.9), lighter(color, 0.75), 1.0);
+    c.glow((m, m, radius), (color, 0.55));
+    c.glow((m, m, radius * 0.45), (lighter(color, 0.35), 0.8));
+    c.disc((m, m, (radius * 0.16).max(0.9)), (lighter(color, 0.75), 1.0));
     c
 }
 
@@ -33,16 +33,17 @@ pub fn bubble(radius: f32, color: Rgba) -> Canvas {
         Some((color, (fill * edge).max(0.85 * ring)))
     });
     let h = radius * 0.32;
-    c.ellipse((m - radius * 0.38, m - radius * 0.42), (h, h * 0.55), -0.7, 0.75, |_, _| {
-        Rgba::WHITE
-    });
+    c.ellipse(
+        ((m - radius * 0.38, m - radius * 0.42), (h, h * 0.55), -0.7),
+        (0.75, |_, _| Rgba::WHITE),
+    );
     c
 }
 
 /// One band of an aurora, `width` wide (one whole period: tiles join) and `height` tall
 /// (physical pixels): a curtain of light brightest along a slow wave near its bottom,
 /// fading upward, with fine vertical rays; `seed` makes each band its own.
-pub fn aurora_band(width: u32, height: u32, color: Rgba, seed: u32) -> Canvas {
+pub fn aurora_band((width, height): (u32, u32), color: Rgba, seed: u32) -> Canvas {
     let mut c = Canvas::new(width.max(1), height.max(1), color);
     let (w, h) = (width.max(1) as f32, height.max(1) as f32);
     let tau = std::f32::consts::TAU;
@@ -73,7 +74,7 @@ pub fn aurora_band(width: u32, height: u32, color: Rgba, seed: u32) -> Canvas {
 
 /// One period of a wave, `width` wide (tiles join) and `height` tall: the water under a
 /// gentle crest, an anti-aliased top edge, brightest along it and fading downward.
-pub fn wave_tile(width: u32, height: u32, color: Rgba, seed: u32) -> Canvas {
+pub fn wave_tile((width, height): (u32, u32), color: Rgba, seed: u32) -> Canvas {
     let mut c = Canvas::new(width.max(1), height.max(1), color);
     let (w, h) = (width.max(1) as f32, height.max(1) as f32);
     let tau = std::f32::consts::TAU;
@@ -122,7 +123,11 @@ pub fn sun(radius: f32, top: Rgba, bottom: Rgba) -> Canvas {
 
 /// A synthwave grid's lines converging to its horizon: `lines` of them from the middle of
 /// the top edge to the bottom edge, fading toward the horizon (`width` × `height`).
-pub fn grid_fan(width: u32, height: u32, lines: u32, color: Rgba, thickness: f32) -> Canvas {
+pub fn grid_fan(
+    (width, height): (u32, u32),
+    (lines, color): (u32, Rgba),
+    thickness: f32,
+) -> Canvas {
     let mut c = Canvas::new(width.max(1), height.max(1), color);
     let (w, h) = (width.max(1) as f32, height.max(1) as f32);
     let cx = w / 2.0;
@@ -142,10 +147,7 @@ pub fn grid_fan(width: u32, height: u32, lines: u32, color: Rgba, thickness: f32
 // ---------------------------------------------------------------------------------------
 // Plan 42h's effects.
 
-pub(super) fn smoothstep(e0: f32, e1: f32, x: f32) -> f32 {
-    let t = ((x - e0) / (e1 - e0)).clamp(0.0, 1.0);
-    t * t * (3.0 - 2.0 * t)
-}
+pub(super) use kernel::anim::smoothstep;
 
 /// A vertical fade (the sky lit by lightning): `color` strongest along the top edge, gone at
 /// the bottom; a few pixels wide, stretched across the window.
@@ -156,7 +158,7 @@ pub fn sky_fade(height: u32, color: Rgba) -> Canvas {
         let v = (y as f32 + 0.5) / h as f32;
         let a = (1.0 - v).powf(1.8);
         for x in 0..4 {
-            c.blend(x, y as i32, color, a);
+            c.blend((x, y as i32), color, a);
         }
     }
     c
@@ -197,15 +199,18 @@ pub fn raindrop(radius: f32, color: Rgba) -> Canvas {
         let shade = toward * (0.5 + 0.5 * low);
         Some((color.mix(dark, shade), inside * (0.32 + 0.5 * shade)))
     });
-    c.ellipse((m - r * 0.36, cy - r * 0.38), (r * 0.26, r * 0.17), -0.6, 0.85, |_, _| Rgba::WHITE);
-    c.disc(m + r * 0.3, cy + r * 0.5, (r * 0.12).max(0.6), lighter(color, 0.8), 0.6);
+    c.ellipse(
+        ((m - r * 0.36, cy - r * 0.38), (r * 0.26, r * 0.17), -0.6),
+        (0.85, |_, _| Rgba::WHITE),
+    );
+    c.disc((m + r * 0.3, cy + r * 0.5, (r * 0.12).max(0.6)), (lighter(color, 0.8), 0.6));
     c
 }
 
 /// A soft cloud `width` × `height` (texels): a flat body with round puffs on it, merged
 /// smoothly (their fields added, then cut softly), `top` at its crown shading to `under` at
 /// its base; `seed` makes each its own shape.
-pub fn cloud(width: u32, height: u32, top: Rgba, under: Rgba, seed: u32) -> Canvas {
+pub fn cloud((width, height): (u32, u32), (top, under): (Rgba, Rgba), seed: u32) -> Canvas {
     let (w, h) = (width.max(4) as f32, height.max(4) as f32);
     let mut c = Canvas::new(width.max(4), height.max(4), top);
     let j = |i: u32| hash(seed * 23 + i) - 0.5;
@@ -240,7 +245,7 @@ pub fn cloud(width: u32, height: u32, top: Rgba, under: Rgba, seed: u32) -> Canv
 /// One period of fog, `width` wide (tiles join) and `height` tall (texels): soft wisps,
 /// thicker toward the bottom when it lies on the ground, a veil around its middle
 /// otherwise; `seed` makes each band its own.
-pub fn fog_band(width: u32, height: u32, color: Rgba, seed: u32, ground: bool) -> Canvas {
+pub fn fog_band((width, height): (u32, u32), (color, seed): (Rgba, u32), ground: bool) -> Canvas {
     let mut c = Canvas::new(width.max(1), height.max(1), color);
     let (w, h) = (width.max(1) as f32, height.max(1) as f32);
     let tau = std::f32::consts::TAU;
@@ -283,21 +288,21 @@ pub fn butterfly(span: f32, color: Rgba, open: f32) -> Canvas {
         // The hind wing, smaller, down and out; the fore wing over it, up and out.
         let (hx, hy) = (m + side_sign * s * 0.15 * k, m + s * 0.12);
         let hind = (s * 0.17 * k).max(0.8);
-        c.ellipse((hx, hy), (hind, s * 0.12), side_sign * 0.7 * k, 1.0, wing);
+        c.ellipse(((hx, hy), (hind, s * 0.12), side_sign * 0.7 * k), (1.0, wing));
         let (fx, fy) = (m + side_sign * s * 0.22 * k, m - s * 0.1);
         let fore = (s * 0.26 * k).max(0.8);
-        c.ellipse((fx, fy), (fore, s * 0.16), -side_sign * 0.55 * k, 1.0, wing);
+        c.ellipse(((fx, fy), (fore, s * 0.16), -side_sign * 0.55 * k), (1.0, wing));
         // A pale spot near each fore wing's tip.
         if k > 0.3 {
             let (tx, ty) = (m + side_sign * s * 0.36 * k, m - s * 0.2);
-            c.disc(tx, ty, s * 0.04 * k, lighter(color, 0.75), 0.9);
+            c.disc((tx, ty, s * 0.04 * k), (lighter(color, 0.75), 0.9));
         }
     }
     let body = darker(color, 0.75);
-    c.capsule((m, m - s * 0.18), (m, m + s * 0.24), (s * 0.035).max(0.7), body, 1.0);
+    c.capsule(((m, m - s * 0.18), (m, m + s * 0.24)), (s * 0.035).max(0.7), (body, 1.0));
     for side_sign in [-1.0f32, 1.0] {
         let tip = (m + side_sign * s * 0.1, m - s * 0.36);
-        c.capsule((m, m - s * 0.17), tip, (s * 0.012).max(0.45), body, 0.9);
+        c.capsule(((m, m - s * 0.17), tip), (s * 0.012).max(0.45), (body, 0.9));
     }
     c
 }

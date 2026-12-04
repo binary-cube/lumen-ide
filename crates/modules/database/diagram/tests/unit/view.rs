@@ -1,7 +1,9 @@
 //! The view over a fake source: read in the background, a table's neighbors, the filter,
 //! clicks centering, double clicks opening, ← going back, its menus.
 
-use std::time::{Duration, Instant};
+use std::sync::Mutex;
+use std::time::Duration;
+use ui_components::TextEditing;
 
 use database::diagram::{Origin, SchemaAccess, SchemaGraph};
 use database::relations::{Confidence, RelationKinds, RelationNotes};
@@ -11,6 +13,9 @@ use database::{
 use kernel::EventBus;
 
 use super::*;
+use database::{Cancel, DbError};
+use ui_components::InTab;
+use ui_components::Pointing;
 
 struct Fake {
     id: DataSourceId,
@@ -120,16 +125,18 @@ fn opened(focus: Option<&str>) -> RelationsView {
     v.set_data(&request(focus, None));
     settle(&mut v);
     v.view.scale = 1.0;
-    v.view.bounds = Rect::new(0.0, 0.0, 1600.0, 900.0);
+    v.view.bounds = Rect::new((0.0, 0.0), (1600.0, 900.0));
     v
 }
 
 fn settle(v: &mut RelationsView) {
-    let deadline = Instant::now() + Duration::from_secs(10);
-    while v.busy() && Instant::now() < deadline {
+    kernel::eventually::until(Duration::from_secs(10), || {
+        if !(v.busy()) {
+            return true;
+        }
         v.poll();
-        std::thread::sleep(Duration::from_millis(2));
-    }
+        false
+    });
     assert!(!v.busy(), "read and laid out");
 }
 
@@ -231,7 +238,7 @@ fn a_click_centers_a_card_a_double_click_opens_its_data() {
 fn a_cards_menu_opens_shows_neighbors_and_copies() {
     let mut v = opened(None);
     let lines = index(&v, "lines");
-    v.hits = vec![(Rect::new(0.0, 0.0, 100.0, 40.0), Hit::Card(lines))];
+    v.hits = vec![(Rect::new((0.0, 0.0), (100.0, 40.0)), Hit::Card(lines))];
     let menu = v.context_menu(Point::new(5.0, 5.0)).unwrap();
     let ids: Vec<String> = menu
         .iter()
@@ -384,7 +391,7 @@ fn accepted_and_ignored_relations_are_kept_with_the_source_and_undone() {
 /// The view as a tab shows it.
 fn sized(v: &mut RelationsView) {
     v.view.scale = 1.0;
-    v.view.bounds = Rect::new(0.0, 0.0, 1600.0, 900.0);
+    v.view.bounds = Rect::new((0.0, 0.0), (1600.0, 900.0));
 }
 
 /// The place in the graph of the link `label` (`orders.user_id → users.id`).
@@ -398,7 +405,7 @@ fn on_line(v: &mut RelationsView, link: usize) -> Point {
     let edge = v.layout().layout.edges.iter().find(|e| e.kind == link).unwrap().clone();
     let (a, b) = (edge.points[1], edge.points[2]);
     let mid = Point::new((a.x + b.x) / 2.0, (a.y + b.y) / 2.0);
-    v.view.center_on(Rect::new(mid.x, mid.y, 0.0, 0.0));
+    v.view.center_on(Rect::new((mid.x, mid.y), (0.0, 0.0)));
     v.view.to_screen(mid)
 }
 
@@ -423,7 +430,7 @@ fn the_bar_and_the_list_are_left_free_when_fitting_and_centering() {
     let free = middle(v.view.visible());
     assert!((at.x - free.x).abs() <= 1.0 && (at.y - free.y).abs() <= 1.0, "{at:?} {free:?}");
     // Fitted: every card above the bar, left of the list.
-    v.view.fit(v.layout().layout.bounds, None, FIT_MIN, FIT_MAX);
+    v.view.fit(v.layout().layout.bounds, None, (FIT_MIN, FIT_MAX));
     let visible = v.view.visible();
     for c in &v.layout().layout.cards {
         let r = v.view.rect_to_screen(c.rect);
@@ -473,7 +480,7 @@ fn a_line_is_hit_within_a_few_pixels_scaled_with_the_zoom() {
     assert_eq!(v.edge_at(off(7.0)), Some(l));
     assert_eq!(v.hit(off(7.0)), Some(Hit::Edge(l)));
     // A card or a bar over it wins.
-    v.hits = vec![(Rect::new(p.x - 20.0, p.y - 20.0, 40.0, 40.0), Hit::Bar)];
+    v.hits = vec![(Rect::new((p.x - 20.0, p.y - 20.0), (40.0, 40.0)), Hit::Bar)];
     assert_eq!(v.hit(p), Some(Hit::Bar));
 }
 
@@ -485,7 +492,7 @@ fn click(v: &mut RelationsView, p: Point) {
 
 /// A click on a popover's button `hit`.
 fn press(v: &mut RelationsView, hit: Hit) {
-    let r = Rect::new(5.0, 300.0, 60.0, 20.0);
+    let r = Rect::new((5.0, 300.0), (60.0, 20.0));
     v.hits = vec![(r, hit)];
     click(v, Point::new(10.0, 305.0));
     v.hits.clear();
@@ -612,7 +619,7 @@ fn every_control_has_a_tooltip_with_its_keys() {
     let palette = ui_components::Palette::dark();
     let icons = icons::Icons::builtin();
     v.paint(ViewerPaint {
-        bounds: Rect::new(0.0, 0.0, 1800.0, 900.0),
+        bounds: Rect::new((0.0, 0.0), (1800.0, 900.0)),
         scale: 1.0,
         text: &mut text,
         scene: &mut scene,
@@ -692,7 +699,7 @@ fn a_press_on_the_filter_gives_it_the_keys_and_one_elsewhere_takes_them() {
     let icons = icons::Icons::builtin();
     let mut paint = |v: &mut RelationsView| {
         v.paint(ViewerPaint {
-            bounds: Rect::new(0.0, 0.0, 1800.0, 900.0),
+            bounds: Rect::new((0.0, 0.0), (1800.0, 900.0)),
             scale: 1.0,
             text: &mut text,
             scene: &mut scene,

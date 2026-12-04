@@ -21,7 +21,7 @@ fn a_call_goes_to_its_project_s_window() {
     let (a, b) = (kernel::ProjectId::new(), kernel::ProjectId::new());
     let windows = [(a, PathBuf::from("/a")), (b, PathBuf::from("/b"))];
     let to = |path: Option<&str>, id, root: &str, focused| {
-        for_window(path.map(Path::new), id, Path::new(root), &windows, focused)
+        for_window(path.map(Path::new), (id, Path::new(root)), (&windows, focused))
     };
     assert!(to(Some("/a/x.php"), a, "/a", Some(b)), "its own project's, focused or not");
     assert!(!to(Some("/b/x.php"), a, "/a", Some(a)));
@@ -33,4 +33,43 @@ fn a_call_goes_to_its_project_s_window() {
     let absolute = if cfg!(windows) { r"C:\a\x" } else { "/a/x" };
     assert_eq!(path_of(&json!({"path": absolute})), Some(PathBuf::from(absolute)));
     assert_eq!(path_of(&json!({"path": "rel"})), None);
+}
+
+/// The tools are the load's as it is when an agent asks, not as they were when the server
+/// started (its settings are applied before the module is told what the load holds): one
+/// told after the start is listed.
+#[test]
+fn the_tools_are_asked_at_each_message() {
+    #[derive(Debug)]
+    struct Echo;
+    impl McpTool for Echo {
+        fn name(&self) -> &'static str {
+            "echo"
+        }
+        fn description(&self) -> &'static str {
+            "says it back"
+        }
+        fn input_schema(&self) -> Value {
+            json!({ "type": "object" })
+        }
+        fn kind(&self) -> mcp::ToolKind {
+            mcp::ToolKind::Read
+        }
+        fn call(&self, _: &Value, _: &mut dyn workbench_model::WorkbenchHost, _: mcp::Reply) {}
+    }
+    let told: Arc<Mutex<Vec<Arc<dyn McpTool>>>> = Arc::default();
+    let given = Arc::clone(&told);
+    let answer = handler(Arc::new(move || given.lock().unwrap().clone()));
+    let list = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" });
+    let names = |reply: Option<Value>| -> Vec<String> {
+        reply
+            .and_then(|r| r["result"]["tools"].as_array().cloned())
+            .unwrap_or_default()
+            .iter()
+            .filter_map(|t| t["name"].as_str().map(str::to_owned))
+            .collect()
+    };
+    assert!(names(answer(&list)).is_empty(), "none told yet");
+    told.lock().unwrap().push(Arc::new(Echo));
+    assert_eq!(names(answer(&list)), vec!["echo".to_owned()], "told after the start: listed");
 }

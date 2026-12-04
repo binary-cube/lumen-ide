@@ -79,7 +79,7 @@ impl Drop for Feed {
 
 /// Paths asked for, as they are: what each is (a file, a folder) is decided on the queue's
 /// thread, never on the UI's.
-fn ask(queue: &SharedQueue<Work>, _sink: &dyn Sink, paths: &[PathBuf], urgent: bool) {
+fn ask((queue, _sink): (&SharedQueue<Work>, &dyn Sink), (paths, urgent): (&[PathBuf], bool)) {
     let keys: Vec<Work> = paths.iter().cloned().map(Work::Path).collect();
     if urgent {
         queue.push_urgent(keys);
@@ -129,20 +129,20 @@ fn walk(sink: &dyn Sink, dir: &Path, out: &mut Vec<PathBuf>) {
 impl Feed {
     /// Follows the project's `events` for `sink`, until dropped.
     pub fn start(events: &EventBus, sink: Arc<dyn Sink>) -> std::io::Result<Self> {
-        Self::start_timed(events, sink, QUIET, MAX_WAIT)
+        Self::start_timed((events, sink), (QUIET, MAX_WAIT))
     }
 
     // Its own thread: it waits on the queue for the project's lifetime (a pool's thread
     // would be held as long).
     #[allow(clippy::disallowed_methods)]
     pub fn start_timed(
-        events: &EventBus,
-        sink: Arc<dyn Sink>,
-        quiet: Duration,
-        max_wait: Duration,
+        (events, sink): (&EventBus, Arc<dyn Sink>),
+        (quiet, max_wait): (Duration, Duration),
     ) -> std::io::Result<Self> {
         let queue = SharedQueue::new(quiet, max_wait, HOLD_LIMIT);
         let worker = (queue.clone(), Arc::clone(&sink));
+        // own thread: waits on the project's index queue for as long as the project is open
+        // (a pool's thread would be held by it all that time).
         std::thread::Builder::new().name("index-queue".into()).spawn(move || {
             let (queue, sink) = worker;
             while let Some(batch) = queue.next() {
@@ -155,7 +155,7 @@ impl Feed {
         })?;
         let on = |urgent: bool| {
             let (queue, sink) = (queue.clone(), Arc::clone(&sink));
-            move |paths: &[PathBuf]| ask(&queue, sink.as_ref(), paths, urgent)
+            move |paths: &[PathBuf]| ask((&queue, sink.as_ref()), (paths, urgent))
         };
         let (saved, written, renamed, deleted, changed, refactored) =
             (on(false), on(false), on(false), on(false), on(false), on(true));

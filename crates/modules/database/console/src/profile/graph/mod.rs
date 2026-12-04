@@ -24,7 +24,7 @@ use database::profile::export;
 use database::profile::node::{NodeId, ObjectKind};
 use database::profile::rules::Finding;
 use kernel::{Memo, Point, Rect, Rgba};
-use render_api::{Layer, Quad, Scene};
+use render_api::{Quad, Scene};
 use text_layout::{Font, TextSystem};
 use ui_components::diagram::{self, Dir, Edge, EdgeStyle, Flow, Gaps, Head, Release, Viewport};
 use ui_components::ds::{self, ButtonKind, ButtonSpec, Ctx, Tone, radius};
@@ -231,7 +231,7 @@ impl GraphView {
     pub fn fit(&mut self, focus: Option<NodeId>) {
         let Some(bounds) = self.laid().map(|l| l.bounds) else { return };
         let focus = focus.and_then(|f| self.card_rect_of(f));
-        self.view.fit(bounds, focus, FIT_MIN, FIT_MAX);
+        self.view.fit(bounds, focus, (FIT_MIN, FIT_MAX));
         self.keep_filled(bounds);
     }
 
@@ -277,7 +277,7 @@ impl GraphView {
         let a = self.view.visible();
         let at = at
             .unwrap_or(Point::new(a.min_x() + a.size.width / 2.0, a.min_y() + a.size.height / 2.0));
-        self.view.zoom_at(factor, at, ZOOM_MIN, ZOOM_MAX)
+        self.view.zoom_at(factor, at, (ZOOM_MIN, ZOOM_MAX))
     }
 }
 

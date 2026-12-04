@@ -47,11 +47,13 @@ fn session(id: &str, active: i64) -> AgentSession {
 fn the_sessions_come_newest_first_up_to_the_limit() {
     let agents: Vec<Arc<dyn AgentProvider>> =
         vec![Arc::new(Fake(vec![session("a", 10), session("b", 30), session("c", 20)]))];
-    let found = gather(&agents, Path::new("/p"), 2, None);
+    let asked =
+        |limit| ReadAsked { agents: agents.clone(), root: "/p".into(), limit, project: None };
+    let found = crate::application::sessions_read::gather(&asked(2));
     let ids: Vec<&str> = found.sessions.iter().map(|s| s.id.as_str()).collect();
     assert_eq!(ids, ["b", "c"]);
     assert!(found.more);
-    assert!(!gather(&agents, Path::new("/p"), 5, None).more);
+    assert!(!crate::application::sessions_read::gather(&asked(5)).more);
 }
 
 /// A click on a session asks for it in a terminal tab of the editor, resumed by its agent,
@@ -64,7 +66,7 @@ fn a_session_is_taken_up_again_in_a_terminal_tab() {
     panel.root = Some(PathBuf::from("/p"));
     panel.sessions = vec![session("a", 10)];
     panel.read_at = Some(Instant::now());
-    panel.list = Rect::new(0.0, 0.0, 300.0, 400.0);
+    panel.list = Rect::new((0.0, 0.0), (300.0, 400.0));
     panel.filter();
     let asked = |action: Option<ToolPanelAction>| match action {
         Some(ToolPanelAction::View(ViewerAction::Ask(asked))) => format!("{asked:?}"),
@@ -91,7 +93,7 @@ fn a_session_opens_as_a_conversation_from_its_menu() {
     panel.root = Some(PathBuf::from("/p"));
     panel.sessions = vec![session("a", 10)];
     panel.read_at = Some(Instant::now());
-    panel.list = Rect::new(0.0, 0.0, 300.0, 400.0);
+    panel.list = Rect::new((0.0, 0.0), (300.0, 400.0));
     panel.filter();
     let asked = |action: Option<ToolPanelAction>| match action {
         Some(ToolPanelAction::View(ViewerAction::Ask(asked))) => format!("{asked:?}"),
@@ -124,7 +126,7 @@ fn the_search_narrows_the_sessions_by_their_titles() {
     panel.sessions[0].title = "Matching system".into();
     panel.sessions[1].title = "Advert markdown".into();
     panel.sessions[2].title = "Matching bugs in markdown".into();
-    panel.field = Rect::new(0.0, 0.0, 200.0, 30.0);
+    panel.field = Rect::new((0.0, 0.0), (200.0, 30.0));
     panel.filter();
     assert_eq!(panel.shown, [0, 1, 2]);
     panel.click(Point::new(10.0, 10.0));
@@ -151,9 +153,9 @@ fn favorites_come_first() {
     panel.project = Some(project);
     panel.sessions = vec![session("a", 3), session("b", 2), session("c", 1)];
     panel.read_at = Some(Instant::now());
-    panel.list = Rect::new(0.0, 0.0, 300.0, 400.0);
-    crate::favorites::toggle(project, "fake", "c", "session c");
-    crate::favorites::toggle(project, "fake", "gone", "Old work");
+    panel.list = Rect::new((0.0, 0.0), (300.0, 400.0));
+    crate::favorites::toggle((project, "fake", "c"), "session c");
+    crate::favorites::toggle((project, "fake", "gone"), "Old work");
     crate::favorites::seen(project, &[("fake", "a"), ("fake", "b"), ("fake", "c")]);
     panel.filter();
     assert_eq!(panel.missing.len(), 1, "the one gone, first");
@@ -229,10 +231,10 @@ fn a_row_s_star_and_the_favorites_filter() {
     panel.project = Some(project);
     panel.sessions = vec![session("a", 3), session("b", 2)];
     panel.read_at = Some(Instant::now());
-    panel.list = Rect::new(0.0, 0.0, 300.0, 400.0);
+    panel.list = Rect::new((0.0, 0.0), (300.0, 400.0));
     panel.filter();
     // The stars as the rows were drawn: one per row, in one column.
-    let star = |row: f32| Rect::new(240.0, row * ROW + 4.0, 24.0, 24.0);
+    let star = |row: f32| Rect::new((240.0, row * ROW + 4.0), (24.0, 24.0));
     panel.stars = vec![(star(0.0), Star::Session(0)), (star(1.0), Star::Session(1))];
     let on = |row: f32| Point::new(250.0, row * ROW + 14.0);
     assert_eq!(panel.tooltip_at(on(1.0)).map(|t| t.label), Some(t("agents.favorite")));
@@ -260,7 +262,7 @@ fn listed(sessions: Vec<AgentSession>) -> SessionsPanel {
     panel.root = Some(PathBuf::from("/p"));
     panel.sessions = sessions;
     panel.read_at = Some(Instant::now());
-    panel.list = Rect::new(0.0, 0.0, 300.0, 400.0);
+    panel.list = Rect::new((0.0, 0.0), (300.0, 400.0));
     panel.filter();
     panel
 }
@@ -270,7 +272,7 @@ fn listed(sessions: Vec<AgentSession>) -> SessionsPanel {
 #[test]
 fn a_row_s_more_button_opens_its_menu() {
     let mut panel = listed(vec![session("a", 3)]);
-    let button = Rect::new(270.0, 4.0, 22.0, 22.0);
+    let button = Rect::new((270.0, 4.0), (22.0, 22.0));
     panel.more_button = Some((button, 0));
     let on = Point::new(280.0, 14.0);
     assert!(panel.hover(on) && panel.hover_more);
@@ -411,7 +413,7 @@ fn the_agent_chooser_greys_out_what_can_t_start() {
 fn a_pinned_session_comes_first() {
     let mut panel = listed(vec![session("a", 3), session("b", 2), session("c", 1)]);
     let project = panel.project.unwrap();
-    crate::favorites::toggle(project, "fake", "b", "session b");
+    crate::favorites::toggle((project, "fake", "b"), "session b");
     panel.filter();
     assert_eq!(panel.shown, [1, 0, 2], "the favorite first");
     let row = |n: f32| Point::new(50.0, n * ROW + 5.0);
@@ -586,7 +588,7 @@ fn painted(panel: &mut SessionsPanel, w: f32, h: f32) {
     let (palette, icons) = (ui_components::Palette::dark(), icons::Icons::builtin());
     let (mut text, mut scene) = (text_layout::TextSystem::new(), render_api::Scene::default());
     panel.paint(ui_components::ViewerPaint {
-        bounds: Rect::new(0.0, 0.0, w, h),
+        bounds: Rect::new((0.0, 0.0), (w, h)),
         scale: 1.0,
         text: &mut text,
         scene: &mut scene,
@@ -671,7 +673,10 @@ fn a_session_s_row_says_whether_its_tab_is_open_or_asleep() {
     let id = format!("open-{:x}", kernel::id::new_uuid());
     let key = format!("open-key-{:x}", kernel::id::new_uuid());
     let mut panel = listed(vec![session(&id, 100)]);
-    crate::follow::follow(key.clone(), "fake", Some(id), PathBuf::from("/p"), "Work".into());
+    crate::follow::follow(
+        (key.clone(), crate::follow::Agent(Arc::new(Fake(Vec::new()))), Some(id)),
+        (PathBuf::from("/p"), "Work".into()),
+    );
     let open = TerminalState {
         kind: "fake",
         memory: None,
@@ -701,7 +706,10 @@ fn the_open_dot_follows_whether_its_program_runs() {
     let id = format!("runs-{:x}", kernel::id::new_uuid());
     let key = format!("runs-key-{:x}", kernel::id::new_uuid());
     let mut panel = listed(vec![session(&id, 100)]);
-    crate::follow::follow(key.clone(), "fake", Some(id), PathBuf::from("/p"), "Work".into());
+    crate::follow::follow(
+        (key.clone(), crate::follow::Agent(Arc::new(Fake(Vec::new()))), Some(id)),
+        (PathBuf::from("/p"), "Work".into()),
+    );
     let runs = TerminalState {
         kind: "fake",
         memory: None,

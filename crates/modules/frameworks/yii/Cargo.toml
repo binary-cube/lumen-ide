@@ -10,6 +10,8 @@ publish.workspace = true
 doctest = false
 
 [dependencies]
+fw-yii-domain.workspace = true
+fw-yii-infra.workspace = true
 extensions.workspace = true
 code-intelligence.workspace = true
 

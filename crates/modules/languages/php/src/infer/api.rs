@@ -4,6 +4,7 @@
 use std::collections::{HashSet, VecDeque};
 use std::sync::LazyLock;
 
+use code_intelligence::calls::ClassArgumentCall;
 use code_intelligence::{
     CompletionKind, FileSymbols, HoverInfo, HoverNote, Symbol, SymbolIndex, SymbolKind, Types,
     Visibility,
@@ -14,20 +15,30 @@ use super::{Binding, Infer, MemberKind, Source};
 use crate::types::Ty;
 
 /// Runs `ask` with the inference over `text` (its tree cached).
-pub fn with<R>(text: &str, index: &SymbolIndex, ask: impl FnOnce(&Infer<'_>) -> R) -> Option<R> {
+pub fn with<R>(
+    text: &str,
+    (index, calls): (&SymbolIndex, &[ClassArgumentCall]),
+    ask: impl FnOnce(&Infer<'_>) -> R,
+) -> Option<R> {
     let parsed = crate::doctree::parsed(text)?;
     let own = parsed.symbols(text);
-    let infer = Infer::new(text, parsed.tree.root_node(), index, own);
+    let infer = Infer::new((text, parsed.tree.root_node()), (index, own)).with_calls(calls);
     Some(ask(&infer))
 }
 
 /// An inference over no document (the project's and PHP's declarations only).
-fn detached<R>(index: &SymbolIndex, ask: impl FnOnce(&Infer<'_>) -> R) -> Option<R> {
+fn detached<R>(
+    index: &SymbolIndex,
+    calls: &[ClassArgumentCall],
+    ask: impl FnOnce(&Infer<'_>) -> R,
+) -> Option<R> {
+    // process-wide: made once from what's built in, read only.
     static EMPTY: LazyLock<Option<Tree>> =
         LazyLock::new(|| crate::intelligence::parse_from("<?php\n", None));
+    // process-wide: made once from what's built in, read only.
     static OWN: LazyLock<FileSymbols> = LazyLock::new(FileSymbols::default);
     let tree = EMPTY.as_ref()?;
-    let infer = Infer::new("<?php\n", tree.root_node(), index, &OWN);
+    let infer = Infer::new(("<?php\n", tree.root_node()), (index, &OWN)).with_calls(calls);
     Some(ask(&infer))
 }
 
@@ -107,8 +118,11 @@ pub fn receiver(infer: &Infer<'_>, offset: usize) -> Option<Ty> {
 /// (`$x->` with nothing after it, a statement without its `;`): where the receiver ends up
 /// in an error, it's asked again of the text repaired (a name after the `->`, the line
 /// ended).
-pub fn receiver_at(text: &str, offset: usize, index: &SymbolIndex) -> Option<Ty> {
-    let (ty, broken) = with(text, index, |infer| {
+pub fn receiver_at(
+    (text, offset): (&str, usize),
+    (index, calls): (&SymbolIndex, &[ClassArgumentCall]),
+) -> Option<Ty> {
+    let (ty, broken) = with(text, (index, calls), |infer| {
         let broken = receiver_node(infer, offset).is_some_and(in_error);
         (receiver(infer, offset), broken)
     })?;
@@ -116,23 +130,29 @@ pub fn receiver_at(text: &str, offset: usize, index: &SymbolIndex) -> Option<Ty>
         return ty;
     }
     let fixed = repaired(text, offset)?;
-    with(&fixed, index, |infer| receiver(infer, offset)).flatten()
+    with(&fixed, (index, calls), |infer| receiver(infer, offset)).flatten()
 }
 
 /// The class of the receiver at `offset`: the first class it can be (see [`receiver_at`]).
-pub fn receiver_type(text: &str, offset: usize, types: &Types<'_>) -> Option<String> {
-    receiver_at(text, offset, types.index)?.class().map(str::to_owned)
+pub fn receiver_type(
+    (text, offset): (&str, usize),
+    (types, calls): (&Types<'_>, &[ClassArgumentCall]),
+) -> Option<String> {
+    receiver_at((text, offset), (types.index, calls))?.class().map(str::to_owned)
 }
 
 /// The class a callable's string at `offset` names a method of (`[$x, 'cart']`,
 /// `'App\Shop::cart'`): the one declaring it (an ancestor, a mixin); with no name typed
 /// yet, the class itself. `None` when it isn't certain: an object of unknown (or more than
 /// one) type, a method the class doesn't have (one `__call` would take).
-pub fn callable_owner(text: &str, offset: usize, types: &Types<'_>) -> Option<String> {
+pub fn callable_owner(
+    (text, offset): (&str, usize),
+    (types, calls): (&Types<'_>, &[ClassArgumentCall]),
+) -> Option<String> {
     use crate::callables::Class;
     crate::callables::with_callable(text, offset, |_, c| {
         let name = text.get(c.name.clone())?.to_owned();
-        with(text, types.index, |infer| {
+        with(text, (types.index, calls), |infer| {
             let class = match &c.class {
                 Class::Written(range) => {
                     let written = text.get(range.clone())?.trim_start_matches('\\');
@@ -162,11 +182,14 @@ pub fn callable_owner(text: &str, offset: usize, types: &Types<'_>) -> Option<St
 }
 
 /// Every class the receiver at `offset` can be (a union's), the first first.
-pub fn receiver_types(text: &str, offset: usize, types: &Types<'_>) -> Vec<String> {
-    if let Some(owner) = callable_owner(text, offset, types) {
+pub fn receiver_types(
+    (text, offset): (&str, usize),
+    (types, calls): (&Types<'_>, &[ClassArgumentCall]),
+) -> Vec<String> {
+    if let Some(owner) = callable_owner((text, offset), (types, calls)) {
         return vec![owner];
     }
-    let Some(ty) = receiver_at(text, offset, types.index) else { return Vec::new() };
+    let Some(ty) = receiver_at((text, offset), (types.index, calls)) else { return Vec::new() };
     let mut out: Vec<String> = Vec::new();
     for (class, _) in ty.classes() {
         if !out.iter().any(|c| c.eq_ignore_ascii_case(class)) {
@@ -206,10 +229,13 @@ fn repaired(text: &str, offset: usize) -> Option<String> {
 
 /// The class declaring the member named at `offset` (after `->`, `?->` or `::`): found
 /// through the receiver's ancestors, its mixins, a static call's forwarding.
-pub fn member_owner(text: &str, offset: usize, types: &Types<'_>) -> Option<String> {
+pub fn member_owner(
+    (text, offset): (&str, usize),
+    (types, calls): (&Types<'_>, &[ClassArgumentCall]),
+) -> Option<String> {
     // A callable's string: its class, or nothing (never what's around the string).
     if crate::callables::with_callable(text, offset, |_, _| Some(())).is_some() {
-        return callable_owner(text, offset, types);
+        return callable_owner((text, offset), (types, calls));
     }
     let offset = text.floor_char_boundary(offset.min(text.len()));
     let start = text[..offset]
@@ -222,7 +248,7 @@ pub fn member_owner(text: &str, offset: usize, types: &Types<'_>) -> Option<Stri
     let name = text.get(start..end).filter(|n| !n.is_empty())?;
     let before = text[..start].trim_end();
     if before.ends_with("::") {
-        with(text, types.index, |infer| {
+        with(text, (types.index, calls), |infer| {
             let node = infer.root.named_descendant_for_byte_range(start, end)?;
             let scoped = std::iter::successors(Some(node), |n| n.parent())
                 .take(3)
@@ -233,8 +259,8 @@ pub fn member_owner(text: &str, offset: usize, types: &Types<'_>) -> Option<Stri
         })
         .flatten()
     } else {
-        let receiver = receiver_at(text, start, types.index)?;
-        with(text, types.index, |infer| {
+        let receiver = receiver_at((text, start), (types.index, calls))?;
+        with(text, (types.index, calls), |infer| {
             let kind = if text[end..].trim_start().starts_with('(') {
                 MemberKind::Method
             } else {
@@ -260,8 +286,12 @@ fn owner_of(found: &super::Found<'_>) -> Option<String> {
 /// The members of `class` PHP gives it itself: a built-in ancestor's methods and constants
 /// (the stubs), an enum's `name` / `value` (and `cases()` / `from()` / `tryFrom()`, its
 /// built-in interfaces').
-pub fn builtin_members(class: &str, index: &SymbolIndex) -> Vec<Symbol> {
-    detached(index, |infer| {
+pub fn builtin_members(
+    class: &str,
+    index: &SymbolIndex,
+    calls: &[ClassArgumentCall],
+) -> Vec<Symbol> {
+    detached(index, calls, |infer| {
         let mut out = Vec::new();
         let mut queue = VecDeque::from([class.to_owned()]);
         let mut seen = HashSet::new();
@@ -279,35 +309,35 @@ pub fn builtin_members(class: &str, index: &SymbolIndex) -> Vec<Symbol> {
                     }
                 }
                 if c.kind == SymbolKind::Enum {
-                    out.push(builtin(&c.fqn, "name", SymbolKind::Property, "string", false));
+                    out.push(builtin((&c.fqn, "name"), (SymbolKind::Property, "string", false)));
                     if let Some(backed) = &c.backed {
                         out.push(builtin(
-                            &c.fqn,
-                            "value",
-                            SymbolKind::Property,
-                            &backed.show(),
-                            false,
+                            (&c.fqn, "value"),
+                            (SymbolKind::Property, &backed.show(), false),
                         ));
                     }
                 }
             } else {
                 for m in infer.stubs.methods(&c.fqn) {
-                    let mut s =
-                        builtin(&c.fqn, m.name, SymbolKind::Method, &m.signature(), m.is_static());
+                    let mut s = builtin(
+                        (&c.fqn, m.name),
+                        (SymbolKind::Method, &m.signature(), m.is_static()),
+                    );
                     if !m.is_public() {
                         s.visibility = Visibility::Protected;
                     }
                     out.push(s);
                 }
                 for p in infer.stubs.properties(&c.fqn) {
-                    let mut s = builtin(&c.fqn, p.name, SymbolKind::Property, p.ty, p.is_static());
+                    let mut s =
+                        builtin((&c.fqn, p.name), (SymbolKind::Property, p.ty, p.is_static()));
                     if !p.is_public() {
                         s.visibility = Visibility::Protected;
                     }
                     out.push(s);
                 }
                 for k in infer.stubs.class_constants(&c.fqn) {
-                    out.push(builtin(&c.fqn, k, SymbolKind::ClassConstant, "", true));
+                    out.push(builtin((&c.fqn, k), (SymbolKind::ClassConstant, "", true)));
                 }
             }
             queue.extend(c.parents.iter().map(|(p, _)| p.clone()));
@@ -317,7 +347,10 @@ pub fn builtin_members(class: &str, index: &SymbolIndex) -> Vec<Symbol> {
     .unwrap_or_default()
 }
 
-fn builtin(class: &str, name: &str, kind: SymbolKind, detail: &str, is_static: bool) -> Symbol {
+fn builtin(
+    (class, name): (&str, &str),
+    (kind, detail, is_static): (SymbolKind, &str, bool),
+) -> Symbol {
     Symbol {
         name: name.to_owned().into_boxed_str(),
         kind,
@@ -337,10 +370,13 @@ fn builtin(class: &str, name: &str, kind: SymbolKind, detail: &str, is_static: b
 
 /// The hover of what isn't a project declaration: a variable (its type, where it comes
 /// from), a built-in class's method reached through an inferred receiver.
-pub fn hover(text: &str, offset: usize, types: &Types<'_>) -> Option<HoverInfo> {
+pub fn hover(
+    (text, offset): (&str, usize),
+    (types, calls): (&Types<'_>, &[ClassArgumentCall]),
+) -> Option<HoverInfo> {
     let range = code_intelligence::word_at(text, offset, "$\\")?;
     let word = &text[range.clone()];
-    with(text, types.index, |infer| {
+    with(text, (types.index, calls), |infer| {
         if let Some(name) = word.strip_prefix('$') {
             return variable_hover(infer, name, range.clone());
         }
@@ -432,7 +468,7 @@ fn origin(infer: &Infer<'_>, binding: &Binding<'_>) -> Option<String> {
 
 /// A built-in class's method after `->` / `::` on an inferred receiver.
 fn member_hover(infer: &Infer<'_>, word: &str, range: std::ops::Range<usize>) -> Option<HoverInfo> {
-    let receiver = receiver_at(infer.text, range.end, infer.index)?;
+    let receiver = receiver_at((infer.text, range.end), (infer.index, infer.calls()))?;
     let (found, _) = infer.method_on(&receiver, word)?;
     let Source::Stub(class, method) = found.source else { return None };
     let mut notes = Vec::new();

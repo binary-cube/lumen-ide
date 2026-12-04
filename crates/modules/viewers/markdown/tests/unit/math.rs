@@ -5,7 +5,7 @@ use super::*;
 fn set(tex: &str, display: bool) -> Arc<Formula> {
     let text = math_text();
     let mut text = text.lock().expect("the math font");
-    match typeset(tex, display, 16.0, Rgba::WHITE, Rgba::rgb(0xff0000), &mut text, 1.0) {
+    match typeset((tex, display), (16.0, Rgba::WHITE, Rgba::rgb(0xff0000)), (&mut text, 1.0)) {
         Ok(f) => f,
         Err(e) => panic!("{tex}: {e}"),
     }
@@ -64,7 +64,9 @@ fn everything_common_is_set() {
 fn unbalanced_formulas_fail() {
     let text = math_text();
     let mut text = text.lock().expect("the math font");
-    assert!(typeset("\\frac{a", false, 16.0, Rgba::WHITE, Rgba::WHITE, &mut text, 1.0).is_err());
+    assert!(
+        typeset(("\\frac{a", false), (16.0, Rgba::WHITE, Rgba::WHITE), (&mut text, 1.0)).is_err()
+    );
 }
 
 #[test]

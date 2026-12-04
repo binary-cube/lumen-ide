@@ -21,8 +21,11 @@ pub const WRAP_CODE: Setting<bool> = Setting::new("markdown", "wrap_code", || fa
 /// `[markdown] sync_scroll`: beside its text, the preview scrolls with it (both ways).
 pub const SYNC_SCROLL: Setting<bool> = Setting::new("markdown", "sync_scroll", || true);
 
+// process-wide: the module's settings as applied (`apply`), the same for every project.
 static WEB: AtomicBool = AtomicBool::new(true);
+// process-wide: the module's settings as applied (`apply`), the same for every project.
 static WRAP: AtomicBool = AtomicBool::new(false);
+// process-wide: the module's settings as applied (`apply`), the same for every project.
 static SYNC: AtomicBool = AtomicBool::new(true);
 
 /// The text and the preview scroll together (the setting, as last applied).

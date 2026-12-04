@@ -1,23 +1,25 @@
 //! A console's runs on its pool: its connection, the statements, what they leave.
 
 use super::*;
+use kernel::sync::Locked;
 
 impl Inner {
     pub(super) fn state(&self) -> MutexGuard<'_, State> {
-        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+        self.state.locked()
     }
 
     pub(super) fn profiles(&self) -> MutexGuard<'_, crate::profile::Profiles> {
-        self.profiles.lock().unwrap_or_else(PoisonError::into_inner)
+        self.profiles.locked()
     }
 
     pub(super) fn results(&self) -> MutexGuard<'_, Results> {
-        self.results.lock().unwrap_or_else(PoisonError::into_inner)
+        self.results.locked()
     }
 
-    /// Its state changed: the bar draws it again.
+    /// Its state changed: what it shows published, the bar drawn again.
     pub(super) fn changed(&self) {
         self.generation.fetch_add(1, Ordering::AcqRel);
+        self.publish();
         self.wake();
     }
 
@@ -48,13 +50,8 @@ impl Inner {
     }
 
     pub(super) fn wake(&self) {
-        let wakes: Vec<Waker> = self
-            .wakes
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .iter()
-            .map(|(_, w)| Arc::clone(w))
-            .collect();
+        let wakes: Vec<kernel::Wake> =
+            self.wakes.locked().iter().map(|(_, w)| Arc::clone(w)).collect();
         for wake in wakes {
             wake();
         }
@@ -70,7 +67,7 @@ impl Inner {
         connector: &Connector,
         source_name: &str,
     ) -> Result<Box<dyn Session>, DbError> {
-        if let Some(session) = self.session.lock().unwrap_or_else(PoisonError::into_inner).take() {
+        if let Some(session) = self.session.locked().take() {
             return Ok(session);
         }
         let mut session = connector()?;
@@ -123,7 +120,7 @@ impl Inner {
             self.results().cursors_closed();
             return;
         }
-        *self.session.lock().unwrap_or_else(PoisonError::into_inner) = Some(session);
+        *self.session.locked() = Some(session);
     }
 
     /// The job ended: not busy, nothing running; what waited for it started; an open
@@ -166,7 +163,7 @@ impl Inner {
             self.disconnect();
         }
         if let Some(queued) = queued {
-            *self.cancel.lock().unwrap_or_else(PoisonError::into_inner) = Cancel::default();
+            *self.cancel.locked() = Cancel::default();
             let inner = Arc::clone(self);
             self.runtime.spawn(move || inner.run_queued(queued));
         }
@@ -192,12 +189,9 @@ impl Inner {
     /// never their values; its secrets masked), where it ran, how long, its rows, how it ended.
     pub(super) fn remember(
         &self,
-        statement: &PlannedStatement,
-        result: &Result<database::RunOutcome, DbError>,
-        brought: bool,
-        took: Duration,
-        cancel: &Cancel,
-        flavor: sql::Flavor,
+        (statement, result): (&PlannedStatement, &Result<database::RunOutcome, DbError>),
+        (brought, took): (bool, Duration),
+        (cancel, flavor): (&Cancel, sql::Flavor),
     ) {
         use database::history::{HistoryEntry, Outcome};
         let (history, place) = {
@@ -207,10 +201,8 @@ impl Inner {
         let Some(history) = history else { return };
         let styles = crate::settings::param_styles(flavor);
         let mut entry = HistoryEntry::new(
-            self.source,
-            &statement.text,
-            flavor,
-            &styles,
+            (self.source, &statement.text),
+            (flavor, &styles),
             self.runtime.wall_ms(),
         );
         entry.console = Some(self.console);
@@ -256,7 +248,7 @@ impl Inner {
 
     pub(super) fn run(self: &Arc<Self>, request: &RunRequest) {
         let total = request.statements.len();
-        let cancel = self.cancel.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        let cancel = self.cancel.locked().clone();
         let started = self.runtime.now();
         let flavor = request.settings.flavor;
         let mut last = LastRun {
@@ -341,7 +333,7 @@ impl Inner {
             let at = self.runtime.now();
             let tokens = sql::lex(sent, flavor);
             let mut sink =
-                Collecting::new(self, Destination::New, &masked, statement.range.clone());
+                Collecting::new(self, Destination::New, (&masked, statement.range.clone()));
             sink.title = self.title_of(sent, flavor);
             sink.rerunnable = sql::rerunnable(sent, &tokens, flavor);
             sink.shape = Some(sql::query_shape(sent, &tokens, flavor));
@@ -349,7 +341,7 @@ impl Inner {
                 fetch_limit: request.settings.fetch_limit,
                 keep_cursor: cursors && keeps == Some(i),
             };
-            let result = session.run(sent, &options, &mut sink, &cancel);
+            let result = session.run((sent, &options), (&mut sink, &cancel));
             // The transaction followed: what ran, then the engine's word.
             {
                 let ok = result.is_ok();
@@ -359,10 +351,8 @@ impl Inner {
                     state.executed += 1;
                     let tx = state.snapshot.tx.on_statement(
                         index,
-                        statement.kind,
-                        ok,
-                        request.settings.tx,
-                        session.dialect().map_or(flavor, |d| d.flavor()),
+                        (statement.kind, ok),
+                        (request.settings.tx, session.dialect().map_or(flavor, |d| d.flavor())),
                     );
                     (tx, index)
                 };
@@ -382,7 +372,7 @@ impl Inner {
             sink.flush();
             let (sets, rerunnable) = (std::mem::take(&mut sink.sets), sink.rerunnable);
             drop(sink);
-            self.remember(statement, &result, !sets.is_empty(), total_time, &cancel, flavor);
+            self.remember((statement, &result), (!sets.is_empty(), total_time), (&cancel, flavor));
             match result {
                 Ok(outcome) => {
                     for notice in &outcome.notices {
@@ -395,7 +385,7 @@ impl Inner {
                         self.log.push(self.line(LogKind::Notice, text));
                     }
                     let cancelled = outcome.stopped && cancel.is_cancelled();
-                    self.finish_sets(&sets, execution, fetching, |last_set| {
+                    self.finish_sets(&sets, (execution, fetching), |last_set| {
                         if !last_set {
                             More::None
                         } else if let Some(token) = outcome.more.clone() {
@@ -470,21 +460,21 @@ impl Inner {
                         self.log.push(self.line(LogKind::Warning, i18n::t("console.rows_left")));
                     }
                     if statement.writes() && !cancelled {
-                        self.changed_tables(sent, &tokens, flavor, session.as_ref());
+                        self.changed_tables((sent, &tokens), flavor, session.as_ref());
                     }
                     if cancelled {
                         break;
                     }
                 }
                 Err(DbError::Cancelled) => {
-                    self.finish_sets(&sets, execution, fetching, |_| More::None);
+                    self.finish_sets(&sets, (execution, fetching), |_| More::None);
                     self.mark_unless(request, statement, MarkState::Failed);
                     self.log.push(self.line(LogKind::Warning, i18n::t("console.cancelled")));
                     last.cancelled = true;
                     break;
                 }
                 Err(e) => {
-                    self.finish_sets(&sets, execution, fetching, |_| More::None);
+                    self.finish_sets(&sets, (execution, fetching), |_| More::None);
                     self.mark_unless(request, statement, MarkState::Failed);
                     let place = error_place(&e, &request.document, statement);
                     let why = error_text(&e, place);
@@ -502,7 +492,7 @@ impl Inner {
                     }
                     self.log.push(line);
                     if !request.detached {
-                        self.diagnose(&e, place, &request.document, statement);
+                        self.diagnose((&e, place), (&request.document, statement));
                     }
                     last.ok = false;
                     last.error = Some(why);
@@ -532,8 +522,7 @@ impl Inner {
     pub(super) fn finish_sets(
         &self,
         sets: &[ServiceId],
-        execution: Duration,
-        fetching: Duration,
+        (execution, fetching): (Duration, Duration),
         more: impl Fn(bool) -> More,
     ) {
         let mut results = self.results();
@@ -556,8 +545,7 @@ impl Inner {
     /// ran in is committed).
     pub(super) fn changed_tables(
         &self,
-        statement: &str,
-        tokens: &[sql::Token],
+        (statement, tokens): (&str, &[sql::Token]),
         flavor: sql::Flavor,
         session: &dyn Session,
     ) {
@@ -630,10 +618,8 @@ impl Inner {
     /// line), through the project's diagnostics.
     pub(super) fn diagnose(
         &self,
-        e: &DbError,
-        place: Option<TextPosition>,
-        document: &str,
-        statement: &PlannedStatement,
+        (e, place): (&DbError, Option<TextPosition>),
+        (document, statement): (&str, &PlannedStatement),
     ) {
         let (events, relative) = {
             let state = self.state();
@@ -730,7 +716,7 @@ impl Inner {
     }
 
     pub(super) fn finish_transaction(self: &Arc<Self>, commit: bool) {
-        let session = self.session.lock().unwrap_or_else(PoisonError::into_inner).take();
+        let session = self.session.locked().take();
         let Some(mut session) = session else {
             self.state().uncommitted.clear();
             self.set_tx(TxState::Idle);
@@ -769,7 +755,7 @@ impl Inner {
 
     /// Closes the connection in the background (what runs stopped first).
     pub(super) fn disconnect(self: &Arc<Self>) {
-        self.cancel.lock().unwrap_or_else(PoisonError::into_inner).cancel();
+        self.cancel.locked().cancel();
         {
             let mut state = self.state();
             // A job working (or about to: a commit asked as its tab closes) closes it once
@@ -779,7 +765,7 @@ impl Inner {
                 return;
             }
         }
-        let session = self.session.lock().unwrap_or_else(PoisonError::into_inner).take();
+        let session = self.session.locked().take();
         {
             let mut state = self.state();
             if session.is_some() {

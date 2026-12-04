@@ -113,12 +113,8 @@ fn the_apps_unpacking_reads_it_back() {
     pack(&mut sample(&scratch.0), &archive).unwrap();
     let into = scratch.0.join("unpacked");
     let written = pinned_downloads::archive::unpack_path(
-        &archive,
-        "out.tar.xz",
-        &into,
-        &pinned_downloads::archive::Rules::default(),
-        None,
-        &AtomicBool::new(false),
+        (&archive, "out.tar.xz", &into),
+        (&pinned_downloads::archive::Rules::default(), None, &AtomicBool::new(false)),
     )
     .unwrap();
     assert_eq!(written.files, 4);

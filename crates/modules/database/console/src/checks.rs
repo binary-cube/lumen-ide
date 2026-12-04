@@ -11,9 +11,10 @@
 //! (its temporary tables, an attached database) is never called unknown. A console closed
 //! takes its findings with it.
 
+use kernel::sync::Locked;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
+use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::Duration;
 
 use database::schema_check::{self, CheckRequest, Problem};
@@ -77,17 +78,17 @@ impl Checks {
     }
 
     fn lock(&self) -> MutexGuard<'_, State> {
-        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+        self.state.locked()
     }
 
     /// Its work runs on `runtime` from now (the tests').
     pub fn set_runtime(&self, runtime: Runtime) {
-        *self.runtime.lock().unwrap_or_else(PoisonError::into_inner) = runtime;
+        *self.runtime.locked() = runtime;
     }
 
     /// Typing must pause `pause` before a text is checked (the tests': none).
     pub fn set_pause(&self, pause: Duration) {
-        *self.pause.lock().unwrap_or_else(PoisonError::into_inner) = pause;
+        *self.pause.locked() = pause;
         let mut state = self.lock();
         state.queue = Coalescing::new(pause, MAX_WAIT.max(pause), MAX_WAIT.max(pause));
     }
@@ -98,7 +99,11 @@ impl Checks {
     }
 
     /// Console file `path` now holds `text` (version `version`): checked once typing pauses.
-    pub fn schedule(&self, consoles: &Arc<Consoles>, path: &Path, text: Arc<str>, version: u64) {
+    pub fn schedule(
+        &self,
+        consoles: &Arc<Consoles>,
+        (path, text, version): (&Path, Arc<str>, u64),
+    ) {
         let now = self.runtime().now();
         {
             let mut state = self.lock();
@@ -157,7 +162,7 @@ impl Checks {
     }
 
     fn runtime(&self) -> Runtime {
-        self.runtime.lock().unwrap_or_else(PoisonError::into_inner).clone()
+        self.runtime.locked().clone()
     }
 
     /// Takes the queue's batches on the pool, until it's empty.
@@ -249,7 +254,7 @@ fn findings(consoles: &Arc<Consoles>, path: &Path, text: &str) -> Option<Vec<Dia
     let indexes = consoles.indexes();
     let database = spec.database.as_deref();
     let now = consoles.runtime().now();
-    let index = indexes.index(access.as_ref(), spec.source, database, now)?;
+    let index = indexes.index(access.as_ref(), (spec.source, database), now)?;
     let flavor = brief.flavor;
     let tokens = lex(text, flavor);
     let (known, attached) = consoles.runner_of(spec.id).map(|r| r.made()).unwrap_or_default();

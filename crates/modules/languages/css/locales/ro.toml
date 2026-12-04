@@ -1,0 +1,23 @@
+# The module's texts (see i18n::module_texts!): its sections here, the app's in the core.
+
+[sassdoc]
+param = "parametru: {tip} $nume descriere"
+return = "ce întoarce"
+type = "tipul variabilei"
+prop = "o cheie a hărții"
+content = "primește @content"
+output = "ce scrie mixin-ul"
+require = "ce folosește"
+see = "referință"
+link = "legătură"
+example = "exemplu"
+deprecated = "învechit"
+since = "versiune"
+author = "autor"
+group = "grup"
+access = "public / privat"
+alias = "alias pentru"
+throw = "eroare aruncată"
+todo = "de făcut"
+ignore = "ignorat în documentație"
+name = "numele"

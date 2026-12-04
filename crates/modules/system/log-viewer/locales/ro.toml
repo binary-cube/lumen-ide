@@ -1,0 +1,25 @@
+# The module's texts (see i18n::module_texts!): its sections here, the app's in the core.
+
+[log_viewer]
+details = "Detalii"
+copy_message = "Copiază mesajul"
+copy_line = "Copiază linia (JSON)"
+where_hint = "level = 'ERROR' · target LIKE '%database%' · msg LIKE '%save%'"
+newest_first = "Cele mai noi primele; filtrează cu WHERE: level = 'ERROR', msg LIKE '%save%'"
+pause = "Pauză"
+resume = "Reia"
+older = "Mai vechi"
+newer = "Mai nou"
+live_lines = "{count, plural, one {# linie, live} few {# linii, live} other {# de linii, live}}"
+paused_lines = "{count, plural, one {# linie, în pauză} few {# linii, în pauză} other {# de linii, în pauză}}"
+paused_count = "{shown} linii, în pauză · {new} noi"
+off = "Jurnalul e oprit: nu se scrie nimic pe disc (Setări → Jurnal)."
+column_ts = "Ora"
+column_level = "Nivel"
+column_target = "Modul"
+column_thread = "Fir"
+column_msg = "Mesaj"
+column_fields = "Câmpuri"
+
+[command]
+log_show_log = "Arată jurnalul"

@@ -17,11 +17,13 @@ use std::time::{Duration, Instant};
 
 use database::{DataSource, Page, Scope, SecretPolicy, TableRef};
 use database_explorer::tree::{Group, NodeKey, RowKind};
-use database_explorer::window::DatabaseWindow;
+use database_explorer::views::window::DatabaseWindow;
 use database_explorer::{Request, Response, Runtime, Sessions};
 use kernel::{EventBus, ProjectId};
 use ui_components::ToolPanel;
 
+/// The pace a server is asked again at.
+const LOOK: Duration = Duration::from_millis(20);
 const WAIT: Duration = Duration::from_secs(30);
 
 fn urls() -> Vec<String> {
@@ -37,30 +39,36 @@ fn urls() -> Vec<String> {
 /// The window's rows (depth and label) once `done` says they're there (polled, the reads
 /// in the background).
 fn wait_rows(window: &mut DatabaseWindow, done: impl Fn(&[String]) -> bool) -> Vec<String> {
-    let started = Instant::now();
-    loop {
-        window.poll();
-        let rows: Vec<String> = window
-            .rows()
-            .iter()
-            .map(|r| format!("{}{}", "  ".repeat(r.depth as usize), r.label))
-            .collect();
-        if done(&rows) {
-            return rows;
-        }
-        assert!(started.elapsed() < WAIT, "not in time: {rows:?}");
-        std::thread::sleep(Duration::from_millis(20));
-    }
+    let last = std::cell::RefCell::new(Vec::new());
+    kernel::eventually::Wait::up_to(WAIT)
+        .every(LOOK)
+        .saying(|| format!("the rows: {:?}", last.borrow()))
+        .found(|| {
+            window.poll();
+            let rows: Vec<String> = window
+                .rows()
+                .iter()
+                .map(|r| format!("{}{}", "  ".repeat(r.depth as usize), r.label))
+                .collect();
+            if done(&rows) {
+                return Some(rows);
+            }
+            *last.borrow_mut() = rows;
+            None
+        })
 }
 
 #[test]
 fn a_servers_databases_and_their_tables_are_listed_from_its_default_one() {
-    database::drivers::register(db_postgres::factory());
     for url in urls() {
         let events = EventBus::new();
         let project = ProjectId::new();
-        let sessions =
-            Sessions::new(project, Path::new("/projects/matrix"), events, Runtime::pool(), None);
+        let sessions = Sessions::new(
+            (project, Path::new("/projects/matrix")),
+            (events, Runtime::pool()),
+            None,
+        );
+        sessions.set_load_drivers(database::Drivers::default().with(db_postgres::factory()));
         let _guard = database_explorer::sessions::register(Arc::clone(&sessions));
         let mut source = DataSource::new("pg", db_postgres::ID, Scope::Project);
         let secret = database::fields::from_url(&db_postgres::connection(), &url, &mut source)
@@ -70,12 +78,18 @@ fn a_servers_databases_and_their_tables_are_listed_from_its_default_one() {
         assert_eq!(source.target.database, "postgres", "{url}");
         let mut window = DatabaseWindow::new();
         window.set_project(Some(project));
-        let started = Instant::now();
-        while let Err(e) = sessions.catalog().add(source.clone()) {
-            assert!(started.elapsed() < WAIT, "{e}");
-            window.poll();
-            std::thread::sleep(Duration::from_millis(20));
-        }
+        let refused = std::cell::RefCell::new(String::new());
+        kernel::eventually::Wait::up_to(WAIT)
+            .every(LOOK)
+            .saying(|| format!("the source added: {}", refused.borrow()))
+            .surely(|| match sessions.catalog().add(source.clone()) {
+                Ok(_) => true,
+                Err(e) => {
+                    *refused.borrow_mut() = e;
+                    window.poll();
+                    false
+                }
+            });
         sessions.credentials().set(&source, &secret).unwrap();
         wait_rows(&mut window, |rows| rows == ["pg"]);
         window.expand(&NodeKey::Source(source.id));
@@ -158,16 +172,14 @@ fn replies_until(
 fn a_page_never_waits_behind_a_held_count() {
     use database::{Cancel, Collect};
     use database_explorer::worker::Ticket;
-    database::drivers::register(db_postgres::factory());
     for url in urls() {
         let project = ProjectId::new();
         let sessions = Sessions::new(
-            project,
-            Path::new("/projects/matrix"),
-            EventBus::new(),
-            Runtime::pool(),
+            (project, Path::new("/projects/matrix")),
+            (EventBus::new(), Runtime::pool()),
             None,
         );
+        sessions.set_load_drivers(database::Drivers::default().with(db_postgres::factory()));
         let _guard = database_explorer::sessions::register(Arc::clone(&sessions));
         let mut source = DataSource::new("pg", db_postgres::ID, Scope::Project);
         let secret = database::fields::from_url(&db_postgres::connection(), &url, &mut source)
@@ -176,11 +188,17 @@ fn a_page_never_waits_behind_a_held_count() {
         source.secrets = SecretPolicy::Session;
         source.target.database = "shop".into();
         sessions.catalog().ensure_loaded();
-        let started = Instant::now();
-        while let Err(e) = sessions.catalog().add(source.clone()) {
-            assert!(started.elapsed() < WAIT, "{e}");
-            std::thread::sleep(Duration::from_millis(20));
-        }
+        let refused = std::cell::RefCell::new(String::new());
+        kernel::eventually::Wait::up_to(WAIT)
+            .every(LOOK)
+            .saying(|| format!("the source added: {}", refused.borrow()))
+            .surely(|| match sessions.catalog().add(source.clone()) {
+                Ok(_) => true,
+                Err(e) => {
+                    *refused.borrow_mut() = e;
+                    false
+                }
+            });
         sessions.credentials().set(&source, &secret).unwrap();
         let worker = sessions.source_worker(source.id).unwrap();
         let (tx, rx) = channel();

@@ -1,8 +1,14 @@
 use super::*;
+use kernel::Point;
+use ui_components::InTab;
+use ui_components::Pointing;
+use ui_components::Selecting;
+use ui_components::TextEditing;
+use ui_components::{AppRequest, LevelChoices, LevelPick, Viewer, ViewerAction, ViewerPaint};
 
 fn choices(file: bool) -> LevelChoices {
     LevelChoices {
-        anchor: kernel::Rect::new(900.0, 700.0, 80.0, 20.0),
+        anchor: kernel::Rect::new((900.0, 700.0), (80.0, 20.0)),
         name: "PHP".into(),
         levels: vec!["8.2".into(), "8.3".into(), "8.4".into()],
         project: "8.3".into(),
@@ -51,7 +57,7 @@ fn enter_sends_the_choice_to_the_app() {
     let palette = ui_components::Palette::dark();
     let icons = icons::Icons::builtin();
     view.paint(ViewerPaint {
-        bounds: kernel::Rect::new(0.0, 0.0, 1200.0, 800.0),
+        bounds: kernel::Rect::new((0.0, 0.0), (1200.0, 800.0)),
         scale: 1.0,
         text: &mut text,
         scene: &mut scene,
@@ -83,7 +89,7 @@ fn painted(view: &mut PickerView) {
     let palette = ui_components::Palette::dark();
     let icons = icons::Icons::builtin();
     view.paint(ViewerPaint {
-        bounds: kernel::Rect::new(0.0, 0.0, 1200.0, 800.0),
+        bounds: kernel::Rect::new((0.0, 0.0), (1200.0, 800.0)),
         scale: 1.0,
         text: &mut text,
         scene: &mut scene,

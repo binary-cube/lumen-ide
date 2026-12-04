@@ -90,7 +90,7 @@ services:
     container_name: editor-test-pg18
     ports: ["127.0.0.1:55407:5432"]
 
-  # ─── MySQL / MariaDB (db-mysql's matrix: crates/infra/database/mysql/tests/matrix.rs) ───
+  # ─── MySQL / MariaDB (db-mysql's matrix: crates/modules/database/mysql/infra/tests/matrix.rs) ───
   # MySQL 5.7 has no arm64 image: emulated (amd64) on an arm64 machine.
   mysql57:
     <<: *mysql

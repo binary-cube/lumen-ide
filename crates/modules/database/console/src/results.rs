@@ -272,7 +272,7 @@ pub struct ResultSet {
 }
 
 impl ResultSet {
-    pub fn new(number: u64, title: String, statement: String, range: Range<usize>) -> Self {
+    pub fn new((number, title): (u64, String), (statement, range): (String, Range<usize>)) -> Self {
         Self {
             id: ServiceId::new(),
             number,
@@ -338,10 +338,8 @@ pub struct PlanSet {
 
 impl PlanSet {
     pub fn new(
-        title: String,
-        statement: String,
-        range: Range<usize>,
-        nodes: Vec<PlanNode>,
+        (title, statement): (String, String),
+        (range, nodes): (Range<usize>, Vec<PlanNode>),
     ) -> Self {
         Self {
             id: ServiceId::new(),
@@ -515,7 +513,7 @@ pub fn class_of(column: &Column, sample: Option<&Value>) -> CellClass {
 }
 
 /// A result's columns as the grid shows them (read only until the table's structure says
-/// which can be edited: [`crate::result_source`]).
+/// which can be edited: [`crate::views::result_source`]).
 pub fn grid_columns(columns: &[Column], first: Option<&[Value]>) -> Vec<GridColumn> {
     columns
         .iter()

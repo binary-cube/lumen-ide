@@ -19,6 +19,7 @@ pub const FETCH_ROWS: Setting<i64> =
 pub const FETCH_CHOICES: [i64; 5] = [10_000, 50_000, 200_000, 500_000, 1_000_000];
 
 /// [`FETCH_ROWS`] as applied.
+// process-wide: the module's settings as applied (`apply`), the same for every project.
 static FETCH: AtomicU64 = AtomicU64::new(u64::MAX);
 
 pub fn configure_fetch_rows(rows: i64) {

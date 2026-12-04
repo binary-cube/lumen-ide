@@ -12,7 +12,18 @@
 //! zoom, fit; only the cards in view are drawn. Click a card: it's centered (← goes
 //! back); double click: its data opens; its menu shows its neighbors.
 
+mod application;
 pub mod layout;
+/// A table of the schema's diagram, as it gives it to the others' menus (plan 108): by its
+/// qualified name.
+pub const TABLE: workbench_model::TargetKind =
+    workbench_model::TargetKind("database-diagram.table");
+
+/// The table named `name`, as a target of its kind.
+pub(crate) fn table_target(name: String) -> workbench_model::Target {
+    workbench_model::Target::thing(TABLE, std::path::PathBuf::new(), name)
+}
+
 pub mod view;
 
 use std::path::Path;
@@ -49,6 +60,11 @@ impl Module for DatabaseDiagramModule {
 
     fn activate(&self, ctx: &mut ModuleContext<'_>) -> Result<(), ModuleError> {
         ctx.contribute(workbench_model::ModuleThreads(&[THREAD]));
+        // Its own things the others' menus may be asked about (plan 108).
+        ctx.contribute(workbench_model::TargetKindSpec {
+            kind: TABLE,
+            sample: || table_target("main.users".into()),
+        });
         ctx.contribute(languages::IconSvg {
             name: "relations",
             svg: include_str!("../svg/relations.svg"),
@@ -98,6 +114,9 @@ impl ViewerProvider for Provider {
         Ok(Box::new(RelationsView::default()))
     }
 }
+
+// Its texts: `locales/{ro,en}.toml`.
+i18n::module_texts!();
 
 #[cfg(test)]
 #[path = "../tests/unit/lib.rs"]

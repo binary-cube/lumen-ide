@@ -1,0 +1,638 @@
+//! `TaskManager` drawn: its parts painted on the scene.
+
+use super::*;
+use ui_components::ds::Pen;
+use ui_components::ds::ScenePen;
+
+impl TaskManager {
+    pub(in crate::views::view) fn paint_table(
+        &mut self,
+        pen: &mut ScenePen<'_, '_>,
+        page: &PageLayout,
+        model: &ViewModel,
+    ) {
+        let ScenePen { scene, text, icons, ds } = pen.lend();
+        let p = ds.palette;
+        let px = |v: f32| ds.px(v);
+        let mut rows = page.rows;
+        // Paused: a thin band over the rows, with "Resume".
+        if self.paused() {
+            let band_h = px(30.0);
+            let band = Rect::new((rows.min_x(), rows.min_y()), (rows.size.width, band_h));
+            let layer = scene.push_layer(Some(band));
+            layer.quad(Quad::filled(band, p.warning.with_alpha(0.10)).rounded(px(radius::SM)));
+            let font = ds.ui_font(-1.0);
+            let resume_w = ds::primary_width(text, ds, &[&self.texts.labels.resume]).min(px(110.0));
+            let button = Rect::new(
+                (band.max_x() - resume_w - px(4.0), band.min_y() + px(3.0)),
+                (resume_w, band_h - px(6.0)),
+            );
+            let base = ds::optical_baseline(band.min_y(), band_h, &font);
+            let room = (button.min_x() - band.min_x() - px(20.0)).max(0.0);
+            ds::draw_ellipsized(
+                (layer, text),
+                (&self.texts.labels.paused, &font, p.text),
+                ((band.min_x() + px(10.0), base), room),
+            );
+            let hovered = self.hover == Some(Hit::Resume);
+            ds::secondary_button(
+                &mut Pen { layer, text, icons, ds },
+                (button, &self.texts.labels.resume),
+                (true, hovered),
+            );
+            self.hits.push((button, Hit::Resume));
+            rows = Rect::new(
+                (rows.min_x(), band.max_y() + px(4.0)),
+                (rows.size.width, (rows.size.height - band_h - px(4.0)).max(0.0)),
+            );
+        }
+        // The table's surface: rounded as the cards around it, without an edge.
+        if let Some(table) = page.table {
+            let layer = scene.push_layer(Some(table));
+            layer.quad(Quad::filled(table, p.text.with_alpha(0.025)).rounded(px(radius::MD)));
+        }
+        if let Some(header) = page.header {
+            self.paint_header(&mut ScenePen { scene, text, icons, ds }, page, header);
+        }
+        let row_h = page.row_height;
+        let items = &model.items;
+        let content = items.len() as f32 * row_h;
+        self.max_scroll = (content - rows.size.height).max(0.0);
+        self.scroll = self.scroll.clamp(0.0, self.max_scroll);
+        let scroll = self.scroll.round();
+        // When it scrolls, the scrollbar has a lane of its own: the rows (their bands, the
+        // cursor's ring) end before it, never under it.
+        let lane = if self.max_scroll > 0.0 {
+            ui_components::scrollbar::Scrollbar::track_thickness(ds.scale)
+        } else {
+            0.0
+        };
+        let row_w = (rows.size.width - lane).max(0.0);
+        let list = tree::TreeList::new(row_h, items.len());
+        let visible = list.visible(scroll, rows.size.height);
+        // The trend's plots: one a row in view (their room reused).
+        if page.columns.shows(ColumnId::Trend) && self.plots.trend.len() < visible.len() {
+            self.plots.trend.resize_with(visible.len(), Default::default);
+        }
+        // The table has the keys after its header's "⋯"; its keys' row gets the ring.
+        self.stops.push((rows, Focus::Table));
+        let cursor = self.cursor_index(model);
+        let history = self.history.clone();
+        let history = history.as_deref();
+        let layer = scene.push_layer(Some(rows));
+        // The cells' bars are a share of the busiest part's CPU.
+        let highest = model.frame.lines.iter().map(|l| l.cpu).fold(1.0_f32, f32::max);
+        for (slot, i) in visible.enumerate() {
+            let top = rows.min_y() - scroll + i as f32 * row_h;
+            let area = RowArea {
+                rect: Rect::new((rows.min_x(), top), (row_w, row_h)),
+                clip: rows,
+                item: i,
+            };
+            if cursor == Some(i) {
+                self.cursor_rect = inset(area.rect, px(1.5)).intersect(&rows);
+            }
+            // Every second row tinted and the lines between its columns, as every table's
+            // (a group's header and an operation span the row: neither).
+            if matches!(items[i], Item::Part { .. } | Item::Process { .. }) {
+                ui_components::table::stripe((layer, ds), area.rect, i);
+                if page.header.is_some() {
+                    let edges = page.columns.edges().map(|(_, x)| x);
+                    ui_components::table::column_lines((layer, ds), edges, ((top, row_h), rows));
+                }
+            }
+            match &items[i] {
+                Item::Group { key, title, cpu_text, memory_text, running, open, .. } => {
+                    let hit = Hit::Group(*key);
+                    let lit = self.hover == Some(hit);
+                    let r = inset(area.rect, px(1.5));
+                    tree::highlight(
+                        layer,
+                        r,
+                        (p.text.with_alpha(if lit { 0.07 } else { 0.035 }), px(radius::SM)),
+                    );
+                    let s = px(12.0);
+                    let x = area.rect.min_x() + px(8.0);
+                    let at = Rect::new((x, top + (row_h - s) / 2.0), (s, s));
+                    tree::chevron((layer, icons), at, (*open, p.text_muted));
+                    let font = ds.ui_font(-1.0).with_weight(Font::SEMIBOLD);
+                    let base = ds::optical_baseline(top, row_h, &font);
+                    let name_end = match page.list_mode {
+                        ListMode::Table => page
+                            .columns
+                            .get(ColumnId::Name)
+                            .map_or(area.rect.max_x(), |(x, w)| x + w),
+                        _ => area.rect.max_x() - px(90.0),
+                    };
+                    let tx = x + px(18.0);
+                    ds::draw_ellipsized(
+                        (layer, text),
+                        (title, &font, p.text),
+                        ((tx, base), (name_end - tx).max(0.0)),
+                    );
+                    let mono = ds.code_font(-1.0);
+                    let mbase = ds::optical_baseline(top, row_h, &mono);
+                    let cpu_color = match running {
+                        Some(n) if *n > 0 => p.accent,
+                        _ => p.text_muted,
+                    };
+                    let cpu_font = if running.is_some() { ds.ui_font(-1.5) } else { mono.clone() };
+                    match page.list_mode {
+                        ListMode::Table => {
+                            let cpu_at = if running.is_some() {
+                                Some((area.rect.min_x(), area.rect.size.width - px(EDGE)))
+                            } else {
+                                page.columns.get(ColumnId::Cpu)
+                            };
+                            if let Some((cx, cw)) = cpu_at {
+                                right_text(
+                                    (layer, text),
+                                    (cpu_text, &cpu_font, cpu_color),
+                                    (cx + cw, mbase),
+                                );
+                            }
+                            if let (Some((mx, mw)), Some(memory)) =
+                                (page.columns.get(ColumnId::Memory), memory_text)
+                            {
+                                right_text(
+                                    (layer, text),
+                                    (memory, &mono, p.text_muted),
+                                    (mx + mw, mbase),
+                                );
+                            }
+                        }
+                        _ => right_text(
+                            (layer, text),
+                            (
+                                cpu_text,
+                                &if running.is_some() { cpu_font } else { ds.ui_font(-1.0) },
+                                cpu_color,
+                            ),
+                            (area.rect.max_x() - px(EDGE), mbase),
+                        ),
+                    }
+                    self.push_row_hit(&area, hit);
+                }
+                Item::Part { index, texts, others } => {
+                    let line = &model.frame.lines[*index];
+                    let trend = history
+                        .and_then(|h| h.part(&line.key))
+                        .map(|t| Samples::from_slices(t.get(Metric::Cpu).as_slices()));
+                    let generation = history.map_or(0, crate::collector::History::generation);
+                    let slots = history.map_or(60, crate::collector::History::capacity);
+                    let part =
+                        PartRow { line, texts, others, highest, trend, generation, slots, slot };
+                    self.paint_part(
+                        &mut Pen { layer, text, icons, ds },
+                        (page, &area),
+                        (&part, model),
+                    );
+                }
+                Item::Process { part, process, texts } => {
+                    let line = &model.frame.lines[*part];
+                    let selected = self.selected.as_deref() == Some(line.key.as_str());
+                    self.paint_process(
+                        &mut Pen { layer, text, icons, ds },
+                        (page, &area),
+                        (texts, selected, (line.processes[*process].cpu, highest)),
+                    );
+                }
+                Item::Operation(operation) => self.paint_operation(
+                    &mut Pen { layer, text, icons, ds },
+                    (page, &area),
+                    operation,
+                ),
+            }
+        }
+        if items.is_empty() {
+            let layer = scene.push_layer(Some(rows));
+            if model.frame.lines.is_empty() {
+                let loader = ds::Loader::with_text(&self.texts.labels.collecting);
+                let w = loader.width(text, ds);
+                let x = (rows.min_x() + (rows.size.width - w) / 2.0).round();
+                ds::loader(
+                    &mut Pen { layer, text, icons, ds },
+                    (x, rows.min_y() + (rows.size.height / 2.0).min(px(120.0))),
+                    &loader,
+                );
+            } else {
+                let mid = rows.min_y() + (rows.size.height / 2.0).min(px(120.0));
+                let message =
+                    Rect::new((rows.min_x(), mid - px(30.0)), (rows.size.width, px(40.0)));
+                ds::empty_state(
+                    &mut Pen { layer, text, icons, ds },
+                    message,
+                    (&self.texts.labels.nothing_matches, None),
+                );
+                let w = ds::primary_width(text, ds, &[&self.texts.labels.clear_filter]);
+                let button = Rect::new(
+                    ((rows.min_x() + (rows.size.width - w) / 2.0).round(), mid + px(14.0)),
+                    (w, px(30.0)),
+                );
+                let hovered = self.hover == Some(Hit::ClearFilter);
+                ds::secondary_button(
+                    &mut Pen { layer, text, icons, ds },
+                    (button, &self.texts.labels.clear_filter),
+                    (true, hovered),
+                );
+                self.hits.push((button, Hit::ClearFilter));
+            }
+        }
+        self.bar.paint(scene, (p, ds.scale), (rows, content, scroll));
+    }
+
+    /// The columns' headers (a click sorts by one; its arrow says which way) and the "⋯"
+    /// choosing them.
+    pub(super) fn paint_header(
+        &mut self,
+        pen: &mut ScenePen<'_, '_>,
+        page: &PageLayout,
+        header: Rect,
+    ) {
+        let ScenePen { scene, text, icons, ds } = pen.lend();
+        let px = |v: f32| ds.px(v);
+        ui_components::table::header_band_rounded(scene, ds, (header, px(radius::MD)));
+        let layer = scene.push_layer(Some(header));
+        let (sorted, descending) = self.state().sort;
+        let sorted = column_of(sorted);
+        let half = page.columns.gap / 2.0;
+        for &(column, x, w) in &page.columns.shown {
+            let hovered = self.hover == Some(Hit::Header(column));
+            let rect = Rect::new((x - half, header.min_y()), (w + 2.0 * half, header.size.height));
+            let on = column == sorted;
+            let cell = ui_components::table::HeaderCell {
+                rect,
+                name: self.texts.labels.column(column),
+                subtitle: self.texts.labels.subtitle(column),
+                right: column.numeric(),
+                hovered: hovered && super::super::sort_column(column).is_some(),
+                sorted: on.then_some(descending),
+                strong: on,
+                pad: half,
+            };
+            ui_components::table::header_cell(&mut Pen { layer, text, icons, ds }, &cell, 0.0);
+            self.hits.push((rect, Hit::Header(column)));
+        }
+        // The edges between the columns (dragged to resize, double-clicked to fit): the one
+        // held or under the mouse lit.
+        let held = self.resizing.map(|(c, ..)| c);
+        for (column, x) in page.columns.edges() {
+            let grip =
+                Rect::new((x - px(GRIP), header.min_y()), (px(GRIP) * 2.0, header.size.height));
+            let lit =
+                held == Some(column) || (held.is_none() && self.hover == Some(Hit::Edge(column)));
+            ui_components::table::header_edge((layer, ds), (x, header), lit);
+            self.hits.push((grip, Hit::Edge(column)));
+        }
+        if let Some(chooser) = page.chooser {
+            let hit = Hit::Open(Popover::Columns);
+            let open = self.popover.is_some_and(|(p, _)| p == Popover::Columns);
+            let spec = quiet_icon("more-horizontal").hovered(self.hover == Some(hit)).on(open);
+            ds::button(&mut Pen { layer, text, icons, ds }, chooser, spec);
+            self.hits.push((chooser, hit));
+            self.stops.push((chooser, Focus::Chooser));
+        }
+        ui_components::table::header_rule(layer, ds, header);
+    }
+
+    pub(super) fn paint_part(
+        &mut self,
+        pen: &mut Pen<'_, '_>,
+        (page, area): (&PageLayout, &RowArea),
+        (part, model): (&PartRow<'_>, &ViewModel),
+    ) {
+        let ds = pen.ds;
+        let ds = &ds;
+        let p = ds.palette;
+        let px = |v: f32| ds.px(v);
+        let line = part.line;
+        let top = area.rect.min_y();
+        let row_h = area.rect.size.height;
+        let selected = self.selected.as_deref() == Some(line.key.as_str());
+        self.row_background((pen.layer, ds), area, selected);
+        self.push_row_hit(area, Hit::Row(area.item));
+        let font = ds.ui_font(-0.5);
+        let mono = ds.code_font(-1.0);
+        let x0 = area.rect.min_x() + px(8.0);
+        // Its chevron (when it started programs), its group's icon, its name.
+        let has_programs = !line.processes.is_empty();
+        let chevron = Rect::new((x0, top + (row_h - px(12.0)) / 2.0), (px(12.0), px(12.0)));
+        if has_programs {
+            let open = self.state().expanded.contains(&line.key);
+            tree::chevron((pen.layer, pen.icons), chevron, (open, p.text_muted));
+        }
+        let icon = px(14.0);
+        let icon_x = x0 + px(18.0);
+        let first_line = match page.list_mode {
+            ListMode::TwoLines => px(26.0),
+            _ => row_h,
+        };
+        if let Some(id) = pen.icons.id(group_icon(line.group)) {
+            let at = Rect::new((icon_x, top + (first_line - icon) / 2.0), (icon, icon));
+            ui_kit::draw_icon((pen.layer, pen.icons), (id, at, p.text_muted));
+        }
+        let name_x = icon_x + icon + px(8.0);
+        let base = ds::optical_baseline(top, first_line, &font);
+        let sorted = self.state().sort.0;
+        match page.list_mode {
+            ListMode::Table => {
+                let name_end =
+                    page.columns.get(ColumnId::Name).map_or(area.rect.max_x(), |(x, w)| x + w);
+                let room = (name_end - name_x).max(0.0);
+                let (w, cut) = ds::draw_ellipsized(
+                    (pen.layer, pen.text),
+                    (&line.name, &font, p.text),
+                    ((name_x, base), room),
+                );
+                if cut {
+                    self.cut.push((Rect::new((name_x, top), (w, row_h)), area.item));
+                }
+                let mbase = ds::optical_baseline(top, row_h, &mono);
+                for &(column, x, w) in &page.columns.shown {
+                    let right = x + w;
+                    let value = |c: Column| part.texts.get(c);
+                    match column {
+                        ColumnId::Name => {}
+                        ColumnId::Cpu => {
+                            // A fine bar under the number: its share of the busiest.
+                            if (line.threads > 0 || !line.processes.is_empty()) && line.cpu > 0.0 {
+                                let track = Rect::new((x, top + row_h - px(6.0)), (w, px(2.0)));
+                                cpu_bar(line.cpu / part.highest, p)
+                                    .fill_alpha(PART_CPU_ALPHA)
+                                    .track_alpha(TRACK_ALPHA)
+                                    .paint_bar(pen.layer, ds, track);
+                            }
+                            cell(
+                                pen,
+                                (value(Column::Cpu), &mono, p, line.cpu > 80.0),
+                                (right, mbase),
+                            );
+                        }
+                        ColumnId::Memory => {
+                            cell(pen, (value(Column::Memory), &mono, p, false), (right, mbase))
+                        }
+                        ColumnId::Network => {
+                            cell(pen, (value(Column::Net), &mono, p, false), (right, mbase))
+                        }
+                        ColumnId::Disk => {
+                            cell(pen, (value(Column::Disk), &mono, p, false), (right, mbase))
+                        }
+                        ColumnId::Gpu => {
+                            cell(pen, (value(Column::Gpu), &mono, p, false), (right, mbase))
+                        }
+                        ColumnId::Threads => {
+                            cell(pen, (value(Column::Threads), &mono, p, false), (right, mbase))
+                        }
+                        ColumnId::Project => {
+                            let name = line
+                                .project
+                                .and_then(|id| model.frame.projects.iter().find(|pr| pr.id == id))
+                                .map_or("—", |pr| pr.name.as_str());
+                            let small = ds.ui_font(-1.0);
+                            let b = ds::optical_baseline(top, row_h, &small);
+                            ds::draw_ellipsized(
+                                (pen.layer, pen.text),
+                                (name, &small, p.text_muted),
+                                ((x, b), w),
+                            );
+                        }
+                        ColumnId::Trend => {
+                            if let (Some(samples), Some(cache)) =
+                                (part.trend, self.plots.trend.get_mut(part.slot))
+                            {
+                                let rect = Rect::new((x, top + px(7.0)), (w, row_h - px(14.0)));
+                                let key = part.generation.wrapping_mul(0x9E37_79B9_7F4A_7C15)
+                                    ^ ((area.item as u64) << 40)
+                                    ^ model.stamp.0
+                                    ^ (model.stamp.1 << 20);
+                                let plot = cache.get(
+                                    (key, samples),
+                                    (part.slots, w as usize),
+                                    summary::reduce(Metric::Cpu),
+                                );
+                                let max = ui_components::charts::spark::scale_for(plot.peak, 5.0);
+                                sparkline(
+                                    (pen.layer, ds),
+                                    (rect, plot, max),
+                                    (summary::color(p, Metric::Cpu), Style::Steps),
+                                );
+                            }
+                        }
+                        ColumnId::Detail => {
+                            let small = ds.ui_font(-1.5);
+                            let b = ds::optical_baseline(top, row_h, &small);
+                            ds::draw_ellipsized(
+                                (pen.layer, pen.text),
+                                (&line.detail, &small, p.text_muted),
+                                ((x, b), w),
+                            );
+                        }
+                    }
+                }
+            }
+            ListMode::TwoLines | ListMode::OneLine => {
+                // The sorted metric on the right, large; the name before it.
+                let metric = if sorted == Column::Name {
+                    part.texts.cpu.as_deref()
+                } else {
+                    part.texts.get(sorted)
+                };
+                let metric = metric.unwrap_or("—");
+                let big = ds.ui_font(0.0).with_weight(Font::SEMIBOLD);
+                let mw = pen.text.shape_line(metric, &big).width;
+                let right = area.rect.max_x() - px(EDGE);
+                draw_text(
+                    pen.layer,
+                    (
+                        &pen.text.shape_line(metric, &big),
+                        (right - mw, ds::optical_baseline(top, first_line, &big)),
+                        p.text,
+                    ),
+                );
+                let room = (right - mw - px(10.0) - name_x).max(0.0);
+                let (w, cut) = ds::draw_ellipsized(
+                    (pen.layer, pen.text),
+                    (&line.name, &font, p.text),
+                    ((name_x, base), room),
+                );
+                if cut {
+                    self.cut.push((Rect::new((name_x, top), (w, first_line)), area.item));
+                }
+                if page.list_mode == ListMode::TwoLines && !part.others.is_empty() {
+                    let small = ds.ui_font(-1.5);
+                    let b = ds::optical_baseline(top + px(22.0), row_h - px(26.0), &small);
+                    ds::draw_ellipsized(
+                        (pen.layer, pen.text),
+                        (part.others, &small, p.text_muted),
+                        ((name_x, b), (right - name_x).max(0.0)),
+                    );
+                }
+            }
+        }
+        if has_programs {
+            // The chevron opens its programs (over the row's hit).
+            let hit = inset(
+                Rect::new(
+                    (chevron.min_x() - px(4.0), top),
+                    (chevron.size.width + px(8.0), first_line),
+                ),
+                0.0,
+            );
+            if let Some(r) = hit.intersect(&area.clip) {
+                self.hits.push((r, Hit::Expand(area.item)));
+            }
+        }
+    }
+
+    pub(super) fn paint_process(
+        &mut self,
+        pen: &mut Pen<'_, '_>,
+        (page, area): (&PageLayout, &RowArea),
+        (texts, selected, (cpu, highest)): (&ProcessTexts, bool, (f32, f32)),
+    ) {
+        let ds = pen.ds;
+        let ds = &ds;
+        let p = ds.palette;
+        let px = |v: f32| ds.px(v);
+        let top = area.rect.min_y();
+        let row_h = area.rect.size.height;
+        self.row_background((pen.layer, ds), area, false);
+        self.push_row_hit(area, Hit::Row(area.item));
+        // A guide from its part.
+        let gx = area.rect.min_x() + px(14.0);
+        tree::guides(pen.layer, (0..1, |_| gx), ((top, row_h), ds.line(), p.indent_guide));
+        let x = area.rect.min_x() + px(44.0);
+        let font = ds.code_font(-1.5);
+        let base = ds::optical_baseline(top, row_h, &font);
+        let mono = ds.code_font(-1.0);
+        let mbase = ds::optical_baseline(top, row_h, &mono);
+        let muted = if selected { p.text } else { p.text_muted };
+        match page.list_mode {
+            ListMode::Table => {
+                let name_end =
+                    page.columns.get(ColumnId::Name).map_or(area.rect.max_x(), |(x, w)| x + w);
+                ds::draw_ellipsized(
+                    (pen.layer, pen.text),
+                    (&texts.name, &font, muted),
+                    ((x, base), (name_end - x).max(0.0)),
+                );
+                for &(column, cx, w) in &page.columns.shown {
+                    let value = match column {
+                        ColumnId::Cpu => {
+                            if cpu > 0.0 {
+                                let track = Rect::new((cx, top + row_h - px(6.0)), (w, px(2.0)));
+                                cpu_bar(cpu / highest, p)
+                                    .fill_alpha(PROCESS_CPU_ALPHA)
+                                    .fill_only()
+                                    .paint_bar(pen.layer, ds, track);
+                            }
+                            &texts.cpu
+                        }
+                        ColumnId::Memory => &texts.memory,
+                        ColumnId::Disk => &texts.disk,
+                        _ => continue,
+                    };
+                    right_text((pen.layer, pen.text), (value, &mono, muted), (cx + w, mbase));
+                }
+            }
+            ListMode::TwoLines | ListMode::OneLine => {
+                let right = area.rect.max_x() - px(EDGE);
+                let w = pen.text.shape_line(&texts.cpu, &mono).width;
+                right_text((pen.layer, pen.text), (&texts.cpu, &mono, muted), (right, mbase));
+                ds::draw_ellipsized(
+                    (pen.layer, pen.text),
+                    (&texts.name, &font, muted),
+                    ((x, base), (right - w - px(10.0) - x).max(0.0)),
+                );
+            }
+        }
+    }
+
+    /// An operation: its kind's icon, what it's on, where it is (on the right), how far (a
+    /// thin bar along the row's foot).
+    pub(super) fn paint_operation(
+        &mut self,
+        pen: &mut Pen<'_, '_>,
+        (page, area): (&PageLayout, &RowArea),
+        operation: &OperationRow,
+    ) {
+        let ds = pen.ds;
+        let ds = &ds;
+        let p = ds.palette;
+        let px = |v: f32| ds.px(v);
+        let a = &operation.activity;
+        let top = area.rect.min_y();
+        let row_h = area.rect.size.height;
+        self.row_background((pen.layer, ds), area, false);
+        self.push_row_hit(area, Hit::Row(area.item));
+        let outcome = a.ended.as_ref().map(|(_, o)| o);
+        let color = match outcome {
+            None => p.accent,
+            Some(Outcome::Done) => summary::color(p, Metric::Memory),
+            Some(Outcome::Failed(_)) => p.danger,
+            Some(Outcome::Stopped) => p.warning,
+        };
+        let x0 = area.rect.min_x() + px(26.0);
+        let s = px(13.0);
+        if let Some(id) = pen.icons.id(kind_icon(a.kind)) {
+            let at = Rect::new((x0, top + (row_h - s) / 2.0), (s, s));
+            ui_kit::draw_icon(
+                (pen.layer, pen.icons),
+                (id, at, if a.running() { color } else { color.with_alpha(0.7) }),
+            );
+        }
+        let right = area.rect.max_x() - px(EDGE);
+        let state_font = ds.ui_font(-1.5);
+        let state_w = pen.text.shape_line(&operation.status, &state_font).width;
+        right_text(
+            (pen.layer, pen.text),
+            (&operation.status, &state_font, if a.running() { p.text } else { color }),
+            (right, ds::optical_baseline(top, row_h, &state_font)),
+        );
+        let font = ds.ui_font(-0.5);
+        let name_x = x0 + s + px(8.0);
+        let subject_end = match (page.list_mode, page.columns.get(ColumnId::Name)) {
+            (ListMode::Table, Some((x, w))) => (x + w).min(right - state_w - px(12.0)),
+            _ => right - state_w - px(12.0),
+        };
+        let (w, _) = ds::draw_ellipsized(
+            (pen.layer, pen.text),
+            (&a.subject, &font, if a.running() { p.text } else { p.text_muted }),
+            ((name_x, ds::optical_baseline(top, row_h, &font)), (subject_end - name_x).max(0.0)),
+        );
+        // Its kind and how much, after the subject when there's room.
+        let small = ds.ui_font(-1.5);
+        let detail_x = name_x + w + px(10.0);
+        let room = right - state_w - px(14.0) - detail_x;
+        if room > px(60.0) {
+            let b = ds::optical_baseline(top, row_h, &small);
+            let (kw, _) = ds::draw_ellipsized(
+                (pen.layer, pen.text),
+                (&operation.kind, &small, p.text_muted),
+                ((detail_x, b), room),
+            );
+            let px_ = detail_x + kw + px(8.0);
+            if right - state_w - px(14.0) - px_ > px(40.0) {
+                ds::draw_ellipsized(
+                    (pen.layer, pen.text),
+                    (&operation.progress, &small, p.text_muted),
+                    ((px_, b), right - state_w - px(14.0) - px_),
+                );
+            }
+        }
+        let fraction = match (outcome, a.total) {
+            (Some(Outcome::Done), _) => 1.0,
+            (_, Some(total)) if total > 0 => (a.done as f32 / total as f32).clamp(0.0, 1.0),
+            _ => 0.0,
+        };
+        let track =
+            Rect::new((name_x, top + row_h - px(4.0)), ((right - name_x).max(0.0), px(2.0)));
+        ds::ProgressBar::of(fraction)
+            .color(color)
+            .fill_alpha(if a.running() { RUNNING_ALPHA } else { SETTLED_ALPHA })
+            .track_alpha(TRACK_ALPHA)
+            .min_fill(0.0)
+            .radius(BAR_RADIUS)
+            .paint_bar(pen.layer, ds, track);
+    }
+}

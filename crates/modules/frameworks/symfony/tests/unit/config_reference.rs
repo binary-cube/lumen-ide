@@ -80,7 +80,7 @@ fn the_bundles_are_read_by_their_short_names() {
 fn what_the_console_prints_is_kept() {
     use std::os::unix::fs::PermissionsExt;
     let root = std::env::temp_dir().join(format!("symfony-reference-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
+    kernel::scratch::remove_all(&root);
     std::fs::create_dir_all(root.join("config")).unwrap();
     std::fs::create_dir_all(root.join(kernel::brand::PROJECT_DIR)).unwrap();
     std::fs::write(
@@ -98,5 +98,5 @@ fn what_the_console_prints_is_kept() {
     assert_eq!(read_all(&root, &fake), Ok(1));
     let kept = std::fs::read_to_string(file_of(&root)).unwrap();
     assert_eq!(labels(&Reference::parse(&kept), &["twig"], "deb"), ["debug"]);
-    let _ = std::fs::remove_dir_all(root);
+    kernel::scratch::remove_all(&root);
 }

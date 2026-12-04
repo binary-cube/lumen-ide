@@ -16,6 +16,8 @@
 //! The grammar colors the file; the module's own reading of it ([`syntax`]) is what
 //! everything else stands on.
 
+// The disk, as the module's infrastructure reads it.
+use lang_dotenv_infra as disk;
 pub mod catalog;
 pub mod checks;
 pub mod conceal;
@@ -61,27 +63,78 @@ static MANIFEST: ModuleManifest = ModuleManifest {
 };
 
 #[derive(Debug, Default)]
-pub struct DotenvModule;
+pub struct DotenvModule {
+    joined: Arc<Joined>,
+}
+
+/// The load this module is part of, told once every module contributed: the languages'
+/// environment it reads (their sections, their ways of reading a variable, their frameworks'
+/// load orders), given to each of its parts at `activate`.
+#[derive(Debug, Default)]
+pub struct Joined(std::sync::OnceLock<Arc<extensions::Loaded>>);
+
+impl Joined {
+    /// A load's, told at once (tests).
+    pub fn with(loaded: extensions::Loaded) -> Arc<Self> {
+        let joined = Self::default();
+        let _ = joined.0.set(Arc::new(loaded));
+        Arc::new(joined)
+    }
+
+    fn all<T: Clone + 'static>(&self) -> Vec<T> {
+        self.0.get().map(|loaded| loaded.all()).unwrap_or_default()
+    }
+
+    /// The languages' named sections of `.env` files.
+    pub fn sections(&self) -> Vec<code_intelligence::env::EnvSections> {
+        self.all()
+    }
+
+    /// The ways the languages read a variable: every module's (`.env`'s own `getenv`,
+    /// `$_ENV`; a framework's `env()` beside them, for the same languages), each once.
+    pub fn reads(&self) -> Vec<EnvReads> {
+        let mut kept: Vec<EnvReads> = Vec::new();
+        for reads in self.all::<EnvReads>() {
+            if !kept.contains(&reads) {
+                kept.push(reads);
+            }
+        }
+        kept
+    }
+
+    /// The frameworks' orders of loading `.env` files.
+    pub fn orders(&self) -> Vec<code_intelligence::env::EnvFileOrder> {
+        self.all()
+    }
+}
 
 impl Module for DotenvModule {
     fn manifest(&self) -> &ModuleManifest {
         &MANIFEST
     }
 
+    fn joined(&self, loaded: &Arc<extensions::Loaded>) {
+        let _ = self.joined.0.set(Arc::clone(loaded));
+    }
+
     fn activate(&self, ctx: &mut ModuleContext<'_>) -> Result<(), ModuleError> {
         ctx.contribute(descriptor());
         ctx.contribute(grammar());
         ctx.contribute::<Arc<dyn code_intelligence::LanguageIntelligence>>(Arc::new(
-            intelligence::DotenvIntelligence,
+            intelligence::DotenvIntelligence(Arc::clone(&self.joined)),
         ));
-        ctx.contribute::<Arc<dyn syntax_ts::FoldProvider>>(Arc::new(intelligence::SectionFolds));
+        ctx.contribute::<Arc<dyn syntax_ts::FoldProvider>>(Arc::new(intelligence::SectionFolds(
+            Arc::clone(&self.joined),
+        )));
         // Its keys followed through the code: definitions, hover, usages, rename, checks.
         ctx.contribute::<Arc<dyn code_intelligence::DocumentAssist>>(Arc::new(
-            navigation::Navigation,
+            navigation::Navigation::new(Arc::clone(&self.joined)),
         ));
-        ctx.contribute::<Arc<dyn workbench_model::CursorSymbols>>(Arc::new(rename::Keys));
+        ctx.contribute::<Arc<dyn workbench_model::CursorSymbols>>(Arc::new(rename::Keys(
+            Arc::clone(&self.joined),
+        )));
         ctx.contribute::<Arc<dyn workbench_model::ProjectService>>(Arc::new(
-            service::EnvService::default(),
+            service::EnvService::new(Arc::clone(&self.joined)),
         ));
         ctx.contribute(workbench_model::ModuleThreads(&[THREAD]));
         // PHP's own ways of reading a variable (its module needn't know `.env` files).
@@ -130,3 +183,6 @@ mod tests;
 #[cfg(test)]
 #[path = "../tests/unit/fixture.rs"]
 mod fixture;
+
+// Its texts: `locales/{ro,en}.toml`.
+i18n::module_texts!();

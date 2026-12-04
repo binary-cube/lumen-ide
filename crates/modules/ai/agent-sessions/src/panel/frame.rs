@@ -4,6 +4,7 @@
 use i18n::t;
 use kernel::Rect;
 use ui_components::ds::Ctx;
+use ui_components::ds::Pen;
 use ui_components::{ViewerPaint, ds};
 
 use super::{FIELD_H, FIELD_MARGIN, FILTER_W, STALE, SessionsPanel};
@@ -15,7 +16,11 @@ impl SessionsPanel {
         let layer = ctx.scene.push_layer(Some(ctx.bounds));
         let typing = self.typing();
         let placeholder = t("agents.search");
-        self.query.paint(layer, ctx.text, ctx.icons, ds, (self.field, typing), &placeholder);
+        self.query.paint(
+            &mut Pen { layer, text: ctx.text, icons: ctx.icons, ds },
+            (self.field, typing),
+            &placeholder,
+        );
     }
 
     /// The panel: its search, its agents' field, its rows (the agents' list over them is
@@ -32,10 +37,8 @@ impl SessionsPanel {
         let b = ctx.bounds;
         let margin = ds.px(FIELD_MARGIN);
         self.field = Rect::new(
-            b.min_x() + margin,
-            b.min_y() + ds.px(4.0),
-            (b.size.width - margin * 2.0).max(0.0),
-            ds.px(FIELD_H),
+            (b.min_x() + margin, b.min_y() + ds.px(4.0)),
+            ((b.size.width - margin * 2.0).max(0.0), ds.px(FIELD_H)),
         );
         // The agents' filter on the search's right, while there's a choice to make.
         self.filter_field = None;
@@ -44,14 +47,12 @@ impl SessionsPanel {
             let gap = ds.px(6.0);
             self.field.size.width = (self.field.size.width - width - gap).max(0.0);
             self.filter_field = Some(Rect::new(
-                self.field.max_x() + gap,
-                self.field.min_y(),
-                width,
-                self.field.size.height,
+                (self.field.max_x() + gap, self.field.min_y()),
+                (width, self.field.size.height),
             ));
         }
         let top = self.field.max_y() + ds.px(8.0);
-        self.list = Rect::new(b.min_x(), top, b.size.width, (b.max_y() - top).max(0.0));
+        self.list = Rect::new((b.min_x(), top), (b.size.width, (b.max_y() - top).max(0.0)));
         self.filter();
         if self.root.is_some() {
             self.paint_search(ctx, &ds);
@@ -60,18 +61,19 @@ impl SessionsPanel {
         let b = self.list;
         let layer = ctx.scene.push_layer(Some(b));
         if self.root.is_none() {
-            ds::empty_state(layer, ctx.text, &ds, b, &t("agents.no_project"), None);
+            ds::empty_state(
+                &mut Pen { layer, text: ctx.text, icons: ctx.icons, ds: &ds },
+                b,
+                (&t("agents.no_project"), None),
+            );
             return;
         }
         if self.read_at.is_none() {
             let label = t("agents.reading");
             let mid = b.min_y() + ds.px(24.0);
             ds::loader(
-                layer,
-                ctx.text,
-                &ds,
-                b.min_x() + ds.px(16.0),
-                mid,
+                &mut Pen { layer, text: ctx.text, icons: ctx.icons, ds: &ds },
+                (b.min_x() + ds.px(16.0), mid),
                 &ds::Loader::with_text(&label),
             );
             return;
@@ -79,12 +81,24 @@ impl SessionsPanel {
         if self.shown.is_empty() && self.missing.is_empty() {
             if self.only_favorites && self.query.text().trim().is_empty() {
                 let detail = t("agents.no_favorites_detail");
-                ds::empty_state(layer, ctx.text, &ds, b, &t("agents.no_favorites"), Some(&detail));
+                ds::empty_state(
+                    &mut Pen { layer, text: ctx.text, icons: ctx.icons, ds: &ds },
+                    b,
+                    (&t("agents.no_favorites"), Some(&detail)),
+                );
             } else if self.sessions.is_empty() {
                 let detail = t("agents.none_detail");
-                ds::empty_state(layer, ctx.text, &ds, b, &t("agents.none"), Some(&detail));
+                ds::empty_state(
+                    &mut Pen { layer, text: ctx.text, icons: ctx.icons, ds: &ds },
+                    b,
+                    (&t("agents.none"), Some(&detail)),
+                );
             } else {
-                ds::empty_state(layer, ctx.text, &ds, b, &t("agents.not_found"), None);
+                ds::empty_state(
+                    &mut Pen { layer, text: ctx.text, icons: ctx.icons, ds: &ds },
+                    b,
+                    (&t("agents.not_found"), None),
+                );
             }
             return;
         }
@@ -107,6 +121,6 @@ impl SessionsPanel {
             note: None,
             placeholder: None,
         };
-        ds::dropdown(layer, ctx.text, ctx.icons, ds, r, spec);
+        ds::dropdown(&mut Pen { layer, text: ctx.text, icons: ctx.icons, ds }, r, spec);
     }
 }

@@ -17,10 +17,8 @@ type WithValues = Box<dyn FnOnce(&mut dyn WorkbenchHost, Vec<PlannedStatement>) 
 /// console's runner as asked, the names by the console). `false`: nothing runs now.
 pub(super) fn with_values(
     host: &mut dyn WorkbenchHost,
-    purpose: crate::params::Purpose,
-    target: &Target,
-    statements: Vec<PlannedStatement>,
-    then: WithValues,
+    (purpose, then): (crate::views::params::Purpose, WithValues),
+    (target, statements): (&Target, Vec<PlannedStatement>),
 ) -> bool {
     let Target { consoles, spec, brief, document, .. } = target;
     let styles = crate::settings::param_styles(brief.flavor);
@@ -29,10 +27,11 @@ pub(super) fn with_values(
         return then(host, statements);
     }
     let runner = consoles.runner(spec.id, spec.source);
-    let request = params_request(purpose, spec, brief, &statements, &asked, &runner, &styles);
+    let request =
+        params_request((purpose, (spec, brief)), (&statements, &asked), (&runner, &styles));
     let (consoles, spec, brief, document) =
         (Arc::clone(consoles), spec.clone(), brief.clone(), Arc::clone(document));
-    crate::params::ask(
+    crate::views::params::ask(
         host,
         request,
         Box::new(move |host, entries| {
@@ -41,15 +40,12 @@ pub(super) fn with_values(
             if spec.params != names {
                 consoles.update(spec.id, |s| s.params = names.clone());
             }
-            let Some(values) = crate::params::values(&entries) else { return };
+            let Some(values) = crate::views::params::values(&entries) else { return };
             let dialect = runner.dialect().unwrap_or_else(|| console::dialect_for(brief.flavor));
             match console::bind_statements(
-                &document,
-                &statements,
-                brief.flavor,
-                &styles,
-                &values,
-                &*dialect,
+                (&document, &statements),
+                (brief.flavor, &styles),
+                (&values, &*dialect),
             ) {
                 Ok(bound) => {
                     then(host, bound);
@@ -88,16 +84,12 @@ fn param_label(name: &database::sql::ParamName) -> String {
 /// What the parameters' modal shows: the statements that have some, where each is written,
 /// a row per parameter with the value its console kept.
 fn params_request(
-    purpose: crate::params::Purpose,
-    spec: &ConsoleSpec,
-    brief: &SourceBrief,
-    statements: &[PlannedStatement],
-    asked: &[console::AskedParam],
-    runner: &crate::runner::Runner,
-    styles: &database::sql::ParamStyles,
-) -> crate::params::ParamsRequest {
+    (purpose, (spec, brief)): (crate::views::params::Purpose, (&ConsoleSpec, &SourceBrief)),
+    (statements, asked): (&[PlannedStatement], &[console::AskedParam]),
+    (runner, styles): (&crate::runner::Runner, &database::sql::ParamStyles),
+) -> crate::views::params::ParamsRequest {
     let mut request =
-        crate::params::ParamsRequest::new(purpose, spec.name.clone(), brief.name.clone());
+        crate::views::params::ParamsRequest::new(purpose, spec.name.clone(), brief.name.clone());
     request.color = brief.color;
     request.production = brief.production;
     for statement in statements {
@@ -117,7 +109,7 @@ fn params_request(
     let kept = runner.remembered_params();
     request.entries = asked
         .iter()
-        .map(|a| crate::params::ParamEntry::new(a, kept.iter().find(|k| k.name == a.name)))
+        .map(|a| crate::views::params::ParamEntry::new(a, kept.iter().find(|k| k.name == a.name)))
         .collect();
     request
 }
@@ -158,15 +150,11 @@ pub fn edit_params(host: &mut dyn WorkbenchHost) -> bool {
     }
     let runner = consoles.runner(spec.id, spec.source);
     let request = params_request(
-        crate::params::Purpose::Edit,
-        &spec,
-        &brief,
-        &statements,
-        &asked,
-        &runner,
-        &styles,
+        (crate::views::params::Purpose::Edit, (&spec, &brief)),
+        (&statements, &asked),
+        (&runner, &styles),
     );
-    crate::params::ask(
+    crate::views::params::ask(
         host,
         request,
         Box::new(move |host, entries| {

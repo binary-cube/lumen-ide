@@ -107,7 +107,7 @@ fn height(s: &str, size: f32) -> f32 {
     s.lines().count().max(1) as f32 * size * 1.3
 }
 
-pub fn boxes(b: &BoxGraph, kind: Kind, look: &Look, measure: &mut dyn Measure) -> Scene {
+pub fn boxes((b, kind): (&BoxGraph, Kind), look: &Look, measure: &mut dyn Measure) -> Scene {
     let size = look.size;
     let small = size * 0.8;
     let width = 230.0;
@@ -116,8 +116,8 @@ pub fn boxes(b: &BoxGraph, kind: Kind, look: &Look, measure: &mut dyn Measure) -
         .iter()
         .map(|n| {
             let mut c = card_of(n, kind);
-            c.lines = c.lines.iter().map(|l| wrap(measure, l, small, width)).collect();
-            c.title = wrap(measure, &c.title, size, width);
+            c.lines = c.lines.iter().map(|l| wrap(measure, l, (small, width))).collect();
+            c.title = wrap(measure, &c.title, (size, width));
             c
         })
         .collect();
@@ -130,16 +130,16 @@ pub fn boxes(b: &BoxGraph, kind: Kind, look: &Look, measure: &mut dyn Measure) -
             let size = if junction {
                 (12.0, 12.0)
             } else {
-                let (tw, th) = text_size(measure, &c.title, size, true);
+                let (tw, th) = text_size(measure, &c.title, (size, true));
                 let mut w = tw;
                 let mut h = th;
                 if let Some(k) = &c.kind {
-                    let (kw, kh) = text_size(measure, k, small, false);
+                    let (kw, kh) = text_size(measure, k, (small, false));
                     w = w.max(kw);
                     h += kh + 2.0;
                 }
                 for l in &c.lines {
-                    let (lw, lh) = text_size(measure, l, small, false);
+                    let (lw, lh) = text_size(measure, l, (small, false));
                     w = w.max(lw);
                     h += lh + 2.0;
                 }
@@ -203,30 +203,30 @@ pub fn boxes(b: &BoxGraph, kind: Kind, look: &Look, measure: &mut dyn Measure) -
         .collect();
     let g = Graph { direction: b.direction, nodes, edges, groups };
     let mut scene = Scene::default();
-    graph::draw(&g, look, measure, &mut scene, |scene, i, r| {
+    graph::draw((&g, look), (measure, &mut scene), |scene, i, r| {
         let n = &b.nodes[i];
         let c = &cards[i];
         match kind {
-            Kind::Requirement => requirement(scene, c, r, look),
-            Kind::C4 => c4(scene, n, c, r, look),
-            Kind::Architecture => service(scene, n, c, r, look),
+            Kind::Requirement => requirement(scene, (c, r), look),
+            Kind::C4 => c4(scene, (n, c), (r, look)),
+            Kind::Architecture => service(scene, (n, c), (r, look)),
         }
     });
     scene
 }
 
-fn requirement(scene: &mut Scene, c: &Card, r: Rect, look: &Look) {
+fn requirement(scene: &mut Scene, (c, r): (&Card, Rect), look: &Look) {
     let size = look.size;
     let small = size * 0.8;
-    scene.rect(r, 3.0, Some(look.fill), Some(Line::solid(look.stroke, 1.3)));
+    scene.rect((r, 3.0), (Some(look.fill), Some(Line::solid(look.stroke, 1.3))));
     let mut y = r.min_y() + 12.0;
     if let Some(k) = &c.kind {
         let h = height(k, small);
-        label_texts(scene, k, Point::new(r.center().x, y + h / 2.0), small, look.muted, false);
+        label_texts(scene, (k, Point::new(r.center().x, y + h / 2.0)), (small, look.muted, false));
         y += h + 2.0;
     }
     let h = height(&c.title, size);
-    label_texts(scene, &c.title, Point::new(r.center().x, y + h / 2.0), size, look.text, true);
+    label_texts(scene, (&c.title, Point::new(r.center().x, y + h / 2.0)), (size, look.text, true));
     y += h + 4.0;
     if c.lines.is_empty() {
         return;
@@ -240,12 +240,9 @@ fn requirement(scene: &mut Scene, c: &Card, r: Rect, look: &Look) {
         for line in l.lines() {
             let h = small * 1.3;
             scene.text(text(
-                Point::new(r.min_x() + 12.0, y + h / 2.0),
-                line,
-                small,
-                look.text,
+                (Point::new(r.min_x() + 12.0, y + h / 2.0), line),
+                (small, look.text, false),
                 Anchor::Start,
-                false,
             ));
             y += h;
         }
@@ -253,7 +250,7 @@ fn requirement(scene: &mut Scene, c: &Card, r: Rect, look: &Look) {
     }
 }
 
-fn c4(scene: &mut Scene, n: &BoxNode, c: &Card, r: Rect, look: &Look) {
+fn c4(scene: &mut Scene, (n, c): (&BoxNode, &Card), (r, look): (Rect, &Look)) {
     let size = look.size;
     let small = size * 0.8;
     let fill = c4_fill(&n.kind, look);
@@ -263,21 +260,19 @@ fn c4(scene: &mut Scene, n: &BoxNode, c: &Card, r: Rect, look: &Look) {
     if base.ends_with("Db") {
         draw_node(
             scene,
-            Shape::Cylinder,
-            r,
-            &Style { fill: Some(fill), stroke: line.map(|l| l.color), ..Style::default() },
-            look,
+            (Shape::Cylinder, r),
+            (&Style { fill: Some(fill), stroke: line.map(|l| l.color), ..Style::default() }, look),
         );
     } else if base.ends_with("Queue") {
-        scene.rect(r, r.size.height.min(r.size.width) / 4.0, Some(fill), line);
+        scene.rect((r, r.size.height.min(r.size.width) / 4.0), (Some(fill), line));
     } else {
-        scene.rect(r, 8.0, Some(fill), line);
+        scene.rect((r, 8.0), (Some(fill), line));
     }
     let mut y = r.min_y() + if base.ends_with("Db") { 24.0 } else { 12.0 };
     if base.starts_with("Person") {
         // A person's head and shoulders, over its words.
         let cx = r.center().x;
-        let head = Rect::new(cx - 7.0, y - 4.0, 14.0, 14.0);
+        let head = Rect::new((cx - 7.0, y - 4.0), (14.0, 14.0));
         scene.path(scene::ellipse(head), Some(ink.with_alpha(0.85)), None);
         let mut segs = vec![Seg::Move(Point::new(cx - 13.0, y + 22.0))];
         segs.push(Seg::Cubic(
@@ -290,35 +285,32 @@ fn c4(scene: &mut Scene, n: &BoxNode, c: &Card, r: Rect, look: &Look) {
         y += 24.0;
     }
     let h = height(&c.title, size);
-    label_texts(scene, &c.title, Point::new(r.center().x, y + h / 2.0), size, ink, true);
+    label_texts(scene, (&c.title, Point::new(r.center().x, y + h / 2.0)), (size, ink, true));
     y += h + 2.0;
     if let Some(k) = &c.kind {
         let h = height(k, small);
         label_texts(
             scene,
-            k,
-            Point::new(r.center().x, y + h / 2.0),
-            small,
-            ink.with_alpha(0.8),
-            false,
+            (k, Point::new(r.center().x, y + h / 2.0)),
+            (small, ink.with_alpha(0.8), false),
         );
         y += h + 2.0;
     }
     for l in &c.lines {
         let h = height(l, small);
-        label_texts(scene, l, Point::new(r.center().x, y + h / 2.0 + 4.0), small, ink, false);
+        label_texts(scene, (l, Point::new(r.center().x, y + h / 2.0 + 4.0)), (small, ink, false));
         y += h + 2.0;
     }
 }
 
 /// An architecture service: its icon over its title (a junction is a dot).
-fn service(scene: &mut Scene, n: &BoxNode, c: &Card, r: Rect, look: &Look) {
+fn service(scene: &mut Scene, (n, c): (&BoxNode, &Card), (r, look): (Rect, &Look)) {
     if n.kind == "junction" {
         scene.path(scene::ellipse(r), Some(look.line), None);
         return;
     }
-    let icon = Rect::new(r.center().x - ICON / 2.0, r.min_y() + 8.0, ICON, ICON);
-    scene.rect(icon, 6.0, Some(look.fill), Some(Line::solid(look.stroke, 1.2)));
+    let icon = Rect::new((r.center().x - ICON / 2.0, r.min_y() + 8.0), (ICON, ICON));
+    scene.rect((icon, 6.0), (Some(look.fill), Some(Line::solid(look.stroke, 1.2))));
     let ink = Line::solid(look.accent, 1.6);
     let inner = super::grow(icon, -8.0);
     let (x0, y0, x1, y1) = (inner.min_x(), inner.min_y(), inner.max_x(), inner.max_y());
@@ -327,10 +319,11 @@ fn service(scene: &mut Scene, n: &BoxNode, c: &Card, r: Rect, look: &Look) {
         "database" => {
             draw_node(
                 scene,
-                Shape::Cylinder,
-                inner,
-                &Style { fill: Some(look.fill), stroke: Some(look.accent), ..Style::default() },
-                look,
+                (Shape::Cylinder, inner),
+                (
+                    &Style { fill: Some(look.fill), stroke: Some(look.accent), ..Style::default() },
+                    look,
+                ),
             );
         }
         "disk" => {
@@ -340,7 +333,7 @@ fn service(scene: &mut Scene, n: &BoxNode, c: &Card, r: Rect, look: &Look) {
         "internet" => {
             scene.path(scene::ellipse(inner), None, Some(ink));
             scene.path(
-                scene::ellipse(Rect::new(inner.center().x - 4.5, y0, 9.0, inner.size.height)),
+                scene::ellipse(Rect::new((inner.center().x - 4.5, y0), (9.0, inner.size.height))),
                 None,
                 Some(ink),
             );
@@ -359,20 +352,21 @@ fn service(scene: &mut Scene, n: &BoxNode, c: &Card, r: Rect, look: &Look) {
         _ => {
             // A server (and anything else): a rack of two units.
             let mid = inner.center().y;
-            scene.rect(Rect::new(x0, y0, inner.size.width, mid - y0 - 1.5), 2.0, None, Some(ink));
             scene.rect(
-                Rect::new(x0, mid + 1.5, inner.size.width, y1 - mid - 1.5),
-                2.0,
-                None,
-                Some(ink),
+                (Rect::new((x0, y0), (inner.size.width, mid - y0 - 1.5)), 2.0),
+                (None, Some(ink)),
+            );
+            scene.rect(
+                (Rect::new((x0, mid + 1.5), (inner.size.width, y1 - mid - 1.5)), 2.0),
+                (None, Some(ink)),
             );
             scene.path(
-                scene::ellipse(Rect::new(x1 - 6.0, y0 + 3.0, 3.0, 3.0)),
+                scene::ellipse(Rect::new((x1 - 6.0, y0 + 3.0), (3.0, 3.0))),
                 Some(look.accent),
                 None,
             );
             scene.path(
-                scene::ellipse(Rect::new(x1 - 6.0, mid + 4.5, 3.0, 3.0)),
+                scene::ellipse(Rect::new((x1 - 6.0, mid + 4.5), (3.0, 3.0))),
                 Some(look.accent),
                 None,
             );
@@ -381,11 +375,8 @@ fn service(scene: &mut Scene, n: &BoxNode, c: &Card, r: Rect, look: &Look) {
     let h = c.title.lines().count().max(1) as f32 * look.size * 1.3;
     label_texts(
         scene,
-        &c.title,
-        Point::new(r.center().x, icon.max_y() + 6.0 + h / 2.0),
-        look.size,
-        look.text,
-        true,
+        (&c.title, Point::new(r.center().x, icon.max_y() + 6.0 + h / 2.0)),
+        (look.size, look.text, true),
     );
 }
 
@@ -399,43 +390,41 @@ pub fn block(d: &BlockDiagram, look: &Look, measure: &mut dyn Measure) -> Scene 
     // Each block's own size: a leaf's around its label, a nested one's around its grid.
     let mut sizes = vec![(0.0f32, 0.0f32); d.blocks.len()];
     fn measure_block(
-        d: &BlockDiagram,
-        i: usize,
-        look: &Look,
-        m: &mut dyn Measure,
+        (d, i): (&BlockDiagram, usize),
+        (look, m): (&Look, &mut dyn Measure),
         sizes: &mut [(f32, f32)],
     ) -> (f32, f32) {
         let b = &d.blocks[i];
         let s = if b.space {
             (40.0, 38.0)
         } else if b.children.is_empty() {
-            node_size(b.shape, text_size(m, &b.label, look.size, false))
+            node_size(b.shape, text_size(m, &b.label, (look.size, false)))
         } else {
             for &c in &b.children {
-                measure_block(d, c, look, m, sizes);
+                measure_block((d, c), (look, m), sizes);
             }
-            let (w, h) = grid_size(d, &b.children, b.columns, sizes);
+            let (w, h) = grid_size((d, &b.children), (b.columns, sizes));
             (w + 2.0 * BLOCK_PAD, h + 2.0 * BLOCK_PAD + title_room(b))
         };
         sizes[i] = s;
         s
     }
     for &t in &d.top {
-        measure_block(d, t, look, measure, &mut sizes);
+        measure_block((d, t), (look, measure), &mut sizes);
     }
-    let (w, h) = grid_size(d, &d.top, d.columns, &sizes);
+    let (w, h) = grid_size((d, &d.top), (d.columns, &sizes));
     let mut rects = vec![Rect::default(); d.blocks.len()];
-    place(d, &d.top, d.columns, Rect::new(0.0, 0.0, w, h), &sizes, &mut rects);
+    place((d, &d.top), (d.columns, &sizes), (Rect::new((0.0, 0.0), (w, h)), &mut rects));
     let mut scene = Scene::default();
     // Frames first (the outer ones under), then leaves, then arrows over.
     let mut order: Vec<(usize, usize)> = Vec::new();
-    fn walk(d: &BlockDiagram, items: &[usize], depth: usize, out: &mut Vec<(usize, usize)>) {
+    fn walk((d, items): (&BlockDiagram, &[usize]), depth: usize, out: &mut Vec<(usize, usize)>) {
         for &i in items {
             out.push((i, depth));
-            walk(d, &d.blocks[i].children, depth + 1, out);
+            walk((d, &d.blocks[i].children), depth + 1, out);
         }
     }
-    walk(d, &d.top, 0, &mut order);
+    walk((d, &d.top), 0, &mut order);
     for &(i, _) in &order {
         let b = &d.blocks[i];
         let r = rects[i];
@@ -446,17 +435,17 @@ pub fn block(d: &BlockDiagram, look: &Look, measure: &mut dyn Measure) -> Scene 
             // Round shapes stay round in a stretched cell.
             let r = if matches!(b.shape, Shape::Circle | Shape::DoubleCircle) {
                 let d = r.size.width.min(r.size.height);
-                Rect::new(r.center().x - d / 2.0, r.center().y - d / 2.0, d, d)
+                Rect::new((r.center().x - d / 2.0, r.center().y - d / 2.0), (d, d))
             } else {
                 r
             };
-            draw_node(&mut scene, b.shape, r, &Style::default(), look);
-            label_texts(&mut scene, &b.label, r.center(), size, look.text, false);
+            draw_node(&mut scene, (b.shape, r), (&Style::default(), look));
+            label_texts(&mut scene, (&b.label, r.center()), (size, look.text, false));
         } else {
-            scene.rect(r, 6.0, Some(look.group), Some(Line::solid(look.group_stroke, 1.0)));
+            scene.rect((r, 6.0), (Some(look.group), Some(Line::solid(look.group_stroke, 1.0))));
             if title_room(b) > 0.0 {
                 let at = Point::new(r.center().x, r.min_y() + BLOCK_PAD + size * 0.6);
-                label_texts(&mut scene, &b.label, at, size * 0.92, look.muted, true);
+                label_texts(&mut scene, (&b.label, at), (size * 0.92, look.muted, true));
             }
         }
     }
@@ -464,17 +453,21 @@ pub fn block(d: &BlockDiagram, look: &Look, measure: &mut dyn Measure) -> Scene 
         let (ra, rb) = (rects[*a], rects[*b]);
         let (from, to) = (clip(ra, rb.center()), clip(rb, ra.center()));
         scene.polyline(&[from, to], Line::solid(look.line, 1.5));
-        scene::head(&mut scene, from, to, HeadKind::Arrow, 9.0, look.line, look.background);
+        scene::head(&mut scene, (from, to), (HeadKind::Arrow, 9.0, look.line, look.background));
         if let Some(l) = label.as_ref().filter(|l| !l.is_empty()) {
             let mid = Point::new((from.x + to.x) / 2.0, (from.y + to.y) / 2.0);
-            let (lw, lh) = text_size(measure, l, size * 0.9, false);
+            let (lw, lh) = text_size(measure, l, (size * 0.9, false));
             scene.rect(
-                Rect::new(mid.x - lw / 2.0 - 4.0, mid.y - lh / 2.0 - 1.0, lw + 8.0, lh + 2.0),
-                3.0,
-                Some(look.background),
-                None,
+                (
+                    Rect::new(
+                        (mid.x - lw / 2.0 - 4.0, mid.y - lh / 2.0 - 1.0),
+                        (lw + 8.0, lh + 2.0),
+                    ),
+                    3.0,
+                ),
+                (Some(look.background), None),
             );
-            label_texts(&mut scene, l, mid, size * 0.9, look.text, false);
+            label_texts(&mut scene, (l, mid), (size * 0.9, look.text, false));
         }
     }
     scene.width = w;
@@ -513,10 +506,8 @@ fn rows(d: &BlockDiagram, items: &[usize], columns: Option<u32>) -> (u32, Vec<Ve
 
 /// A grid's cell width (all the same) and rows' heights.
 fn cells(
-    d: &BlockDiagram,
-    items: &[usize],
-    columns: Option<u32>,
-    sizes: &[(f32, f32)],
+    (d, items): (&BlockDiagram, &[usize]),
+    (columns, sizes): (Option<u32>, &[(f32, f32)]),
 ) -> (u32, f32, Vec<f32>, Rows) {
     let (columns, rows) = rows(d, items, columns);
     let cell = items
@@ -532,12 +523,10 @@ fn cells(
 }
 
 fn grid_size(
-    d: &BlockDiagram,
-    items: &[usize],
-    columns: Option<u32>,
-    sizes: &[(f32, f32)],
+    (d, items): (&BlockDiagram, &[usize]),
+    (columns, sizes): (Option<u32>, &[(f32, f32)]),
 ) -> (f32, f32) {
-    let (columns, cell, heights, _) = cells(d, items, columns, sizes);
+    let (columns, cell, heights, _) = cells((d, items), (columns, sizes));
     let w = cell * columns as f32 + BLOCK_GAP * (columns as f32 - 1.0);
     let h = heights.iter().sum::<f32>() + BLOCK_GAP * (heights.len() as f32 - 1.0).max(0.0);
     (w, h)
@@ -545,36 +534,29 @@ fn grid_size(
 
 /// Places `items` in `area` (its width shared by the columns), nested blocks inside.
 fn place(
-    d: &BlockDiagram,
-    items: &[usize],
-    columns: Option<u32>,
-    area: Rect,
-    sizes: &[(f32, f32)],
-    rects: &mut [Rect],
+    (d, items): (&BlockDiagram, &[usize]),
+    (columns, sizes): (Option<u32>, &[(f32, f32)]),
+    (area, rects): (Rect, &mut [Rect]),
 ) {
-    let (columns, _, heights, rows) = cells(d, items, columns, sizes);
+    let (columns, _, heights, rows) = cells((d, items), (columns, sizes));
     let cell = (area.size.width - BLOCK_GAP * (columns as f32 - 1.0)) / columns as f32;
     let mut y = area.min_y();
     for (row, h) in rows.iter().zip(&heights) {
         for &(i, at) in row {
             let span = d.blocks[i].span.clamp(1, columns) as f32;
             let r = Rect::new(
-                area.min_x() + at as f32 * (cell + BLOCK_GAP),
-                y,
-                cell * span + BLOCK_GAP * (span - 1.0),
-                *h,
+                (area.min_x() + at as f32 * (cell + BLOCK_GAP), y),
+                (cell * span + BLOCK_GAP * (span - 1.0), *h),
             );
             rects[i] = r;
             let b = &d.blocks[i];
             if !b.children.is_empty() {
                 let top = BLOCK_PAD + title_room(b);
                 let inner = Rect::new(
-                    r.min_x() + BLOCK_PAD,
-                    r.min_y() + top,
-                    r.size.width - 2.0 * BLOCK_PAD,
-                    r.size.height - top - BLOCK_PAD,
+                    (r.min_x() + BLOCK_PAD, r.min_y() + top),
+                    (r.size.width - 2.0 * BLOCK_PAD, r.size.height - top - BLOCK_PAD),
                 );
-                place(d, &b.children, b.columns, inner, sizes, rects);
+                place((d, &b.children), (b.columns, sizes), (inner, rects));
             }
         }
         y += h + BLOCK_GAP;
@@ -617,33 +599,28 @@ pub fn kanban(k: &Kanban, look: &Look, measure: &mut dyn Measure) -> Scene {
         let mut placed = Vec::new();
         for &n in &cards {
             let node = &k.nodes[n];
-            let label = wrap(measure, &node.text, size, col_w - 36.0);
-            let (_, th) = text_size(measure, &label, size, false);
+            let label = wrap(measure, &node.text, (size, col_w - 36.0));
+            let (_, th) = text_size(measure, &label, (size, false));
             let info: Vec<String> = ["ticket", "assigned"]
                 .iter()
                 .filter_map(|key| node.meta.iter().find(|(k, _)| k == key).map(|(_, v)| v.clone()))
                 .collect();
             let h = th + 20.0 + if info.is_empty() { 0.0 } else { small * 1.4 };
-            placed.push((n, label, info, Rect::new(x + 8.0, y, col_w - 16.0, h)));
+            placed.push((n, label, info, Rect::new((x + 8.0, y), (col_w - 16.0, h))));
             y += h + 8.0;
         }
-        let r = Rect::new(x, 0.0, col_w, y.max(header + 30.0));
-        scene.rect(r, 8.0, Some(look.group), Some(Line::solid(look.group_stroke, 1.0)));
+        let r = Rect::new((x, 0.0), (col_w, y.max(header + 30.0)));
+        scene.rect((r, 8.0), (Some(look.group), Some(Line::solid(look.group_stroke, 1.0))));
         label_texts(
             &mut scene,
-            &column.text,
-            Point::new(r.center().x, header / 2.0 + 2.0),
-            size,
-            look.text,
-            true,
+            (&column.text, Point::new(r.center().x, header / 2.0 + 2.0)),
+            (size, look.text, true),
         );
         for (n, label, info, card) in placed {
             let node = &k.nodes[n];
             scene.rect(
-                card,
-                6.0,
-                Some(look.fill),
-                Some(Line::solid(look.stroke.with_alpha(0.6), 1.0)),
+                (card, 6.0),
+                (Some(look.fill), Some(Line::solid(look.stroke.with_alpha(0.6), 1.0))),
             );
             let priority = node
                 .meta
@@ -659,27 +636,26 @@ pub fn kanban(k: &Kanban, look: &Look, measure: &mut dyn Measure) -> Scene {
             };
             if let Some(color) = stripe {
                 scene.rect(
-                    Rect::new(card.min_x(), card.min_y(), 4.0, card.size.height),
-                    2.0,
-                    Some(color),
-                    None,
+                    (Rect::new((card.min_x(), card.min_y()), (4.0, card.size.height)), 2.0),
+                    (Some(color), None),
                 );
             }
             let mut ty = card.min_y() + 10.0;
             for line in label.lines() {
                 scene.text(text(
-                    Point::new(card.min_x() + 12.0, ty + size * 0.65),
-                    line,
-                    size,
-                    look.text,
+                    (Point::new(card.min_x() + 12.0, ty + size * 0.65), line),
+                    (size, look.text, false),
                     Anchor::Start,
-                    false,
                 ));
                 ty += size * 1.3;
             }
             if !info.is_empty() {
                 let at = Point::new(card.min_x() + 12.0, card.max_y() - small * 1.1);
-                scene.text(text(at, &info.join(" · "), small, look.muted, Anchor::Start, false));
+                scene.text(text(
+                    (at, &info.join(" · ")),
+                    (small, look.muted, false),
+                    Anchor::Start,
+                ));
             }
         }
         bottom = bottom.max(r.max_y());

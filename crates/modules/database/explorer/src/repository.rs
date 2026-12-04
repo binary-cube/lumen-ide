@@ -56,10 +56,8 @@ impl SessionRepository {
     /// `table` of `worker`'s source; `wake` called when something comes; a commit said on
     /// `events` (the project's bus) refreshes it. Pages are kept up to `limit` bytes.
     pub fn new(
-        worker: &SessionWorker,
-        table: TableRef,
-        wake: Arc<dyn Fn() + Send + Sync>,
-        events: Option<&EventBus>,
+        (worker, table): (&SessionWorker, TableRef),
+        (wake, events): (Arc<dyn Fn() + Send + Sync>, Option<&EventBus>),
         limit: usize,
     ) -> Self {
         let stale = Arc::new(AtomicBool::new(false));

@@ -69,7 +69,7 @@ node with its fraction is told.
 
 ```rust
 if let Some(fraction) = work.progress.and_then(|w| w.fraction()) {
-    let bar = Rect::new(tx, row.max_y() - px(5.0), room, px(3.0));
+    let bar = Rect::new((tx, row.max_y() - px(5.0)), (room, px(3.0)));
     ds::ProgressBar::of(fraction).paint_bar(layer, &ds, bar);
 }
 

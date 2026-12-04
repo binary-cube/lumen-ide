@@ -24,8 +24,8 @@ pub fn grid(scene: &Scene, k: f32) -> (u32, u32) {
 }
 
 /// Tile `(tx, ty)` of `scene`'s shapes at scale `k`: a mask per color it shows.
-pub fn tile(scene: &Scene, k: f32, tx: u32, ty: u32) -> Vec<Mask> {
-    vector_tiles::tile((scene.width, scene.height), shapes(scene), k, tx, ty)
+pub fn tile(scene: &Scene, k: f32, (tx, ty): (u32, u32)) -> Vec<Mask> {
+    vector_tiles::tile(((scene.width, scene.height), shapes(scene)), (k, (tx, ty)))
 }
 
 /// A whole scene's shapes as masks at scale `k`.
@@ -35,7 +35,7 @@ pub fn all(scene: &Scene, k: f32) -> Vec<Mask> {
     let mut out = Vec::new();
     for ty in 0..rows {
         for tx in 0..cols {
-            out.extend(tile(scene, k, tx, ty));
+            out.extend(tile(scene, k, (tx, ty)));
         }
     }
     out
@@ -58,21 +58,16 @@ pub struct Placement {
 /// was there.
 pub fn draw(
     layer: &mut render_api::Layer,
-    cache: &mut crate::jobs::Jobs<std::sync::Arc<Vec<Mask>>>,
-    scene: &std::sync::Arc<Scene>,
-    k: f32,
-    key: u64,
-    at: Placement,
+    (cache, key): (&mut crate::jobs::Jobs<std::sync::Arc<Vec<Mask>>>, u64),
+    (scene, k, at): (&std::sync::Arc<Scene>, f32, Placement),
 ) -> bool {
     let Placement { origin, stretch, view, margin, fetch } = at;
     let (cols, rows) = grid(scene, k);
     let origin = kernel::Point::new(origin.x.round(), origin.y.round());
     let side = TILE as f32 * stretch;
     let near = Rect::new(
-        view.min_x() - margin,
-        view.min_y() - margin,
-        view.size.width + 2.0 * margin,
-        view.size.height + 2.0 * margin,
+        (view.min_x() - margin, view.min_y() - margin),
+        (view.size.width + 2.0 * margin, view.size.height + 2.0 * margin),
     );
     // The tiles' range near the view.
     let range = |lo: f32, hi: f32, o: f32, count: u32| -> (u32, u32) {
@@ -86,12 +81,12 @@ pub fn draw(
     for ty in cy0..cy1 {
         for tx in cx0..cx1 {
             let place =
-                Rect::new(origin.x + tx as f32 * side, origin.y + ty as f32 * side, side, side);
+                Rect::new((origin.x + tx as f32 * side, origin.y + ty as f32 * side), (side, side));
             let shown = place.intersect(&view).is_some();
             let tile_key = crate::jobs::key(&(key, tx, ty));
             let made = if fetch {
                 let scene = std::sync::Arc::clone(scene);
-                cache.get(tile_key, move || std::sync::Arc::new(tile(&scene, k, tx, ty)))
+                cache.get(tile_key, move || std::sync::Arc::new(tile(&scene, k, (tx, ty))))
             } else {
                 cache.peek(tile_key)
             };
@@ -110,10 +105,8 @@ pub fn draw(
             }
             for (image, r) in masks.iter() {
                 let place = Rect::new(
-                    origin.x + r.min_x() * stretch,
-                    origin.y + r.min_y() * stretch,
-                    r.size.width * stretch,
-                    r.size.height * stretch,
+                    (origin.x + r.min_x() * stretch, origin.y + r.min_y() * stretch),
+                    (r.size.width * stretch, r.size.height * stretch),
                 );
                 layer.image(image, place);
                 crate::budget::drawn(image);

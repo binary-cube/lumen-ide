@@ -10,6 +10,7 @@ publish.workspace = true
 doctest = false
 
 [dependencies]
+database-sqlite-domain.workspace = true
 database.workspace = true
 db-sqlite.workspace = true
 document.workspace = true
@@ -18,3 +19,6 @@ fs-local.workspace = true
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+kernel.workspace = true

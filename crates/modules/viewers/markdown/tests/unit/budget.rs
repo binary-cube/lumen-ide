@@ -1,7 +1,8 @@
 use super::*;
 
 fn uploaded(side: u32) -> ImageData {
-    let image = ImageData::mask(side, side, vec![255; (side * side) as usize], kernel::Rgba::WHITE);
+    let image =
+        ImageData::mask((side, side), vec![255; (side * side) as usize], kernel::Rgba::WHITE);
     image.uploaded();
     image
 }

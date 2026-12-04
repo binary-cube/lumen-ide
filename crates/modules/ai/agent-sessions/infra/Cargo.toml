@@ -1,0 +1,15 @@
+[package]
+name = "agent-sessions-infra"
+description = "The agent-sessions module's infrastructure: the files a project keeps of its sessions read and written whole."
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+agent-sessions-domain.workspace = true
+
+[lints]
+workspace = true

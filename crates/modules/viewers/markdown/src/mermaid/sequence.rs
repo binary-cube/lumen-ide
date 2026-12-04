@@ -19,7 +19,7 @@ pub fn layout(seq: &Sequence, look: &Look, measure: &mut dyn Measure) -> Scene {
     let widths: Vec<f32> = seq
         .participants
         .iter()
-        .map(|p| (text_size(measure, &p.label, size, false).0 + 28.0).max(MIN_BOX_W))
+        .map(|p| (text_size(measure, &p.label, (size, false)).0 + 28.0).max(MIN_BOX_W))
         .collect();
     let head_h =
         if seq.participants.iter().any(|p| p.actor) { ACTOR_H + size * 1.4 } else { BOX_H };
@@ -31,19 +31,19 @@ pub fn layout(seq: &Sequence, look: &Look, measure: &mut dyn Measure) -> Scene {
     for item in &seq.items {
         let (a, b, need) = match item {
             Item::Message { from, to, text, .. } if from != to => {
-                let w = text_size(measure, text, size * 0.95, false).0 + 40.0;
+                let w = text_size(measure, text, (size * 0.95, false)).0 + 40.0;
                 ((*from).min(*to), (*from).max(*to), w)
             }
             Item::Note { at: Placement::Over(a, b), text } if a != b => {
-                let w = text_size(measure, text, size * 0.92, false).0 + 20.0;
+                let w = text_size(measure, text, (size * 0.92, false)).0 + 20.0;
                 ((*a).min(*b), (*a).max(*b), w)
             }
             Item::Note { at: Placement::RightOf(a), text } if *a + 1 < n => {
-                let w = text_size(measure, text, size * 0.92, false).0 + 40.0;
+                let w = text_size(measure, text, (size * 0.92, false)).0 + 40.0;
                 (*a, *a + 1, w + widths[*a + 1] / 2.0)
             }
             Item::Note { at: Placement::LeftOf(a), text } if *a > 0 => {
-                let w = text_size(measure, text, size * 0.92, false).0 + 40.0;
+                let w = text_size(measure, text, (size * 0.92, false)).0 + 40.0;
                 (*a - 1, *a, w + widths[*a - 1] / 2.0)
             }
             _ => continue,
@@ -123,22 +123,16 @@ pub fn layout(seq: &Sequence, look: &Look, measure: &mut dyn Measure) -> Scene {
                     front.polyline(&pts, line);
                     head_at(
                         &mut front,
-                        *tip,
-                        Point::new(x + w, top + 18.0),
-                        Point::new(x, top + 18.0),
-                        color,
-                        look,
+                        (*tip, Point::new(x + w, top + 18.0), Point::new(x, top + 18.0)),
+                        (color, look),
                     );
                     if !text.is_empty() {
                         text_lines(
                             &mut front,
-                            text,
-                            Point::new(x + 6.0, y + text_h / 2.0),
-                            size * 0.95,
-                            look.text,
-                            Anchor::Start,
+                            (text, Point::new(x + 6.0, y + text_h / 2.0)),
+                            (size * 0.95, look.text, Anchor::Start),
                         );
-                        let tw = text_size(measure, text, size * 0.95, false).0;
+                        let tw = text_size(measure, text, (size * 0.95, false)).0;
                         max_x = max_x.max(x + tw + 12.0);
                     }
                     max_x = max_x.max(x + w + 8.0);
@@ -159,15 +153,16 @@ pub fn layout(seq: &Sequence, look: &Look, measure: &mut dyn Measure) -> Scene {
                     let start =
                         if *both && *tip != Tip::None { x0 + dir * size_head * 0.7 } else { x0 };
                     front.polyline(&[Point::new(start, ay), Point::new(end, ay)], line);
-                    head_at(&mut front, *tip, Point::new(x0, ay), Point::new(x1, ay), color, look);
+                    head_at(
+                        &mut front,
+                        (*tip, Point::new(x0, ay), Point::new(x1, ay)),
+                        (color, look),
+                    );
                     if *both {
                         head_at(
                             &mut front,
-                            *tip,
-                            Point::new(x1, ay),
-                            Point::new(x0, ay),
-                            color,
-                            look,
+                            (*tip, Point::new(x1, ay), Point::new(x0, ay)),
+                            (color, look),
                         );
                     }
                     if seq.autonumber {
@@ -175,7 +170,7 @@ pub fn layout(seq: &Sequence, look: &Look, measure: &mut dyn Measure) -> Scene {
                         let r = 9.0;
                         let c = Point::new(x0, ay);
                         front.path(
-                            scene::ellipse(Rect::new(c.x - r, c.y - r, 2.0 * r, 2.0 * r)),
+                            scene::ellipse(Rect::new((c.x - r, c.y - r), (2.0 * r, 2.0 * r))),
                             Some(look.accent),
                             None,
                         );
@@ -195,11 +190,8 @@ pub fn layout(seq: &Sequence, look: &Look, measure: &mut dyn Measure) -> Scene {
                         let mid = (x0 + x1) / 2.0;
                         text_lines(
                             &mut front,
-                            text,
-                            Point::new(mid, y + text_h / 2.0),
-                            size * 0.95,
-                            look.text,
-                            Anchor::Middle,
+                            (text, Point::new(mid, y + text_h / 2.0)),
+                            (size * 0.95, look.text, Anchor::Middle),
                         );
                     }
                     y = ay + 22.0;
@@ -218,7 +210,7 @@ pub fn layout(seq: &Sequence, look: &Look, measure: &mut dyn Measure) -> Scene {
                 }
             }
             Item::Note { at, text } => {
-                let (tw, th) = text_size(measure, text, size * 0.92, false);
+                let (tw, th) = text_size(measure, text, (size * 0.92, false));
                 let (w, h) = (tw + 20.0, th + 14.0);
                 let (x0, x1) = match *at {
                     Placement::RightOf(p) => (xs[p] + 14.0, xs[p] + 14.0 + w),
@@ -235,9 +227,9 @@ pub fn layout(seq: &Sequence, look: &Look, measure: &mut dyn Measure) -> Scene {
                         }
                     }
                 };
-                let r = Rect::new(x0, y, x1 - x0, h);
-                front.rect(r, 3.0, Some(look.note), Some(Line::solid(look.note_stroke, 1.0)));
-                label_texts(&mut front, text, r.center(), size * 0.92, look.text, false);
+                let r = Rect::new((x0, y), (x1 - x0, h));
+                front.rect((r, 3.0), (Some(look.note), Some(Line::solid(look.note_stroke, 1.0))));
+                label_texts(&mut front, (text, r.center()), (size * 0.92, look.text, false));
                 min_x = min_x.min(x0 - 4.0);
                 max_x = max_x.max(x1 + 4.0);
                 y += h + 14.0;
@@ -277,19 +269,17 @@ pub fn layout(seq: &Sequence, look: &Look, measure: &mut dyn Measure) -> Scene {
                 let x1 = xs[z] + widths[z] / 2.0 + 10.0 - depth * 8.0 + 8.0;
                 min_x = min_x.min(x0 - 4.0);
                 max_x = max_x.max(x1 + 4.0);
-                let r = Rect::new(x0, b.top, x1 - x0, y - b.top);
+                let r = Rect::new((x0, b.top), (x1 - x0, y - b.top));
                 if b.kind == BlockKind::Rect {
                     let fill = b
                         .color
                         .map_or(look.group, |c| if c.a >= 1.0 { c.with_alpha(0.35) } else { c });
-                    back.rect(r, 4.0, Some(fill), None);
+                    back.rect((r, 4.0), (Some(fill), None));
                 } else {
                     let stroke = look.group_stroke;
                     back.rect(
-                        r,
-                        4.0,
-                        Some(look.group.with_alpha(0.02)),
-                        Some(Line::solid(stroke, 1.2)),
+                        (r, 4.0),
+                        (Some(look.group.with_alpha(0.02)), Some(Line::solid(stroke, 1.2))),
                     );
                     // The tab with the block's kind, then its label.
                     let name = match b.kind {
@@ -301,7 +291,7 @@ pub fn layout(seq: &Sequence, look: &Look, measure: &mut dyn Measure) -> Scene {
                         BlockKind::Break => "break",
                         BlockKind::Rect => "",
                     };
-                    let tw = text_size(measure, name, size * 0.85, true).0;
+                    let tw = text_size(measure, name, (size * 0.85, true)).0;
                     let tab_h = size * 1.5;
                     let p = Point::new;
                     let tab = vec![
@@ -314,16 +304,13 @@ pub fn layout(seq: &Sequence, look: &Look, measure: &mut dyn Measure) -> Scene {
                     ];
                     front.path(tab, Some(stroke.with_alpha(0.35)), Some(Line::solid(stroke, 1.0)));
                     let at = Point::new(x0 + 8.0, b.top + tab_h / 2.0);
-                    text_lines(&mut front, name, at, size * 0.85, look.text, Anchor::Start);
+                    text_lines(&mut front, (name, at), (size * 0.85, look.text, Anchor::Start));
                     if !b.label.is_empty() {
                         let at = Point::new(x0 + tw + 26.0, b.top + tab_h / 2.0);
                         text_lines(
                             &mut front,
-                            &format!("[{}]", b.label),
-                            at,
-                            size * 0.88,
-                            look.muted,
-                            Anchor::Start,
+                            (&format!("[{}]", b.label), at),
+                            (size * 0.88, look.muted, Anchor::Start),
                         );
                     }
                     for (py, label) in &b.parts {
@@ -336,11 +323,8 @@ pub fn layout(seq: &Sequence, look: &Look, measure: &mut dyn Measure) -> Scene {
                             let at = Point::new((x0 + x1) / 2.0, py + size * 0.75 + 2.0);
                             text_lines(
                                 &mut front,
-                                &format!("[{label}]"),
-                                at,
-                                size * 0.88,
-                                look.muted,
-                                Anchor::Middle,
+                                (&format!("[{label}]"), at),
+                                (size * 0.88, look.muted, Anchor::Middle),
                             );
                         }
                     }
@@ -366,17 +350,14 @@ pub fn layout(seq: &Sequence, look: &Look, measure: &mut dyn Measure) -> Scene {
         let x0 = xs[a] - widths[a] / 2.0 - 12.0;
         let x1 = xs[z] + widths[z] / 2.0 + 12.0;
         let title_h = if group.title.is_empty() { 0.0 } else { size * 1.6 };
-        let r = Rect::new(x0, -title_h - 8.0, x1 - x0, total_h + title_h + 16.0);
+        let r = Rect::new((x0, -title_h - 8.0), (x1 - x0, total_h + title_h + 16.0));
         let fill = group.color.map_or(look.group, |c| c.with_alpha(0.22));
-        out.rect(r, 6.0, Some(fill), Some(Line::solid(look.group_stroke, 1.0)));
+        out.rect((r, 6.0), (Some(fill), Some(Line::solid(look.group_stroke, 1.0))));
         if !group.title.is_empty() {
             text_lines(
                 &mut out,
-                &group.title,
-                Point::new(r.center().x, r.min_y() + title_h / 2.0 + 4.0),
-                size,
-                look.text,
-                Anchor::Middle,
+                (&group.title, Point::new(r.center().x, r.min_y() + title_h / 2.0 + 4.0)),
+                (size, look.text, Anchor::Middle),
             );
         }
         min_x = min_x.min(x0);
@@ -395,10 +376,8 @@ pub fn layout(seq: &Sequence, look: &Look, measure: &mut dyn Measure) -> Scene {
     for (p, depth, top, bottom) in bars {
         let x = xs[p] - ACTIVATION_W / 2.0 + depth as f32 * 4.0;
         out.rect(
-            Rect::new(x, top, ACTIVATION_W, (bottom - top).max(8.0)),
-            1.0,
-            Some(look.fill),
-            Some(Line::solid(look.stroke, 1.0)),
+            (Rect::new((x, top), (ACTIVATION_W, (bottom - top).max(8.0))), 1.0),
+            (Some(look.fill), Some(Line::solid(look.stroke, 1.0))),
         );
     }
     out.prims.append(&mut front.prims);
@@ -406,11 +385,8 @@ pub fn layout(seq: &Sequence, look: &Look, measure: &mut dyn Measure) -> Scene {
         for top in [0.0, bottom_top] {
             participant_box(
                 &mut out,
-                participant.actor,
-                &participant.label,
-                (xs[p], top),
-                (widths[p], head_h),
-                look,
+                (participant.actor, &participant.label, look),
+                ((xs[p], top), (widths[p], head_h)),
             );
         }
     }
@@ -432,17 +408,14 @@ pub fn layout(seq: &Sequence, look: &Look, measure: &mut dyn Measure) -> Scene {
 /// A participant's box (or an actor's figure) with its name.
 fn participant_box(
     scene: &mut Scene,
-    actor: bool,
-    label: &str,
-    (x, top): (f32, f32),
-    (w, head_h): (f32, f32),
-    look: &Look,
+    (actor, label, look): (bool, &str, &Look),
+    ((x, top), (w, head_h)): ((f32, f32), (f32, f32)),
 ) {
     if actor {
         let stroke = Line::solid(look.stroke, 1.6);
         let c = Point::new(x, top + 10.0);
         scene.path(
-            scene::ellipse(Rect::new(c.x - 8.0, c.y - 8.0, 16.0, 16.0)),
+            scene::ellipse(Rect::new((c.x - 8.0, c.y - 8.0), (16.0, 16.0))),
             Some(look.fill),
             Some(stroke),
         );
@@ -455,34 +428,35 @@ fn participant_box(
         );
         label_texts(
             scene,
-            label,
-            Point::new(x, top + ACTOR_H + look.size * 0.6),
-            look.size,
-            look.text,
-            false,
+            (label, Point::new(x, top + ACTOR_H + look.size * 0.6)),
+            (look.size, look.text, false),
         );
     } else {
         let h = BOX_H;
         let y = top + (head_h - h) / 2.0;
-        let r = Rect::new(x - w / 2.0, y, w, h);
-        scene.rect(r, 4.0, Some(look.fill), Some(Line::solid(look.stroke, 1.3)));
-        label_texts(scene, label, r.center(), look.size, look.text, false);
+        let r = Rect::new((x - w / 2.0, y), (w, h));
+        scene.rect((r, 4.0), (Some(look.fill), Some(Line::solid(look.stroke, 1.3))));
+        label_texts(scene, (label, r.center()), (look.size, look.text, false));
     }
 }
 
 /// A message's head at `to` (coming from `from`).
-fn head_at(scene: &mut Scene, tip: Tip, from: Point, to: Point, color: Rgba, look: &Look) {
+fn head_at(scene: &mut Scene, (tip, from, to): (Tip, Point, Point), (color, look): (Rgba, &Look)) {
     let kind = match tip {
         Tip::None => return,
         Tip::Filled => HeadKind::Arrow,
         Tip::Cross => HeadKind::Cross,
         Tip::Open => HeadKind::Open,
     };
-    scene::head(scene, from, to, kind, 9.0, color, look.background);
+    scene::head(scene, (from, to), (kind, 9.0, color, look.background));
 }
 
 /// Lines of text from `at` (its middle), anchored.
-fn text_lines(scene: &mut Scene, text: &str, at: Point, size: f32, color: Rgba, anchor: Anchor) {
+fn text_lines(
+    scene: &mut Scene,
+    (text, at): (&str, Point),
+    (size, color, anchor): (f32, Rgba, Anchor),
+) {
     let lines: Vec<&str> = text.lines().collect();
     let line_h = size * 1.25;
     let top = at.y - line_h * lines.len() as f32 / 2.0 + line_h / 2.0;

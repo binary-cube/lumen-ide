@@ -28,7 +28,7 @@ pub const EXTENSIONS: &[&str] = &["sqlite", "sqlite3", "db", "db3"];
 
 /// The files the driver opens: by extension, then by header.
 pub fn files() -> DataFiles {
-    DataFiles::new("sqlite", EXTENSIONS, db_sqlite::HEADER.len(), db_sqlite::is_database, false)
+    DataFiles::new(("sqlite", EXTENSIONS), (db_sqlite::HEADER.len(), db_sqlite::is_database), false)
 }
 
 /// The driver (created only when a source opens).

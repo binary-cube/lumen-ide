@@ -28,7 +28,7 @@ impl DocumentAssist for TwigAssist {
         "lang.twig"
     }
 
-    fn languages(&self) -> &'static [&'static str] {
+    fn languages(&self) -> &[&'static str] {
         &["twig"]
     }
 
@@ -63,8 +63,7 @@ impl DocumentAssist for TwigAssist {
             let own = code_intelligence::suggest(
                 query,
                 visible.names.iter().map(String::as_str),
-                CompletionKind::Variable,
-                None,
+                (CompletionKind::Variable, None),
             );
             items = code_intelligence::servers::merge_completions(own, items);
         }

@@ -72,20 +72,20 @@ fn image(canvas: art::Canvas) -> ImageData {
     ImageData::gpu_only(w, h, canvas.into_rgba8())
 }
 
-fn push(layer: &mut Layer, image: &ImageData, bounds: Rect, opacity: f32) {
+fn push(layer: &mut Layer, (image, bounds): (&ImageData, Rect), opacity: f32) {
     if opacity > 0.003 {
         layer.images.push(ImageInstance::new(image.clone(), bounds, opacity));
     }
 }
 
 /// A round dot as a quad (stars, sparks, constellation nodes).
-fn dot(layer: &mut Layer, center: Point, d: f32, color: Rgba) {
+fn dot(layer: &mut Layer, (center, d): (Point, f32), color: Rgba) {
     if color.a <= 0.003 {
         return;
     }
     let d = d.max(1.0);
     layer.quads.push(
-        Quad::filled(Rect::new(center.x - d / 2.0, center.y - d / 2.0, d, d), color)
+        Quad::filled(Rect::new((center.x - d / 2.0, center.y - d / 2.0), (d, d)), color)
             .rounded(d / 2.0),
     );
 }

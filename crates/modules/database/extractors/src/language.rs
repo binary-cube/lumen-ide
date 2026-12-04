@@ -95,7 +95,7 @@ impl code_intelligence::DocumentAssist for TemplateAssist {
         "extractor-templates"
     }
 
-    fn languages(&self) -> &'static [&'static str] {
+    fn languages(&self) -> &[&'static str] {
         &["extractor"]
     }
 

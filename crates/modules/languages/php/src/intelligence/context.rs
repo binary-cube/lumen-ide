@@ -129,6 +129,7 @@ pub(super) fn infer_variable(before: &str, var: &str) -> Option<String> {
     // Compiled once, for any variable (its name captured, then compared): not three
     // regexes built at every `->`.
     // Each with where it captures the name and the type.
+    // process-wide: compiled once, read only.
     static PATTERNS: LazyLock<Vec<(Regex, usize, usize)>> = LazyLock::new(|| {
         let class = r"(\\?[A-Za-z_][\w\\]*)";
         [
@@ -194,6 +195,7 @@ pub(super) fn type_at(text: &str, offset: usize) -> Option<String> {
 
 /// The string of an `include` / `require` the cursor is in: its content up to the cursor.
 pub(super) fn include_string(text: &str, offset: usize) -> Option<(usize, &str)> {
+    // process-wide: compiled once, read only.
     static OPEN: LazyLock<Option<Regex>> = LazyLock::new(|| {
         Regex::new(r#"\b(?:include|require)(?:_once)?\s*\(?\s*(?:__DIR__\s*\.\s*)?['"]([^'"\n]*)$"#)
             .ok()
@@ -391,6 +393,7 @@ fn names_constant(word: &str, pre: &str, next: Option<char>) -> bool {
 }
 
 pub(super) fn locals(text: &str, offset: usize) -> Vec<String> {
+    // process-wide: compiled once, read only.
     static VAR: LazyLock<Option<Regex>> =
         LazyLock::new(|| Regex::new(r"\$([A-Za-z_][A-Za-z0-9_]*)").ok());
     let offset = text.floor_char_boundary(offset);

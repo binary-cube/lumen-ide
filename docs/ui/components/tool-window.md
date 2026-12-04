@@ -1,4 +1,4 @@
-# Tool windows and panels (`ui_components::tool_window`, `ui_components::tool_panel`)
+# Tool windows and panels (`ui_components::tools::window`, `ui_components::tools::panel`)
 
 **For:** anything with a button on the window's sides (left top, left bottom / the bottom
 area, right, the top bar's right): a module's or the app's own. It's registered once,

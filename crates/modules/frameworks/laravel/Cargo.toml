@@ -10,6 +10,8 @@ publish.workspace = true
 doctest = false
 
 [dependencies]
+fw-laravel-domain.workspace = true
+fw-laravel-infra.workspace = true
 extensions.workspace = true
 code-intelligence.workspace = true
 kernel.workspace = true

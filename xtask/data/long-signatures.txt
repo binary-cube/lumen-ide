@@ -1,0 +1,1 @@
+# Functions taking over 3 arguments besides self, by file (`path count`, from crates/): there before the rule (2026-12-01); the list only shrinks. Empty since plan 106: none may be added.

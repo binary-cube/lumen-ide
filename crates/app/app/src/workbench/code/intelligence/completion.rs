@@ -1,0 +1,398 @@
+//! Completion in the editor: its list updated as one types (the language's, a server's, a framework's items), the parameters' hint, an item accepted.
+
+use super::*;
+
+impl Workbench {
+    /// Recomputes the suggestions for the cursor position (hides them if there are none).
+    pub fn update_completion(&mut self, text: &mut TextSystem) -> bool {
+        let Some(tab) = self.tabs.get(self.active) else { return false };
+        let head = tab.doc.selections().primary().head;
+        self.completion_assist = None;
+        // Nobody to suggest anything here (a log, a plain text): the list closes, the
+        // document's text isn't taken (after an edit, a whole copy of it: 10 ms a key in a
+        // 60 MB file, plan 107).
+        if !self.completion_answerable(head) {
+            self.completion.close();
+            return false;
+        }
+        let Some(tab) = self.tabs.get(self.active) else { return false };
+        let source = tab.text();
+        // A module's help with the document first (a console's, from its source's schema),
+        // then the project's frameworks (e.g. a template name in `render('…')`): their own
+        // suggestions, or ones that join the language's. The assists' generation read
+        // before asking: what they start in the background may end before the list is
+        // made, and its end must still make the list again.
+        let generation = self.assists_generation();
+        let assisted = self.assist_completion(&source, head);
+        if assisted.is_some() {
+            self.completion_assist = Some(generation);
+        }
+        let framework = code_intelligence::template::join_suggestions(
+            assisted,
+            self.framework_completion(&source, head),
+        );
+        if let Some(own) = framework.as_ref().filter(|f| !f.merge) {
+            let (items, replace) = (own.items.clone(), own.replace.clone());
+            return self.show_completion(text, items, (&source, replace));
+        }
+        // A language server's suggestions (the file's own language): alone, or joined with
+        // the built-in engine's below.
+        let served = self.served_at(head);
+        let mut served_items = None;
+        // The server's list came after the built-in engine's was shown for the word: it
+        // joins it after (nothing moves under the cursor, the selection stays).
+        let mut late = false;
+        // The server's list is waited for: the built-in engine's is shown meanwhile.
+        let mut waiting = false;
+        if served.uses_server() {
+            use super::code::servers::Suggested;
+            match self.served_completion(&source, head) {
+                // Nothing from it (a class from the project's CSS in HTML's `class="…"`): the
+                // built-in engine's, as for a hover or a declaration.
+                Some(Suggested::Items { items, replace, late: false })
+                    if served == code_intelligence::servers::Engine::Server
+                        && !items.is_empty() =>
+                {
+                    // What no server knows joins its list: the project's names from other
+                    // languages (a stylesheet's classes in a script's `classList.add('…')`)
+                    // through the built-in engine, the frameworks' (React's hooks, htmx's
+                    // attributes) — or all the built-in engine's suggestions, where its
+                    // language keeps them (PHP's: the union).
+                    if self.served_kept().completion || self.built_in_joins_server(&source, head) {
+                        served_items = Some(items);
+                    } else {
+                        let items = Self::with_framework_items(items, framework.as_ref());
+                        return self.show_completion(text, items, (&source, replace));
+                    }
+                }
+                Some(Suggested::Items { items, late: came_late, .. }) => {
+                    served_items = Some(items);
+                    late = came_late;
+                }
+                // Asked: the list comes with the answer (the one shown stays meanwhile) —
+                // within its grace; past it, the built-in engine's.
+                Some(Suggested::Waiting { overdue: false })
+                    if served == code_intelligence::servers::Engine::Server =>
+                {
+                    return self.completion.is_open();
+                }
+                Some(Suggested::Waiting { .. }) => waiting = true,
+                None => {}
+            }
+        }
+        // The server's suggestions where the built-in engine has none of its own (no
+        // intelligence for the language, or nothing to suggest there): its alone.
+        let served_alone = |wb: &mut Self, text: &mut TextSystem, served: Vec<_>| {
+            let replace = served
+                .iter()
+                .find_map(|i: &code_intelligence::CompletionItem| i.replace.clone())
+                .map_or(head..head, |r| r.start..head);
+            let items = Self::with_framework_items(served, framework.as_ref());
+            wb.show_completion(text, items, (&source, replace))
+        };
+        let Some(intel) = self.intelligence() else {
+            if let Some(served) = served_items.filter(|s| !s.is_empty()) {
+                return served_alone(self, text, served);
+            }
+            // A language without an engine, its server silent here (no schema for this
+            // file): what a framework knows of it is all there is.
+            if let Some(f) = framework {
+                return self.show_completion(text, f.items, (&source, f.replace));
+            }
+            self.completion.close();
+            return false;
+        };
+        // The context is cheap; the document's symbols are re-extracted only if needed.
+        match intel.context(&source, head).kind {
+            code_intelligence::ContextKind::None => {
+                if let Some(served) = served_items.filter(|s| !s.is_empty()) {
+                    return served_alone(self, text, served);
+                }
+                if let Some(f) = framework {
+                    return self.show_completion(text, f.items, (&source, f.replace));
+                }
+                self.completion.close();
+                return false;
+            }
+            code_intelligence::ContextKind::Vocabulary(_) => {}
+            _ => self.refresh_symbols(),
+        }
+        let Some(tab) = self.tabs.get(self.active) else { return false };
+        let head = tab.doc.selections().primary().head;
+        let path = Self::index_path(tab);
+        let Ok(index) = self.data.symbols.read() else { return false };
+        let (context, mut items) = self.with_project(|project| {
+            code_intelligence::complete((intel.as_ref(), &index, project), (&path, &source), head)
+        });
+        drop(index);
+        code_intelligence::template::add_to_language(&mut items, &context.replace, framework);
+        if let Some(served) = served_items {
+            items = match late {
+                true => code_intelligence::servers::merge_completions(items, served),
+                false => code_intelligence::servers::merge_completions(served, items),
+            };
+        }
+        let shown = self.show_completion(text, items, (&source, context.replace));
+        if waiting && self.completion.is_open() {
+            self.built_in_list_shown();
+        }
+        shown
+    }
+
+    /// Whether the built-in engine's suggestions at `head` join a server's: there, they are
+    /// the project's names of other languages (a CSS class, id or variable), which no
+    /// server of this language knows.
+    pub(super) fn built_in_joins_server(&self, source: &str, head: usize) -> bool {
+        self.intelligence().is_some_and(|intel| {
+            matches!(intel.context(source, head).kind, code_intelligence::ContextKind::Symbols(_))
+        })
+    }
+
+    /// A server's suggestions with the frameworks' that join a list (`merge`), after them,
+    /// each replacing its own range.
+    pub(super) fn with_framework_items(
+        served: Vec<code_intelligence::CompletionItem>,
+        framework: Option<&code_intelligence::FrameworkCompletion>,
+    ) -> Vec<code_intelligence::CompletionItem> {
+        let Some(f) = framework.filter(|f| f.merge) else { return served };
+        let own = f
+            .items
+            .iter()
+            .cloned()
+            .map(|item| code_intelligence::CompletionItem {
+                replace: item.replace.clone().or_else(|| Some(f.replace.clone())),
+                ..item
+            })
+            .collect();
+        code_intelligence::servers::merge_completions(served, own)
+    }
+
+    pub(super) fn show_completion(
+        &mut self,
+        text: &mut TextSystem,
+        items: Vec<code_intelligence::CompletionItem>,
+        (source, replace): (&str, std::ops::Range<usize>),
+    ) -> bool {
+        let prefix = source.get(replace.clone()).unwrap_or_default().to_owned();
+        let caret = self.caret_rect(text).unwrap_or_default();
+        let viewport = Rect::new((0.0, 0.0), (self.size.width as f32, self.size.height as f32));
+        self.completion.show((items, prefix), (caret, viewport, self.scale));
+        self.completion_replace = self.completion.is_open().then_some(replace);
+        true
+    }
+
+    /// Parameter help: on `trigger` (`(` / `,` typed, a suggestion with parentheses
+    /// accepted) the enclosing call's signature is looked up; while it's shown, the argument
+    /// being typed follows the cursor, and leaving the call hides it. Cheap when hidden.
+    pub(in crate::workbench) fn update_param_hint(&mut self, trigger: bool) -> bool {
+        if !trigger && !self.param_hint.is_open() {
+            return false;
+        }
+        let Some(tab) = self.tabs.get(self.active).filter(|t| t.editor_visible()) else {
+            return self.param_hint.hide();
+        };
+        let selection = tab.doc.selections().primary();
+        if tab.doc.selections().len() != 1 || !selection.is_empty() {
+            return self.param_hint.hide();
+        }
+        let head = selection.head;
+        let buffer = tab.doc.buffer();
+        // Only the text just before the cursor is scanned for the call.
+        let start = buffer.line_start(buffer.line_of(head.saturating_sub(4096)));
+        let before = buffer.slice(start..head);
+        let name_chars = self.intelligence().map_or("", |i| i.word_chars());
+        let dashes = self.dash_comments();
+        let Some(call) =
+            code_intelligence::enclosing_call_in(&before, before.len(), (name_chars, dashes))
+        else {
+            return self.param_hint.hide();
+        };
+        let open = start + call.open;
+        if self.param_hint.open_at() == Some(open)
+            && let Some(card) = self.param_hint.card()
+        {
+            let active =
+                code_intelligence::active_parameter(&card.code, &card.params, call.argument);
+            return self.param_hint.set_active(active);
+        }
+        if !trigger {
+            return self.param_hint.hide();
+        }
+        // A language server's signature (asked: shown with its answer; nothing to say: the
+        // built-in engine's).
+        let served = match self.served_at(head).uses_server() {
+            true => self.served_signature(head),
+            false => None,
+        };
+        let card = match served {
+            Some(None) => return false,
+            Some(Some(Some(help))) => Some(ui_workbench::ParamHintCard {
+                code: help.code,
+                params: help.params,
+                active: help.active,
+            }),
+            Some(Some(None)) | None => self.param_hint_card(head),
+        };
+        match card {
+            Some(card) => {
+                self.param_hint.show(open, card);
+                true
+            }
+            None => self.param_hint.hide(),
+        }
+    }
+
+    /// The active file's language has `--` line comments (SQL): a call's search skips them.
+    pub(super) fn dash_comments(&self) -> bool {
+        self.intelligence()
+            .and_then(|i| i.code_style())
+            .is_some_and(|style| style.comments.contains(&"--"))
+    }
+
+    pub(super) fn param_hint_card(&self, head: usize) -> Option<ui_workbench::ParamHintCard> {
+        let tab = self.tabs.get(self.active)?;
+        let source = tab.text();
+        let name_chars = self.intelligence().map_or("", |i| i.word_chars());
+        let call =
+            code_intelligence::enclosing_call_in(&source, head, (name_chars, self.dash_comments()));
+        // A module's, for the documents it knows (a console's function, from its source).
+        if let Some(call) = &call
+            && let Some(code) = self.assist_signature(&source, call.name.end)
+            && let Some(params) = code_intelligence::parameters(&code)
+        {
+            let active = code_intelligence::active_parameter(&code, &params, call.argument);
+            return Some(ui_workbench::ParamHintCard { code, params, active });
+        }
+        // A framework's function (e.g. React's `useState`).
+        if let Some(call) = &call
+            && let Some(info) = self.framework_hover(&source, call.name.end - 1)
+            && let Some(params) = code_intelligence::parameters(&info.code)
+        {
+            let active = code_intelligence::active_parameter(&info.code, &params, call.argument);
+            return Some(ui_workbench::ParamHintCard { code: info.code, params, active });
+        }
+        let intel = self.intelligence_at(head)?;
+        let path = Self::index_path(tab);
+        // A function the language itself provides (SQL's, by the file's dialect).
+        if let Some(call) = &call
+            && let Some(code) = intel.call_signature(&path, &source[call.name.clone()])
+            && let Some(params) = code_intelligence::parameters(&code)
+        {
+            let active = code_intelligence::active_parameter(&code, &params, call.argument);
+            return Some(ui_workbench::ParamHintCard { code, params, active });
+        }
+        // The index may be busy (being written): no help rather than waiting.
+        let index = self.data.symbols.try_read().ok()?;
+        let help = self.with_project(|project| {
+            code_intelligence::signature_help(
+                (intel.as_ref(), &index, project),
+                (&path, &source),
+                head,
+            )
+        })?;
+        Some(ui_workbench::ParamHintCard {
+            code: help.code,
+            params: help.params,
+            active: help.active,
+        })
+    }
+
+    /// Inserts the selected suggestion in place of the prefix.
+    pub(in crate::workbench) fn accept_completion(&mut self, text: &mut TextSystem) -> bool {
+        let (Some(item), Some(range)) =
+            (self.completion.selected().cloned(), self.completion_replace.take())
+        else {
+            self.completion.close();
+            return false;
+        };
+        self.completion.close();
+        let intel = self.intelligence();
+        // A server's suggestion replaces its own range (from where it says, to the cursor).
+        let range = match &item.replace {
+            Some(own) if own.start <= range.end => own.start..range.end,
+            _ => range,
+        };
+        let start = range.start;
+        let changed = self.edit(text, |doc| {
+            let head = doc.selections().primary().head;
+            commands::click(doc, (range.start, false, false));
+            commands::click(doc, (head.max(range.start), true, false));
+            commands::insert_text(doc, &item.insert);
+            for _ in 0..item.cursor_back {
+                commands::move_cursors(doc, Motion::Left, false);
+            }
+            // The import of the chosen type (e.g. `use App\Models\User;`), above; the cursor
+            // stays in place (selections move along with the text).
+            if let (Some(fqn), Some(intel)) = (&item.import, &intel)
+                && let Some((at, statement)) = intel.import_edit(&doc.buffer().text(), fqn)
+            {
+                let edit = document::Edit::new(at..at, statement);
+                doc.apply(
+                    document::Transaction::new(vec![edit]),
+                    None,
+                    document::EditKind::Command,
+                );
+            }
+            // What a server's suggestion adds before it (an import).
+            let before: Vec<document::Edit> = item
+                .edits
+                .iter()
+                .filter(|(r, _)| r.end <= start)
+                .map(|(r, t)| document::Edit::new(r.clone(), t.clone()))
+                .collect();
+            if !before.is_empty() {
+                doc.apply(document::Transaction::new(before), None, document::EditKind::Command);
+            }
+        });
+        if changed && (item.resolve.is_some() || item.replace.is_some()) {
+            self.after_served_accept(&item, start);
+        }
+        // A function with parentheses: its parameters right away.
+        if changed && item.cursor_back > 0 {
+            self.update_param_hint(true);
+        }
+        changed
+    }
+
+    #[cfg(feature = "snapshot")]
+    /// The cursor at the end of line `line` (1-based; the last one by default), for
+    /// snapshots.
+    pub fn place_cursor_at_line_end(&mut self, text: &mut TextSystem, line: Option<usize>) {
+        self.edit(text, |doc| {
+            let buffer = doc.buffer();
+            let last = buffer.line_count().saturating_sub(1);
+            let line = line.map_or(last, |l| l.saturating_sub(1).min(last));
+            let end = buffer.line_end(line);
+            commands::click(doc, (end, false, false));
+        });
+    }
+
+    /// Whether anything could suggest at `head` in the active document: its language's
+    /// engine, a language server, a module's assist for it, a framework of the project.
+    /// Only what's already in memory is read.
+    fn completion_answerable(&self, head: usize) -> bool {
+        let assisted = || {
+            let Some(tab) = self.tabs.get(self.active) else { return false };
+            let own = tab.syntax.language().clone();
+            self.language_at(head).is_some_and(|language| {
+                self.support.assists.iter().any(|a| a.asked_for(language.as_str(), own.as_str()))
+            })
+        };
+        self.intelligence().is_some()
+            || !self.data.frameworks.active().is_empty()
+            || self.served_at(head).uses_server()
+            || assisted()
+    }
+
+    #[cfg(feature = "snapshot")]
+    /// Selects the first occurrence of `needle` (diagnostics / snapshots).
+    pub fn select_first(&mut self, text: &mut TextSystem, needle: &str) -> bool {
+        let Some(tab) = self.tabs.get(self.active) else { return false };
+        let Some(start) = tab.doc.buffer().text().find(needle) else { return false };
+        let end = start + needle.len();
+        self.edit(text, |doc| {
+            commands::click(doc, (start, false, false));
+            commands::click(doc, (end, true, false));
+        })
+    }
+}

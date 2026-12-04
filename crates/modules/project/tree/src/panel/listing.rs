@@ -10,7 +10,7 @@ use workspace::{FileTree, NodeId, NodeKind};
 
 use crate::ProjectTreeView;
 
-use super::{Keys, LIST_NOW, Listed, Listing, Opening, ProjectPanel, Waker, tree_style};
+use super::{Keys, LIST_NOW, Listed, Listing, Opening, ProjectPanel, tree_style};
 
 impl ProjectPanel {
     /// The project's queries (a new snapshot when the project or its files change): another
@@ -46,33 +46,30 @@ impl ProjectPanel {
     /// listed again) on `events` (the one given last): heard here, applied on the next poll
     /// (a wake asked for).
     pub(super) fn follow(&mut self, events: &kernel::EventBus) {
-        let heard = |changes: Arc<Mutex<Vec<PathBuf>>>, waker: Arc<Mutex<Option<Waker>>>| {
+        // shared with workers: the panel's `changes`, filled by the events' callbacks.
+        let heard = |changes: Arc<Mutex<Vec<PathBuf>>>, waker: kernel::WakeSlot| {
             move |paths: Vec<PathBuf>| {
                 if let Ok(mut changes) = changes.lock() {
                     changes.extend(paths);
                 }
-                if let Some(wake) = waker.lock().ok().and_then(|w| w.clone()) {
-                    wake();
-                }
+                waker.wake();
             }
         };
         let rescan_all = Arc::clone(&self.rescan_all);
         self.events = Some(events.clone());
         let away = |left: bool| {
-            let (away, waker) = (self.away.clone(), Arc::clone(&self.waker));
+            let (away, waker) = (self.away.clone(), self.waker.clone());
             move || {
                 away.heard(left);
-                if let Some(wake) = waker.lock().ok().and_then(|w| w.clone()) {
-                    wake();
-                }
+                waker.wake();
             }
         };
         let (left, back) = (away(true), away(false));
         let (changed, deleted, renamed, rescan) = (
-            heard(Arc::clone(&self.changes), Arc::clone(&self.waker)),
-            heard(Arc::clone(&self.changes), Arc::clone(&self.waker)),
-            heard(Arc::clone(&self.changes), Arc::clone(&self.waker)),
-            heard(Arc::clone(&self.changes), Arc::clone(&self.waker)),
+            heard(Arc::clone(&self.changes), self.waker.clone()),
+            heard(Arc::clone(&self.changes), self.waker.clone()),
+            heard(Arc::clone(&self.changes), self.waker.clone()),
+            heard(Arc::clone(&self.changes), self.waker.clone()),
         );
         // On disk (the watcher), and announced by whoever deleted or moved entries (it
         // shows at once, before the watcher's word).
@@ -99,14 +96,14 @@ impl ProjectPanel {
     /// would: the tree reads them again — through [`Self::follow`] — and so does whoever
     /// else follows the entries).
     fn check_away(&mut self) {
+        let waker = self.known_waker();
         let Some(tree) = &self.tree else { return };
-        let waker = self.waker.lock().ok().and_then(|w| w.clone());
         let lister = self
             .lister
             .get_or_insert_with(|| kernel::work::Pool::new("tree-list", 1, kernel::work::IDLE));
         let found = self.away.run(
             || tree.loaded_dirs(),
-            |job| lister.spawn(kernel::work::Priority::Interactive, None, job),
+            |job| lister.spawn(kernel::work::Priority::Soon, None, job),
             waker,
         );
         if !found.is_empty()
@@ -218,17 +215,31 @@ impl ProjectPanel {
         changed
     }
 
+    /// Folder `path` (a file: its folder) and every folder read under it, read again from
+    /// the disk on the listing's thread: what the system's watcher may have missed. What's
+    /// open stays open, the selection stays.
+    fn read_again(&mut self, path: &Path) {
+        let Some(tree) = &self.tree else { return };
+        let is_dir = tree.find(path).is_some_and(|n| tree.kind(n) == NodeKind::Directory);
+        let dir = if is_dir { path } else { path.parent().unwrap_or(path) };
+        let dirs: Vec<PathBuf> =
+            tree.loaded_dirs().into_iter().filter(|d| d.starts_with(dir)).collect();
+        if !dirs.is_empty() {
+            self.list_later(dirs, false);
+        }
+    }
+
     /// `dirs` read on the listing's thread (in order with the batches before), put in the
     /// tree at a later poll — opened then when `opening`.
     fn list_later(&mut self, dirs: Vec<PathBuf>, opening: Opening) {
         let Some(queries) = &self.queries else { return };
         let (queries, into) = (Arc::clone(queries), Arc::clone(&self.listed));
-        let waker = self.waker.lock().ok().and_then(|w| w.clone());
+        let waker = self.known_waker();
         let lister = self
             .lister
             .get_or_insert_with(|| kernel::work::Pool::new("tree-list", 1, kernel::work::IDLE));
         self.in_flight += 1;
-        lister.spawn(kernel::work::Priority::Interactive, None, move || {
+        lister.spawn(kernel::work::Priority::Soon, None, move || {
             let read: Vec<Listing> =
                 dirs.into_iter().map(|d| (d.clone(), queries.list_dir(&d))).collect();
             if let Ok(mut listed) = into.lock() {
@@ -314,6 +325,7 @@ impl ProjectPanel {
             EntriesRequest::Rename { path } => {
                 self.rename_entry(path);
             }
+            EntriesRequest::ReadAgain { path } => self.read_again(path),
         }
     }
 }

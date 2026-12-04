@@ -20,7 +20,8 @@ fn reads_the_compiled_container() {
 fn reads_services_yaml_and_the_classes_it_loads() {
     let yaml = "parameters:\n    x: 1\n\nservices:\n    _defaults:\n        autowire: true\n\n    App\\:\n        resource: '../src/'\n\n    app.slugger:\n        class: App\\Util\\Slugger\n    'App\\Mail\\Sender': ~\n";
     let sources = vec!["Util/Slugger.php".to_owned(), "Controller/Blog.php".to_owned()];
-    let all = from_yaml(yaml, Path::new("/p/config/services.yaml"), Path::new("/p/src"), &sources);
+    let all =
+        from_yaml((yaml, Path::new("/p/config/services.yaml")), (Path::new("/p/src"), &sources));
     let ids: Vec<&str> = all.iter().map(|s| s.id.as_str()).collect();
     assert_eq!(
         ids,

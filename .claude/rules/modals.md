@@ -13,13 +13,13 @@ Part of the project's rules: [index](project-conventions.md). Related:
 - **The footer holds the buttons and the keys**: a modal's actions (OK, Cancel, Save,
   Delete…) go in its bottom bar, on the right (`ds::modal_footer_bar`,
   `ds::footer_buttons`, `ds::MODAL_FOOTER_H`; a view drawing it says
-  `Viewer::draws_footer`), and on the left of the same bar the navigation keys it
-  answers to (`↑ ↓ move · ↵ open · esc close`: `Viewer::key_hints`, `ds::footer` /
+  `ModalView::draws_footer`), and on the left of the same bar the navigation keys it
+  answers to (`↑ ↓ move · ↵ open · esc close`: `ModalView::key_hints`, `ds::footer` /
   `ds::footer_in_card`). Never buttons floating in the content, never a modal without
   the keys it takes. The main button is in the accent with its `↵`; what can't be undone
   is in the danger color; a group of its own gets a `|` before it.
 - **Work under way can't be left**: while it runs, the close buttons and Esc are off
-  (`Viewer::modal_closable` → `false`) and the modal's content becomes the progress (a
+  (`ModalView::modal_closable` → `false`) and the modal's content becomes the progress (a
   bar, what's being done) — as the closing modal does for the processes ending.
 - **A question replaces the content, not another window**: asking before acting
   (`press` → `Question`) shows in the same frame, its answers as footer buttons.

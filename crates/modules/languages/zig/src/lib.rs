@@ -27,14 +27,22 @@ impl Module for ZigModule {
         &MANIFEST
     }
 
+    /// Its folders no longer said what a project's dependencies are.
+    fn deactivate(&self) {
+        kernel::paths::forget(MANIFEST.id.as_str());
+    }
+
     fn activate(&self, ctx: &mut ModuleContext<'_>) -> Result<(), ModuleError> {
         // The build's cache (very many files) and its output.
-        ctx.contribute(kernel::ProjectDirs {
-            dependencies: &[],
-            unlisted: &[".zig-cache", "zig-cache"],
-            generated: &[".zig-cache", "zig-cache", "zig-out"],
-            ..Default::default()
-        });
+        kernel::paths::register_by(
+            MANIFEST.id.as_str(),
+            kernel::ProjectDirs {
+                dependencies: &[],
+                unlisted: &[".zig-cache", "zig-cache"],
+                generated: &[".zig-cache", "zig-cache", "zig-out"],
+                ..Default::default()
+            },
+        );
         ctx.contribute(descriptor());
         ctx.contribute(grammar());
         // Its language server, as data (started, if chosen, by the language servers' module).

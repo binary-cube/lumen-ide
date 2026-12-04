@@ -6,7 +6,7 @@ use std::sync::Arc;
 /// A project folder and its data folder, in the temp dir.
 fn folders(name: &str) -> (PathBuf, PathBuf) {
     let base = std::env::temp_dir().join(format!("local-history-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&base);
+    kernel::scratch::remove_all(&base);
     let (root, storage) = (base.join("project"), base.join("data"));
     std::fs::create_dir_all(&root).unwrap();
     (root, storage)
@@ -41,12 +41,9 @@ fn context<'a>(
 }
 
 fn settle(store: &DiskHistory, path: &str, count: usize) {
-    for _ in 0..400 {
-        if store.revisions(path).len() >= count {
-            return;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(5));
-    }
+    kernel::eventually::until(std::time::Duration::from_secs(2), || {
+        store.revisions(path).len() >= count
+    });
 }
 
 #[test]
@@ -74,7 +71,7 @@ fn a_save_keeps_the_version_before_and_the_one_saved() {
     assert!(part.written.unwrap() > 0, "the versions written");
     assert!(part.read.unwrap() >= "<?php // after".len() as u64, "the saved file read");
     drop(subscriptions);
-    let _ = std::fs::remove_dir_all(storage.parent().unwrap());
+    kernel::scratch::remove_all(storage.parent().unwrap());
 }
 
 /// Saved again as this history last kept it: the version before is there already, nothing
@@ -111,7 +108,7 @@ fn a_file_as_last_kept_isn_t_read_again_before_a_save() {
         store.revisions("a.php").iter().map(|r| store.read("a.php", r.at).unwrap()).collect();
     assert_eq!(texts[1], b"<?php // theirs");
     drop(subscriptions);
-    let _ = std::fs::remove_dir_all(storage.parent().unwrap());
+    kernel::scratch::remove_all(storage.parent().unwrap());
 }
 
 /// The file opened before a save, then written in place (not replaced) before it's read:
@@ -123,6 +120,11 @@ fn a_file_written_in_place_after_it_was_opened_is_not_kept() {
     std::fs::write(&file, "<?php // old").unwrap();
     let keeper = Keeper {
         pool: kernel::work::Pool::new("local-history-test", 1, kernel::work::IDLE),
+        inbox: reactive::Shared::new(crate::application::Versions::new(
+            Arc::new(DiskHistory::new(storage.join(crate::FOLDER))),
+            Arc::new(history_fs::LocalFiles { disk: &crate::DISK }),
+        ))
+        .inbox(),
         store: DiskHistory::new(storage.join(crate::FOLDER)),
         usage: Arc::new(Usage {
             project: kernel::ProjectId::new(),
@@ -149,9 +151,45 @@ fn a_file_written_in_place_after_it_was_opened_is_not_kept() {
     assert_eq!(texts(&keeper), [b"<?php // old".to_vec()]);
     // Written in place: dropped.
     let (handle, stamp) = opened();
-    std::thread::sleep(std::time::Duration::from_millis(20));
     std::fs::write(&file, "<?php // rewritten in place").unwrap();
+    let later = std::time::SystemTime::now() + std::time::Duration::from_secs(5);
+    std::fs::File::options().write(true).open(&file).unwrap().set_modified(later).unwrap();
     keeper.keep(Job::KeepOpened { path: "a.php".into(), file: handle, stamp });
     assert_eq!(texts(&keeper).len(), 1, "nothing kept from it");
-    let _ = std::fs::remove_dir_all(storage.parent().unwrap());
+    kernel::scratch::remove_all(storage.parent().unwrap());
+}
+
+/// The project's versions follow its saves: a view showing a file sees a version kept, nobody
+/// asks; the project closed, they're let go.
+#[test]
+fn a_version_kept_reaches_the_views_showing_its_file() {
+    let (root, storage) = folders("told");
+    let file = root.join("a.php");
+    std::fs::write(&file, "<?php // one").unwrap();
+    let events = EventBus::new();
+    let id = kernel::ProjectId::new();
+    let project = context(&root, &storage, &events, id);
+    let subscriptions = HistoryService::default().attach(&project);
+    let versions = crate::application::of(id).expect("its versions, while it's open");
+    let watch =
+        crate::application::VersionsMessage::Watch { path: "a.php".into(), file: file.clone() };
+    versions.send(watch);
+    let count = || {
+        versions.drain();
+        versions.read(|s| {
+            s.model().file("a.php").filter(|w| !w.reading()).map(|w| w.listed.get().revisions.len())
+        })
+    };
+    let wait_for = |n: usize| {
+        kernel::eventually::Wait::up_to(std::time::Duration::from_secs(4))
+            .every(std::time::Duration::from_millis(2))
+            .saying(|| format!("{n} versions shown: {:?}", count()))
+            .surely(|| count() == Some(n));
+    };
+    wait_for(0);
+    events.publish(&document::events::FileSaved { path: file });
+    wait_for(1);
+    drop(subscriptions);
+    assert!(crate::application::of(id).is_none(), "closed: let go");
+    kernel::scratch::remove_all(storage.parent().unwrap());
 }

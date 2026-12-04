@@ -1,4 +1,5 @@
 use super::*;
+use kernel::sync::Locked;
 use std::collections::HashMap;
 
 /// The tests that set the store, one at a time (it's the process's).
@@ -26,7 +27,7 @@ impl SecretStore for Memory {
 /// helper as the header; a new one made when there's none.
 #[test]
 fn the_token_lives_in_the_store() {
-    let _serial = SERIAL.lock().unwrap_or_else(PoisonError::into_inner);
+    let _serial = SERIAL.locked();
     let store = Arc::new(Memory::default());
     use_secrets(store.clone());
     assert_eq!(helper_headers(), None, "none yet");

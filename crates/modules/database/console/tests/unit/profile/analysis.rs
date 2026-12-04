@@ -7,12 +7,14 @@ use database::profile::node::{CondKind, OpKind};
 use database::profile::rules::EvidenceKey;
 use database::profile::testing::{Check, ProfileBuilder, cond, on, ran};
 
-/// A bundled catalog's messages, by key.
+/// The bundled catalogs' messages (the core's and the module's own), by key.
 fn catalog(language: &str) -> HashMap<String, String> {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../domain/core/i18n/locales")
-        .join(format!("{language}.toml"));
-    i18n::parse_catalog(&std::fs::read_to_string(path).unwrap()).into_iter().collect()
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    [root.join("../../../kernel/i18n/locales"), root.join("locales")]
+        .iter()
+        .map(|dir| std::fs::read_to_string(dir.join(format!("{language}.toml"))).unwrap())
+        .flat_map(|text| i18n::parse_catalog(&text))
+        .collect()
 }
 
 /// The `{name}`s of a message (plural and select arguments included).
@@ -52,7 +54,7 @@ fn every_findings_texts_are_in_both_languages() {
 fn selective() -> database::profile::Profile {
     ProfileBuilder::new("postgres", ProfileDepth::Actual { timing: true })
         .node(OpKind::SeqScan, "Seq Scan", |n| {
-            ran(n, 0.0, 10.0, 18.0, 1.0);
+            ran(n, (0.0, 10.0), (18.0, 1.0));
             n.actuals.rows_removed_by_filter = Some(1_204_314.0);
             on(n, "orders", None);
             cond(n, CondKind::Filter, "(customer_id = 7)");
@@ -112,13 +114,9 @@ fn facts_are_gathered_on_the_connection() {
         .profile(sql, &database::profile::ProfileOptions::ESTIMATED, &Cancel::default())
         .unwrap();
     let facts = gather(
-        &mut *session,
-        &profile,
-        sql,
-        Flavor::Sqlite,
-        false,
-        RelationNotes::default(),
-        &Cancel::default(),
+        (&mut *session, &Cancel::default()),
+        (&profile, sql, Flavor::Sqlite),
+        (false, RelationNotes::default()),
     );
     let names: Vec<&str> = facts.tables.iter().map(|t| t.table.name.as_str()).collect();
     assert_eq!(names.len(), 2, "{names:?}");
@@ -127,26 +125,18 @@ fn facts_are_gathered_on_the_connection() {
     assert!(orders.index_starting_with(&["user_id".into()]).is_some());
     assert!(orders.stats.is_none(), "no auxiliary queries asked");
     let facts = gather(
-        &mut *session,
-        &profile,
-        sql,
-        Flavor::Sqlite,
-        true,
-        RelationNotes::default(),
-        &Cancel::default(),
+        (&mut *session, &Cancel::default()),
+        (&profile, sql, Flavor::Sqlite),
+        (true, RelationNotes::default()),
     );
     assert!(facts.tables.iter().all(|t| t.stats.is_some()), "the statistics read");
     // Cancelled: nothing more read.
     let cancel = Cancel::default();
     cancel.cancel();
     let facts = gather(
-        &mut *session,
-        &profile,
-        sql,
-        Flavor::Sqlite,
-        true,
-        RelationNotes::default(),
-        &cancel,
+        (&mut *session, &cancel),
+        (&profile, sql, Flavor::Sqlite),
+        (true, RelationNotes::default()),
     );
     assert!(facts.tables.is_empty());
 }

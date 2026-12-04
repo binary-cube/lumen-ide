@@ -1,0 +1,15 @@
+[package]
+name = "data-extractors-infra"
+description = "The extractors module's infrastructure: the example templates written into a folder, a folder's templates read."
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+data-extractors-domain.workspace = true
+
+[lints]
+workspace = true

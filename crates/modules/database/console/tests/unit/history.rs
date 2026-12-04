@@ -8,7 +8,7 @@ use database::history::{Loaded, MemoryHistory};
 use database::sql::{Flavor, ParamStyles};
 
 fn entry(source: DataSourceId, text: &str, at: i64) -> HistoryEntry {
-    HistoryEntry::new(source, text, Flavor::Sqlite, &ParamStyles::of(Flavor::Sqlite), at)
+    HistoryEntry::new((source, text), (Flavor::Sqlite, &ParamStyles::of(Flavor::Sqlite)), at)
 }
 
 #[test]
@@ -105,4 +105,24 @@ fn a_broken_file_is_told_once() {
     h.record(entry(source, "SELECT 1", 1));
     assert_eq!(h.take_broken(), [std::path::PathBuf::from("a.toml.broken")]);
     assert!(h.take_broken().is_empty());
+}
+
+/// What the history window reads is what the histories published: a run recorded on a
+/// runner's thread reaches it, a purge takes it away.
+#[test]
+fn the_window_reads_what_was_published() {
+    let manual = Manual::new();
+    let store = Arc::new(MemoryHistory::default());
+    let source = DataSourceId::new();
+    let h = Arc::new(Histories::new(Arc::clone(&store) as _, manual.runtime()));
+    // Recorded on the runtime's job, as a runner records it.
+    let recorder = Arc::clone(&h);
+    manual.runtime().spawn(move || recorder.record(entry(source, "SELECT 1", 1)));
+    manual.run_all();
+    let texts = h.with_shown(|s| {
+        s.entries.get().get(&source).map(|e| e.iter().map(|e| e.text.clone()).collect::<Vec<_>>())
+    });
+    assert_eq!(texts, Some(vec!["SELECT 1".to_owned()]));
+    h.purge();
+    assert!(h.with_shown(|s| s.entries.get().get(&source).is_none()));
 }

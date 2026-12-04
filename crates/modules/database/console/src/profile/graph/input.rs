@@ -119,10 +119,8 @@ impl GraphView {
     /// The step the arrows lead to from `from`: the parent toward the roots, the first
     /// child away, the siblings across (by the flow's axes).
     pub fn step_from(
-        report: &ProfileReport,
-        from: NodeId,
-        key: ui_components::ViewerKey,
-        flow: Flow,
+        (report, from): (&ProfileReport, NodeId),
+        (key, flow): (ui_components::ViewerKey, Flow),
     ) -> Option<NodeId> {
         use ui_components::ViewerKey as K;
         let p = &report.profile;

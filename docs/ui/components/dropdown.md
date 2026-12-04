@@ -69,8 +69,8 @@ let tx_look = ds::DropdownLook {
     compact: true,
     ..ds::DropdownLook::default()
 };
-let r = Rect::new(x, (mid - px(PILL_H) / 2.0).round(), w, px(PILL_H));
-ds::dropdown_styled(layer, text, icons, &ds, r, (pill_spec(tx_value, hovered, enabled), tx_look));
+let r = Rect::new((x, (mid - px(PILL_H) / 2.0).round()), (w, px(PILL_H)));
+ds::dropdown_styled(&mut Pen { layer, text, icons, ds: &ds }, r, (pill_spec(tx_value, hovered, enabled), tx_look));
 self.hits.push((r, tool));
 ```
 

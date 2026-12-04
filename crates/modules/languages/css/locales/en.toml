@@ -1,0 +1,23 @@
+# The module's texts (see i18n::module_texts!): its sections here, the app's in the core.
+
+[sassdoc]
+param = "parameter: {type} $name description"
+return = "what it returns"
+type = "the variable's type"
+prop = "a map's key"
+content = "takes @content"
+output = "what the mixin writes"
+require = "what it uses"
+see = "reference"
+link = "link"
+example = "example"
+deprecated = "deprecated"
+since = "version"
+author = "author"
+group = "group"
+access = "public / private"
+alias = "alias for"
+throw = "error thrown"
+todo = "to do"
+ignore = "left out of the documentation"
+name = "the name"

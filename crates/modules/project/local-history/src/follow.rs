@@ -8,9 +8,10 @@
 //! to compare, a tool's view) leaves the file as it was: its history stays shown, another
 //! version can be opened from it.
 
+use kernel::sync::Locked;
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::{Mutex, PoisonError};
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 /// How long after it was last drawn the tab counts as seen (a frame or two: the poll comes
@@ -26,10 +27,11 @@ struct Watch {
     generation: u64,
 }
 
+// process-wide: each open project's, let go when it closes (`forget`).
 static WATCHES: Mutex<Option<HashMap<kernel::ProjectId, Watch>>> = Mutex::new(None);
 
 fn with<R>(project: kernel::ProjectId, f: impl FnOnce(&mut Watch) -> R) -> R {
-    let mut all = WATCHES.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut all = WATCHES.locked();
     f(all.get_or_insert_with(HashMap::new).entry(project).or_default())
 }
 
@@ -48,7 +50,7 @@ pub(crate) fn file(project: kernel::ProjectId) -> (u64, Option<PathBuf>) {
 /// (the tab drawn again).
 pub(crate) fn poll(project: kernel::ProjectId, active: impl FnOnce() -> Option<PathBuf>) -> bool {
     let watching = {
-        let all = WATCHES.lock().unwrap_or_else(PoisonError::into_inner);
+        let all = WATCHES.locked();
         all.as_ref()
             .and_then(|a| a.get(&project))
             .and_then(|w| w.seen)
@@ -71,7 +73,7 @@ pub(crate) fn poll(project: kernel::ProjectId, active: impl FnOnce() -> Option<P
 
 /// The project closed: its tab's state let go.
 pub(crate) fn forget(project: kernel::ProjectId) {
-    if let Some(all) = WATCHES.lock().unwrap_or_else(PoisonError::into_inner).as_mut() {
+    if let Some(all) = WATCHES.locked().as_mut() {
         all.remove(&project);
     }
 }

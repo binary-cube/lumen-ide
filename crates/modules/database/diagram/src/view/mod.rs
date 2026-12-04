@@ -9,15 +9,15 @@ mod paint;
 mod reading;
 mod viewer;
 
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-use std::sync::mpsc::{Receiver, TryRecvError};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
+use database::TableRef;
 use database::diagram::{DiagramRequest, Opening, SchemaGraph};
 use database::relations::{Candidate, RelationKinds, RelationNotes, VirtualKey, infer};
-use database::{Cancel, DbError, TableRef};
 use i18n::{t, tr};
 use kernel::{Point, Rect, Subscription};
+use reactive::{Handoff, Seen, Store};
 use ui_components::control::{Control, Controls};
 use ui_components::diagram::{History, Insets, Release, Viewport};
 use ui_components::search_field::SearchField;
@@ -28,7 +28,7 @@ use ui_components::{
 
 use self::filter::FilterField;
 
-use crate::THREAD;
+use crate::application::schema_read::{Read, SchemaMessage, SchemaRead};
 use crate::layout::{DiagramLayout, Shown, lay_out};
 
 /// The toolbar's height (logical pixels).
@@ -48,9 +48,6 @@ pub const BAR_INSET: f32 = 64.0;
 /// the zoom, never under [`EDGE_HIT_MIN`]).
 const EDGE_HIT: f32 = 4.0;
 const EDGE_HIT_MIN: f32 = 3.0;
-
-/// Wakes the app from a background thread.
-type Waker = Arc<dyn Fn() + Send + Sync>;
 
 /// What a point of the view is over.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -148,21 +145,6 @@ pub struct Place {
     selected: Option<usize>,
 }
 
-/// What a read gives: the graph of the engine's keys, the relations its names say, what
-/// the user decided.
-struct Read {
-    graph: SchemaGraph,
-    found: Vec<Candidate>,
-    notes: RelationNotes,
-}
-
-/// A read of the structure going on: its result, how far it got, how to stop it.
-struct Reading {
-    rx: Receiver<Result<Read, DbError>>,
-    cancel: Cancel,
-    progress: Arc<(AtomicUsize, AtomicUsize)>,
-}
-
 /// The view (see the module's doc).
 pub struct RelationsView {
     request: Option<DiagramRequest>,
@@ -182,11 +164,16 @@ pub struct RelationsView {
     list_scroll: f32,
     /// Where the mouse is.
     pointer: Point,
-    reading: Option<Reading>,
+    /// The structure read and what's shown laid out (its model), each taken once.
+    schema: Store<SchemaRead>,
+    read_seen: Seen,
+    laid_seen: Seen,
     /// Why the structure couldn't be read.
     error: Option<String>,
     /// The table whose neighbors are shown (none: every table), how far.
     focus: Option<usize>,
+    /// The table its last right-click menu was opened on (plan 108).
+    menu_on: Option<usize>,
     depth: usize,
     /// The filter (the app's search field: ×, ⌘A; its focus the controls').
     filter: SearchField,
@@ -199,7 +186,6 @@ pub struct RelationsView {
     selected: Option<usize>,
     shown: Shown,
     layout: Arc<DiagramLayout>,
-    laying: Option<(Shown, Arc<SchemaGraph>, Receiver<DiagramLayout>)>,
     /// Fit once laid out (else: center the selected table).
     refit: bool,
     history: History<Place>,
@@ -230,7 +216,7 @@ pub struct RelationsView {
     /// The bar of controls drawn last (the popover keeps its distance from it).
     bar: Rect,
     pending: Option<ViewerAction>,
-    waker: Arc<Mutex<Option<Waker>>>,
+    waker: kernel::WakeSlot,
     /// A commit changed the source's structure: read it again.
     changed: Arc<AtomicBool>,
     _watch: Option<Subscription>,
@@ -240,6 +226,7 @@ impl Default for RelationsView {
     fn default() -> Self {
         Self {
             request: None,
+            menu_on: None,
             base: None,
             found: Arc::default(),
             notes: RelationNotes::default(),
@@ -249,7 +236,9 @@ impl Default for RelationsView {
             list_open: false,
             list_scroll: 0.0,
             pointer: Point::new(0.0, 0.0),
-            reading: None,
+            schema: Store::default(),
+            read_seen: Seen::new(),
+            laid_seen: Seen::new(),
             error: None,
             focus: None,
             depth: 1,
@@ -259,7 +248,6 @@ impl Default for RelationsView {
             selected: None,
             shown: Shown::default(),
             layout: Arc::default(),
-            laying: None,
             refit: true,
             history: History::default(),
             view: Viewport::new(TOOLBAR_H),
@@ -276,7 +264,7 @@ impl Default for RelationsView {
             row_links: std::collections::HashMap::new(),
             bar: Rect::default(),
             pending: None,
-            waker: Arc::default(),
+            waker: kernel::WakeSlot::default(),
             changed: Arc::default(),
             _watch: None,
         }
@@ -286,14 +274,6 @@ impl Default for RelationsView {
 impl std::fmt::Debug for RelationsView {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("RelationsView").field("request", &self.request).finish_non_exhaustive()
-    }
-}
-
-impl Drop for RelationsView {
-    fn drop(&mut self) {
-        if let Some(reading) = &self.reading {
-            reading.cancel.cancel();
-        }
     }
 }
 
@@ -323,7 +303,7 @@ impl RelationsView {
 
     /// Still reading or laying out.
     pub fn busy(&self) -> bool {
-        self.reading.is_some() || self.laying.is_some()
+        self.schema.model().reading() || self.schema.model().laying.is_some()
     }
 
     /// The decisions: which relations are shown, the keys accepted and set aside.

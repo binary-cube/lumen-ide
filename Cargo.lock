@@ -130,6 +130,7 @@ dependencies = [
 name = "acp"
 version = "0.0.0"
 dependencies = [
+ "agents",
  "serde_json",
 ]
 
@@ -200,6 +201,7 @@ dependencies = [
  "i18n",
  "icons",
  "kernel",
+ "reactive",
  "render-api",
  "serde_json",
  "text-layout",
@@ -212,6 +214,8 @@ dependencies = [
 name = "agent-claude"
 version = "0.0.0"
 dependencies = [
+ "agent-claude-domain",
+ "agent-claude-infra",
  "agent-files",
  "agents",
  "chrono",
@@ -221,12 +225,26 @@ dependencies = [
  "languages",
  "serde_json",
  "uuid",
+ "workbench-model",
+]
+
+[[package]]
+name = "agent-claude-domain"
+version = "0.0.0"
+
+[[package]]
+name = "agent-claude-infra"
+version = "0.0.0"
+dependencies = [
+ "agent-claude-domain",
 ]
 
 [[package]]
 name = "agent-cline"
 version = "0.0.0"
 dependencies = [
+ "agent-cline-domain",
+ "agent-cline-infra",
  "agent-files",
  "agents",
  "chrono",
@@ -236,6 +254,18 @@ dependencies = [
  "languages",
  "serde_json",
  "uuid",
+ "workbench-model",
+]
+
+[[package]]
+name = "agent-cline-domain"
+version = "0.0.0"
+
+[[package]]
+name = "agent-cline-infra"
+version = "0.0.0"
+dependencies = [
+ "agent-cline-domain",
 ]
 
 [[package]]
@@ -251,15 +281,30 @@ dependencies = [
 name = "agent-planned"
 version = "0.0.0"
 dependencies = [
+ "agent-planned-domain",
+ "agent-planned-infra",
  "agents",
  "extensions",
  "languages",
 ]
 
 [[package]]
+name = "agent-planned-domain"
+version = "0.0.0"
+
+[[package]]
+name = "agent-planned-infra"
+version = "0.0.0"
+dependencies = [
+ "agent-planned-domain",
+]
+
+[[package]]
 name = "agent-sessions"
 version = "0.0.0"
 dependencies = [
+ "agent-sessions-domain",
+ "agent-sessions-infra",
  "agents",
  "command-model",
  "contracts",
@@ -268,6 +313,7 @@ dependencies = [
  "icons",
  "kernel",
  "languages",
+ "reactive",
  "render-api",
  "serde_json",
  "text-layout",
@@ -278,8 +324,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "agent-sessions-domain"
+version = "0.0.0"
+
+[[package]]
+name = "agent-sessions-infra"
+version = "0.0.0"
+dependencies = [
+ "agent-sessions-domain",
+]
+
+[[package]]
 name = "agents"
 version = "0.0.0"
+dependencies = [
+ "kernel",
+]
 
 [[package]]
 name = "ahash"
@@ -410,6 +470,7 @@ dependencies = [
  "diff",
  "dirs",
  "document",
+ "editor-services",
  "embed",
  "embed-resource",
  "emmet",
@@ -427,7 +488,6 @@ dependencies = [
  "fw-vue",
  "fw-yii",
  "history",
- "history-fs",
  "http-client",
  "i18n",
  "icon-packs",
@@ -459,6 +519,7 @@ dependencies = [
  "language-levels",
  "language-servers",
  "languages",
+ "left-behind",
  "libmimalloc-sys",
  "local-history",
  "log-viewer",
@@ -858,6 +919,8 @@ dependencies = [
 name = "binary-files"
 version = "0.0.0"
 dependencies = [
+ "binary-files-domain",
+ "binary-files-infra",
  "document",
  "extensions",
  "fs-local",
@@ -867,6 +930,18 @@ dependencies = [
  "text-layout",
  "ui-components",
  "ui-kit",
+ "workspace",
+]
+
+[[package]]
+name = "binary-files-domain"
+version = "0.0.0"
+
+[[package]]
+name = "binary-files-infra"
+version = "0.0.0"
+dependencies = [
+ "binary-files-domain",
 ]
 
 [[package]]
@@ -1154,6 +1229,8 @@ dependencies = [
 name = "canvas"
 version = "0.0.0"
 dependencies = [
+ "canvas-domain",
+ "canvas-infra",
  "code-intelligence",
  "command-model",
  "document",
@@ -1161,6 +1238,7 @@ dependencies = [
  "i18n",
  "icons",
  "kernel",
+ "reactive",
  "render-api",
  "text-layout",
  "text-search",
@@ -1168,6 +1246,20 @@ dependencies = [
  "tracing",
  "ui-components",
  "ui-kit",
+ "workbench-model",
+ "workspace",
+]
+
+[[package]]
+name = "canvas-domain"
+version = "0.0.0"
+
+[[package]]
+name = "canvas-infra"
+version = "0.0.0"
+dependencies = [
+ "canvas-domain",
+ "kernel",
  "workbench-model",
  "workspace",
 ]
@@ -1305,9 +1397,14 @@ dependencies = [
 name = "code-intelligence"
 version = "0.0.0"
 dependencies = [
+ "extensions",
  "i18n",
  "kernel",
+ "linkme",
+ "serde",
+ "serde_json",
  "smallvec",
+ "toml 1.1.8+spec-1.1.0",
 ]
 
 [[package]]
@@ -1339,9 +1436,22 @@ name = "colors"
 version = "0.0.0"
 dependencies = [
  "code-intelligence",
+ "colors-domain",
+ "colors-infra",
  "extensions",
  "kernel",
  "ui-components",
+]
+
+[[package]]
+name = "colors-domain"
+version = "0.0.0"
+
+[[package]]
+name = "colors-infra"
+version = "0.0.0"
+dependencies = [
+ "colors-domain",
 ]
 
 [[package]]
@@ -1358,6 +1468,7 @@ dependencies = [
 name = "command-model"
 version = "0.0.0"
 dependencies = [
+ "extensions",
  "kernel",
  "thiserror 2.0.21",
 ]
@@ -1367,11 +1478,14 @@ name = "compare"
 version = "0.0.0"
 dependencies = [
  "command-model",
+ "compare-domain",
+ "compare-infra",
  "diff",
  "extensions",
  "i18n",
  "icons",
  "kernel",
+ "reactive",
  "render-api",
  "text-layout",
  "tracing",
@@ -1379,6 +1493,17 @@ dependencies = [
  "ui-kit",
  "version-control",
  "workbench-model",
+]
+
+[[package]]
+name = "compare-domain"
+version = "0.0.0"
+
+[[package]]
+name = "compare-infra"
+version = "0.0.0"
+dependencies = [
+ "compare-domain",
 ]
 
 [[package]]
@@ -1407,8 +1532,11 @@ name = "contracts"
 version = "0.0.0"
 dependencies = [
  "agents",
+ "command-model",
  "diff",
+ "extensions",
  "kernel",
+ "settings-model",
  "sleep",
 ]
 
@@ -1739,6 +1867,8 @@ version = "0.0.0"
 dependencies = [
  "code-intelligence",
  "command-model",
+ "data-extractors-domain",
+ "data-extractors-infra",
  "extensions",
  "extractors",
  "fs-local",
@@ -1758,6 +1888,17 @@ dependencies = [
  "version-control",
  "workbench-model",
  "workspace",
+]
+
+[[package]]
+name = "data-extractors-domain"
+version = "0.0.0"
+
+[[package]]
+name = "data-extractors-infra"
+version = "0.0.0"
+dependencies = [
+ "data-extractors-domain",
 ]
 
 [[package]]
@@ -1784,6 +1925,7 @@ name = "database"
 version = "0.0.0"
 dependencies = [
  "charts-model",
+ "extensions",
  "extractors",
  "kernel",
  "proptest",
@@ -1798,12 +1940,15 @@ dependencies = [
  "code-intelligence",
  "command-model",
  "database",
+ "database-console-domain",
+ "database-console-infra",
  "db-sqlite",
  "extensions",
  "extractors",
  "i18n",
  "icons",
  "kernel",
+ "reactive",
  "render-api",
  "serde_json",
  "settings-model",
@@ -1818,15 +1963,35 @@ dependencies = [
 ]
 
 [[package]]
+name = "database-console-domain"
+version = "0.0.0"
+dependencies = [
+ "kernel",
+]
+
+[[package]]
+name = "database-console-infra"
+version = "0.0.0"
+dependencies = [
+ "database-console-domain",
+]
+
+[[package]]
 name = "database-csv"
 version = "0.0.0"
 dependencies = [
  "database",
+ "database-csv-domain",
  "db-csv",
  "document",
  "extensions",
  "fs-local",
+ "kernel",
 ]
+
+[[package]]
+name = "database-csv-domain"
+version = "0.0.0"
 
 [[package]]
 name = "database-diagram"
@@ -1834,16 +1999,30 @@ version = "0.0.0"
 dependencies = [
  "command-model",
  "database",
+ "database-diagram-domain",
+ "database-diagram-infra",
  "extensions",
  "i18n",
  "icons",
  "kernel",
  "languages",
+ "reactive",
  "render-api",
  "text-layout",
  "ui-components",
  "ui-kit",
  "workbench-model",
+]
+
+[[package]]
+name = "database-diagram-domain"
+version = "0.0.0"
+
+[[package]]
+name = "database-diagram-infra"
+version = "0.0.0"
+dependencies = [
+ "database-diagram-domain",
 ]
 
 [[package]]
@@ -1853,6 +2032,8 @@ dependencies = [
  "charts-model",
  "command-model",
  "database",
+ "database-explorer-domain",
+ "database-explorer-infra",
  "db-csv",
  "db-mysql",
  "db-postgres",
@@ -1865,6 +2046,7 @@ dependencies = [
  "i18n",
  "icons",
  "kernel",
+ "reactive",
  "render-api",
  "secrets",
  "serde_json",
@@ -1880,10 +2062,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "database-explorer-domain"
+version = "0.0.0"
+
+[[package]]
+name = "database-explorer-infra"
+version = "0.0.0"
+dependencies = [
+ "database-explorer-domain",
+]
+
+[[package]]
 name = "database-external"
 version = "0.0.0"
 dependencies = [
  "database",
+ "database-external-domain",
  "db-protocol",
  "extensions",
  "storage",
@@ -1892,33 +2086,53 @@ dependencies = [
 ]
 
 [[package]]
+name = "database-external-domain"
+version = "0.0.0"
+
+[[package]]
 name = "database-mysql"
 version = "0.0.0"
 dependencies = [
  "database",
+ "database-mysql-domain",
  "db-mysql",
  "extensions",
 ]
+
+[[package]]
+name = "database-mysql-domain"
+version = "0.0.0"
 
 [[package]]
 name = "database-postgres"
 version = "0.0.0"
 dependencies = [
  "database",
+ "database-postgres-domain",
  "db-postgres",
  "extensions",
 ]
+
+[[package]]
+name = "database-postgres-domain"
+version = "0.0.0"
 
 [[package]]
 name = "database-sqlite"
 version = "0.0.0"
 dependencies = [
  "database",
+ "database-sqlite-domain",
  "db-sqlite",
  "document",
  "extensions",
  "fs-local",
+ "kernel",
 ]
+
+[[package]]
+name = "database-sqlite-domain"
+version = "0.0.0"
 
 [[package]]
 name = "db-csv"
@@ -1946,6 +2160,7 @@ version = "0.0.0"
 dependencies = [
  "database",
  "futures-util",
+ "kernel",
  "rustls",
  "serde_json",
  "tokio",
@@ -1974,6 +2189,7 @@ name = "db-sqlite"
 version = "0.0.0"
 dependencies = [
  "database",
+ "kernel",
  "rusqlite",
 ]
 
@@ -2103,15 +2319,17 @@ name = "diagram-editor"
 version = "0.0.0"
 dependencies = [
  "command-model",
+ "diagram-editor-domain",
+ "diagram-editor-infra",
  "diagram-model",
  "extensions",
- "files",
  "fs-local",
  "i18n",
  "icons",
  "kernel",
  "languages",
  "png",
+ "reactive",
  "render-api",
  "text-layout",
  "tiny-skia 0.12.0",
@@ -2124,18 +2342,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "diagram-editor-domain"
+version = "0.0.0"
+
+[[package]]
+name = "diagram-editor-infra"
+version = "0.0.0"
+dependencies = [
+ "diagram-editor-domain",
+ "files",
+]
+
+[[package]]
 name = "diagram-files"
 version = "0.0.0"
 dependencies = [
  "command-model",
- "diagram-model",
+ "diagram-files-domain",
+ "diagram-files-infra",
  "extensions",
- "files",
- "fs-local",
  "i18n",
  "icons",
  "kernel",
  "languages",
+ "reactive",
  "render-api",
  "text-layout",
  "tracing",
@@ -2143,6 +2373,21 @@ dependencies = [
  "ui-kit",
  "workbench-model",
  "workspace",
+]
+
+[[package]]
+name = "diagram-files-domain"
+version = "0.0.0"
+
+[[package]]
+name = "diagram-files-infra"
+version = "0.0.0"
+dependencies = [
+ "diagram-files-domain",
+ "diagram-model",
+ "files",
+ "fs-local",
+ "kernel",
 ]
 
 [[package]]
@@ -2166,12 +2411,15 @@ name = "diagram-web"
 version = "0.0.0"
 dependencies = [
  "command-model",
+ "diagram-web-domain",
+ "diagram-web-infra",
  "extensions",
  "files",
  "i18n",
  "icons",
  "kernel",
  "pinned-downloads",
+ "reactive",
  "render-api",
  "serde_json",
  "settings-model",
@@ -2184,21 +2432,49 @@ dependencies = [
 ]
 
 [[package]]
+name = "diagram-web-domain"
+version = "0.0.0"
+
+[[package]]
+name = "diagram-web-infra"
+version = "0.0.0"
+dependencies = [
+ "diagram-web-domain",
+ "files",
+ "kernel",
+ "pinned-downloads",
+]
+
+[[package]]
 name = "diagrams"
 version = "0.0.0"
 dependencies = [
  "code-intelligence",
  "command-model",
+ "diagrams-domain",
+ "diagrams-infra",
  "extensions",
  "i18n",
  "icons",
  "kernel",
  "languages",
+ "reactive",
  "render-api",
  "text-layout",
  "ui-components",
  "ui-kit",
  "workbench-model",
+]
+
+[[package]]
+name = "diagrams-domain"
+version = "0.0.0"
+
+[[package]]
+name = "diagrams-infra"
+version = "0.0.0"
+dependencies = [
+ "diagrams-domain",
 ]
 
 [[package]]
@@ -2403,6 +2679,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "editor-services"
+version = "0.0.0"
+dependencies = [
+ "code-intelligence",
+ "document",
+ "fs-local",
+ "i18n",
+ "kernel",
+ "refactor",
+ "settings-model",
+ "text-search",
+ "tracing",
+ "uuid",
+ "workbench-model",
+ "workspace",
+]
+
+[[package]]
 name = "elliptic-curve"
 version = "0.14.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2467,8 +2761,21 @@ name = "emmet"
 version = "0.0.0"
 dependencies = [
  "code-intelligence",
+ "emmet-domain",
+ "emmet-infra",
  "extensions",
  "markup",
+]
+
+[[package]]
+name = "emmet-domain"
+version = "0.0.0"
+
+[[package]]
+name = "emmet-infra"
+version = "0.0.0"
+dependencies = [
+ "emmet-domain",
 ]
 
 [[package]]
@@ -2589,6 +2896,7 @@ name = "extensions"
 version = "0.0.0"
 dependencies = [
  "kernel",
+ "linkme",
  "thiserror 2.0.21",
 ]
 
@@ -2682,7 +2990,20 @@ name = "file-icons"
 version = "0.0.0"
 dependencies = [
  "extensions",
+ "file-icons-domain",
+ "file-icons-infra",
  "languages",
+]
+
+[[package]]
+name = "file-icons-domain"
+version = "0.0.0"
+
+[[package]]
+name = "file-icons-infra"
+version = "0.0.0"
+dependencies = [
+ "file-icons-domain",
 ]
 
 [[package]]
@@ -2745,12 +3066,25 @@ version = "0.0.0"
 dependencies = [
  "command-model",
  "extensions",
+ "focus-mode-domain",
+ "focus-mode-infra",
  "i18n",
  "languages",
  "settings-model",
  "tracing",
  "ui-components",
  "workbench-model",
+]
+
+[[package]]
+name = "focus-mode-domain"
+version = "0.0.0"
+
+[[package]]
+name = "focus-mode-infra"
+version = "0.0.0"
+dependencies = [
+ "focus-mode-domain",
 ]
 
 [[package]]
@@ -2761,18 +3095,35 @@ dependencies = [
  "chrono",
  "command-model",
  "extensions",
+ "folder-sizes-domain",
+ "folder-sizes-infra",
  "i18n",
  "icons",
  "kernel",
  "languages",
+ "reactive",
  "render-api",
- "serde",
- "serde_json",
  "text-layout",
  "tracing",
  "ui-components",
  "ui-kit",
  "workbench-model",
+]
+
+[[package]]
+name = "folder-sizes-domain"
+version = "0.0.0"
+dependencies = [
+ "serde",
+]
+
+[[package]]
+name = "folder-sizes-infra"
+version = "0.0.0"
+dependencies = [
+ "folder-sizes-domain",
+ "kernel",
+ "serde_json",
 ]
 
 [[package]]
@@ -3004,8 +3355,21 @@ version = "0.0.0"
 dependencies = [
  "code-intelligence",
  "extensions",
+ "fw-htmx-domain",
+ "fw-htmx-infra",
  "languages",
  "syntax-ts",
+]
+
+[[package]]
+name = "fw-htmx-domain"
+version = "0.0.0"
+
+[[package]]
+name = "fw-htmx-infra"
+version = "0.0.0"
+dependencies = [
+ "fw-htmx-domain",
 ]
 
 [[package]]
@@ -3014,7 +3378,20 @@ version = "0.0.0"
 dependencies = [
  "code-intelligence",
  "extensions",
+ "fw-laravel-domain",
+ "fw-laravel-infra",
  "kernel",
+]
+
+[[package]]
+name = "fw-laravel-domain"
+version = "0.0.0"
+
+[[package]]
+name = "fw-laravel-infra"
+version = "0.0.0"
+dependencies = [
+ "fw-laravel-domain",
 ]
 
 [[package]]
@@ -3023,7 +3400,20 @@ version = "0.0.0"
 dependencies = [
  "code-intelligence",
  "extensions",
+ "fw-react-domain",
+ "fw-react-infra",
  "kernel",
+]
+
+[[package]]
+name = "fw-react-domain"
+version = "0.0.0"
+
+[[package]]
+name = "fw-react-infra"
+version = "0.0.0"
+dependencies = [
+ "fw-react-domain",
 ]
 
 [[package]]
@@ -3033,10 +3423,23 @@ dependencies = [
  "code-intelligence",
  "command-model",
  "extensions",
+ "fw-symfony-domain",
+ "fw-symfony-infra",
  "i18n",
  "kernel",
- "process",
  "workbench-model",
+]
+
+[[package]]
+name = "fw-symfony-domain"
+version = "0.0.0"
+
+[[package]]
+name = "fw-symfony-infra"
+version = "0.0.0"
+dependencies = [
+ "fw-symfony-domain",
+ "process",
 ]
 
 [[package]]
@@ -3045,9 +3448,22 @@ version = "0.0.0"
 dependencies = [
  "code-intelligence",
  "extensions",
+ "fw-vue-domain",
+ "fw-vue-infra",
  "kernel",
  "languages",
  "syntax-ts",
+]
+
+[[package]]
+name = "fw-vue-domain"
+version = "0.0.0"
+
+[[package]]
+name = "fw-vue-infra"
+version = "0.0.0"
+dependencies = [
+ "fw-vue-domain",
 ]
 
 [[package]]
@@ -3056,6 +3472,19 @@ version = "0.0.0"
 dependencies = [
  "code-intelligence",
  "extensions",
+ "fw-yii-domain",
+ "fw-yii-infra",
+]
+
+[[package]]
+name = "fw-yii-domain"
+version = "0.0.0"
+
+[[package]]
+name = "fw-yii-infra"
+version = "0.0.0"
+dependencies = [
+ "fw-yii-domain",
 ]
 
 [[package]]
@@ -3244,7 +3673,9 @@ dependencies = [
  "kernel",
  "process",
  "tracing",
+ "vcs-git-domain",
  "version-control",
+ "workbench-model",
 ]
 
 [[package]]
@@ -4377,6 +4808,7 @@ dependencies = [
  "flate2",
  "history",
  "tracing",
+ "workbench-model",
 ]
 
 [[package]]
@@ -4434,8 +4866,9 @@ dependencies = [
  "command-model",
  "contracts",
  "extensions",
- "files",
+ "http-client-domain",
  "http-environments",
+ "http-files",
  "http-requests",
  "http-scripts",
  "http-transport",
@@ -4443,6 +4876,7 @@ dependencies = [
  "icons",
  "kernel",
  "languages",
+ "reactive",
  "render-api",
  "serde_json",
  "text-layout",
@@ -4454,10 +4888,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "http-client-domain"
+version = "0.0.0"
+dependencies = [
+ "http-requests",
+]
+
+[[package]]
 name = "http-environments"
 version = "0.0.0"
 dependencies = [
  "http-requests",
+]
+
+[[package]]
+name = "http-files"
+version = "0.0.0"
+dependencies = [
+ "files",
+ "http-client-domain",
 ]
 
 [[package]]
@@ -4523,6 +4972,9 @@ dependencies = [
 [[package]]
 name = "i18n"
 version = "0.0.0"
+dependencies = [
+ "linkme",
+]
 
 [[package]]
 name = "iana-time-zone"
@@ -4553,8 +5005,21 @@ name = "icon-packs"
 version = "0.0.0"
 dependencies = [
  "extensions",
+ "icon-packs-domain",
+ "icon-packs-infra",
  "icons",
  "render-api",
+]
+
+[[package]]
+name = "icon-packs-domain"
+version = "0.0.0"
+
+[[package]]
+name = "icon-packs-infra"
+version = "0.0.0"
+dependencies = [
+ "icon-packs-domain",
 ]
 
 [[package]]
@@ -4739,7 +5204,10 @@ dependencies = [
  "i18n",
  "icons",
  "indexer",
+ "indexing-domain",
+ "indexing-infra",
  "kernel",
+ "reactive",
  "refactor",
  "render-api",
  "settings-model",
@@ -4751,6 +5219,26 @@ dependencies = [
  "ui-kit",
  "workbench-model",
  "workspace",
+]
+
+[[package]]
+name = "indexing-domain"
+version = "0.0.0"
+dependencies = [
+ "code-intelligence",
+ "document",
+ "kernel",
+ "refactor",
+ "text-search",
+ "workbench-model",
+ "workspace",
+]
+
+[[package]]
+name = "indexing-infra"
+version = "0.0.0"
+dependencies = [
+ "indexing-domain",
 ]
 
 [[package]]
@@ -5107,9 +5595,22 @@ dependencies = [
  "code-intelligence",
  "document",
  "extensions",
+ "lang-bash-domain",
+ "lang-bash-infra",
  "languages",
  "syntax-ts",
  "tree-sitter-bash",
+]
+
+[[package]]
+name = "lang-bash-domain"
+version = "0.0.0"
+
+[[package]]
+name = "lang-bash-infra"
+version = "0.0.0"
+dependencies = [
+ "lang-bash-domain",
 ]
 
 [[package]]
@@ -5119,12 +5620,25 @@ dependencies = [
  "code-intelligence",
  "extensions",
  "kernel",
+ "lang-blade-domain",
+ "lang-blade-infra",
  "languages",
  "markup",
  "syntax-ts",
  "tree-sitter-blade",
  "tree-sitter-html",
  "tree-sitter-php",
+]
+
+[[package]]
+name = "lang-blade-domain"
+version = "0.0.0"
+
+[[package]]
+name = "lang-blade-infra"
+version = "0.0.0"
+dependencies = [
+ "lang-blade-domain",
 ]
 
 [[package]]
@@ -5135,10 +5649,23 @@ dependencies = [
  "document",
  "extensions",
  "kernel",
+ "lang-cpp-domain",
+ "lang-cpp-infra",
  "languages",
  "syntax-ts",
  "tree-sitter-c",
  "tree-sitter-cpp",
+]
+
+[[package]]
+name = "lang-cpp-domain"
+version = "0.0.0"
+
+[[package]]
+name = "lang-cpp-infra"
+version = "0.0.0"
+dependencies = [
+ "lang-cpp-domain",
 ]
 
 [[package]]
@@ -5148,12 +5675,26 @@ dependencies = [
  "code-intelligence",
  "code-quality",
  "extensions",
+ "i18n",
  "kernel",
+ "lang-css-domain",
+ "lang-css-infra",
  "languages",
  "serde_json",
  "stylesheet",
  "syntax-ts",
  "tree-sitter-css",
+]
+
+[[package]]
+name = "lang-css-domain"
+version = "0.0.0"
+
+[[package]]
+name = "lang-css-infra"
+version = "0.0.0"
+dependencies = [
+ "lang-css-domain",
 ]
 
 [[package]]
@@ -5163,10 +5704,22 @@ dependencies = [
  "code-intelligence",
  "document",
  "extensions",
+ "lang-dockerfile-domain",
+ "lang-dockerfile-infra",
  "languages",
  "syntax-ts",
- "tree-sitter-bash",
  "tree-sitter-containerfile",
+]
+
+[[package]]
+name = "lang-dockerfile-domain"
+version = "0.0.0"
+
+[[package]]
+name = "lang-dockerfile-infra"
+version = "0.0.0"
+dependencies = [
+ "lang-dockerfile-domain",
 ]
 
 [[package]]
@@ -5178,6 +5731,8 @@ dependencies = [
  "extensions",
  "i18n",
  "kernel",
+ "lang-dotenv-domain",
+ "lang-dotenv-infra",
  "languages",
  "refactor",
  "settings-model",
@@ -5190,17 +5745,43 @@ dependencies = [
 ]
 
 [[package]]
+name = "lang-dotenv-domain"
+version = "0.0.0"
+
+[[package]]
+name = "lang-dotenv-infra"
+version = "0.0.0"
+dependencies = [
+ "kernel",
+ "lang-dotenv-domain",
+ "workspace",
+]
+
+[[package]]
 name = "lang-html"
 version = "0.0.0"
 dependencies = [
  "code-intelligence",
  "extensions",
  "kernel",
+ "lang-html-domain",
+ "lang-html-infra",
  "languages",
  "markup",
  "stylesheet",
  "syntax-ts",
  "tree-sitter-html",
+]
+
+[[package]]
+name = "lang-html-domain"
+version = "0.0.0"
+
+[[package]]
+name = "lang-html-infra"
+version = "0.0.0"
+dependencies = [
+ "lang-html-domain",
 ]
 
 [[package]]
@@ -5214,10 +5795,23 @@ dependencies = [
  "http-requests",
  "i18n",
  "kernel",
+ "lang-http-domain",
+ "lang-http-infra",
  "languages",
  "syntax-ts",
  "tree-sitter-http",
  "workbench-model",
+]
+
+[[package]]
+name = "lang-http-domain"
+version = "0.0.0"
+
+[[package]]
+name = "lang-http-infra"
+version = "0.0.0"
+dependencies = [
+ "lang-http-domain",
 ]
 
 [[package]]
@@ -5227,7 +5821,10 @@ dependencies = [
  "code-intelligence",
  "code-quality",
  "extensions",
+ "i18n",
  "kernel",
+ "lang-javascript-domain",
+ "lang-javascript-infra",
  "languages",
  "markup",
  "refactor",
@@ -5239,15 +5836,39 @@ dependencies = [
 ]
 
 [[package]]
+name = "lang-javascript-domain"
+version = "0.0.0"
+
+[[package]]
+name = "lang-javascript-infra"
+version = "0.0.0"
+dependencies = [
+ "lang-javascript-domain",
+]
+
+[[package]]
 name = "lang-json"
 version = "0.0.0"
 dependencies = [
  "code-intelligence",
  "extensions",
  "kernel",
+ "lang-json-domain",
+ "lang-json-infra",
  "languages",
  "syntax-ts",
  "tree-sitter-json",
+]
+
+[[package]]
+name = "lang-json-domain"
+version = "0.0.0"
+
+[[package]]
+name = "lang-json-infra"
+version = "0.0.0"
+dependencies = [
+ "lang-json-domain",
 ]
 
 [[package]]
@@ -5258,9 +5879,22 @@ dependencies = [
  "document",
  "extensions",
  "kernel",
+ "lang-lua-domain",
+ "lang-lua-infra",
  "languages",
  "syntax-ts",
  "tree-sitter-lua",
+]
+
+[[package]]
+name = "lang-lua-domain"
+version = "0.0.0"
+
+[[package]]
+name = "lang-lua-infra"
+version = "0.0.0"
+dependencies = [
+ "lang-lua-domain",
 ]
 
 [[package]]
@@ -5270,9 +5904,22 @@ dependencies = [
  "code-intelligence",
  "document",
  "extensions",
+ "lang-markdown-domain",
+ "lang-markdown-infra",
  "languages",
  "syntax-ts",
  "tree-sitter-md",
+]
+
+[[package]]
+name = "lang-markdown-domain"
+version = "0.0.0"
+
+[[package]]
+name = "lang-markdown-infra"
+version = "0.0.0"
+dependencies = [
+ "lang-markdown-domain",
 ]
 
 [[package]]
@@ -5284,9 +5931,10 @@ dependencies = [
  "extensions",
  "i18n",
  "kernel",
+ "lang-php-domain",
+ "lang-php-infra",
  "languages",
  "markup",
- "process",
  "refactor",
  "regex",
  "serde_json",
@@ -5298,14 +5946,39 @@ dependencies = [
 ]
 
 [[package]]
+name = "lang-php-domain"
+version = "0.0.0"
+
+[[package]]
+name = "lang-php-infra"
+version = "0.0.0"
+dependencies = [
+ "lang-php-domain",
+ "process",
+]
+
+[[package]]
 name = "lang-scss"
 version = "0.0.0"
 dependencies = [
  "extensions",
  "kernel",
+ "lang-scss-domain",
+ "lang-scss-infra",
  "languages",
  "syntax-ts",
  "tree-sitter-scss",
+]
+
+[[package]]
+name = "lang-scss-domain"
+version = "0.0.0"
+
+[[package]]
+name = "lang-scss-infra"
+version = "0.0.0"
+dependencies = [
+ "lang-scss-domain",
 ]
 
 [[package]]
@@ -5320,6 +5993,8 @@ dependencies = [
  "extensions",
  "i18n",
  "kernel",
+ "lang-sql-domain",
+ "lang-sql-infra",
  "languages",
  "settings-model",
  "syntax-ts",
@@ -5329,15 +6004,39 @@ dependencies = [
 ]
 
 [[package]]
+name = "lang-sql-domain"
+version = "0.0.0"
+
+[[package]]
+name = "lang-sql-infra"
+version = "0.0.0"
+dependencies = [
+ "lang-sql-domain",
+]
+
+[[package]]
 name = "lang-toml"
 version = "0.0.0"
 dependencies = [
  "code-intelligence",
  "document",
  "extensions",
+ "lang-toml-domain",
+ "lang-toml-infra",
  "languages",
  "syntax-ts",
  "tree-sitter-toml-ng",
+]
+
+[[package]]
+name = "lang-toml-domain"
+version = "0.0.0"
+
+[[package]]
+name = "lang-toml-infra"
+version = "0.0.0"
+dependencies = [
+ "lang-toml-domain",
 ]
 
 [[package]]
@@ -5347,10 +6046,23 @@ dependencies = [
  "code-intelligence",
  "extensions",
  "kernel",
+ "lang-twig-domain",
+ "lang-twig-infra",
  "languages",
  "markup",
  "syntax-ts",
  "tree-sitter-twig",
+]
+
+[[package]]
+name = "lang-twig-domain"
+version = "0.0.0"
+
+[[package]]
+name = "lang-twig-infra"
+version = "0.0.0"
+dependencies = [
+ "lang-twig-domain",
 ]
 
 [[package]]
@@ -5360,9 +6072,22 @@ dependencies = [
  "code-intelligence",
  "extensions",
  "kernel",
+ "lang-yaml-domain",
+ "lang-yaml-infra",
  "languages",
  "syntax-ts",
  "tree-sitter-yaml",
+]
+
+[[package]]
+name = "lang-yaml-domain"
+version = "0.0.0"
+
+[[package]]
+name = "lang-yaml-infra"
+version = "0.0.0"
+dependencies = [
+ "lang-yaml-domain",
 ]
 
 [[package]]
@@ -5373,9 +6098,22 @@ dependencies = [
  "document",
  "extensions",
  "kernel",
+ "lang-zig-domain",
+ "lang-zig-infra",
  "languages",
  "syntax-ts",
  "tree-sitter-zig",
+]
+
+[[package]]
+name = "lang-zig-domain"
+version = "0.0.0"
+
+[[package]]
+name = "lang-zig-infra"
+version = "0.0.0"
+dependencies = [
+ "lang-zig-domain",
 ]
 
 [[package]]
@@ -5385,41 +6123,22 @@ dependencies = [
  "extensions",
  "icons",
  "kernel",
+ "language-levels-domain",
+ "language-levels-infra",
  "render-api",
  "text-layout",
  "ui-components",
 ]
 
 [[package]]
-name = "language-server"
-version = "1.0.0-beta.35"
+name = "language-levels-domain"
+version = "0.0.0"
+
+[[package]]
+name = "language-levels-infra"
+version = "0.0.0"
 dependencies = [
- "code-intelligence",
- "document",
- "extensions",
- "fw-htmx",
- "fw-laravel",
- "fw-react",
- "fw-symfony",
- "fw-vue",
- "fw-yii",
- "i18n",
- "indexer",
- "kernel",
- "lang-blade",
- "lang-css",
- "lang-html",
- "lang-javascript",
- "lang-php",
- "lang-sql",
- "lang-twig",
- "languages",
- "lsp-client",
- "lsp-protocol",
- "refactor",
- "serde_json",
- "storage",
- "syntax-ts",
+ "language-levels-domain",
 ]
 
 [[package]]
@@ -5427,12 +6146,15 @@ name = "language-servers"
 version = "0.0.0"
 dependencies = [
  "code-intelligence",
+ "code-quality",
  "command-model",
  "document",
  "extensions",
  "flate2",
  "i18n",
  "kernel",
+ "language-servers-domain",
+ "language-servers-infra",
  "lsp-client",
  "refactor",
  "render-api",
@@ -5447,6 +6169,17 @@ dependencies = [
  "ui-kit",
  "workbench-model",
  "workspace",
+]
+
+[[package]]
+name = "language-servers-domain"
+version = "0.0.0"
+
+[[package]]
+name = "language-servers-infra"
+version = "0.0.0"
+dependencies = [
+ "language-servers-domain",
 ]
 
 [[package]]
@@ -5484,6 +6217,19 @@ name = "lazy_static"
 version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "20870f649af7073d53e38067b2a84312175d56ea15217e1b15bc83506ec50afb"
+
+[[package]]
+name = "left-behind"
+version = "0.0.0"
+dependencies = [
+ "i18n",
+ "process",
+ "process-registry",
+ "storage",
+ "sysinfo",
+ "tracing",
+ "workbench-model",
+]
 
 [[package]]
 name = "libc"
@@ -5547,6 +6293,26 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d4a5ff6bcca6c4867b1c4fd4ef63e4db7436ef363e0ad7531d1558856bae64f4"
 
 [[package]]
+name = "linkme"
+version = "0.3.38"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "10a4e12fd3f6b22d5bc28beccac0f53bb35db4a897c6ddb709c4a0161f72eb6e"
+dependencies = [
+ "linkme-impl",
+]
+
+[[package]]
+name = "linkme-impl"
+version = "0.3.38"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "22cd04c256b1cd686a45898c8fd150c79b801d96a3eb7bae1075f9eb3b4b85c1"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 3.0.9",
+]
+
+[[package]]
 name = "linux-raw-sys"
 version = "0.4.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5582,12 +6348,14 @@ dependencies = [
  "i18n",
  "icons",
  "kernel",
+ "reactive",
  "render-api",
  "settings-model",
  "text-layout",
  "tracing",
  "ui-components",
  "ui-kit",
+ "uuid",
  "version-control",
  "workbench-model",
 ]
@@ -5617,6 +6385,8 @@ dependencies = [
  "i18n",
  "icons",
  "kernel",
+ "log-viewer-domain",
+ "log-viewer-infra",
  "logging",
  "render-api",
  "serde_json",
@@ -5626,6 +6396,17 @@ dependencies = [
  "ui-kit",
  "uuid",
  "workbench-model",
+]
+
+[[package]]
+name = "log-viewer-domain"
+version = "0.0.0"
+
+[[package]]
+name = "log-viewer-infra"
+version = "0.0.0"
+dependencies = [
+ "log-viewer-domain",
 ]
 
 [[package]]
@@ -5680,6 +6461,38 @@ dependencies = [
 ]
 
 [[package]]
+name = "lsp-server"
+version = "1.0.0-beta.35"
+dependencies = [
+ "code-intelligence",
+ "document",
+ "extensions",
+ "fw-htmx",
+ "fw-laravel",
+ "fw-react",
+ "fw-symfony",
+ "fw-vue",
+ "fw-yii",
+ "i18n",
+ "indexer",
+ "kernel",
+ "lang-blade",
+ "lang-css",
+ "lang-html",
+ "lang-javascript",
+ "lang-php",
+ "lang-sql",
+ "lang-twig",
+ "languages",
+ "lsp-client",
+ "lsp-protocol",
+ "refactor",
+ "serde_json",
+ "storage",
+ "syntax-ts",
+]
+
+[[package]]
 name = "lzma-rust2"
 version = "0.25.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5720,6 +6533,7 @@ dependencies = [
 name = "mcp"
 version = "0.0.0"
 dependencies = [
+ "kernel",
  "serde_json",
  "workbench-model",
 ]
@@ -5733,8 +6547,8 @@ dependencies = [
  "i18n",
  "kernel",
  "mcp",
+ "mcp-server-domain",
  "mcp-transport",
- "process",
  "secrets",
  "serde_json",
  "settings-model",
@@ -5743,9 +6557,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "mcp-server-domain"
+version = "0.0.0"
+
+[[package]]
 name = "mcp-transport"
 version = "0.0.0"
 dependencies = [
+ "agents",
+ "process",
  "serde_json",
 ]
 
@@ -6746,9 +7566,25 @@ dependencies = [
  "files",
  "i18n",
  "kernel",
+ "path-marks-domain",
+ "path-marks-infra",
  "settings-model",
  "tracing",
  "workbench-model",
+ "workspace",
+]
+
+[[package]]
+name = "path-marks-domain"
+version = "0.0.0"
+
+[[package]]
+name = "path-marks-infra"
+version = "0.0.0"
+dependencies = [
+ "files",
+ "kernel",
+ "path-marks-domain",
  "workspace",
 ]
 
@@ -6920,6 +7756,7 @@ name = "pinned-downloads"
 version = "0.0.0"
 dependencies = [
  "flate2",
+ "kernel",
  "lzma-rust2",
  "ring",
  "ureq",
@@ -7274,6 +8111,7 @@ dependencies = [
 name = "process"
 version = "0.0.0"
 dependencies = [
+ "kernel",
  "libc",
  "sysinfo",
 ]
@@ -7295,6 +8133,7 @@ dependencies = [
 name = "process-stats"
 version = "0.0.0"
 dependencies = [
+ "kernel",
  "libc",
  "sysinfo",
  "windows-sys 0.59.0",
@@ -7326,6 +8165,7 @@ dependencies = [
  "process-stats",
  "profiling 0.0.0",
  "profiling-collect",
+ "reactive",
  "render-api",
  "storage",
  "text-layout",
@@ -7370,6 +8210,8 @@ dependencies = [
  "i18n",
  "icons",
  "kernel",
+ "project-switcher-domain",
+ "project-switcher-infra",
  "render-api",
  "text-layout",
  "tracing",
@@ -7377,6 +8219,17 @@ dependencies = [
  "ui-kit",
  "version-control",
  "workbench-model",
+]
+
+[[package]]
+name = "project-switcher-domain"
+version = "0.0.0"
+
+[[package]]
+name = "project-switcher-infra"
+version = "0.0.0"
+dependencies = [
+ "project-switcher-domain",
 ]
 
 [[package]]
@@ -7391,6 +8244,9 @@ dependencies = [
  "i18n",
  "icons",
  "kernel",
+ "project-tree-domain",
+ "project-tree-infra",
+ "reactive",
  "refactor",
  "render-api",
  "text-layout",
@@ -7402,6 +8258,17 @@ dependencies = [
  "version-control",
  "workbench-model",
  "workspace",
+]
+
+[[package]]
+name = "project-tree-domain"
+version = "0.0.0"
+
+[[package]]
+name = "project-tree-infra"
+version = "0.0.0"
+dependencies = [
+ "project-tree-domain",
 ]
 
 [[package]]
@@ -7435,6 +8302,7 @@ dependencies = [
  "miniz_oxide 0.8.9",
  "polling",
  "process",
+ "secrets",
  "terminal-session",
  "tracing",
  "windows-sys 0.59.0",
@@ -7465,14 +8333,29 @@ dependencies = [
  "command-model",
  "document",
  "extensions",
- "files",
  "i18n",
  "kernel",
  "process",
+ "quality-domain",
+ "quality-infra",
  "settings-model",
  "tracing",
  "workbench-model",
  "workspace",
+]
+
+[[package]]
+name = "quality-domain"
+version = "0.0.0"
+
+[[package]]
+name = "quality-infra"
+version = "0.0.0"
+dependencies = [
+ "code-quality",
+ "files",
+ "process",
+ "quality-domain",
 ]
 
 [[package]]
@@ -7574,6 +8457,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "reactive"
+version = "0.0.0"
+dependencies = [
+ "kernel",
+]
+
+[[package]]
 name = "read-fonts"
 version = "0.37.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7655,12 +8545,26 @@ dependencies = [
  "i18n",
  "icons",
  "kernel",
+ "reactive",
  "refactor",
+ "refactoring-domain",
+ "refactoring-infra",
  "render-api",
  "text-layout",
  "ui-components",
  "ui-kit",
  "workbench-model",
+]
+
+[[package]]
+name = "refactoring-domain"
+version = "0.0.0"
+
+[[package]]
+name = "refactoring-infra"
+version = "0.0.0"
+dependencies = [
+ "refactoring-domain",
 ]
 
 [[package]]
@@ -7704,6 +8608,8 @@ dependencies = [
  "icons",
  "kernel",
  "languages",
+ "relax-domain",
+ "relax-infra",
  "render-api",
  "render-software",
  "settings-model",
@@ -7712,6 +8618,17 @@ dependencies = [
  "ui-components",
  "ui-kit",
  "workbench-model",
+]
+
+[[package]]
+name = "relax-domain"
+version = "0.0.0"
+
+[[package]]
+name = "relax-infra"
+version = "0.0.0"
+dependencies = [
+ "relax-domain",
 ]
 
 [[package]]
@@ -7732,6 +8649,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "remote-local"
+version = "0.0.0"
+dependencies = [
+ "dirs",
+ "files",
+ "kernel",
+ "remote-projects-domain",
+]
+
+[[package]]
 name = "remote-projects"
 version = "0.0.0"
 dependencies = [
@@ -7742,14 +8669,16 @@ dependencies = [
  "dirs",
  "document",
  "extensions",
- "files",
  "fs-local",
  "i18n",
  "icons",
  "kernel",
  "md-5",
+ "reactive",
  "remote",
  "remote-ftp",
+ "remote-local",
+ "remote-projects-domain",
  "remote-sftp",
  "render-api",
  "secrets",
@@ -7767,6 +8696,10 @@ dependencies = [
  "workbench-model",
  "workspace",
 ]
+
+[[package]]
+name = "remote-projects-domain"
+version = "0.0.0"
 
 [[package]]
 name = "remote-sftp"
@@ -7958,10 +8891,23 @@ dependencies = [
  "icons",
  "kernel",
  "render-api",
+ "running-work-domain",
+ "running-work-infra",
  "text-layout",
  "ui-components",
  "ui-kit",
  "workbench-model",
+]
+
+[[package]]
+name = "running-work-domain"
+version = "0.0.0"
+
+[[package]]
+name = "running-work-infra"
+version = "0.0.0"
+dependencies = [
+ "running-work-domain",
 ]
 
 [[package]]
@@ -8480,10 +9426,23 @@ dependencies = [
  "icons",
  "kernel",
  "render-api",
+ "services-panel-domain",
+ "services-panel-infra",
  "text-layout",
  "ui-components",
  "ui-kit",
  "workbench-model",
+]
+
+[[package]]
+name = "services-panel-domain"
+version = "0.0.0"
+
+[[package]]
+name = "services-panel-infra"
+version = "0.0.0"
+dependencies = [
+ "services-panel-domain",
 ]
 
 [[package]]
@@ -8697,10 +9656,23 @@ dependencies = [
  "i18n",
  "kernel",
  "sleep",
+ "sleep-timer-domain",
+ "sleep-timer-infra",
  "tracing",
  "ui-components",
  "version-control",
  "workbench-model",
+]
+
+[[package]]
+name = "sleep-timer-domain"
+version = "0.0.0"
+
+[[package]]
+name = "sleep-timer-infra"
+version = "0.0.0"
+dependencies = [
+ "sleep-timer-domain",
 ]
 
 [[package]]
@@ -8953,12 +9925,26 @@ dependencies = [
  "icons",
  "kernel",
  "languages",
+ "reactive",
  "render-api",
+ "structure-domain",
+ "structure-infra",
  "text-layout",
  "ui-components",
  "ui-kit",
  "workbench-model",
  "workspace",
+]
+
+[[package]]
+name = "structure-domain"
+version = "0.0.0"
+
+[[package]]
+name = "structure-infra"
+version = "0.0.0"
+dependencies = [
+ "structure-domain",
 ]
 
 [[package]]
@@ -9130,14 +10116,33 @@ dependencies = [
  "kernel",
  "languages",
  "process-stats",
+ "reactive",
  "render-api",
  "settings-model",
+ "task-manager-domain",
+ "task-manager-infra",
  "text-layout",
  "tracing",
  "ui-components",
  "ui-kit",
  "uuid",
  "workbench-model",
+]
+
+[[package]]
+name = "task-manager-domain"
+version = "0.0.0"
+dependencies = [
+ "i18n",
+ "kernel",
+ "workbench-model",
+]
+
+[[package]]
+name = "task-manager-infra"
+version = "0.0.0"
+dependencies = [
+ "task-manager-domain",
 ]
 
 [[package]]
@@ -9183,13 +10188,12 @@ dependencies = [
  "i18n",
  "icons",
  "kernel",
- "miniz_oxide 0.8.9",
  "process",
  "process-stats",
  "pty",
  "render-api",
- "secrets",
  "settings-model",
+ "terminal-panel-domain",
  "terminal-session",
  "text-layout",
  "theming",
@@ -9198,6 +10202,10 @@ dependencies = [
  "ui-kit",
  "workbench-model",
 ]
+
+[[package]]
+name = "terminal-panel-domain"
+version = "0.0.0"
 
 [[package]]
 name = "terminal-session"
@@ -9240,10 +10248,23 @@ dependencies = [
  "languages",
  "render-api",
  "settings-model",
+ "theme-decorations-domain",
+ "theme-decorations-infra",
  "theming",
  "tracing",
  "ui-components",
  "workbench-model",
+]
+
+[[package]]
+name = "theme-decorations-domain"
+version = "0.0.0"
+
+[[package]]
+name = "theme-decorations-infra"
+version = "0.0.0"
+dependencies = [
+ "theme-decorations-domain",
 ]
 
 [[package]]
@@ -9257,13 +10278,27 @@ dependencies = [
  "i18n",
  "icons",
  "kernel",
+ "reactive",
  "render-api",
  "text-layout",
+ "theme-studio-domain",
+ "theme-studio-infra",
  "theming",
  "ui-components",
  "ui-kit",
  "uuid",
  "workbench-model",
+]
+
+[[package]]
+name = "theme-studio-domain"
+version = "0.0.0"
+
+[[package]]
+name = "theme-studio-infra"
+version = "0.0.0"
+dependencies = [
+ "theme-studio-domain",
 ]
 
 [[package]]
@@ -9273,10 +10308,23 @@ dependencies = [
  "extensions",
  "kernel",
  "serde",
+ "themes-builtin-domain",
+ "themes-builtin-infra",
  "theming",
  "thiserror 2.0.21",
  "toml 1.1.8+spec-1.1.0",
  "tracing",
+]
+
+[[package]]
+name = "themes-builtin-domain"
+version = "0.0.0"
+
+[[package]]
+name = "themes-builtin-infra"
+version = "0.0.0"
+dependencies = [
+ "themes-builtin-domain",
 ]
 
 [[package]]
@@ -10012,6 +11060,7 @@ dependencies = [
  "command-model",
  "contracts",
  "diff",
+ "extensions",
  "extractors",
  "flate2",
  "i18n",
@@ -10182,8 +11231,21 @@ dependencies = [
  "tracing",
  "ui-components",
  "ui-kit",
+ "updates-domain",
+ "updates-infra",
  "version-control",
  "workbench-model",
+]
+
+[[package]]
+name = "updates-domain"
+version = "0.0.0"
+
+[[package]]
+name = "updates-infra"
+version = "0.0.0"
+dependencies = [
+ "updates-domain",
 ]
 
 [[package]]
@@ -10319,6 +11381,7 @@ dependencies = [
  "icons",
  "kernel",
  "mcp",
+ "reactive",
  "refactor",
  "render-api",
  "serde_json",
@@ -10326,10 +11389,15 @@ dependencies = [
  "tracing",
  "ui-components",
  "ui-kit",
+ "vcs-git-domain",
  "version-control",
  "workbench-model",
  "workspace",
 ]
+
+[[package]]
+name = "vcs-git-domain"
+version = "0.0.0"
 
 [[package]]
 name = "vector-tiles"
@@ -10371,9 +11439,9 @@ dependencies = [
  "extensions",
  "i18n",
  "icons",
- "image-decode",
  "kernel",
  "languages",
+ "reactive",
  "render-api",
  "serde_json",
  "settings-model",
@@ -10381,7 +11449,17 @@ dependencies = [
  "tracing",
  "ui-components",
  "ui-kit",
+ "viewer-charts-infra",
  "workbench-model",
+]
+
+[[package]]
+name = "viewer-charts-infra"
+version = "0.0.0"
+dependencies = [
+ "data-tables",
+ "image-decode",
+ "kernel",
 ]
 
 [[package]]
@@ -10395,11 +11473,26 @@ dependencies = [
  "image-decode",
  "kernel",
  "languages",
+ "reactive",
  "render-api",
  "text-layout",
  "ui-components",
  "ui-kit",
+ "viewer-image-domain",
+ "viewer-image-infra",
  "workbench-model",
+]
+
+[[package]]
+name = "viewer-image-domain"
+version = "0.0.0"
+
+[[package]]
+name = "viewer-image-infra"
+version = "0.0.0"
+dependencies = [
+ "image-decode",
+ "viewer-image-domain",
 ]
 
 [[package]]
@@ -10417,6 +11510,7 @@ dependencies = [
  "kernel",
  "lzma-rust2",
  "pulldown-cmark",
+ "reactive",
  "render-api",
  "settings-model",
  "tex",
@@ -10713,7 +11807,20 @@ dependencies = [
  "tracing",
  "version-control",
  "web-engine",
+ "web-engine-install-domain",
+ "web-engine-install-infra",
  "workbench-model",
+]
+
+[[package]]
+name = "web-engine-install-domain"
+version = "0.0.0"
+
+[[package]]
+name = "web-engine-install-infra"
+version = "0.0.0"
+dependencies = [
+ "web-engine-install-domain",
 ]
 
 [[package]]
@@ -11540,8 +12647,10 @@ dependencies = [
  "code-intelligence",
  "code-quality",
  "command-model",
+ "contracts",
  "diff",
  "document",
+ "extensions",
  "kernel",
  "refactor",
  "settings-model",

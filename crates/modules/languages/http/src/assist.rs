@@ -5,11 +5,12 @@
 //! what's read already; a folder read for the first time (or again, a moment after) wakes
 //! the app and bumps its generation, so a list open is made again.
 
+use kernel::sync::Locked;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use code_intelligence::{AssistContext, DocumentAssist, FrameworkCompletion};
@@ -30,9 +31,11 @@ struct Read {
 
 #[derive(Debug, Default)]
 pub struct Completion {
+    // shared with workers: what the workers read, kept for the completions, which only
+    // copy an `Arc` out (the disk is read on the worker, never under the lock).
     /// The `.http` file's folder → its environments.
     read: Arc<Mutex<HashMap<PathBuf, Read>>>,
-    /// Folders being read now.
+    // shared with workers: the folders a worker reads now (none read twice at once).
     reading: Arc<Mutex<Vec<PathBuf>>>,
     generation: Arc<AtomicU64>,
 }
@@ -43,7 +46,7 @@ impl Completion {
     fn environments(&self, file: &Path, root: Option<&Path>) -> Arc<Environments> {
         let folder = file.parent().map_or_else(PathBuf::new, Path::to_path_buf);
         let known = {
-            let read = self.read.lock().unwrap_or_else(PoisonError::into_inner);
+            let read = self.read.locked();
             read.get(&folder).map(|r| (r.at.elapsed() < FRESH, Arc::clone(&r.environments)))
         };
         if known.as_ref().is_none_or(|(fresh, _)| !fresh) {
@@ -54,7 +57,7 @@ impl Completion {
 
     fn read_in_background(&self, file: PathBuf, folder: PathBuf, root: Option<PathBuf>) {
         {
-            let mut reading = self.reading.lock().unwrap_or_else(PoisonError::into_inner);
+            let mut reading = self.reading.locked();
             if reading.contains(&folder) {
                 return;
             }
@@ -65,7 +68,7 @@ impl Completion {
         kernel::work::run(THREAD, move || {
             let environments = http_environments::of(&file, root.as_deref());
             let changed = {
-                let mut read = read.lock().unwrap_or_else(PoisonError::into_inner);
+                let mut read = read.locked();
                 let before = read.get(&folder).map(|r| Arc::clone(&r.environments));
                 let changed = before.is_none_or(|b| *b != environments);
                 read.insert(
@@ -74,7 +77,7 @@ impl Completion {
                 );
                 changed
             };
-            reading.lock().unwrap_or_else(PoisonError::into_inner).retain(|f| *f != folder);
+            reading.locked().retain(|f| *f != folder);
             if changed {
                 generation.fetch_add(1, Ordering::Release);
                 workbench_model::app_wide::wake();
@@ -130,7 +133,7 @@ impl DocumentAssist for Completion {
         "http-requests"
     }
 
-    fn languages(&self) -> &'static [&'static str] {
+    fn languages(&self) -> &[&'static str] {
         &[crate::ID]
     }
 
@@ -159,7 +162,7 @@ impl DocumentAssist for Completion {
     fn hover(&self, at: &AssistContext<'_>) -> Option<code_intelligence::HoverInfo> {
         let (range, name) = crate::hover::variable_at(at.text, at.offset)?;
         let environments = self.environments(at.path, at.root);
-        Some(crate::hover::card(at.text, name, range, &environments))
+        Some(crate::hover::card((at.text, name), (range, &environments)))
     }
 
     fn generation(&self, _project: Option<kernel::ProjectId>) -> u64 {

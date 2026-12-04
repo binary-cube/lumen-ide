@@ -1,0 +1,280 @@
+[package]
+name = "app"
+description = "Composition root: wires every context, module and driver together."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+repository.workspace = true
+
+# The binary is named after `brand.toml`'s `id` (checked by `cargo xtask check-deps`).
+[[bin]]
+name = "lumen"
+path = "src/main.rs"
+
+[dependencies]
+# The modules: written by `cargo xtask modules` from modules.toml (change it there).
+lang-html = { workspace = true, optional = true }
+lang-javascript = { workspace = true, optional = true }
+lang-css = { workspace = true, optional = true }
+lang-scss = { workspace = true, optional = true }
+lang-json = { workspace = true, optional = true }
+lang-yaml = { workspace = true, optional = true }
+lang-sql = { workspace = true, optional = true }
+lang-cpp = { workspace = true, optional = true }
+lang-lua = { workspace = true, optional = true }
+lang-zig = { workspace = true, optional = true }
+lang-bash = { workspace = true, optional = true }
+lang-toml = { workspace = true, optional = true }
+lang-markdown = { workspace = true, optional = true }
+lang-dockerfile = { workspace = true, optional = true }
+lang-dotenv = { workspace = true, optional = true }
+lang-http = { workspace = true, optional = true }
+http-client = { workspace = true, optional = true }
+lang-php = { workspace = true, optional = true }
+lang-twig = { workspace = true, optional = true }
+lang-blade = { workspace = true, optional = true }
+file-icons = { workspace = true, optional = true }
+icon-packs = { workspace = true, optional = true }
+themes-builtin = { workspace = true, optional = true }
+theme-decorations = { workspace = true, optional = true }
+language-servers = { workspace = true, optional = true }
+quality = { workspace = true, optional = true }
+viewer-image = { workspace = true, optional = true }
+viewer-charts = { workspace = true, optional = true }
+viewer-markdown = { workspace = true, optional = true }
+emmet = { workspace = true, optional = true }
+structure = { workspace = true, optional = true }
+colors = { workspace = true, optional = true }
+language-levels = { workspace = true, optional = true }
+canvas = { workspace = true, optional = true }
+diagrams = { workspace = true, optional = true }
+compare = { workspace = true, optional = true }
+vcs-git = { workspace = true, optional = true }
+local-history = { workspace = true, optional = true }
+folder-sizes = { workspace = true, optional = true }
+remote-projects = { workspace = true, optional = true }
+database-explorer = { workspace = true, optional = true }
+database-console = { workspace = true, optional = true }
+data-extractors = { workspace = true, optional = true }
+database-sqlite = { workspace = true, optional = true }
+database-csv = { workspace = true, optional = true }
+database-postgres = { workspace = true, optional = true }
+database-mysql = { workspace = true, optional = true }
+database-external = { workspace = true, optional = true }
+database-diagram = { workspace = true, optional = true }
+diagram-editor = { workspace = true, optional = true }
+diagram-files = { workspace = true, optional = true }
+diagram-web = { workspace = true, optional = true }
+task-manager = { workspace = true, optional = true }
+relax = { workspace = true, optional = true }
+path-marks = { workspace = true, optional = true }
+keep-awake = { workspace = true, optional = true }
+profiler = { workspace = true, optional = true }
+updates = { workspace = true, optional = true }
+web-engine-install = { workspace = true, optional = true }
+log-viewer = { workspace = true, optional = true }
+project-switcher = { workspace = true, optional = true }
+focus-mode = { workspace = true, optional = true }
+running-work = { workspace = true, optional = true }
+sleep-timer = { workspace = true, optional = true }
+terminal-panel = { workspace = true, optional = true }
+agent-claude = { workspace = true, optional = true }
+agent-cline = { workspace = true, optional = true }
+agent-planned = { workspace = true, optional = true }
+agent-sessions = { workspace = true, optional = true }
+mcp-server = { workspace = true, optional = true }
+services-panel = { workspace = true, optional = true }
+project-tree = { workspace = true, optional = true }
+indexing = { workspace = true, optional = true }
+refactoring = { workspace = true, optional = true }
+theme-studio = { workspace = true, optional = true }
+binary-files = { workspace = true, optional = true }
+fw-symfony = { workspace = true, optional = true }
+fw-laravel = { workspace = true, optional = true }
+fw-yii = { workspace = true, optional = true }
+fw-htmx = { workspace = true, optional = true }
+fw-react = { workspace = true, optional = true }
+fw-vue = { workspace = true, optional = true }
+# (the modules' end)
+kernel.workspace = true
+# The editor's work under the window (symbols, frameworks, the disk, queries, refactorings).
+editor-services.workspace = true
+# What an earlier run left running, asked about after a crash.
+left-behind.workspace = true
+# The app's updates: the helper that puts one in place as the app quits (plan 84f).
+self-update.workspace = true
+# The app's own folders (the web engine's data).
+files.workspace = true
+process-stats.workspace = true
+# The programs it starts, noted for after a crash (plan 83).
+process.workspace = true
+process-registry.workspace = true
+uuid.workspace = true
+interprocess.workspace = true
+workspace.workspace = true
+document.workspace = true
+languages.workspace = true
+code-intelligence.workspace = true
+theming.workspace = true
+terminal-session.workspace = true
+workbench-model.workspace = true
+command-model.workspace = true
+settings-model.workspace = true
+code-quality.workspace = true
+extensions.workspace = true
+render-api.workspace = true
+text-layout.workspace = true
+render-wgpu.workspace = true
+render-software.workspace = true
+platform-api.workspace = true
+web-engine.workspace = true
+platform-winit.workspace = true
+ui-kit.workspace = true
+ui-workbench.workspace = true
+image-decode.workspace = true
+fs-local.workspace = true
+syntax-ts.workspace = true
+storage.workspace = true
+text-search.workspace = true
+embed.workspace = true
+i18n.workspace = true
+diff.workspace = true
+version-control.workspace = true
+refactor.workspace = true
+extractors.workspace = true
+database.workspace = true
+remote.workspace = true
+# The modules' figures for a profile recording, registered for the recorder.
+contracts.workspace = true
+agent-chat.workspace = true
+mcp.workspace = true
+secrets.workspace = true
+agents.workspace = true
+# The fake language server the snapshots run (`--fake-language-server`).
+lsp-client = { workspace = true, optional = true }
+history.workspace = true
+icons.workspace = true
+toml.workspace = true
+serde.workspace = true
+anyhow.workspace = true
+dirs.workspace = true
+sysinfo.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+logging.workspace = true
+
+
+# `build.rs`: the icon and the version information inside the Windows executable.
+[build-dependencies]
+embed-resource = "3"
+
+[dev-dependencies]
+kernel = { workspace = true, features = ["test-clock"] }
+lsp-client = { workspace = true, features = ["fake"] }
+# The engines' comparison's probes and answers (`tools/lsp-compare`).
+serde_json.workspace = true
+# A GPU without a window: a page of the app's engine drawn in a test.
+render-wgpu = { workspace = true, features = ["offscreen"] }
+
+[features]
+# Every module built (written by `cargo xtask modules` from modules.toml).
+default = [
+    "lang-html",
+    "lang-javascript",
+    "lang-css",
+    "lang-scss",
+    "lang-json",
+    "lang-yaml",
+    "lang-sql",
+    "lang-cpp",
+    "lang-lua",
+    "lang-zig",
+    "lang-bash",
+    "lang-toml",
+    "lang-markdown",
+    "lang-dockerfile",
+    "lang-dotenv",
+    "lang-http",
+    "http-client",
+    "lang-php",
+    "lang-twig",
+    "lang-blade",
+    "file-icons",
+    "icon-packs",
+    "themes-builtin",
+    "theme-decorations",
+    "language-servers",
+    "quality",
+    "viewer-image",
+    "viewer-charts",
+    "viewer-markdown",
+    "emmet",
+    "structure",
+    "colors",
+    "language-levels",
+    "canvas",
+    "diagrams",
+    "compare",
+    "vcs-git",
+    "local-history",
+    "folder-sizes",
+    "remote-projects",
+    "database-explorer",
+    "database-console",
+    "data-extractors",
+    "database-sqlite",
+    "database-csv",
+    "database-postgres",
+    "database-mysql",
+    "database-external",
+    "database-diagram",
+    "diagram-editor",
+    "diagram-files",
+    "diagram-web",
+    "task-manager",
+    "relax",
+    "path-marks",
+    "keep-awake",
+    "profiler",
+    "updates",
+    "web-engine-install",
+    "log-viewer",
+    "project-switcher",
+    "focus-mode",
+    "running-work",
+    "sleep-timer",
+    "terminal-panel",
+    "agent-claude",
+    "agent-cline",
+    "agent-planned",
+    "agent-sessions",
+    "mcp-server",
+    "services-panel",
+    "project-tree",
+    "indexing",
+    "refactoring",
+    "theme-studio",
+    "binary-files",
+    "fw-symfony",
+    "fw-laravel",
+    "fw-yii",
+    "fw-htmx",
+    "fw-react",
+    "fw-vue",
+]
+# (the default's end)
+# `--snapshot`: the screens rendered into PNGs (visual checks, `scripts/ui-snapshots.sh`);
+# not in the builds handed out.
+snapshot = ["agent-chat/snapshot", "database-explorer?/snapshot", "remote-projects?/snapshot", "database-console?/snapshot", "services-panel?/snapshot", "task-manager?/snapshot", "keep-awake?/snapshot", "terminal-panel?/snapshot", "relax?/snapshot", "dep:lsp-client", "lsp-client/fake", "render-wgpu/offscreen"]
+# The system's allocator on Windows too, instead of mimalloc (to compare them).
+system-allocator = []
+
+# mimalloc on Windows only (see `main.rs`).
+[target.'cfg(windows)'.dependencies]
+mimalloc.workspace = true
+libmimalloc-sys.workspace = true
+
+[lints]
+workspace = true

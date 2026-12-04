@@ -1,0 +1,38 @@
+# The module's texts (see i18n::module_texts!): its sections here, the app's in the core.
+
+[hover]
+variable = "Variabilă"
+variable_assigned = "Din {code}"
+variable_iterated = "Un element din {code}"
+variable_caught = "Excepția prinsă"
+variable_parameter = "Un parametru"
+variable_documented = "Cum spune @var-ul ei"
+variable_narrowed = "Verificată: instanceof {code}"
+
+[quality]
+not_formatted = "Neformatat ({rules})"
+
+[phpdoc]
+param = "parametru: tip $nume descriere"
+return = "tipul întors"
+var = "tipul variabilei / proprietății"
+throws = "excepție aruncată"
+deprecated = "învechit"
+see = "referință"
+since = "versiune"
+author = "autor"
+inheritDoc = "documentația părintelui"
+property = "proprietate magică"
+property_read = "proprietate magică, doar citire"
+property_write = "proprietate magică, doar scriere"
+method = "metodă magică"
+template = "tip generic"
+extends = "părinte generic"
+implements = "interfață generică"
+internal = "uz intern"
+todo = "de făcut"
+link = "URL"
+mixin = "membrii altei clase"
+psalm_param = "Psalm"
+phpstan_param = "PHPStan"
+phpstan_return = "PHPStan"

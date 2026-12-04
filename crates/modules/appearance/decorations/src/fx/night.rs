@@ -37,7 +37,7 @@ pub fn matrix_layout(e: &EffectSpec, window: Rect, scale: f32) -> (f32, Vec<Colu
 
 /// Where a column's head is at `time` (in cells from the top; it wraps after the window
 /// and a gap), for `rows` cells down the window.
-pub fn matrix_head(col: &Column, rows: f32, time: f32, speed: f32) -> f32 {
+pub fn matrix_head(col: &Column, rows: f32, (time, speed): (f32, f32)) -> f32 {
     let cycle = rows + f32::from(col.trail) + 6.0 + 10.0 * hash(col.seed * 13 + 9);
     let cells_per_sec = (4.0 + 16.0 * speed) * col.rate;
     (col.phase * cycle + time * cells_per_sec).rem_euclid(cycle)
@@ -83,7 +83,7 @@ impl MatrixPainter {
         let rows = (f.window.size.height / cell).ceil();
         let n = self.keys.len() as u32;
         for col in &self.columns {
-            let head = matrix_head(col, rows, f.time, e.speed);
+            let head = matrix_head(col, rows, (f.time, e.speed));
             let base = e.colors.get(usize::from(col.color)).copied().unwrap_or(Rgba::WHITE);
             let trail = f32::from(col.trail);
             let head_row = head.floor();
@@ -93,7 +93,7 @@ impl MatrixPainter {
                     continue;
                 }
                 let y = f.window.min_y() + row * cell;
-                let r = Rect::new(col.x, y, cell, cell);
+                let r = Rect::new((col.x, y), (cell, cell));
                 if hidden(&r, f.covered) {
                     continue;
                 }
@@ -158,7 +158,11 @@ pub fn star_layout(e: &EffectSpec, window: Rect, scale: f32) -> Vec<Star> {
 }
 
 /// A star at `time`: its middle, its diameter (physical) and its brightness (0..1).
-pub fn star_at(s: &Star, e: &EffectSpec, window: Rect, scale: f32, time: f32) -> (Point, f32, f32) {
+pub fn star_at(
+    (s, e): (&Star, &EffectSpec),
+    (window, scale): (Rect, f32),
+    time: f32,
+) -> (Point, f32, f32) {
     let size = 0.5 + e.size;
     if e.style == "drift" {
         let speed = (0.004 + 0.03 * e.speed) * (0.4 + s.depth);
@@ -196,14 +200,14 @@ impl StarPainter {
     pub fn paint(&self, e: &EffectSpec, f: &FxFrame<'_>, layer: &mut Layer) {
         let warp = e.style != "drift";
         for s in &self.stars {
-            let (p, d, level) = star_at(s, e, f.window, f.scale, f.time);
-            let r = Rect::new(p.x - d, p.y - d, 2.0 * d, 2.0 * d);
+            let (p, d, level) = star_at((s, e), (f.window, f.scale), f.time);
+            let r = Rect::new((p.x - d, p.y - d), (2.0 * d, 2.0 * d));
             if hidden(&r, f.covered) || !f.window.contains(p) {
                 continue;
             }
             let c = e.colors.get(usize::from(s.color)).copied().unwrap_or(Rgba::WHITE);
             let alpha = e.opacity * 2.0 * level;
-            dot(layer, p, d, c.with_alpha(alpha.min(1.0)));
+            dot(layer, (p, d), c.with_alpha(alpha.min(1.0)));
             // A short streak behind the fast ones.
             if warp && e.speed > 0.3 && d > 1.6 * f.scale {
                 let cx = f.window.min_x() + f.window.size.width / 2.0;
@@ -211,7 +215,7 @@ impl StarPainter {
                 for k in 1..3 {
                     let t = 1.0 - 0.035 * k as f32 * (0.5 + e.speed);
                     let q = Point::new(cx + (p.x - cx) * t, cy + (p.y - cy) * t);
-                    dot(layer, q, d * 0.8, c.with_alpha((alpha * (0.45 / k as f32)).min(1.0)));
+                    dot(layer, (q, d * 0.8), c.with_alpha((alpha * (0.45 / k as f32)).min(1.0)));
                 }
             }
         }
@@ -258,7 +262,7 @@ impl AuroraPainter {
         self.bands = (0..n)
             .map(|b| {
                 let c = e.colors[b % e.colors.len().max(1)];
-                image(art::aurora_band(w, h, c, b as u32 + 1))
+                image(art::aurora_band((w, h), c, b as u32 + 1))
             })
             .collect();
         self.art_key = Some(key);
@@ -276,9 +280,9 @@ impl AuroraPainter {
             let opacity = e.opacity * breathe * if b == 0 { 1.0 } else { 0.75 };
             let mut x = f.window.min_x() - offset;
             while x < f.window.max_x() {
-                let r = Rect::new(x, y, w, h);
+                let r = Rect::new((x, y), (w, h));
                 if !hidden(&r, f.covered) {
-                    push(layer, image, r, opacity);
+                    push(layer, (image, r), opacity);
                 }
                 x += w;
             }
@@ -322,7 +326,7 @@ pub fn fly_layout(e: &EffectSpec, window: Rect, scale: f32) -> Vec<Fly> {
 }
 
 /// A firefly at `time`: its middle and how brightly it glows (0..1).
-pub fn fly_at(fl: &Fly, e: &EffectSpec, window: Rect, time: f32) -> (Point, f32) {
+pub fn fly_at((fl, e): (&Fly, &EffectSpec), window: Rect, time: f32) -> (Point, f32) {
     let t = time * (0.4 + 1.4 * e.speed);
     let x = window.min_x()
         + fl.x * window.size.width
@@ -360,13 +364,13 @@ impl FlyPainter {
     pub fn paint(&self, e: &EffectSpec, f: &FxFrame<'_>, layer: &mut Layer) {
         for fl in &self.flies {
             let Some(sprite) = self.sprites.get(usize::from(fl.color)) else { continue };
-            let (p, level) = fly_at(fl, e, f.window, f.time);
+            let (p, level) = fly_at((fl, e), f.window, f.time);
             let (w, h) = (sprite.width as f32, sprite.height as f32);
-            let r = Rect::new(p.x - w / 2.0, p.y - h / 2.0, w, h);
+            let r = Rect::new((p.x - w / 2.0, p.y - h / 2.0), (w, h));
             if hidden(&r, f.covered) {
                 continue;
             }
-            push(layer, sprite, r, (e.opacity * 2.0 * level).min(1.0));
+            push(layer, (sprite, r), (e.opacity * 2.0 * level).min(1.0));
         }
     }
 

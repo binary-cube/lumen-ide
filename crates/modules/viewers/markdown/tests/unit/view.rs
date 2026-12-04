@@ -2,6 +2,8 @@ use text_layout::TextSystem;
 use ui_components::Palette;
 
 use super::*;
+use crate::mermaid as mm;
+use ui_components::Zoomable;
 
 fn request() -> DiagramRequest {
     let r = mm::render("graph LR\nA[One] --> B[Two]", &Look::of(&Palette::default()))
@@ -29,15 +31,10 @@ fn copies_as_svg_source_and_picture() {
     );
     // The picture is made on the pool.
     assert!(view.run("diagram.copy-png"));
-    let started = std::time::Instant::now();
-    let action = loop {
-        let (action, _) = view.settle();
-        if let Some(a) = action {
-            break a;
-        }
-        assert!(started.elapsed().as_secs() < 20, "the picture arrives");
-        std::thread::sleep(std::time::Duration::from_millis(10));
-    };
+    let action =
+        kernel::eventually::found("the picture", std::time::Duration::from_secs(20), || {
+            view.settle().0
+        });
     match action {
         ViewerAction::Request(AppRequest::CopyImage { width, height, rgba }) => {
             assert_eq!(rgba.len(), width * height * 4);
@@ -62,19 +59,14 @@ fn saving_asks_for_a_path_named_after_the_title() {
     let path = dir.join("d.svg");
     assert!(view.command(&format!("picked-save:{}", path.display())));
     // Written on the pool, never by the command: told once done.
-    let started = std::time::Instant::now();
-    let notes = loop {
-        let (_, notes) = view.settle();
-        if !notes.is_empty() {
-            break notes;
-        }
-        assert!(started.elapsed().as_secs() < 20, "the file is written");
-        std::thread::sleep(std::time::Duration::from_millis(10));
-    };
+    let notes =
+        kernel::eventually::found("the file written", std::time::Duration::from_secs(20), || {
+            Some(view.settle().1).filter(|notes| !notes.is_empty())
+        });
     assert_eq!(notes.len(), 1);
     assert!(!view.waiting());
     assert!(std::fs::read_to_string(&path).expect("written").starts_with("<svg"));
-    let _ = std::fs::remove_dir_all(&dir);
+    kernel::scratch::remove_all(&dir);
 }
 
 #[test]
@@ -86,7 +78,7 @@ fn the_modal_draws_the_diagram_and_zooms() {
     let mut scene = render_api::Scene::default();
     let palette = Palette::dark();
     let icons = icons::Icons::builtin();
-    let bounds = Rect::new(0.0, 0.0, 900.0, 600.0);
+    let bounds = Rect::new((0.0, 0.0), (900.0, 600.0));
     let mut paint = |view: &mut DiagramView, scene: &mut render_api::Scene| {
         view.paint(ViewerPaint {
             bounds,

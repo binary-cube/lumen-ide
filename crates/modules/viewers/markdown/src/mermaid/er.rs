@@ -25,11 +25,11 @@ pub fn layout(d: &ErDiagram, look: &Look, measure: &mut dyn Measure) -> Scene {
         .map(|e| {
             let mut w = [0.0f32; 4];
             for a in &e.attributes {
-                w[0] = w[0].max(text_size(measure, &a.kind, small, false).0);
-                w[1] = w[1].max(text_size(measure, &a.name, small, false).0);
-                w[2] = w[2].max(text_size(measure, &a.keys.join(", "), small, false).0);
+                w[0] = w[0].max(text_size(measure, &a.kind, (small, false)).0);
+                w[1] = w[1].max(text_size(measure, &a.name, (small, false)).0);
+                w[2] = w[2].max(text_size(measure, &a.keys.join(", "), (small, false)).0);
                 if let Some(c) = &a.comment {
-                    w[3] = w[3].max(text_size(measure, c, small, false).0);
+                    w[3] = w[3].max(text_size(measure, c, (small, false)).0);
                 }
             }
             w
@@ -41,7 +41,7 @@ pub fn layout(d: &ErDiagram, look: &Look, measure: &mut dyn Measure) -> Scene {
         .enumerate()
         .map(|(i, e)| {
             let cols: f32 = columns[i].iter().filter(|w| **w > 0.0).map(|w| w + GAP).sum();
-            let name = text_size(measure, &e.label, size, true).0;
+            let name = text_size(measure, &e.label, (size, true)).0;
             let w = (cols - GAP).max(name) + 2.0 * PAD;
             let h = header
                 + if e.attributes.is_empty() { 0.0 } else { e.attributes.len() as f32 * row + 8.0 };
@@ -70,10 +70,10 @@ pub fn layout(d: &ErDiagram, look: &Look, measure: &mut dyn Measure) -> Scene {
         .collect();
     let g = Graph { direction: d.direction, nodes, edges, groups: Vec::new() };
     let mut scene = Scene::default();
-    graph::draw(&g, look, measure, &mut scene, |scene, n, r| {
+    graph::draw((&g, look), (measure, &mut scene), |scene, n, r| {
         let e = &d.entities[n];
         let h = if e.attributes.is_empty() { r.size.height } else { header };
-        card_frame(scene, r, h, look.fill, look.stroke);
+        card_frame(scene, (r, h), (look.fill, look.stroke));
         let text = |at: Point, s: &str, size: f32, bold: bool, color, anchor| Text {
             at,
             text: s.to_owned(),

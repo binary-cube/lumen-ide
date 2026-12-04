@@ -13,7 +13,8 @@
 //! Directory" makes the project's folder), their files a language of their own — colored and
 //! completed ([`language`]).
 
-pub mod csv_formats;
+mod views;
+pub use views::csv_formats;
 pub mod examples;
 pub mod language;
 pub mod settings;
@@ -86,7 +87,7 @@ pub struct ConfigureCommand;
 
 impl CommandHandler for ConfigureCommand {
     fn run(&self, host: &mut dyn WorkbenchHost) -> bool {
-        csv_formats::ask(host)
+        views::csv_formats::ask(host)
     }
 }
 
@@ -118,7 +119,7 @@ pub fn open_directory(host: &mut dyn WorkbenchHost) -> bool {
             .into_iter()
             .find_map(|t| extractors::Extractor::origin(&t).map(std::path::Path::to_path_buf));
         Box::new(move |host: &mut dyn WorkbenchHost| {
-            opened_directory(host, &dir, made, first, project)
+            opened_directory(host, (&dir, made, first), project)
         })
     }));
     true
@@ -128,9 +129,11 @@ pub fn open_directory(host: &mut dyn WorkbenchHost) -> bool {
 /// its first template.
 fn opened_directory(
     host: &mut dyn WorkbenchHost,
-    dir: &std::path::Path,
-    made: Option<std::io::Result<usize>>,
-    first: Option<std::path::PathBuf>,
+    (dir, made, first): (
+        &std::path::Path,
+        Option<std::io::Result<usize>>,
+        Option<std::path::PathBuf>,
+    ),
     project: Option<kernel::ProjectId>,
 ) {
     use workbench_model::Notification;
@@ -208,7 +211,7 @@ impl ProjectService for ExtractorsService {
         }
         let user = self.user_dir();
         let templates =
-            templates::Templates::new(id, project.root, user.clone(), project.events.clone());
+            templates::Templates::new((id, project.root), (user.clone(), project.events.clone()));
         templates.register();
         templates.reload();
         let mut subscriptions = templates.follow();
@@ -239,6 +242,11 @@ impl Module for DataExtractorsModule {
         &MANIFEST
     }
 
+    /// The extractors the load's modules bring, given to the catalog it keeps.
+    fn joined(&self, loaded: &std::sync::Arc<extensions::Loaded>) {
+        extractors::catalog().set_contributed(loaded.all());
+    }
+
     fn activate(&self, ctx: &mut ModuleContext<'_>) -> Result<(), ModuleError> {
         ctx.contribute(workbench_model::ModuleThreads(&["extractors"]));
         ctx.contribute::<Arc<dyn SettingsContribution>>(Arc::new(settings::ExtractorSettings));
@@ -253,12 +261,17 @@ impl Module for DataExtractorsModule {
             language::TemplateAssist,
         ));
         ctx.contribute::<Arc<dyn ui_components::ViewerProvider>>(Arc::new(
-            csv_formats::FormatsProvider,
+            views::csv_formats::FormatsProvider,
         ));
         let commands: [Spec; 4] = [
             (SAVE, "Save Data Extractor", None, Arc::new(SaveCommand)),
             (CONFIGURE_CSV, "Configure CSV Formats…", Some("table"), Arc::new(ConfigureCommand)),
-            (csv_formats::GIVEN, "CSV Formats Given", None, Arc::new(csv_formats::GivenCommand)),
+            (
+                views::csv_formats::GIVEN,
+                "CSV Formats Given",
+                None,
+                Arc::new(views::csv_formats::GivenCommand),
+            ),
             (
                 OPEN_DIRECTORY,
                 "Go to Extractors Directory",
@@ -284,3 +297,6 @@ mod tests;
 #[cfg(test)]
 #[path = "../tests/unit/memory.rs"]
 mod memory;
+
+// Its texts: `locales/{ro,en}.toml`.
+i18n::module_texts!();

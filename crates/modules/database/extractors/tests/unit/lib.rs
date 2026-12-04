@@ -94,7 +94,7 @@ fn the_extractors_folder_is_made_and_opened_in_the_background() {
     assert!(dir.exists(), "made with its examples");
     assert_eq!(host.opened.len(), 1, "its first template opened");
     assert!(host.opened[0].starts_with(&dir));
-    let _ = std::fs::remove_dir_all(&root);
+    kernel::scratch::remove_all(&root);
 }
 
 #[test]
@@ -135,7 +135,7 @@ fn the_choice_is_kept_in_the_project_s_own_settings() {
 fn the_formats_given_are_saved_and_offered() {
     let mut host = host();
     let mut formats = extractors::CsvFormat::defaults();
-    formats.push(extractors::CsvFormat::new("csv-x", "Hash", "#", true));
+    formats.push(extractors::CsvFormat::new(("csv-x", "Hash"), ("#", true)));
     assert!(csv_formats::give(&mut host, formats.clone()));
     assert_eq!(settings::formats_of(&host.user.get(&settings::CSV_FORMATS)), Some(formats));
     assert!(extractors::catalog().find(None, "csv-x").is_some());

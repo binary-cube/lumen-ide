@@ -1,5 +1,9 @@
 use super::*;
+use crate::application::decorations::DecoMessage;
+use crate::application::decorations::UNASKED;
 use crate::fake::{Decorated, FakeRepository, commit};
+use std::sync::Mutex;
+use version_control::{HeadChanged, Repository};
 use workbench_model::{RefactoringHost, ServicesHost, SystemHost, ViewHost};
 
 fn repo(head: &str, committed: &str) -> FakeRepository {
@@ -90,23 +94,27 @@ fn the_lines_changed_since_the_last_commit_are_marked() {
 fn quiet(decorated: &mut Decorated) {
     let mut calm = 0;
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-    while calm < 20 && std::time::Instant::now() < deadline {
-        calm = if decorated.decorations.poll() { 0 } else { calm + 1 };
-        std::thread::sleep(std::time::Duration::from_millis(5));
-    }
+    kernel::eventually::until(
+        deadline.saturating_duration_since(std::time::Instant::now()),
+        || {
+            if !(calm < 20) {
+                return true;
+            }
+            calm = if decorated.decorations.poll() { 0 } else { calm + 1 };
+            false
+        },
+    );
 }
 
 /// The repository looked at again, in the background: whether something shown changed.
 fn looked(decorated: &mut Decorated) -> bool {
     assert!(!decorated.decorations.vcs_changed(), "never read where it's asked");
-    let until = std::time::Instant::now() + std::time::Duration::from_millis(400);
-    while std::time::Instant::now() < until {
+    kernel::eventually::until(std::time::Duration::from_millis(400), || {
         if decorated.decorations.poll() {
             return true;
         }
-        std::thread::sleep(std::time::Duration::from_millis(5));
-    }
-    false
+        false
+    })
 }
 
 #[test]
@@ -130,16 +138,12 @@ fn the_blame_annotations_are_shown_and_hidden() {
     assert_eq!(decorated.decorations.annotation_chars(doc), 0);
     assert!(toggle_annotations(&Host { decorated: &decorated, line: 2 }));
     assert_eq!(decorated.decorations.annotation_chars(doc), ANNOTATION_CHARS);
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-    let annotations = loop {
-        decorated.settle();
-        let annotations = decorated.decorations.decorations(doc).unwrap().annotations.unwrap();
-        if !annotations.is_empty() {
-            break annotations;
-        }
-        assert!(std::time::Instant::now() < deadline, "the blame was never read");
-        std::thread::sleep(std::time::Duration::from_millis(5));
-    };
+    let annotations =
+        kernel::eventually::found("the blame", std::time::Duration::from_secs(10), || {
+            decorated.settle();
+            let annotations = decorated.decorations.decorations(doc).unwrap().annotations.unwrap();
+            (!annotations.is_empty()).then_some(annotations)
+        });
     // The lines (and the empty one after the last newline).
     assert!(annotations.len() >= 3);
     let first = annotations[0].as_ref().unwrap();
@@ -159,29 +163,30 @@ fn the_blame_annotations_are_shown_and_hidden() {
     if let Some(long_ago) = long_ago {
         let shared = PROJECTS.get(decorated.project).unwrap();
         // Time with nothing drawn doesn't count: still kept.
-        shared.lock().docs.get_mut(&doc).unwrap().asked = Some(long_ago);
-        shared.lock().last_asked = Some(long_ago);
+        shared.tell(DecoMessage::Test(Box::new(move |d| {
+            d.docs.get_mut(&doc).unwrap().asked = Some(long_ago);
+            d.last_asked = Some(long_ago);
+        })));
         decorated.decorations.keep(&[doc]);
-        assert!(shared.lock().docs[&doc].base.is_some(), "a window left standing keeps it");
+        let kept = shared.read(|d| d.docs[&doc].base.is_some());
+        assert!(kept, "a window left standing keeps it");
         // The editor drew since (other tabs asked), this one wasn't asked: let go.
-        shared.lock().last_asked = Some(std::time::Instant::now());
+        let now = std::time::Instant::now();
+        shared.tell(DecoMessage::Test(Box::new(move |d| d.last_asked = Some(now))));
         decorated.decorations.keep(&[doc]);
-        {
-            let state = shared.lock();
+        shared.read(|state| {
             let d = &state.docs[&doc];
             assert!(d.base.is_none() && d.blame.is_none(), "let go");
             assert!(d.annotate, "the switch stays");
-        }
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-        loop {
-            decorated.settle();
-            let back = decorated.decorations.decorations(doc).unwrap().annotations.unwrap();
-            if !back.is_empty() {
-                break;
-            }
-            assert!(std::time::Instant::now() < deadline, "read again");
-            std::thread::sleep(std::time::Duration::from_millis(5));
-        }
+        });
+        kernel::eventually::surely(
+            "the blame read again",
+            std::time::Duration::from_secs(10),
+            || {
+                decorated.settle();
+                !decorated.decorations.decorations(doc).unwrap().annotations.unwrap().is_empty()
+            },
+        );
     }
     // Hidden again.
     let host = Host { decorated: &decorated, line: 2 };

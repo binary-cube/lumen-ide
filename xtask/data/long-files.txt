@@ -1,0 +1,4 @@
+# The source files past 800 lines from before plan 102k (`path lines`, from crates/): each split
+# by what its parts do when a step touches it. `check-deps` refuses one that grew, one split
+# but still listed, and a new long file: the list only shrinks.
+

@@ -22,11 +22,14 @@
 //! connection goes); unused for the source's idle time it closes too — never while a
 //! transaction is open — and the next run opens it again.
 
+mod runs;
+mod transactions;
+use kernel::sync::Locked;
 use std::collections::VecDeque;
 use std::ops::Range;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
+use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::{Duration, Instant};
 
 use database::console::{Connector, ConsoleId, PlannedStatement, TxMode, TxState};
@@ -47,6 +50,7 @@ use ui_components::editor_toolbar::{MarkState, StatementMark, text_hash};
 use ui_components::{Log, LogKind, LogLine, ServiceId, ViewerAction};
 use workbench_model::{Notification, Notifier};
 
+use crate::application::console_state::{ConsoleState, Profiles, Publication, Shown, StateMessage};
 use crate::results::{
     Editability, More, PlanSet, ResultSet, Results, ServerView, WholeValue, cell_ref,
 };
@@ -57,6 +61,7 @@ pub use self::text::*;
 
 mod profile_work;
 mod profiles;
+mod publish;
 mod result_work;
 mod results;
 mod sinks;
@@ -345,20 +350,6 @@ pub struct SubmitJob {
 /// The savepoint a result's changes run under inside the console's open transaction.
 pub const EDIT_SAVEPOINT: &str = "console_edit";
 
-/// An export of a result running: its rows written so far, how it ended.
-#[derive(Debug, Default)]
-pub struct ExportState {
-    pub rows: AtomicU64,
-    pub outcome: Mutex<Option<ExportOutcome>>,
-    pub cancel: Cancel,
-}
-
-impl ExportState {
-    pub fn take_outcome(&self) -> Option<ExportOutcome> {
-        self.outcome.lock().unwrap_or_else(PoisonError::into_inner).take()
-    }
-}
-
 /// What an export writes: which result, its columns (as shown), the format, where.
 #[derive(Debug, Clone)]
 pub struct ExportRequest {
@@ -426,7 +417,7 @@ struct State {
     tx_statements: Vec<String>,
     /// The parameters' values kept for this console's session (asked again with them; in
     /// memory only, never written anywhere: they may be personal data).
-    params: Vec<crate::params::Remembered>,
+    params: Vec<crate::views::params::Remembered>,
     /// What the analysis of a profile knows of the source (its accepted keys, production).
     analysis: crate::profile::Analysis,
     /// The statements this session ran, by fingerprint (the analysis' N+1).
@@ -439,6 +430,14 @@ struct State {
     attached: bool,
     /// The run's operation (a query running), ended with its job.
     activity: Option<u128>,
+}
+
+/// What was published last: each result's generation, the results', the profiles'.
+#[derive(Default)]
+struct Published {
+    results: std::collections::HashMap<ServiceId, u64>,
+    generation: Option<u64>,
+    profiles: Option<u64>,
 }
 
 struct Inner {
@@ -455,14 +454,16 @@ struct Inner {
     /// Its profiles (Explain's, kept while the project is open).
     profiles: Mutex<crate::profile::Profiles>,
     /// Who it wakes when something changes (the bar's, the Services window's, a view's).
-    wakes: Mutex<Vec<(&'static str, Waker)>>,
+    wakes: Mutex<Vec<(&'static str, kernel::Wake)>>,
+    /// What it shows, as the views read it (its model, fed through its inbox), and what was
+    /// published last (each result's generation, the results', the profiles').
+    shown: reactive::Shared<ConsoleState>,
+    shown_inbox: reactive::Inbox<StateMessage>,
+    published: Mutex<Published>,
     leases: AtomicUsize,
     /// When it was made (the recent runs' times count from it).
     started: Instant,
 }
-
-/// Wakes the app from a background thread.
-type Waker = Arc<dyn Fn() + Send + Sync>;
 
 /// A console's runner (cloning shares it).
 #[derive(Clone)]
@@ -482,6 +483,7 @@ const HISTORY: usize = 50;
 impl Runner {
     pub fn new(console: ConsoleId, source: DataSourceId, runtime: Runtime) -> Self {
         let now = runtime.now();
+        let shown = reactive::Shared::new(ConsoleState::default());
         Self {
             inner: Arc::new(Inner {
                 console,
@@ -520,6 +522,9 @@ impl Runner {
                 results: Mutex::new(Results::default()),
                 profiles: Mutex::default(),
                 wakes: Mutex::default(),
+                shown: shown.clone(),
+                shown_inbox: shown.inbox(),
+                published: Mutex::default(),
                 leases: AtomicUsize::new(0),
                 started: now,
             }),
@@ -547,7 +552,7 @@ impl Runner {
     /// `wake` is called when something changes, as `who`'s (one per who: given again, it
     /// replaces the one before).
     pub fn add_wake(&self, who: &'static str, wake: Arc<dyn Fn() + Send + Sync>) {
-        let mut wakes = self.inner.wakes.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut wakes = self.inner.wakes.locked();
         wakes.retain(|(w, _)| *w != who);
         wakes.push((who, wake));
     }
@@ -607,6 +612,13 @@ impl Runner {
         self.inner.state().snapshot.clone()
     }
 
+    /// What it shows, as the views read it: what was published taken in (on the UI
+    /// thread), then read.
+    pub fn with_shown<R>(&self, read: impl FnOnce(&ConsoleState) -> R) -> R {
+        self.inner.shown.drain();
+        self.inner.shown.read(|store| read(store.model()))
+    }
+
     /// A bar's use of the connection: the last one gone, it closes.
     pub fn lease(&self) -> Lease {
         self.inner.leases.fetch_add(1, Ordering::AcqRel);
@@ -630,51 +642,19 @@ impl Runner {
         self.inner.state().snapshot.in_transaction
     }
 
-    /// Where its transaction is.
-    pub fn tx(&self) -> TxState {
-        self.inner.state().snapshot.tx
-    }
-
-    /// The statements that may have written in the open transaction (what Commit makes
-    /// permanent), oldest first.
-    pub fn transaction_statements(&self) -> Vec<String> {
-        self.inner.state().tx_statements.clone()
-    }
-
-    /// The user confirmed `what` already in this console's session (asked once).
-    pub fn acknowledged(&self, what: &str) -> bool {
-        self.inner.state().acknowledged.contains(&what)
-    }
-
-    /// `what` confirmed: not asked again while the project is open.
-    pub fn acknowledge(&self, what: &'static str) {
-        let mut state = self.inner.state();
-        if !state.acknowledged.contains(&what) {
-            state.acknowledged.push(what);
-        }
-    }
-
-    /// A statement refused before it was sent (a read-only source's write): why, in the
-    /// Output.
-    pub fn refused(&self, why: String) {
-        self.inner.log.push(self.inner.line(LogKind::Warning, why));
-        self.inner.state().reveal = Some(None);
-        self.inner.changed();
-    }
-
     /// The parameters' values kept for this console (the last ones given, while the project
     /// is open).
-    pub fn remembered_params(&self) -> Vec<crate::params::Remembered> {
+    pub fn remembered_params(&self) -> Vec<crate::views::params::Remembered> {
         self.inner.state().params.clone()
     }
 
     /// The values given for a run kept (those asked to be) or forgotten (the others).
-    pub fn remember_params(&self, entries: &[crate::params::ParamEntry]) {
+    pub fn remember_params(&self, entries: &[crate::views::params::ParamEntry]) {
         let mut state = self.inner.state();
         for entry in entries {
             state.params.retain(|r| r.name != entry.name);
             if entry.remember {
-                state.params.push(crate::params::Remembered {
+                state.params.push(crate::views::params::Remembered {
                     name: entry.name.clone(),
                     kind: entry.kind,
                     text: entry.text.clone(),
@@ -701,268 +681,7 @@ impl Runner {
         self.inner.state().dialect.clone()
     }
 
-    /// Runs `request`'s statements in the background. `false`: something is running (one
-    /// thing at a time), or nothing was asked. The unpinned results go (this run's replace
-    /// them).
-    pub fn run(&self, request: RunRequest) -> bool {
-        if request.statements.is_empty() || !self.start() {
-            return false;
-        }
-        {
-            let mut state = self.inner.state();
-            state.connector = Some(Arc::clone(&request.connector));
-            state.source_name = request.source_name.clone();
-            state.settings = request.settings.clone();
-            let total = request.statements.len();
-            state.snapshot.running =
-                Some(Progress { index: 0, total, since: self.inner.runtime.now() });
-            state.snapshot.marks.clear();
-            state.snapshot.marks_generation += 1;
-            // What a result's tab asked of its table is kept (the rest is this run's).
-            state.queued.retain(|q| matches!(q, Queued::Describe(_) | Queued::Whole(..)));
-            let at = self.inner.runtime.now().saturating_duration_since(self.inner.started);
-            for s in &request.statements {
-                let hash = sql::fingerprint(s.sent(), request.settings.flavor).hash;
-                state.recent.record(hash, at);
-            }
-        }
-        let sent: Vec<&str> = request.statements.iter().map(PlannedStatement::sent).collect();
-        self.track(&sent, &request.source_name);
-        // Replaced by this run's (a cursor of theirs is closed by its first statement).
-        self.inner.results().replace_unpinned();
-        self.inner.clear_diagnostics();
-        self.inner.changed();
-        let inner = Arc::clone(&self.inner);
-        self.inner.runtime.spawn(move || inner.run(&request));
-        true
-    }
-
-    /// Explains `statement` (its plan; `analyze`: as it runs) in the background: its profile
-    /// (as the settings ask: [`crate::settings::profile_options`]) kept, its plan in a Plan
-    /// tab of the Services window (an unpinned one replaced), its summary and tree in the
-    /// Output. `document` is the console's text it was planned from (an error placed in it).
-    pub fn explain(
-        &self,
-        statement: PlannedStatement,
-        analyze: bool,
-        connector: Connector,
-        source_name: String,
-        flavor: sql::Flavor,
-        document: Arc<str>,
-    ) -> bool {
-        let options = crate::settings::profile_options(analyze);
-        self.profile(statement, options, connector, source_name, flavor, document)
-    }
-
-    /// Lists the databases and schemas it can switch to (connecting if it isn't).
-    pub fn list_places(&self, connector: Connector, source_name: String) -> bool {
-        if !self.start() {
-            return false;
-        }
-        self.inner.changed();
-        let inner = Arc::clone(&self.inner);
-        self.inner.runtime.spawn(move || inner.list_places(&connector, &source_name));
-        true
-    }
-
-    /// Commits (`true`) or rolls back the transaction open.
-    pub fn finish_transaction(&self, commit: bool) -> bool {
-        if !self.inner.state().snapshot.in_transaction || !self.start() {
-            return false;
-        }
-        self.inner.changed();
-        let inner = Arc::clone(&self.inner);
-        self.inner.runtime.spawn(move || inner.finish_transaction(commit));
-        true
-    }
-
-    /// What starts running listed as an operation ([`QUERIES`]): its text, where it runs
-    /// (the source, the database, the console), stopped as the console's Stop does.
-    fn track(&self, statements: &[&str], source: &str) {
-        let (project, console, database) = {
-            let state = self.inner.state();
-            (
-                state.context.project,
-                state.context.name.clone(),
-                state.snapshot.place.database.clone(),
-            )
-        };
-        let (subject, text) = query_texts(statements);
-        let id = QUERIES.start(
-            project,
-            workbench_model::ActivityKind::Query,
-            subject,
-            workbench_model::ActivityUnit::Rows,
-            None,
-        );
-        let detail: Vec<&str> = [Some(source), database.as_deref(), Some(console.as_str())]
-            .into_iter()
-            .flatten()
-            .filter(|s| !s.is_empty())
-            .collect();
-        QUERIES.describe(id, detail.join(" · "), Some(text));
-        let inner = Arc::downgrade(&self.inner);
-        QUERIES.stoppable_with(id, move || {
-            if let Some(inner) = inner.upgrade() {
-                Runner { inner }.stop();
-            }
-        });
-        self.inner.state().activity = Some(id);
-    }
-
-    /// Stops what runs (the engine asked to). `false`: nothing runs.
-    pub fn stop(&self) -> bool {
-        let state = self.inner.state();
-        if state.snapshot.running.is_none() && !state.snapshot.busy {
-            return false;
-        }
-        drop(state);
-        self.inner.cancel.lock().unwrap_or_else(PoisonError::into_inner).cancel();
-        true
-    }
-
-    /// Closes the connection (another database chosen, idle): in the background, after
-    /// what runs is stopped. The next run opens it again.
-    pub fn disconnect(&self) {
-        self.inner.disconnect();
-    }
-
-    /// A transaction left open is given up: the connection closes (the engine rolls it
-    /// back), its state forgotten at once (the console may close).
-    pub fn abandon(&self) {
-        self.inner.state().uncommitted.clear();
-        self.inner.set_tx(TxState::Idle);
-        self.inner.disconnect();
-    }
-
-    /// Unused for its idle time at `now` (connected, nothing running, no transaction open).
-    /// A transaction or a cursor open, it never is.
-    pub fn idle_at(&self, now: Instant) -> bool {
-        let cursor = self.inner.results().has_cursor();
-        let state = self.inner.state();
-        let s = &state.snapshot;
-        state.idle.is_some_and(|idle| {
-            s.connected
-                && !s.busy
-                && !s.tx.is_open()
-                && !cursor
-                && now.saturating_duration_since(state.last_used) >= idle
-        })
-    }
-
-    /// When it will be idle (`None`: not connected, a transaction or a cursor open, or
-    /// never closed for that).
-    pub fn idle_due(&self) -> Option<Instant> {
-        let cursor = self.inner.results().has_cursor();
-        let state = self.inner.state();
-        let s = &state.snapshot;
-        (s.connected && !s.busy && !s.tx.is_open() && !cursor)
-            .then_some(())
-            .and(state.idle)
-            .map(|i| state.last_used + i)
-    }
-
-    /// When its open transaction gets old enough to be told (`None`: none open, or told).
-    pub fn long_due(&self) -> Option<Instant> {
-        let state = self.inner.state();
-        (!state.long_told).then_some(())?;
-        state
-            .snapshot
-            .tx_since
-            .filter(|_| state.snapshot.tx.is_open())
-            .map(|t| t + LONG_TRANSACTION)
-    }
-
-    /// Its transaction is open for [`LONG_TRANSACTION`] at `now`: told once (it may hold
-    /// locks). `true` if it was told now.
-    pub fn tell_long_transaction(&self, now: Instant) -> bool {
-        if self.long_due().is_none_or(|due| now < due) {
-            return false;
-        }
-        let context = {
-            let mut state = self.inner.state();
-            state.long_told = true;
-            state.context.clone()
-        };
-        context.notifier.show(
-            Notification::warning(i18n::tr!(
-                "console.long_transaction",
-                name = context.name.as_str()
-            ))
-            .with_detail(i18n::t("console.long_transaction_detail")),
-        );
-        true
-    }
-
-    /// What it holds: the Output's lines, the results' rows, the profiles.
-    pub fn memory(&self) -> usize {
-        let results = self.inner.results();
-        self.inner.log.memory()
-            + results.bytes()
-            + results.plan_bytes()
-            + self.inner.profiles().bytes()
-    }
-
-    /// Clears what can be made again (the Output's lines, the switcher's lists, the rows of
-    /// the results that can be read again, the unpinned profiles).
-    pub fn purge(&self) {
-        self.inner.log.clear();
-        self.inner.profiles().purge();
-        self.inner.state().snapshot.places = None;
-        {
-            let mut results = self.inner.results();
-            for set in &mut results.sets {
-                if set.rerunnable && !set.loading {
-                    set.rows.clear();
-                    set.dropped = true;
-                    set.touch();
-                }
-            }
-        }
-        self.inner.changed();
-    }
-
     // ─── Results ───
-
-    /// The tables its statements made, and whether it attached another database.
-    pub fn made(&self) -> (Vec<TableRef>, bool) {
-        let state = self.inner.state();
-        (state.created.clone(), state.attached)
-    }
-
-    /// The error underlined in the text is let go (its statement was edited).
-    pub fn clear_diagnostics(&self) {
-        self.inner.clear_diagnostics();
-        self.inner.changed();
-    }
-
-    /// `queued` now if the runner is free, else once it is.
-    fn queue(&self, queued: Queued) -> bool {
-        if !self.start() {
-            let mut state = self.inner.state();
-            if !state.queued.contains(&queued) {
-                state.queued.push_back(queued);
-            }
-            drop(state);
-            self.inner.changed();
-            return true;
-        }
-        self.inner.changed();
-        let inner = Arc::clone(&self.inner);
-        self.inner.runtime.spawn(move || inner.run_queued(queued));
-        true
-    }
-
-    /// Marks it busy, if it wasn't.
-    fn start(&self) -> bool {
-        let mut state = self.inner.state();
-        if state.snapshot.busy {
-            return false;
-        }
-        state.snapshot.busy = true;
-        *self.inner.cancel.lock().unwrap_or_else(PoisonError::into_inner) = Cancel::default();
-        true
-    }
 }
 
 /// A bar's use of a runner's connection ([`Runner::lease`]).

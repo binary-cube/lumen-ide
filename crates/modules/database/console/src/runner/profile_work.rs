@@ -1,6 +1,7 @@
 //! A console's profiling, on its pool.
 
 use super::*;
+use kernel::sync::Locked;
 
 impl Inner {
     /// A profile kept (bounded) and shown: its tab (an unpinned plan's replaced before),
@@ -23,7 +24,7 @@ impl Inner {
                 shown.facts.as_ref().is_some_and(|f| f.tables.iter().any(|t| t.stats.is_some()));
             self.profiles().push(stored, keep, bytes);
         }
-        let mut set = PlanSet::new(shown.title, shown.statement, shown.range, plan);
+        let mut set = PlanSet::new((shown.title, shown.statement), (shown.range, plan));
         set.analyze = shown.analyze;
         set.rolled_back = shown.rolled_back;
         set.elapsed = shown.elapsed;
@@ -56,7 +57,7 @@ impl Inner {
             self.done();
             return;
         }
-        let cancel = self.cancel.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        let cancel = self.cancel.locked().clone();
         let mut session = match self.reuse() {
             Ok(session) => session,
             Err(e) => {
@@ -81,8 +82,13 @@ impl Inner {
                     }
                 }
                 let merged = Arc::new(merged);
-                if let Some(p) = self.profiles().get_mut(id) {
-                    p.facts = Some(Arc::clone(&merged));
+                {
+                    let mut profiles = self.profiles();
+                    if let Some(p) = profiles.get_mut(id) {
+                        p.facts = Some(Arc::clone(&merged));
+                        // What's shown of it changed: published again.
+                        profiles.generation += 1;
+                    }
                 }
                 let mut results = self.results();
                 for plan in &mut results.plans {
@@ -101,14 +107,11 @@ impl Inner {
 
     pub(super) fn profile(
         self: &Arc<Self>,
-        statement: &PlannedStatement,
-        options: &ProfileOptions,
-        connector: &Connector,
-        source_name: &str,
-        flavor: sql::Flavor,
-        document: &str,
+        (statement, options): (&PlannedStatement, &ProfileOptions),
+        (connector, source_name): (&Connector, &str),
+        (flavor, document): (sql::Flavor, &str),
     ) {
-        let cancel = self.cancel.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        let cancel = self.cancel.locked().clone();
         let mut session = match self.session(connector, source_name) {
             Ok(session) => session,
             Err(e) => {
@@ -154,29 +157,22 @@ impl Inner {
                     (state.analysis.clone(), state.recent.clone())
                 };
                 let facts = crate::profile::analysis::gather(
-                    &mut *session,
-                    &profile,
-                    sent,
-                    rules_flavor,
-                    options.statement_history,
-                    analysis.notes.clone(),
-                    &cancel,
+                    (&mut *session, &cancel),
+                    (&profile, sent, rules_flavor),
+                    (options.statement_history, analysis.notes.clone()),
                 );
                 let fingerprint = sql::fingerprint(sent, rules_flavor).hash;
                 let report = database::profile::derive(profile);
                 let findings = crate::profile::analysis::analyze(
-                    &report,
-                    &facts,
-                    statement,
-                    rules_flavor,
-                    &recent,
-                    analysis.production,
+                    (&report, &facts),
+                    (statement, rules_flavor),
+                    (&recent, analysis.production),
                 );
                 let report = crate::profile::analysis::with_findings(report, findings);
                 let plan = report.profile.plan_nodes();
                 let mut steps = 0;
                 for node in &plan {
-                    steps += write_plan(&self.log, &self.runtime, node, 0, flavor);
+                    steps += write_plan((&self.log, &self.runtime), (node, 0), flavor);
                 }
                 let rolled_back = report.profile.has_note(ProfileNote::RolledBack);
                 let shown = ProfileShown {
@@ -233,7 +229,7 @@ impl Inner {
                     });
                 }
                 self.log.push(line);
-                self.diagnose(&e, place, document, statement);
+                self.diagnose((&e, place), (document, statement));
                 (failed(why, 1), None)
             }
         };

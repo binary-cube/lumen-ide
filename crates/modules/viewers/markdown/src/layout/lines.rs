@@ -63,9 +63,7 @@ impl Builder<'_> {
     pub fn run(
         &mut self,
         rect: Rect,
-        text: String,
-        shaped: Option<Arc<ShapedLine>>,
-        copy: String,
+        (text, shaped, copy): (String, Option<Arc<ShapedLine>>, String),
         sep: Sep,
     ) {
         let start = self.runs.last().map_or(0, TextRun::end);
@@ -82,7 +80,7 @@ impl Builder<'_> {
     pub fn whole(&mut self, rect: Rect, copy: String) {
         self.blocks += 1;
         let sep = self.take_sep(Sep::Paragraph);
-        self.run(rect, String::new(), None, copy, sep);
+        self.run(rect, (String::new(), None, copy), sep);
     }
 
     /// Lays out `spans` in lines between `x0` and `x1`, starting at `self.y`; advances
@@ -138,17 +136,21 @@ impl Builder<'_> {
                 match &atoms[p.atom] {
                     Atom::Word { font, span, .. } => {
                         let text = p.text.clone().unwrap_or_default();
-                        self.word(&spans[*span], &text, font, (x, baseline, top, line_h), color, p);
+                        self.word(
+                            (&spans[*span], p),
+                            (&text, font, color),
+                            (x, baseline, top, line_h),
+                        );
                         let shaped = self.text.shape_line(&text, font);
-                        let rect = Rect::new(x, top, p.width, height);
-                        self.run(rect, text, Some(shaped), String::new(), sep);
+                        let rect = Rect::new((x, top), (p.width, height));
+                        self.run(rect, (text, Some(shaped), String::new()), sep);
                         sep = Sep::None;
                     }
                     Atom::Image { width, height, span } => {
                         let span = &spans[*span];
                         let Some(image) = &span.image else { continue };
                         let y = (baseline + metrics.descent - height).max(top + self.px(3.0));
-                        let rect = Rect::new(x, y.round(), *width, *height);
+                        let rect = Rect::new((x, y.round()), (*width, *height));
                         let (path, stamp, decode) = (image.path.clone(), image.stamp, image.decode);
                         self.items.push(Item::Picture { rect, path, stamp, decode });
                         if let Some(url) = &span.link {
@@ -159,8 +161,8 @@ impl Builder<'_> {
                         let span = &spans[*span];
                         let Some(formula) = &span.math else { continue };
                         self.formula(formula, Point::new(x, baseline - ascent));
-                        let rect = Rect::new(x, top, p.width, height);
-                        self.run(rect, String::new(), None, span.text.clone(), sep);
+                        let rect = Rect::new((x, top), (p.width, height));
+                        self.run(rect, (String::new(), None, span.text.clone()), sep);
                         sep = Sep::None;
                     }
                     Atom::Break => {}
@@ -174,9 +176,9 @@ impl Builder<'_> {
         // Nothing to select where a separator was asked for (an empty cell): an empty run
         // keeps it.
         if self.runs.len() == first_run && asked.is_some() {
-            let rect = Rect::new(x0, self.y, 0.0, line_h);
+            let rect = Rect::new((x0, self.y), (0.0, line_h));
             let empty = Arc::new(ShapedLine::default());
-            self.run(rect, String::new(), Some(empty), String::new(), sep);
+            self.run(rect, (String::new(), Some(empty), String::new()), sep);
         }
         self.y = top;
     }
@@ -184,12 +186,9 @@ impl Builder<'_> {
     /// One word's text and decorations, at `x` on the line (`baseline`, `top`, `line_h`).
     fn word(
         &mut self,
-        span: &Span,
-        word: &str,
-        font: &Font,
+        (span, placed): (&Span, &Placed),
+        (word, font, color): (&str, &Font, Rgba),
         (x, baseline, top, line_h): (f32, f32, f32, f32),
-        color: Rgba,
-        placed: &Placed,
     ) {
         let style = span.style;
         let (width, trimmed) = (placed.width, placed.trimmed);
@@ -205,7 +204,7 @@ impl Builder<'_> {
         }
         let hairline = self.px(1.0).max(1.0);
         if style.mark {
-            let rect = Rect::new(x, top + self.px(2.0), width, line_h - self.px(4.0));
+            let rect = Rect::new((x, top + self.px(2.0)), (width, line_h - self.px(4.0)));
             let mark = self.palette.terminal_ansi[3].with_alpha(0.32);
             self.items.push(Item::Rect { rect, color: mark, radius: self.px(2.0) });
         }
@@ -214,10 +213,8 @@ impl Builder<'_> {
             // A space inside the code is covered too (one box for `two words`).
             let covered = if word.ends_with(' ') && style.code { width } else { trimmed };
             let rect = Rect::new(
-                x - pad / 2.0,
-                top + self.px(3.0),
-                covered.min(width) + pad,
-                line_h - self.px(6.0),
+                (x - pad / 2.0, top + self.px(3.0)),
+                (covered.min(width) + pad, line_h - self.px(6.0)),
             );
             let radius = self.px(4.0);
             self.items.push(Item::Rect {
@@ -230,10 +227,8 @@ impl Builder<'_> {
                 self.items.push(Item::Border { rect, color: border, width: hairline, radius });
                 // The key's lower edge, a little thicker.
                 let bottom = Rect::new(
-                    rect.min_x() + radius,
-                    rect.max_y() - hairline,
-                    rect.size.width - 2.0 * radius,
-                    hairline,
+                    (rect.min_x() + radius, rect.max_y() - hairline),
+                    (rect.size.width - 2.0 * radius, hairline),
                 );
                 self.items.push(Item::Rect { rect: bottom, color: border, radius: 0.0 });
             }
@@ -243,7 +238,7 @@ impl Builder<'_> {
             let metrics = self.text.metrics(font);
             let y = (baseline - metrics.ascent * 0.32).round();
             self.items.push(Item::Rect {
-                rect: Rect::new(x, y, trimmed, hairline),
+                rect: Rect::new((x, y), (trimmed, hairline)),
                 color,
                 radius: 0.0,
             });
@@ -252,13 +247,13 @@ impl Builder<'_> {
             let y = baseline + self.px(2.0);
             let alpha = if style.link { 0.45 } else { 0.9 };
             self.items.push(Item::Rect {
-                rect: Rect::new(x, y, trimmed, hairline),
+                rect: Rect::new((x, y), (trimmed, hairline)),
                 color: color.with_alpha(alpha),
                 radius: 0.0,
             });
         }
         if let Some(url) = &span.link {
-            self.hits.push((Rect::new(x, top, width, line_h), Hit::Link(url.clone())));
+            self.hits.push((Rect::new((x, top), (width, line_h)), Hit::Link(url.clone())));
         }
         self.items.push(Item::Text {
             x,
@@ -392,7 +387,8 @@ impl Builder<'_> {
     pub fn formula(&mut self, f: &crate::math::Formula, at: Point) {
         let at = Point::new(at.x.round(), at.y.round());
         for (image, r) in &f.masks {
-            let rect = Rect::new(at.x + r.min_x(), at.y + r.min_y(), r.size.width, r.size.height);
+            let rect =
+                Rect::new((at.x + r.min_x(), at.y + r.min_y()), (r.size.width, r.size.height));
             self.items.push(Item::Image { rect, image: image.clone() });
         }
     }
@@ -400,7 +396,7 @@ impl Builder<'_> {
     pub fn rule(&mut self, x0: f32, x1: f32) {
         let h = self.px(1.0).max(1.0);
         self.items.push(Item::Rect {
-            rect: Rect::new(x0, self.y, x1 - x0, h),
+            rect: Rect::new((x0, self.y), (x1 - x0, h)),
             color: self.palette.border,
             radius: 0.0,
         });

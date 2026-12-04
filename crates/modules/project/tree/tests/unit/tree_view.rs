@@ -10,7 +10,7 @@ fn setup() -> (ProjectTreeView, FileTree) {
     );
     let mut view =
         ProjectTreeView::new(ProjectTreeStyle { row_height: 20.0, ..Default::default() });
-    view.set_bounds(Rect::new(0.0, 0.0, 200.0, 100.0), 1.0);
+    view.set_bounds(Rect::new((0.0, 0.0), (200.0, 100.0)), 1.0);
     (view, tree)
 }
 
@@ -41,7 +41,7 @@ fn a_panel_grown_after_scrolling_shows_the_rows_above_again() {
     tree.set_children(tree.root(), names);
     view.scroll_by_pixels(10_000.0, &mut tree);
     // 232px of content in 400px: nothing left to scroll, the root back at the top.
-    view.set_bounds(Rect::new(0.0, 0.0, 200.0, 400.0), 1.0);
+    view.set_bounds(Rect::new((0.0, 0.0), (200.0, 400.0)), 1.0);
     assert!(view.scroll_by(0.0, 0.0, &mut tree), "kept within the new limit");
     let root = tree.root();
     assert_eq!(view.click(Point::new(10.0, 11.0), &mut tree), Some(TreeAction::Toggle(root)));
@@ -84,7 +84,11 @@ fn long_names_are_cut_short_never_scrolled_and_shown_whole_on_hover() {
     let paint = |view: &ProjectTreeView, tree: &mut FileTree| {
         let icons = Icons::builtin();
         let file = |_: &str| (icons.id_or_file("file"), Rgba::WHITE);
-        view.paint(tree, &mut TextSystem::new(), &mut Scene::default(), &icons, &file, &|_| None);
+        view.paint(
+            tree,
+            (&mut TextSystem::new(), &mut Scene::default()),
+            ((&icons, &file), &|_| None),
+        );
     };
     let long = "un_nume_foarte_lung_".repeat(4);
     tree.set_children(tree.root(), vec![DirEntry::new(long.clone(), NodeKind::File)]);
@@ -180,7 +184,7 @@ fn more_rows_are_selected_with_cmd_and_shift() {
 fn painted(view: &ProjectTreeView, tree: &mut FileTree) -> Scene {
     let (mut text, mut scene, icons) = (TextSystem::new(), Scene::default(), Icons::builtin());
     let file_icon = |_: &str| (icons.id("file").unwrap(), Rgba::WHITE);
-    view.paint(tree, &mut text, &mut scene, &icons, &file_icon, &|_| None);
+    view.paint(tree, (&mut text, &mut scene), ((&icons, &file_icon), &|_| None));
     scene
 }
 
@@ -231,4 +235,30 @@ fn a_rename_s_field_is_the_shared_field() {
     view.pending_mut().unwrap().error = true;
     assert_eq!(frame(&view, &mut tree).1, palette.danger);
     assert!(view.cancel_new().is_some());
+}
+
+/// A folder opened: the rows below it start where they were and slide down, its new rows come
+/// out from under it (drawn only below its row); at rest, all in place, no frames. The first
+/// paint never slides.
+#[test]
+fn a_folder_opening_slides_its_rows_in() {
+    let clock = kernel::time::TestClock::stopped();
+    let (view, mut tree) = setup();
+    let glyph_tops = |scene: &Scene| -> Vec<f32> {
+        scene.layers().iter().flat_map(|l| l.glyphs.iter().map(|g| g.origin.y)).collect()
+    };
+    painted(&view, &mut tree);
+    assert!(view.next_frame().is_none(), "the first paint: no slide");
+    let app = tree.visible_rows()[1].id;
+    tree.set_children(app, vec![DirEntry::new("Kernel.php", NodeKind::File)]);
+    tree.set_expanded(app, true);
+    let opening = painted(&view, &mut tree);
+    assert!(view.next_frame().is_some(), "sliding: frames");
+    let clipped = opening.layers().iter().filter(|l| l.clip.is_some_and(|c| c.min_y() > 30.0));
+    assert!(clipped.count() >= 1, "the new row drawn only below its folder");
+    clock.advance(kernel::anim::look::STANDARD.time);
+    let rest = painted(&view, &mut tree);
+    assert!(view.next_frame().is_none(), "at rest: no frames");
+    let lowest = |s: &Scene| glyph_tops(s).into_iter().fold(f32::MIN, f32::max);
+    assert!(lowest(&opening) < lowest(&rest), "the rows below moved down to their place");
 }

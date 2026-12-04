@@ -17,7 +17,7 @@ use crate::{checks, outline};
 const MAX_TEXT: usize = 1 << 20;
 
 #[derive(Debug, Default)]
-pub struct DotenvIntelligence;
+pub struct DotenvIntelligence(pub std::sync::Arc<crate::Joined>);
 
 impl LanguageIntelligence for DotenvIntelligence {
     fn language(&self) -> LanguageId {
@@ -38,7 +38,7 @@ impl LanguageIntelligence for DotenvIntelligence {
         if text.len() > MAX_TEXT {
             return FileSymbols::default();
         }
-        outline::symbols(text, &code_intelligence::env::sections())
+        outline::symbols(text, &self.0.sections())
     }
 
     /// No completion of its own.
@@ -82,7 +82,7 @@ impl LanguageIntelligence for DotenvIntelligence {
 
 /// The sections' folding regions (`N keys`), beside the grammar's.
 #[derive(Debug, Default)]
-pub struct SectionFolds;
+pub struct SectionFolds(pub std::sync::Arc<crate::Joined>);
 
 impl syntax_ts::FoldProvider for SectionFolds {
     fn language(&self) -> LanguageId {
@@ -93,7 +93,7 @@ impl syntax_ts::FoldProvider for SectionFolds {
         if text.len() > MAX_TEXT {
             return Vec::new();
         }
-        outline::folds(text, &code_intelligence::env::sections())
+        outline::folds(text, &self.0.sections())
     }
 }
 

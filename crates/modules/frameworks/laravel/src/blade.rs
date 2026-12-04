@@ -2,8 +2,9 @@
 //! gives every view, the `<x-…>` components and their attributes. Gathered ahead, in the
 //! background; the suggestions only read what was gathered.
 
+use kernel::sync::Locked;
 use std::path::Path;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex};
 
 use code_intelligence::template::{
     BladePlace, Passed, PassedFiles, blade_place, declared_props, name_start,
@@ -50,9 +51,9 @@ impl Blade {
     /// Brings up to date what the PHP code passes (`sources`, from the project's root) and
     /// the components (of `views`).
     pub(crate) fn prepare(&self, at: &FrameworkContext<'_>, sources: &[String], views: &Views) {
-        let mut known = self.files.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut known = self.files.locked();
         let passed = known.update(at.project, sources, VIEWS);
-        *self.passed.lock().unwrap_or_else(PoisonError::into_inner) = Arc::new(passed);
+        *self.passed.locked() = Arc::new(passed);
         let Some(root) = at.project.root else { return };
         let mut components: Vec<Component> = views
             .iter()
@@ -63,7 +64,7 @@ impl Blade {
             })
             .collect();
         components.sort_by(|a, b| a.tag.cmp(&b.tag));
-        *self.components.lock().unwrap_or_else(PoisonError::into_inner) = Arc::new(components);
+        *self.components.locked() = Arc::new(components);
     }
 
     /// The view this file is (`None`: not under the views), and whether it's a component.
@@ -100,12 +101,11 @@ impl Blade {
         if !at.path.to_string_lossy().ends_with(".blade.php") {
             return None;
         }
-        let components =
-            || Arc::clone(&self.components.lock().unwrap_or_else(PoisonError::into_inner));
+        let components = || Arc::clone(&self.components.locked());
         if let Some(start) = Self::tag_at(at.text, at.offset) {
             let all = components();
             let tags = all.iter().map(|c| c.tag.as_str());
-            let items = suggest(&at.text[start..at.offset], tags, CompletionKind::Tag, None);
+            let items = suggest(&at.text[start..at.offset], tags, (CompletionKind::Tag, None));
             return Self::only(start..at.offset, items);
         }
         if let Some(replace) = attribute_name_at(at.text, at.offset, &['-', ':'])
@@ -113,12 +113,13 @@ impl Blade {
         {
             let all = components();
             let props = all.iter().find(|c| c.tag == tag)?.props.iter().map(String::as_str);
-            let items = suggest(&at.text[replace.clone()], props, CompletionKind::Attribute, None);
+            let items =
+                suggest(&at.text[replace.clone()], props, (CompletionKind::Attribute, None));
             return Self::only(replace, items);
         }
         let (BladePlace::Variable, replace) = blade_place(at.text, at.offset)? else { return None };
         let (view, component) = Self::this_view(at).unwrap_or_default();
-        let passed = Arc::clone(&self.passed.lock().unwrap_or_else(PoisonError::into_inner));
+        let passed = Arc::clone(&self.passed.locked());
         let given: Vec<String> =
             passed.get(&view).into_iter().flatten().map(|name| format!("${name}")).collect();
         let extra = if component { IN_COMPONENT } else { &[] };
@@ -127,7 +128,7 @@ impl Blade {
             .map(String::as_str)
             .chain(GIVEN.iter().copied())
             .chain(extra.iter().copied());
-        let items = suggest(&at.text[replace.clone()], names, CompletionKind::Variable, None);
+        let items = suggest(&at.text[replace.clone()], names, (CompletionKind::Variable, None));
         Self::only(replace, items)
     }
 }

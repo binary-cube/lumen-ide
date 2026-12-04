@@ -4,8 +4,8 @@
 file): the view prepares the action on a worker and gives it to the app when it's ready,
 so a click never reads a file on the UI thread.
 
-**Where it's used:** Git's changes and conflicts views, the local history, the remote's
-browser.
+**Where it's used:** Git's changes and conflicts views, the local history (a comparison and
+a version brought back: a click reads nothing), the remote's browser.
 
 ## Anatomy
 
@@ -15,7 +15,10 @@ browser.
  paint / poll ◀── poll() → Some(ViewerAction) ◀───────────────┘
 ```
 
-One action waited for at a time: a new `start` replaces it (the last click wins).
+One action waited for at a time: a new `start` replaces it (the last click wins). It is a
+`kernel::work::Pending` of an action (plan 104b): the older job cancelled if it hasn't begun,
+its result dropped if it comes; a job that panics ends the wait. A view with more state than
+one action keeps a model instead ([recipes](../recipes.md#a-view-and-its-model)).
 
 ## Options
 

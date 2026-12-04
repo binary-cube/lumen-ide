@@ -1,0 +1,28 @@
+# The module's texts (see i18n::module_texts!): its sections here, the app's in the core.
+
+[projects]
+switcher_title = "Proiecte deschise"
+switcher_subtitle = "Fiecare în fereastra lui: alege unul ca să-l aduci în față"
+filter = "Filtrează după nume, cale sau număr…"
+this_window = "Fereastra asta"
+only_this = "E deschis doar proiectul ăsta"
+none = "Niciun proiect deschis nu se potrivește"
+hint_choose = "alege"
+hint_switch = "treci pe el"
+number_title = "Numărul proiectului"
+number_action = "folosește"
+number_free = "liber"
+badge_tooltip = "Proiectul {number} · scurtătura lui. Clic schimbă numărul, clic dreapta arată mai multe"
+
+[command]
+projects_switcher = "Proiecte deschise…"
+projects_number = "Schimbă numărul proiectului…"
+projects_go_1 = "Mergi la proiectul 1"
+projects_go_2 = "Mergi la proiectul 2"
+projects_go_3 = "Mergi la proiectul 3"
+projects_go_4 = "Mergi la proiectul 4"
+projects_go_5 = "Mergi la proiectul 5"
+projects_go_6 = "Mergi la proiectul 6"
+projects_go_7 = "Mergi la proiectul 7"
+projects_go_8 = "Mergi la proiectul 8"
+projects_go_9 = "Mergi la proiectul 9"

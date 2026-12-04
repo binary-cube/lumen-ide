@@ -36,16 +36,17 @@ pub struct Infer<'a> {
     /// The document's own declarations (its namespace, imports, types), from its tree.
     pub own: &'a FileSymbols,
     pub stubs: Arc<crate::stubs::Stubs>,
+    /// The calls whose argument names the class they give (a framework's container's
+    /// `get`), as the load's modules say.
+    calls: &'a [code_intelligence::calls::ClassArgumentCall],
     classes: RefCell<HashMap<String, Option<Rc<Class>>>>,
     depth: Cell<usize>,
 }
 
 impl<'a> Infer<'a> {
     pub fn new(
-        text: &'a str,
-        root: Node<'a>,
-        index: &'a SymbolIndex,
-        own: &'a FileSymbols,
+        (text, root): (&'a str, Node<'a>),
+        (index, own): (&'a SymbolIndex, &'a FileSymbols),
     ) -> Self {
         Self {
             text,
@@ -53,9 +54,21 @@ impl<'a> Infer<'a> {
             index,
             own,
             stubs: crate::stubs::get(),
+            calls: &[],
             classes: RefCell::new(HashMap::new()),
             depth: Cell::new(0),
         }
+    }
+
+    /// The same, knowing the calls whose argument names the class they give.
+    pub fn with_calls(mut self, calls: &'a [code_intelligence::calls::ClassArgumentCall]) -> Self {
+        self.calls = calls;
+        self
+    }
+
+    /// The calls whose argument names the class they give, as it knows them.
+    pub fn calls(&self) -> &'a [code_intelligence::calls::ClassArgumentCall] {
+        self.calls
     }
 
     pub fn src(&self, node: Node<'_>) -> &'a str {
@@ -383,7 +396,7 @@ impl<'a> Infer<'a> {
     pub fn call_on(&self, receiver: &Ty, name: &str, args: Option<Node<'_>>) -> Ty {
         let Some((found, owner)) = self.method_on(receiver, name) else { return Ty::Mixed };
         if let Some(class) = found.owner.class()
-            && let Some(rule) = code_intelligence::calls::class_argument(class, name)
+            && let Some(rule) = code_intelligence::calls::class_argument(self.calls, class, name)
             && let Some(named) = self.class_argument(args, rule)
         {
             return named;

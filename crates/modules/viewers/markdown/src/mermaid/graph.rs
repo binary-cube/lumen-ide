@@ -99,10 +99,8 @@ struct Ctx<'a> {
 /// Lays `graph` out and draws its groups and lines into `scene` (sized to it); the boxes
 /// are left to `draw`, called for each node with its place, over the lines.
 pub fn draw(
-    graph: &Graph,
-    look: &Look,
-    measure: &mut dyn Measure,
-    scene: &mut Scene,
+    (graph, look): (&Graph, &Look),
+    (measure, scene): (&mut dyn Measure, &mut Scene),
     mut draw: impl FnMut(&mut Scene, usize, Rect),
 ) {
     let size = look.size;
@@ -113,7 +111,7 @@ pub fn draw(
             if g.title.trim().is_empty() {
                 0.0
             } else {
-                text_size(measure, &g.title, size, false).1 + 6.0
+                text_size(measure, &g.title, (size, false)).1 + 6.0
             }
         })
         .collect();
@@ -122,7 +120,7 @@ pub fn draw(
         .iter()
         .map(|e| {
             e.label.as_ref().filter(|l| !l.trim().is_empty()).map(|l| {
-                let (w, h) = text_size(measure, l, size * 0.92, false);
+                let (w, h) = text_size(measure, l, (size * 0.92, false));
                 (w + 10.0, h + 4.0)
             })
         })
@@ -132,7 +130,7 @@ pub fn draw(
     let mut nodes = vec![Rect::default(); graph.nodes.len()];
     let mut groups = vec![Rect::default(); graph.groups.len()];
     let mut edges: Vec<Option<(Vec<Point>, Option<Rect>)>> = vec![None; graph.edges.len()];
-    ctx.absolute(None, Point::new(0.0, 0.0), &mut nodes, &mut groups, &mut edges);
+    ctx.absolute((None, Point::new(0.0, 0.0)), (&mut nodes, &mut groups, &mut edges));
     let root = &ctx.placed[&None];
     scene.width = root.width;
     scene.height = root.height;
@@ -151,11 +149,11 @@ pub fn draw(
         } else {
             Line::solid(stroke, width)
         };
-        scene.rect(r, 6.0, Some(fill), Some(line));
+        scene.rect((r, 6.0), (Some(fill), Some(line)));
         if !group.title.trim().is_empty() {
             let color = group.style.color.unwrap_or(look.muted);
             let at = Point::new(r.center().x, r.min_y() + GROUP_PAD * 0.5 + ctx.titles[g] / 2.0);
-            label_texts(scene, &group.title, at, size, color, false);
+            label_texts(scene, (&group.title, at), (size, color, false));
         }
     }
     let vertical = !graph.direction.horizontal();
@@ -164,14 +162,14 @@ pub fn draw(
         let Some((points, label)) = &edges[i] else { continue };
         let from = ctx.end_shape(edge.from, &nodes, &groups);
         let to = ctx.end_shape(edge.to, &nodes, &groups);
-        let ends = draw_edge(scene, edge, points, from, to, vertical, look);
+        let ends = draw_edge(scene, (edge, points), ((from, to), (vertical, look)));
         if let (Some(text), Some(r)) = (&edge.label, label) {
             texts.push((text.clone(), *r, edge.label_color.unwrap_or(look.muted), true));
         }
         // The ends' labels beside the line, just off the box.
         for (text, at) in [(&edge.from_label, ends.0), (&edge.to_label, ends.1)] {
             let (Some(text), Some((tip, dir))) = (text, at) else { continue };
-            let (w, h) = text_size(measure, text, size * 0.85, false);
+            let (w, h) = text_size(measure, text, (size * 0.85, false));
             let side = Point::new(-dir.1, dir.0);
             let along = dir.0.abs() * (w / 2.0 + 10.0) + dir.1.abs() * (h / 2.0 + 10.0);
             let beside = side.x.abs() * (w / 2.0 + 6.0) + side.y.abs() * (h / 2.0 + 6.0);
@@ -181,7 +179,7 @@ pub fn draw(
             );
             texts.push((
                 text.clone(),
-                Rect::new(c.x - w / 2.0, c.y - h / 2.0, w, h),
+                Rect::new((c.x - w / 2.0, c.y - h / 2.0), (w, h)),
                 look.muted,
                 false,
             ));
@@ -192,10 +190,10 @@ pub fn draw(
     }
     for (text, r, color, boxed) in texts {
         if boxed {
-            scene.rect(r, 3.0, Some(look.background.with_alpha(0.92)), None);
+            scene.rect((r, 3.0), (Some(look.background.with_alpha(0.92)), None));
         }
         let s = if boxed { size * 0.92 } else { size * 0.85 };
-        label_texts(scene, &text, r.center(), s, color, false);
+        label_texts(scene, (&text, r.center()), (s, color, false));
     }
 }
 
@@ -216,6 +214,9 @@ pub fn to_layered(d: Direction) -> layered::Direction {
         Direction::Left => layered::Direction::Left,
     }
 }
+
+/// An edge's way placed: its points and its label's box.
+type EdgeWay = Option<(Vec<Point>, Option<Rect>)>;
 
 impl Ctx<'_> {
     fn members(&self, level: Option<usize>) -> Vec<Member> {
@@ -292,15 +293,12 @@ impl Ctx<'_> {
 
     fn absolute(
         &self,
-        level: Option<usize>,
-        origin: Point,
-        nodes: &mut [Rect],
-        groups: &mut [Rect],
-        edges: &mut [Option<(Vec<Point>, Option<Rect>)>],
+        (level, origin): (Option<usize>, Point),
+        (nodes, groups, edges): (&mut [Rect], &mut [Rect], &mut [EdgeWay]),
     ) {
         let placed = &self.placed[&level];
         let at = |r: Rect| {
-            Rect::new(r.min_x() + origin.x, r.min_y() + origin.y, r.size.width, r.size.height)
+            Rect::new((r.min_x() + origin.x, r.min_y() + origin.y), (r.size.width, r.size.height))
         };
         for (m, r) in &placed.boxes {
             let r = at(*r);
@@ -310,7 +308,7 @@ impl Ctx<'_> {
                     groups[g] = r;
                     let inner =
                         Point::new(r.min_x() + GROUP_PAD, r.min_y() + GROUP_PAD + self.titles[g]);
-                    self.absolute(Some(g), inner, nodes, groups, edges);
+                    self.absolute((Some(g), inner), (nodes, groups, edges));
                 }
             }
         }
@@ -351,16 +349,15 @@ fn boundary(outline: Outline, r: Rect, toward: Point) -> Point {
 
 /// A line drawn (its heads too); its two ends on the boxes and the way each leaves its box
 /// (for the ends' labels).
+/// The shapes at an edge's two ends, and their places.
+type Between = ((Outline, Rect), (Outline, Rect));
+
 type Ends = (Option<(Point, (f32, f32))>, Option<(Point, (f32, f32))>);
 
 fn draw_edge(
     scene: &mut Scene,
-    edge: &Edge,
-    points: &[Point],
-    (from_shape, from_rect): (Outline, Rect),
-    (to_shape, to_rect): (Outline, Rect),
-    vertical: bool,
-    look: &Look,
+    (edge, points): (&Edge, &[Point]),
+    (((from_shape, from_rect), (to_shape, to_rect)), (vertical, look)): (Between, (bool, &Look)),
 ) -> Ends {
     let Some(line) = edge.line else { return (None, None) };
     if points.len() < 2 {
@@ -404,11 +401,11 @@ fn draw_edge(
     scene.path(scene::flowing(&points, vertical), None, Some(line));
     if let Some(kind) = edge.head {
         let from = Point::new(end_tip.x + end_dir.0 * size, end_tip.y + end_dir.1 * size);
-        scene::head(scene, from, end_tip, kind, size, line.color, look.background);
+        scene::head(scene, (from, end_tip), (kind, size, line.color, look.background));
     }
     if let Some(kind) = edge.tail {
         let from = Point::new(start_tip.x + start_dir.0 * size, start_tip.y + start_dir.1 * size);
-        scene::head(scene, from, start_tip, kind, size, line.color, look.background);
+        scene::head(scene, (from, start_tip), (kind, size, line.color, look.background));
     }
     (Some((start_tip, start_dir)), Some((end_tip, end_dir)))
 }

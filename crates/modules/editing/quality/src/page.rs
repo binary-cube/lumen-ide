@@ -104,11 +104,13 @@ pub(crate) fn language_name(id: &str) -> String {
 
 /// The project's own tools found, by project, language and kind (looked at in the
 /// background).
+// process-wide: a cache of every project's tools, bounded.
 static FOUND: std::sync::LazyLock<Arc<Looked<Option<Found>>>> =
     std::sync::LazyLock::new(|| Arc::new(Looked::new()));
 
 /// What a run would start, by project, language, kind and what's chosen (looked at in the
 /// background: a program's place is asked of the disk and the `PATH`).
+// process-wide: a cache of every project's tools, bounded.
 static STATUS: std::sync::LazyLock<Arc<Looked<String>>> =
     std::sync::LazyLock::new(|| Arc::new(Looked::new()));
 
@@ -231,7 +233,7 @@ impl QualitySettings {
             let key = format!("{}\0{language}\0{kind:?}\0{saved:?}", runs.root().display());
             let looking = Arc::clone(runs);
             let text = STATUS
-                .get(key, wake, move || status(&looking, &saved, kind, language))
+                .get(key, wake, move || status(&looking, &saved, (kind, language)))
                 .unwrap_or_else(|| t("settings.quality_looking"));
             SettingsRow::Status { text, button: None }
         } else {
@@ -288,7 +290,7 @@ pub(crate) fn in_project(root: &Path, tool: &dyn QualityTool) -> Option<Found> {
         _ => None,
     };
     let version = package.as_ref().and_then(|p| {
-        let text = std::fs::read_to_string(root.join(p).join("package.json")).ok()?;
+        let text = quality_infra::read_text(&root.join(p).join("package.json"))?;
         let at = text.find("\"version\"")?;
         let rest = text[at + 9..].trim_start().strip_prefix(':')?.trim_start().strip_prefix('"')?;
         Some(rest[..rest.find('"')?].to_owned())
@@ -303,10 +305,10 @@ pub(crate) fn in_project(root: &Path, tool: &dyn QualityTool) -> Option<Found> {
 
 /// The project's own `found` tool chosen as its `kind` tool for `language` (the user said
 /// yes: it's allowed to run).
-pub(crate) fn use_found(runs: &ProjectRuns, language: &str, kind: Kind, found: &Found) {
+pub(crate) fn use_found(runs: &ProjectRuns, (language, kind): (&str, Kind), found: &Found) {
     runs.allow(&Choice::Tool(found.id.to_owned()));
     let saved = Saved { what: "tool".into(), value: found.id.into(), reads: String::new() };
-    if let Some(Err(e)) = runs.settings().map(|s| settings::save(&s, language, kind, &saved)) {
+    if let Some(Err(e)) = runs.settings().map(|s| settings::save(&s, (language, kind), &saved)) {
         tracing::warn!(error = %e, "can't save a code quality choice");
     }
 }
@@ -328,7 +330,7 @@ fn allow_action(kind: Kind) -> &'static str {
 }
 
 /// What a run would start, or why nothing can.
-fn status(runs: &ProjectRuns, saved: &Saved, kind: Kind, language: &str) -> String {
+fn status(runs: &ProjectRuns, saved: &Saved, (kind, language): (Kind, &str)) -> String {
     if saved.what == "command" {
         return match saved.value.as_str() {
             "" => t("settings.quality_line_missing"),
@@ -429,7 +431,7 @@ impl SettingsContribution for QualitySettings {
             tools_for(tools, kind, language).nth(at).map(|t| t.id().to_owned())
         };
         let result = if key == k.on_save {
-            settings::save_on_save(project, language, kind, value != 0)
+            settings::save_on_save(project, (language, kind), value != 0)
         } else {
             let mut saved = settings::saved(project, language, kind);
             if key == k.what {
@@ -454,7 +456,7 @@ impl SettingsContribution for QualitySettings {
             } else if key == k.reads {
                 saved.reads = tool_id(value).unwrap_or_default();
             }
-            settings::save(project, language, kind, &saved)
+            settings::save(project, (language, kind), &saved)
         };
         if let Err(e) = result {
             tracing::warn!(error = %e, "can't save a code quality choice");
@@ -474,7 +476,7 @@ impl SettingsContribution for QualitySettings {
         }
         let mut saved = settings::saved(project, language, kind);
         saved.value = value.trim().to_owned();
-        if let Err(e) = settings::save(project, language, kind, &saved) {
+        if let Err(e) = settings::save(project, (language, kind), &saved) {
             tracing::warn!(error = %e, "can't save a code quality choice");
             return;
         }
@@ -500,7 +502,7 @@ impl SettingsContribution for QualitySettings {
                 danger: true,
                 list: Vec::new(),
             };
-            let then: OnYes = Box::new(move |_| use_found(&runs, language, kind, &found));
+            let then: OnYes = Box::new(move |_| use_found(&runs, (language, kind), &found));
             return Some((question, then));
         }
         let kind =

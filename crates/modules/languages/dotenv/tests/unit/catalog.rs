@@ -2,7 +2,7 @@ use super::*;
 use crate::fixture::{TempDir, language_of, wait_until};
 
 fn catalog(dir: &TempDir) -> Arc<Catalog> {
-    Catalog::new(dir.path().to_path_buf(), language_of(), Arc::new(|| {}))
+    Catalog::new((dir.path().to_path_buf(), language_of()), (Arc::default(), Arc::new(|| {})))
 }
 
 /// The files serving `file`, once read.

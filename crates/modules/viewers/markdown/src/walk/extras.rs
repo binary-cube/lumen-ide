@@ -5,12 +5,16 @@ use super::*;
 impl Walk<'_> {
     pub(super) fn image_end(&mut self) {
         let Some((src, alt)) = self.image.take() else { return };
-        self.image(&src, &alt, None, None);
+        self.image((&src, &alt), (None, None));
     }
 
     /// Image `src` set in the text (`alt` while it's read, or if it can't be), at most
     /// `width` × `height` (logical pixels) when the HTML says so.
-    pub(super) fn image(&mut self, src: &str, alt: &str, width: Option<f32>, height: Option<f32>) {
+    pub(super) fn image(
+        &mut self,
+        (src, alt): (&str, &str),
+        (width, height): (Option<f32>, Option<f32>),
+    ) {
         let (probe, path, stamp) = self.caches.images.size(self.dir, src);
         let (w, h) = match probe {
             crate::layout::Probe::Size(w, h) => (w, h),

@@ -10,6 +10,9 @@ publish.workspace = true
 doctest = false
 
 [dependencies]
+reactive.workspace = true
+structure-domain.workspace = true
+structure-infra.workspace = true
 kernel.workspace = true
 extensions.workspace = true
 i18n.workspace = true

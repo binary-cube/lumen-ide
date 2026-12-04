@@ -5,7 +5,7 @@ sleep when left alone: its module stops what it holds, keeps its tab and its sta
 brings it back as it was when the user acts on it. Plan 101.
 
 **Where it's used:** the terminal's sessions (`terminal`, kind `agent-session`). The timer,
-the requests and the commands are the `sleep` module's (`modules/tools/sleep`), which names no
+the requests and the commands are the `sleep` module's (`modules/system/sleep-timer`), which names no
 view.
 
 ## Who does what

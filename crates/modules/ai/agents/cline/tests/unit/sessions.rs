@@ -43,5 +43,5 @@ fn the_project_s_sessions_are_listed() {
         std::os::unix::fs::symlink(dir.join("a1"), dir.join("d4")).unwrap();
         assert_eq!(sessions.of(&dir, Path::new("/p/app"), 10).len(), 2, "a link isn't followed");
     }
-    let _ = std::fs::remove_dir_all(dir);
+    kernel::scratch::remove_all(&dir);
 }

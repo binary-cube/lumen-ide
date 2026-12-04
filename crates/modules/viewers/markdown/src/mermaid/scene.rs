@@ -56,7 +56,7 @@ impl Scene {
         self.prims.push(Prim::Path { segs, fill, line });
     }
 
-    pub fn rect(&mut self, r: Rect, radius: f32, fill: Option<Rgba>, line: Option<Line>) {
+    pub fn rect(&mut self, (r, radius): (Rect, f32), (fill, line): (Option<Rgba>, Option<Line>)) {
         self.path(rounded(r, radius), fill, line);
     }
 
@@ -149,12 +149,8 @@ impl HeadKind {
 /// A head of `size` at `tip`, pointing from `from` to `tip`.
 pub fn head(
     scene: &mut Scene,
-    from: Point,
-    tip: Point,
-    kind: HeadKind,
-    size: f32,
-    color: Rgba,
-    background: Rgba,
+    (from, tip): (Point, Point),
+    (kind, size, color, background): (HeadKind, f32, Rgba, Rgba),
 ) {
     let (dx, dy) = (tip.x - from.x, tip.y - from.y);
     let len = (dx * dx + dy * dy).sqrt().max(0.001);
@@ -215,7 +211,7 @@ pub fn head(
                 let c = at(along, 0.0);
                 let r = size * 0.32;
                 scene.path(
-                    ellipse(Rect::new(c.x - r, c.y - r, 2.0 * r, 2.0 * r)),
+                    ellipse(Rect::new((c.x - r, c.y - r), (2.0 * r, 2.0 * r))),
                     Some(background),
                     Some(line),
                 );
@@ -245,7 +241,7 @@ pub fn head(
             let c = at(size * 0.4, 0.0);
             let r = size * 0.4;
             scene.path(
-                ellipse(Rect::new(c.x - r, c.y - r, 2.0 * r, 2.0 * r)),
+                ellipse(Rect::new((c.x - r, c.y - r), (2.0 * r, 2.0 * r))),
                 Some(background),
                 Some(line),
             );
@@ -274,11 +270,11 @@ pub fn head(
 // Raster.
 
 fn draw_shapes(pixmap: &mut tiny_skia::Pixmap, scene: &Scene, k: f32) {
-    draw_paths(pixmap, scene, k, None);
+    draw_paths(pixmap, (scene, k), None);
 }
 
 /// The scene's paths at scale `k` (only those in color `only`, when given).
-pub fn draw_paths(pixmap: &mut tiny_skia::Pixmap, scene: &Scene, k: f32, only: Option<Rgba>) {
+pub fn draw_paths(pixmap: &mut tiny_skia::Pixmap, (scene, k): (&Scene, f32), only: Option<Rgba>) {
     let transform = tiny_skia::Transform::from_scale(k, k);
     let wanted = |c: &Rgba| only.is_none_or(|o| o == *c);
     for prim in &scene.prims {
@@ -353,8 +349,7 @@ pub struct ShapedText {
 /// The whole scene (its texts too) at scale `k`, on `background`: its size, its
 /// straight-alpha RGBA pixels and the same as a PNG.
 pub fn picture(
-    scene: &Scene,
-    k: f32,
+    (scene, k): (&Scene, f32),
     background: Rgba,
     painter: &mut dyn GlyphPainter,
 ) -> Option<(u32, u32, Vec<u8>, Vec<u8>)> {
@@ -381,7 +376,7 @@ pub fn picture(
         for (left, top, gw, gh, data, color) in &shaped.glyphs {
             let gx = (x0 + *left as f32).round() as i32;
             let gy = (baseline + *top as f32).round() as i32;
-            blend_glyph(&mut pixmap, (gx, gy, *gw, *gh), data, *color, t.color);
+            blend_glyph(&mut pixmap, (gx, gy, *gw, *gh), (data, *color, t.color));
         }
     }
     let png = pixmap.encode_png().ok()?;
@@ -392,9 +387,7 @@ pub fn picture(
 fn blend_glyph(
     pixmap: &mut tiny_skia::Pixmap,
     (gx, gy, gw, gh): (i32, i32, u32, u32),
-    data: &[u8],
-    color: bool,
-    tint: Rgba,
+    (data, color, tint): (&[u8], bool, Rgba),
 ) {
     let (w, h) = (pixmap.width() as i32, pixmap.height() as i32);
     let pixels = pixmap.data_mut();

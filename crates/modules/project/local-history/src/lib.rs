@@ -9,10 +9,11 @@
 //! Loaded in pieces: the service only queues saves to its thread (which ends with the
 //! project); the list is read when its tab opens and let go when it closes.
 
+mod application;
 mod follow;
 mod service;
 pub mod settings;
-mod view;
+mod views;
 
 use std::path::Path;
 use std::sync::Arc;
@@ -29,7 +30,7 @@ use workbench_model::{
 };
 
 pub use service::HistoryService;
-pub use view::{EXTENSION, FollowData, HistoryData, HistoryView};
+pub use views::view::{EXTENSION, FollowData, HistoryData, HistoryView};
 
 /// The module's id (the settings show its options while it works).
 pub const MODULE_ID: &str = "history.local";
@@ -67,13 +68,15 @@ impl Module for LocalHistoryModule {
     }
 
     fn activate(&self, ctx: &mut ModuleContext<'_>) -> Result<(), ModuleError> {
+        // The history's size, measured over its whole folder.
+        kernel::work::kind(application::usage::POOL, kernel::work::Kind::Long);
         // Its threads: their CPU counts on its row in the Task Manager.
         ctx.contribute(workbench_model::ModuleThreads(&["history-usage"]));
         ctx.contribute(workbench_model::ModuleCounters { disk: Some(&DISK), traffic: None });
         ctx.contribute::<Arc<dyn ProjectService>>(Arc::new(HistoryService::default()));
         ctx.contribute::<Arc<dyn workbench_model::ResourceReporter>>(Arc::new(service::Reporter));
         ctx.contribute::<Arc<dyn workbench_model::SettingsContribution>>(Arc::new(
-            settings::HistorySettings,
+            settings::HistorySettings::new(Arc::new(history_fs::usage)),
         ));
         ctx.contribute::<Arc<dyn ViewerProvider>>(Arc::new(Provider));
         // Its window at the bottom, with Git's and Remote's: its fixed tab follows the active
@@ -121,7 +124,11 @@ impl Module for LocalHistoryModule {
             label_key: "history.menu",
             icon: "clock",
             places: &[MenuPlace::Editor, MenuPlace::TreeFile],
-            rows: vec![MenuRow::Command(SHOW_HISTORY, &[MenuPlace::Editor, MenuPlace::TreeFile])],
+            // One file's history (plan 108): the editor's, a tab's, the tree's, a view's row.
+            rows: vec![MenuRow::Needs(
+                SHOW_HISTORY,
+                workbench_model::Needs::kinds(&[workbench_model::kinds::FILE]).one(),
+            )],
         });
         ctx.contribute(CommandContribution {
             spec: CommandSpec {
@@ -162,15 +169,14 @@ struct ShowCurrent;
 
 impl CommandHandler for ShowCurrent {
     fn run(&self, host: &mut dyn WorkbenchHost) -> bool {
-        let store = host
-            .project_storage()
-            .map(|storage| Arc::new(history_fs::DiskHistory::new(storage.join(FOLDER))));
+        let store = host.project_storage().map(|storage| store_in(&storage));
         let data = FollowData {
             project: host.project_id(),
             root: host.project_root().unwrap_or_default(),
             store,
+            working: working(),
         };
-        host.show_in_panel_keyed(TOOL, CURRENT_KEY, &t("history.current_tab"), EXTENSION, &data)
+        host.show_in_panel_keyed(TOOL, (CURRENT_KEY, &t("history.current_tab")), (EXTENSION, &data))
     }
 }
 
@@ -196,12 +202,36 @@ impl CommandHandler for ShowHistory {
             host.notify(workbench_model::Notification::info(t("history.outside_project")));
             return false;
         };
-        let store = Arc::new(history_fs::DiskHistory::new(storage.join(FOLDER)));
+        let store = store_in(&storage);
         let name = path.rsplit('/').next().unwrap_or(&path).to_owned();
-        let data = HistoryData { store, path, file: file.path };
-        host.show_in_panel(TOOL, &tr!("history.tab", name = name.as_str()), EXTENSION, &data)
+        let working = working();
+        let data =
+            HistoryData { project: host.project_id(), store, working, path, file: file.path };
+        host.show_in_panel((TOOL, &tr!("history.tab", name = name.as_str())), (EXTENSION, &data))
     }
 }
+
+impl HistoryData {
+    /// File `path`'s versions kept in folder `dir` on the local disk, no project's service
+    /// (the snapshots', the tests'): the module's infrastructure wired here.
+    pub fn on_disk(dir: std::path::PathBuf, path: String, file: std::path::PathBuf) -> Self {
+        let store: Arc<dyn history::HistoryStore> = Arc::new(history_fs::DiskHistory::new(dir));
+        Self { project: None, store, working: working(), path, file }
+    }
+}
+
+/// The project's versions kept in its data folder `storage` (the module's infrastructure).
+fn store_in(storage: &std::path::Path) -> Arc<dyn history::HistoryStore> {
+    Arc::new(history_fs::DiskHistory::new(storage.join(FOLDER)))
+}
+
+/// The working files on the local disk (the module's infrastructure).
+fn working() -> Arc<dyn history::WorkingFiles> {
+    Arc::new(history_fs::LocalFiles { disk: &DISK })
+}
+
+// Its texts: `locales/{ro,en}.toml`.
+i18n::module_texts!();
 
 #[cfg(test)]
 #[path = "../tests/unit/lib.rs"]

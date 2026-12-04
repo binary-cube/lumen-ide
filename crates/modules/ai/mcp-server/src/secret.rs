@@ -5,7 +5,8 @@
 //! header it sends — so the token is never on a command line nor in an agent's
 //! configuration.
 
-use std::sync::{Arc, Mutex, PoisonError, RwLock};
+use kernel::sync::{Locked, RwLocked};
+use std::sync::{Arc, Mutex, RwLock};
 
 use kernel::SecretStore;
 
@@ -15,18 +16,20 @@ pub use mcp::HELPER_ARG;
 const ID: &str = mcp::TOKEN_ID;
 
 /// Where the token is kept (tests, snapshots: in memory, never the user's keychain).
+// process-wide: where it works, set by the app or by a test to stay off the user's files.
 static STORE: RwLock<Option<Arc<dyn SecretStore>>> = RwLock::new(None);
 /// The token, once read or made (this run).
+// process-wide: the server's token for this run.
 static TOKEN: Mutex<Option<String>> = Mutex::new(None);
 
 /// The token is kept in `store` (tests, snapshots).
 pub fn use_secrets(store: Arc<dyn SecretStore>) {
-    *STORE.write().unwrap_or_else(PoisonError::into_inner) = Some(store);
-    *TOKEN.lock().unwrap_or_else(PoisonError::into_inner) = None;
+    *STORE.write_locked() = Some(store);
+    *TOKEN.locked() = None;
 }
 
 fn store() -> Arc<dyn SecretStore> {
-    if let Some(store) = STORE.read().unwrap_or_else(PoisonError::into_inner).clone() {
+    if let Some(store) = STORE.read_locked().clone() {
         return store;
     }
     Arc::new(secrets::Keychain { service: format!("{}.{}", kernel::brand::ID, mcp::TOKEN_SERVICE) })
@@ -41,7 +44,7 @@ fn made() -> String {
 /// kept, moved into the keychain), else a new one kept there. `false` beside it: it couldn't be
 /// kept (only this run knows it; an agent configured with it won't reach the next).
 pub(crate) fn token(older: Option<String>) -> (String, bool) {
-    if let Some(token) = TOKEN.lock().unwrap_or_else(PoisonError::into_inner).clone() {
+    if let Some(token) = TOKEN.locked().clone() {
         return (token, true);
     }
     let store = store();
@@ -57,7 +60,7 @@ pub(crate) fn token(older: Option<String>) -> (String, bool) {
             (token, saved.is_ok())
         }
     };
-    *TOKEN.lock().unwrap_or_else(PoisonError::into_inner) = Some(token.clone());
+    *TOKEN.locked() = Some(token.clone());
     (token, saved)
 }
 

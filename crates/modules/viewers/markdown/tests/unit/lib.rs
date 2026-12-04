@@ -1,16 +1,20 @@
 use std::time::{Duration, SystemTime};
+use ui_components::BesideText;
 
 use text_layout::TextSystem;
 use ui_components::Palette;
 
 use super::*;
+use crate::application::layout_build::LayoutMessage;
+use ui_components::FileView;
+use ui_components::Pointing;
+use ui_components::Selecting;
+use ui_components::Upkeep;
 
 #[test]
 fn purge_drops_the_layout_and_its_images() {
-    let dir = std::env::temp_dir()
-        .join(format!("viewer-markdown-tests-{}", std::process::id()))
-        .join("purge");
-    let _ = std::fs::remove_dir_all(&dir);
+    let dir = kernel::scratch::for_process("viewer-markdown").join("purge");
+    kernel::scratch::remove_all(&dir);
     std::fs::create_dir_all(&dir).expect("temp dir");
     let svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"2\" height=\"1\">\
                <rect width=\"2\" height=\"1\" fill=\"red\"/></svg>";
@@ -20,7 +24,7 @@ fn purge_drops_the_layout_and_its_images() {
     file.set_modified(SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000)).expect("mtime");
 
     let mut viewer = MarkdownViewer::new(&dir.join("a.md"));
-    viewer.caches = Some(layout::Caches::inline());
+    viewer.tell_layout(LayoutMessage::Give(Box::new((layout::Caches::inline(), None))));
     viewer.set_source("![a](a.svg)");
     let page = Page {
         source: &viewer.source,
@@ -30,14 +34,18 @@ fn purge_drops_the_layout_and_its_images() {
         dir: &viewer.dir,
         toggled: &viewer.toggled,
     };
-    let caches = viewer.caches.as_mut().expect("caches");
-    let layout = Layout::build(page, caches, &mut TextSystem::new(), &Palette::default());
+    viewer.layout_model.send(LayoutMessage::Lend);
+    viewer.layout_model.drain();
+    let lent = viewer.layout_model.model().lent.get().as_ref().and_then(reactive::Handoff::take);
+    let (mut caches, text) = lent.expect("caches");
+    let layout = Layout::build(page, &mut caches, (&mut TextSystem::new(), &Palette::default()));
+    viewer.tell_layout(LayoutMessage::Give(Box::new((caches, text))));
     assert!(layout.items.iter().any(|item| matches!(item, Item::Picture { .. })));
     viewer.layout = Some(layout);
 
     viewer.purge();
     assert!(viewer.layout.is_none());
-    let _ = std::fs::remove_dir_all(&dir);
+    kernel::scratch::remove_all(&dir);
 }
 
 /// A heavy document's cost, measured (run with `--ignored --nocapture`): 20 diagrams and
@@ -48,7 +56,7 @@ fn purge_drops_the_layout_and_its_images() {
 fn measure_a_heavy_document() {
     use std::collections::HashMap;
     let dir = std::env::temp_dir().join(format!("viewer-markdown-measure-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
+    kernel::scratch::remove_all(&dir);
     std::fs::create_dir_all(&dir).expect("dir");
     let mut source = String::from("# Heavy\n\n");
     let n: usize = std::env::var("MEASURE_IMAGES").ok().and_then(|v| v.parse().ok()).unwrap_or(20);
@@ -67,7 +75,7 @@ fn measure_a_heavy_document() {
     let mut text = TextSystem::new();
     let palette = Palette::dark();
     let icons = icons::Icons::builtin();
-    let bounds = Rect::new(0.0, 0.0, 1600.0, 1800.0);
+    let bounds = Rect::new((0.0, 0.0), (1600.0, 1800.0));
     let mut uploaded: HashMap<u64, u64> = HashMap::new();
     let mut peak_ram = 0u64;
     let started = std::time::Instant::now();
@@ -98,14 +106,13 @@ fn measure_a_heavy_document() {
         }
     };
     // Settled: everything it waits for arrived.
-    loop {
-        paint(&mut viewer, &mut text, &mut uploaded);
-        peak_ram = peak_ram.max(viewer.memory().ram);
-        if !viewer.is_loading() || started.elapsed() > Duration::from_secs(60) {
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    }
+    kernel::eventually::Wait::till(started + Duration::from_secs(60))
+        .every(Duration::from_millis(20))
+        .until(|| {
+            paint(&mut viewer, &mut text, &mut uploaded);
+            peak_ram = peak_ram.max(viewer.memory().ram);
+            !viewer.is_loading()
+        });
     let first = started.elapsed();
     let settled = !viewer.is_loading();
     // Scrolled through, a screen at a time.
@@ -114,14 +121,13 @@ fn measure_a_heavy_document() {
     while y < height {
         viewer.scroll(0.0, bounds.size.height);
         y += bounds.size.height;
-        loop {
-            paint(&mut viewer, &mut text, &mut uploaded);
-            peak_ram = peak_ram.max(viewer.memory().ram);
-            if !viewer.is_loading() || started.elapsed() > Duration::from_secs(120) {
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(20));
-        }
+        kernel::eventually::Wait::till(started + Duration::from_secs(120))
+            .every(Duration::from_millis(20))
+            .until(|| {
+                paint(&mut viewer, &mut text, &mut uploaded);
+                peak_ram = peak_ram.max(viewer.memory().ram);
+                !viewer.is_loading()
+            });
     }
     let total = started.elapsed();
     let gpu: u64 = uploaded.values().sum();
@@ -133,7 +139,7 @@ fn measure_a_heavy_document() {
         budget as f64 / 1e6,
         peak_ram as f64 / 1e6
     );
-    let _ = std::fs::remove_dir_all(&dir);
+    kernel::scratch::remove_all(&dir);
 }
 
 /// What the module's budget counts on the GPU now.
@@ -148,7 +154,7 @@ fn a_wide_code_block_scrolls_across_under_the_mouse() {
     let mut text = TextSystem::new();
     let palette = Palette::dark();
     let icons = icons::Icons::builtin();
-    let bounds = Rect::new(0.0, 0.0, 800.0, 600.0);
+    let bounds = Rect::new((0.0, 0.0), (800.0, 600.0));
     let mut paint = |viewer: &mut MarkdownViewer| {
         let mut scene = render_api::Scene::default();
         viewer.paint(ViewerPaint {
@@ -197,7 +203,7 @@ fn a_code_block_s_bar_across_is_dragged_by_its_thumb() {
     let mut text = TextSystem::new();
     let palette = Palette::dark();
     let icons = icons::Icons::builtin();
-    let bounds = Rect::new(0.0, 0.0, 800.0, 600.0);
+    let bounds = Rect::new((0.0, 0.0), (800.0, 600.0));
     let mut paint = |viewer: &mut MarkdownViewer| {
         let mut scene = render_api::Scene::default();
         viewer.paint(ViewerPaint {
@@ -238,10 +244,10 @@ fn a_code_block_s_bar_across_is_dragged_by_its_thumb() {
 /// A viewer of `source` painted once in a view away from the window's corner.
 fn painted(source: &str) -> (MarkdownViewer, Rect) {
     let mut viewer = MarkdownViewer::new(Path::new("/tmp/select.md"));
-    viewer.caches = Some(layout::Caches::inline());
+    viewer.tell_layout(LayoutMessage::Give(Box::new((layout::Caches::inline(), None))));
     viewer.drawn = layout::Drawn::inline();
     viewer.set_source(source);
-    let bounds = Rect::new(100.0, 50.0, 800.0, 600.0);
+    let bounds = Rect::new((100.0, 50.0), (800.0, 600.0));
     let mut text = TextSystem::new();
     let palette = Palette::dark();
     let icons = icons::Icons::builtin();
@@ -483,7 +489,9 @@ fn paint_woken(
 fn settle(viewer: &mut MarkdownViewer, text: &mut TextSystem, bounds: Rect) {
     let version = viewer.version;
     let started = std::time::Instant::now();
-    while viewer.layout.as_ref().is_none_or(|l| l.version != version) || viewer.building.is_some() {
+    while viewer.layout.as_ref().is_none_or(|l| l.version != version)
+        || viewer.layout_model.model().building.is_some()
+    {
         assert!(started.elapsed() < Duration::from_secs(20), "laid out meanwhile");
         std::thread::sleep(Duration::from_millis(2));
         paint_once(viewer, text, bounds);
@@ -499,9 +507,9 @@ fn a_big_text_is_laid_out_off_the_paint_and_nothing_jumps() {
     let mut viewer = MarkdownViewer::new(Path::new("/tmp/big.md"));
     viewer.set_source(&source);
     let mut text = TextSystem::new();
-    let bounds = Rect::new(0.0, 0.0, 800.0, 600.0);
+    let bounds = Rect::new((0.0, 0.0), (800.0, 600.0));
     paint_once(&mut viewer, &mut text, bounds);
-    assert!(viewer.building.is_some() || viewer.layout.is_some(), "asked for");
+    assert!(viewer.layout_model.model().building.is_some() || viewer.layout.is_some(), "asked for");
     settle(&mut viewer, &mut text, bounds);
     // Scrolled to line 1000 (paragraph 500), then edited above it.
     viewer.scroll = viewer.layout.as_ref().expect("laid out").lines.y_of(1000.0);
@@ -511,12 +519,15 @@ fn a_big_text_is_laid_out_off_the_paint_and_nothing_jumps() {
     paint_once(&mut viewer, &mut text, bounds);
     // The paint didn't wait: the old layout is still the one drawn.
     assert_eq!(viewer.layout.as_ref().map(|l| l.version), shown);
-    assert!(viewer.building.is_some());
+    assert!(viewer.layout_model.model().building.is_some());
     assert!(viewer.is_loading(), "the app keeps polling while it's built");
     settle(&mut viewer, &mut text, bounds);
     let top = viewer.source_line_at_top().expect("follows");
     assert!((top - line).abs() < 0.05, "{top} vs {line}");
-    assert!(viewer.building.is_none() && viewer.caches.is_some(), "the caches came back");
+    assert!(
+        viewer.layout_model.model().building.is_none() && viewer.layout_model.model().home(),
+        "the caches came back"
+    );
 }
 
 /// A small text with nothing shown yet is laid out right away (no empty first frame).
@@ -525,9 +536,9 @@ fn a_small_text_is_shown_at_the_first_frame() {
     let mut viewer = MarkdownViewer::new(Path::new("/tmp/small.md"));
     viewer.set_source("# Title\n\nSome text.");
     let mut text = TextSystem::new();
-    paint_once(&mut viewer, &mut text, Rect::new(0.0, 0.0, 800.0, 600.0));
+    paint_once(&mut viewer, &mut text, Rect::new((0.0, 0.0), (800.0, 600.0)));
     assert!(viewer.layout.is_some());
-    assert!(viewer.building.is_none());
+    assert!(viewer.layout_model.model().building.is_none());
 }
 
 /// Purged while a layout is built: the build is let go, the next paint builds anew.
@@ -537,10 +548,14 @@ fn a_purge_lets_a_build_on_its_way_go() {
     let mut viewer = MarkdownViewer::new(Path::new("/tmp/purged.md"));
     viewer.set_source(&source);
     let mut text = TextSystem::new();
-    let bounds = Rect::new(0.0, 0.0, 800.0, 600.0);
+    let bounds = Rect::new((0.0, 0.0), (800.0, 600.0));
     paint_once(&mut viewer, &mut text, bounds);
     viewer.purge();
-    assert!(viewer.building.is_none() && viewer.caches.is_some() && viewer.layout.is_none());
+    assert!(
+        viewer.layout_model.model().building.is_none()
+            && viewer.layout_model.model().home()
+            && viewer.layout.is_none()
+    );
     settle(&mut viewer, &mut text, bounds);
 }
 
@@ -559,20 +574,29 @@ fn a_settled_document_asks_for_no_more_frames() {
     viewer.set_source(&source);
     let mut text = TextSystem::new();
     // A width in fractions of a pixel (a split pane's), as the app's may be.
-    let bounds = Rect::new(0.5, 0.0, 812.25, 600.0);
+    let bounds = Rect::new((0.5, 0.0), (812.25, 600.0));
     // As the app paints it: a waker, its work on the workers, painted while it loads.
     let waker: std::sync::Arc<dyn Fn() + Send + Sync> = std::sync::Arc::new(|| {});
-    let started = std::time::Instant::now();
     paint_woken(&mut viewer, &mut text, bounds, Some(waker.clone()));
-    while viewer.is_loading() {
-        assert!(started.elapsed() < Duration::from_secs(20), "still loading");
-        std::thread::sleep(Duration::from_millis(5));
+    kernel::eventually::surely("still loading", Duration::from_secs(20), || {
+        if !(viewer.is_loading()) {
+            return true;
+        }
         paint_woken(&mut viewer, &mut text, bounds, Some(waker.clone()));
-    }
+        false
+    });
     for _ in 0..3 {
         paint_woken(&mut viewer, &mut text, bounds, Some(waker.clone()));
-        assert!(viewer.building.is_none(), "no build for nothing changed");
+        assert!(viewer.layout_model.model().building.is_none(), "no build for nothing changed");
         assert!(!viewer.is_loading(), "nothing loading");
         assert!(!viewer.is_animating() && viewer.frame_deadline().is_none());
     }
+}
+
+/// A diagram of a text, of the preview's own kind: its file's, by its place (plan 108).
+#[test]
+fn a_diagram_is_a_target_of_its_file() {
+    let on = diagram_target("/p/README.md".into(), 1);
+    assert_eq!((on.kind, on.id.as_deref()), (DIAGRAM, Some("1")));
+    assert_eq!(on.path, std::path::PathBuf::from("/p/README.md"));
 }

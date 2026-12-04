@@ -4,7 +4,8 @@
 //! background, the view polled when a page comes; dropped (another table, the pane closed),
 //! what's asked is let go.
 
-use std::sync::{Arc, Mutex, PoisonError, Weak};
+use kernel::sync::Locked;
+use std::sync::{Arc, Mutex, Weak};
 
 use database::{Filter, Order, Page, TableRef, Value};
 
@@ -81,8 +82,7 @@ impl PaneRows {
     pub fn start(
         worker: &SessionWorker,
         runtime: Runtime,
-        ask: ReadAsk,
-        wake: Arc<dyn Fn() + Send + Sync>,
+        (ask, wake): (ReadAsk, Arc<dyn Fn() + Send + Sync>),
     ) -> Self {
         let shared = Arc::new_cyclic(|weak: &Weak<Shared>| {
             let weak = weak.clone();
@@ -112,7 +112,7 @@ impl PaneRows {
 
     /// What's been read so far.
     pub fn read(&self) -> Read {
-        let s = self.shared.state.lock().unwrap_or_else(PoisonError::into_inner);
+        let s = self.shared.state.locked();
         Read {
             pages: s.pages.clone(),
             rows: s.rows,
@@ -124,7 +124,7 @@ impl PaneRows {
 
     /// Why the reading failed, if it did (taken once).
     pub fn take_failure(&self) -> Option<String> {
-        self.shared.state.lock().unwrap_or_else(PoisonError::into_inner).failed.take()
+        self.shared.state.locked().failed.take()
     }
 }
 
@@ -133,7 +133,7 @@ impl Drop for PaneRows {
     fn drop(&mut self) {
         // Taken out under the lock, cancelled after it.
         let taken = {
-            let mut s = self.shared.state.lock().unwrap_or_else(PoisonError::into_inner);
+            let mut s = self.shared.state.locked();
             (s.client.take(), s.ticket.take())
         };
         if let (Some(client), Some(ticket)) = taken {
@@ -146,14 +146,14 @@ impl Drop for PaneRows {
 /// the state in and out: the client is polled and asked outside it.
 fn step(shared: &Arc<Shared>) {
     let client = {
-        let s = shared.state.lock().unwrap_or_else(PoisonError::into_inner);
+        let s = shared.state.locked();
         let Some(client) = &s.client else { return };
         Arc::clone(client)
     };
     let polled = client.poll();
     let ask = &shared.ask;
     let request = {
-        let mut s = shared.state.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut s = shared.state.locked();
         let mut replies = std::mem::take(&mut s.held);
         replies.extend(polled);
         for reply in replies {
@@ -207,7 +207,7 @@ fn step(shared: &Arc<Shared>) {
     };
     if let Some(request) = request {
         let ticket = client.send(request);
-        let mut s = shared.state.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut s = shared.state.locked();
         s.asking = false;
         // Let go meanwhile (closed): what was just asked isn't kept, it's cancelled.
         let kept = s.client.is_some();

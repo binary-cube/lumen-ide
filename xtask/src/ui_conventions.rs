@@ -31,7 +31,7 @@ pub const NO_PAGE: &[(&str, &str)] = &[
 ];
 
 /// Where a fixed color may be written as it is: the default themes.
-const THEMES: &str = "crates/ui/ui-components/src/palette.rs";
+const THEMES: &str = "crates/platform/ui/components/ui-components/src/palette.rs";
 
 /// The names of a control drawn by hand in a module.
 const HAND_DRAWN: &[&str] =
@@ -39,15 +39,18 @@ const HAND_DRAWN: &[&str] =
 
 /// The violations of the rules above under `root`.
 pub fn violations(root: &Path) -> Vec<String> {
-    let components = root.join("crates/ui/ui-components");
+    let components = root.join("crates/platform/ui/components/ui-components");
     let mut found = missing_pages(
         &std::fs::read_to_string(components.join("src/lib.rs")).unwrap_or_default(),
         &|page| root.join("docs/ui/components").join(page).exists(),
     );
     for (dir, prefix) in [
         ("crates/modules", "crates/modules"),
-        ("crates/ui/ui-components/src", "crates/ui/ui-components/src"),
-        ("crates/ui/ui-workbench/src", "crates/ui/ui-workbench/src"),
+        (
+            "crates/platform/ui/components/ui-components/src",
+            "crates/platform/ui/components/ui-components/src",
+        ),
+        ("crates/app/app/ui-workbench/src", "crates/app/app/ui-workbench/src"),
     ] {
         for source in read_sources(&root.join(dir)) {
             if is_test(&source.path) {
@@ -146,7 +149,7 @@ fn untested_controls(components: &Path) -> Vec<String> {
         let tests = tests_of(components, &source);
         if !(tests.contains("press") || tests.contains("click")) || !tests.contains("hover") {
             found.push(format!(
-                "crates/ui/ui-components/src/{}: a control without tests pressing and hovering it",
+                "crates/platform/ui/components/ui-components/src/{}: a control without tests pressing and hovering it",
                 source.path
             ));
         }

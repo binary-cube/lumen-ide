@@ -42,6 +42,9 @@ every caller has today: a new option never moves a pixel where it isn't asked fo
 | A name's avatar (its initials: tinted round, or solid square with white letters), a dot, a dot cut out of what it stands on | `ds::Avatar`, `ds::dot`, `ds::ringed_dot` |
 | Key caps: a field's corner (`ds::keycap`, `ds::Keycap`: from either side, sizes, `keycap_width`), a footer's hints, a key in a button — one drawing, named looks | `ui_kit::paint_keycap` + `KeycapLook` (`hint`, `flat`; `ds::inline_key_look`) |
 | A dot on a button, a file's row | `ds::badges` |
+| A colored mark down a row's or a card's left (a source's color, a finding's severity) | `ds::side_mark` + `SideMark` |
+| A window's header sign (an icon in a tile of the accent) | `ds::icon_tile` |
+| The ground of a band saying something can't be undone or has gone (rows deleted, a production write, a process ended); one in another tone (a change waiting to be applied) | `ds::danger_band`, `ds::tone_band` |
 | Text that fits (ellipsized, wrapped), a section title | `ds::text` |
 | Loader and spinner (by the clock or the caller's `elapsed`; `loader_spinner` alone), empty state, tooltip pill, keys' footer, modal footer and its buttons | `ds::feedback` |
 | Progress (a fill's color and alpha, a track's or none, on dark, least fill, corners, whole pixels, split in parts, a sweep gliding at the caller's clock); a meter of small vertical bars | `ds::ProgressBar`, `ds::Meter` |
@@ -59,16 +62,17 @@ every caller has today: a new option never moves a pixel where it isn't asked fo
 | A metric's card | `metric_card` |
 | A text to read (release notes, details: headings, paragraphs, points), its selection and its right-click menu (`ReadText::menu` / `copied`: Copy, Copy All) | `read_text` (`Block`) |
 | A log's lines (Output) | `log_view` |
+| A list's rows when its lines wrap (the editor, a comparison, a diff, a response): estimated at a new width (nothing read), only the lines shown wrapped for real, the top line kept in place | `wrapped::WrappedRows` |
 | Tooltips (one manager; wide items show by the mouse) | `tooltip::{Tip, Tooltips}` |
 | Toasts | `toast` (a view returns `Notification`s, never draws them) |
 | A hint (coach mark) or a tour pointing at a part of the window; where a part is, by an id | `hint_card` + `anchors` (a module contributes a `HintContribution` and asks `host.show_hint`, never draws it) |
 | A bar whose items may not fit (an "…" menu) | `overflow` |
 | A slider over stops, a color picker, a date range, a multi-line field | `slider`, `color_picker`, `date_range`, `multiline` |
 | Work prepared off the UI thread for a click | `deferred::Deferred` |
-| Smooth transitions (`Tween`, `Appear`); drawing the eye a moment (`Attention`: fades in, pulses, holds still with no frames, fades out when let go) | `anim` |
+| Everything that moves: curves (`Ease`), one movement described fluently (`Motion::from(0.).to(1.).like(look::APPEAR).delay(…)`), a target followed (`Tween`, `Spring`), an appearance (`Appear`), shows-holds-goes (`Fade`), drawing the eye (`Attention`), the motion tokens (`look::*`) — never a curve or a fade of a module's own | `anim` (`kernel::anim`, a file per idea; `docs/ui/components/anim.md`) |
 | A tab tinted to draw the eye (a theme's tone, animated) | `WorkbenchHost::tint_tab` (the app's tabs: never drawn over by a module) |
 | A settings form inside a panel | `form` |
-| Side panels and their buttons | `tool_window`, `tool_panel` (registered, never hard-coded) |
+| Side panels and their buttons | `tools::{window, panel}` (registered, never hard-coded) |
 | A heavy view put to sleep when left alone (its slot, the orders at its poll, its menu rows, the moon, the asleep card); its module only stops and brings back what it holds | `sleep::SleepPart` + a `SleepKind` (the timer is the `sleep` module's) |
 
 Menus are the app's (`ViewMenuEntry`), modals and overlays the app's frame
@@ -90,7 +94,7 @@ Menus are the app's (`ViewMenuEntry`), modals and overlays the app's frame
     module, an `if` for one kind of component: a bug, moved behind the contract.
 - **How text is shown is one value, told to every view** (`ui_components::TextOptions`:
   word wrap, and what comes next as new fields): the app tells each view and panel at its
-  first frame and on each change (`Viewer::set_text_options`, `ToolPanel::set_text_options`);
+  first frame and on each change (`Placed::set_text_options`, `ToolPanel::set_text_options`);
   a view drawing text follows it with the shared helpers (`text_options::wrap_rows`,
   `char_columns`), never a setting read by itself or a wrap of its own. A view that holds
   other views (the Services panel, a console's results tab) hands the options on, to the

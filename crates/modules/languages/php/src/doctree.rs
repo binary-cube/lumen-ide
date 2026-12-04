@@ -3,6 +3,7 @@
 //! changed (the edit between the closest text kept and the new one, then tree-sitter's
 //! incremental parse), never the whole file from scratch on every question.
 
+use kernel::sync::Locked;
 use std::sync::{Arc, LazyLock, Mutex, OnceLock};
 
 use code_intelligence::FileSymbols;
@@ -38,11 +39,12 @@ impl Purge for Trees {
     }
 }
 
+// process-wide: a cache every project shares, purged with the caches.
 static TREES: LazyLock<Mutex<Trees>> = LazyLock::new(|| Mutex::new(Trees::default()));
 
 /// The tree of `text` (kept for the next question).
 pub fn parsed(text: &str) -> Option<Arc<Parsed>> {
-    let mut trees = TREES.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut trees = TREES.locked();
     if let Some(i) = trees.slots.iter().position(|(t, _)| t == text) {
         let entry = trees.slots.remove(i);
         let parsed = Arc::clone(&entry.1);
@@ -75,7 +77,7 @@ pub fn parsed(text: &str) -> Option<Arc<Parsed>> {
 
 /// Lets the trees go (they're parsed again when asked).
 pub fn release() -> bool {
-    let mut trees = TREES.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut trees = TREES.locked();
     let had = !trees.slots.is_empty();
     trees.purge();
     had
@@ -83,7 +85,7 @@ pub fn release() -> bool {
 
 /// The heap the kept texts take (their trees aren't counted: tree-sitter's own).
 pub fn weight() -> u64 {
-    let trees = TREES.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let trees = TREES.locked();
     trees.slots.iter().map(|(t, _)| t.capacity() as u64).sum()
 }
 

@@ -24,7 +24,7 @@ fn its_values_by_environment_a_private_one_hidden() {
         (Source::Private, Some(r#"{"dev": {"token": "t0k"}}"#)),
     ]);
     let values = |name: &str| {
-        card("@host = mine\n", name, 0..1, &environments)
+        card(("@host = mine\n", name), (0..1, &environments))
             .params
             .into_iter()
             .map(|p| (p.ty.unwrap_or_default(), p.name))
@@ -33,6 +33,6 @@ fn its_values_by_environment_a_private_one_hidden() {
     assert_eq!(values("host").len(), 3, "the file's, dev's, prod's");
     assert_eq!(values("token"), [("dev".to_owned(), "••••••".to_owned())], "hidden");
     assert_eq!(values("v"), [("$shared".to_owned(), "1".to_owned())], "once, as $shared");
-    assert!(card("", "nothing", 0..1, &environments).doc.is_some(), "defined nowhere");
-    assert!(card("", "$uuid", 0..1, &environments).doc.is_some(), "a dynamic one's meaning");
+    assert!(card(("", "nothing"), (0..1, &environments)).doc.is_some(), "defined nowhere");
+    assert!(card(("", "$uuid"), (0..1, &environments)).doc.is_some(), "a dynamic one's meaning");
 }

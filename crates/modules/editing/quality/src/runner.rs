@@ -16,7 +16,8 @@ use settings_model::SettingsService;
 
 /// The formatters and checkers running now, every project's (the Task Manager measures
 /// them).
-pub(crate) static RUNNING: std::sync::LazyLock<Arc<process::Running>> =
+// process-wide: the formatters and checkers this process runs, every project's.
+pub(crate) static RUNNING: std::sync::LazyLock<Arc<quality_infra::Running>> =
     std::sync::LazyLock::new(Arc::default);
 
 /// A run's longest time (a whole project's check can take a while).
@@ -104,7 +105,7 @@ impl ProjectRuns {
             saves: Mutex::default(),
             pool: kernel::work::Pool::new("quality", AT_ONCE, kernel::work::IDLE),
             closed: kernel::work::Cancel::new(),
-            node: Arc::new(|| process::which("node").or_else(code_quality::runtime::node)),
+            node: Arc::new(|| quality_infra::which("node").or_else(code_quality::runtime::node)),
         }
     }
 
@@ -145,10 +146,8 @@ impl ProjectRuns {
     /// the one running on it, or not at all (said why: nothing chosen, not found).
     pub fn request(
         self: &Arc<Self>,
-        kind: Kind,
-        target: Target,
-        language: &str,
-        then_check: bool,
+        (kind, target): (Kind, Target),
+        (language, then_check): (&str, bool),
     ) -> Result<(), PlanError> {
         let choice = self.choice(language);
         let chosen = match kind {
@@ -189,12 +188,12 @@ impl ProjectRuns {
         if !self.allowed.allows(chosen) {
             return Err(PlanError::NotAllowed(self.shown(chosen)));
         }
-        let exists = |p: &Path| p.is_file();
-        let find = |name: &str| process::which(name);
+        let exists = |p: &Path| quality_infra::is_file(p);
+        let find = |name: &str| quality_infra::which(name);
         // A project's Node script: on the system's Node, else the app's own.
         let node = || (self.node)();
         let lookup = Lookup { exists: &exists, find: &find, node: &node };
-        plan(chosen, kind, &self.tools, target, &self.root, &lookup)
+        plan((chosen, kind), (&self.tools, target), (&self.root, &lookup))
     }
 
     /// What a `kind` run on a file of `language` would start (the settings show it), the
@@ -254,7 +253,7 @@ impl ProjectRuns {
     /// Starts a run on its thread; when it ends, those waiting for it start.
     fn spawn(self: &Arc<Self>, kind: Kind, planned: Planned) {
         let runs = Arc::clone(self);
-        self.pool.spawn(kernel::work::Priority::Interactive, Some(&self.closed), move || {
+        self.pool.spawn(kernel::work::Priority::Soon, Some(&self.closed), move || {
             let outcome = runs.run(kind, &planned.invocation);
             let target = planned.invocation.target.clone();
             if let Ok(mut done) = runs.done.lock() {
@@ -280,30 +279,9 @@ impl ProjectRuns {
 
     /// Runs it: a formatter's error, or a checker's problems (paths relative to the project).
     fn run(&self, kind: Kind, invocation: &Invocation) -> Result<Vec<Problem>, String> {
-        let spec = match &invocation.program {
-            Program::Exec(path) => process::Run::new(path, &invocation.args),
-            Program::Shell(line) => match &invocation.target {
-                // `{file}`: given in a variable, never written into the line.
-                Target::File(file) => process::Run::shell(line)
-                    .env(code_quality::plan::FILE_VARIABLE, file.as_os_str().to_owned()),
-                Target::Project => process::Run::shell(line),
-            },
-        };
-        // The file's text on its stdin (a formatter prints it formatted).
-        let given = match (&invocation.target, invocation.stdin) {
-            (Target::File(file), true) => Some(
-                std::fs::read_to_string(self.root.join(file))
-                    .map_err(|e| format!("{}: {e}", file.display()))?,
-            ),
-            _ => None,
-        };
-        let spec = match &given {
-            Some(text) => spec.stdin(text.as_bytes()),
-            None => spec,
-        };
-        let spec =
-            spec.dir(&self.root).timeout(TIMEOUT).listed_in(Arc::clone(&RUNNING)).owner("quality");
-        let finished = process::run(&spec).map_err(|e| e.to_string())?;
+        let limits = quality_infra::Limits { timeout: TIMEOUT, running: &RUNNING };
+        let quality_infra::Ran { given, output: finished } =
+            quality_infra::execute(&self.root, invocation, &limits)?;
         let output = ToolOutput {
             code: finished.code,
             stdout: finished.stdout.clone(),
@@ -317,11 +295,10 @@ impl ProjectRuns {
                     && !finished.stdout.is_empty()
                     && finished.stdout != *before
                 {
-                    if finished.stdout.len() >= process::MAX_OUTPUT {
+                    if finished.stdout.len() >= quality_infra::MAX_OUTPUT {
                         return Err(format!("{}: too big to format", file.display()));
                     }
-                    files::write_atomic(&self.root.join(file), finished.stdout.as_bytes())
-                        .map_err(|e| format!("{}: {e}", file.display()))?;
+                    quality_infra::write_back(&self.root, file, &finished.stdout)?;
                 }
                 Ok(Vec::new())
             }
@@ -346,7 +323,7 @@ impl ProjectRuns {
 
     /// A problem's path relative to the project (tools often print it absolute).
     fn relative(&self, mut problem: Problem) -> Problem {
-        let canonical = self.root.canonicalize().ok();
+        let canonical = quality_infra::canonical(&self.root);
         let roots = std::iter::once(self.root.as_path()).chain(canonical.as_deref());
         for root in roots {
             if let Ok(rest) = problem.path.strip_prefix(root) {
@@ -392,7 +369,7 @@ impl ProjectRuns {
         }
         saves.scheduled = true;
         let runs = Arc::clone(self);
-        self.pool.spawn(kernel::work::Priority::Interactive, Some(&self.closed), move || {
+        self.pool.spawn(kernel::work::Priority::Soon, Some(&self.closed), move || {
             let paths = runs
                 .saves
                 .lock()
@@ -415,12 +392,12 @@ impl ProjectRuns {
         let target = Target::File(relative.to_path_buf());
         if choice.format_on_save && !choice.formatter.is_none() {
             let then_check = choice.check_on_save && !choice.checker.is_none();
-            if let Err(e) = self.request(Kind::Formatter, target, &language, then_check) {
+            if let Err(e) = self.request((Kind::Formatter, target), (&language, then_check)) {
                 tracing::debug!(error = ?e, "not formatted on save");
             }
         } else if choice.check_on_save
             && !choice.checker.is_none()
-            && let Err(e) = self.request(Kind::Checker, target, &language, false)
+            && let Err(e) = self.request((Kind::Checker, target), (&language, false))
         {
             tracing::debug!(error = ?e, "not checked on save");
         }

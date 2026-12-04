@@ -26,7 +26,7 @@ pub fn layout(g: &GitGraph, look: &Look, measure: &mut dyn Measure) -> Scene {
         lane_of[b] = lane;
     }
     let names_w =
-        g.branches.iter().map(|b| text_size(measure, &b.name, small, true).0).fold(0.0, f32::max)
+        g.branches.iter().map(|b| text_size(measure, &b.name, (small, true)).0).fold(0.0, f32::max)
             + 24.0;
     let start = names_w + 20.0;
     let at = |commit: usize| -> Point {
@@ -51,9 +51,9 @@ pub fn layout(g: &GitGraph, look: &Look, measure: &mut dyn Measure) -> Scene {
             }
         };
         let label_at = lane_point(start - 24.0 - if vertical { 0.0 } else { names_w / 2.0 - 8.0 });
-        let w = text_size(measure, &branch.name, small, true).0 + 16.0;
-        let pill = Rect::new(label_at.x - w / 2.0, label_at.y - 11.0, w, 22.0);
-        scene.rect(pill, 11.0, Some(color(b).mix(look.background, 0.25)), None);
+        let w = text_size(measure, &branch.name, (small, true)).0 + 16.0;
+        let pill = Rect::new((label_at.x - w / 2.0, label_at.y - 11.0), (w, 22.0));
+        scene.rect((pill, 11.0), (Some(color(b).mix(look.background, 0.25)), None));
         scene.text(Text {
             at: pill.center(),
             text: branch.name.clone(),
@@ -89,12 +89,14 @@ pub fn layout(g: &GitGraph, look: &Look, measure: &mut dyn Measure) -> Scene {
     for (i, c) in g.commits.iter().enumerate() {
         let p = at(i);
         let tone = color(c.branch);
-        let r = Rect::new(p.x - R, p.y - R, 2.0 * R, 2.0 * R);
+        let r = Rect::new((p.x - R, p.y - R), (2.0 * R, 2.0 * R));
         match c.kind {
             Kind::Normal => {
                 scene.path(scene::ellipse(r), Some(tone), Some(Line::solid(look.background, 2.0)))
             }
-            Kind::Highlight => scene.rect(r, 2.0, Some(tone), Some(Line::solid(look.text, 1.5))),
+            Kind::Highlight => {
+                scene.rect((r, 2.0), (Some(tone), Some(Line::solid(look.text, 1.5))))
+            }
             Kind::Reverse => {
                 scene.path(scene::ellipse(r), Some(tone), None);
                 let k = R * 0.5;
@@ -143,18 +145,18 @@ pub fn layout(g: &GitGraph, look: &Look, measure: &mut dyn Measure) -> Scene {
                 color: look.muted,
                 anchor,
             });
-            let w = text_size(measure, &c.id, small, false).0;
+            let w = text_size(measure, &c.id, (small, false)).0;
             max.x = max.x.max(below.x + if vertical { w } else { w / 2.0 });
         }
         if let Some(tag) = &c.tag {
-            let w = text_size(measure, tag, small, false).0 + 12.0;
+            let w = text_size(measure, tag, (small, false)).0 + 12.0;
             let c0 = if vertical {
                 Point::new(p.x - R - 8.0 - w / 2.0, p.y)
             } else {
                 Point::new(p.x, p.y - R - 16.0)
             };
-            let tr = Rect::new(c0.x - w / 2.0, c0.y - 10.0, w, 20.0);
-            scene.rect(tr, 4.0, Some(look.note), Some(Line::solid(look.note_stroke, 1.0)));
+            let tr = Rect::new((c0.x - w / 2.0, c0.y - 10.0), (w, 20.0));
+            scene.rect((tr, 4.0), (Some(look.note), Some(Line::solid(look.note_stroke, 1.0))));
             scene.text(Text {
                 at: tr.center(),
                 text: tag.clone(),

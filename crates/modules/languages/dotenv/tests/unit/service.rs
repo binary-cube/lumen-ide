@@ -1,5 +1,5 @@
 use super::*;
-use crate::fixture::{TempDir, language_of, register_reads, wait_until};
+use crate::fixture::{TempDir, joined, language_of, wait_until};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// The diagnostics said, the last per file.
@@ -35,12 +35,11 @@ fn attach(dir: &TempDir, events: &EventBus, woken: &Arc<AtomicUsize>) -> Vec<Sub
         text_formatters: Vec::new(),
         notifier: Arc::new(workbench_model::NoNotifier),
     };
-    EnvService::default().attach(&context)
+    EnvService::new(joined()).attach(&context)
 }
 
 #[test]
 fn a_variable_no_env_file_defines_is_flagged_as_its_document_is_typed() {
-    register_reads();
     let dir = TempDir::new("service");
     let env = dir.write(".env", "A=1\n");
     dir.write(".env.example", "DOCUMENTED=\n");
@@ -77,7 +76,6 @@ fn a_variable_no_env_file_defines_is_flagged_as_its_document_is_typed() {
 
 #[test]
 fn a_project_without_env_files_flags_nothing() {
-    register_reads();
     let dir = TempDir::new("service-none");
     let events = EventBus::new();
     let (said, _listening) = listen(&events);
@@ -98,7 +96,6 @@ fn a_project_without_env_files_flags_nothing() {
 
 #[test]
 fn keys_no_code_reads_are_noted_while_the_setting_is_on() {
-    register_reads();
     let dir = TempDir::new("service-unused");
     dir.write(".env", "READ=1\nUNREAD=2\nURL=http://$READ\n");
     dir.write("src/a.php", "<?php getenv('READ'); getenv('URL');");

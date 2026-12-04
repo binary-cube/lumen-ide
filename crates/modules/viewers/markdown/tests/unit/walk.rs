@@ -10,7 +10,7 @@ fn build(source: &str, toggled: &HashSet<usize>) -> Layout {
     let mut images = crate::layout::Caches::inline();
     let mut text = TextSystem::new();
     let page = Page { source, version: 1, width: 800.0, scale: 1.0, dir: Path::new("."), toggled };
-    Layout::build(page, &mut images, &mut text, &Palette::default())
+    Layout::build(page, &mut images, (&mut text, &Palette::default()))
 }
 
 fn texts(layout: &Layout) -> Vec<String> {
@@ -240,14 +240,12 @@ fn code_is_highlighted_by_the_grammar_off_the_painting_thread() {
     let colored = |l: &Layout| {
         l.items.iter().any(|i| matches!(i, Item::Text { text, color, .. } if text.trim() == "fn" && *color == keyword))
     };
-    let first = Layout::build(page(), &mut caches, &mut text, &palette);
+    let first = Layout::build(page(), &mut caches, (&mut text, &palette));
     assert!(!colored(&first), "not yet: worked out in the background");
-    let started = std::time::Instant::now();
-    while !caches.poll() {
-        assert!(started.elapsed() < std::time::Duration::from_secs(10));
-        std::thread::sleep(std::time::Duration::from_millis(5));
-    }
-    let second = Layout::build(page(), &mut caches, &mut text, &palette);
+    kernel::eventually::surely("the condition", std::time::Duration::from_secs(10), || {
+        caches.poll()
+    });
+    let second = Layout::build(page(), &mut caches, (&mut text, &palette));
     assert!(colored(&second));
 }
 

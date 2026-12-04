@@ -1,0 +1,22 @@
+# The module's texts (see i18n::module_texts!): its sections here, the app's in the core.
+
+[sizes]
+menu = "Analyze Size"
+tab = "{name} · Sizes"
+title = "Sizes"
+refresh = "Refresh"
+measuring = "Measuring… {files} files · {size}"
+measured = "{size} in {files, plural, one {# file} other {# files}} · measured {when} ({ago})"
+partial = "stopped at the entries' limit: not everything counted"
+unreadable = "{count, plural, one {# folder unreadable} other {# folders unreadable}}"
+files = "{count, plural, one {# file} other {# files}}"
+other_folders = "{count, plural, one {# more folder} other {# more folders}}"
+other_files = "{count, plural, one {# more file} other {# more files}}"
+empty = "Nothing is in it"
+failed = "It can't be read"
+locate = "Select in Project View"
+open = "Open"
+reveal = "Reveal in Finder"
+
+[command]
+folder_sizes_analyze = "Analyze Size"

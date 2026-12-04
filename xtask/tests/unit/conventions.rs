@@ -69,3 +69,39 @@ fn long_argument_lists_are_refused() {
     let said = "// never clippy::too_many_arguments here\nfn f() {}\n";
     assert!(long_arguments(&source("modules/x/src/a.rs", said)).is_empty());
 }
+
+#[test]
+fn locks_taken_by_hand_are_refused() {
+    let one_line = "let g = m.lock().unwrap_or_else(PoisonError::into_inner);\n";
+    assert_eq!(poisoned_locks(&source("modules/a/src/x.rs", one_line)).len(), 1);
+    let split =
+        "let g = m\n    .read()\n    .unwrap_or_else(std::sync::PoisonError::into_inner);\n";
+    assert_eq!(poisoned_locks(&source("modules/a/src/x.rs", split)).len(), 1);
+    let closure = "let g = m.write().unwrap_or_else(|e| e.into_inner());\n";
+    assert_eq!(poisoned_locks(&source("modules/a/src/x.rs", closure)).len(), 1);
+    // The shared way, a condition's wait, the kernel's own.
+    let fine = "let g = m.locked();\nlet g = c.wait(g).unwrap_or_else(PoisonError::into_inner);\n";
+    assert!(poisoned_locks(&source("modules/a/src/x.rs", fine)).is_empty());
+    assert!(poisoned_locks(&source("kernel/src/sync.rs", one_line)).is_empty());
+}
+
+#[test]
+fn the_core_names_no_language_a_module_brings() {
+    let module =
+        source("modules/languages/php/src/lib.rs", "LanguageDescriptor::new(\"php\", \"PHP\")\n");
+    let languages = module_languages(&[module]);
+    assert!(languages.contains("php"));
+    let core = source(
+        "platform/workbench/model/domain/src/page.rs",
+        "const FIRST: [&str; 1] = [\"php\"];\n",
+    );
+    assert_eq!(core_language_names(&core, &languages).len(), 1);
+    // A comment, another layer, another word: fine.
+    let fine = source(
+        "platform/workbench/model/domain/src/page.rs",
+        "// \"php\" first\nlet a = \"phpx\";\n",
+    );
+    assert!(core_language_names(&fine, &languages).is_empty());
+    let module_own = source("modules/languages/php/src/x.rs", "let id = \"php\";\n");
+    assert!(core_language_names(&module_own, &languages).is_empty());
+}

@@ -10,10 +10,10 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, channel};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+use ui_components::TextEditing as _;
 
 use database::danger::Danger;
 use database::layouts::{GridLayout, LayoutKey, LayoutStore};
@@ -31,25 +31,12 @@ use ui_components::Viewer;
 
 const WAIT: Duration = Duration::from_secs(20);
 
-struct TempDir(PathBuf);
+struct TempDir(kernel::Scratch);
 
 impl TempDir {
+    /// A folder of its own for test `name`, gone with it.
     fn new(name: &str) -> Self {
-        static NEXT: AtomicUsize = AtomicUsize::new(0);
-        let dir = std::env::temp_dir().join(format!(
-            "explorer-schema-{name}-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        Self(dir)
-    }
-}
-
-impl Drop for TempDir {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
+        Self(kernel::Scratch::new(&format!("explorer-schema-{name}")))
     }
 }
 
@@ -127,9 +114,11 @@ impl Drop for Open {
 
 /// `file` of the project in `dir` opened as data, as the view opens it.
 fn open(dir: &TempDir, file: &Path, driver: &str) -> Open {
-    database::drivers::register(db_sqlite::factory());
-    database::drivers::register(db_csv::factory());
-    let sessions = Sessions::new(ProjectId::new(), &dir.0, EventBus::new(), Runtime::pool(), None);
+    let sessions =
+        Sessions::new((ProjectId::new(), &dir.0), (EventBus::new(), Runtime::pool()), None);
+    sessions.set_load_drivers(
+        database::Drivers::default().with(db_sqlite::factory()).with(db_csv::factory()),
+    );
     let (worker, lease) = sessions.open_file(file, driver, &[]).unwrap();
     Open { sessions, worker, _lease: lease }
 }
@@ -164,7 +153,7 @@ fn structure(worker: &SessionWorker, table: &str) -> Structure {
 /// The modal for `kind` on `table`, as the data view opens it.
 struct Modal {
     view: SchemaView,
-    answer: Arc<Mutex<Option<Done>>>,
+    answer: kernel::Slot<Done>,
     rx: Receiver<()>,
 }
 
@@ -180,12 +169,12 @@ fn modal(open: &Open, kind: Kind, table: Option<&str>, rows: Vec<(TableRef, u64)
         dialect: source.dialect.clone(),
     };
     let (wake, rx) = waker();
-    let answer = Arc::new(Mutex::new(None));
+    let answer = kernel::Slot::default();
     let request = SchemaRequest {
         kind,
         ctx,
         worker: open.worker.clone(),
-        answer: Arc::clone(&answer),
+        answer: answer.clone(),
         wake: Arc::clone(&wake),
     };
     Modal { view: SchemaView::open(request, Some(wake)), answer, rx }
@@ -218,7 +207,7 @@ impl Modal {
         loop {
             self.rx.recv_timeout(WAIT).expect("an outcome in time");
             self.view.poll();
-            if let Some(done) = self.answer.lock().unwrap().take() {
+            if let Some(done) = self.answer.take() {
                 return Ok(done);
             }
             if let Some(failed) = self.view.failed_text() {
@@ -445,12 +434,12 @@ fn a_csv_file_s_columns_change_through_the_same_model_and_layouts_follow() {
             dialect: None,
         };
         let (wake, rx) = waker();
-        let answer = Arc::new(Mutex::new(None));
+        let answer = kernel::Slot::default();
         let request = SchemaRequest {
             kind,
             ctx,
             worker: open.worker.clone(),
-            answer: Arc::clone(&answer),
+            answer: answer.clone(),
             wake: Arc::clone(&wake),
         };
         Modal { view: SchemaView::open(request, Some(wake)), answer, rx }
@@ -515,7 +504,7 @@ fn the_keys_type_tab_through_the_fields_submit_with_enter_and_close_with_esc() {
     loop {
         m.rx.recv_timeout(WAIT).expect("an outcome in time");
         m.view.poll();
-        if m.answer.lock().unwrap().is_some() {
+        if !m.answer.is_empty() {
             break;
         }
     }

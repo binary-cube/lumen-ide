@@ -9,9 +9,10 @@
 //!
 //! The events are the project's own: another project's never reach it.
 
+use kernel::sync::Locked;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
 
 use document::TextSnapshot;
 use document::events::{DocumentChanged, DocumentClosed, DocumentOpened, FileSaved};
@@ -37,24 +38,34 @@ const SOURCE: &str = "dotenv";
 pub struct EnvService {
     /// The open projects' checks (while they're open).
     projects: Mutex<Vec<(kernel::ProjectId, Weak<Checks>)>>,
+    /// The load's languages' environment.
+    joined: Arc<crate::Joined>,
+}
+
+impl EnvService {
+    pub fn new(joined: Arc<crate::Joined>) -> Self {
+        Self { projects: Mutex::default(), joined }
+    }
 }
 
 impl ProjectService for EnvService {
     fn attach(&self, project: &ProjectContext<'_>) -> Vec<Subscription> {
-        let checks = Checks::new(project);
+        let checks = Checks::new(project, Arc::clone(&self.joined));
         let mut projects = lock(&self.projects);
         projects.retain(|(_, c)| c.strong_count() > 0);
         projects.push((project.id, Arc::downgrade(&checks)));
         drop(projects);
         let on_read = Arc::downgrade(&checks);
         let catalog = Catalog::new(
-            project.root.to_path_buf(),
-            Arc::clone(&project.language_of),
-            Arc::new(move || {
-                if let Some(checks) = on_read.upgrade() {
-                    checks.files_read();
-                }
-            }),
+            (project.root.to_path_buf(), Arc::clone(&project.language_of)),
+            (
+                Arc::clone(&self.joined),
+                Arc::new(move || {
+                    if let Some(checks) = on_read.upgrade() {
+                        checks.files_read();
+                    }
+                }),
+            ),
         );
         let _ = checks.catalog.set(Arc::clone(&catalog));
         let mut subscriptions = vec![catalog::keep(project.id, Arc::clone(&catalog))];
@@ -127,6 +138,8 @@ struct Open {
 
 /// A project's checks.
 struct Checks {
+    /// The load's languages' environment.
+    joined: Arc<crate::Joined>,
     root: PathBuf,
     marks: workspace::marks::ProjectMarks,
     events: EventBus,
@@ -150,7 +163,7 @@ struct Checks {
 }
 
 impl Checks {
-    fn new(project: &ProjectContext<'_>) -> Arc<Self> {
+    fn new(project: &ProjectContext<'_>, joined: Arc<crate::Joined>) -> Arc<Self> {
         Arc::new_cyclic(|this: &Weak<Self>| {
             let told = Weak::clone(this);
             let settings_changed: Arc<dyn Fn() + Send + Sync> = Arc::new(move || {
@@ -160,6 +173,7 @@ impl Checks {
             });
             settings::follow(&settings_changed);
             Self {
+                joined,
                 root: project.root.to_path_buf(),
                 marks: project.marks.clone(),
                 events: project.events.clone(),
@@ -260,7 +274,7 @@ impl Checks {
     /// The code of `path` (in `language`) reads variables whose definitions are checked.
     fn reads_variables(&self, path: &Path, language: &str) -> bool {
         let name = path.file_name().map(|n| n.to_string_lossy()).unwrap_or_default();
-        !FileReads::of(&code_intelligence::env::reads(), language, &name).flagged.is_empty()
+        !FileReads::of(&self.joined.reads(), language, &name).flagged.is_empty()
     }
 
     /// The variables open document `path` reads that no `.env` file defines, said.
@@ -270,7 +284,7 @@ impl Checks {
         // Still being read: checked once it is.
         let Some(docs) = catalog.files_for(path) else { return };
         let name = path.file_name().map(|n| n.to_string_lossy()).unwrap_or_default();
-        let file = FileReads::of(&code_intelligence::env::reads(), &open.language, &name);
+        let file = FileReads::of(&self.joined.reads(), &open.language, &name);
         let text = open.text.slice(0..open.text.len());
         // A project without `.env` files: nothing to hold its code to.
         let undefined = match docs.is_empty() {
@@ -279,13 +293,13 @@ impl Checks {
                 let defined = |key: &str| {
                     docs.iter().any(|d| d.defined(key).is_some()) || std::env::var_os(key).is_some()
                 };
-                checks::undefined(&text, reads(&text, &file.flagged), &defined, &file.provided)
+                checks::undefined((&text, reads(&text, &file.flagged)), (&defined, &file.provided))
             }
         };
         let message = t("dotenv.undefined");
         let found = undefined
             .into_iter()
-            .map(|r| diagnostic(&self.root, path, &text, r, Severity::Warning, &message))
+            .map(|r| diagnostic((&self.root, path), (&text, r), (Severity::Warning, &message)))
             .collect();
         self.say(path, found);
     }
@@ -332,18 +346,15 @@ impl Checks {
     fn say_unused(&self) {
         let Some(catalog) = self.catalog() else { return };
         let mut used = lock(&self.used);
-        used.refresh(
-            &self.root,
-            &self.marks.get(),
-            &self.language_of,
-            &code_intelligence::env::reads(),
-        );
+        used.refresh((&self.root, &self.marks.get()), (&self.language_of, &self.joined.reads()));
         let read = used.keys();
         let message = t("dotenv.unused");
         for doc in catalog.all().iter().flat_map(|docs| docs.iter()).filter(|d| !d.documents) {
             let found = checks::unused(&doc.text, &doc.file, &|key| read.contains(key))
                 .into_iter()
-                .map(|r| diagnostic(&self.root, &doc.path, &doc.text, r, Severity::Info, &message))
+                .map(|r| {
+                    diagnostic((&self.root, &doc.path), (&doc.text, r), (Severity::Info, &message))
+                })
                 .collect();
             self.say(&doc.path, found);
         }
@@ -370,17 +381,14 @@ impl Checks {
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+    mutex.locked()
 }
 
 /// A diagnostic of `path` (under `root`) at `range` of its `text`.
 fn diagnostic(
-    root: &Path,
-    path: &Path,
-    text: &str,
-    range: std::ops::Range<usize>,
-    severity: Severity,
-    message: &str,
+    (root, path): (&Path, &Path),
+    (text, range): (&str, std::ops::Range<usize>),
+    (severity, message): (Severity, &str),
 ) -> Diagnostic {
     let (line, column) = checks::position(text, range.start);
     let (end_line, end_column) = checks::position(text, range.end);

@@ -190,8 +190,11 @@ impl FrameworkSupport for Support {
             let replace = tag.start..at.offset;
             let components = self.components(at);
             let names = components.iter().map(|(n, _)| n.as_str());
-            let items =
-                suggest(&at.text[replace.clone()], names, CompletionKind::Class, Some("component"));
+            let items = suggest(
+                &at.text[replace.clone()],
+                names,
+                (CompletionKind::Class, Some("component")),
+            );
             return (!items.is_empty()).then_some(FrameworkCompletion {
                 replace,
                 items,
@@ -203,8 +206,7 @@ impl FrameworkSupport for Support {
         let mut items = suggest(
             &at.text[replace.clone()],
             DIRECTIVES.iter().map(|(d, _)| *d),
-            CompletionKind::Attribute,
-            Some("Vue"),
+            (CompletionKind::Attribute, Some("Vue")),
         );
         for item in &mut items {
             if DIRECTIVES.iter().any(|(d, syntax)| *d == item.label && !syntax.is_empty()) {

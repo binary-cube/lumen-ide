@@ -1,5 +1,5 @@
-//! Which files open as data, and how: a file a registered driver opens by itself
-//! ([`database::drivers::for_file`]: its extension, then its first bytes) — a binary one
+//! Which files open as data, and how: a file one of the load's drivers opens by itself
+//! ([`database::Drivers::for_file`]: its extension, then its first bytes) — a binary one
 //! (SQLite) instead of its bytes ([`ViewerKind::Replace`], asked before the binary files'
 //! notice, which is the fallback), a text one (CSV) beside its editable text
 //! ([`ViewerKind::Preview`], the data shown first). A text file too large for the editor
@@ -12,16 +12,20 @@ use document::{DocumentStorage, TextCheck, probe_text};
 use fs_local::LocalFileSystem;
 use ui_components::{Viewer, ViewerKind, ViewerProvider};
 
-use crate::view::{DataView, VIEW};
+use crate::views::data::{DataView, VIEW};
 
 /// The data view's provider.
 #[derive(Debug, Default)]
-pub struct DataViewProvider;
+pub struct DataViewProvider(pub(crate) std::sync::Arc<crate::Joined>);
 
 /// The driver that opens `path` by itself, if any (its first bytes read through
 /// `storage`).
-pub fn data_files(path: &Path, storage: &dyn DocumentStorage) -> Option<DataFiles> {
-    database::drivers::for_file(path, |n| storage.head(path, n).ok().map(|(_, head)| head))
+pub fn data_files(
+    path: &Path,
+    storage: &dyn DocumentStorage,
+    drivers: &database::Drivers,
+) -> Option<DataFiles> {
+    drivers.for_file(path, |n| storage.head(path, n).ok().map(|(_, head)| head))
 }
 
 /// How a file opened by `files` is shown: a binary one, or a text one too large for the
@@ -35,7 +39,7 @@ pub fn kind_of(files: &DataFiles, check: Option<TextCheck>) -> ViewerKind {
 }
 
 /// The virtual extension of a configured source's view (opened by the "Database" window:
-/// [`crate::view::OpenSource`]), the same view as a file's.
+/// [`crate::views::data::OpenSource`]), the same view as a file's.
 pub const SOURCE_EXTENSION: &str = "view-data-source";
 
 fn is_source_view(path: &Path) -> bool {
@@ -51,7 +55,7 @@ impl ViewerProvider for DataViewProvider {
         if is_source_view(path) {
             return Some(ViewerKind::Replace);
         }
-        let files = data_files(path, &LocalFileSystem)?;
+        let files = data_files(path, &LocalFileSystem, &self.0.drivers())?;
         let check = files.text.then(|| probe_text(path, &LocalFileSystem).ok()).flatten();
         Some(kind_of(&files, check))
     }
@@ -60,7 +64,7 @@ impl ViewerProvider for DataViewProvider {
         if is_source_view(path) {
             return Ok(Box::new(DataView::for_source()));
         }
-        let files = data_files(path, &LocalFileSystem)
+        let files = data_files(path, &LocalFileSystem, &self.0.drivers())
             .ok_or_else(|| std::io::Error::other("not a data file"))?;
         Ok(Box::new(DataView::new(path.to_path_buf(), files)))
     }

@@ -6,7 +6,7 @@ fn painted(can_save: bool) -> Toolbar {
     let (mut text, mut scene) = (text_layout::TextSystem::new(), render_api::Scene::default());
     let mut bar = Toolbar::default();
     let painter = Painter { text: &mut text, scene: &mut scene, palette: &palette, icons: &icons };
-    bar.paint(Rect::new(0.0, 0.0, 800.0, 600.0), 100, can_save, 1.0, painter);
+    bar.paint((Rect::new((0.0, 0.0), (800.0, 600.0)), 1.0), (100, can_save), painter);
     bar
 }
 

@@ -2,7 +2,8 @@
 //! controller passes to the template (gathered ahead, in the background; the suggestions
 //! only read what was gathered).
 
-use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use kernel::sync::Locked;
+use std::sync::{Arc, Mutex, OnceLock};
 
 use code_intelligence::template::{Passed, PassedFiles, TwigPlace, twig_place};
 use code_intelligence::{
@@ -29,9 +30,9 @@ impl Twig {
     /// Brings up to date what the controllers (`sources`, under `src`) pass.
     pub(crate) fn prepare(&self, at: &FrameworkContext<'_>, sources: &[String]) {
         let files: Vec<String> = sources.iter().map(|f| format!("src/{f}")).collect();
-        let mut known = self.files.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut known = self.files.locked();
         let passed = known.update(at.project, &files, RENDERS);
-        *self.passed.lock().unwrap_or_else(PoisonError::into_inner) = Arc::new(passed);
+        *self.passed.locked() = Arc::new(passed);
     }
 
     /// The name this template is rendered by.
@@ -63,10 +64,10 @@ impl Twig {
         let words = self.words.get_or_init(|| Vocabulary::parse(DATA));
         let mut items = words.suggest(groups, query);
         if place == TwigPlace::Expression {
-            let passed = Arc::clone(&self.passed.lock().unwrap_or_else(PoisonError::into_inner));
+            let passed = Arc::clone(&self.passed.locked());
             let given = Self::template_name(at).and_then(|name| passed.get(&name).cloned());
             let names = given.iter().flatten().map(String::as_str).chain(["app"]);
-            items.extend(suggest(query, names, Variable, None));
+            items.extend(suggest(query, names, (Variable, None)));
             items.sort_by(|a, b| b.score.cmp(&a.score).then(a.label.cmp(&b.label)));
         }
         (!items.is_empty()).then_some(FrameworkCompletion { replace, items, merge: false })

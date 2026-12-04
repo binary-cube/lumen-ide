@@ -1,0 +1,14 @@
+[package]
+name = "language-servers-domain"
+description = "The language-servers module's domain: its models and rules, pure (only kernel, reactive and the common domains). It holds nothing yet: the module has no rule of its own apart from its views, and one added later has its place and its bounds here."
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+
+[lints]
+workspace = true

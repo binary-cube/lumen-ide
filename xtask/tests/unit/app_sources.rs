@@ -47,7 +47,7 @@ fn the_app_writing_a_module_s_command_or_thread_is_found() {
     names.add(r#"work::run("paste", || ());"#);
     let found = violations(&sources, &[], &names);
     assert_eq!(found.len(), 2, "{found:?}");
-    assert!(found[0].starts_with("crates/app/src/workbench/task_data.rs:1:"));
+    assert!(found[0].starts_with("crates/app/app/src/workbench/task_data.rs:1:"));
     assert!(found[0].contains("thread") && found[0].contains("git-status"));
     assert!(found[1].contains("command") && found[1].contains("git.log"));
 }
@@ -56,7 +56,7 @@ fn the_app_writing_a_module_s_command_or_thread_is_found() {
 fn the_workbench_names_no_adapter() {
     let sources = [
         source("workbench/files.rs", "let store = storage::TomlSessionStore;"),
-        source("workbench/disk.rs", "use fs_local as local;"),
+        source("workbench/files/disk.rs", "use fs_local as local;"),
         source("workbench/tab.rs", "let s = project_storage::x(); crate::storage::y();"),
         source("ports.rs", "disk: Arc::new(fs_local::LocalFileSystem),"),
     ];
@@ -80,9 +80,10 @@ fn only_the_loading_and_the_snapshots_name_modules() {
     names.add(r#"CommandId("git.log")"#);
     let found = violations(&sources, &modules, &names);
     assert_eq!(found.len(), 3, "{found:?}");
-    assert_eq!(found.iter().filter(|v| v.starts_with("crates/app/src/x.rs:1:")).count(), 2);
+    assert_eq!(found.iter().filter(|v| v.starts_with("crates/app/app/src/x.rs:1:")).count(), 2);
     assert!(
-        found[2].starts_with("crates/app/src/workbench/y.rs:1:") && found[2].contains("vcs_git")
+        found[2].starts_with("crates/app/app/src/workbench/y.rs:1:")
+            && found[2].contains("vcs_git")
     );
     assert_eq!(snapshot_only(&sources), ["snapshot"]);
 }
@@ -100,4 +101,35 @@ fn a_snapshot_module_deeper_down_is_found_where_it_lives() {
     assert!(is_within("workbench/scenes.rs", &["workbench/scenes".to_owned()]));
     assert!(is_within("workbench/scenes/a.rs", &["workbench/scenes".to_owned()]));
     assert!(!is_within("workbench/scenes_more.rs", &["workbench/scenes".to_owned()]));
+}
+
+/// An app's test naming a module is found, unless it's in the integration tests' folder.
+#[test]
+fn an_app_test_naming_a_module_is_found_outside_the_integration_tests() {
+    let modules = vec!["terminal_panel".to_owned()];
+    let sources = [
+        source("unit/workbench.rs", "let id = terminal_panel::NEW;"),
+        source("integration/workbench.rs", "let id = terminal_panel::NEW;"),
+        source("unit/menus.rs", "// terminal_panel::NEW in a comment"),
+        source("unit/modules.rs", r#"for named in ["terminal_panel::", "x\"terminal_panel::"] {}"#),
+    ];
+    let found = test_violations(&sources, &modules);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(found[0].starts_with("crates/app/app/tests/unit/workbench.rs:1"));
+}
+
+/// What hides a crate's name from the check is never code: a character `'"'` opening no
+/// string, a string over several lines closing where it does, a raw string, a block comment;
+/// and a `//` inside a string cuts no line.
+#[test]
+fn only_code_names_a_module() {
+    let modules = vec!["terminal_panel".to_owned()];
+    let found = |text: &str| test_violations(&[source("unit/a.rs", text)], &modules).len();
+    assert_eq!(found("if c == '\"' { terminal_panel::NEW }"), 1, "a char isn't a string");
+    assert_eq!(found("let s = \"one\ntwo\";  terminal_panel::NEW;"), 1, "after a string");
+    assert_eq!(found("let s = \"one\n terminal_panel::NEW \";"), 0, "inside a string");
+    assert_eq!(found("let s = r#\"a \" terminal_panel::NEW\"#;"), 0, "inside a raw string");
+    assert_eq!(found("/* terminal_panel::NEW */ let x = 1;"), 0, "in a comment");
+    assert_eq!(found("let u = \"http://x\"; terminal_panel::NEW;"), 1, "after a URL");
+    assert_eq!(code_of("let u = \"http://x\"; f(); // note"), "let u = \"http://x\"; f(); ");
 }

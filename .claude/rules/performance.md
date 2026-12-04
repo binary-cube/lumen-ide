@@ -6,6 +6,17 @@ Part of the project's rules: [index](project-conventions.md). Related: [writing 
   big. Work goes to a worker (`kernel::work::run` with a named pool, `host.spawn`,
   `ui_components::deferred::Deferred`, a module's `Pending<T>`), and comes back by a poll;
   the view's paint waker wakes the app when it's ready. A click never reads a file.
+- **Work is scheduled in one place** (plan 104): `kernel::work` — named pools with a
+  [kind](../../crates/kernel/kernel/src/work/pools.rs) (short work or long-running: its default
+  level, when a job is stuck), five priority levels the module gives in its request
+  (`Work::on(POOL).priority(…)`, a waiting job climbing so none waits for ever), one clock
+  for every delay (`after`, `every`, `Pool::after`, a model's `start_after`), a budget of
+  threads, a guard lending a blocked pool a spare one. A module makes no thread, no sleep and
+  no channel of its own without saying why (`check-deps`: `// own thread:`, `// a stream:`);
+  a wait for something to end is a signal (a `Condvar`, a `Pending`), never a loop of sleeps.
+- **The state the paint reads is the UI thread's**: a worker never writes it under a lock the
+  view reads — its result comes back as a message (a model's inbox) or a `Pending`, taken at
+  the poll ([the recipe](../../docs/ui/recipes.md#a-view-and-its-model)).
 - **Nothing per frame that could be cached**: parse once per version, read states once per
   change (a generation), build strings once, follow wakers once. Frames only when something
   changed; an animation asks for the next frame only while it moves (`frame_deadline`,

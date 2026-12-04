@@ -73,15 +73,29 @@ impl Module for JavaScriptModule {
         crate::data::JS.peek(crate::data::Js::weight)
     }
 
+    /// Its folders and its code's style let go (the process's tables).
+    fn deactivate(&self) {
+        kernel::paths::forget(MANIFEST.id.as_str());
+        code_intelligence::code_style::forget(MANIFEST.id.as_str());
+    }
+
     fn activate(&self, ctx: &mut ModuleContext<'_>) -> Result<(), ModuleError> {
+        // Its place in the Languages page's chooser (the usual languages first).
+        ctx.contribute(languages::LanguageRank { id: "javascript", rank: 20 });
+        ctx.contribute(languages::LanguageRank { id: "typescript", rank: 30 });
+        ctx.contribute(languages::LanguageRank { id: "tsx", rank: 40 });
+        ctx.contribute(languages::LanguageRank { id: "vue", rank: 50 });
         // npm's packages (never listed: very many files) and the bundlers' output.
-        ctx.contribute(kernel::ProjectDirs {
-            // npm's, and the older managers' (Bower's, jspm's).
-            dependencies: &["node_modules", "bower_components", "jspm_packages"],
-            unlisted: &["node_modules"],
-            generated: &["dist", "build"],
-            ..Default::default()
-        });
+        kernel::paths::register_by(
+            MANIFEST.id.as_str(),
+            kernel::ProjectDirs {
+                // npm's, and the older managers' (Bower's, jspm's).
+                dependencies: &["node_modules", "bower_components", "jspm_packages"],
+                unlisted: &["node_modules"],
+                generated: &["dist", "build"],
+                ..Default::default()
+            },
+        );
         // Its formatter and checker (Prettier — for CSS, JSON, YAML… too — and ESLint).
         for tool in quality::tools() {
             ctx.contribute::<std::sync::Arc<dyn code_quality::QualityTool>>(tool);
@@ -126,8 +140,14 @@ impl Module for JavaScriptModule {
         ctx.contribute(typescript_grammar());
         ctx.contribute(tsx_grammar());
         for dialect in [Dialect::JavaScript, Dialect::TypeScript, Dialect::Tsx] {
+            let intelligence = intelligence::JsIntelligence::new(dialect);
+            // How its code is drawn where there's no parser (a hover, a comparison).
+            if let Some(style) = code_intelligence::LanguageIntelligence::code_style(&intelligence)
+            {
+                code_intelligence::code_style::register_by(MANIFEST.id.as_str(), style);
+            }
             ctx.contribute::<Arc<dyn code_intelligence::LanguageIntelligence>>(Arc::new(
-                intelligence::JsIntelligence::new(dialect),
+                intelligence,
             ));
         }
         ctx.contribute::<Arc<dyn InjectionProvider>>(Arc::new(JsonParseArgument::default()));
@@ -138,10 +158,7 @@ impl Module for JavaScriptModule {
             )));
         }
         // Its language server, as data (started, if chosen, by the language servers' module).
-        ctx.contribute(code_intelligence::servers::ServerData {
-            module: "lang.javascript",
-            toml: include_str!("../data/language-servers.toml"),
-        });
+        ctx.contribute(SERVERS);
         Ok(())
     }
 }
@@ -254,6 +271,17 @@ impl InjectionProvider for JsonParseArgument {
         });
     }
 }
+
+// Its texts: `locales/{ro,en}.toml`.
+i18n::module_texts!();
+
+/// Its language server's description, the one way it reaches the language servers' module
+/// (as data, contributed: started, if chosen, by that module).
+pub(crate) const SERVERS: code_intelligence::servers::ServerData =
+    code_intelligence::servers::ServerData {
+        module: "lang.javascript",
+        toml: include_str!("../data/language-servers.toml"),
+    };
 
 #[cfg(test)]
 #[path = "../tests/unit/lib.rs"]

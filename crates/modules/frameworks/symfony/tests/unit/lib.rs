@@ -109,8 +109,8 @@ fn routes_are_found_renamed_and_checked() {
             Some("blog_list".into()),
             "at its declaration"
         );
-        assert_eq!(support.name_places(ROUTE, "blog_list", "src/Blog.php", BLOG).len(), 1);
-        assert_eq!(support.name_places(ROUTE, "blog_list", "src/Use.php", use_text).len(), 1);
+        assert_eq!(support.name_places((ROUTE, "blog_list"), ("src/Blog.php", BLOG)).len(), 1);
+        assert_eq!(support.name_places((ROUTE, "blog_list"), ("src/Use.php", use_text)).len(), 1);
         assert!(support.names_in(ROUTE, "templates/a.html.twig"));
         assert!(!support.names_in(ROUTE, "public/app.css"));
         assert_eq!(support.name_taken(ROUTE, "blog_list").len(), 1, "a new name taken");

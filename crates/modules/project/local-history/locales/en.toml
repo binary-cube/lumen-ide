@@ -1,0 +1,46 @@
+# The module's texts (see i18n::module_texts!): its sections here, the app's in the core.
+
+[settings]
+history_days_detail = "Older versions are deleted on their own"
+history_versions_detail = "The newest are kept"
+history_counting = "Counting what it holds…"
+history = "Local history"
+history_detail = "Every save keeps a version of the file, outside the project, independent of git"
+history_days = "Keep versions for"
+history_days_value = "{count, plural, one {# day} other {# days}}"
+history_versions = "Versions per file"
+history_used = "This project: {size} in {count, plural, one {# version} other {# versions}}"
+history_no_project = "Open a project to see what its history holds"
+history_clear = "Delete the local history…"
+
+[tooltip]
+local_history = "Local History"
+
+[dialog]
+history_clear_title = "Delete the local history?"
+history_clear = "The {count, plural, one {# version} other {# versions}} kept for this project's files will be deleted. It can't be undone."
+history_clear_all = "All the versions kept for this project's files will be deleted. It can't be undone."
+
+[history]
+title = "Local History"
+tab = "{name} · Local History"
+explain = "A version is kept on every save (and the one on disk before it), for 30 days. Click to compare with the file."
+empty = "No versions yet"
+empty_detail = "They appear as the file is saved"
+saved = "saved"
+before_save = "before a save"
+current = "same as the file"
+revert = "Revert"
+versions = "{count, plural, one {# version} other {# versions}}"
+current_tab = "Current file"
+no_file = "No file open"
+no_file_detail = "Open a project file to see the versions kept of it"
+outside_project = "The file isn't in the project"
+
+[tasks]
+local_history = "Local history: {project}"
+
+[command]
+history_reload = "Reload (Local History)"
+history_current = "Local History (Current File)"
+history_show = "Show Local History"

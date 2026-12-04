@@ -6,14 +6,13 @@
 //! ([`workbench_model::ProjectIndex::sync_model`]); the settings' search gets it as an
 //! [`EmbeddingSource`].
 
+use kernel::sync::Locked;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::{Duration, Instant};
 
 use text_search::Embedder;
 use workbench_model::EmbeddingSource;
-
-type Wake = Arc<dyn Fn() + Send + Sync>;
 
 /// The search mode's state (shown in the project search's footer and in the settings).
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -65,6 +64,7 @@ struct Shared {
 }
 
 fn shared() -> &'static Shared {
+    // process-wide: the embeddings' model, downloaded and loaded once for every window.
     static SHARED: OnceLock<Shared> = OnceLock::new();
     SHARED.get_or_init(Shared::default)
 }
@@ -81,7 +81,7 @@ pub(crate) fn configure(on: bool) {
 
 /// Turns semantic search on / off (the setting already saved); when on, the model is loaded
 /// (or downloaded, if missing). `wake`: the window that asked (besides the open indexes').
-pub(crate) fn set_enabled(on: bool, wake: Option<Wake>) {
+pub(crate) fn set_enabled(on: bool, wake: Option<kernel::Wake>) {
     configure(on);
     if on {
         download(wake);
@@ -92,7 +92,7 @@ pub(crate) fn set_enabled(on: bool, wake: Option<Wake>) {
 }
 
 /// An index opened: its window is woken when the model's state changes.
-pub(crate) fn follow(wake: &Wake) {
+pub(crate) fn follow(wake: &kernel::Wake) {
     if let Ok(mut wakes) = shared().wakes.lock() {
         wakes.retain(|w| w.strong_count() > 0);
         wakes.push(Arc::downgrade(wake));
@@ -100,8 +100,8 @@ pub(crate) fn follow(wake: &Wake) {
 }
 
 /// Wakes every open index's window (and `extra`, the one that asked).
-fn wake_all(extra: Option<&Wake>) {
-    let wakes: Vec<Wake> = shared()
+fn wake_all(extra: Option<&kernel::Wake>) {
+    let wakes: Vec<kernel::Wake> = shared()
         .wakes
         .lock()
         .map(|w| w.iter().filter_map(Weak::upgrade).collect())
@@ -139,7 +139,7 @@ pub fn is_installed() -> bool {
 
 /// Loads the model in the background, if on; `wake` is called (with the open indexes'
 /// windows) when it is ready.
-pub fn load(wake: Option<Wake>) {
+pub fn load(wake: Option<kernel::Wake>) {
     if !enabled() || model().is_some() {
         return;
     }
@@ -156,19 +156,19 @@ pub(crate) static TRAFFIC: workbench_model::resources::Traffic =
 pub(crate) const THREAD: &str = "embed";
 
 /// Downloads the model (if missing) and loads it, in the background.
-fn download(wake: Option<Wake>) {
+fn download(wake: Option<kernel::Wake>) {
     if model().is_some() {
         return;
     }
     spawn(true, wake);
 }
 
-fn spawn(download: bool, wake: Option<Wake>) {
+fn spawn(download: bool, wake: Option<kernel::Wake>) {
     let s = shared();
     if s.busy.swap(true, Ordering::AcqRel) {
         return;
     }
-    *s.error.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    *s.error.locked() = None;
     let Some(dir) = model_dir() else {
         s.busy.store(false, Ordering::Release);
         return;
@@ -205,7 +205,7 @@ fn spawn(download: bool, wake: Option<Wake>) {
             }
             Err(e) => {
                 tracing::warn!(error = %e, "the semantic model isn't available");
-                *s.error.lock().unwrap_or_else(|e| e.into_inner()) = Some(e.to_string());
+                *s.error.locked() = Some(e.to_string());
             }
         }
         s.busy.store(false, Ordering::Release);

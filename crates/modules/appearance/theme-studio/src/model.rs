@@ -5,7 +5,7 @@
 //! with or without diacritics).
 
 use super::*;
-use rows::{BackdropRow, CaretRow, FloatingRow};
+use crate::views::rows::{BackdropRow, CaretRow, FloatingRow};
 
 /// The studio's categories, in the navigation's order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
@@ -319,8 +319,7 @@ pub(crate) fn changes(entries: &[Entry], draft: &ThemeDraft, base: &ThemeDraft) 
 /// Whether category `c` has changes (its dot).
 pub(crate) fn category_changed(
     entries: &[Entry],
-    draft: &ThemeDraft,
-    base: &ThemeDraft,
+    (draft, base): (&ThemeDraft, &ThemeDraft),
     c: Category,
 ) -> bool {
     entries.iter().any(|e| e.category == c && modified(draft, base, &e.id))

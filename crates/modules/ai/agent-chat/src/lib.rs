@@ -4,9 +4,8 @@
 //! ([`OpenAgentChat`]: the sessions' panel asks, never naming this module); the agent's process
 //! lives as long as the tab.
 
-mod field;
-mod layout;
-mod view;
+mod application;
+mod views;
 
 use std::path::Path;
 use std::sync::Arc;
@@ -16,8 +15,8 @@ use extensions::{Module, ModuleContext, ModuleError, ModuleId, ModuleManifest};
 use ui_components::{Viewer, ViewerKind, ViewerProvider};
 
 #[cfg(feature = "snapshot")]
-pub use view::snapshot;
-pub use view::{ChatStart, ChatView};
+pub use views::view::snapshot;
+pub use views::view::{ChatStart, ChatView};
 
 /// Its tab's virtual extension.
 pub const EXTENSION: &str = "view-agent-chat";
@@ -67,9 +66,12 @@ impl ViewerProvider for Chats {
     }
 
     fn open(&self, _path: &Path) -> std::io::Result<Box<dyn Viewer>> {
-        Ok(Box::new(ChatView::default()))
+        Ok(Box::new(ChatView::new(std::sync::Arc::new(acp_client::Processes))))
     }
 }
+
+// Its texts: `locales/{ro,en}.toml`.
+i18n::module_texts!();
 
 #[cfg(test)]
 #[path = "../tests/unit/lib.rs"]

@@ -63,7 +63,11 @@ pub struct Shown {
 
 /// The columns a card lists: its key's and its links', then the rest, at most `limit` (in
 /// the table's order); and how many more there are.
-fn listed(graph: &SchemaGraph, table: usize, links: &[usize], limit: usize) -> (Vec<usize>, usize) {
+fn listed(
+    graph: &SchemaGraph,
+    table: usize,
+    (links, limit): (&[usize], usize),
+) -> (Vec<usize>, usize) {
     let s = &graph.tables[table].structure;
     let mut wanted = vec![false; s.columns.len()];
     for (i, c) in s.columns.iter().enumerate() {
@@ -131,10 +135,8 @@ fn ranks(n: usize, parents: &[Vec<usize>], linked: &[bool]) -> Vec<Option<usize>
 /// Orders the tables of `columns` (those of `range`, in its order) by the mean place of
 /// those they're linked to `by`, their own place otherwise; their places follow.
 fn order(
-    columns: &mut [Vec<usize>],
-    place: &mut [f32],
-    by: &[Vec<usize>],
-    range: impl Iterator<Item = usize>,
+    (columns, place): (&mut [Vec<usize>], &mut [f32]),
+    (by, range): (&[Vec<usize>], impl Iterator<Item = usize>),
 ) {
     for r in range {
         let mut keyed: Vec<(f32, usize)> = columns[r]
@@ -199,9 +201,9 @@ pub fn lay_out(graph: &SchemaGraph, shown: &Shown) -> DiagramLayout {
         }
     }
     // Down the columns by what they point to, then back by what points to them.
-    order(&mut columns, &mut place, &parents, 1..depth);
-    order(&mut columns, &mut place, &children, (0..depth.saturating_sub(1)).rev());
-    order(&mut columns, &mut place, &parents, 1..depth);
+    order((&mut columns, &mut place), (&parents, 1..depth));
+    order((&mut columns, &mut place), (&children, (0..depth.saturating_sub(1)).rev()));
+    order((&mut columns, &mut place), (&parents, 1..depth));
 
     // The cards: each column stacked (continued beside it past `per`), centered on 0.
     let focus = shown.focus.and_then(|f| local.get(&f).copied());
@@ -210,7 +212,7 @@ pub fn lay_out(graph: &SchemaGraph, shown: &Shown) -> DiagramLayout {
         .iter()
         .enumerate()
         .map(|(i, &t)| {
-            listed(graph, t, &shown.links, if Some(i) == focus { FOCUS_ROWS } else { ROWS })
+            listed(graph, t, (&shown.links, if Some(i) == focus { FOCUS_ROWS } else { ROWS }))
         })
         .collect();
     let height = |t: usize| card_height(lists[t].0.len(), lists[t].1);
@@ -226,7 +228,7 @@ pub fn lay_out(graph: &SchemaGraph, shown: &Shown) -> DiagramLayout {
                 + GAP_Y * chunk.len().saturating_sub(1) as f32;
             let mut y = -total / 2.0;
             for &t in chunk {
-                rects[t] = Some(Rect::new(x, y.round(), CARD_W, height(t)));
+                rects[t] = Some(Rect::new((x, y.round()), (CARD_W, height(t))));
                 y += height(t) + GAP_Y;
             }
         }
@@ -245,7 +247,7 @@ pub fn lay_out(graph: &SchemaGraph, shown: &Shown) -> DiagramLayout {
             let tallest = row.iter().map(|&t| height(t)).fold(0.0f32, f32::max);
             for (i, &t) in row.iter().enumerate() {
                 let x = left + i as f32 * (CARD_W + GAP_WRAP);
-                rects[t] = Some(Rect::new(x, y, CARD_W, height(t)));
+                rects[t] = Some(Rect::new((x, y), (CARD_W, height(t))));
             }
             y += tallest + GAP_Y;
         }

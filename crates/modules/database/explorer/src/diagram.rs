@@ -4,10 +4,11 @@
 //! and the command opening the diagram's view (another module's: only the domain's request
 //! is shared, [`database::diagram::DiagramRequest`]).
 
+use kernel::sync::Locked;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::mpsc::RecvTimeoutError;
-use std::sync::{Arc, Mutex, PoisonError, Weak};
+use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
 use database::diagram::{DiagramRequest, Opening, SchemaAccess, VIEW_EXTENSION};
@@ -31,6 +32,7 @@ pub fn view(title: String, request: DiagramRequest) -> ui_components::OpenView {
 pub struct SourceSchema {
     id: DataSourceId,
     /// Its name (a file's: its name, following its renames).
+    // shared with workers: the renames' events write it (on whoever publishes them).
     name: Arc<Mutex<String>>,
     project: Option<ProjectId>,
     worker: SessionWorker,
@@ -38,6 +40,7 @@ pub struct SourceSchema {
     schemas: Vec<String>,
     /// A file-based source's file (absolute; where a rename or move took it): its own view
     /// opens its tables.
+    // shared with workers: the renames' events write it, the diagram's view reads it.
     file: Arc<Mutex<Option<PathBuf>>>,
     /// Follows the file's renames (a file's diagram).
     _moves: Option<kernel::Subscription>,
@@ -62,10 +65,8 @@ impl SourceSchema {
     /// with its lease) opens its tables in its own view.
     pub fn new(
         sessions: &Arc<Sessions>,
-        id: DataSourceId,
-        name: String,
-        worker: SessionWorker,
-        file: Option<(PathBuf, Option<FileLease>)>,
+        (id, name): (DataSourceId, String),
+        (worker, file): (SessionWorker, Option<(PathBuf, Option<FileLease>)>),
     ) -> Self {
         // The decisions about its relations are kept with the configured sources: read now
         // (in the background), ready before the first one is made.
@@ -81,7 +82,7 @@ impl SourceSchema {
         let moves = followed.then(|| {
             let (file, name) = (Arc::clone(&file), Arc::clone(&name));
             sessions.events().subscribe(move |e: &workspace::events::FileRenamed| {
-                let mut file = file.lock().unwrap_or_else(PoisonError::into_inner);
+                let mut file = file.locked();
                 let Some(old) = file.clone() else { return };
                 let Some(new) = workspace::clipboard::moved_path(&old, &e.from, &e.to) else {
                     return;
@@ -89,7 +90,7 @@ impl SourceSchema {
                 let name_of = |p: &std::path::Path| {
                     p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
                 };
-                let mut name = name.lock().unwrap_or_else(PoisonError::into_inner);
+                let mut name = name.locked();
                 if *name == name_of(&old) {
                     *name = name_of(&new);
                 }
@@ -115,33 +116,29 @@ impl SourceSchema {
     /// diagram is open), another through its own worker.
     pub fn open(
         sessions: &Arc<Sessions>,
-        id: DataSourceId,
-        name: &str,
-        driver: &str,
-        file: Option<&std::path::Path>,
+        (id, name): (DataSourceId, &str),
+        (driver, file): (&str, Option<&std::path::Path>),
     ) -> Result<Self, DbError> {
         if let Some(path) = file {
             let (worker, lease) = sessions.open_file(path, driver, &[])?;
             return Ok(Self::new(
                 sessions,
-                id,
-                name.to_owned(),
-                worker,
-                Some((path.to_path_buf(), Some(lease))),
+                (id, name.to_owned()),
+                (worker, Some((path.to_path_buf(), Some(lease)))),
             ));
         }
         let worker = match sessions.get(id) {
             Some(worker) => worker,
             None => sessions.source_worker(id)?,
         };
-        Ok(Self::new(sessions, id, name.to_owned(), worker, None))
+        Ok(Self::new(sessions, (id, name.to_owned()), (worker, None)))
     }
 }
 
 impl SourceSchema {
     /// Its file, where it is now (a file-based source's).
     fn file(&self) -> Option<PathBuf> {
-        self.file.lock().unwrap_or_else(PoisonError::into_inner).clone()
+        self.file.locked().clone()
     }
 }
 
@@ -159,7 +156,7 @@ impl SchemaAccess for SourceSchema {
     }
 
     fn name(&self) -> String {
-        self.name.lock().unwrap_or_else(PoisonError::into_inner).clone()
+        self.name.locked().clone()
     }
 
     fn read(
@@ -169,10 +166,11 @@ impl SchemaAccess for SourceSchema {
         progress: &(dyn Fn(usize, usize) + Sync),
     ) -> Result<Vec<(TableInfo, Structure)>, DbError> {
         // Woken by each reply (on the pool's thread), the replies taken here.
+        // a stream: one signal per reply the worker gives, while the structure is read.
         let (tx, rx) = std::sync::mpsc::channel::<()>();
         let tx = Mutex::new(tx);
         let client = self.worker.client(Arc::new(move || {
-            let _ = tx.lock().unwrap_or_else(PoisonError::into_inner).send(());
+            let _ = tx.locked().send(());
         }));
         let wait = |tickets: &[Ticket]| -> Result<(), DbError> {
             if cancel.is_cancelled() {
@@ -250,12 +248,12 @@ impl SchemaAccess for SourceSchema {
             self.sessions.upgrade().and_then(|s| configured(&s, self.id, self.file().as_deref()));
         match kept {
             Some(source) => source.relations,
-            None => self.memory.lock().unwrap_or_else(PoisonError::into_inner).clone(),
+            None => self.memory.locked().clone(),
         }
     }
 
     fn set_notes(&self, notes: RelationNotes) {
-        (*self.memory.lock().unwrap_or_else(PoisonError::into_inner)).clone_from(&notes);
+        (*self.memory.locked()).clone_from(&notes);
         let Some(sessions) = self.sessions.upgrade() else { return };
         let catalog = sessions.catalog();
         match configured(&sessions, self.id, self.file().as_deref()) {
@@ -296,9 +294,9 @@ impl SchemaAccess for SourceSchema {
 
     fn open(&self, table: &TableRef) -> Option<Opening> {
         if let Some(file) = self.file() {
-            return Some(Opening::File(file, crate::view::rows_of(table.clone(), None)));
+            return Some(Opening::File(file, crate::views::data::rows_of(table.clone(), None)));
         }
-        let open = crate::view::OpenSource {
+        let open = crate::views::data::OpenSource {
             project: self.project?,
             source: self.id,
             name: self.name(),
@@ -330,8 +328,7 @@ pub fn configured(
 pub fn request(
     sessions: &Arc<Sessions>,
     access: SourceSchema,
-    schema: Option<String>,
-    focus: Option<TableRef>,
+    (schema, focus): (Option<String>, Option<TableRef>),
 ) -> (String, DiagramRequest) {
     let title = match (&focus, &schema) {
         (Some(table), _) => i18n::tr!("relations.tab", name = table.name.clone()),

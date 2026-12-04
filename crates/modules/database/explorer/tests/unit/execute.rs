@@ -41,7 +41,7 @@ fn changes_run_as_the_dialect_writes_them_in_one_transaction() {
     let driver = FakeDriver::new(FakeDb::users(5), true);
     let source = driver.source(DataSourceId::new());
     let mut session = open(&driver);
-    let result = run(session.as_mut(), &Request::Apply(mixed()), &source, &Cancel::default());
+    let result = run(session.as_mut(), (&Request::Apply(mixed()), &source), &Cancel::default());
     assert_eq!(result.map(|r| matches!(r, Response::Applied(a) if a.affected == 3)), Ok(true));
     // What runs is what the preview shows.
     let structure = driver.db.lock().unwrap().tables[0].structure.clone();
@@ -57,7 +57,7 @@ fn a_row_changed_since_it_was_read_is_a_conflict_and_nothing_is_applied() {
     driver.db.lock().unwrap().affected = vec![("UPDATE".into(), 0)];
     let source = driver.source(DataSourceId::new());
     let mut session = open(&driver);
-    let result = run(session.as_mut(), &Request::Apply(mixed()), &source, &Cancel::default());
+    let result = run(session.as_mut(), (&Request::Apply(mixed()), &source), &Cancel::default());
     assert!(matches!(result, Err(DbError::Conflict(_))), "{result:?}");
     let log = log(&driver);
     let kinds: Vec<&str> = log.iter().map(|q| q.split(' ').next().unwrap()).collect();
@@ -73,7 +73,7 @@ fn a_key_finding_several_rows_is_a_conflict_too() {
     driver.db.lock().unwrap().affected = vec![("DELETE".into(), 2)];
     let source = driver.source(DataSourceId::new());
     let mut session = open(&driver);
-    let result = run(session.as_mut(), &Request::Apply(mixed()), &source, &Cancel::default());
+    let result = run(session.as_mut(), (&Request::Apply(mixed()), &source), &Cancel::default());
     assert!(matches!(result, Err(DbError::Conflict(_))));
     assert_eq!(log(&driver).last().map(String::as_str), Some("ROLLBACK"));
 }
@@ -121,7 +121,7 @@ fn a_rebuild_runs_its_steps_in_order() {
         to: ColumnDef::new("name", "TEXT").not_null(),
     }];
     let result =
-        run(session.as_mut(), &Request::Alter(changes.clone()), &source, &Cancel::default());
+        run(session.as_mut(), (&Request::Alter(changes.clone()), &source), &Cancel::default());
     assert!(result.is_ok(), "{result:?}");
     let structure = driver.db.lock().unwrap().tables[0].structure.clone();
     let rebuild = RebuildSource {
@@ -161,7 +161,7 @@ fn a_rebuild_breaking_a_foreign_key_is_rolled_back_and_foreign_keys_come_back_on
         column: "name".into(),
         to: ColumnDef::new("name", "TEXT").not_null(),
     }];
-    let result = run(session.as_mut(), &Request::Alter(changes), &source, &Cancel::default());
+    let result = run(session.as_mut(), (&Request::Alter(changes), &source), &Cancel::default());
     assert!(matches!(result, Err(DbError::Query(_))), "{result:?}");
     let log = log(&driver);
     assert_eq!(log[log.len() - 2], "ROLLBACK");
@@ -194,7 +194,7 @@ fn foreign_keys_broken_before_a_rebuild_dont_stop_it() {
         column: "name".into(),
         to: ColumnDef::new("name", "TEXT").not_null(),
     }];
-    let result = run(session.as_mut(), &Request::Alter(changes), &source, &Cancel::default());
+    let result = run(session.as_mut(), (&Request::Alter(changes), &source), &Cancel::default());
     assert!(result.is_ok(), "{result:?}");
     assert!(log(&driver).contains(&"COMMIT".to_owned()));
 }
@@ -209,7 +209,7 @@ fn a_column_changed_only_in_its_name_is_renamed_without_a_rebuild() {
         column: "name".into(),
         to: ColumnDef::new("title", "TEXT"),
     }];
-    let result = run(session.as_mut(), &Request::Alter(changes), &source, &Cancel::default());
+    let result = run(session.as_mut(), (&Request::Alter(changes), &source), &Cancel::default());
     assert!(result.is_ok(), "{result:?}");
     assert_eq!(
         log(&driver),
@@ -227,7 +227,7 @@ fn inserted_rows_give_back_their_keys() {
     driver.db.lock().unwrap().results = [("INSERT".into(), vec![vec![Value::Int(6)]])].into();
     let source = driver.source(DataSourceId::new());
     let mut session = open(&driver);
-    let result = run(session.as_mut(), &Request::Apply(mixed()), &source, &Cancel::default());
+    let result = run(session.as_mut(), (&Request::Apply(mixed()), &source), &Cancel::default());
     let Ok(Response::Applied(applied)) = result else { panic!("{result:?}") };
     assert_eq!(applied.inserted, vec![RowKey::Primary(vec![("id".into(), Value::Int(6))])]);
     assert!(log(&driver).iter().any(|s| s.ends_with("RETURNING \"id\"")));
@@ -243,7 +243,7 @@ fn what_alter_table_can_do_is_plain_ddl() {
         from: "name".into(),
         to: "title".into(),
     }];
-    let result = run(session.as_mut(), &Request::Alter(changes), &source, &Cancel::default());
+    let result = run(session.as_mut(), (&Request::Alter(changes), &source), &Cancel::default());
     assert_eq!(result, Ok(Response::Applied(Applied { affected: 1, inserted: Vec::new() })));
     assert_eq!(
         log(&driver),
@@ -260,12 +260,11 @@ fn a_read_only_source_writes_nothing() {
     let driver = FakeDriver::new(FakeDb::users(5), true);
     let source = Source { read_only: true, ..driver.source(DataSourceId::new()) };
     let mut session = open(&driver);
-    let apply = run(session.as_mut(), &Request::Apply(mixed()), &source, &Cancel::default());
+    let apply = run(session.as_mut(), (&Request::Apply(mixed()), &source), &Cancel::default());
     assert!(matches!(apply, Err(DbError::ReadOnly(_))));
     let alter = run(
         session.as_mut(),
-        &Request::Alter(vec![SchemaChange::DropTable { table: users() }]),
-        &source,
+        (&Request::Alter(vec![SchemaChange::DropTable { table: users() }]), &source),
         &Cancel::default(),
     );
     assert!(matches!(alter, Err(DbError::ReadOnly(_))));
@@ -277,14 +276,13 @@ fn a_source_without_sql_applies_and_counts_by_itself() {
     let driver = FakeDriver::new(FakeDb::users(5), false);
     let source = driver.source(DataSourceId::new());
     let mut session = open(&driver);
-    let result = run(session.as_mut(), &Request::Apply(mixed()), &source, &Cancel::default());
+    let result = run(session.as_mut(), (&Request::Apply(mixed()), &source), &Cancel::default());
     assert!(result.is_ok());
     assert_eq!(driver.db.lock().unwrap().applied, vec![mixed()]);
     let filter = Some(Filter::Contains { column: "name".into(), text: "USER 1".into() });
     let count = run(
         session.as_mut(),
-        &Request::Count { table: users(), filter },
-        &source,
+        (&Request::Count { table: users(), filter }, &source),
         &Cancel::default(),
     );
     assert_eq!(count, Ok(Response::Count(1)));
@@ -298,8 +296,7 @@ fn an_sql_source_counts_with_its_dialect() {
     let mut session = open(&driver);
     let count = run(
         session.as_mut(),
-        &Request::Count { table: users(), filter: None },
-        &source,
+        (&Request::Count { table: users(), filter: None }, &source),
         &Cancel::default(),
     );
     assert_eq!(count, Ok(Response::Count(7)));

@@ -1,0 +1,5 @@
+# The process-wide statics there before plan 102e (`path NAME`, from crates/): each to move
+# into its owner (a project's `PerProject` / `ProjectData`, its module) or to be marked
+# `// process-wide: why` above it. `check-deps` refuses one added here and one gone but
+# still listed: the list only shrinks.
+

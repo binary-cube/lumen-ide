@@ -9,14 +9,12 @@ use database::fields::FieldError;
 fn server_spec() -> ConnectionSpec {
     ConnectionSpec::server(5432, &["postgresql", "postgres"]).with(
         FieldSpec::new(
-            "sslmode",
-            "datasources.field_sslmode",
+            ("sslmode", "datasources.field_sslmode"),
             FieldKind::Choice(vec![
                 ("prefer".into(), "prefer".into()),
                 ("require".into(), "require".into()),
             ]),
-            Binding::Option("sslmode".into()),
-            FieldTab::Ssl,
+            (Binding::Option("sslmode".into()), FieldTab::Ssl),
         )
         .with_default("prefer"),
     )

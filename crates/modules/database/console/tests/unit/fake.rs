@@ -101,7 +101,7 @@ impl Project {
 
 impl Drop for Project {
     fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.root);
+        kernel::scratch::remove_all(&self.root);
     }
 }
 
@@ -184,6 +184,7 @@ impl ConsoleAccess for FakeAccess {
                 "people".into()
             },
             driver: if sql { "sqlite".into() } else { "csv".into() },
+            driver_name: "Fake".into(),
             icon: "database",
             color: sql.then_some(if archive {
                 database::SourceColor::Blue
@@ -288,7 +289,7 @@ pub const OPEN: &str = "fake.open_table";
 /// A project's consoles on `manual`'s pool, reaching `access`, their list in memory.
 pub fn consoles(project: &Project, manual: &Manual, access: Arc<FakeAccess>) -> Arc<Consoles> {
     let consoles =
-        Consoles::new(ProjectId::new(), &project.root, EventBus::new(), manual.runtime());
+        Consoles::new((ProjectId::new(), &project.root), (EventBus::new(), manual.runtime()));
     consoles.set_access(access);
     // The schema's checks without the typing pause (nothing waits in the tests).
     consoles.checks().set_pause(Duration::ZERO);
@@ -313,19 +314,19 @@ pub struct FakeHost {
     /// The tool windows asked to be shown.
     pub shown: Vec<String>,
     /// The console's confirmations opened (its modal).
-    pub confirms: Vec<crate::confirm::ConfirmRequest>,
+    pub confirms: Vec<crate::views::confirm::ConfirmRequest>,
     /// The parameters' modals opened.
-    pub params: Vec<crate::params::ParamsRequest>,
+    pub params: Vec<crate::views::params::ParamsRequest>,
     /// The views opened in tabs (their title and extension).
     pub views: Vec<(String, String)>,
     /// The history windows opened.
-    pub histories: Vec<crate::history_view::HistoryRequest>,
+    pub histories: Vec<crate::views::history_view::HistoryRequest>,
     /// The renames asked.
-    pub renames: Vec<crate::rename::RenameRequest>,
+    pub renames: Vec<crate::views::rename::RenameRequest>,
     /// It shows the module's popovers (else `choose` lists them).
     pub overlays: bool,
     /// The consoles' popovers opened.
-    pub jumps: Vec<crate::jump::JumpData>,
+    pub jumps: Vec<crate::views::jump::JumpData>,
     /// The commands asked by their names.
     pub named: Vec<String>,
 }
@@ -359,7 +360,7 @@ impl FakeHost {
     }
 
     /// The last parameters' modal given `entries` (as its main button does).
-    pub fn give(&mut self, entries: Vec<crate::params::ParamEntry>) -> bool {
+    pub fn give(&mut self, entries: Vec<crate::views::params::ParamEntry>) -> bool {
         let Some(request) = self.params.last().cloned() else { return false };
         request.then.take().is_some_and(|then| {
             then(self, entries);
@@ -374,13 +375,13 @@ impl FakeHost {
             .entries
             .iter()
             .zip(texts)
-            .map(|(e, t)| crate::params::ParamEntry { text: (*t).to_owned(), ..e.clone() })
+            .map(|(e, t)| crate::views::params::ParamEntry { text: (*t).to_owned(), ..e.clone() })
             .collect();
         self.give(entries)
     }
 
     /// The last confirmation answered (`answer`), as its modal's button does.
-    pub fn answer(&mut self, answer: crate::confirm::Answer) -> bool {
+    pub fn answer(&mut self, answer: crate::views::confirm::Answer) -> bool {
         let Some(request) = self.confirms.last().cloned() else { return false };
         let Some(then) = request.then.take() else { return false };
         then(self, answer);
@@ -411,8 +412,10 @@ impl workbench_model::ViewHost for FakeHost {
     }
 
     fn open_overlay(&mut self, extension: &str, data: &dyn std::any::Any, popover: bool) -> bool {
-        match data.downcast_ref::<crate::jump::JumpData>() {
-            Some(data) if self.overlays && popover && extension == crate::jump::EXTENSION => {
+        match data.downcast_ref::<crate::views::jump::JumpData>() {
+            Some(data)
+                if self.overlays && popover && extension == crate::views::jump::EXTENSION =>
+            {
                 self.jumps.push(data.clone());
                 true
             }
@@ -421,23 +424,23 @@ impl workbench_model::ViewHost for FakeHost {
     }
 
     fn open_modal(&mut self, _: &str, extension: &str, data: &dyn std::any::Any) -> bool {
-        if let Some(request) = data.downcast_ref::<crate::history_view::HistoryRequest>() {
+        if let Some(request) = data.downcast_ref::<crate::views::history_view::HistoryRequest>() {
             self.histories.push(request.clone());
-            return extension == crate::history_view::EXTENSION;
+            return extension == crate::views::history_view::EXTENSION;
         }
-        if let Some(request) = data.downcast_ref::<crate::rename::RenameRequest>() {
+        if let Some(request) = data.downcast_ref::<crate::views::rename::RenameRequest>() {
             self.renames.push(request.clone());
-            return extension == crate::rename::EXTENSION;
+            return extension == crate::views::rename::EXTENSION;
         }
-        if let Some(request) = data.downcast_ref::<crate::params::ParamsRequest>() {
-            if extension != crate::params::EXTENSION {
+        if let Some(request) = data.downcast_ref::<crate::views::params::ParamsRequest>() {
+            if extension != crate::views::params::EXTENSION {
                 return false;
             }
             self.params.push(request.clone());
             return true;
         }
-        match data.downcast_ref::<crate::confirm::ConfirmRequest>() {
-            Some(request) if extension == crate::confirm::EXTENSION => {
+        match data.downcast_ref::<crate::views::confirm::ConfirmRequest>() {
+            Some(request) if extension == crate::views::confirm::EXTENSION => {
                 self.confirms.push(request.clone());
                 true
             }
@@ -641,10 +644,8 @@ impl Session for Scripted {
 
     fn run(
         &mut self,
-        statement: &str,
-        options: &database::RunOptions,
-        sink: &mut dyn database::RowSink,
-        _cancel: &Cancel,
+        (statement, options): (&str, &database::RunOptions),
+        (sink, _cancel): (&mut dyn database::RowSink, &Cancel),
     ) -> Result<database::RunOutcome, DbError> {
         self.ran.lock().unwrap().push(statement.to_owned());
         let upper = statement.trim_start().to_ascii_uppercase();
@@ -681,10 +682,8 @@ impl Session for Scripted {
 
     fn fetch(
         &mut self,
-        cursor: &database::run::CursorToken,
-        rows: u32,
-        sink: &mut dyn database::RowSink,
-        _cancel: &Cancel,
+        (cursor, rows): (&database::run::CursorToken, u32),
+        (sink, _cancel): (&mut dyn database::RowSink, &Cancel),
     ) -> Result<database::RunOutcome, DbError> {
         self.ran.lock().unwrap().push(format!("FETCH {} {rows}", cursor.0));
         let left = self.rows.saturating_sub(self.at);

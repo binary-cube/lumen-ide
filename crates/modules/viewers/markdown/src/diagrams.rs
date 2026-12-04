@@ -25,7 +25,7 @@ pub struct DiagramBlock {
 }
 
 /// Lays out the diagram of `body` (the block's fence on `line` of the document, 0-based).
-pub(crate) fn block(w: &mut Walk<'_>, body: &str, line: usize, x0: f32) {
+pub(crate) fn block(w: &mut Walk<'_>, (body, line): (&str, usize), x0: f32) {
     let ordinal = w.diagram_ordinal();
     let palette = w.b.palette;
     let look = Look::of(palette);
@@ -42,7 +42,7 @@ pub(crate) fn block(w: &mut Walk<'_>, body: &str, line: usize, x0: f32) {
         }
         Some(Err(Failure::Error(error))) => {
             w.caches.shown.remove(&ordinal);
-            failure_card(w, body, line, &error, x0);
+            failure_card(w, (body, line, &error), x0);
             return;
         }
         // Being worked out: the one shown before, if any.
@@ -52,17 +52,17 @@ pub(crate) fn block(w: &mut Walk<'_>, body: &str, line: usize, x0: f32) {
         placeholder(w, body, x0);
         return;
     };
-    place(w, &r, key, body, x0, &look);
+    place(w, (&r, key, body), (x0, &look));
 }
 
 /// The diagram fitted to the width (never enlarged), centered.
-fn place(w: &mut Walk<'_>, r: &Rendered, key: u64, body: &str, x0: f32, look: &Look) {
+fn place(w: &mut Walk<'_>, (r, key, body): (&Rendered, u64, &str), (x0, look): (f32, &Look)) {
     let s = w.b.s;
     let room = w.b.right - x0;
     let fit = (room / (r.scene.width * s)).min(1.0);
     let k = s * fit;
     let (dw, dh) = ((r.scene.width * k).round(), (r.scene.height * k).round());
-    let rect = Rect::new((x0 + (room - dw) / 2.0).round(), w.b.y + w.b.px(4.0), dw, dh);
+    let rect = Rect::new(((x0 + (room - dw) / 2.0).round(), w.b.y + w.b.px(4.0)), (dw, dh));
     // The shapes: in tiles, made where they're shown (when painting).
     w.b.items.push(Item::Diagram {
         rect,
@@ -71,7 +71,7 @@ fn place(w: &mut Walk<'_>, r: &Rendered, key: u64, body: &str, x0: f32, look: &L
         key: jobs::key(&(key, k.to_bits())),
     });
     let origin = Point::new(rect.min_x(), rect.min_y());
-    for item in text_items(&r.scene, look, origin, k, w.b.text) {
+    for item in text_items((&r.scene, look), (origin, k), w.b.text) {
         w.b.items.push(item);
     }
     let index = w.b.diagrams.len();
@@ -80,10 +80,8 @@ fn place(w: &mut Walk<'_>, r: &Rendered, key: u64, body: &str, x0: f32, look: &L
     w.b.whole(rect, body.trim_end_matches('\n').to_owned());
     for (link, url) in &r.scene.links {
         let at = Rect::new(
-            origin.x + link.min_x() * k,
-            origin.y + link.min_y() * k,
-            link.size.width * k,
-            link.size.height * k,
+            (origin.x + link.min_x() * k, origin.y + link.min_y() * k),
+            (link.size.width * k, link.size.height * k),
         );
         w.b.hits.push((at, Hit::Link(url.clone())));
     }
@@ -98,10 +96,8 @@ fn place(w: &mut Walk<'_>, r: &Rendered, key: u64, body: &str, x0: f32, look: &L
 
 /// The scene's texts as the preview's items, at scale `k` from `origin`.
 pub fn text_items(
-    scene: &Scene,
-    look: &Look,
-    origin: Point,
-    k: f32,
+    (scene, look): (&Scene, &Look),
+    (origin, k): (Point, f32),
     text: &mut TextSystem,
 ) -> Vec<Item> {
     let mut out = Vec::new();
@@ -135,7 +131,7 @@ pub fn text_items(
 /// While the first diagram of a block is worked out: a quiet box of a usual height.
 fn placeholder(w: &mut Walk<'_>, body: &str, x0: f32) {
     let b = &mut w.b;
-    let rect = Rect::new(x0, b.y, b.right - x0, b.px(120.0));
+    let rect = Rect::new((x0, b.y), (b.right - x0, b.px(120.0)));
     b.whole(rect, body.trim_end_matches('\n').to_owned());
     b.items.push(Item::Rect { rect, color: b.palette.text.with_alpha(0.03), radius: b.px(8.0) });
     let font = Font::new(b.palette.ui_font.clone(), b.body);
@@ -157,9 +153,7 @@ fn placeholder(w: &mut Walk<'_>, body: &str, x0: f32) {
 /// (clicking it opens the source there).
 fn failure_card(
     w: &mut Walk<'_>,
-    body: &str,
-    fence: usize,
-    error: &diagram_text::mermaid::Error,
+    (body, fence, error): (&str, usize, &diagram_text::mermaid::Error),
     x0: f32,
 ) {
     let b = &mut w.b;
@@ -174,13 +168,13 @@ fn failure_card(
     let title_h = (b.body * 1.6).round();
     let lines: Vec<&str> = body.trim_end_matches('\n').split('\n').collect();
     let height = pad * 2.0 + title_h + b.px(6.0) + lines.len() as f32 * line_h;
-    let rect = Rect::new(x0, top, b.right - x0, height);
+    let rect = Rect::new((x0, top), (b.right - x0, height));
     let radius = b.px(8.0);
     b.items.push(Item::Rect { rect, color: accent.with_alpha(0.06), radius });
     let hairline = b.px(1.0).max(1.0);
     b.items.push(Item::Border { rect, color: accent.with_alpha(0.55), width: hairline, radius });
     let icon = b.px(16.0);
-    let icon_rect = Rect::new(x0 + pad, top + pad + (title_h - icon) / 2.0, icon, icon);
+    let icon_rect = Rect::new((x0 + pad, top + pad + (title_h - icon) / 2.0), (icon, icon));
     b.items.push(Item::Icon {
         rect: icon_rect,
         name: if unsupported { "info" } else { "circle-alert" },
@@ -203,7 +197,8 @@ fn failure_card(
         let row_top = first + i as f32 * line_h;
         let number = i + 1;
         if number == error.line {
-            let row = Rect::new(x0 + hairline, row_top, rect.size.width - 2.0 * hairline, line_h);
+            let row =
+                Rect::new((x0 + hairline, row_top), (rect.size.width - 2.0 * hairline, line_h));
             b.items.push(Item::Rect { rect: row, color: accent.with_alpha(0.14), radius: 0.0 });
             b.hits.push((row, Hit::Line(fence + number)));
         }

@@ -5,6 +5,7 @@
 //! moved there and taken out of the file. — its page in the settings window (Tools › MCP server): the switch, where it
 //! listens, the tools it offers, and the agents configured with it in one click.
 
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 use i18n::t;
@@ -43,16 +44,19 @@ fn save<T: settings_model::SettingType>(
 
 /// Whether the settings want it running (the last [`apply`]): a start that comes after a
 /// "stop" stops again.
+// process-wide: the module's settings as applied (`apply`), the same for every project.
 static WANTED: AtomicBool = AtomicBool::new(false);
 /// The port it listens on, to be saved (by a window's poll: [`take_saves`]); `0`: none.
+// process-wide: the one MCP server of the app and what it serves.
 static LISTENED: AtomicU32 = AtomicU32::new(0);
 /// The settings' token was moved to the keychain: to be emptied there.
+// process-wide: the one MCP server of the app and what it serves.
 static MOVED_TOKEN: AtomicBool = AtomicBool::new(false);
 
 /// The server as the settings say: started on a worker (its token read from the keychain, or
 /// made and kept there, the first time) or stopped. A failure to start is logged and said on
 /// the page. What the start learned (the port, the token moved) is saved at a window's poll.
-pub fn apply(settings: &SettingsService) {
+pub fn apply(settings: &SettingsService, tools: crate::server::Tools) {
     let wanted = settings.get(&ENABLED);
     WANTED.store(wanted, Ordering::Release);
     if !wanted {
@@ -64,7 +68,7 @@ pub fn apply(settings: &SettingsService) {
     kernel::work::run("mcp-start", move || {
         let moving = older.is_some();
         let (token, kept) = crate::secret::token(older);
-        match crate::server::start(port, &token) {
+        match crate::server::start(port, &token, tools) {
             Ok(listening) if listening != port => {
                 LISTENED.store(u32::from(listening), Ordering::Release)
             }
@@ -110,7 +114,7 @@ pub(crate) fn port_of(text: &str) -> Option<i64> {
 }
 
 #[derive(Debug)]
-pub(crate) struct McpSettings;
+pub(crate) struct McpSettings(pub(crate) Arc<crate::Joined>);
 
 impl SettingsContribution for McpSettings {
     fn id(&self) -> &'static str {
@@ -126,7 +130,10 @@ impl SettingsContribution for McpSettings {
     }
 
     fn apply(&self, settings: &SettingsService) {
-        apply(settings);
+        // Asked at each message: applied while the load is still being made, before the
+        // module is told what it holds.
+        let joined = Arc::clone(&self.0);
+        apply(settings, Arc::new(move || joined.tools()));
     }
 
     fn block(&self, scope: SettingsScope<'_>) -> SettingsBlock {
@@ -140,7 +147,7 @@ impl SettingsContribution for McpSettings {
         }];
         match crate::server::running() {
             Some((url, _)) => {
-                let configurable = agents::any(|a| a.installed());
+                let configurable = self.0.agents().iter().any(|a| a.installed());
                 let mut text = i18n::tr!("settings.mcp_listening", url = url.as_str());
                 if crate::server::moved() {
                     text = format!("{text} — {}", t("settings.mcp_moved"));
@@ -163,7 +170,8 @@ impl SettingsContribution for McpSettings {
             value: if port > 0 { port.to_string() } else { String::new() },
             placeholder: t("settings.mcp_port_auto"),
         });
-        let mut names: Vec<&str> = mcp::tools().iter().map(|t| t.name()).collect();
+        let tools = self.0.tools();
+        let mut names: Vec<&str> = tools.iter().map(|t| t.name()).collect();
         names.sort_unstable();
         rows.push(SettingsRow::Notes(vec![
             i18n::tr!("settings.mcp_tools", tools = names.join(", ").as_str()),
@@ -214,10 +222,12 @@ impl SettingsContribution for McpSettings {
             danger: false,
             list: Vec::new(),
         };
+        let joined = Arc::clone(&self.0);
         Some((
             question,
             Box::new(move |_host| {
-                kernel::work::run("mcp-configure", move || crate::configure(&url));
+                let agents = joined.agents();
+                kernel::work::run("mcp-configure", move || crate::configure(&url, agents));
             }),
         ))
     }

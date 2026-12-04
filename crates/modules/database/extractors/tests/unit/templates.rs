@@ -1,4 +1,4 @@
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use super::*;
 use extractors::Extractor;
@@ -14,14 +14,7 @@ fn scratch(name: &str) -> PathBuf {
 }
 
 fn until(done: impl Fn() -> bool) -> bool {
-    let deadline = Instant::now() + Duration::from_secs(10);
-    while Instant::now() < deadline {
-        if done() {
-            return true;
-        }
-        std::thread::sleep(Duration::from_millis(5));
-    }
-    false
+    kernel::eventually::until(Duration::from_secs(10), done)
 }
 
 #[test]
@@ -39,7 +32,7 @@ fn a_folder_s_templates_are_read_sorted_with_their_errors() {
     assert!(read[1].problem().is_none());
     assert_eq!(read_dir(&dir.join("none"), Origin::User).len(), 0);
     assert_eq!(read_dir(&dir, Origin::User)[0].id(), "template:user:a.extractor");
-    let _ = std::fs::remove_dir_all(dir);
+    kernel::scratch::remove_all(&dir);
 }
 
 #[test]
@@ -50,7 +43,7 @@ fn a_huge_or_binary_file_is_an_error_not_a_crash() {
     std::fs::write(dir.join("bin.extractor"), [0xff, 0xfe, 0x00]).unwrap();
     let read = read_dir(&dir, Origin::Project);
     assert!(read.iter().all(|t| t.problem().is_some()), "{read:?}");
-    let _ = std::fs::remove_dir_all(dir);
+    kernel::scratch::remove_all(&dir);
 }
 
 #[test]
@@ -67,7 +60,7 @@ fn a_project_s_templates_and_the_shared_ones_reach_the_catalog_and_errors_the_ed
     let into = Arc::clone(&heard);
     let _s = events.subscribe(move |e: &DiagnosticsFound| into.lock().unwrap().push(e.clone()));
     let project = ProjectId::new();
-    let templates = Templates::new(project, &root, Some(user.clone()), events);
+    let templates = Templates::new((project, &root), (Some(user.clone()), events));
     templates.read_now();
     let ids: Vec<String> =
         extractors::catalog().scripted(project).iter().map(|e| e.id().to_owned()).collect();
@@ -102,8 +95,8 @@ fn a_project_s_templates_and_the_shared_ones_reach_the_catalog_and_errors_the_ed
     // Another project doesn't see them.
     assert!(extractors::catalog().scripted(ProjectId::new()).is_empty());
     extractors::catalog().forget(project);
-    let _ = std::fs::remove_dir_all(root);
-    let _ = std::fs::remove_dir_all(user);
+    kernel::scratch::remove_all(&root);
+    kernel::scratch::remove_all(&user);
 }
 
 #[test]
@@ -113,7 +106,7 @@ fn a_change_in_the_folder_reads_them_again() {
     std::fs::create_dir_all(&own).unwrap();
     let events = kernel::EventBus::new();
     let project = ProjectId::new();
-    let templates = Templates::new(project, &root, None, events.clone());
+    let templates = Templates::new((project, &root), (None, events.clone()));
     let _subscriptions = templates.follow();
     templates.reload();
     assert!(until(|| !templates.busy()));
@@ -130,14 +123,14 @@ fn a_change_in_the_folder_reads_them_again() {
     events.publish(&workspace::events::EntriesDeleted { paths: vec![path] });
     assert!(until(|| extractors::catalog().scripted(project).is_empty()));
     extractors::catalog().forget(project);
-    let _ = std::fs::remove_dir_all(root);
+    kernel::scratch::remove_all(&root);
 }
 
 #[test]
 fn the_folders_are_where_they_should_be() {
     let root = std::path::Path::new("/p");
     assert_eq!(own_dir(root), root.join(kernel::brand::PROJECT_DIR).join("extractors"));
-    let t = Templates::new(ProjectId::new(), root, None, kernel::EventBus::new());
+    let t = Templates::new((ProjectId::new(), root), (None, kernel::EventBus::new()));
     assert!(t.concerns(&own_dir(root).join("a.extractor")));
     assert!(t.concerns(&root.join(kernel::brand::PROJECT_DIR)));
     assert!(!t.concerns(&root.join("src")));
@@ -148,7 +141,7 @@ fn the_template_messages_read_as_written() {
     // Read from the catalogs themselves (nothing registered: the other tests' texts stay).
     for (lang, locale) in [("en", i18n::Locale::En), ("ro", i18n::Locale::Ro)] {
         let path =
-            format!("{}/../../../domain/core/i18n/locales/{lang}.toml", env!("CARGO_MANIFEST_DIR"));
+            format!("{}/../../../kernel/i18n/locales/{lang}.toml", env!("CARGO_MANIFEST_DIR"));
         let catalog = i18n::parse_catalog(&std::fs::read_to_string(path).unwrap());
         let format = |key: &str, args: &[(&str, i18n::Value)]| {
             let (_, text) = catalog.iter().find(|(k, _)| k == key).unwrap();

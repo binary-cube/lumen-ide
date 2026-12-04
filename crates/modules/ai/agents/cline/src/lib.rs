@@ -7,8 +7,9 @@
 
 mod sessions;
 
+use kernel::sync::Locked;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex};
 
 use agents::{AgentInstall, AgentProvider, AgentSession, Launch};
 use extensions::{Module, ModuleContext, ModuleError, ModuleId, ModuleManifest};
@@ -37,7 +38,15 @@ impl Module for ClineModule {
 
     fn activate(&self, ctx: &mut ModuleContext<'_>) -> Result<(), ModuleError> {
         ctx.contribute(languages::IconSvg { name: ICON, svg: ICON_SVG });
-        ctx.contribute::<Arc<dyn AgentProvider>>(Arc::new(Cline::default()));
+        let agent: Arc<dyn AgentProvider> = Arc::new(Cline::default());
+        // Whether it's installed, looked for on a worker (the sessions' button shows once
+        // an agent is).
+        let looked = Arc::clone(&agent);
+        kernel::work::run("agent-detect", move || {
+            let _ = looked.detect();
+            workbench_model::app_wide::wake();
+        });
+        ctx.contribute(agent);
         Ok(())
     }
 }
@@ -59,7 +68,7 @@ impl Cline {
     }
 
     fn program(&self) -> Option<PathBuf> {
-        self.program.lock().unwrap_or_else(PoisonError::into_inner).clone()
+        self.program.locked().clone()
     }
 
     /// Where Cline keeps its data: `~/.cline/data` (its `--data-dir`'s default).
@@ -96,12 +105,12 @@ impl AgentProvider for Cline {
 
     fn detect(&self) -> Option<AgentInstall> {
         let found = agent_files::find("cline", &[]);
-        found.clone_into(&mut self.program.lock().unwrap_or_else(PoisonError::into_inner));
+        found.clone_into(&mut self.program.locked());
         Some(AgentInstall { program: found?, version: None })
     }
 
     fn installed(&self) -> bool {
-        self.program.lock().unwrap_or_else(PoisonError::into_inner).is_some()
+        self.program.locked().is_some()
     }
 
     fn sessions(&self, root: &Path, limit: usize) -> Vec<AgentSession> {

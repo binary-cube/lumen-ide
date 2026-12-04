@@ -22,7 +22,7 @@ pub fn layout(f: &Flowchart, look: &Look, measure: &mut dyn Measure) -> Scene {
         .iter()
         .enumerate()
         .map(|(i, n)| graph::Node {
-            size: node_size(n.shape, text_size(measure, &n.label, size, false)),
+            size: node_size(n.shape, text_size(measure, &n.label, (size, false))),
             outline: match n.shape {
                 Shape::Circle | Shape::DoubleCircle => Outline::Ellipse,
                 Shape::Diamond => Outline::Diamond,
@@ -76,11 +76,11 @@ pub fn layout(f: &Flowchart, look: &Look, measure: &mut dyn Measure) -> Scene {
         .collect();
     let g = Graph { direction: f.direction, nodes, edges, groups };
     let mut scene = Scene::default();
-    graph::draw(&g, look, measure, &mut scene, |scene, n, r| {
+    graph::draw((&g, look), (measure, &mut scene), |scene, n, r| {
         let node = &f.nodes[n];
-        draw_node(scene, node.shape, r, &node.style, look);
+        draw_node(scene, (node.shape, r), (&node.style, look));
         let color = node.style.color.unwrap_or(look.text);
-        label_texts(scene, &node.label, r.center(), size, color, node.style.bold);
+        label_texts(scene, (&node.label, r.center()), (size, color, node.style.bold));
         if let Some(url) = &node.link {
             scene.links.push((r, url.clone()));
         }
@@ -126,7 +126,7 @@ fn head_kind(h: Head) -> Option<HeadKind> {
 }
 
 /// A node's shape at `r`, in its style (the theme's where it has none).
-pub fn draw_node(scene: &mut Scene, shape: Shape, r: Rect, style: &Style, look: &Look) {
+pub fn draw_node(scene: &mut Scene, (shape, r): (Shape, Rect), (style, look): (&Style, &Look)) {
     let fill = Some(style.fill.unwrap_or(look.fill));
     let stroke = style.stroke.unwrap_or(look.stroke);
     let width = style.stroke_width.unwrap_or(1.3);
@@ -136,11 +136,11 @@ pub fn draw_node(scene: &mut Scene, shape: Shape, r: Rect, style: &Style, look: 
     let (w, h) = (r.size.width, r.size.height);
     let p = Point::new;
     match shape {
-        Shape::Rect => scene.rect(r, 3.0, fill, line),
-        Shape::Round => scene.rect(r, 12.0, fill, line),
-        Shape::Stadium => scene.rect(r, h / 2.0, fill, line),
+        Shape::Rect => scene.rect((r, 3.0), (fill, line)),
+        Shape::Round => scene.rect((r, 12.0), (fill, line)),
+        Shape::Stadium => scene.rect((r, h / 2.0), (fill, line)),
         Shape::Subroutine => {
-            scene.rect(r, 2.0, fill, line);
+            scene.rect((r, 2.0), (fill, line));
             let l = Line::solid(stroke, width);
             scene.polyline(&[p(x0 + 8.0, y0), p(x0 + 8.0, y1)], l);
             scene.polyline(&[p(x1 - 8.0, y0), p(x1 - 8.0, y1)], l);

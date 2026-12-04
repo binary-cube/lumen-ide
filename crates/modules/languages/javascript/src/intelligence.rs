@@ -2,6 +2,8 @@
 //! variables from the project, members of global objects (`console.`, `document.`…) and
 //! local variables.
 
+mod process_wide;
+use process_wide::DECL;
 use std::sync::LazyLock;
 
 use code_intelligence::{
@@ -13,6 +15,8 @@ use regex::Regex;
 use syntax_ts::tree_sitter::{Node, Parser};
 
 use crate::LANGUAGE;
+
+mod walking;
 
 /// The completion of a doc comment's tags (`@param`…).
 const DOC_TAG: &str = "jsdoc-tag";
@@ -375,7 +379,7 @@ impl LanguageIntelligence for JsIntelligence {
         up: bool,
     ) -> code_intelligence::StatementMove {
         match self.parse(text) {
-            Some(tree) => syntax_ts::statement_move(&tree, text, lines, up, MOVED_WHOLE),
+            Some(tree) => syntax_ts::statement_move((&tree, text), (lines, up), MOVED_WHOLE),
             None => code_intelligence::StatementMove::Lines,
         }
     }
@@ -504,124 +508,10 @@ impl Extractor<'_> {
         self.text.get(node.byte_range()).unwrap_or_default().to_owned()
     }
 
-    /// Only top-level declarations (and those in `export`); not function bodies.
-    fn walk(&mut self, node: Node<'_>, depth: usize) {
-        match node.kind() {
-            "function_declaration" | "generator_function_declaration" => {
-                if let Some(name) = node.child_by_field_name("name") {
-                    let params = node.child_by_field_name("parameters").map(|p| self.text(p));
-                    self.push(node, name, SymbolKind::Function, None, params);
-                }
-            }
-            "class_declaration" | "abstract_class_declaration" => self.class(node),
-            // TypeScript's own declarations.
-            "interface_declaration" => {
-                if let Some(name) = node.child_by_field_name("name") {
-                    self.push(node, name, SymbolKind::Interface, None, None);
-                }
-            }
-            "enum_declaration" => {
-                if let Some(name) = node.child_by_field_name("name") {
-                    self.push(node, name, SymbolKind::Enum, None, None);
-                }
-            }
-            "type_alias_declaration" => {
-                if let Some(name) = node.child_by_field_name("name") {
-                    self.push(node, name, SymbolKind::Class, None, None);
-                }
-            }
-            "lexical_declaration" | "variable_declaration" if depth <= 2 => {
-                for declarator in children(node).filter(|c| c.kind() == "variable_declarator") {
-                    let Some(name) =
-                        declarator.child_by_field_name("name").filter(|n| n.kind() == "identifier")
-                    else {
-                        continue;
-                    };
-                    let value = declarator.child_by_field_name("value");
-                    match value.map(|v| v.kind()) {
-                        Some("arrow_function" | "function_expression" | "function") => {
-                            let params = value
-                                .and_then(|v| {
-                                    v.child_by_field_name("parameters")
-                                        .or_else(|| v.child_by_field_name("parameter"))
-                                })
-                                .map(|p| self.text(p));
-                            self.push(declarator, name, SymbolKind::Function, None, params);
-                        }
-                        Some("class") => {
-                            self.push(declarator, name, SymbolKind::Class, None, None);
-                        }
-                        _ => {
-                            self.push(declarator, name, SymbolKind::Variable, None, None);
-                        }
-                    }
-                }
-            }
-            "program" | "export_statement" | "ambient_declaration" => {
-                for child in children(node) {
-                    self.walk(child, depth + 1);
-                }
-            }
-            _ => {}
-        }
-    }
-
-    fn class(&mut self, node: Node<'_>) {
-        let Some(name) = node.child_by_field_name("name") else { return };
-        let class = self.text(name);
-        let index = self.push(node, name, SymbolKind::Class, None, None);
-        if let Some(heritage) = children(node).find(|c| c.kind() == "class_heritage") {
-            // TypeScript wraps it: `extends_clause` (then maybe `implements_clause`).
-            let heritage =
-                children(heritage).find(|c| c.kind() == "extends_clause").unwrap_or(heritage);
-            let parent: String = self
-                .text(heritage)
-                .trim_start_matches("extends")
-                .trim()
-                .chars()
-                .take_while(|c| c.is_alphanumeric() || *c == '_' || *c == '$' || *c == '.')
-                .collect();
-            if !parent.is_empty() {
-                // A class extends one: its parents, made once (a fixed slice).
-                let symbol = &mut self.file.symbols[index];
-                let mut parents = std::mem::take(&mut symbol.parents).into_vec();
-                parents.push(parent.into());
-                symbol.parents = parents.into();
-            }
-        }
-        let Some(body) = node.child_by_field_name("body") else { return };
-        for member in children(body) {
-            let is_static = children(member).any(|c| c.kind() == "static");
-            match member.kind() {
-                "method_definition" => {
-                    if let Some(name) = member.child_by_field_name("name") {
-                        let params = member.child_by_field_name("parameters").map(|p| self.text(p));
-                        let i = self.push(member, name, SymbolKind::Method, Some(&class), params);
-                        self.file.symbols[i].is_static = is_static;
-                    }
-                }
-                // `public_field_definition`: TypeScript's (its name is `name`).
-                "field_definition" | "public_field_definition" => {
-                    let name = member
-                        .child_by_field_name("property")
-                        .or_else(|| member.child_by_field_name("name"));
-                    if let Some(name) = name {
-                        let i = self.push(member, name, SymbolKind::Property, Some(&class), None);
-                        self.file.symbols[i].is_static = is_static;
-                    }
-                }
-                _ => {}
-            }
-        }
-    }
-
     fn push(
         &mut self,
-        node: Node<'_>,
-        name: Node<'_>,
-        kind: SymbolKind,
-        container: Option<&str>,
-        detail: Option<String>,
+        (node, name): (Node<'_>, Node<'_>),
+        (kind, container, detail): (SymbolKind, Option<&str>, Option<String>),
     ) -> usize {
         let text = self.text(name);
         // `#field` / `#method()`: private members.
@@ -788,8 +678,6 @@ fn target(text: &str, offset: usize) -> Option<Target> {
 }
 
 fn locals(text: &str, offset: usize) -> Vec<String> {
-    static DECL: LazyLock<Option<Regex>> =
-        LazyLock::new(|| Regex::new(r"\b(?:let|const|var)\s+([A-Za-z_$][\w$]*)").ok());
     let offset = text.floor_char_boundary(offset);
     let scope =
         text[..offset].rfind("function").or_else(|| text[..offset].rfind("=>")).unwrap_or(0);

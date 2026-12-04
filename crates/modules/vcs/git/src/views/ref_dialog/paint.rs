@@ -1,0 +1,86 @@
+//! Drawing the view: what it shows, laid out from its state.
+
+use super::*;
+use ui_components::ds::Pen;
+
+impl RefDialog {
+    /// Draws the view (its [`Viewer::paint`]).
+    pub(super) fn paint_view(&mut self, ctx: ViewerPaint<'_>) {
+        if ctx.waker.is_some() {
+            self.write.set_waker(&ctx.waker);
+        }
+        let ViewerPaint { bounds: b, scale, text, scene, palette: p, .. } = ctx;
+        let ds = Ctx::new(p, scale);
+        let px = |v: f32| ds.px(v);
+        self.hits.clear();
+        let Some(kind) = self.request.as_ref().map(|r| r.kind.clone()) else { return };
+        let pad = px(20.0);
+        let layer = scene.push_layer(Some(b));
+        let problem = self.problem();
+        let style = |bad: bool| ds::field_style(&ds, ds.code_font(-0.5), bad);
+        let field = Rect::new(
+            (b.min_x() + pad, b.min_y() + px(10.0)),
+            (b.size.width - 2.0 * pad, px(36.0)),
+        );
+        let placeholder = if self.is_tag() { t("git.tag_name") } else { t("git.branch_name") };
+        let bad = problem.is_some() && !self.name.text().is_empty();
+        self.name.paint(
+            (layer, text),
+            (field, self.controls.focused() == Some(NAME)),
+            (&placeholder, &style(bad)),
+        );
+        self.hits.push((field, Hit::Name));
+        let small = ds.ui_font(-1.0);
+        let mut y = field.max_y() + px(8.0);
+        let (note, color) = match (self.write.model().failed(), &problem) {
+            (Some(failed), _) => (failed.to_owned(), p.danger),
+            (None, Some(why)) if !self.name.text().is_empty() => (why.clone(), p.danger),
+            _ => (t("git.ref_note"), p.text_muted),
+        };
+        let shown = ds::ellipsize(text, (&note, &small), b.size.width - 2.0 * pad);
+        let shaped = text.shape_line(&shown, &small);
+        draw_text(
+            layer,
+            (&shaped, (b.min_x() + pad, ds::optical_baseline(y, px(20.0), &small)), color),
+        );
+        y += px(30.0);
+        match kind {
+            RefKindAsked::NewBranch { .. } => {
+                // Checked out after creating it.
+                let row = Rect::new((b.min_x() + pad, y), (b.size.width - 2.0 * pad, px(28.0)));
+                let state = if self.checkout { ds::Check::On } else { ds::Check::Off };
+                let mid = row.min_y() + row.size.height / 2.0;
+                let r = ds::checkbox(
+                    &mut Pen { layer, text, icons: ctx.icons, ds: &ds },
+                    (row.min_x(), mid),
+                    (state, true),
+                );
+                let label = text.shape_line(&t("git.checkout_after"), &ds.ui_font(-0.5));
+                draw_text(
+                    layer,
+                    (
+                        &label,
+                        (
+                            r.max_x() + px(8.0),
+                            ds::optical_baseline(row.min_y(), row.size.height, &ds.ui_font(-0.5)),
+                        ),
+                        p.text,
+                    ),
+                );
+                self.hits.push((row, Hit::Checkout));
+            }
+            RefKindAsked::NewTag { .. } => {
+                // The message (an annotated tag).
+                let field = Rect::new((b.min_x() + pad, y), (b.size.width - 2.0 * pad, px(36.0)));
+                let focused = self.controls.focused() == Some(MESSAGE);
+                self.message.paint(
+                    (layer, text),
+                    (field, focused),
+                    (&t("git.tag_message"), &style(false)),
+                );
+                self.hits.push((field, Hit::Message));
+            }
+            RefKindAsked::RenameBranch { .. } | RefKindAsked::FromStash { .. } => {}
+        }
+    }
+}

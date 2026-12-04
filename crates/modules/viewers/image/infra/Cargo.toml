@@ -1,0 +1,16 @@
+[package]
+name = "viewer-image-infra"
+description = "The viewer-image module's infrastructure: an image file decoded, turned and written back, its size read (the port and its local adapter)."
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+viewer-image-domain.workspace = true
+image-decode.workspace = true
+
+[lints]
+workspace = true

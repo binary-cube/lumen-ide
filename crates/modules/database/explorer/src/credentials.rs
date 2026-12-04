@@ -16,9 +16,10 @@
 //! keychain. Every call that reaches a store may wait for the system (a keychain prompt): it
 //! runs on a background thread, never the UI's.
 
+use kernel::sync::Locked;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex};
 
 use database::{DataSource, DataSourceId, Scope, SecretPolicy};
 use kernel::{Secret, SecretStore};
@@ -48,7 +49,7 @@ impl std::fmt::Debug for MemoryStore {
 impl MemoryStore {
     /// How many secrets it holds.
     pub fn len(&self) -> usize {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner).len()
+        self.0.locked().len()
     }
 
     pub fn is_empty(&self) -> bool {
@@ -58,16 +59,16 @@ impl MemoryStore {
 
 impl SecretStore for MemoryStore {
     fn get(&self, id: &str) -> Option<Secret> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner).get(id).cloned()
+        self.0.locked().get(id).cloned()
     }
 
     fn set(&self, id: &str, secret: &str) -> Result<(), String> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner).insert(id.to_owned(), secret.into());
+        self.0.locked().insert(id.to_owned(), secret.into());
         Ok(())
     }
 
     fn remove(&self, id: &str) -> Result<(), String> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner).remove(id);
+        self.0.locked().remove(id);
         Ok(())
     }
 }
@@ -120,11 +121,7 @@ impl SecretStore for SourceVaults {
     /// The vault's file and its key go (nothing of it is left).
     fn remove(&self, id: &str) -> Result<(), String> {
         let vault = self.vault(id);
-        match std::fs::remove_file(&vault.file) {
-            Ok(()) => {}
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-            Err(e) => return Err(e.to_string()),
-        }
+        database_explorer_infra::remove(&vault.file).map_err(|e| e.to_string())?;
         self.keys.remove(&vault.key_name)
     }
 }
@@ -176,18 +173,18 @@ impl Credentials {
         let keychain: Arc<dyn SecretStore> =
             Arc::new(secrets::Keychain { service: format!("{}.database", kernel::brand::ID) });
         let vault = SourceVaults {
-            dir: root.join(kernel::brand::PROJECT_DIR).join(VAULT_DIR),
+            dir: kernel::paths::project_data(root).join(VAULT_DIR),
             keys: Arc::clone(&keychain),
         };
         Self::new(Arc::new(vault), keychain)
     }
 
     fn memory(&self) -> std::sync::MutexGuard<'_, HashMap<DataSourceId, Secret>> {
-        self.memory.lock().unwrap_or_else(PoisonError::into_inner)
+        self.memory.locked()
     }
 
     fn read_cache(&self) -> std::sync::MutexGuard<'_, HashMap<String, Secret>> {
-        self.read_cache.lock().unwrap_or_else(PoisonError::into_inner)
+        self.read_cache.locked()
     }
 
     fn store(&self, policy: SecretPolicy) -> Option<&Arc<dyn SecretStore>> {

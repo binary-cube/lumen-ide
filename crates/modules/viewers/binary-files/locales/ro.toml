@@ -1,0 +1,6 @@
+# The module's texts (see i18n::module_texts!): its sections here, the app's in the core.
+
+[binary]
+title = "Fișierul nu poate fi afișat ca text"
+not_text = "Nu e un fișier text (un video, o arhivă sau alt format binar)."
+too_large = "E prea mare ca să fie editat ({size}; cel mult {limit})."

@@ -4,10 +4,11 @@
 //! interpolations of the key and every read of it in the code (by the ways the languages'
 //! modules contributed); a new name already a key is a conflict.
 
+use kernel::sync::Locked;
 use std::collections::HashMap;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex};
 
 use code_intelligence::env::EnvReads;
 use refactor::NameStyle;
@@ -21,13 +22,13 @@ use crate::keys;
 use crate::reads::FileReads;
 
 #[derive(Debug, Default)]
-pub struct Keys;
+pub struct Keys(pub std::sync::Arc<crate::Joined>);
 
 impl CursorSymbols for Keys {
     fn rename_context(&self, at: &CursorContext<'_>) -> Option<RenameContext> {
-        let registered = code_intelligence::env::reads();
+        let registered = self.0.reads();
         let name = at.path.file_name()?.to_string_lossy();
-        let key = keys::key_at(&registered, at.language, &name, at.text, at.offset)?;
+        let key = keys::key_at((&registered, at.language), (&name, at.text, at.offset))?;
         let queries = at.queries.clone()?;
         let catalog = at.project.and_then(catalog::of)?;
         let root = queries.root();
@@ -103,10 +104,10 @@ struct KeyPlaces {
 
 impl Resolver for KeyPlaces {
     fn resolve(&self, path: &Path, text: &str, range: Range<usize>) -> Resolution {
-        let mut last = self.last.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut last = self.last.locked();
         if last.as_ref().is_none_or(|(p, _)| p != path) {
             let (language, name) = self.files.language(path);
-            let places = keys::places(&self.files.registered, &language, &name, text);
+            let places = keys::places((&self.files.registered, &language), (&name, text));
             *last = Some((path.to_path_buf(), places));
         }
         let places = last.as_ref().map_or(&[][..], |(_, p)| p.as_slice());

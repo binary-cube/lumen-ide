@@ -1,0 +1,55 @@
+# The module's texts (see i18n::module_texts!): its sections here, the app's in the core.
+
+[tooltip]
+project = "Proiect"
+new_file = "Fișier nou"
+locate = "Arată fișierul activ în arbore"
+
+[dialog]
+delete_title = "Muți în coșul de gunoi?"
+delete_file = "{name} merge în coșul de gunoi (îl poți recupera de acolo)."
+delete_folder = "Folderul {name} și tot ce e în el merg în coșul de gunoi (le poți recupera de acolo)."
+delete_many = "{count, plural, one {# element merge} few {# elemente merg} other {# de elemente merg}} în coșul de gunoi."
+
+[tasks]
+file_operations = "Fișiere: {project}"
+
+[files]
+deleted_one = "{name} a fost mutat în coșul de gunoi"
+delete_failed = "Nu s-a putut șterge: {reason}"
+cut = "Tăiat — lipește-l într-un folder (⌘V)"
+copied = "Copiat — lipește-l într-un folder (⌘V)"
+nothing_to_paste = "Nimic de lipit"
+pasted = "{count, plural, one {Am lipit # element} few {Am lipit # elemente} other {Am lipit # de elemente}}"
+paste_failed = "{name} nu a putut fi lipit: {reason}"
+copying = "Copiez {done} / {total} fișiere"
+moving = "Mut {done} / {total} fișiere"
+placeholder = "Caută fișiere…"
+indexing = "Se indexează fișierele…"
+none = "Niciun fișier găsit"
+new_folder = "Nume director"
+new_file = "Nume fișier (ex: src/Foo.php)"
+mark_absent = "Doar pe server: se aduce când îl deschizi"
+mark_local = "Doar local: nu e încă pe server (Push îl urcă)"
+mark_changed = "Modificat local: de urcat pe server (Push)"
+mark_behind = "Modificat pe server: de adus (Pull)"
+mark_conflict = "Modificat și local, și pe server: compară înainte de transfer"
+
+[marks]
+tag_excluded = "exclus"
+tag_library = "bibliotecă"
+tag_library_found = "bibliotecă (automat)"
+tag_generated = "generat"
+
+[command]
+tree_cut = "Taie"
+tree_copy = "Copiază"
+tree_paste = "Lipește"
+files_cancel_paste = "Oprește lipirea"
+tree_new_file = "Fișier nou"
+tree_new_folder = "Folder nou"
+tree_reveal_in_file_manager = "Arată în managerul de fișiere"
+tree_delete = "Șterge…"
+tree_rename = "Redenumește…"
+tree_copy_path = "Copiază calea"
+tree_read_again = "Reîncarcă de pe disk"

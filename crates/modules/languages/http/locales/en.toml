@@ -1,0 +1,8 @@
+# The module's texts (see i18n::module_texts!): its sections here, the app's in the core.
+
+[http]
+hover_title = "HTTP variable"
+hover_values = "Values"
+this_file = "this file"
+private_value = "private: kept in the user's own file"
+undefined = "Defined in no environment nor in this file"

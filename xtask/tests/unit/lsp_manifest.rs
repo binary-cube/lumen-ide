@@ -72,5 +72,5 @@ fn a_lockfile_gives_its_packages_without_the_development_ones() {
     )
     .unwrap();
     assert!(lockfile_packages(&dir, "test", "pkg").is_err());
-    let _ = std::fs::remove_dir_all(&dir);
+    kernel::scratch::remove_all(&dir);
 }

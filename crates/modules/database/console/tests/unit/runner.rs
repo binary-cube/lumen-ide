@@ -200,12 +200,9 @@ fn a_plan_is_explained_into_the_output() {
     let statement = planned(text, RunMode::Playground).remove(0);
     let connector = access.connector(access.shop, &Overrides::default()).unwrap();
     assert!(runner.explain(
-        statement,
-        false,
-        connector,
-        "shop".into(),
-        sql::Flavor::Sqlite,
-        Arc::from(text)
+        (statement, false),
+        (connector, "shop".into()),
+        (sql::Flavor::Sqlite, Arc::from(text))
     ));
     manual.run_all();
     let last = runner.snapshot().last.unwrap();
@@ -223,12 +220,9 @@ fn a_profile_is_kept_and_summed_up_in_the_output() {
         let statement = planned(text, RunMode::Playground).remove(0);
         let connector = access.connector(access.shop, &Overrides::default()).unwrap();
         assert!(runner.explain(
-            statement,
-            analyze,
-            connector,
-            "shop".into(),
-            sql::Flavor::Sqlite,
-            Arc::from(text)
+            (statement, analyze),
+            (connector, "shop".into()),
+            (sql::Flavor::Sqlite, Arc::from(text))
         ));
         manual.run_all();
     };
@@ -294,12 +288,9 @@ fn a_profiles_problems_are_found_and_said() {
     let statement = planned(text, RunMode::Playground).remove(0);
     let connector = access.connector(access.shop, &Overrides::default()).unwrap();
     assert!(runner.explain(
-        statement,
-        true,
-        connector,
-        "shop".into(),
-        sql::Flavor::Sqlite,
-        Arc::from(text)
+        (statement, true),
+        (connector, "shop".into()),
+        (sql::Flavor::Sqlite, Arc::from(text))
     ));
     manual.run_all();
     let report = runner.latest_profile().unwrap();
@@ -359,12 +350,9 @@ fn runs_are_counted_by_fingerprint() {
     let statement = planned(text, RunMode::Playground).remove(0);
     let connector = access.connector(access.shop, &Overrides::default()).unwrap();
     assert!(runner.explain(
-        statement,
-        false,
-        connector,
-        "shop".into(),
-        sql::Flavor::Sqlite,
-        Arc::from(text)
+        (statement, false),
+        (connector, "shop".into()),
+        (sql::Flavor::Sqlite, Arc::from(text))
     ));
     manual.run_all();
     let report = runner.latest_profile().unwrap();
@@ -933,12 +921,9 @@ fn plans_are_tabs_replaced_as_results_are() {
         let statement = planned(text, RunMode::Playground).remove(0);
         let connector = access.connector(access.shop, &Overrides::default()).unwrap();
         assert!(runner.explain(
-            statement,
-            false,
-            connector,
-            "shop".into(),
-            sql::Flavor::Sqlite,
-            Arc::from(text)
+            (statement, false),
+            (connector, "shop".into()),
+            (sql::Flavor::Sqlite, Arc::from(text))
         ));
         manual.run_all();
     };
@@ -1007,4 +992,24 @@ fn each_statement_run_is_recorded_in_the_source_s_history() {
     assert_eq!(newest[0], "SELECT * FROM users");
     assert_eq!(newest.len(), 3);
     assert_eq!(store.blocks(access.shop).len(), 4);
+}
+
+/// What the views read is what the runner published: its bar's state, its results' tabs
+/// and rows, after the run (taken on this thread, as the UI's).
+#[test]
+fn the_views_read_what_the_runner_published() {
+    let (_project, manual, access, runner) = setup("published");
+    let _lease = runner.lease();
+    assert!(runner.run(request(&access, "SELECT * FROM users;", RunSettings::default())));
+    assert!(runner.with_shown(|s| s.snapshot.get().busy), "running, as published");
+    manual.run_all();
+    let (busy, tabs) = runner.with_shown(|s| (s.snapshot.get().busy, s.tabs.get().clone()));
+    assert!(!busy);
+    assert_eq!(tabs, runner.result_tabs());
+    let id = tabs[0].id;
+    let rows = runner.with_shown(|s| s.result(id).map(|v| v.len));
+    assert_eq!(rows, runner.result(id).map(|v| v.len));
+    assert_eq!(rows, Some(3));
+    runner.close_result(id);
+    assert!(runner.with_shown(|s| s.result(id).is_none()), "closed, gone from the views");
 }

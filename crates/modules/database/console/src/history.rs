@@ -7,19 +7,18 @@
 //! What's kept is the statement as written (the template: a parameter's value never), its
 //! secrets masked, where it ran, when, how long and how many rows; the same statement run
 //! again moves up ([`database::history::QueryHistory`]). The history window
-//! ([`crate::history_view`]) lists them, searched, inserted, run again or deleted.
+//! ([`crate::views::history_view`]) lists them, searched, inserted, run again or deleted.
 
+use kernel::sync::Locked;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use database::DataSourceId;
 use database::history::{HistoryEntry, HistoryId, HistoryStore, QueryHistory, Write};
 
+use crate::application::history_state::{Entries, HistoryMessage, HistoryState};
 use crate::runtime::Runtime;
-
-/// Wakes the app from a background thread.
-type Waker = Arc<dyn Fn() + Send + Sync>;
 
 /// A source's history: not read yet, being read, or read.
 #[derive(Debug, Default)]
@@ -38,11 +37,14 @@ pub struct Histories {
     /// One write at a time (the file's blocks in the order of the runs).
     writing: Mutex<()>,
     generation: AtomicU64,
-    wakes: Mutex<Vec<(&'static str, Waker)>>,
+    wakes: Mutex<Vec<(&'static str, kernel::Wake)>>,
     /// A broken file kept aside, told once (its path).
     broken: Mutex<Vec<std::path::PathBuf>>,
     /// The most entries kept when not the setting's (the tests').
     limit: Mutex<Option<usize>>,
+    /// What the views read (its model, fed through its inbox at each change).
+    shown: reactive::Shared<HistoryState>,
+    shown_inbox: reactive::Inbox<HistoryMessage>,
 }
 
 impl std::fmt::Debug for Histories {
@@ -54,7 +56,10 @@ impl std::fmt::Debug for Histories {
 impl Histories {
     /// Kept by `store`, read and written on `runtime`.
     pub fn new(store: Arc<dyn HistoryStore>, runtime: Runtime) -> Self {
+        let shown = reactive::Shared::new(HistoryState::default());
         Self {
+            shown_inbox: shown.inbox(),
+            shown,
             store: Mutex::new(store),
             runtime: Mutex::new(runtime),
             sources: Mutex::default(),
@@ -68,37 +73,34 @@ impl Histories {
 
     /// At most `limit` entries per source (`None`: the setting's).
     pub fn set_limit(&self, limit: Option<usize>) {
-        *self.limit.lock().unwrap_or_else(PoisonError::into_inner) = limit;
+        *self.limit.locked() = limit;
     }
 
     fn limit(&self) -> usize {
-        self.limit
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .unwrap_or_else(crate::settings::history_size)
+        self.limit.locked().unwrap_or_else(crate::settings::history_size)
     }
 
     /// Kept by `store` from now (what was read forgotten).
     pub fn set_store(&self, store: Arc<dyn HistoryStore>) {
-        *self.store.lock().unwrap_or_else(PoisonError::into_inner) = store;
+        *self.store.locked() = store;
         self.lock().clear();
         self.changed();
     }
 
     pub fn set_runtime(&self, runtime: Runtime) {
-        *self.runtime.lock().unwrap_or_else(PoisonError::into_inner) = runtime;
+        *self.runtime.locked() = runtime;
     }
 
     fn store(&self) -> Arc<dyn HistoryStore> {
-        Arc::clone(&self.store.lock().unwrap_or_else(PoisonError::into_inner))
+        Arc::clone(&self.store.locked())
     }
 
     fn runtime(&self) -> Runtime {
-        self.runtime.lock().unwrap_or_else(PoisonError::into_inner).clone()
+        self.runtime.locked().clone()
     }
 
     fn lock(&self) -> MutexGuard<'_, HashMap<DataSourceId, Slot>> {
-        self.sources.lock().unwrap_or_else(PoisonError::into_inner)
+        self.sources.locked()
     }
 
     /// Changes with each change of a history.
@@ -107,21 +109,27 @@ impl Histories {
     }
 
     /// `wake` is called when a history changes, as `who`'s (given again, replaced).
-    pub fn add_wake(&self, who: &'static str, wake: Waker) {
-        let mut wakes = self.wakes.lock().unwrap_or_else(PoisonError::into_inner);
+    pub fn add_wake(&self, who: &'static str, wake: kernel::Wake) {
+        let mut wakes = self.wakes.locked();
         wakes.retain(|(w, _)| *w != who);
         wakes.push((who, wake));
     }
 
     fn changed(&self) {
         self.generation.fetch_add(1, Ordering::AcqRel);
-        let wakes: Vec<Waker> = self
-            .wakes
+        let read: Entries = self
             .lock()
-            .unwrap_or_else(PoisonError::into_inner)
             .iter()
-            .map(|(_, w)| Arc::clone(w))
+            .filter_map(|(source, slot)| match slot {
+                Slot::Read(history) => {
+                    Some((*source, Arc::new(history.newest_first().cloned().collect())))
+                }
+                _ => None,
+            })
             .collect();
+        self.shown_inbox.send(HistoryMessage::Published(read));
+        let wakes: Vec<kernel::Wake> =
+            self.wakes.locked().iter().map(|(_, w)| Arc::clone(w)).collect();
         for wake in wakes {
             wake();
         }
@@ -134,7 +142,7 @@ impl Histories {
             Ok(loaded) => {
                 if let Some(aside) = loaded.broken {
                     tracing::warn!(file = %aside.display(), "a query history couldn't be read: kept aside");
-                    self.broken.lock().unwrap_or_else(PoisonError::into_inner).push(aside);
+                    self.broken.locked().push(aside);
                 }
                 QueryHistory::from_blocks(loaded.entries, limit)
             }
@@ -147,7 +155,7 @@ impl Histories {
 
     /// A broken file kept aside since the last look (its path), told once.
     pub fn take_broken(&self) -> Vec<std::path::PathBuf> {
-        std::mem::take(&mut *self.broken.lock().unwrap_or_else(PoisonError::into_inner))
+        std::mem::take(&mut *self.broken.locked())
     }
 
     /// `f` on source `source`'s history, read first if it wasn't (on this thread).
@@ -173,7 +181,7 @@ impl Histories {
     pub fn record(&self, entry: HistoryEntry) {
         let source = entry.source;
         let limit = self.limit();
-        let _writing = self.writing.lock().unwrap_or_else(PoisonError::into_inner);
+        let _writing = self.writing.locked();
         let write = self.with(source, |h| h.record(entry, limit));
         self.changed();
         let store = self.store();
@@ -184,6 +192,12 @@ impl Histories {
         if let Err(why) = done {
             tracing::warn!(error = %why, "a query history wasn't written");
         }
+    }
+
+    /// What the views read: what was published taken in (on the UI thread), then read.
+    pub fn with_shown<R>(&self, read: impl FnOnce(&HistoryState) -> R) -> R {
+        self.shown.drain();
+        self.shown.read(|store| read(store.model()))
     }
 
     /// Source `source`'s entries, newest first (`None`: being read, in the background —
@@ -249,7 +263,7 @@ impl Histories {
         let this = Arc::downgrade(self);
         self.runtime().spawn(move || {
             let Some(this) = this.upgrade() else { return };
-            let _writing = this.writing.lock().unwrap_or_else(PoisonError::into_inner);
+            let _writing = this.writing.locked();
             let entries = match this.lock().get(&source) {
                 Some(Slot::Read(history)) => history.entries().to_vec(),
                 _ => return,

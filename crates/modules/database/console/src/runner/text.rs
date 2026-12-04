@@ -7,8 +7,7 @@ use super::*;
 pub fn whole_query(
     dialect: &dyn Dialect,
     editable: &database::edits::EditableResult,
-    key: &RowKey,
-    column: usize,
+    (key, column): (&RowKey, usize),
 ) -> Result<String, DbError> {
     let name = editable
         .column(column)
@@ -152,10 +151,8 @@ pub fn profile_summary(report: &ProfileReport) -> String {
 
 /// A plan's node and its children, indented, in the Output; how many there were.
 pub(super) fn write_plan(
-    log: &Log,
-    runtime: &Runtime,
-    node: &PlanNode,
-    depth: usize,
+    (log, runtime): (&Log, &Runtime),
+    (node, depth): (&PlanNode, usize),
     flavor: sql::Flavor,
 ) -> usize {
     let mut text = format!("{}{}", "  ".repeat(depth), node.operation);
@@ -169,7 +166,11 @@ pub(super) fn write_plan(
         text.push_str(&sql::mask_secrets(detail, flavor));
     }
     log.push(LogLine::new(runtime.clock(), LogKind::Result, text));
-    1 + node.children.iter().map(|c| write_plan(log, runtime, c, depth + 1, flavor)).sum::<usize>()
+    1 + node
+        .children
+        .iter()
+        .map(|c| write_plan((log, runtime), (c, depth + 1), flavor))
+        .sum::<usize>()
 }
 
 /// Where in the document an error is, when the engine said (line and column from 0): its
@@ -183,7 +184,7 @@ pub fn error_place(
     let DbError::Sql(error) = e else { return None };
     error
         .position
-        .and_then(|position| sql::locate(document, statement.sent(), &statement.map(), position))
+        .and_then(|position| sql::locate((document, statement.sent()), &statement.map(), position))
 }
 
 /// What failed, as told: the engine's words (its code, detail and hint) and the place in

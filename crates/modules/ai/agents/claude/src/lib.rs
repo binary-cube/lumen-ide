@@ -10,8 +10,9 @@
 mod files;
 pub mod format;
 
+use kernel::sync::Locked;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex};
 
 use agents::{AgentInstall, AgentProvider, AgentSession, Launch};
 use extensions::{Module, ModuleContext, ModuleError, ModuleId, ModuleManifest};
@@ -45,7 +46,15 @@ impl Module for ClaudeModule {
 
     fn activate(&self, ctx: &mut ModuleContext<'_>) -> Result<(), ModuleError> {
         ctx.contribute(languages::IconSvg { name: ICON, svg: ICON_SVG });
-        ctx.contribute::<Arc<dyn AgentProvider>>(Arc::new(Claude::default()));
+        let agent: Arc<dyn AgentProvider> = Arc::new(Claude::default());
+        // Whether it's installed, looked for on a worker (the sessions' button shows once
+        // an agent is).
+        let looked = Arc::clone(&agent);
+        kernel::work::run("agent-detect", move || {
+            let _ = looked.detect();
+            workbench_model::app_wide::wake();
+        });
+        ctx.contribute(agent);
         Ok(())
     }
 }
@@ -69,7 +78,7 @@ impl Claude {
 
     /// Its program as last found (nothing read here: a click may ask).
     fn program(&self) -> Option<PathBuf> {
-        self.program.lock().unwrap_or_else(PoisonError::into_inner).clone()
+        self.program.locked().clone()
     }
 
     /// How it starts with `args` in `cwd`: its program found (its folder first on `PATH`, for
@@ -103,12 +112,12 @@ impl AgentProvider for Claude {
     /// again next time (installed meanwhile).
     fn detect(&self) -> Option<AgentInstall> {
         let found = files::find_program();
-        found.clone_into(&mut self.program.lock().unwrap_or_else(PoisonError::into_inner));
+        found.clone_into(&mut self.program.locked());
         Some(AgentInstall { program: found?, version: None })
     }
 
     fn installed(&self) -> bool {
-        self.program.lock().unwrap_or_else(PoisonError::into_inner).is_some()
+        self.program.locked().is_some()
     }
 
     fn sessions(&self, root: &Path, limit: usize) -> Vec<AgentSession> {
@@ -146,7 +155,7 @@ impl AgentProvider for Claude {
     /// The `custom-title` record its `/rename` writes, added to the session's file.
     fn rename_session(&self, folder: &Path, id: &str, title: &str) -> Result<(), String> {
         let config = self.config.clone().or_else(files::config_dir).ok_or("no Claude Code")?;
-        files::rename(&config.join("projects"), folder, id, title)
+        files::rename((&config.join("projects"), folder), (id, title))
     }
 
     /// `claude mcp add-json` of the editor's server for every project (`--scope user`), named

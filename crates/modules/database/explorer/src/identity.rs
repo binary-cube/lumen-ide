@@ -6,8 +6,9 @@
 //! that is and the rest as written (`.` and `..` resolved), never kept: once made, its
 //! own links count.
 
+use kernel::sync::Locked;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex};
 
 use database::identity::FileKey;
 use kernel::{GenerationalCache, Purge};
@@ -87,7 +88,7 @@ impl FileIdentities {
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, GenerationalCache<PathBuf, FileKey>> {
-        self.known.lock().unwrap_or_else(PoisonError::into_inner)
+        self.known.locked()
     }
 }
 

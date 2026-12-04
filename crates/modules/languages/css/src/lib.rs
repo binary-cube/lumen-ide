@@ -49,6 +49,8 @@ impl Module for CssModule {
     }
 
     fn activate(&self, ctx: &mut ModuleContext<'_>) -> Result<(), ModuleError> {
+        // Its place in the Languages page's chooser (the usual languages first).
+        ctx.contribute(languages::LanguageRank { id: "css", rank: 70 });
         ctx.contribute(
             LanguageDescriptor::new("css", "CSS")
                 .icon_sample(2, "style.css")
@@ -74,10 +76,7 @@ impl Module for CssModule {
             ctx.contribute::<Arc<dyn code_quality::QualityTool>>(tool);
         }
         // Its language server, as data (started, if chosen, by the language servers' module).
-        ctx.contribute(code_intelligence::servers::ServerData {
-            module: "lang.css",
-            toml: include_str!("../data/language-servers.toml"),
-        });
+        ctx.contribute(SERVERS);
         Ok(())
     }
 }
@@ -98,6 +97,17 @@ pub fn grammar() -> Grammar {
         own_errors: true,
     }
 }
+
+// Its texts: `locales/{ro,en}.toml`.
+i18n::module_texts!();
+
+/// Its language server's description, the one way it reaches the language servers' module
+/// (as data, contributed: started, if chosen, by that module).
+pub(crate) const SERVERS: code_intelligence::servers::ServerData =
+    code_intelligence::servers::ServerData {
+        module: "lang.css",
+        toml: include_str!("../data/language-servers.toml"),
+    };
 
 #[cfg(test)]
 #[path = "../tests/unit/lib.rs"]

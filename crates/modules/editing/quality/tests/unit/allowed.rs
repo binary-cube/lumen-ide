@@ -9,7 +9,7 @@ fn command(line: &str) -> Choice {
 #[test]
 fn a_project_s_choices_run_only_once_allowed() {
     let data = std::env::temp_dir().join(format!("quality-allowed-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&data);
+    kernel::scratch::remove_all(&data);
     let allowed = Allowed::new(Some(&data));
     let fix = command("composer cs:fix {file}");
     assert!(allowed.allows(&Choice::None));
@@ -24,7 +24,7 @@ fn a_project_s_choices_run_only_once_allowed() {
     );
     let next = Allowed::new(Some(&data));
     assert!(next.allows(&fix), "kept for the next session");
-    let _ = std::fs::remove_dir_all(&data);
+    kernel::scratch::remove_all(&data);
 }
 
 /// A line with a line break can't pass for two entries.

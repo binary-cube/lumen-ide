@@ -42,10 +42,8 @@ fn feed() -> (EventBus, Arc<Recorder>, Feed) {
     let events = EventBus::new();
     let recorder = Arc::new(Recorder::default());
     let feed = Feed::start_timed(
-        &events,
-        Arc::clone(&recorder) as Arc<dyn Sink>,
-        Duration::from_millis(40),
-        Duration::from_millis(400),
+        (&events, Arc::clone(&recorder) as Arc<dyn Sink>),
+        (Duration::from_millis(40), Duration::from_millis(400)),
     )
     .unwrap();
     (events, recorder, feed)
@@ -53,10 +51,7 @@ fn feed() -> (EventBus, Arc<Recorder>, Feed) {
 
 /// Waits (5 s at most) until the index was asked `n` times; what it was asked.
 fn calls(recorder: &Recorder, n: usize) -> Vec<Call> {
-    let deadline = std::time::Instant::now() + Duration::from_secs(5);
-    while recorder.0.lock().unwrap().len() < n && std::time::Instant::now() < deadline {
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    kernel::eventually::until(Duration::from_secs(5), || !(recorder.0.lock().unwrap().len() < n));
     // Nothing more is coming in a while.
     std::thread::sleep(Duration::from_millis(100));
     recorder.0.lock().unwrap().clone()
@@ -107,7 +102,7 @@ fn a_folder_s_files_are_reindexed_and_a_gone_one_drops_its_own() {
     });
     // A folder made on disk (a scratch one): its files, walked; not the whole project.
     let dir = std::env::temp_dir().join(format!("feed-folder-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
+    kernel::scratch::remove_all(&dir);
     std::fs::create_dir_all(dir.join("sub/node_modules")).unwrap();
     std::fs::write(dir.join("sub/A.php"), "").unwrap();
     std::fs::write(dir.join("sub/notes.txt"), "").unwrap();
@@ -134,7 +129,7 @@ fn a_folder_s_files_are_reindexed_and_a_gone_one_drops_its_own() {
     // A rescan: the whole project, once.
     events.publish(&EntriesRescan { root: PathBuf::from("/p") });
     assert_eq!(calls(&recorder, 1), [Call::Refresh]);
-    let _ = std::fs::remove_dir_all(&dir);
+    kernel::scratch::remove_all(&dir);
 }
 
 #[test]

@@ -1,7 +1,7 @@
 //! The editor's MCP server, as a module: agents on the machine (Claude Code…) use the editor
 //! through tools — a file opened at a line, the selection, the open tabs, an open file's
-//! text; more from the modules that offer them (`mcp::McpTool`, found in a registry the app
-//! fills: this module names none). Off until turned on in its settings; then only on the
+//! text; more from the modules that offer them (`mcp::McpTool`, the load's list it's told
+//! at [`Module::joined`]: this module names none). Off until turned on in its settings; then only on the
 //! loopback, with a token, reading freely while writing and running ask first (not offered
 //! yet). The agents installed are configured with it in one click, through their own
 //! modules (`agents::AgentProvider::mcp_setup`).
@@ -15,7 +15,8 @@ mod server;
 pub mod settings;
 mod tools;
 
-use std::sync::{Arc, Mutex, PoisonError};
+use kernel::sync::Locked;
+use std::sync::{Arc, Mutex};
 
 use extensions::{Module, ModuleContext, ModuleError, ModuleId, ModuleManifest};
 use workbench_model::{Notification, Notifier, ProjectContext, ProjectService, WorkbenchHost};
@@ -29,17 +30,45 @@ static MANIFEST: ModuleManifest = ModuleManifest {
 };
 
 #[derive(Debug, Default)]
-pub struct McpModule;
+pub struct McpModule {
+    joined: Arc<Joined>,
+}
+
+/// The load this module is part of, told once every module contributed: the tools it
+/// serves are its list ([`Joined::tools`]).
+#[derive(Debug, Default)]
+pub(crate) struct Joined(std::sync::OnceLock<Arc<extensions::Loaded>>);
+
+impl Joined {
+    /// The load's agents (none before it's told).
+    pub(crate) fn agents(&self) -> Vec<Arc<dyn agents::AgentProvider>> {
+        self.0.get().map(|loaded| agents::by_id(loaded.all())).unwrap_or_default()
+    }
+
+    /// The tools the load offers the agents (none before it's told).
+    pub(crate) fn tools(&self) -> Vec<Arc<dyn mcp::McpTool>> {
+        self.0.get().map(|loaded| mcp::by_name(loaded.all())).unwrap_or_default()
+    }
+}
 
 impl Module for McpModule {
     fn manifest(&self) -> &ModuleManifest {
         &MANIFEST
     }
 
+    fn joined(&self, loaded: &Arc<extensions::Loaded>) {
+        let _ = self.joined.0.set(Arc::clone(loaded));
+    }
+
+    /// The app's one MCP server stopped (its connections end with their requests).
+    fn deactivate(&self) {
+        server::stop();
+    }
+
     fn activate(&self, ctx: &mut ModuleContext<'_>) -> Result<(), ModuleError> {
         ctx.contribute::<Arc<dyn ProjectService>>(Arc::new(Windows));
         ctx.contribute::<Arc<dyn workbench_model::SettingsContribution>>(Arc::new(
-            settings::McpSettings,
+            settings::McpSettings(Arc::clone(&self.joined)),
         ));
         for tool in [
             Arc::new(tools::OpenFile) as Arc<dyn mcp::McpTool>,
@@ -60,6 +89,7 @@ pub fn listening() -> Option<(String, String)> {
 
 /// Where the outcome of a configuration is said: each open window's notifier (the newest
 /// used; a closed window's let go).
+// process-wide: the one MCP server of the app and what it serves.
 static NOTIFIERS: Mutex<Vec<(kernel::ProjectId, Arc<dyn Notifier>)>> = Mutex::new(Vec::new());
 
 /// Each window that may run calls, followed while its project is open.
@@ -70,12 +100,12 @@ impl ProjectService for Windows {
     fn attach(&self, project: &ProjectContext<'_>) -> Vec<kernel::Subscription> {
         let id = project.id;
         {
-            let mut notifiers = NOTIFIERS.lock().unwrap_or_else(PoisonError::into_inner);
+            let mut notifiers = NOTIFIERS.locked();
             notifiers.retain(|(p, _)| *p != id);
             notifiers.push((id, Arc::clone(&project.notifier)));
         }
         let forget = kernel::Subscription::on_end(move || {
-            NOTIFIERS.lock().unwrap_or_else(PoisonError::into_inner).retain(|(p, _)| *p != id);
+            NOTIFIERS.locked().retain(|(p, _)| *p != id);
         });
         vec![server::attach(project.id, project.root, Arc::clone(&project.wake)), forget]
     }
@@ -91,26 +121,25 @@ impl ProjectService for Windows {
         let any = !taken.is_empty();
         for call in taken {
             let (tool, args, reply) = call.into_parts();
-            run(tool, &args, host, reply);
+            run((tool, &args), (host, reply));
         }
         any || saved
     }
 }
 
 /// The tools the user allowed for the rest of this run ("allow in this session").
+// process-wide: the user's allowances for this run.
 static ALLOWED: Mutex<Vec<&'static str>> = Mutex::new(Vec::new());
 
 /// `tool` called: at once when it only reads (or the user allowed it for this run), else
 /// after asking — allow once, allow for this session, refuse; the list dismissed is a
 /// refusal (the reply dropped says so).
 fn run(
-    tool: Arc<dyn mcp::McpTool>,
-    args: &serde_json::Value,
-    host: &mut dyn WorkbenchHost,
-    reply: mcp::Reply,
+    (tool, args): (Arc<dyn mcp::McpTool>, &serde_json::Value),
+    (host, reply): (&mut dyn WorkbenchHost, mcp::Reply),
 ) {
     let name = tool.name();
-    let allowed = ALLOWED.lock().unwrap_or_else(PoisonError::into_inner).contains(&name);
+    let allowed = ALLOWED.locked().contains(&name);
     if tool.kind() == mcp::ToolKind::Read || allowed {
         tool.call(args, host, reply);
         return;
@@ -147,7 +176,7 @@ fn run(
             _ if reply.given_up() => {}
             0 | 1 => {
                 if chosen == 1 {
-                    ALLOWED.lock().unwrap_or_else(PoisonError::into_inner).push(name);
+                    ALLOWED.locked().push(name);
                 }
                 tool.call(&args, host, reply);
             }
@@ -164,14 +193,14 @@ pub(crate) fn wake_windows() {
 /// The agents installed configured with the server at `url` (on a worker): each one's
 /// commands run, unseen; how it went said. They get the token through the helper (this
 /// program, [`secret::HELPER_ARG`]): it's in none of the commands.
-pub(crate) fn configure(url: &str) {
+pub(crate) fn configure(url: &str, agents: Vec<Arc<dyn agents::AgentProvider>>) {
     let mut done = Vec::new();
     let mut failed = Vec::new();
     let Some(helper) = secret::helper_command() else {
         tracing::warn!("the MCP helper's path isn't known: no agent configured");
         return;
     };
-    for agent in agents::providers().into_iter().filter(|a| a.installed()) {
+    for agent in agents.into_iter().filter(|a| a.installed()) {
         let steps = agent.mcp_setup(url, &helper);
         if steps.is_empty() {
             continue;
@@ -179,22 +208,14 @@ pub(crate) fn configure(url: &str) {
         // The last step is the one that matters (the first removes an old entry).
         let mut ok = false;
         for launch in &steps {
-            let mut run = process::Run::new(&launch.program, &launch.args).owner("mcp-configure");
-            if let Some(dir) = &launch.cwd {
-                run = run.dir(dir);
-            }
-            for (key, value) in &launch.env {
-                run = run.env(key, value);
-            }
-            ok = process::run(&run).is_ok_and(|out| out.success());
+            ok = mcp_transport::run_step(launch);
         }
         if ok { done.push(agent.name()) } else { failed.push(agent.name()) }
     }
     if failed.is_empty() && !done.is_empty() {
         server::configured();
     }
-    let notifier =
-        NOTIFIERS.lock().unwrap_or_else(PoisonError::into_inner).last().map(|(_, n)| Arc::clone(n));
+    let notifier = NOTIFIERS.locked().last().map(|(_, n)| Arc::clone(n));
     let Some(notifier) = notifier else { return };
     if !done.is_empty() {
         let text = i18n::tr!("settings.mcp_configured", agents = done.join(", ").as_str());
@@ -205,6 +226,9 @@ pub(crate) fn configure(url: &str) {
         notifier.show(Notification::warning(text));
     }
 }
+
+// Its texts: `locales/{ro,en}.toml`.
+i18n::module_texts!();
 
 #[cfg(test)]
 #[path = "../tests/unit/lib.rs"]

@@ -1,7 +1,6 @@
 //! The version picking of `lsp-update`, against made-up listings (never the network).
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
 
 use serde_json::json;
 
@@ -283,9 +282,8 @@ fn phpactors_calendar_releases_are_taken_with_their_licence_rehashed() {
 
 /// A temporary project root with the packaging, a Node server's packages and a language's
 /// description of a server the user installs.
-fn root(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("lsp-update-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
+fn root(name: &str) -> kernel::Scratch {
+    let dir = kernel::Scratch::new(&format!("lsp-update-{name}"));
     std::fs::create_dir_all(dir.join("packaging/lsp/vtsls")).unwrap();
     std::fs::create_dir_all(dir.join("crates/modules/languages/php/data")).unwrap();
     std::fs::write(dir.join("packaging/lsp.toml"), PACKAGING).unwrap();
@@ -323,8 +321,9 @@ fn registry() -> Fake {
 
 #[test]
 fn an_installable_servers_pin_follows_the_registry() {
+    let dir = root("installs");
     let text = std::fs::read_to_string(
-        root("installs").join("crates/modules/languages/php/data/language-servers.toml"),
+        dir.join("crates/modules/languages/php/data/language-servers.toml"),
     )
     .unwrap();
     let (new, found) = update_installs(&text, &registry(), false, false).unwrap();

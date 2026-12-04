@@ -238,7 +238,7 @@ impl Repository for FakeRepository {
         self.log
             .iter()
             .skip(from)
-            .filter(|e| filter.matches(text.as_ref(), &e.commit, "", &e.commit.summary))
+            .filter(|e| filter.matches((text.as_ref(), &e.commit), ("", &e.commit.summary)))
             .skip(skip)
             .take(limit)
             .cloned()
@@ -324,22 +324,21 @@ impl Decorated {
 
     /// Asks for what's missing and waits for it.
     pub fn settle(&mut self) {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-        loop {
-            let shown = workbench_model::ShownDocument {
-                id: self.doc,
-                path: Path::new("/p/a.php"),
-                version: self.version,
-                text: &self.text,
-            };
-            self.decorations.sync(&shown);
-            self.decorations.poll();
-            self.decorations.sync(&shown);
-            if self.decorations.settled(self.doc, self.version) {
-                return;
-            }
-            assert!(std::time::Instant::now() < deadline, "the decorations never settled");
-            std::thread::sleep(std::time::Duration::from_millis(5));
-        }
+        kernel::eventually::surely(
+            "the decorations to settle",
+            std::time::Duration::from_secs(10),
+            || {
+                let shown = workbench_model::ShownDocument {
+                    id: self.doc,
+                    path: Path::new("/p/a.php"),
+                    version: self.version,
+                    text: &self.text,
+                };
+                self.decorations.sync(&shown);
+                self.decorations.poll();
+                self.decorations.sync(&shown);
+                self.decorations.settled(self.doc, self.version)
+            },
+        );
     }
 }

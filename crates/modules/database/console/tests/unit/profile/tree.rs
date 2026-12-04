@@ -160,10 +160,10 @@ fn big_plans_start_folded_but_for_what_matters() {
     use database::profile::node::OpKind;
     let mut b =
         ProfileBuilder::new("postgres", database::profile::ProfileDepth::Actual { timing: true });
-    b = b.child(OpKind::Append, "Append", |n| ran(n, 0.0, 1000.0, 1.0, 1.0));
+    b = b.child(OpKind::Append, "Append", |n| ran(n, (0.0, 1000.0), (1.0, 1.0)));
     // A deep chain taking most of the time (the hot path).
     for _ in 0..20 {
-        b = b.child(OpKind::Result, "Result", |n| ran(n, 0.0, 900.0, 1.0, 1.0));
+        b = b.child(OpKind::Result, "Result", |n| ran(n, (0.0, 900.0), (1.0, 1.0)));
     }
     for _ in 0..20 {
         b = b.up();
@@ -171,7 +171,7 @@ fn big_plans_start_folded_but_for_what_matters() {
     // 300 deep small branches beside it.
     for _ in 0..15 {
         for _ in 0..20 {
-            b = b.child(OpKind::Result, "Small", |n| ran(n, 0.0, 0.001, 1.0, 1.0));
+            b = b.child(OpKind::Result, "Small", |n| ran(n, (0.0, 0.001), (1.0, 1.0)));
         }
         for _ in 0..20 {
             b = b.up();

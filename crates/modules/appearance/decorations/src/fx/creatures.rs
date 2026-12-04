@@ -39,10 +39,8 @@ pub fn butterfly_layout(e: &EffectSpec, window: Rect, scale: f32) -> Vec<Butterf
 
 /// A butterfly at `time`: its middle and the frame of its wings.
 pub fn butterfly_at(
-    b: &Butterfly,
-    e: &EffectSpec,
-    window: Rect,
-    scale: f32,
+    (b, e): (&Butterfly, &EffectSpec),
+    (window, scale): (Rect, f32),
     time: f32,
 ) -> (Point, usize) {
     let pace = 0.5 + 1.2 * e.speed;
@@ -106,14 +104,14 @@ impl ButterflyPainter {
 
     pub fn paint(&self, e: &EffectSpec, f: &FxFrame<'_>, layer: &mut Layer) {
         for b in &self.flock {
-            let (p, frame) = butterfly_at(b, e, f.window, f.scale, f.time);
+            let (p, frame) = butterfly_at((b, e), (f.window, f.scale), f.time);
             let Some(sprite) = self.sprites.get(usize::from(b.color) * WING_FRAMES + frame) else {
                 continue;
             };
             let (w, h) = (sprite.width as f32, sprite.height as f32);
-            let r = Rect::new((p.x - w / 2.0).round(), (p.y - h / 2.0).round(), w, h);
+            let r = Rect::new(((p.x - w / 2.0).round(), (p.y - h / 2.0).round()), (w, h));
             if !hidden(&r, f.covered) {
-                push(layer, sprite, r, (e.opacity * 2.0).min(1.0));
+                push(layer, (sprite, r), (e.opacity * 2.0).min(1.0));
             }
         }
     }
@@ -167,10 +165,8 @@ fn balloon_radius(e: &EffectSpec, scale: f32) -> f32 {
 
 /// A balloon at `time`: its body's middle and how far its string swings.
 pub fn balloon_at(
-    b: &Balloon,
-    e: &EffectSpec,
-    window: Rect,
-    scale: f32,
+    (b, e): (&Balloon, &EffectSpec),
+    (window, scale): (Rect, f32),
     time: f32,
 ) -> (Point, f32) {
     let r = balloon_radius(e, scale);
@@ -219,10 +215,10 @@ impl BalloonPainter {
             else {
                 continue;
             };
-            let (p, swing) = balloon_at(b, e, f.window, f.scale, f.time);
+            let (p, swing) = balloon_at((b, e), (f.window, f.scale), f.time);
             let r = if b.size == 0 { r0 } else { (r0 * 0.78).round() };
             let (w, h) = (sprite.width as f32, sprite.height as f32);
-            let body = Rect::new((p.x - w / 2.0).round(), (p.y - r * 1.2 - 1.5).round(), w, h);
+            let body = Rect::new(((p.x - w / 2.0).round(), (p.y - r * 1.2 - 1.5).round()), (w, h));
             // The string, swinging behind the balloon's sway.
             let knot = body.max_y() - 1.0;
             let length = r * 2.6;
@@ -233,15 +229,16 @@ impl BalloonPainter {
                 let t = k as f32 / n as f32;
                 let wave = (t * 5.0 + f.time * 2.0 + b.phase).sin() * 2.5 * f.scale * t;
                 let q = Point::new(p.x - swing * t * r * 0.5 + wave, knot + t * length);
-                let rect = Rect::new(q.x - thin, q.y - thin, 2.0 * thin, 2.0 * thin);
+                let rect = Rect::new((q.x - thin, q.y - thin), (2.0 * thin, 2.0 * thin));
                 if !hidden(&rect, f.covered) {
-                    layer
-                        .quads
-                        .push(Quad::filled(Rect::new(q.x - thin / 2.0, q.y, thin, step), string));
+                    layer.quads.push(Quad::filled(
+                        Rect::new((q.x - thin / 2.0, q.y), (thin, step)),
+                        string,
+                    ));
                 }
             }
             if !hidden(&body, f.covered) {
-                push(layer, sprite, body, alpha);
+                push(layer, (sprite, body), alpha);
             }
         }
     }
@@ -300,10 +297,8 @@ pub fn heart_beat(h: &Heart, time: f32) -> f32 {
 /// A heart at `time`: its middle, its size now (1: its full size, smaller between beats)
 /// and how visible (fading in at the bottom, out near the top).
 pub fn heart_at(
-    h: &Heart,
-    e: &EffectSpec,
-    window: Rect,
-    scale: f32,
+    (h, e): (&Heart, &EffectSpec),
+    (window, scale): (Rect, f32),
     time: f32,
 ) -> (Point, f32, f32) {
     let margin = 40.0 * scale;
@@ -352,14 +347,14 @@ impl HeartPainter {
             else {
                 continue;
             };
-            let (p, k, alpha) = heart_at(h, e, f.window, f.scale, f.time);
+            let (p, k, alpha) = heart_at((h, e), (f.window, f.scale), f.time);
             if alpha <= 0.01 {
                 continue;
             }
             let (w, hh) = (sprite.width as f32 * k, sprite.height as f32 * k);
-            let r = Rect::new(p.x - w / 2.0, p.y - hh / 2.0, w, hh);
+            let r = Rect::new((p.x - w / 2.0, p.y - hh / 2.0), (w, hh));
             if !hidden(&r, f.covered) {
-                push(layer, sprite, r, (e.opacity * 2.0 * alpha).min(1.0));
+                push(layer, (sprite, r), (e.opacity * 2.0 * alpha).min(1.0));
             }
         }
     }
@@ -416,10 +411,8 @@ pub fn bat_crossing(speed: f32) -> f32 {
 
 /// A bat at `time`: its middle and its wings' frame (none: between its crossings).
 pub fn bat_at(
-    b: &Bat,
-    e: &EffectSpec,
-    window: Rect,
-    scale: f32,
+    (b, e): (&Bat, &EffectSpec),
+    (window, scale): (Rect, f32),
     time: f32,
 ) -> Option<(Point, usize)> {
     let cross = bat_crossing(e.speed);
@@ -476,14 +469,14 @@ impl BatPainter {
 
     pub fn paint(&self, e: &EffectSpec, f: &FxFrame<'_>, layer: &mut Layer) {
         for b in &self.bats {
-            let Some((p, frame)) = bat_at(b, e, f.window, f.scale, f.time) else { continue };
+            let Some((p, frame)) = bat_at((b, e), (f.window, f.scale), f.time) else { continue };
             let Some(sprite) = self.sprites.get(usize::from(b.color) * BAT_FRAMES + frame) else {
                 continue;
             };
             let (w, h) = (sprite.width as f32, sprite.height as f32);
-            let r = Rect::new((p.x - w / 2.0).round(), (p.y - h / 2.0).round(), w, h);
+            let r = Rect::new(((p.x - w / 2.0).round(), (p.y - h / 2.0).round()), (w, h));
             if !hidden(&r, f.covered) {
-                push(layer, sprite, r, (e.opacity * 2.0).min(1.0));
+                push(layer, (sprite, r), (e.opacity * 2.0).min(1.0));
             }
         }
     }
@@ -537,7 +530,11 @@ pub fn blob_layout(e: &EffectSpec, window: Rect, scale: f32) -> Vec<Blob> {
 
 /// A blob at `time`: its middle and radius (whole pixels: a frame where it moved by less
 /// is the same frame).
-pub fn blob_at(b: &Blob, e: &EffectSpec, window: Rect, scale: f32, time: f32) -> (Point, f32) {
+pub fn blob_at(
+    (b, e): (&Blob, &EffectSpec),
+    (window, scale): (Rect, f32),
+    time: f32,
+) -> (Point, f32) {
     let w = (0.008 + 0.04 * e.speed) * std::f32::consts::TAU * b.pace;
     let r = (40.0 + 70.0 * e.size) * scale * b.r * (1.0 + 0.08 * (time * w * 1.7 + b.phase).sin());
     let y = window.min_y() + window.size.height * (0.5 - 0.42 * (time * w + b.phase).sin());
@@ -572,17 +569,22 @@ impl LavaPainter {
         self.art_key = Some(key);
     }
 
-    fn blob(&self, layer: &mut Layer, f: &FxFrame<'_>, color: u8, p: Point, r: f32, alpha: f32) {
+    fn blob(
+        &self,
+        (layer, f): (&mut Layer, &FxFrame<'_>),
+        (color, alpha): (u8, f32),
+        (p, r): (Point, f32),
+    ) {
         let Some(sprite) = self.sprites.get(usize::from(color)) else { return };
-        let rect = Rect::new(p.x - r, p.y - r, 2.0 * r, 2.0 * r);
+        let rect = Rect::new((p.x - r, p.y - r), (2.0 * r, 2.0 * r));
         if !hidden(&rect, f.covered) {
-            push(layer, sprite, rect, alpha);
+            push(layer, (sprite, rect), alpha);
         }
     }
 
     pub fn paint(&mut self, e: &EffectSpec, f: &FxFrame<'_>, layer: &mut Layer) {
         self.at.clear();
-        self.at.extend(self.blobs.iter().map(|b| blob_at(b, e, f.window, f.scale, f.time)));
+        self.at.extend(self.blobs.iter().map(|b| blob_at((b, e), (f.window, f.scale), f.time)));
         let alpha = (e.opacity * 2.0).min(1.0);
         // Where two blobs of a color come near, a neck between them (they merge, then part).
         for (i, &(a, ra)) in self.at.iter().enumerate() {
@@ -600,11 +602,11 @@ impl LavaPainter {
                 let mid =
                     Point::new((a.x + (b.x - a.x) * t).round(), (a.y + (b.y - a.y) * t).round());
                 let r = (ra.min(rb) * (0.3 + 0.6 * near)).round();
-                self.blob(layer, f, self.blobs[i].color, mid, r, alpha);
+                self.blob((layer, f), (self.blobs[i].color, alpha), (mid, r));
             }
         }
         for (k, &(p, r)) in self.at.iter().enumerate() {
-            self.blob(layer, f, self.blobs[k].color, p, r, alpha);
+            self.blob((layer, f), (self.blobs[k].color, alpha), (p, r));
         }
     }
 

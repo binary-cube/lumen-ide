@@ -14,6 +14,7 @@ use database::profile::rules::Finding;
 use kernel::{Memo, Point, Rect};
 use render_api::{Quad, Scene};
 use text_layout::{Font, TextSystem};
+use ui_components::ds::Pen;
 use ui_components::ds::{self, ButtonKind, ButtonSpec, Ctx, Tone, button_size, radius};
 use ui_components::{EdgeScrollbar, Palette};
 use ui_kit::{draw_icon, draw_text};
@@ -105,15 +106,12 @@ impl FindingsList {
     /// The cards of `findings` at `width` (physical pixels).
     pub fn cards(
         &mut self,
-        text: &mut TextSystem,
-        ds: &Ctx<'_>,
-        width: f32,
-        findings: &[&Finding],
-        report: &ProfileReport,
-        generation: u64,
+        (text, ds): (&mut TextSystem, &Ctx<'_>),
+        (width, generation): (f32, u64),
+        (findings, report): (&[&Finding], &ProfileReport),
     ) -> &Cards {
         let key = (width.to_bits(), ds.scale.to_bits(), generation);
-        self.layout.get_or_update(key, || lay_out(text, ds, width, findings, report))
+        self.layout.get_or_update(key, || lay_out((text, ds), width, (findings, report)))
     }
 
     /// How many times the cards were laid out (tests: once per width).
@@ -192,7 +190,7 @@ impl FindingsList {
         self.hits.clear();
         self.tips.clear();
         let width = (area.size.width - px(PAD) * 2.0).max(px(80.0));
-        let cards = self.cards(text, &ds, width, findings, report, generation).clone();
+        let cards = self.cards((text, &ds), (width, generation), (findings, report)).clone();
         let footer = if ignored > 0 { px(30.0) } else { 0.0 };
         self.content = cards.height + footer + px(PAD);
         self.scroll = self.scroll.clamp(0.0, (self.content - area.size.height).max(0.0));
@@ -211,14 +209,17 @@ impl FindingsList {
                 )
             };
             let room = Rect::new(
-                area.min_x(),
-                area.min_y(),
-                area.size.width,
-                (area.size.height - footer).max(px(60.0)),
+                (area.min_x(), area.min_y()),
+                (area.size.width, (area.size.height - footer).max(px(60.0))),
             );
             let detail =
-                ds::wrap(text, &detail, &ds.ui_font(-1.0), area.size.width - px(32.0), 3).join(" ");
-            ds::empty_state(layer, text, &ds, room, &title, Some(&detail));
+                ds::wrap(text, (&detail, &ds.ui_font(-1.0)), (area.size.width - px(32.0), 3))
+                    .join(" ");
+            ds::empty_state(
+                &mut Pen { layer, text, icons, ds: &ds },
+                room,
+                (&title, Some(&detail)),
+            );
         }
         let title_font = ds.ui_font(-0.5).with_weight(Font::SEMIBOLD);
         let body = ds.ui_font(-1.0);
@@ -233,7 +234,7 @@ impl FindingsList {
             let Some(f) = findings.get(card.finding) else { continue };
             let lvl = level(f.severity);
             let color = if f.is_problem() { lvl.color(p) } else { p.heat(f.impact as f32) };
-            let r = Rect::new(left, top.round(), width, card.height);
+            let r = Rect::new((left, top.round()), (width, card.height));
             let on = selected == Some(card.finding);
             let hovered = matches!(self.hover, Some(FindingHit::Card(i)) if i == card.finding);
             let fill = if on {
@@ -246,13 +247,7 @@ impl FindingsList {
             let border = if on { color.with_alpha(0.9) } else { p.border };
             layer.quad(Quad::filled(r, fill).rounded(px(radius::MD)).bordered(ds.line(), border));
             // The severity's strip down its left.
-            let strip = Rect::new(
-                r.min_x() + px(1.0),
-                r.min_y() + px(8.0),
-                px(3.0),
-                r.size.height - px(16.0),
-            );
-            layer.quad(Quad::filled(strip, color).rounded(px(1.5)));
+            ds::side_mark((layer, &ds), r, (color, ds::SideMark { left: 1.0, inset: 8.0 }));
             self.hits.push((r, FindingHit::Card(card.finding)));
             let x = r.min_x() + px(14.0);
             let right = r.max_x() - px(12.0);
@@ -262,11 +257,12 @@ impl FindingsList {
             if let Some(id) = icons.id(icon) {
                 let s = px(15.0);
                 draw_icon(
-                    layer,
-                    icons,
-                    id,
-                    Rect::new(x.round(), (y + (px(TITLE_H) - s) / 2.0).round(), s, s),
-                    color,
+                    (layer, icons),
+                    (
+                        id,
+                        Rect::new((x.round(), (y + (px(TITLE_H) - s) / 2.0).round()), (s, s)),
+                        color,
+                    ),
                 );
             }
             let share = figures::share(f.impact);
@@ -277,61 +273,53 @@ impl FindingsList {
                 .pad(SHARE_PAD)
                 .font(&small)
                 .paint_right(
-                    layer,
-                    text,
-                    &ds,
+                    &mut Pen { layer, text, icons, ds: &ds },
                     right,
                     y + px(3.0) + px(ds::BadgeSize::Small.height()) / 2.0,
                 );
             let tx = x + px(22.0);
             let title = ds::ellipsize(
                 text,
-                &card.title,
-                &title_font,
+                (&card.title, &title_font),
                 (pill.min_x() - px(8.0) - tx).max(0.0),
             );
             let shaped = text.shape_line(&title, &title_font);
             draw_text(
                 layer,
-                &shaped,
-                tx.round(),
-                ds::optical_baseline(y, px(TITLE_H), &title_font),
-                p.text,
+                (&shaped, (tx.round(), ds::optical_baseline(y, px(TITLE_H), &title_font)), p.text),
             );
             y += px(TITLE_H) + px(2.0);
             for line in &card.why {
                 let shaped = text.shape_line(line, &body);
                 draw_text(
                     layer,
-                    &shaped,
-                    tx.round(),
-                    ds::optical_baseline(y, px(LINE_H), &body),
-                    p.text.with_alpha(0.86),
+                    (
+                        &shaped,
+                        (tx.round(), ds::optical_baseline(y, px(LINE_H), &body)),
+                        p.text.with_alpha(0.86),
+                    ),
                 );
                 y += px(LINE_H);
             }
             if let Some(step) = &card.step {
                 y += px(3.0);
                 let hit = matches!(self.hover, Some(FindingHit::Step(i)) if i == card.finding);
-                let label = ds::ellipsize(text, &format!("→ {step}"), &body, right - tx);
+                let label = ds::ellipsize(text, (&format!("→ {step}"), &body), right - tx);
                 let shaped = text.shape_line(&label, &body);
                 let c = if hit { p.accent } else { p.accent.with_alpha(0.85) };
                 draw_text(
                     layer,
-                    &shaped,
-                    tx.round(),
-                    ds::optical_baseline(y, px(LINE_H), &body),
-                    c,
+                    (&shaped, (tx.round(), ds::optical_baseline(y, px(LINE_H), &body)), c),
                 );
                 if hit {
                     let base = ds::optical_baseline(y, px(LINE_H), &body) + px(2.0);
                     layer.quad(Quad::filled(
-                        Rect::new(tx.round(), base, shaped.width, ds.line()),
+                        Rect::new((tx.round(), base), (shaped.width, ds.line())),
                         c,
                     ));
                 }
                 self.hits.push((
-                    Rect::new(tx, y, shaped.width, px(LINE_H)),
+                    Rect::new((tx, y), (shaped.width, px(LINE_H))),
                     FindingHit::Step(card.finding),
                 ));
                 y += px(LINE_H);
@@ -341,26 +329,26 @@ impl FindingsList {
                 if let Some(id) = icons.id("lightbulb") {
                     let s = px(12.0);
                     draw_icon(
-                        layer,
-                        icons,
-                        id,
-                        Rect::new(
-                            (tx - px(17.0)).round(),
-                            (y + (px(LINE_H) - s) / 2.0).round(),
-                            s,
-                            s,
+                        (layer, icons),
+                        (
+                            id,
+                            Rect::new(
+                                ((tx - px(17.0)).round(), (y + (px(LINE_H) - s) / 2.0).round()),
+                                (s, s),
+                            ),
+                            p.text_muted,
                         ),
-                        p.text_muted,
                     );
                 }
                 for line in &card.fix {
                     let shaped = text.shape_line(line, &body);
                     draw_text(
                         layer,
-                        &shaped,
-                        tx.round(),
-                        ds::optical_baseline(y, px(LINE_H), &body),
-                        p.text_muted,
+                        (
+                            &shaped,
+                            (tx.round(), ds::optical_baseline(y, px(LINE_H), &body)),
+                            p.text_muted,
+                        ),
                     );
                     y += px(LINE_H);
                 }
@@ -368,7 +356,7 @@ impl FindingsList {
             if !card.sql.is_empty() {
                 y += px(8.0);
                 let h = px(CODE_H) * card.sql.len() as f32 + px(12.0);
-                let block = Rect::new(tx.round(), y.round(), (right - tx).round(), h.round());
+                let block = Rect::new((tx.round(), y.round()), ((right - tx).round(), h.round()));
                 layer.quad(
                     Quad::filled(block, p.text.with_alpha(0.05))
                         .rounded(px(radius::SM))
@@ -397,7 +385,7 @@ impl FindingsList {
             // The buttons: Copy, Insert into console (a suggestion's SQL); Ignore.
             y += px(6.0);
             let mut bx = tx;
-            let row = Rect::new(tx, y, right - tx, px(BUTTONS_H));
+            let row = Rect::new((tx, y), (right - tx, px(BUTTONS_H)));
             if !card.sql.is_empty() {
                 for (hit, icon, label, enabled) in [
                     (
@@ -418,9 +406,10 @@ impl FindingsList {
                         .label(&label)
                         .enabled(enabled)
                         .hovered(self.hover == Some(hit));
-                    let w = ds::button_width(text, &ds, &spec, row.size.height);
-                    let r = Rect::new(bx.round(), row.min_y().round(), w, row.size.height.round());
-                    ds::button(layer, text, icons, &ds, r, spec);
+                    let w = ds::button_width((text, &ds), &spec, row.size.height);
+                    let r =
+                        Rect::new((bx.round(), row.min_y().round()), (w, row.size.height.round()));
+                    ds::button(&mut Pen { layer, text, icons, ds: &ds }, r, spec);
                     if enabled {
                         self.hits.push((r, hit));
                     }
@@ -429,7 +418,7 @@ impl FindingsList {
             }
             if !card.sql.is_empty() {
                 self.tips.push((
-                    Rect::new(tx, row.min_y(), bx - tx, row.size.height),
+                    Rect::new((tx, row.min_y()), (bx - tx, row.size.height)),
                     i18n::t("profile.view.insert_tip"),
                 ));
             }
@@ -437,15 +426,13 @@ impl FindingsList {
             if f.is_problem() {
                 let ignore = FindingHit::Ignore(card.finding);
                 let ir = Rect::new(
-                    (right - row.size.height).round(),
-                    row.min_y(),
-                    row.size.height,
-                    row.size.height,
+                    ((right - row.size.height).round(), row.min_y()),
+                    (row.size.height, row.size.height),
                 );
                 let spec = ButtonSpec::new(ButtonKind::Ghost)
                     .icon("eye-off")
                     .hovered(self.hover == Some(ignore));
-                ds::button(layer, text, icons, &ds, ir, spec);
+                ds::button(&mut Pen { layer, text, icons, ds: &ds }, ir, spec);
                 self.hits.push((ir, ignore));
                 self.tips.push((ir, i18n::t("profile.view.ignore")));
             }
@@ -458,21 +445,19 @@ impl FindingsList {
                 .rest_tone(Tone::Neutral)
                 .hovered(self.hover == Some(FindingHit::ShowIgnored));
             let h = px(button_size::SMALL);
-            let r = Rect::new(left, y, ds::button_width(text, &ds, &spec, h), h);
-            ds::button(layer, text, icons, &ds, r, spec);
+            let r = Rect::new((left, y), (ds::button_width((text, &ds), &spec, h), h));
+            ds::button(&mut Pen { layer, text, icons, ds: &ds }, r, spec);
             self.hits.push((r, FindingHit::ShowIgnored));
         }
-        self.bar.paint(scene, p, scale, area, self.content, self.scroll);
+        self.bar.paint(scene, (p, scale), (area, self.content, self.scroll));
     }
 }
 
 /// The cards of `findings` for `width` (physical pixels): their lines wrapped.
 pub fn lay_out(
-    text: &mut TextSystem,
-    ds: &Ctx<'_>,
+    (text, ds): (&mut TextSystem, &Ctx<'_>),
     width: f32,
-    findings: &[&Finding],
-    report: &ProfileReport,
+    (findings, report): (&[&Finding], &ProfileReport),
 ) -> Cards {
     let px = |v: f32| ds.px(v);
     let body = ds.ui_font(-1.0);
@@ -481,9 +466,9 @@ pub fn lay_out(
     let mut y = 0.0;
     for (i, f) in findings.iter().enumerate() {
         let t = analysis::texts(f);
-        let why = ds::wrap(text, &t.why, &body, inner, 6);
+        let why = ds::wrap(text, (&t.why, &body), (inner, 6));
         let fix =
-            if t.fix.is_empty() { Vec::new() } else { ds::wrap(text, &t.fix, &body, inner, 4) };
+            if t.fix.is_empty() { Vec::new() } else { ds::wrap(text, (&t.fix, &body), (inner, 4)) };
         let step = f
             .nodes
             .first()
@@ -497,7 +482,7 @@ pub fn lay_out(
                 let code = ds.code_font(-1.5);
                 s.lines()
                     .flat_map(|line| {
-                        let wrapped = ds::wrap(text, line, &code, inner - px(20.0), 12);
+                        let wrapped = ds::wrap(text, (line, &code), (inner - px(20.0), 12));
                         if wrapped.is_empty() { vec![String::new()] } else { wrapped }
                     })
                     .collect()

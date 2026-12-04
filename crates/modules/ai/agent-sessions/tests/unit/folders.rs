@@ -26,10 +26,10 @@ fn a_folder_holds_sessions_until_it_s_deleted() {
     let folders = list(project);
     assert_eq!(folders.len(), 1);
     assert_eq!((folders[0].name.as_str(), folders[0].open), ("Payment bugs", false));
-    move_to(project, "claude", "s1", Some(&id));
-    move_to(project, "claude", "s2", Some(&id));
-    move_to(project, "claude", "s3", Some("not-a-folder"));
-    crate::favorites::mark(project, "claude", "s2", |m| m.pinned = true);
+    move_to((project, "claude", "s1"), Some(&id));
+    move_to((project, "claude", "s2"), Some(&id));
+    move_to((project, "claude", "s3"), Some("not-a-folder"));
+    crate::favorites::mark((project, "claude", "s2"), |m| m.pinned = true);
     let in_it = |p| {
         crate::favorites::marks(p)
             .into_iter()
@@ -37,7 +37,7 @@ fn a_folder_holds_sessions_until_it_s_deleted() {
             .count()
     };
     assert_eq!(in_it(project), 2, "a folder that isn't there takes nothing");
-    move_to(project, "claude", "s1", None);
+    move_to((project, "claude", "s1"), None);
     assert_eq!(in_it(project), 1);
     remove(project, &id);
     assert!(list(project).is_empty());

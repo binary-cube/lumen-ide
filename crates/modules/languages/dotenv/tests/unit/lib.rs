@@ -16,9 +16,9 @@ fn config() -> SyntaxConfig {
 /// The scope drawn at the start of `needle`'s `nth` occurrence (the last span applied wins).
 fn scope_at(config: &SyntaxConfig, text: &str, needle: &str, nth: usize) -> Option<String> {
     let doc = Document::new(text);
-    let snapshot = parse_document(config, &LANGUAGE, &doc.buffer().snapshot(), None, &[], 0)?;
+    let snapshot = parse_document((config, &LANGUAGE), (&doc.buffer().snapshot(), None), (&[], 0))?;
     let mut spans = Vec::new();
-    Highlighter::new().highlight(&snapshot, &doc.buffer().snapshot(), 0..text.len(), &mut spans);
+    Highlighter::new().highlight((&snapshot, &doc.buffer().snapshot()), 0..text.len(), &mut spans);
     let at = text.match_indices(needle).nth(nth).unwrap_or_else(|| panic!("{needle}")).0;
     spans
         .iter()
@@ -106,7 +106,7 @@ fn a_multiline_value_folds() {
     let text = "CERT=\"-----BEGIN-----\nabc\n-----END-----\"\nNEXT=1\n";
     let doc = Document::new(text);
     let snapshot =
-        parse_document(&config(), &LANGUAGE, &doc.buffer().snapshot(), None, &[], 0).unwrap();
+        parse_document((&config(), &LANGUAGE), (&doc.buffer().snapshot(), None), (&[], 0)).unwrap();
     let folds: Vec<(u32, u32)> =
         snapshot.folds().iter().map(|f| (f.start_line, f.end_line)).collect();
     assert_eq!(folds, vec![(0, 2)]);
@@ -115,12 +115,29 @@ fn a_multiline_value_folds() {
 #[test]
 fn the_sections_fold_beside_the_grammars_regions() {
     let mut config = config();
-    config.add_fold_provider(std::sync::Arc::new(intelligence::SectionFolds));
+    config.add_fold_provider(std::sync::Arc::new(intelligence::SectionFolds::default()));
     let text = "# Certificates\nCERT=\"-----BEGIN-----\nabc\n-----END-----\"\nKEY=1\n";
     let doc = Document::new(text);
     let snapshot =
-        parse_document(&config, &LANGUAGE, &doc.buffer().snapshot(), None, &[], 0).unwrap();
+        parse_document((&config, &LANGUAGE), (&doc.buffer().snapshot(), None), (&[], 0)).unwrap();
     let folds: Vec<(u32, u32)> =
         snapshot.folds().iter().map(|f| (f.start_line, f.end_line)).collect();
     assert_eq!(folds, vec![(0, 4), (1, 3)], "the section, and the value spanning lines in it");
+}
+
+/// Every module's way of reading a variable is kept: a framework's `env()` for PHP beside
+/// `.env`'s own `getenv` / `$_ENV` for PHP, never one in the other's place; the same one
+/// twice, once.
+#[test]
+fn the_reads_of_every_module_are_kept_side_by_side() {
+    use code_intelligence::env::{EnvAccess, EnvReads};
+    const OWN: EnvReads = EnvReads::new(&["php"], &[EnvAccess::call("getenv")]);
+    const FRAMEWORK: EnvReads = EnvReads::new(&["php"], &[EnvAccess::call("env")]);
+    let mut loaded = extensions::Loaded::default();
+    loaded.add(extensions::ModuleId::new_static("lang.dotenv"), OWN);
+    loaded.add(extensions::ModuleId::new_static("framework.any"), FRAMEWORK);
+    loaded.add(extensions::ModuleId::new_static("framework.other"), OWN);
+    let joined = Joined(std::sync::OnceLock::new());
+    let _ = joined.0.set(Arc::new(loaded));
+    assert_eq!(joined.reads(), vec![OWN, FRAMEWORK]);
 }

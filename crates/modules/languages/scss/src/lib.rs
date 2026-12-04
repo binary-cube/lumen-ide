@@ -23,6 +23,9 @@ impl Module for ScssModule {
     }
 
     fn activate(&self, ctx: &mut ModuleContext<'_>) -> Result<(), ModuleError> {
+        // Its place in the Languages page's chooser (the usual languages first).
+        ctx.contribute(languages::LanguageRank { id: "scss", rank: 80 });
+        ctx.contribute(languages::LanguageRank { id: "less", rank: 90 });
         ctx.contribute(
             LanguageDescriptor::new("scss", "SCSS")
                 .word_chars("-$")

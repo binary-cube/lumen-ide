@@ -10,6 +10,8 @@ publish.workspace = true
 doctest = false
 
 [dependencies]
+file-icons-domain.workspace = true
+file-icons-infra.workspace = true
 extensions.workspace = true
 languages.workspace = true
 

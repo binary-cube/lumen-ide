@@ -8,9 +8,8 @@
 //! Nothing runs before it's asked: the tab reads what's kept when it opens, measures only
 //! then or on Refresh, and lets everything go when it closes (a measure going on stops).
 
-pub mod report;
-pub mod scan;
-mod view;
+mod application;
+mod views;
 
 use std::path::Path;
 use std::sync::Arc;
@@ -22,7 +21,7 @@ use workbench_model::{
     CommandContribution, CommandHandler, ContextMenuItem, MenuPlace, MenuSection, WorkbenchHost,
 };
 
-pub use view::{EXTENSION, SizesData, SizesView};
+pub use views::sizes::{EXTENSION, SizesData, SizesView};
 
 const MODULE_ID: &str = "folder-sizes";
 
@@ -50,6 +49,8 @@ impl Module for FolderSizesModule {
     }
 
     fn activate(&self, ctx: &mut ModuleContext<'_>) -> Result<(), ModuleError> {
+        // A folder measured whole takes as long as it's big.
+        kernel::work::kind("folder-sizes", kernel::work::Kind::Long);
         ctx.contribute(languages::IconSvg { name: ICON, svg: ICON_SVG });
         ctx.contribute::<Arc<dyn ViewerProvider>>(Arc::new(Provider));
         // Its tab and breadcrumb show it.
@@ -59,18 +60,18 @@ impl Module for FolderSizesModule {
             "config",
         ));
         ctx.contribute(CommandContribution {
-            spec: CommandSpec {
-                id: ANALYZE,
-                label: "Analyze Folder Sizes",
-                menu: None,
-                shortcuts: &[],
-            },
+            spec: CommandSpec { id: ANALYZE, label: "Analyze Size", menu: None, shortcuts: &[] },
             icon: Some(ICON),
             handler: Arc::new(Analyze),
         });
         ctx.contribute(
-            ContextMenuItem::new(ANALYZE, &[MenuPlace::TreeFolder], MenuSection::Path, 90)
-                .label("sizes.menu"),
+            ContextMenuItem::new(
+                (ANALYZE, &[MenuPlace::TreeFile, MenuPlace::TreeFolder]),
+                (MenuSection::Reveal, 20),
+            )
+            .label("sizes.menu")
+            // One thing measured: a folder, or a file alone (several chosen: none).
+            .needs(workbench_model::Needs::ANY.one()),
         );
         // Its threads: their CPU counts on its row in the Task Manager.
         ctx.contribute(workbench_model::ModuleThreads(&["folder-sizes"]));
@@ -91,17 +92,31 @@ impl ViewerProvider for Provider {
     }
 
     fn open(&self, _path: &Path) -> std::io::Result<Box<dyn Viewer>> {
-        Ok(Box::new(SizesView::default()))
+        Ok(Box::new(SizesView::new(std::sync::Arc::new(folder_sizes_infra::LocalDisk))))
     }
 }
 
-/// The folder the tree's menu was opened on (else the project's: a file in front, the
-/// palette's command, measures the whole project), measured in a tab.
+/// The folder the tree's menu was opened on, or its file alone, else the project's (the
+/// palette's command measures the whole project), measured in a tab.
 struct Analyze;
 
-/// The folder measured: the context's when it's a folder, else the project's.
+/// What's measured: the context's folder, or its file alone when it's a file of the tree
+/// (right-clicked, or chosen there while the palette runs the command: as a folder chosen
+/// there is), else the project's (the editor's file never narrows it).
 fn measured(host: &dyn WorkbenchHost) -> Option<std::path::PathBuf> {
-    host.context().folder().map(Path::to_path_buf).or_else(|| host.project_root())
+    measured_in(&host.context(), host.project_root())
+}
+
+/// [`measured`] of a `context`, the project's folder being `root`.
+fn measured_in(
+    context: &workbench_model::ActionContext,
+    root: Option<std::path::PathBuf>,
+) -> Option<std::path::PathBuf> {
+    let tree_file = || {
+        let on_tree_file = context.place == workbench_model::MenuPlace::TreeFile;
+        on_tree_file.then(|| context.file().map(Path::to_path_buf))?
+    };
+    context.folder().map(Path::to_path_buf).or_else(tree_file).or(root)
 }
 
 impl CommandHandler for Analyze {
@@ -118,6 +133,9 @@ impl CommandHandler for Analyze {
         host.open_view(&i18n::tr!("sizes.tab", name = name.as_str()), EXTENSION, &data)
     }
 }
+
+// Its texts: `locales/{ro,en}.toml`.
+i18n::module_texts!();
 
 #[cfg(test)]
 #[path = "../tests/unit/lib.rs"]

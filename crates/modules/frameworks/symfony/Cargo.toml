@@ -10,11 +10,12 @@ publish.workspace = true
 doctest = false
 
 [dependencies]
+fw-symfony-domain.workspace = true
+fw-symfony-infra.workspace = true
 extensions.workspace = true
 code-intelligence.workspace = true
 i18n.workspace = true
 kernel.workspace = true
-process.workspace = true
 command-model.workspace = true
 workbench-model.workspace = true
 

@@ -28,9 +28,11 @@ fn a_project_s_sessions_are_listed_newest_first() {
     std::fs::write(folder.join("other.jsonl"), session("other", "/work/api-shop", "Elsewhere"))
         .unwrap();
     std::fs::write(folder.join("notes.txt"), "not a session").unwrap();
-    // A second later: newer.
-    std::thread::sleep(std::time::Duration::from_millis(1_100));
-    std::fs::write(folder.join("new.jsonl"), session("new", "/work/api.shop", "New one")).unwrap();
+    // Newer (its stamp set a few seconds on, not waited for).
+    let newer = folder.join("new.jsonl");
+    std::fs::write(&newer, session("new", "/work/api.shop", "New one")).unwrap();
+    let later = std::time::SystemTime::now() + std::time::Duration::from_secs(5);
+    std::fs::File::options().write(true).open(&newer).unwrap().set_modified(later).unwrap();
     let sessions = Sessions::default();
     let found = sessions.of(&projects, root, 10);
     let titles: Vec<&str> = found.iter().map(|s| s.title.as_str()).collect();
@@ -50,7 +52,7 @@ fn a_project_s_sessions_are_listed_newest_first() {
     assert_eq!(sessions.of(&projects, root, 10)[0].title, "matching-system");
     // No folder for a project: none.
     assert!(sessions.of(&projects, Path::new("/nothing/here"), 10).is_empty());
-    let _ = std::fs::remove_dir_all(projects);
+    kernel::scratch::remove_all(&projects);
 }
 
 /// Renamed as `/rename` does: its record added at the end of the session's own file (a line
@@ -65,7 +67,7 @@ fn a_session_is_renamed_in_its_file() {
     let file = folder.join("s1.jsonl");
     // Its last line not ended: the record still starts one of its own.
     std::fs::write(&file, session("s1", "/work/api.shop", "Old").trim_end()).unwrap();
-    rename(&projects, root, "s1", "Fix \"login\" — ünïcode").unwrap();
+    rename((&projects, root), ("s1", "Fix \"login\" — ünïcode")).unwrap();
     let text = std::fs::read_to_string(&file).unwrap();
     let last = text.lines().last().unwrap();
     let record: serde_json::Value = serde_json::from_str(last).unwrap();
@@ -74,15 +76,15 @@ fn a_session_is_renamed_in_its_file() {
     assert_eq!(record["sessionId"], "s1");
     assert!(text.ends_with('\n'));
     assert_eq!(Sessions::default().of(&projects, root, 10)[0].title, "Fix \"login\" — ünïcode");
-    assert!(rename(&projects, root, "missing", "x").is_err(), "no file: none made");
+    assert!(rename((&projects, root), ("missing", "x")).is_err(), "no file: none made");
     assert!(!folder.join("missing.jsonl").exists());
-    assert!(rename(&projects, root, "../s1", "x").is_err(), "not an id");
+    assert!(rename((&projects, root), ("../s1", "x")).is_err(), "not an id");
     #[cfg(unix)]
     {
         std::os::unix::fs::symlink(&file, folder.join("link.jsonl")).unwrap();
-        assert!(rename(&projects, root, "link", "x").is_err(), "a link isn't followed");
+        assert!(rename((&projects, root), ("link", "x")).is_err(), "a link isn't followed");
     }
-    let _ = std::fs::remove_dir_all(projects);
+    kernel::scratch::remove_all(&projects);
 }
 
 /// A session resumed after its project moved: it started in the old folder and works in
@@ -118,7 +120,7 @@ fn a_session_that_moved_with_its_project_is_listed_there() {
     let found = Sessions::default().of(&projects, root, 10);
     let titles: Vec<&str> = found.iter().map(|s| s.title.as_str()).collect();
     assert_eq!(titles, ["Moved one"]);
-    let _ = std::fs::remove_dir_all(projects);
+    kernel::scratch::remove_all(&projects);
 }
 
 /// A session whose first line is longer than the head (a pasted picture before its `cwd`):
@@ -144,5 +146,5 @@ fn a_session_with_a_long_first_line_is_still_told_apart() {
     let ids: Vec<&str> = found.iter().map(|s| s.id.as_str()).collect();
     assert_eq!(ids, ["mine"]);
     assert!(found[0].started.is_some(), "its start read further on");
-    let _ = std::fs::remove_dir_all(projects);
+    kernel::scratch::remove_all(&projects);
 }

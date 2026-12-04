@@ -120,8 +120,7 @@ impl FrameworkSupport for Support {
         let items = suggest(
             &at.text[replace.clone()],
             names.iter().map(String::as_str),
-            CompletionKind::Value,
-            Some("view"),
+            (CompletionKind::Value, Some("view")),
         );
         (!items.is_empty()).then_some(FrameworkCompletion { replace, items, merge: false })
     }

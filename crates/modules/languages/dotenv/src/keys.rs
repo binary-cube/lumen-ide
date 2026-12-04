@@ -12,11 +12,8 @@ use crate::syntax::EnvFile;
 /// The key's name at `offset` (the cursor on it or right after it) of `text`, a file named
 /// `name` of `language`.
 pub fn key_at(
-    registered: &[EnvReads],
-    language: &str,
-    name: &str,
-    text: &str,
-    offset: usize,
+    (registered, language): (&[EnvReads], &str),
+    (name, text, offset): (&str, &str, usize),
 ) -> Option<Range<usize>> {
     if language == crate::ID {
         return EnvFile::parse(text).name_at(offset).map(|(r, _)| r);
@@ -31,10 +28,8 @@ pub fn key_at(
 /// Every place a key's name is written in `text` (a file named `name` of `language`), in
 /// order.
 pub fn places(
-    registered: &[EnvReads],
-    language: &str,
-    name: &str,
-    text: &str,
+    (registered, language): (&[EnvReads], &str),
+    (name, text): (&str, &str),
 ) -> Vec<Range<usize>> {
     if language == crate::ID {
         return EnvFile::parse(text).names().map(|(r, _)| r).collect();

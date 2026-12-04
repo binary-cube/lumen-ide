@@ -10,6 +10,9 @@ publish.workspace = true
 doctest = false
 
 [dependencies]
+reactive.workspace = true
+indexing-domain.workspace = true
+indexing-infra.workspace = true
 kernel.workspace = true
 extensions.workspace = true
 workbench-model.workspace = true
@@ -31,6 +34,9 @@ render-api.workspace = true
 text-layout.workspace = true
 icons.workspace = true
 tracing.workspace = true
+
+[dev-dependencies]
+indexing-domain = { workspace = true, features = ["fakes"] }
 
 [lints]
 workspace = true

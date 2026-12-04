@@ -1,0 +1,30 @@
+# The module's texts (see i18n::module_texts!): its sections here, the app's in the core.
+
+[settings]
+sql_format_keyword_case_detail = "Majuscule, minuscule sau cum sunt scrise"
+sql_format_indent_detail = "Câte spații are un nivel"
+sql_format_width_detail = "Mai lung de atât, un rând se rupe"
+sql_format_commas_detail = "La sfârșitul rândului sau la începutul următorului"
+sql_format_lists_detail = "În orice listă de mai multe: coloane, valori, atribuiri"
+sql_format_title = "Formatarea SQL"
+sql_format_detail = "Cum așază „Formatează” fișierele SQL și consolele: se schimbă doar spațiile, rândurile și literele cuvintelor cheie"
+sql_format_keyword_case = "Cuvintele cheie"
+sql_format_upper = "MAJUSCULE"
+sql_format_lower = "minuscule"
+sql_format_preserve = "Cum sunt scrise"
+sql_format_indent = "Indentarea (spații)"
+sql_format_width = "Lățimea rândului"
+sql_format_commas = "Virgulele unei liste rupte"
+sql_format_commas_trailing = "După fiecare element"
+sql_format_commas_leading = "Înaintea următorului"
+sql_format_lists = "Câte un element pe rând"
+sql_format_note = "Comentariile, șirurile și corpurile $$ rămân exact cum sunt scrise; o instrucțiune neterminată e lăsată în pace. O consolă urmează dialectul sursei, un fișier numele lui (.pgsql, x.sqlite.sql)."
+
+[sql]
+format_left = "Formatat; {count, plural, one {# instrucțiune neterminată a rămas} few {# instrucțiuni neterminate au rămas} other {# de instrucțiuni neterminate au rămas}} cum erau scrise"
+format_unchanged = "E formatat deja"
+format_nothing = "Pune cursorul pe o instrucțiune (sau selectează) ca s-o formatezi"
+format_moved = "Neformatat: textul s-a schimbat între timp"
+
+[command]
+sql_format_statement = "Formatează instrucțiunea SQL"

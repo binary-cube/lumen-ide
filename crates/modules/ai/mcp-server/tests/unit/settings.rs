@@ -1,4 +1,5 @@
 use super::*;
+use kernel::sync::Locked;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
@@ -24,14 +25,14 @@ impl SettingsStore for Memory {
 /// (here, in memory) and not in the settings, the port it picked saved; turned off: stopped.
 #[test]
 fn turned_on_it_listens_with_a_kept_token() {
-    let _serial = crate::secret::tests::SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let _serial = crate::secret::tests::SERIAL.locked();
     crate::secret::use_secrets(Arc::new(crate::secret::tests::Memory::default()));
     let settings = SettingsService::new(Arc::new(Memory::default()));
     settings.set(&TOKEN, "b".repeat(64)).unwrap();
-    apply(&settings);
+    apply(&settings, Arc::new(Vec::new));
     assert!(crate::server::running().is_none(), "off at first");
     settings.set(&ENABLED, true).unwrap();
-    apply(&settings);
+    apply(&settings, Arc::new(Vec::new));
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
     while (crate::server::running().is_none() || LISTENED.load(Ordering::Acquire) == 0)
         && std::time::Instant::now() < deadline
@@ -45,7 +46,7 @@ fn turned_on_it_listens_with_a_kept_token() {
     assert!(settings.get(&TOKEN).is_empty(), "out of the file");
     assert!(url.contains(&format!(":{}/", settings.get(&PORT))), "its port kept");
     settings.set(&ENABLED, false).unwrap();
-    apply(&settings);
+    apply(&settings, Arc::new(Vec::new));
     assert!(crate::server::running().is_none());
 }
 

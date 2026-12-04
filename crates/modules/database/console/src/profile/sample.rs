@@ -53,13 +53,13 @@ pub fn report_with(text: &str, stats: bool) -> (Arc<ProfileReport>, Facts) {
     let profile = ProfileBuilder::new("postgres", ProfileDepth::Actual { timing: true })
         .engine("PostgreSQL", Some("17.2"))
         .child(OpKind::Limit, "Limit", |n| {
-            planned(n, 128_402.6, 128_402.73, 50.0);
-            ran(n, 844.48, 844.52, 50.0, 1.0);
+            planned(n, (128_402.6, 128_402.73), 50.0);
+            ran(n, (844.48, 844.52), (50.0, 1.0));
             n.estimates.width = Some(48.0);
         })
         .child(OpKind::Sort, "Sort", |n| {
-            planned(n, 128_402.6, 128_405.55, 1180.0);
-            ran(n, 844.46, 844.47, 50.0, 1.0);
+            planned(n, (128_402.6, 128_405.55), 1180.0);
+            ran(n, (844.46, 844.47), (50.0, 1.0));
             cond(n, CondKind::SortKey, "(sum(o.total)) DESC");
             n.memory = Some(Memory {
                 sort_method: Some("top-N heapsort".into()),
@@ -69,20 +69,20 @@ pub fn report_with(text: &str, stats: bool) -> (Arc<ProfileReport>, Facts) {
             n.estimates.width = Some(48.0);
         })
         .child(OpKind::Aggregate(AggStrategy::Sorted), "Finalize GroupAggregate", |n| {
-            planned(n, 127_810.1, 128_366.9, 1180.0);
-            ran(n, 640.2, 843.9, 1180.0, 1.0);
+            planned(n, (127_810.1, 128_366.9), 1180.0);
+            ran(n, (640.2, 843.9), (1180.0, 1.0));
             cond(n, CondKind::GroupKey, "c.name");
             n.estimates.width = Some(48.0);
         })
         .child(OpKind::GatherMerge, "Gather Merge", |n| {
-            planned(n, 127_810.1, 128_331.5, 4720.0);
-            ran(n, 640.1, 841.2, 3410.0, 1.0);
+            planned(n, (127_810.1, 128_331.5), 4720.0);
+            ran(n, (640.1, 841.2), (3410.0, 1.0));
             n.parallel = Some(Parallel { planned: Some(4), launched: Some(2), ..Parallel::default() });
             n.estimates.width = Some(48.0);
         })
         .child(OpKind::Sort, "Sort", |n| {
-            planned(n, 126_810.0, 126_812.9, 1180.0);
-            ran(n, 600.4, 781.3, 1137.0, 3.0);
+            planned(n, (126_810.0, 126_812.9), 1180.0);
+            ran(n, (600.4, 781.3), (1137.0, 3.0));
             cond(n, CondKind::SortKey, "c.name");
             n.memory = Some(Memory {
                 sort_method: Some("external merge".into()),
@@ -95,15 +95,15 @@ pub fn report_with(text: &str, stats: bool) -> (Arc<ProfileReport>, Facts) {
             n.estimates.width = Some(48.0);
         })
         .child(OpKind::Aggregate(AggStrategy::Hashed), "Partial HashAggregate", |n| {
-            planned(n, 126_700.4, 126_712.2, 1180.0);
-            ran(n, 548.7, 560.2, 1137.0, 3.0);
+            planned(n, (126_700.4, 126_712.2), 1180.0);
+            ran(n, (548.7, 560.2), (1137.0, 3.0));
             cond(n, CondKind::GroupKey, "c.name");
             n.memory = Some(Memory { peak_bytes: Some(409_600), ..Memory::default() });
             n.estimates.width = Some(48.0);
         })
         .child(OpKind::HashJoin, "Parallel Hash Join", |n| {
-            planned(n, 1240.0, 126_640.1, 40.0);
-            ran(n, 14.2, 541.4, 6133.0, 3.0);
+            planned(n, (1240.0, 126_640.1), 40.0);
+            ran(n, (14.2, 541.4), (6133.0, 3.0));
             cond(n, CondKind::HashCond, "(o.customer_id = c.id)");
             n.parallel = Some(Parallel { aware: true, ..Parallel::default() });
             n.estimates.width = Some(26.0);
@@ -113,8 +113,8 @@ pub fn report_with(text: &str, stats: bool) -> (Arc<ProfileReport>, Facts) {
             if let Some(o) = n.object.as_mut() {
                 o.schema = Some("public".into());
             }
-            planned(n, 0.0, 125_380.0, 40.0);
-            ran(n, 0.41, 505.3, 6133.0, 3.0);
+            planned(n, (0.0, 125_380.0), 40.0);
+            ran(n, (0.41, 505.3), (6133.0, 3.0));
             cond(
                 n,
                 CondKind::Filter,
@@ -127,8 +127,8 @@ pub fn report_with(text: &str, stats: bool) -> (Arc<ProfileReport>, Facts) {
             n.extra.push(Extra::new("Async Capable", ExtraValue::Bool(false)));
         })
         .child(OpKind::Hash, "Parallel Hash", |n| {
-            planned(n, 980.0, 980.0, 4000.0);
-            ran(n, 12.6, 12.6, 4000.0, 3.0);
+            planned(n, (980.0, 980.0), 4000.0);
+            ran(n, (12.6, 12.6), (4000.0, 3.0));
             n.memory = Some(Memory {
                 peak_bytes: Some(1_020 * 1024),
                 hash: Some(database::profile::node::HashStats {
@@ -146,8 +146,8 @@ pub fn report_with(text: &str, stats: bool) -> (Arc<ProfileReport>, Facts) {
             if let Some(o) = n.object.as_mut() {
                 o.schema = Some("public".into());
             }
-            planned(n, 0.0, 860.0, 4000.0);
-            ran(n, 0.02, 6.1, 4000.0, 3.0);
+            planned(n, (0.0, 860.0), 4000.0);
+            ran(n, (0.02, 6.1), (4000.0, 3.0));
             n.io = Some(io(740, 0));
             n.parallel = Some(Parallel { aware: true, ..Parallel::default() });
             n.estimates.width = Some(18.0);
@@ -204,15 +204,13 @@ pub fn report_with(text: &str, stats: bool) -> (Arc<ProfileReport>, Facts) {
         ..Facts::default()
     };
     let facts = if stats { with_stats(facts) } else { facts };
-    analyzed(report, &facts, statement, start..end)
+    analyzed((report, &facts), (statement, start..end))
 }
 
 /// `report` analyzed by the real rules with `facts` (`statement` the text, at `range`).
 fn analyzed(
-    report: ProfileReport,
-    facts: &Facts,
-    statement: &str,
-    range: std::ops::Range<usize>,
+    (report, facts): (ProfileReport, &Facts),
+    (statement, range): (&str, std::ops::Range<usize>),
 ) -> (Arc<ProfileReport>, Facts) {
     let tokens = sql::lex(statement, FLAVOR);
     let planned = PlannedStatement {
@@ -224,7 +222,8 @@ fn analyzed(
     let recent = RecentRuns::default();
     let thresholds = Thresholds::DEFAULT;
     let findings = {
-        let cx = RuleContext::new(&report, facts, &planned, FLAVOR, &recent, &thresholds, false);
+        let cx =
+            RuleContext::new((&report, facts), (&planned, FLAVOR), (&recent, &thresholds, false));
         database::profile::rules::analyze(&cx)
     };
     (crate::profile::analysis::with_findings(report, findings), facts.clone())
@@ -307,13 +306,13 @@ pub fn indexed(text: &str) -> (Arc<ProfileReport>, Facts) {
     let mut profile = ProfileBuilder::new("postgres", ProfileDepth::Actual { timing: true })
         .engine("PostgreSQL", Some("17.2"))
         .child(OpKind::Limit, "Limit", |n| {
-            planned(n, 2_410.2, 2_410.3, 50.0);
-            ran(n, 12.21, 12.24, 50.0, 1.0);
+            planned(n, (2_410.2, 2_410.3), 50.0);
+            ran(n, (12.21, 12.24), (50.0, 1.0));
             n.estimates.width = Some(48.0);
         })
         .child(OpKind::Sort, "Sort", |n| {
-            planned(n, 2_410.2, 2_413.1, 1180.0);
-            ran(n, 12.2, 12.21, 50.0, 1.0);
+            planned(n, (2_410.2, 2_413.1), 1180.0);
+            ran(n, (12.2, 12.21), (50.0, 1.0));
             cond(n, CondKind::SortKey, "(sum(o.total)) DESC");
             n.memory = Some(Memory {
                 sort_method: Some("top-N heapsort".into()),
@@ -323,15 +322,15 @@ pub fn indexed(text: &str) -> (Arc<ProfileReport>, Facts) {
             n.estimates.width = Some(48.0);
         })
         .child(OpKind::Aggregate(AggStrategy::Hashed), "HashAggregate", |n| {
-            planned(n, 2_380.0, 2_391.8, 1180.0);
-            ran(n, 11.6, 11.9, 1180.0, 1.0);
+            planned(n, (2_380.0, 2_391.8), 1180.0);
+            ran(n, (11.6, 11.9), (1180.0, 1.0));
             cond(n, CondKind::GroupKey, "c.name");
             n.memory = Some(Memory { peak_bytes: Some(409_600), ..Memory::default() });
             n.estimates.width = Some(48.0);
         })
         .child(OpKind::NestedLoop, "Nested Loop", |n| {
-            planned(n, 0.85, 2_334.1, 6020.0);
-            ran(n, 0.05, 9.8, 6133.0, 1.0);
+            planned(n, (0.85, 2_334.1), 6020.0);
+            ran(n, (0.05, 9.8), (6133.0, 1.0));
             n.estimates.width = Some(26.0);
         })
         .node(OpKind::IndexScan, "Index Scan", |n| {
@@ -340,8 +339,8 @@ pub fn indexed(text: &str) -> (Arc<ProfileReport>, Facts) {
                 o.schema = Some("public".into());
             }
             n.index = Some("idx_orders_status_created".into());
-            planned(n, 0.43, 512.6, 6020.0);
-            ran(n, 0.03, 3.9, 6133.0, 1.0);
+            planned(n, (0.43, 512.6), 6020.0);
+            ran(n, (0.03, 3.9), (6133.0, 1.0));
             cond(
                 n,
                 CondKind::IndexCond,
@@ -356,8 +355,8 @@ pub fn indexed(text: &str) -> (Arc<ProfileReport>, Facts) {
                 o.schema = Some("public".into());
             }
             n.index = Some("customers_pkey".into());
-            planned(n, 0.29, 0.31, 1.0);
-            ran(n, 0.0006, 0.0007, 1.0, 6133.0);
+            planned(n, (0.29, 0.31), 1.0);
+            ran(n, (0.0006, 0.0007), (1.0, 6133.0));
             cond(n, CondKind::IndexCond, "(id = o.customer_id)");
             n.io = Some(io(12_266, 0));
             n.estimates.width = Some(18.0);
@@ -382,19 +381,19 @@ pub fn indexed(text: &str) -> (Arc<ProfileReport>, Facts) {
             false,
         ));
     }
-    analyzed(report, &facts, statement, start..end)
+    analyzed((report, &facts), (statement, start..end))
 }
 
 /// The sample shown as `runner`'s console's (its tab revealed), `text` the console's.
 pub fn show(runner: &Runner, text: &str) -> ServiceId {
     let (report, facts) = report_with(text, false);
-    shown(runner, text, report, facts, 851_400)
+    shown((runner, text), (report, facts, 851_400))
 }
 
 /// The sample with its tables' statistics, shown as [`show`] does.
 pub fn show_tables(runner: &Runner, text: &str) -> ServiceId {
     let (report, facts) = report_with(text, true);
-    shown(runner, text, report, facts, 851_400)
+    shown((runner, text), (report, facts, 851_400))
 }
 
 /// The sample, then the same query after its index ([`indexed`]), both kept by `runner`'s
@@ -402,17 +401,14 @@ pub fn show_tables(runner: &Runner, text: &str) -> ServiceId {
 pub fn show_compare(runner: &Runner, text: &str) -> (ServiceId, database::profile::ProfileId) {
     let (before, facts) = report_with(text, false);
     let first = before.profile.id;
-    shown(runner, text, before, facts, 851_400);
+    shown((runner, text), (before, facts, 851_400));
     let (after, facts) = indexed(text);
-    (shown(runner, text, after, facts, 14_100), first)
+    (shown((runner, text), (after, facts, 14_100)), first)
 }
 
 fn shown(
-    runner: &Runner,
-    text: &str,
-    report: Arc<ProfileReport>,
-    facts: Facts,
-    micros: u64,
+    (runner, text): (&Runner, &str),
+    (report, facts, micros): (Arc<ProfileReport>, Facts, u64),
 ) -> ServiceId {
     let start = text.find("SELECT").unwrap_or(0);
     let end = text.rfind(';').map_or(text.len(), |e| e + 1);

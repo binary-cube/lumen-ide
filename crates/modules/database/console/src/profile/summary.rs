@@ -26,7 +26,7 @@ pub struct Pill {
 }
 
 impl Pill {
-    fn new(id: &'static str, icon: &'static str, value: String, tip: String) -> Self {
+    fn new((id, icon): (&'static str, &'static str), (value, tip): (String, String)) -> Self {
         let label = i18n::t(&format!("profile.view.pill.{id}"));
         Self { id, icon, label, value, tip, warn: false }
     }
@@ -44,21 +44,19 @@ pub fn pills(report: &ProfileReport) -> Vec<Pill> {
     let mut out = Vec::new();
     let exact = |ms: f64| figures::ms_exact(ms);
     if let Some(ms) = s.planning_ms {
-        out.push(Pill::new("planning", "clock", figures::ms(ms), exact(ms)));
+        out.push(Pill::new(("planning", "clock"), (figures::ms(ms), exact(ms))));
     }
     if let Some(ms) = s.execution_ms.or(report.totals.time_ms) {
-        out.push(Pill::new("execution", "play", figures::ms(ms), exact(ms)));
+        out.push(Pill::new(("execution", "play"), (figures::ms(ms), exact(ms))));
     }
     if let Some(ms) = s.wall_ms {
         out.push(Pill::new(
-            "wall",
-            "clock",
-            figures::ms(ms),
-            i18n::tr!("profile.view.pill.wall_tip", time = exact(ms).as_str()),
+            ("wall", "clock"),
+            (figures::ms(ms), i18n::tr!("profile.view.pill.wall_tip", time = exact(ms).as_str())),
         ));
     }
     if let Some(ms) = s.fetch_ms {
-        out.push(Pill::new("fetch", "download", figures::ms(ms), exact(ms)));
+        out.push(Pill::new(("fetch", "download"), (figures::ms(ms), exact(ms))));
     }
     let rows = s.rows_returned.map(|r| r as f64).or_else(|| {
         let roots: Vec<f64> =
@@ -66,14 +64,12 @@ pub fn pills(report: &ProfileReport) -> Vec<Pill> {
         (!roots.is_empty()).then(|| roots.iter().sum())
     });
     if let Some(rows) = rows {
-        out.push(Pill::new("rows", "rows", figures::count(rows), figures::count(rows)));
+        out.push(Pill::new(("rows", "rows"), (figures::count(rows), figures::count(rows))));
     }
     if let Some(affected) = s.rows_affected {
         out.push(Pill::new(
-            "affected",
-            "file-pen",
-            figures::count(affected as f64),
-            figures::count(affected as f64),
+            ("affected", "file-pen"),
+            (figures::count(affected as f64), figures::count(affected as f64)),
         ));
     }
     if let Some(io) = report.totals.io.or(s.io_total)
@@ -92,17 +88,18 @@ pub fn pills(report: &ProfileReport) -> Vec<Pill> {
             read = figures::count(read as f64).as_str(),
             read_bytes = figures::bytes(io.bytes(read)).as_str()
         );
-        out.push(Pill::new("buffers", "memory", value, tip));
+        out.push(Pill::new(("buffers", "memory"), (value, tip)));
         let temp = io.temp_read.unwrap_or(0) + io.temp_written.unwrap_or(0);
         if temp > 0 {
             out.push(
                 Pill::new(
-                    "temp",
-                    "hard-drive",
-                    figures::bytes(io.bytes(temp)),
-                    i18n::tr!(
-                        "profile.view.pill.temp_tip",
-                        blocks = figures::count(temp as f64).as_str()
+                    ("temp", "hard-drive"),
+                    (
+                        figures::bytes(io.bytes(temp)),
+                        i18n::tr!(
+                            "profile.view.pill.temp_tip",
+                            blocks = figures::count(temp as f64).as_str()
+                        ),
                     ),
                 )
                 .warned(true),
@@ -117,7 +114,7 @@ pub fn pills(report: &ProfileReport) -> Vec<Pill> {
             functions = jit.functions.unwrap_or(0) as i64,
             time = exact(ms).as_str()
         );
-        out.push(Pill::new("jit", "cpu", figures::ms(ms), tip));
+        out.push(Pill::new(("jit", "cpu"), (figures::ms(ms), tip)));
     }
     // The workers of every gather, together.
     let (mut planned, mut launched, mut any) = (0u32, 0u32, false);
@@ -131,13 +128,14 @@ pub fn pills(report: &ProfileReport) -> Vec<Pill> {
     if any {
         out.push(
             Pill::new(
-                "workers",
-                "cpu",
-                format!("{launched}/{planned}"),
-                i18n::tr!(
-                    "profile.view.workers_tip",
-                    launched = i64::from(launched),
-                    planned = i64::from(planned)
+                ("workers", "cpu"),
+                (
+                    format!("{launched}/{planned}"),
+                    i18n::tr!(
+                        "profile.view.workers_tip",
+                        launched = i64::from(launched),
+                        planned = i64::from(planned)
+                    ),
                 ),
             )
             .warned(launched < planned),
@@ -179,7 +177,7 @@ pub fn pills(report: &ProfileReport) -> Vec<Pill> {
                 share = figures::share_exact(ratio).as_str()
             ));
         }
-        out.push(Pill::new("history", "server", value, tip.join("\n")));
+        out.push(Pill::new(("history", "server"), (value, tip.join("\n"))));
     }
     if let Some(c) = &s.counters {
         for (id, value) in [
@@ -189,7 +187,8 @@ pub fn pills(report: &ProfileReport) -> Vec<Pill> {
             ("autoindex", c.autoindex),
         ] {
             if let Some(v) = value {
-                let pill = Pill::new(id, "cpu", figures::count(v as f64), figures::count(v as f64));
+                let pill =
+                    Pill::new((id, "cpu"), (figures::count(v as f64), figures::count(v as f64)));
                 out.push(pill.warned(matches!(id, "autoindex" | "fullscan") && v > 0));
             }
         }

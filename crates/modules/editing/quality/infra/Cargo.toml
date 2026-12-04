@@ -1,0 +1,18 @@
+[package]
+name = "quality-infra"
+description = "The quality module's infrastructure: a formatter's or a checker's program run, a formatted file written back, the files it reads, the programs it finds."
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+quality-domain.workspace = true
+code-quality.workspace = true
+process.workspace = true
+files.workspace = true
+
+[lints]
+workspace = true

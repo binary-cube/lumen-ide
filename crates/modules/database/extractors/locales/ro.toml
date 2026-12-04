@@ -1,0 +1,42 @@
+# The module's texts (see i18n::module_texts!): its sections here, the app's in the core.
+
+[settings]
+extractors_skip_computed_detail = "În INSERT și UPDATE: coloanele pe care le calculează motorul"
+extractors_skip_generated_detail = "În INSERT și UPDATE: coloanele generate (identitate, implicit generate)"
+extractors_title = "Extractoarele de date"
+extractors_detail = "Ce devin rândurile unei grile când sunt copiate (⌘C, Copiază ca) sau exportate"
+extractors_formats = "Formatele separate: {names} — schimbate din „CSV ▾” al unei grile › Configurează formatele CSV…"
+extractors_chosen = "Extractorul însuși se alege din bara unei grile, pentru fiecare proiect."
+extractors_templates = "Ale tale: șabloane .extractor în dosarul propriu al proiectului (extractors/, Mergi la dosarul extractoarelor) și în extractors/ din dosarul de configurare (ale tuturor proiectelor)."
+
+[extract]
+configure_title = "Formatele CSV"
+configure_subtitle = "Cum se scriu valorile separate când sunt copiate și exportate"
+configure_ok = "OK"
+configure_cancel = "Renunță"
+configure_reset = "Revino la cele implicite"
+new_format = "Format nou"
+format_add = "Adaugă"
+format_remove = "Șterge"
+format_name = "Nume"
+format_separator = "Separator"
+separator_tab = "Tab"
+separator_other = "Altul…"
+format_quote = "Ghilimele"
+quote_none = "Fără"
+format_header = "Primul rând e antetul"
+format_null = "NULL ca"
+null_empty = "(gol)"
+format_line_end = "Sfârșit de rând"
+format_no_name = "Un format are nevoie de un nume"
+format_no_separator = "„{name}” are nevoie de un separator"
+format_quote_in_separator = "„{name}”: ghilimelele nu pot face parte din separator"
+format_same_name = "Două formate se numesc „{name}”"
+template_source = "Șablon de extractor"
+open_directory_no_project = "Deschide întâi un proiect: dosarul extractoarelor e al proiectului"
+open_directory_made = "Dosarul extractoarelor a fost făcut cu {count, plural, one {un exemplu} few {# exemple} other {# de exemple}}: {path}"
+open_directory_failed = "Dosarul extractoarelor nu s-a putut face: {why}"
+open_directory_empty = "Încă niciun șablon în {path}: adaugă un fișier .extractor"
+
+[command]
+extractors_csv_formats_given = "Formatele CSV date"

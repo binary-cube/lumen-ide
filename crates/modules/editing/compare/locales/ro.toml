@@ -1,0 +1,29 @@
+# The module's texts (see i18n::module_texts!): its sections here, the app's in the core.
+
+[compare]
+comparing = "Se compară…"
+save_to = "Salvează în {name}"
+selection = "selecția"
+clipboard_empty = "Clipboard-ul nu are text de comparat"
+changes = "{count, plural, =0 {Fișierele sunt identice} one {# diferență} few {# diferențe} other {# de diferențe}}"
+conflicts_left = "{count, plural, one {un conflict de ales} few {# conflicte de ales} other {# de conflicte de ales}}"
+resolved = "Niciun conflict rămas: salvează rezultatul"
+resolved_written = "Rezolvat și salvat"
+by_hand = "Scriu manual"
+diff = "Diferențe"
+all_left = "Tot din stânga"
+all_right = "Tot din dreapta"
+write_to = "Scrie în"
+left = "stânga"
+right = "dreapta"
+both = "ambele"
+none = "nimic"
+active_file = "Fișierul activ"
+
+[command]
+compare_next = "Diferența următoare"
+compare_previous = "Diferența anterioară"
+compare_take_left = "Ia stânga"
+compare_take_right = "Ia dreapta"
+compare_merge = "Modul Compune"
+tree_compare_with_active = "Compară cu fișierul activ"

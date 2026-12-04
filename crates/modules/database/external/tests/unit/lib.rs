@@ -48,13 +48,10 @@ fn installed_drivers_are_listed_marked_external_with_their_files_and_value_edito
     std::fs::create_dir_all(dir.join("mood")).unwrap();
     std::fs::write(dir.join("mood").join(manifest::FILE), MOOD).unwrap();
     // One taking an id the app already has: left out.
-    database::drivers::register(database::DriverFactory::new(
-        "test-taken",
-        "Taken",
-        database::Kind::Relational,
-        None,
-        || unreachable!("never made in this test"),
-    ));
+    let taken = database::DriverFactory::new(
+        ("test-taken", "Taken", database::Kind::Relational),
+        (None, || unreachable!("never made in this test")),
+    );
     std::fs::create_dir_all(dir.join("taken")).unwrap();
     std::fs::write(dir.join("taken").join(manifest::FILE), MOOD.replace("test-mood", "test-taken"))
         .unwrap();
@@ -62,13 +59,20 @@ fn installed_drivers_are_listed_marked_external_with_their_files_and_value_edito
     std::fs::create_dir_all(dir.join("broken")).unwrap();
     std::fs::write(dir.join("broken").join(manifest::FILE), "nonsense").unwrap();
 
-    assert_eq!(install(&dir), vec!["test-mood".to_owned()]);
-    let mood = database::drivers::find("test-mood").expect("listed");
+    let source = Arc::new(Installed { dir: dir.clone(), found: std::sync::OnceLock::new() });
+    // A cell edited before any driver was asked for: nothing read from the disk for it.
+    let editors = ui_components::data_grid::ValueEditors::new(Vec::new(), vec![source.clone()]);
+    assert_ne!(editors.editor_for(&column("mood")).id(), "test-mood-editor", "none read yet");
+    assert!(source.found.get().is_none(), "the folder not read by an edit");
+    let drivers = database::Drivers::new(vec![taken], Vec::new(), vec![source.clone()]);
+    let mood = drivers.find("test-mood").expect("listed");
     assert!(mood.external);
-    assert!(!database::drivers::find("test-taken").unwrap().external, "the app's stays");
-    let files = database::drivers::for_file(Path::new("/d/x.MOOD"), |_| Some(b"MOOD!".to_vec()));
+    assert!(!drivers.find("test-taken").unwrap().external, "the app's stays");
+    assert_eq!(drivers.all().len(), 2, "the broken one skipped");
+    let files = drivers.for_file(Path::new("/d/x.MOOD"), |_| Some(b"MOOD!".to_vec()));
     assert_eq!(files.map(|f| f.driver.into_owned()), Some("test-mood".to_owned()));
-    let editor = value_editor::editor_for(&column("mood"));
+    let editors = ui_components::data_grid::ValueEditors::new(Vec::new(), vec![source]);
+    let editor = editors.editor_for(&column("mood"));
     assert_eq!(editor.id(), "test-mood-editor");
     assert!(editor.parse("angry", &column("mood")).is_err(), "one of its values only");
     let _ = std::fs::remove_dir_all(&dir);

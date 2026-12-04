@@ -10,6 +10,8 @@ publish.workspace = true
 doctest = false
 
 [dependencies]
+language-levels-domain.workspace = true
+language-levels-infra.workspace = true
 kernel.workspace = true
 extensions.workspace = true
 ui-components.workspace = true

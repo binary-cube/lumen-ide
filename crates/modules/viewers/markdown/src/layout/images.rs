@@ -46,7 +46,7 @@ const RECHECK: Duration = Duration::from_secs(2);
 pub struct ImageSizes {
     /// Each file's stamp and size, by path.
     pub(super) sizes: HashMap<PathBuf, Probed>,
-    probing: HashMap<PathBuf, Receiver<Probed>>,
+    probing: HashMap<PathBuf, kernel::Pending<Probed>>,
     /// The files the layout being built uses (the others go when it's done).
     used: HashSet<PathBuf>,
     /// The stamps being looked at again, and when they last were.
@@ -85,7 +85,7 @@ impl Default for ImageSizes {
 #[derive(Default)]
 pub struct ImageCache {
     pub(super) decoded: HashMap<DecodeKey, Option<ImageData>>,
-    decoding: HashMap<DecodeKey, Receiver<Option<ImageData>>>,
+    decoding: HashMap<DecodeKey, kernel::Pending<Option<ImageData>>>,
     /// Wakes the app when something arrives.
     wake: Option<Arc<dyn Fn() + Send + Sync>>,
     /// Worked out right away (tests).
@@ -94,7 +94,7 @@ pub struct ImageCache {
 
 /// A file's modification time (on a worker).
 fn stamp(path: &Path) -> Stamp {
-    std::fs::metadata(path).and_then(|m| m.modified()).ok()
+    web_fetch::local::modified(path)
 }
 
 /// An image's stamp and its size, from its header (the stamp read first: an edit made
@@ -123,7 +123,7 @@ fn recheck(known: Vec<(PathBuf, Stamp)>) -> Rechecked {
 /// An image read and decoded at most `width` pixels wide (an SVG at its size × `scale`):
 /// the pixels on the GPU once drawn.
 fn decode(path: &Path, width: u32, scale: f32) -> Option<ImageData> {
-    crate::DISK.read(std::fs::metadata(path).map_or(0, |m| m.len()));
+    crate::DISK.read(web_fetch::local::size(path));
     let decoded = if crate::web::downloaded(path) {
         image_decode::load_untrusted_for_width(path, width, scale)
     } else {
@@ -153,6 +153,7 @@ pub const DECODE_THREAD: &str = "markdown-image";
 
 /// The previews' decodes, shared by all (each its own pool: as many full decodes at once as
 /// previews open).
+// process-wide: a worker pool every project shares (its threads made once).
 static DECODES: std::sync::LazyLock<kernel::Pool> =
     std::sync::LazyLock::new(|| kernel::Pool::new(DECODE_THREAD, 2, kernel::work::IDLE));
 
@@ -182,6 +183,9 @@ impl ImageSizes {
 
     pub fn set_waker(&mut self, wake: Option<Arc<dyn Fn() + Send + Sync>>) {
         self.web.set_waker(wake.clone());
+        for probing in self.probing.values() {
+            probing.set_waker(&wake);
+        }
         self.wake = wake;
     }
 
@@ -195,7 +199,7 @@ impl ImageSizes {
     /// built again). Every [`RECHECK`] the stamps are looked at again.
     pub fn poll(&mut self) -> bool {
         let mut sizes = Vec::new();
-        self.probing.retain(|path, rx| match take(rx) {
+        self.probing.retain(|path, probing| match probing.finished() {
             None => true,
             Some(p) => {
                 sizes.extend(p.map(|p| (path.clone(), p)));
@@ -242,6 +246,8 @@ impl ImageSizes {
         // Every file known, a missing one too (it may appear).
         let known: Vec<(PathBuf, Stamp)> =
             self.sizes.iter().map(|(path, (modified, _))| (path.clone(), *modified)).collect();
+        // One result, but woken only when a file changed (a `Pending` would wake the app at
+        // every look, each RECHECK while the document is painted): a channel of its own.
         let (tx, rx) = std::sync::mpsc::channel();
         if self.inline {
             let _ = tx.send(recheck(known));
@@ -299,16 +305,11 @@ impl ImageSizes {
             return (p, path, modified);
         }
         if !self.probing.contains_key(&path) {
-            let (tx, rx) = std::sync::mpsc::channel();
-            let wake = self.wake.clone();
+            let mut probing = kernel::Pending::default();
+            probing.set_waker(&self.wake);
             let p = path.clone();
-            DECODES.spawn(kernel::Priority::Interactive, None, move || {
-                let _ = tx.send(probe(&p));
-                if let Some(wake) = wake {
-                    wake();
-                }
-            });
-            self.probing.insert(path.clone(), rx);
+            probing.start_on((&DECODES, kernel::Priority::Soon), move || probe(&p));
+            self.probing.insert(path.clone(), probing);
         }
         (Probe::Pending, path, None)
     }
@@ -328,6 +329,9 @@ impl ImageCache {
     }
 
     pub fn set_waker(&mut self, wake: Option<Arc<dyn Fn() + Send + Sync>>) {
+        for decoding in self.decoding.values() {
+            decoding.set_waker(&wake);
+        }
         self.wake = wake;
     }
 
@@ -339,7 +343,7 @@ impl ImageCache {
     /// Takes the pixels that arrived (they only redraw).
     pub fn poll(&mut self) {
         let mut images = Vec::new();
-        self.decoding.retain(|key, rx| match take(rx) {
+        self.decoding.retain(|key, decoding| match decoding.finished() {
             None => true,
             Some(i) => {
                 images.extend(i.map(|i| (key.clone(), i)));
@@ -366,10 +370,8 @@ impl ImageCache {
     /// size × `scale`), if they're there; otherwise asked for. The disk is never read here.
     pub(crate) fn image(
         &mut self,
-        path: &Path,
-        stamp: Stamp,
-        width: u32,
-        scale: f32,
+        (path, stamp): (&Path, Stamp),
+        (width, scale): (u32, f32),
     ) -> Option<ImageData> {
         let key = (path.to_path_buf(), stamp, width);
         match self.decoded.get(&key) {
@@ -387,16 +389,11 @@ impl ImageCache {
             return image;
         }
         if !self.decoding.contains_key(&key) {
-            let (tx, rx) = std::sync::mpsc::channel();
-            let wake = self.wake.clone();
+            let mut decoding = kernel::Pending::default();
+            decoding.set_waker(&self.wake);
             let p = path.to_path_buf();
-            DECODES.spawn(kernel::Priority::Interactive, None, move || {
-                let _ = tx.send(decode(&p, width, scale));
-                if let Some(wake) = wake {
-                    wake();
-                }
-            });
-            self.decoding.insert(key, rx);
+            decoding.start_on((&DECODES, kernel::Priority::Soon), move || decode(&p, width, scale));
+            self.decoding.insert(key, decoding);
         }
         None
     }

@@ -6,6 +6,10 @@ use theming::decorations::{
 };
 use theming::options::{Label, OptionChoice, OptionKind, OptionValue, ThemeOption};
 use theming::studio::{StudioTheme, layer_color_key};
+use ui_components::Placed;
+use ui_components::Selecting;
+use ui_components::TextEditing;
+use ui_components::Upkeep;
 
 fn studio_with(base: (&str, &str)) -> Studio {
     studio(base)
@@ -13,7 +17,9 @@ fn studio_with(base: (&str, &str)) -> Studio {
 
 fn studio(base: (&str, &str)) -> Studio {
     let themes = vec![StudioTheme::plain(base.0, base.1, "")];
-    Studio { input: Some(StudioInput { themes, current: base.0.to_owned() }), ..Studio::default() }
+    let mut studio = Studio::default();
+    studio.tell(EditMessage::Open(StudioInput { themes, current: base.0.to_owned() }));
+    studio
 }
 
 /// A theme made here, saved again under its name, keeps its id; anything else gets a new
@@ -102,7 +108,7 @@ fn paint_at(studio: &mut Studio, text: &mut TextSystem, scene: &mut Scene, w: f3
     let (palette, icons) = (ui_components::Palette::dark(), icons::Icons::builtin());
     scene.reset(palette.editor_background);
     studio.paint(ViewerPaint {
-        bounds: Rect::new(0.0, 0.0, w, h),
+        bounds: Rect::new((0.0, 0.0), (w, h)),
         scale: 1.0,
         text,
         scene,
@@ -165,8 +171,8 @@ fn has(studio: &Studio, hit: &Hit) -> bool {
 #[test]
 fn every_setting_has_its_place() {
     let (mut studio, mut text, mut scene) = opened();
-    let draft = studio.draft.clone().unwrap();
-    let entries = model::catalog(&draft, studio.input.as_ref().unwrap(), false);
+    let draft = studio.draft().clone().unwrap();
+    let entries = model::catalog(&draft, studio.input().as_ref().unwrap(), false);
     // Every color the studio edited (and the states the theme has), every caret row.
     for key in theming::studio::UI_TOKENS {
         assert!(entries.iter().any(|e| e.id == SettingId::Token(key)), "{key}");
@@ -237,7 +243,7 @@ fn each_category_has_its_sections_in_one_rhythm() {
 fn every_layer_shows_every_option_of_its_kind() {
     let (mut studio, mut text, mut scene) = opened();
     show(&mut studio, &mut text, &mut scene, Category::Effects);
-    let draft = studio.draft.clone().unwrap();
+    let draft = studio.draft().clone().unwrap();
     assert_eq!(draft.decorations.layers.len(), 3);
     for i in 0..3 {
         for hit in [Hit::Fold(i), Hit::Handle(i), Hit::Toggle(i), Hit::Menu(i)] {
@@ -376,7 +382,7 @@ fn effects_are_switched_duplicated_reset_and_reordered() {
     assert!(src.contains("kind = \"garland\"\nenabled = false"), "{src}");
     studio.menu_item(2, effects::MenuItem::Duplicate);
     let kinds = |s: &Studio| {
-        s.draft
+        s.draft()
             .as_ref()
             .unwrap()
             .decorations
@@ -389,14 +395,13 @@ fn effects_are_switched_duplicated_reset_and_reordered() {
         kinds(&studio),
         [LayerKind::Garland, LayerKind::Corners, LayerKind::Particles, LayerKind::Particles]
     );
-    studio.draft.as_mut().unwrap().decorations.layers[1]
-        .spec
-        .set("opacity", &FieldValue::Number(0.1))
-        .unwrap();
+    studio.change(|draft, _| {
+        draft.decorations.layers[1].spec.set("opacity", &FieldValue::Number(0.1)).unwrap();
+    });
     studio.menu_item(1, effects::MenuItem::Reset);
     assert_eq!(
-        studio.draft.as_ref().unwrap().decorations.layers[1],
-        studio.base_draft.as_ref().unwrap().decorations.layers[1]
+        studio.draft().as_ref().unwrap().decorations.layers[1],
+        studio.base_draft().as_ref().unwrap().decorations.layers[1]
     );
     // The last effect dragged above the first.
     paint(&mut studio, &mut text, &mut scene);
@@ -422,7 +427,7 @@ fn the_decorations_go_to_every_theme() {
     let own = asked.request::<contracts::decorations::SetOwnDecorations>().expect("its layers");
     let layers: Vec<_> = own.layers.lines().map(|l| decode(l).unwrap()).collect();
     assert_eq!(layers, presets::layers("christmas", true).unwrap());
-    assert!(studio.overlay_saved);
+    assert!(studio.overlay_saved());
     let LayerSpec::Particles(p) = &layers[2] else { panic!() };
     assert_eq!(p.shape, ParticleShape::Snow);
 }
@@ -469,11 +474,13 @@ fn changes_are_counted_reset_and_discarded() {
     assert_eq!(studio.changes(), 0);
     show(&mut studio, &mut text, &mut scene, Category::Interface);
     assert!(!has(&studio, &Hit::ResetToken("accent".into())), "nothing to put back");
-    studio.draft.as_mut().unwrap().set("accent", Rgba::rgb(0x00ff00));
-    studio.draft.as_mut().unwrap().set("syntax.string", Rgba::rgb(0x00ff00));
-    studio.draft.as_mut().unwrap().caret.width = Some(4.0);
+    studio.change(|draft, _| {
+        draft.set("accent", Rgba::rgb(0x00ff00));
+        draft.set("syntax.string", Rgba::rgb(0x00ff00));
+        draft.caret.width = Some(4.0);
+    });
     assert_eq!(studio.changes(), 3);
-    let (draft, base) = (studio.draft.clone().unwrap(), studio.base_draft.clone().unwrap());
+    let (draft, base) = (studio.draft().clone().unwrap(), studio.base_draft().clone().unwrap());
     let entries = studio.entries();
     for (c, dot) in [
         (Category::Interface, true),
@@ -481,11 +488,11 @@ fn changes_are_counted_reset_and_discarded() {
         (Category::Caret, true),
         (Category::Effects, false),
     ] {
-        assert_eq!(model::category_changed(&entries, &draft, &base, c), dot, "{c:?}");
+        assert_eq!(model::category_changed(&entries, (&draft, &base), c), dot, "{c:?}");
     }
     paint(&mut studio, &mut text, &mut scene);
     let _ = click_on(&mut studio, Hit::ResetToken("accent".into()));
-    assert_eq!(studio.draft.as_ref().unwrap().get("accent"), base.get("accent"));
+    assert_eq!(studio.draft().as_ref().unwrap().get("accent"), base.get("accent"));
     assert_eq!(studio.changes(), 2);
     // A layer removed counts too.
     studio.remove_layer(0);
@@ -494,7 +501,7 @@ fn changes_are_counted_reset_and_discarded() {
     let cancelled = click_on(&mut studio, Hit::Discard);
     assert_eq!(cancelled, Some(ViewerAction::Request(AppRequest::CancelTheme)), "one press");
     assert_eq!(studio.changes(), 0);
-    assert_eq!(studio.draft, studio.base_draft);
+    assert_eq!(studio.draft(), studio.base_draft());
     paint(&mut studio, &mut text, &mut scene);
     let closed = click_on(&mut studio, Hit::Discard);
     assert_eq!(closed, Some(ViewerAction::Request(AppRequest::CancelTheme)));
@@ -505,7 +512,7 @@ fn changes_are_counted_reset_and_discarded() {
 #[test]
 fn the_search_finds_and_shows_a_setting() {
     let (mut studio, mut text, mut scene) = opened();
-    let trail = Row::Caret(CaretRow::Trail).label(studio.draft.as_ref().unwrap()).to_uppercase();
+    let trail = Row::Caret(CaretRow::Trail).label(studio.draft().as_ref().unwrap()).to_uppercase();
     assert!(studio.command(&format!("search:{trail}")));
     paint_at(&mut studio, &mut text, &mut scene, 1400.0, 700.0);
     assert!(has(&studio, &Hit::Found(0)));
@@ -530,11 +537,11 @@ fn the_search_finds_and_shows_a_setting() {
 fn a_narrow_studio_tabs_its_categories_and_hides_its_preview() {
     let (mut studio, mut text, mut scene) = opened();
     paint_at(&mut studio, &mut text, &mut scene, 700.0, 900.0);
-    let frame = layout::Frame::of(Rect::new(0.0, 0.0, 700.0, 900.0), 1.0);
+    let frame = layout::Frame::of(Rect::new((0.0, 0.0), (700.0, 900.0)), 1.0);
     assert!(frame.nav.is_none() && frame.preview.is_none());
     assert_eq!(frame.panel.size.width, 700.0);
     // Medium: tabs, the preview beside.
-    let medium = layout::Frame::of(Rect::new(0.0, 0.0, 900.0, 900.0), 1.0);
+    let medium = layout::Frame::of(Rect::new((0.0, 0.0), (900.0, 900.0)), 1.0);
     assert!(medium.nav.is_none() && medium.preview.is_some());
     let tabs: Vec<Rect> = studio
         .hits
@@ -548,7 +555,7 @@ fn a_narrow_studio_tabs_its_categories_and_hides_its_preview() {
     let _ = click_on(&mut studio, Hit::PreviewOpen);
     assert!(studio.preview_open);
     // Wide: the list down the side and the preview beside.
-    let wide = layout::Frame::of(Rect::new(0.0, 0.0, 1400.0, 900.0), 1.0);
+    let wide = layout::Frame::of(Rect::new((0.0, 0.0), (1400.0, 900.0)), 1.0);
     assert!(wide.nav.is_some() && wide.preview.is_some());
     assert!(wide.panel.size.width >= 500.0);
 }
@@ -562,18 +569,18 @@ fn the_keys_step_the_slider_clicked_last() {
     let (area, _) = studio.sliders.iter().find(|(_, r)| *r == row).cloned().unwrap();
     studio.click(Point::new(area.stops[0], area.rect.min_y() + 4.0));
     studio.release();
-    assert_eq!(row.current(studio.draft.as_ref().unwrap()), 0);
+    assert_eq!(row.current(studio.draft().as_ref().unwrap()), 0);
     assert!(studio.edit_key(ViewerKey::Right));
-    assert_eq!(row.current(studio.draft.as_ref().unwrap()), 1);
+    assert_eq!(row.current(studio.draft().as_ref().unwrap()), 1);
     assert!(
         studio
             .edit_key_with(ViewerKey::Right, ui_components::KeyReach { word: false, extend: true })
     );
-    assert_eq!(row.current(studio.draft.as_ref().unwrap()), 3);
+    assert_eq!(row.current(studio.draft().as_ref().unwrap()), 3);
     for _ in 0..9 {
         studio.edit_key(ViewerKey::Right);
     }
-    assert_eq!(row.current(studio.draft.as_ref().unwrap()), 4, "its last stop");
+    assert_eq!(row.current(studio.draft().as_ref().unwrap()), 4, "its last stop");
     assert!(studio.edit_key(ViewerKey::Escape));
     assert!(!studio.edit_key(ViewerKey::Left), "let go");
 }
@@ -590,7 +597,7 @@ fn the_themes_to_start_from_are_filtered_and_chosen() {
     assert!(!has(&studio, &Hit::Base(0)) && !has(&studio, &Hit::Base(1)));
     let src = preview_of(click_on(&mut studio, Hit::Base(2)));
     assert!(src.contains("appearance = \"light\""), "{src}");
-    assert_eq!(studio.base, 2);
+    assert_eq!(studio.base(), 2);
     assert_eq!(studio.changes(), 0, "a new start: nothing changed");
 }
 
@@ -598,15 +605,15 @@ fn the_themes_to_start_from_are_filtered_and_chosen() {
 #[test]
 fn the_preview_shows_the_other_variant_of_a_theme_with_both() {
     let (mut studio, mut text, mut scene) = opened();
-    assert_eq!(studio.sibling(studio.input.as_ref().unwrap()), Some(3));
+    assert_eq!(studio.sibling(studio.input().as_ref().unwrap()), Some(3));
     assert!(has(&studio, &Hit::PreviewLight(true)));
     let _ = click_on(&mut studio, Hit::PreviewLight(true));
     assert!(studio.preview_light);
     studio.load_base(1);
     assert!(!studio.preview_light, "a new start shows its own");
-    assert_eq!(studio.sibling(studio.input.as_ref().unwrap()), Some(2));
+    assert_eq!(studio.sibling(studio.input().as_ref().unwrap()), Some(2));
     let alone = studio_with(("ocean", "Ocean"));
-    assert_eq!(alone.sibling(alone.input.as_ref().unwrap()), None);
+    assert_eq!(alone.sibling(alone.input().as_ref().unwrap()), None);
     let _ = (&mut text, &mut scene);
 }
 
@@ -651,8 +658,8 @@ impl ui_components::decorations::DecorationsProvider for Previewer {
 /// (frames at a loader's pace) only after input and while not asked to stand still.
 #[test]
 fn the_effects_performance_is_set_and_the_preview_moves_only_when_asked() {
-    ui_components::decorations::register(Arc::new(Previewer));
     let (mut studio, mut text, mut scene) = opened();
+    studio.decorations = Some(Arc::new(Previewer));
     show(&mut studio, &mut text, &mut scene, Category::Effects);
     for g in model::Global::ALL {
         assert!(studio.rows_at.iter().any(|(id, _)| *id == SettingId::Global(g)), "{g:?}");
@@ -737,13 +744,13 @@ fn the_backdrop_is_set_in_the_studio() {
     let src = previewed(&mut studio);
     let section = src.split("\n[backdrop]\n").nth(1).unwrap().split("\n[").next().unwrap();
     assert!(section.contains("blur    = 7") && !section.contains("opacity"), "{section}");
-    let (draft, base) = (studio.draft.clone().unwrap(), studio.base_draft.clone().unwrap());
+    let (draft, base) = (studio.draft().clone().unwrap(), studio.base_draft().clone().unwrap());
     assert!(rows::differs(style, &draft, &base) && rows::differs(blur, &draft, &base));
     assert!(model::modified(&draft, &base, &SettingId::Backdrop(BackdropRow::Blur)));
     paint(&mut studio, &mut text, &mut scene);
     assert!(has(&studio, &Hit::ResetRow(blur)));
     studio.reset_row(blur);
-    assert_eq!(studio.draft.as_ref().unwrap().backdrop.blur, None);
+    assert_eq!(studio.draft().as_ref().unwrap().backdrop.blur, None);
     // Another category: the preview's dialog goes.
     let _ = click_on(&mut studio, Hit::Category(Category::Syntax));
     assert!(!studio.backdrop_shown);
@@ -764,12 +771,12 @@ fn the_floating_glass_is_set_in_the_studio() {
     let src = previewed(&mut studio);
     let section = src.split("\n[floating]\n").nth(1).unwrap().split("\n[").next().unwrap();
     assert!(section.contains("opacity = 0.75") && section.contains("glass"), "{section}");
-    let (draft, base) = (studio.draft.clone().unwrap(), studio.base_draft.clone().unwrap());
+    let (draft, base) = (studio.draft().clone().unwrap(), studio.base_draft().clone().unwrap());
     assert!(model::modified(&draft, &base, &SettingId::Floating(FloatingRow::Opacity)));
     paint(&mut studio, &mut text, &mut scene);
     assert!(has(&studio, &Hit::ResetRow(opacity)));
     studio.reset_row(opacity);
-    assert_eq!(studio.draft.as_ref().unwrap().floating.opacity, None);
+    assert_eq!(studio.draft().as_ref().unwrap().floating.opacity, None);
 }
 
 /// A window too short for the settings: once they scroll (the bar shows), its thumb, pressed
@@ -822,7 +829,7 @@ fn an_effect_s_card_offers_its_menu_on_a_right_click() {
     assert_eq!(menu_ids(&entries), ["effect:duplicate:1", "effect:reset:1", "effect:remove:1"]);
     assert!(studio.context_menu(Point::new(1.0, 1.0)).is_none(), "nothing elsewhere");
     assert!(studio.command("effect:duplicate:1"));
-    assert_eq!(studio.draft.as_ref().unwrap().decorations.layers.len(), 4);
+    assert_eq!(studio.draft().as_ref().unwrap().decorations.layers.len(), 4);
     assert!(!studio.command("effect:shrink:1"));
 }
 
@@ -883,4 +890,15 @@ fn the_search_is_the_app_s_field_with_one_focus() {
     // The name pressed: the focus is its, the search's caret gone.
     let _ = click_on(&mut studio, Hit::Name);
     assert!(studio.editing_name() && !studio.editing_query());
+}
+
+/// Its menu is on the effect under the mouse, of the studio's own kind (plan 108).
+#[test]
+fn an_effects_menu_is_on_that_effect() {
+    use ui_components::Viewer as _;
+    let mut studio = crate::views::studio::Studio::default();
+    assert!(studio.menu_targets().is_empty());
+    studio.menu_on = Some(2);
+    let on = studio.menu_targets();
+    assert_eq!((on[0].kind, on[0].id.as_deref()), (EFFECT, Some("2")));
 }

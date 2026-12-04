@@ -7,7 +7,11 @@ fn result(path: &str) -> FileMatch {
 #[test]
 fn selection_moves_within_results_and_rows_hit() {
     let mut search = FileSearch::new(FileSearchStyle::default());
-    search.set_bounds(Rect::new(0.0, 0.0, 300.0, 44.0), Rect::new(0.0, 44.0, 300.0, 60.0), 1.0);
+    search.set_bounds(
+        Rect::new((0.0, 0.0), (300.0, 44.0)),
+        Rect::new((0.0, 44.0), (300.0, 60.0)),
+        1.0,
+    );
     search.field.set_text("a");
     search.set_results(PathResults {
         folders: Vec::new(),

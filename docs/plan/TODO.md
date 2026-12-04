@@ -5,6 +5,216 @@ făcute se șterg.
 
 ## Următorul (cerut)
 
+- **Redimensionarea cu un fișier mare deschis, cu împachetarea pornită (raportat 2026-12-04,
+  cu un profil): făcut, de verificat de utilizator.** Un JSON de 3 MB (58.000 de rânduri, 626
+  mai late de 200 de caractere, cel mai lung 43.000), *Wrap* pornit: la o redimensionare rapidă
+  CPU-ul urca mult. Profilul: `editor.text` lua 10,8 s din 14,3 s de CPU (~12,6 ms un cadru,
+  până la 53 ms), din împachetare: la o lățime nouă `WrapRows` împacheta din nou **toate**
+  rândurile late, la fiecare cadru. Acum (`editor_view/wrap.rs`, `rows.rs`):
+  - o lățime nouă nu citește textul: un rând lat e estimat din lățimea lui
+    (`ceil(lățime / coloane)`), marcat „estimat”;
+  - înainte de desen, rândurile arătate (și un ecran deasupra și dedesubt) sunt împachetate
+    exact, o dată (`WrapRows::settle`, `EditorView::settle_shown`); rândul de sus rămâne pe loc
+    (un rând de deasupra numărat din nou mută derularea cu el, nu textul de sub ochi);
+  - editările își numără exact rândurile lor, ca înainte.
+  - **comun tuturor** (cerut: „fix super global, total agnostic”): mecanismul e componenta
+    `ui_components::wrapped::WrappedRows` (estimare, `settle`, `anchor`, cât e încă estimat),
+    folosită de editor, compare (și istoricul local prin el), diff-ul Git și răspunsul HTTP
+    (care la streaming împacheta tot corpul la fiecare bucată venită); niciuna nu mai are
+    mecanismul ei;
+  - după review: cursorul (↑ ↓, Go to Line, căutarea) își numără întâi exact rândurile pe care
+    le traversează; derularea e rotunjită și limitată; cât e ținut cursorul barei, rândul de
+    sus nu mai e fixat; rândurile ascunse în regiuni pliate sunt sărite prin căutare binară;
+    când nu mai e nimic estimat, nu se mai face nimic.
+  Jurnalul (`log_view`) rămâne cu rândurile lui explicite: e limitat la 10.000 de linii și le
+  adaugă incremental.
+  Măsurat pe un fișier de aceeași formă (`measure_resize_rows`, release): **10,8 ms → 0,17 ms**
+  o lățime nouă (de ~63 de ori). **Rămas:** un `app·paint` de 689 ms o dată în profil, de găsit
+  ce desena atunci (de văzut într-un profil nou după schimbare).
+
+- **Totul agnostic, și în testele aplicației (cerut 2026-12-03, „mă refer la tot”): făcut,
+  comis (`109:`).** Plan 109: testele aplicației nu mai numesc niciun modul; cele de integrare stau
+  în `tests/integration/`; `check-deps` refuză orice alt loc. Pașii de snapshot rămân în
+  `src/snapshot/` (doar build-ul `--snapshot`).
+- **Graficele din tabelele Markdown (cerut 2026-12-03): făcut, comis (`108f:`).** Tabelele Markdown
+  erau luate drept CSV despărțit de `|`: rândul de aliniere intra în date, iar coloana
+  numerică devenea text. Acum, `data_tables::pipes` citește tabelele desenate cu bare
+  (Markdown, ieșirea consolelor de baze de date `+---+` / `---+---`, org-mode, RST): rândurile
+  de separare sărite, barele de margine scoase, `\|` păstrat. Un fișier `.md` dă fiecare tabel
+  dintre proză, și pe cele HTML scrise în el. „Open As › Chart” apare pe un `.md` care are un
+  tabel (primii 256 KB, din memorie) și pe un tabel selectat. Celelalte surse (JSON, YAML,
+  XML, CSV / TSV) erau corecte. Teste cu tabelul din cerere.
+- **„Show Git Log” pe un fișier (cerut 2026-12-03): reparat în parte.** Comenzile Git de
+  fișier oferite și în meniul arborelui (Compare with HEAD / Revision / Branch, Show History)
+  luau fișierul activ din editor, nu pe cel ales în arbore: din arbore lucrau pe alt fișier sau
+  pe niciunul. Acum iau ținta meniului (`handlers::target`, `with_target_file`: unul închis e
+  citit pe un worker), cu un test. De verificat cu utilizatorul dacă asta era cazul lui; dacă
+  fereastra Git îngustă ascunde lista commit-urilor, e o problemă separată de așezare.
+- **Majuscule / minuscule (cerut 2026-12-03): făcut peste tot, comis.** Edit › Change Case:
+  ⌘⇧U comută, ⌘⌥U majuscule, ⌘⌥⇧L minuscule (⌘⌥L e formatarea); pe selecții, fără selecție pe
+  cuvântul de sub cursor, un singur undo, Unicode corect. Prelucrările sunt o listă
+  (`kernel::transforms`), rulată de editor și de fiecare câmp de text: `ui_kit::EditableText`
+  dă comenzile de editare și prelucrările oricărui câmp (de un rând, de mai multe, al unui
+  modul), iar aplicația le duce într-un singur loc la câmpul cu tastatura
+  (`Workbench::field_command`).
+- **Gate-ul mai rapid (cerut 2026-12-03): făcut, comis.** Măsurat întâi (gate-ul singur,
+  pe macOS, 12 nuclee):
+
+  | Caz | Total | Compilarea testelor | Rularea testelor | Cel mai lent binar |
+  |---|---|---|---|---|
+  | nicio schimbare, înainte | 59 s | — | 43 s | `git` (infra) 26–36 s, serverele de limbaj 31,8 s |
+  | `kernel` atins, înainte | 135 s | 68 s | 51 s | `git` 36,4 s |
+  | aplicația atinsă, înainte | 70 s | 8 s | 45 s | `git` 34,4 s |
+  | nicio schimbare, după | **43–46 s** | — | **29–31 s** | aplicația 12,9 s |
+
+  Ce a fost:
+  - **folderul temporar al sistemului avea 276.947 de intrări**, lăsate de teste: un `git` care
+    își caută folderul (`getcwd`) îl citea intrare cu intrare, iar testele Git luau 19 s în
+    loc de ~2. `run-tests.py` dă acum fiecărui binar un folder temporar propriu, gol,
+    scurt și în afara depozitului (`/tmp/et-<rulare>/<n>`; pe Windows, al sistemului), șters
+    la final. Sub `target/` nu se putea: căile socket-urilor treceau de limita lor, iar
+    testele „proiect fără depozit” găseau depozitul nostru;
+  - **binarele cele mai lente pornesc primele** (timpii rulării de dinainte, în
+    `target/checks/test-times.json`): aplicația nu mai începe în spatele a sute de binare
+    scurte;
+  - **eticheta celor mai lente** spunea `infra` (numele folderului) pentru zeci de crate-uri;
+    acum spune pachetul și ținta (`db-mysql/matrix`), iar `CARGO_PKG_NAME` dat testelor e cel
+    din `Cargo.toml`.
+
+  **Fișierele lăsate de teste (cerut 2026-12-03): făcut.** Gate-ul spune ce lasă fiecare binar
+  în folderul lui temporar (`target/checks/leftovers.txt`): ~300 de foldere la început, două
+  acum (cache-ul lui Node, programul extern al serverelor; folderul modulului HTTP pentru un
+  `.http` deschis fără proiect: amândouă unul singur, refolosit). Cauzele:
+  - **teste care nu-și ștergeau proiectul**: `kernel::Scratch` (un folder cu id unic, șters
+    când e lăsat, și când testul pică); în aplicație, fereastra testului îl ține
+    (`Workbench::keep`) și îl șterge când e închisă;
+  - **ștergerea care se ciocnea cu un worker** al aplicației scriind încă în `.lumen/`
+    (indexul, sesiunea): `kernel::scratch::remove_all` încearcă din nou cât scrierile se
+    termină;
+  - **scrierile târzii care refăceau proiectul șters** (și pentru utilizator: un proiect șters
+    cât e deschis era făcut din nou, cu `.lumen/` în el): datele proiectului se scriu doar cât
+    proiectul există (`kernel::paths::make_project_dir`, folder cu folder sub rădăcină, niciodată
+    rădăcina; `files::write_atomic_into`, `storage::write_project_file`,
+    `remote_local::write_in_project`): indexul, sesiunea, fișierele recente, jurnalul serverelor
+    de limbaj, manifestul și mutările la distanță;
+  - **folderele comune ale unui proces de teste** (HOME-ul izolat, fișierele de încredere, ale
+    serverelor): `kernel::scratch::for_process` (`tests-<proces>/<fel>`), cele vechi de o oră
+    ale proceselor terminate șterse de primul test care cere unul (era scris de mână doar în
+    aplicație).
+
+  **Rămase:**
+  - **intrările deja lăsate** în folderul temporar al sistemului de rulările de dinainte
+    (~6.150, de șters cu acordul utilizatorului);
+  - de unificat și celelalte scrieri ale modulelor în `.lumen/` pe `make_project_dir` (consola,
+    datele, diagramele, HTTP, Symfony, marcajele): cele de azi erau doar cele găsite în teste;
+  - **teste instabile sub încărcare:**
+    - **reparat:** `workbench::code::insight::tests::literal_arguments_get_their_parameters_name_and_follow_the_edits`:
+      aștepta liniștea două pauze ale indiciilor (600 ms), cât e și pauza lentilelor, a căror
+      pornire cădea la marginea ferestrei; acum două pauze din cea mai lungă;
+    - testul editorului de diagrame `a_click_makes_the_usual_size_and_a_text_is_typed_at_once`
+      a picat o dată (singur trece mereu);
+    - `workbench::code::servers::tests::a_pinned_engine_outlives_modules_loaded_meanwhile`
+      (integrare, serverele de limbaj) a picat o dată: setările fixate (`settings::pin`)
+      găsite goale, alt test încărcând modulele în paralel (singur trece mereu);
+    - de păstrat jurnalul unui gate picat, ca să nu-l suprascrie următorul;
+  - cu `kernel` atins, compilarea testelor (68 s) rămâne cea mai mare parte: de măsurat
+    testele de integrare strânse într-un binar pe crate.
+- **Istoricul local: doar diferențele pe disk (cerut 2026-12-03): hotărât, rămâne cum e.**
+  Fiecare salvare păstrează fișierul întreg, comprimat cu gzip (`local-history/infra`); o
+  repetare a ultimei versiuni nu se păstrează, fișierele peste 2 MB sau binare nu intră, iar
+  limitele sunt 30 de zile și 200 de versiuni pe fișier. Utilizatorul a hotărât (2026-12-03):
+  comprimarea ajunge, fără diferențe. De redeschis doar dacă istoricul se dovedește mare pe
+  disk (atunci: versiuni întregi din loc în loc și diferențe între ele, un buget pe proiect,
+  măsurat înainte și după).
+
+- **Fișiere de sute de MB (și mai mari), deschise și folosite fără să se simtă (cerut
+  2026-12-03).** Azi un fișier peste 64 MB nu se deschide ca text („too large to edit”), iar
+  unul sub limită e citit întreg în memorie (rope-ul documentului) și unele lucruri îl parcurg
+  întreg pe firul interfeței. Măsurat (107): aparițiile cuvântului selectat, căutate prin tot
+  documentul la fiecare schimbare a selecției, costau 61 ms pe un jurnal de 60 MB (M2), iar pe
+  un device mai slab mai mult. De făcut un plan cu:
+  - **citirea pe ferestre:** fișierul nu se încarcă întreg; se citește doar fereastra din jurul
+    a ce se vede (plus o margine), din fișierul mapat sau pe bucăți. Un index al începuturilor
+    de rând, făcut o dată pe un worker, păstrat compact și făcut treptat, ca primul ecran să
+    apară imediat;
+  - **derularea, selecția, căutarea** pe acest model: selecția ține doar capetele (offset-uri),
+    copierea unei selecții uriașe se face în flux, căutarea și aparițiile pe un worker, pe
+    bucăți, cu rezultatele venite treptat;
+  - **editarea** unui fișier mare: un strat de modificări peste fișierul citit (piece table),
+    salvarea în flux printr-un fișier temporar;
+  - **ce se oprește** pentru un fișier foarte mare (evidențierea sintaxei pe tot fișierul,
+    indexarea, verificările) și ce rămâne doar pe fereastra vizibilă;
+  - **măsurători** cu `EDITOR_SNAPSHOT_FRAMES` (+ `_DRAG`) pe 100 MB, 500 MB și 2 GB: memoria,
+    timpul până la primul ecran, cadrele la derulare și selecție.
+
+- **Meniul de click dreapta din arborele proiectului (cerut 2026-12-03): făcut, comis
+  (`108:`).** Secțiuni noi în contract (`MenuSection::Reveal`, `MenuSection::Disk`):
+  - „Reveal in Finder” și „Analyze Size” (fost „Analyze Folder Sizes”) într-un grup al lor;
+  analiza merge și pe un fișier (folderul lui, fișierul printre cele de lângă el);
+  - „Reload from Disk” ultimul, după submeniurile modulelor (`EntriesRequest::ReadAgain`):
+  folderul ales și ce e încărcat sub el, recitite pe firul de listare, ce e deschis rămâne
+  deschis; cu un test.
+- **Duplicări de adunat, cu tiparele cunoscute (cerut 2026-12-03).** Găsite și pornite:
+  - **gărzile de folder temporar din teste — făcut:** 17 scrise de mână (`TempDir`,
+    `Scratch`, fiecare cu `Drop`-ul ei) sunt acum `kernel::Scratch` (`new`, `short` pentru
+    socket-uri, `adopt` pentru un folder făcut de apelant);
+  - **drumul spre datele proiectului — făcut:** cele 30 de locuri numesc folderul prin
+    `kernel::paths::project_data(root)`; scrierile care își făceau folderul (grilele,
+    consolele, sursele de date, istoricul interogărilor, nivelurile și framework-urile
+    proiectului, marcajele, diagramele) trec prin `storage::Place` / `make_project_dir`: nimic
+    nu mai reface un proiect șters;
+  - **prelucrările de text — făcut:** `kernel::Text`, o interfață fluentă
+    (`Text::of(t).one_line().without_controls().limit(100)`): pe un rând, fără caractere de
+    control sau invizibile, limitat (simplu, cu `…`, la mijloc), slug, PascalCase, snake,
+    majuscule; prelucrările din meniu sunt făcute din pașii lui, iar ajutoarele scrise de mână
+    (titlurile sesiunilor și ale agenților, numele de procese și de foldere, slug-urile HTTP și
+    remote, componentele Vue, datele web) îl folosesc;
+  - **așteptările din teste — făcut:** `kernel::eventually`, cu `Wait` fluent
+    (`Wait::up_to(…)` / `Wait::till(termen comun)`, `.every(pas)`, `.for_(ce)` / `.saying(|| …)`
+    scris abia la eșec, apoi `.until`, `.surely`, `.found` (valoarea), `.holds` (o fereastră de
+    liniște), `.steady` (o muncă ce se liniștește), `.frames` (cadre lăsate să meargă)); toate
+    buclele de așteptare din teste trec prin el, iar depozitul fals care blochează așteaptă la
+    o barieră (`kernel::sync::Gate`), nu într-o buclă. **Rămas:** ~135 de pauze voite (timpul
+    real al unei pauze a aplicației) — planul 110 (un ceas al testelor, împins înainte), și
+    testul canalului motorului web (`web-host-core`, un program construit separat, fără
+    `kernel`), care are deja limită și mesaj;
+  - **animațiile noi — aprobate 2026-12-04, de făcut:** panourile (laterale, cel de jos)
+    alunecă la deschidere și închidere; lista de completări și listele de alegere apar scurt;
+    nodurile arborelui se desfac lin, un tab nou își face loc lin; notificările intră cu o mică
+    revenire (`look::ARRIVE`), rândurile unei liste noi apar pe rând, foarte scurt. Duratele
+    ferestrelor care apar (90–160 ms în 14 locuri) trec pe 2–3 tokenuri. Durata zero e instant
+    peste tot (`look::INSTANT`): o zonă care nu vrea animație o spune așa. De gândit: o setare
+    „mai puțină mișcare” care face toate tokenurile instant;
+  - **animațiile — făcut:** `kernel::anim/` (un fișier pe idee: curbele, `Motion` fluent,
+    `Tween`, `Appear`, `Fade`, `Attention`, `Spring`, tokenurile `look`), oferit și ca
+    `ui_components::anim`; animațiile scrise de mână (graficele, notificările, splitter-ul, bara
+    de stare, cursorul, splash-ul, bara de derulare care se ascunde, cele două `smoothstep` ale
+    modulelor) îl folosesc, cu aceleași curbe și timpi. Ghidul: `docs/ui/components/anim.md`.
+
+- **`xtask`: ce e și dacă trebuie împărțit pe module (cerut 2026-12-03, de discutat mai încolo).**
+  `xtask/` e programul de unelte ale proiectului (`cargo xtask …`): verificările arhitecturii
+  (`check-deps`: straturile, modulele care nu se cunosc, semnăturile, fișierele lungi, statics),
+  generarea părții aplicației din `modules.toml` (`cargo xtask modules`), datele limbajelor
+  (`php-stubs`, `web-data`). Nu intră în aplicație. Întrebarea utilizatorului: ar trebui ca ce
+  ține de un modul (datele lui, verificările lui) să stea în modul? De pregătit pentru discuție:
+  ce face fiecare comandă, ce ar putea trece în modulul ei (de pildă generarea stub-urilor PHP
+  lângă `languages/php`) și ce trebuie să rămână al proiectului (verificările care privesc toate
+  modulele).
+
+- **Structura folderelor din `crates/`, regândită (cerut 2026-11-29)**, după ce se termină
+  planul 102. Întâi **doar un plan pe disk**, cu o analiză foarte bine făcută, fără nicio
+  implementare: grupuri mai clare și mai ușor de urmărit, în ideea de module (ca `modules/`),
+  inclusiv unde stă `crates/language-server` și ce nume ar trebui să aibă, plus `app`,
+  `services`, `kernel`, `platform`, `render`, `ui`, `domain`, `infra` puse una lângă alta.
+  Și **aceeași idee în interiorul crate-urilor** (cerut 2026-11-29: „nu-mi plac
+  `tool_windows`, nu merge `workbench/tool/windows`… aceeași idee peste tot”): un nume compus
+  care repetă un prefix devine un folder al subiectului (`tool_windows` / `tool_panel` →
+  `tools/{windows,panel}`, `editor_toolbars` / `editor_keys` → `editor/…`, `project_*` →
+  `project/…`), o regulă scrisă pentru tot proiectul (crate-uri, foldere, fișiere), lista
+  completă a redenumirilor în plan; mutările doar cu `git mv`, câte un commit care doar mută.
+  **Planul e scris:** `docs/plan/103-structura-crates.md` (2026-11-30); de implementat doar când
+  spune utilizatorul.
+
 - **Un singur motor web peste tot, desenat de noi** (cerut 2026-11-24: „prefer să avem o
   soluție generală peste tot […] parte din ce desenăm”). Planul:
   `docs/plan/99-motor-web-chromium.md` (Chromium prin CEF, desenat în afara ecranului ca
@@ -26,6 +236,7 @@ făcute se șterg.
   pe Windows stratul plutitor rămâne o fereastră popup.
 
 - **Windows: decupajele urâte peste pagina motorului web** (raportat 2026-11-23, cu captură).
+  **Pare rezolvat** (utilizatorul, 2026-12-03); de închis după o verificare pe Windows.
   Privește doar motorul sistemului (rezerva fără motorul nostru): paginile motorului nostru
   sunt desenate de aplicație, fără decupaje.
   Peste editorul de diagrame (o pagină a motorului web al sistemului), pastilele de resurse
@@ -80,7 +291,8 @@ făcute se șterg.
     program pornit se poate redenumi), așteptarea procesului fără PowerShell, aplicația
     pornită din nou dacă instalarea nu se termină.
 
-- **Windows: „leak detected” la închidere** (văzut în jurnal 2026-11-24, DX12). La
+- **Windows: „leak detected” la închidere** (văzut în jurnal 2026-11-24, DX12). **Pare
+  rezolvat** (utilizatorul, 2026-12-03); de închis după o verificare a jurnalului pe Windows. La
   închiderea ferestrei, alocatorul de memorie GPU al DX12 spune că mai erau blocuri
   alocate (`leak detected`, zeci de linii `WARN` cu ținta `log`). Nu e o scurgere cât
   rulează: apare când dispozitivul GPU e lăsat înaintea unor resurse (texturi, buffere).
@@ -94,7 +306,8 @@ făcute se șterg.
     tot apar, ce resursă rămâne (texturile atlaselor, straturile ferestrei, contextul făcut
     dinainte).
 
-- **Windows: „Open with” deschide altă instanță a aplicației** (raportat 2026-11-23). Un
+- **Windows: „Open with” deschide altă instanță a aplicației** (raportat 2026-11-23). **Pare
+  rezolvat** (utilizatorul, 2026-12-03); de închis după o verificare pe Windows. Un
   fișier deschis cu „Open with” → aplicația, apoi alt fișier la fel: se deschide o
   aplicație nouă, în loc să ajungă la cea care rulează (`instance::claim`). Instanța e
   găsită după un hash FNV al drumului executabilului (`executable_tag`, după
@@ -376,6 +589,206 @@ făcute se șterg.
   opționale (`[remote] show_permissions`).
 
 
+## „Aplică acum”, pagina Module și meniul (cerut 2026-12-01) — **făcut**
+
+- **Fereastra „blocată” după „Aplică acum”:** nu era blocată de tot. Proiectul se redeschidea
+  înainte ca fereastra nouă să deseneze ceva, iar deschiderea a ținut 3,9 s pe firul interfeței
+  (955 ms și la o deschidere obișnuită; în proiectul de probă, 8,6 ms). Pe ecran rămânea între
+  timp ultimul cadru, cu modalul „Quitting”. **Făcut:** fereastra nouă desenează întâi un cadru,
+  apoi își redeschide proiectul (`AppWindows::reopen_after_frame`). Modalul de oprire spune „Se
+  aplică modulele”, nu „Se închide aplicația”. Un pas al deschiderii care ia peste 50 ms e scris
+  în jurnal cu numele lui din cod („a step of opening a project was slow”), iar un serviciu al
+  proiectului cu tipul lui.
+- **Cauza adevărată a ferestrei „agățate” (găsită 2026-12-01 în jurnal și cu `sample`):** firul
+  interfeței era liber (în bucla de evenimente, 0% CPU), iar clicurile ajungeau (un fișier s-a
+  deschis între timp). Ecranul însă nu se mai schimba. Aplicația făcută din nou își crea o
+  suprafață GPU nouă pe aceeași fereastră, iar pe macOS stratul vechi rămânea deasupra cu
+  ultimul lui cadru (modalul „Quitting”, apoi setările). **Făcut:** renderer-ul ferestrei și
+  stratul plutitor trec de la aplicația veche la cea nouă (`EditorApp::hand_drawing` /
+  `take_drawing`; `window_opened` îl folosește pe cel primit). Nu țin de module, deci nu sunt
+  refăcute. Are test: același renderer, nimic lăsat în urmă.
+- **Deschiderea lentă a proiectului (1,6 s, găsită de jurnal):** `RemoteService` citea parola
+  conexiunii din keychain-ul sistemului pe firul interfeței. **Făcut:** conectorul o citește la
+  prima conectare, pe firul conexiunii (`session::stored_connector`, `Lazy`). Are test: nimic
+  citit înainte de conectare, făcut o singură dată.
+- **Banda „Aplică acum”:** deasupra paginii Module, fixă la derulare, cât așteaptă o schimbare:
+  câte schimbări nu sunt aplicate, ce face aplicarea, butonul. Nimic de sub ea nu ia mouse-ul.
+  E din componente: `ds::surface`, `ds::tone_band` (nou, banda de pericol e un caz al ei, cu
+  aceiași pixeli), `ds::icon_tile`.
+- **Modulele pe grupuri:** sub titlurile de grup ale listei din stânga (`form::nav_caption`),
+  în ordinea în care vin. Grupul e folderul modulului (`crates/modules/<grup>/…`), scris de
+  `cargo xtask modules` în înregistrare (`add(…, (target, group))`), dus de
+  `ModuleReport::group`. Nume în texte (`settings.module_group_*`), altfel numele folderului.
+- **Meniul (drawer-ul) puțin mai repede:** alunecarea 160 → 130 ms, schimbarea submeniului
+  110 → 85 ms, pauzele de hover 70 → 55 ms și 300 → 250 ms. Aceleași efecte.
+
+## Probleme întâlnite în lucru (notate 2026-12-01, de rezolvat la final)
+
+- ~~**Toate vederile organizate la fel** (cerut 2026-12-01, după 102g)~~ — **făcut:** în toate
+  cele 71 de vederi, `impl`-urile capabilităților stau în copilul `capabilities.rs`, iar un
+  `paint` mai lung de 15 linii e `paint_view` în copilul `paint.rs` (adăugat la cel existent,
+  unde era); `impl Viewer` rămâne în fișierul vederii și doar îl cheamă. Ajutoarele de desen
+  folosite numai de `paint` au rămas unde erau (de mutat când se lucrează la vedere, la 104).
+
+- **Indexul CodeGraph e vechi:** încă arată drumurile de dinainte de planul 103
+  (`crates/app/…`, `crates/domain/vcs/vcs/…`), iar serverul lui nu s-a conectat în sesiune.
+  De refăcut indexul (decizia utilizatorului).
+- **Un folder `.lumen` în `crates/modules/`:** datele editorului pentru un proiect deschis
+  chiar acolo. E ignorat de git, dar orice parcurgere a folderelor de module îl vede (testul
+  titlurilor de grup a trebuit să sară peste folderele ascunse). De șters, și de văzut dacă alte
+  parcurgeri din xtask sau din teste îl ocolesc.
+- ~~**Un test instabil sub gate:** `…insight::tests::literal_arguments_get_their_parameters_name_and_follow_the_edits`~~
+  — **făcut:** aștepta exact „+1” calcul, iar sub sarcină unul în plus (indexul ajungând
+  editarea) trecea de el și așteptarea nu se mai termina; acum „cel puțin unul”, apoi niciunul
+  pe cadru.
+- **Build-ul cu snapshot dă un avertisment de linker:** `__eh_frame section too large (max
+  16MB) to encode dwarf unwind offsets` (macOS, debug). Nu strică nimic azi, dar binarul de
+  debug e mare (~300 MB). Dependențele sunt deja fără debug (`debug = false`), iar crate-urile
+  noastre au doar `line-tables-only`: tabela de unwind e mare din cauza mărimii codului, nu a
+  setărilor. Afectează doar backtrace-urile din build-ul de debug; rămâne de văzut la 104 (mai
+  multe crate-uri nu schimbă mărimea binarului).
+- ~~**`scripts/ui-snapshots.sh` scrie în `$TMPDIR/ui-snapshots`**~~ — **făcut:**
+  `SNAPSHOT_WORK=<folder>` îi dă alt folder de lucru.
+- ~~**Lista fișierelor lungi nu blochează singură scăderea**~~ — **făcut:** un fișier listat
+  care s-a scurtat, dar e tot lung, cere numărul nou în listă (`check-deps`), deci nu mai poate
+  crește la loc nevăzut.
+
+## Review-ul complet al branch-ului `modularity` (2026-12-01)
+
+Șapte zone, fiecare commit citit (cele de mutări verificate mecanic, linie cu linie).
+**Reparate**, fiecare cu testul ei:
+- **Reîncărcarea modulelor (primul review, pe commit-urile recente):**
+  - firul de eliberare se putea bloca pentru totdeauna, dacă oprirea cădea înainte de
+    așteptarea lui (`wait_for_change`);
+  - ferestrele doar cu fișiere reveneau goale (fiecare își ține acum proiectul sau fișierele);
+  - programele detașate rămâneau în viață (sunt luate și oprite ca la Quit);
+  - un modul cu panic la încărcare lăsa fereastra înghețată (bucla e trezită oricum, după ce
+    firul și-a lăsat canalul);
+  - o fereastră fără aplicație nu se mai putea închide (se închide la primul ei eveniment);
+  - o fereastră apărută în timpul reîncărcării primea modulele vechi (își așteaptă aplicația
+    din încărcarea nouă);
+  - banda „Aplică acum” lăsa câmpurile de sub ea să ia clicul (e verificată prima);
+  - banda avea mărimi scrise ca numere (acum `ds::button_size` și constante);
+  - titlul unui grup fără text tradus era făcut în cod (un test cere textul în ambele limbi
+    pentru fiecare folder de module).
+- **Serverul MCP pornea fără unelte** (la pornire și după „Aplică acum”): setările se aplică
+  înaintea lui `joined`. Uneltele sunt cerute acum încărcării la fiecare mesaj.
+- **Citirile `.env` din PHP:** ale lui Symfony (`env()`) le înlocuiau pe ale modulului `.env`
+  (`getenv`, `$_ENV`, `$_SERVER`). Acum sunt păstrate toate, fiecare o dată.
+- **Node-ul serverelor de limbaj** rămânea setat pentru unelte după oprirea modulului
+  (`deactivate` îl lasă).
+- **Copiile de imagini** lăsate (ele sau sursa lor) rămâneau pentru totdeauna în lista de
+  așteptare a renderer-elor.
+- **Editarea unei celule** citea folderul driverelor externe pe firul interfeței (editorii
+  externi sunt luați doar din ce e citit deja).
+- **Duplicatele** din datele serverelor de limbaj și din apelurile PHP erau scoase doar dacă
+  erau vecine.
+- **`check-deps`:** nu prindea statics într-o structură sau un tablou al lor, nici un `Condvar`
+  singur (cinci găsite, marcate cu motivul), iar „not process-wide” trecea drept marcă.
+  `new-module` refuză un nume de pachet deja luat, iar compararea înregistrării nu mai pică pe
+  un checkout cu CRLF.
+- **Mărunte:** link-uri de documentație moarte, un drum vechi în ghidul UI, un `impl` gol, un
+  parametru `_mods` folosit, aliasul `tool_window` / `tool_panel` rămas din greșeală.
+
+- **Ultima zonă (reîncărcarea și munca din 1.12), reparate:**
+  - Keep awake oprit cu „Aplică acum” ținea calculatorul treaz și firul lui mergea mai departe
+    (`deactivate` face ce face modul „Oprit”);
+  - un modul oprit își ținea datele în memorie până la ieșire (stub-urile PHP, modelul de
+    căutare): oprirea încărcării le lasă, ca „Clear and Rebuild Caches”, iar citirea în avans
+    a încărcării vechi se oprește;
+  - un „Aplică acum” anulat lăsa în urmă ce ținea fereastra, iar o reîncărcare de mai târziu,
+    cerută din altă fereastră, îi redeschidea proiectul vechi. Și închiderea întrebării cu ×
+    uita acum cererea;
+  - firul de eliberare putea distruge încărcarea veche sub lacătul semnalului (citește acum
+    doar un semnal al lui).
+
+**Lăsate, cu motiv:**
+- ~~„Aplică acum” oprea și gazda motorului web~~ — **făcut (2026-12-01):** atât oprirea de la
+  plecarea ferestrelor, cât și modalul de oprire (cu o singură fereastră) iau doar ce au pornit
+  programele proiectelor (`left_behind::project_programs`: terminalele, serverele, agenții, în
+  folderele lor). Ale aplicației, cum e gazda motorului web, rămân pentru încărcarea nouă, ca
+  aplicația.
+- Neverificat: dacă macOS dă un cadru unei ferestre minimizate (altfel proiectul ei se
+  redeschide abia când e arătată).
+- Focus mode se oprește la „Aplică acum”: e starea modulului, iar o încărcare nouă e ca o
+  pornire (repornirea de dinainte făcea la fel).
+- Lista fișierelor lungi nu blochează singură scăderea (un fișier scurtat poate crește la loc
+  până la numărul vechi): lista e goală acum, deci nu mai e nimic de urmărit.
+- ~~Testul `app_wide` aștepta „cel puțin” atâtea treziri~~ — **făcut (2026-12-01):** în testele
+  crate-ului, trezitorul e al fiecărui fir (ca focusul de adormire), iar testul numără din nou
+  exact.
+- Ce înregistrează un modul înaintea unui `activate` care eșuează rămâne (niciun modul de azi nu
+  eșuează după ce înregistrează).
+- Un driver extern cu id-ul unuia al aplicației: factory-ul e lăsat fără să se spună în jurnal,
+  dar editorii lui de valori rămân oferiți (efect mic).
+- Textele modulelor legate prin `module_texts()` sunt verificate doar în binarul de test (nu și
+  pe Windows MSVC sau cu LTO).
+
+## „Sleep Now” citește focusul întregului proces (găsit 2026-12-01) — **făcut**
+
+- `ui_components::sleep::FOCUSED` e al procesului: vederea desenată ultima cu tastatura, din
+  orice fereastră. Comanda „Sleep Now” a unei ferestre se uită la ea, deci cu două ferestre cu
+  câte un terminal poate răspunde după celălalt. Varianta per fir de test (`cfg(test)`) se aplică
+  doar în testele lui `ui-components`, nu și în ale aplicației, unde testul
+  `a_program_runs_in_a_terminal_tab_of_the_editor` pica uneori sub gate (rulează acum singur, cu
+  `alone`). **Făcut:** focusul e ținut pe proiect (al ferestrei), iar comanda cere focusul
+  proiectului ferestrei ei (`sleep::focused(project)`). O vedere care nu-și știe proiectul
+  rămâne a oricărei ferestre. Editorul de diagrame își primește proiectul cu datele de
+  deschidere (`OpenData::project`, `SleepPart::set_project`). Testul terminalului rulează din
+  nou cu celelalte.
+
+## Test instabil găsit la gate (2026-11-30) — **făcut**
+
+- `web-host-core`, `server::tests::commands_before_the_greeting_are_ignored_and_a_second_one_opens_nothing_twice`:
+  rămânea blocat pentru că testul e singurul fir care servește serverul. `until(…, |_| true)`
+  servea o singură dată (10 ms), iar citirea evenimentului care urma aștepta la nesfârșit o
+  comandă pe care serverul nu apucase să o citească. **Făcut:** `App::event` servește serverul
+  cât așteaptă, cu un termen (10 s). 15 rulări la rând trec.
+- `web-engine`, `connection::tests::a_host_ending_is_waited_out_and_another_started`: scriptul
+  scris pe loc de test pornește încet prima dată (sistemul se uită la un program nou), mai mult
+  decât cele 500 ms de grație date gazdei pornite ca să cedeze. Reprodus cu 24 de copii în paralel
+  chiar după build. **Făcut:** grația e în `Waits` (`end_grace`, aplicația păstrează 500 ms), iar
+  testele cu programe scrise pe loc dau 10 s. 48 de rulări în paralel trec.
+
+## Textele unui modul care uneori nu ajung în binar (găsit 2026-11-30) — **făcut**
+
+- Cauza: un crate e o arhivă, iar linker-ul trage din ea doar fișierele obiect la care ajunge o
+  referință. Statics-urile `linkme` ale lui `i18n::module_texts!` lipseau când unitatea lor de
+  compilare nu era atinsă. **Făcut:** macro-ul dă și `module_texts()`, care le numește. Înregistrarea
+  scrisă din `modules.toml` (`cargo xtask modules`) o cheamă pentru fiecare modul cu texte
+  (`locales/` lângă `Cargo.toml`), sub feature-ul lui. Testul aplicației cere ca fiecare modul cu
+  texte să fie numit acolo, deci rulat și singur (`-p app`) trece. `agent-chat` nu e un modul
+  înregistrat: aplicația îl folosește doar în snapshot, unde îl trage codul lui.
+
+## O funcție de 734 de linii (găsit la 102k, 2026-11-30) — **făcut**
+
+- `http-client/src/editor/paint/whole.rs`, `RequestEditor::paint_editor`: acum înșiră pașii
+  (`halves`, `paint_top_row`, `paint_tab_strip`, `paint_tab_content`, `paint_response`,
+  `paint_seam`, `paint_open_list`). Toți desenează cu un singur `Pen` (scena, textul, iconurile,
+  `ds`, zonele de clic și tooltip-urile cadrului), iar tab-urile au metodele lor
+  (`whole/tabs.rs`, `TabPen`). Fiecare pas desenează în același strat ca înainte, deci pixelii
+  rămân aceiași. Cel mai lung pas, rândul de sus, are ~85 de linii.
+
+## Desenul de mână, verificat (2026-11-30)
+
+Am căutat în module controalele desenate direct din primitive (un dreptunghi rotunjit cu un icon
+sau o zonă de clic lângă el, fără o componentă `ds::`). Funcțiile cu nume de controale
+(`icon_button`, `paint_search`, `paint_tab`) folosesc deja componentele comune.
+
+- **Făcut:** semnul colorat din stânga unui rând sau al unui card (culoarea unei surse, gravitatea
+  unei constatări) era desenat de mână în patru locuri (fereastra bazelor de date, panoul
+  Services, lista surselor, constatările profilului). Acum e `ds::side_mark`, cu test și cu
+  rândul lui în `.claude/rules/ui-components.md`.
+- **Făcut după (2026-11-30):** placa cu icon din antet (fereastra de salt la consolă și meniul de
+  alegere: aceeași, de două ori) e `ds::icon_tile`; banda în culoarea de pericol (previzualizarea
+  ștergerilor, confirmarea din consolă, procesul încheiat din Task Manager) e `ds::danger_band`.
+  Ambele cu aceiași pixeli, cu teste, în ghidul UI și în reguli.
+- **Lăsat:** panoul „fără efecte” din studio-ul temelor e unic și așezat altfel decât
+  `ds::empty_state` (cardul, iconul, titlul, rândul la alte înălțimi). Mutat pe componentă, s-ar
+  schimba pixelii, așa că rămâne cum e până mai apare unul la fel.
+- **Desen de conținut, nu controale** (rămân cum sunt): cardurile planșei (`insight/canvas`), harta
+  diferențelor din comparație, previzualizările din studio-ul temelor, graficul profilului.
+
 ## Rămase din planurile 43–55
 
 - **LSP (43, 46):** CPU-ul în repaus al phpactor (timerele lui); phpactor pe un Windows real;
@@ -448,6 +861,20 @@ Rămâne:
   - **Lăsat (risc mediu):** indexul de căi actualizat parțial; textul documentelor ținut o
     singură dată pentru serverele de limbaj; comparatorul cu un text pe parte; temele încărcate
     la nevoie; stratul plutitor lăsat cât nu plutește nimic.
+  - **Cântărite din nou (2026-12-01), hotărât să rămână cum sunt:**
+    - *temele la nevoie:* cele 30 de teme se încarcă în **2,7 ms** (release), iar lista lor
+      ține ~14 KB plus textele lor (împrumutate din binar, 204 KB). Alegătorul de teme le cere
+      oricum pe toate, deci nu e nimic de câștigat;
+    - *indexul de căi parțial:* e deja leneș. Evenimentele doar îl marchează vechi, iar
+      refacerea se face pe firul `file-index` la următoarea folosire, cel vechi servind între
+      timp. O actualizare parțială ar scuti doar o parcurgere care nu atinge interfața, dar
+      ar trebui să urmeze regulile `.gitignore` schimbate și marcajele;
+    - *stratul plutitor:* ține doar cât e o pagină pe ecran, iar imaginile lui sunt deja
+      eliberate ca ale ferestrei (iterația a șaptea). Făcut din nou la fiecare popover,
+      ar întârzia primul cadru a ce plutește peste pagină, adică s-ar schimba ce se vede;
+    - *textul pentru servere și comparatorul:* copiile țin cât documentele deschise (de
+      obicei KB), iar comparatorul doar cât e deschis. Câștigul e mic față de riscul de a
+      strica sincronizarea incrementală cu serverele.
 
 - **Profilare și recenzii (2026-11-12)** — un proiect de probă cât unul Laravel real:
   3.200 de fișiere PHP proprii, 20.000 în `vendor/` (20 de pachete, cu `composer.json`),

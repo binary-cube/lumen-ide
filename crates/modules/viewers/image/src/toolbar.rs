@@ -4,6 +4,7 @@
 use kernel::{Point, Rect};
 use text_layout::Font;
 use ui_components::Painter;
+use ui_components::ds::Pen;
 use ui_components::ds::{self, ButtonKind, ButtonSpec, Tone};
 use ui_kit::{centered_baseline, draw_text};
 
@@ -66,7 +67,12 @@ impl Toolbar {
         std::mem::replace(&mut self.hover, now) != now
     }
 
-    pub fn paint(&mut self, bounds: Rect, zoom: u32, can_save: bool, s: f32, painter: Painter<'_>) {
+    pub fn paint(
+        &mut self,
+        (bounds, s): (Rect, f32),
+        (zoom, can_save): (u32, bool),
+        painter: Painter<'_>,
+    ) {
         let Painter { text, scene, palette, icons } = painter;
         let px = |v: f32| (v * s).round();
         let (bw, bh) = (px(ds::button_size::ROOMY), px(ds::button_size::LARGE));
@@ -80,14 +86,15 @@ impl Toolbar {
         let separators = GROUPS.len() - 2;
         let width = count as f32 * bw + label_w + separators as f32 * (gap + px(1.0)) + 2.0 * pad;
         let bar = Rect::new(
-            (bounds.min_x() + (bounds.size.width - width) / 2.0).round(),
-            bounds.min_y() + px(12.0),
-            width.round(),
-            bh + 2.0 * pad,
+            (
+                (bounds.min_x() + (bounds.size.width - width) / 2.0).round(),
+                bounds.min_y() + px(12.0),
+            ),
+            (width.round(), bh + 2.0 * pad),
         );
         let layer = scene.push_layer(Some(bounds));
         let ctx = ds::Ctx::new(palette, s);
-        ds::surface(layer, &ctx, bar, ds::Elevation::Low, 10.0);
+        ds::surface((layer, &ctx), bar, (ds::Elevation::Low, 10.0));
         self.buttons.clear();
         let mut x = bar.min_x() + pad;
         let top = bar.min_y() + pad;
@@ -95,15 +102,18 @@ impl Toolbar {
             if g == 1 {
                 // Zoom percentage, between − and +.
                 let lx = (x + (label_w - label.width) / 2.0).round();
-                draw_text(layer, &label, lx, centered_baseline(top, bh, &metrics), palette.text);
+                draw_text(
+                    layer,
+                    (&label, (lx, centered_baseline(top, bh, &metrics)), palette.text),
+                );
                 x += label_w;
             } else if g > 1 {
                 x += gap / 2.0;
-                ds::divider_vertical(layer, &ctx, x, top + px(6.0), top + bh - px(6.0));
+                ds::divider_vertical((layer, &ctx), x, (top + px(6.0), top + bh - px(6.0)));
                 x += gap / 2.0 + px(1.0);
             }
             for &(tool, icon, label, command) in *group {
-                let r = Rect::new(x, top, bw, bh);
+                let r = Rect::new((x, top), (bw, bh));
                 let enabled = tool != Tool::Save || can_save;
                 let mut spec = ButtonSpec::new(ButtonKind::Ghost)
                     .icon(icon)
@@ -112,7 +122,7 @@ impl Toolbar {
                 if tool == Tool::Save {
                     spec = spec.tone(Tone::Accent);
                 }
-                ds::button(layer, text, icons, &ctx, r, spec);
+                ds::button(&mut Pen { layer, text, icons, ds: &ctx }, r, spec);
                 self.buttons.push((r, tool, label, command, enabled));
                 x += bw;
             }

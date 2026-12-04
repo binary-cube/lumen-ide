@@ -4,6 +4,7 @@
 use super::*;
 use ui_components::control::Controls;
 use ui_components::ds::Ctx;
+use ui_components::ds::Pen;
 
 /// `field` drawn as the view draws it (`focused`: its caret).
 fn painted(field: &mut SearchField, focused: bool) {
@@ -12,8 +13,12 @@ fn painted(field: &mut SearchField, focused: bool) {
     let mut layer = render_api::Layer::default();
     let mut text = text_layout::TextSystem::new();
     let icons = icons::Icons::builtin();
-    let area = Rect::new(0.0, 0.0, 200.0, 30.0);
-    field.paint(&mut layer, &mut text, &icons, &ctx, (area, focused), "Filter");
+    let area = Rect::new((0.0, 0.0), (200.0, 30.0));
+    field.paint(
+        &mut Pen { layer: &mut layer, text: &mut text, icons: &icons, ds: &ctx },
+        (area, focused),
+        "Filter",
+    );
 }
 
 #[test]

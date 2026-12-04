@@ -6,25 +6,16 @@ impl ProfileView {
     /// The profile's tables' statistics read in the background, if they aren't known and
     /// weren't asked for (once).
     pub(super) fn ask_stats(&mut self) {
-        if self.stats_asked {
-            return;
-        }
-        let known = self.facts.as_ref().is_some_and(|f| f.tables.iter().any(|t| t.stats.is_some()));
-        let (Some(runner), Some(id)) = (self.runner.clone(), self.report().map(|r| r.profile.id))
-        else {
-            return;
-        };
-        self.stats_asked = true;
-        if !known {
-            runner.load_table_stats(id);
-        }
+        self.read.send(ProfileMessage::AskStats);
+        self.read.drain();
     }
 
     /// The tables' view made again when its profile, its facts or the findings shown
     /// changed.
     pub(super) fn rebuild_tables(&mut self, report: &Arc<ProfileReport>, width: f32) {
-        let facts_key = self.facts.as_ref().map_or(0, |f| Arc::as_ptr(f) as usize);
-        let key = (report.profile.id, facts_key, self.shown_generation);
+        let facts_key =
+            self.read.model().facts.get().as_ref().map_or(0, |f| Arc::as_ptr(f) as usize);
+        let key = (report.profile.id, facts_key, self.read.model().shown_generation);
         if self.tables_made == Some(key) {
             let fit = crate::profile::tables::fitting(&self.tables_built.cols, width);
             if fit != self.tables_fit {
@@ -39,8 +30,7 @@ impl ProfileView {
         }
         let first = self.tables_made.is_none_or(|m| m.0 != report.profile.id);
         let flavor = self
-            .runner
-            .as_ref()
+            .runner()
             .and_then(Runner::dialect)
             .map_or(database::sql::Flavor::Postgres { version: None }, |d| d.flavor());
         let flavor = if report.profile.engine.driver == "sqlite" {
@@ -48,14 +38,13 @@ impl ProfileView {
         } else {
             flavor
         };
-        let statement = self.set.as_ref().map(|s| s.statement.clone()).unwrap_or_default();
+        let statement =
+            self.read.model().set.get().as_ref().map(|s| s.statement.clone()).unwrap_or_default();
         let findings = self.shown_findings();
         let built = crate::profile::tables::build(
             report,
-            &statement,
-            flavor,
-            &findings,
-            self.facts.as_deref(),
+            (&statement, flavor),
+            (&findings, self.read.model().facts.get().as_deref()),
         );
         let open: Vec<bool> =
             (0..self.tables.rows().len()).map(|r| self.tables.is_open(r)).collect();
@@ -103,7 +92,7 @@ impl ProfileView {
             None => return,
         };
         let Some(table) = self.tables_built.usage.get(u).map(|u| u.table.clone()) else { return };
-        let Some(runner) = self.runner.clone() else { return };
+        let Some(runner) = self.runner().cloned() else { return };
         let Some(access) =
             runner.project().and_then(crate::consoles::consoles).and_then(|c| c.access())
         else {
@@ -129,14 +118,21 @@ impl ProfileView {
     /// What the tables' view says under its rows: its statistics being read, or not to be
     /// had (`None`: they're there, or nothing to say).
     pub(super) fn tables_note(&self) -> Option<String> {
-        if self.facts.as_ref().is_some_and(|f| f.tables.iter().any(|t| t.stats.is_some())) {
+        if self
+            .read
+            .model()
+            .facts
+            .get()
+            .as_ref()
+            .is_some_and(|f| f.tables.iter().any(|t| t.stats.is_some()))
+        {
             return None;
         }
         if self.tables_built.usage.is_empty() {
             return None;
         }
-        let busy = self.runner.as_ref().is_some_and(Runner::busy);
-        Some(i18n::t(if self.stats_asked && busy {
+        let busy = self.runner().is_some_and(Runner::busy);
+        Some(i18n::t(if self.read.model().stats_asked && busy {
             "profile.tables.reading"
         } else {
             "profile.tables.no_stats"
@@ -164,14 +160,15 @@ impl ProfileView {
     /// The profile shown compared with the console's profile `other` (the older one
     /// before): `false` when there's none of that id, or it's this one.
     pub fn compare_with(&mut self, other: database::profile::ProfileId) -> bool {
-        let (Some(runner), Some(own)) = (self.runner.clone(), self.report().cloned()) else {
+        let (Some(runner), Some(own)) = (self.runner().cloned(), self.report().cloned()) else {
             return false;
         };
         if own.profile.id == other {
             return false;
         }
-        let Some(theirs) = runner.profile_report(other) else { return false };
-        let list = runner.profile_list();
+        let profiles = runner.with_shown(|s| s.profiles.get().clone());
+        let Some(theirs) = profiles.reports.get(&other).cloned() else { return false };
+        let list = profiles.list;
         let pos = |id| list.iter().position(|b: &crate::profile::store::ProfileBrief| b.id == id);
         let label = |id, r: &ProfileReport| match list.iter().find(|b| b.id == id) {
             Some(b) => crate::profile::compare::side_label(&b.at, b.time_ms),
@@ -208,10 +205,10 @@ impl ProfileView {
         if self.compare.is_some() {
             items.push(("compare.close".to_owned(), i18n::t("profile.compare.close"), "x", true));
         }
-        let (Some(runner), Some(own)) = (self.runner.as_ref(), self.report()) else {
+        let (Some(runner), Some(own)) = (self.runner(), self.report()) else {
             return items;
         };
-        let list = runner.profile_list();
+        let list = runner.with_shown(|s| s.profiles.get().list.clone());
         let mine = list.iter().find(|b| b.id == own.profile.id).map(|b| b.fingerprint);
         let mut others: Vec<&crate::profile::store::ProfileBrief> =
             list.iter().rev().filter(|b| b.id != own.profile.id).collect();

@@ -187,10 +187,8 @@ fn facts_of<'a>(facts: Option<&'a Facts>, u: &TableUsage) -> Option<&'a TableFac
 /// `facts` what's known of the tables).
 pub fn build(
     report: &ProfileReport,
-    statement: &str,
-    flavor: Flavor,
-    findings: &[&Finding],
-    facts: Option<&Facts>,
+    (statement, flavor): (&str, Flavor),
+    (findings, facts): (&[&Finding], Option<&Facts>),
 ) -> TablesTable {
     let map = SqlMap::new(statement, flavor);
     let usage = usage(report, &map);
@@ -239,7 +237,7 @@ pub fn build(
             .filter(|f| findings.iter().any(|shown| std::ptr::eq(*shown, *f)))
             .max_by(|a, b| a.severity.cmp(&b.severity).then(a.impact.total_cmp(&b.impact)));
         let ink = worst.map(|f| Ink::Severity(level(f.severity)));
-        let cells = cols.iter().map(|c| table_cell(report, u, tf, s, *c, findings)).collect();
+        let cells = cols.iter().map(|c| table_cell((report, findings), (u, tf, s), *c)).collect();
         let mut row = TableRow::new(None, cells).with_icon("table").tinted(ink);
         if let Some(f) = worst {
             let shown: Vec<&Finding> = u
@@ -314,12 +312,9 @@ fn access_label(a: Access) -> String {
 }
 
 fn table_cell(
-    report: &ProfileReport,
-    u: &TableUsage,
-    facts: Option<&TableFacts>,
-    s: Option<&TableStats>,
+    (report, findings): (&ProfileReport, &[&Finding]),
+    (u, facts, s): (&TableUsage, Option<&TableFacts>, Option<&TableStats>),
     c: TCol,
-    findings: &[&Finding],
 ) -> TableCell {
     let empty = TableCell::empty;
     match c {

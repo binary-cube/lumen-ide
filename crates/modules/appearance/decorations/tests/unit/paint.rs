@@ -85,12 +85,12 @@ impl Window {
             w,
             h,
             clear: vec![
-                Rect::new(18.0 * s, 6.0 * s, 110.0 * s, 28.0 * s),
-                Rect::new(w - 80.0 * s, 6.0 * s, 64.0 * s, 28.0 * s),
+                Rect::new((18.0 * s, 6.0 * s), (110.0 * s, 28.0 * s)),
+                Rect::new((w - 80.0 * s, 6.0 * s), (64.0 * s, 28.0 * s)),
             ],
             cards: vec![
-                Rect::new(37.0 * s, 33.0 * s, 230.0 * s, h - 60.0 * s),
-                Rect::new(283.0 * s, 33.0 * s, w - 320.0 * s, h - 60.0 * s),
+                Rect::new((37.0 * s, 33.0 * s), (230.0 * s, h - 60.0 * s)),
+                Rect::new((283.0 * s, 33.0 * s), (w - 320.0 * s, h - 60.0 * s)),
             ],
         }
     }
@@ -98,7 +98,7 @@ impl Window {
     fn frame(&self, time: f32) -> DecorationFrame<'_> {
         DecorationFrame {
             geometry: Geometry {
-                window: Rect::new(0.0, 0.0, self.w, self.h),
+                window: Rect::new((0.0, 0.0), (self.w, self.h)),
                 scale: self.scale,
                 top_inset: 0.0,
                 top_bar: 40.0 * self.scale,
@@ -428,7 +428,7 @@ fn budget_the_share_a_frame_redraws() {
         for step in 0..=frames {
             draw(&mut painter, &mut scene, &window.frame(4.0 + step as f32 / 20.0));
             if step > 0 {
-                tracker.damage(&scene, size, &mut boxes, &mut damage);
+                tracker.damage((&scene, size), (&mut boxes, &mut damage));
                 drawn += if damage.is_full() {
                     surface
                 } else {

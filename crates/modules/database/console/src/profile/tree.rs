@@ -326,7 +326,7 @@ pub fn table(report: &ProfileReport, cols: &[Col], findings: &[&Finding]) -> Pro
         let cells = cols
             .iter()
             .map(|c| {
-                let cell = cell(report, node, id, *c, measure_time);
+                let cell = cell(report, (node, id), (*c, measure_time));
                 if Some(*c) == culprit_col { cell.outlined(ink) } else { cell }
             })
             .collect();
@@ -492,10 +492,8 @@ pub fn operation_spans(node: &ProfileNode) -> Vec<Span> {
 
 fn cell(
     report: &ProfileReport,
-    node: &ProfileNode,
-    id: NodeId,
-    c: Col,
-    measure_time: bool,
+    (node, id): (&ProfileNode, NodeId),
+    (c, measure_time): (Col, bool),
 ) -> TableCell {
     let d = report.derived(id);
     let approx =

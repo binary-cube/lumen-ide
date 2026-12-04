@@ -4,11 +4,12 @@
 //! commands on the action's targets. Its views are built on `ui-components`, like any
 //! module's.
 
+mod application;
 mod away;
 pub mod file_search;
 pub mod operations;
 pub mod panel;
-mod path_search;
+use application::path_search;
 pub mod tree_view;
 
 use std::sync::Arc;
@@ -72,20 +73,22 @@ const MENU: &[ContextMenuItem] = {
     use operations::*;
     const ENTRY: &[MenuPlace] = &[MenuPlace::TreeFile, MenuPlace::TreeFolder];
     use ContextMenuItem as Item;
-    use MenuSection::{Clipboard, Danger, New, Path};
+    use MenuSection::{Clipboard, Danger, Disk, New, Path, Reveal};
     &[
-        Item::new(NEW_FILE, ENTRY, New, 10),
-        Item::new(NEW_FOLDER, ENTRY, New, 20),
+        Item::new((NEW_FILE, ENTRY), (New, 10)),
+        Item::new((NEW_FOLDER, ENTRY), (New, 20)),
         // The editor's clipboard keys act on the tree's entries when it has the keyboard.
-        Item::new(CUT, ENTRY, Clipboard, 10).shortcut("CmdOrCtrl+X"),
-        Item::new(COPY, ENTRY, Clipboard, 20).shortcut("CmdOrCtrl+C"),
-        Item::new(PASTE, ENTRY, Clipboard, 30).shortcut("CmdOrCtrl+V"),
+        Item::new((CUT, ENTRY), (Clipboard, 10)).shortcut("CmdOrCtrl+X"),
+        Item::new((COPY, ENTRY), (Clipboard, 20)).shortcut("CmdOrCtrl+C"),
+        Item::new((PASTE, ENTRY), (Clipboard, 30)).shortcut("CmdOrCtrl+V"),
         // Beside Move… (the refactoring module's, 40): where an entry is and what it's called.
-        Item::new(RENAME, ENTRY, Clipboard, 35),
-        Item::new(COPY_PATH, ENTRY, Path, 10),
-        Item::new(REVEAL, ENTRY, Path, 30).label(REVEAL_LABEL),
+        Item::new((RENAME, ENTRY), (Clipboard, 35)),
+        Item::new((COPY_PATH, ENTRY), (Path, 10)),
+        Item::new((REVEAL, ENTRY), (Reveal, 10)).label(REVEAL_LABEL),
         // As in the system's file manager: ⌘⌫ (Finder), Delete (Explorer).
-        Item::new(DELETE, ENTRY, Danger, 10).shortcut(DELETE_KEY),
+        Item::new((DELETE, ENTRY), (Danger, 10)).shortcut(DELETE_KEY),
+        // Last: for when the system's watcher missed a change.
+        Item::new((READ_AGAIN, ENTRY), (Disk, 10)),
     ]
 };
 
@@ -107,6 +110,8 @@ impl Module for ProjectTreeModule {
     }
 
     fn activate(&self, ctx: &mut ModuleContext<'_>) -> Result<(), ModuleError> {
+        // One search at a time: a newer text overtakes the one waiting.
+        kernel::work::limit(path_search::THREAD, path_search::THREADS);
         use operations::*;
         // Shown / hidden by the app's own command (⌘1: without a project, one is opened).
         ctx.contribute::<Arc<dyn ToolWindowProvider>>(Arc::new(ProjectTool));
@@ -118,7 +123,7 @@ impl Module for ProjectTreeModule {
         ctx.contribute::<Arc<dyn workbench_model::ProjectService>>(Arc::new(Service(Arc::clone(
             &shared,
         ))));
-        let commands: [(CommandId, &'static str, &'static str); 9] = [
+        let commands: [(CommandId, &'static str, &'static str); 10] = [
             (NEW_FILE, "New File", "file"),
             (NEW_FOLDER, "New Folder", "folder"),
             (CUT, "Cut", "scissors"),
@@ -128,6 +133,7 @@ impl Module for ProjectTreeModule {
             (COPY_PATH, "Copy Path", "copy"),
             (REVEAL, "Reveal in File Manager", "folder-open"),
             (CANCEL_PASTE, "Stop Pasting", "copy"),
+            (READ_AGAIN, "Reload from Disk", "refresh"),
         ];
         for (id, label, icon) in commands {
             ctx.contribute(CommandContribution {
@@ -161,3 +167,6 @@ impl Module for ProjectTreeModule {
         Ok(())
     }
 }
+
+// Its texts: `locales/{ro,en}.toml`.
+i18n::module_texts!();

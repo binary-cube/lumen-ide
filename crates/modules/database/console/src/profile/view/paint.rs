@@ -1,6 +1,7 @@
 //! The profile's parts painted: its bar, summary, panel, tables and menus.
 
 use super::*;
+use ui_components::ds::Pen;
 use ui_components::ds::{ButtonKind, ButtonSpec, button_size};
 
 /// The height of the bar's controls: the switcher, the buttons, the filter (logical pixels).
@@ -35,10 +36,10 @@ impl ProfileView {
         let px = |v: f32| ds.px(v);
         let layer = ctx.scene.push_layer(Some(bar));
         layer.quad(Quad::filled(bar, p.editor_background));
-        ds::divider(layer, &ds, bar.min_x(), bar.max_x(), bar.max_y() - ds.line());
+        ds::divider((layer, &ds), (bar.min_x(), bar.max_x()), bar.max_y() - ds.line());
         // Pressed only where it's drawn this time.
         self.filter.forget();
-        let Some(set) = self.set.clone() else { return };
+        let Some(set) = self.read.model().set.get().clone() else { return };
         let report = set.report.clone();
         let mid = (bar.min_y() + bar.size.height / 2.0).round();
         let h = px(BAR_CONTROL_H);
@@ -76,7 +77,7 @@ impl ProfileView {
             .menu(true)
             .hovered(self.hover == Some(Hit::ModeMenu));
         let switcher_w = if self.laid.switcher_menu {
-            ds::button_width(ctx.text, &ds, &mode_spec, h)
+            ds::button_width((ctx.text, &ds), &mode_spec, h)
         } else {
             ds::segmented_width(ctx.text, &ds, &mode_refs)
         };
@@ -86,7 +87,7 @@ impl ProfileView {
             .label(&export_label)
             .menu(true)
             .hovered(self.hover == Some(Hit::Export));
-        let export_w = ds::button_width(ctx.text, &ds, &export_spec, h);
+        let export_w = ds::button_width((ctx.text, &ds), &export_spec, h);
         let icon_w = px(button_size::LARGE);
         // Compare ▾ (an icon alone when the switcher is a menu), on while compared.
         let compare_label = i18n::t("profile.compare.button");
@@ -98,8 +99,8 @@ impl ProfileView {
         if !self.laid.switcher_menu {
             compare_spec = compare_spec.label(&compare_label);
         }
-        let compare_w = ds::button_width(ctx.text, &ds, &compare_spec, h);
-        let services = matches!(self.source, Source::Services(_));
+        let compare_w = ds::button_width((ctx.text, &ds), &compare_spec, h);
+        let services = matches!(self.source(), Source::Services(_));
         let drawer = !self.laid.mode_wide;
         let fixed = switcher_w
             + compare_w
@@ -156,9 +157,7 @@ impl ProfileView {
                 break;
             }
             let r = ds::badge(
-                layer,
-                ctx.text,
-                &ds,
+                &mut Pen { layer, text: ctx.text, icons: ctx.icons, ds: &ds },
                 ds::BadgeSpec { label, x: right, mid, align_right: true, tone: *tone },
             );
             let tip = match hit {
@@ -172,8 +171,8 @@ impl ProfileView {
         }
         // The switcher.
         if self.laid.switcher_menu {
-            let r = Rect::new(x, mid - h / 2.0, switcher_w, h);
-            ds::button(layer, ctx.text, ctx.icons, &ds, r, mode_spec);
+            let r = Rect::new((x, mid - h / 2.0), (switcher_w, h));
+            ds::button(&mut Pen { layer, text: ctx.text, icons: ctx.icons, ds: &ds }, r, mode_spec);
             self.hits.push((r, Hit::ModeMenu, Some(i18n::t("profile.view.mode_tip"))));
             x = r.max_x() + px(8.0);
         } else {
@@ -196,25 +195,37 @@ impl ProfileView {
                 icons: &[],
             };
             let hits = &mut self.hits;
-            ds::segmented_styled(layer, ctx.text, ctx.icons, &ds, (spec, look), |i, seg| {
-                let tip = ProfileMode::ALL.get(i).map(|m| m.label());
-                hits.push((seg, Hit::Mode(i), tip));
-            });
+            ds::segmented_styled(
+                &mut Pen { layer, text: ctx.text, icons: ctx.icons, ds: &ds },
+                (spec, look),
+                |i, seg| {
+                    let tip = ProfileMode::ALL.get(i).map(|m| m.label());
+                    hits.push((seg, Hit::Mode(i), tip));
+                },
+            );
             x += switcher_w + px(8.0);
         }
         // Compare ▾.
         {
-            let r = Rect::new(x, mid - h / 2.0, compare_w, h);
-            ds::button(layer, ctx.text, ctx.icons, &ds, r, compare_spec);
+            let r = Rect::new((x, mid - h / 2.0), (compare_w, h));
+            ds::button(
+                &mut Pen { layer, text: ctx.text, icons: ctx.icons, ds: &ds },
+                r,
+                compare_spec,
+            );
             self.hits.push((r, Hit::Compare, Some(i18n::t("profile.compare.button_tip"))));
             x = r.max_x() + px(6.0);
         }
         // The filter.
-        let fr = Rect::new(x, mid - h / 2.0, filter_w, h);
+        let fr = Rect::new((x, mid - h / 2.0), (filter_w, h));
         if filter_w > icon_w {
             let placeholder = i18n::t("profile.view.filter");
             let field = (fr, self.typing);
-            self.filter.paint(layer, ctx.text, ctx.icons, &ds, field, &placeholder);
+            self.filter.paint(
+                &mut Pen { layer, text: ctx.text, icons: ctx.icons, ds: &ds },
+                field,
+                &placeholder,
+            );
             self.hits.push((fr, Hit::Filter, Some(i18n::t("profile.view.filter_tip"))));
         } else {
             // An icon alone: the field isn't there to be pressed.
@@ -222,7 +233,7 @@ impl ProfileView {
             let spec = ButtonSpec::new(ButtonKind::Ghost)
                 .icon("search")
                 .hovered(self.hover == Some(Hit::Filter));
-            ds::button(layer, ctx.text, ctx.icons, &ds, fr, spec);
+            ds::button(&mut Pen { layer, text: ctx.text, icons: ctx.icons, ds: &ds }, fr, spec);
             self.hits.push((fr, Hit::Filter, Some(i18n::t("profile.view.filter_tip"))));
         }
         x = fr.max_x() + px(6.0);
@@ -240,22 +251,22 @@ impl ProfileView {
             v
         };
         for (hit, icon, tip) in tool_list {
-            let r = Rect::new(x, mid - h / 2.0, icon_w - px(2.0), h);
+            let r = Rect::new((x, mid - h / 2.0), (icon_w - px(2.0), h));
             let spec = ButtonSpec::new(ButtonKind::Ghost)
                 .icon(icon)
                 .hovered(self.hover.as_ref() == Some(&hit));
-            ds::button(layer, ctx.text, ctx.icons, &ds, r, spec);
+            ds::button(&mut Pen { layer, text: ctx.text, icons: ctx.icons, ds: &ds }, r, spec);
             self.hits.push((r, hit, Some(tip)));
             x = r.max_x() + px(2.0);
         }
         // Export ▾.
-        let er = Rect::new(x + px(4.0), mid - h / 2.0, export_w, h);
-        ds::button(layer, ctx.text, ctx.icons, &ds, er, export_spec);
+        let er = Rect::new((x + px(4.0), mid - h / 2.0), (export_w, h));
+        ds::button(&mut Pen { layer, text: ctx.text, icons: ctx.icons, ds: &ds }, er, export_spec);
         self.hits.push((er, Hit::Export, Some(i18n::t("profile.view.export_tip"))));
         x = er.max_x() + px(6.0);
         // The panel's drawer.
         if drawer {
-            let r = Rect::new(x, mid - h / 2.0, icon_w + px(22.0), h);
+            let r = Rect::new((x, mid - h / 2.0), (icon_w + px(22.0), h));
             let count =
                 report.as_ref().map_or(0, |r| r.findings.iter().filter(|f| f.is_problem()).count());
             let count = count.to_string();
@@ -264,7 +275,7 @@ impl ProfileView {
                 .label(&count)
                 .on(self.drawer_open)
                 .hovered(self.hover == Some(Hit::Drawer));
-            ds::button(layer, ctx.text, ctx.icons, &ds, r, spec);
+            ds::button(&mut Pen { layer, text: ctx.text, icons: ctx.icons, ds: &ds }, r, spec);
             self.hits.push((r, Hit::Drawer, Some(i18n::t("profile.view.drawer_tip"))));
             x = r.max_x() + px(6.0);
         }
@@ -273,7 +284,7 @@ impl ProfileView {
         if room > px(120.0) {
             let code = ds.code_font(-1.5);
             let one = kernel::text::one_line(&set.statement).into_owned();
-            let shown = ds::ellipsize(ctx.text, &one, &code, room);
+            let shown = ds::ellipsize(ctx.text, (&one, &code), room);
             let metrics = ctx.text.metrics(&code);
             let sx = x + px(6.0);
             ui_components::code_tokens::draw_code(
@@ -291,7 +302,7 @@ impl ProfileView {
             );
             let tip = format!("{}\n{}", i18n::t("console.plan_statement_tip"), set.statement);
             self.hits.push((
-                Rect::new(sx, bar.min_y(), room, bar.size.height),
+                Rect::new((sx, bar.min_y()), (room, bar.size.height)),
                 Hit::Statement,
                 Some(tip),
             ));
@@ -310,17 +321,17 @@ impl ProfileView {
         let layer = ctx.scene.push_layer(Some(area));
         layer.quad(Quad::filled(area, p.editor_background));
         layer.quad(Quad::filled(area, p.text.with_alpha(0.018)));
-        ds::divider(layer, &ds, area.min_x(), area.max_x(), area.max_y() - ds.line());
+        ds::divider((layer, &ds), (area.min_x(), area.max_x()), area.max_y() - ds.line());
         let mid = (area.min_y() + area.size.height / 2.0).round();
         let label_font = ds.ui_font(-1.5);
         let value_font = ds.ui_font(-1.0).with_weight(Font::SEMIBOLD);
         // The severities on the right, first (they always show).
-        let findings = shown_of(report, &self.shown);
+        let findings = shown_of(report, self.read.model().shown.get());
         let counts = summary::counts(&findings);
         let mut right = area.max_x() - px(10.0);
         for (l, n) in counts.iter().rev() {
             let text = summary::count_text(*l, *n);
-            let on = self.severity == Some(*l);
+            let on = self.read.model().severity == Some(*l);
             let hovered = self.hover == Some(Hit::Severity(*l));
             // On: as lit as it gets; under the mouse, part way.
             let lit = if on {
@@ -339,9 +350,9 @@ impl ProfileView {
                 .tone_color(l.color(p))
                 .hover_amount(lit);
             let h = px(button_size::SMALL);
-            let w = ds::button_width(ctx.text, &ds, &spec, h);
-            let r = Rect::new((right - w).round(), (mid - h / 2.0).round(), w, h);
-            ds::button(layer, ctx.text, ctx.icons, &ds, r, spec);
+            let w = ds::button_width((ctx.text, &ds), &spec, h);
+            let r = Rect::new(((right - w).round(), (mid - h / 2.0).round()), (w, h));
+            ds::button(&mut Pen { layer, text: ctx.text, icons: ctx.icons, ds: &ds }, r, spec);
             self.hits.push((r, Hit::Severity(*l), Some(i18n::t("profile.view.severity_tip"))));
             right = r.min_x() - px(6.0);
         }
@@ -351,10 +362,11 @@ impl ProfileView {
             let x = right - shaped.width;
             draw_text(
                 layer,
-                &shaped,
-                x.round(),
-                ds::optical_baseline(area.min_y(), area.size.height, &label_font),
-                p.vcs_added,
+                (
+                    &shaped,
+                    (x.round(), ds::optical_baseline(area.min_y(), area.size.height, &label_font)),
+                    p.vcs_added,
+                ),
             );
             right = x - px(10.0);
         }
@@ -376,7 +388,11 @@ impl ProfileView {
             if x + badge.width(ctx.text, &ds) > right - px(8.0) {
                 break;
             }
-            let r = badge.paint(layer, ctx.text, &ds, x.round(), mid);
+            let r = badge.paint(
+                &mut Pen { layer, text: ctx.text, icons: ctx.icons, ds: &ds },
+                x.round(),
+                mid,
+            );
             self.hits.push((r, Hit::Pill(i), Some(format!("{}: {}", pill.label, pill.tip))));
             x = r.max_x() + px(6.0);
         }
@@ -388,15 +404,15 @@ impl ProfileView {
         let px = |v: f32| ds.px(v);
         let layer = ctx.scene.push_layer(Some(area));
         layer.quad(Quad::filled(area, p.editor_background));
-        ds::divider(layer, &ds, area.min_x(), area.max_x(), area.max_y() - ds.line());
+        ds::divider((layer, &ds), (area.min_x(), area.max_x()), area.max_y() - ds.line());
         let font = ds.ui_font(-1.0);
         let Some(report) = self.report().cloned() else { return };
-        let findings = shown_of(&report, &self.shown);
+        let findings = shown_of(&report, self.read.model().shown.get());
         let listed = self.listed();
         let mut y = area.min_y() + px(4.0);
         for &i in listed.iter().take(4) {
             let Some(f) = findings.get(i) else { continue };
-            let row = Rect::new(area.min_x(), y, area.size.width, px(layout::COMPACT_ROW));
+            let row = Rect::new((area.min_x(), y), (area.size.width, px(layout::COMPACT_ROW)));
             ds::RowHighlight::new(
                 self.selected_finding == Some(i),
                 self.hover == Some(Hit::Compact(i)),
@@ -411,32 +427,35 @@ impl ProfileView {
             if let Some(id) = ctx.icons.id(icon) {
                 let s = px(13.0);
                 draw_icon(
-                    layer,
-                    ctx.icons,
-                    id,
-                    Rect::new(
-                        (row.min_x() + px(10.0)).round(),
-                        (row.min_y() + (row.size.height - s) / 2.0).round(),
-                        s,
-                        s,
+                    (layer, ctx.icons),
+                    (
+                        id,
+                        Rect::new(
+                            (
+                                (row.min_x() + px(10.0)).round(),
+                                (row.min_y() + (row.size.height - s) / 2.0).round(),
+                            ),
+                            (s, s),
+                        ),
+                        color,
                     ),
-                    color,
                 );
             }
             let share = figures::share(f.impact);
             let share_shaped = ctx.text.shape_line(&share, &font);
             let title = analysis::texts(f).title;
             let room = row.size.width - px(40.0) - share_shaped.width - px(16.0);
-            let title = ds::ellipsize(ctx.text, &title, &font, room);
+            let title = ds::ellipsize(ctx.text, (&title, &font), room);
             let shaped = ctx.text.shape_line(&title, &font);
             let base = ds::optical_baseline(row.min_y(), row.size.height, &font);
-            draw_text(layer, &shaped, (row.min_x() + px(32.0)).round(), base, p.text);
+            draw_text(layer, (&shaped, ((row.min_x() + px(32.0)).round(), base), p.text));
             draw_text(
                 layer,
-                &share_shaped,
-                (row.max_x() - px(10.0) - share_shaped.width).round(),
-                base,
-                p.text_muted,
+                (
+                    &share_shaped,
+                    ((row.max_x() - px(10.0) - share_shaped.width).round(), base),
+                    p.text_muted,
+                ),
             );
             self.hits.push((row, Hit::Compact(i), Some(analysis::texts(f).why)));
             y += px(layout::COMPACT_ROW);
@@ -456,16 +475,18 @@ impl ProfileView {
             let layer = ctx.scene.push_layer(Some(area));
             if self.laid.drawer {
                 // Over the tree: a shadow along its left.
-                let shadow =
-                    Rect::new(area.min_x() - px(10.0), area.min_y(), px(10.0), area.size.height);
+                let shadow = Rect::new(
+                    (area.min_x() - px(10.0), area.min_y()),
+                    (px(10.0), area.size.height),
+                );
                 layer.quad(Quad::filled(shadow, p.shadow.with_alpha(0.12)));
             }
             layer.quad(Quad::filled(area, p.editor_background));
             if self.laid.drawer {
-                ds::divider_vertical(layer, &ds, area.min_x(), area.min_y(), area.max_y());
+                ds::divider_vertical((layer, &ds), area.min_x(), (area.min_y(), area.max_y()));
             }
         }
-        let findings = shown_of(report, &self.shown);
+        let findings = shown_of(report, self.read.model().shown.get());
         let listed: Vec<usize> = self.listed();
         let list: Vec<&Finding> = listed.iter().filter_map(|&i| findings.get(i).copied()).collect();
         let selected = self.selected_finding.and_then(|s| listed.iter().position(|&l| l == s));
@@ -475,25 +496,24 @@ impl ProfileView {
         let cards_h = self
             .findings
             .cards(
-                ctx.text,
-                &ds,
-                width,
-                &list,
-                report,
-                self.shown_generation + self.severity.map_or(0, |l| l as u64 * 1000),
+                (ctx.text, &ds),
+                (
+                    width,
+                    self.read.model().shown_generation
+                        + self.read.model().severity.map_or(0, |l| l as u64 * 1000),
+                ),
+                (&list, report),
             )
             .height;
         let wanted = if list.is_empty() { px(110.0) } else { cards_h + px(24.0) };
         let usable = (area.size.height - head * 2.0).max(0.0);
         let findings_h = wanted.min((usable * 0.58).round()).max(px(60.0).min(usable));
-        let f_head = Rect::new(area.min_x(), area.min_y(), area.size.width, head);
-        let f_area = Rect::new(area.min_x(), f_head.max_y(), area.size.width, findings_h);
-        let d_head = Rect::new(area.min_x(), f_area.max_y(), area.size.width, head);
+        let f_head = Rect::new((area.min_x(), area.min_y()), (area.size.width, head));
+        let f_area = Rect::new((area.min_x(), f_head.max_y()), (area.size.width, findings_h));
+        let d_head = Rect::new((area.min_x(), f_area.max_y()), (area.size.width, head));
         let d_area = Rect::new(
-            area.min_x(),
-            d_head.max_y(),
-            area.size.width,
-            (area.max_y() - d_head.max_y()).max(0.0),
+            (area.min_x(), d_head.max_y()),
+            (area.size.width, (area.max_y() - d_head.max_y()).max(0.0)),
         );
         self.findings_area = f_area;
         self.details_area = d_area;
@@ -526,48 +546,56 @@ impl ProfileView {
         ] {
             let layer = ctx.scene.push_layer(Some(r));
             layer.quad(Quad::filled(r, p.text.with_alpha(0.025)));
-            ds::divider(layer, &ds, r.min_x(), r.max_x(), r.max_y() - ds.line());
+            ds::divider((layer, &ds), (r.min_x(), r.max_x()), r.max_y() - ds.line());
             if r.min_y() > area.min_y() {
-                ds::divider(layer, &ds, r.min_x(), r.max_x(), r.min_y());
+                ds::divider((layer, &ds), (r.min_x(), r.max_x()), r.min_y());
             }
             let mid = r.min_y() + r.size.height / 2.0;
             if let Some(id) = ctx.icons.id(icon) {
                 let s = px(13.0);
                 draw_icon(
-                    layer,
-                    ctx.icons,
-                    id,
-                    Rect::new((r.min_x() + px(12.0)).round(), (mid - s / 2.0).round(), s, s),
-                    p.text_muted,
+                    (layer, ctx.icons),
+                    (
+                        id,
+                        Rect::new(
+                            ((r.min_x() + px(12.0)).round(), (mid - s / 2.0).round()),
+                            (s, s),
+                        ),
+                        p.text_muted,
+                    ),
                 );
             }
             let mut room = r.size.width - px(44.0);
             if close {
                 room -= px(26.0);
             }
-            let shown = ds::ellipsize(ctx.text, &title, &head_font, room);
+            let shown = ds::ellipsize(ctx.text, (&title, &head_font), room);
             let shaped = ctx.text.shape_line(&shown, &head_font);
             let base = ds::optical_baseline(r.min_y(), r.size.height, &head_font);
-            draw_text(layer, &shaped, (r.min_x() + px(32.0)).round(), base, p.text);
+            draw_text(layer, (&shaped, ((r.min_x() + px(32.0)).round(), base), p.text));
             if let Some(n) = count.filter(|n| *n > 0) {
                 let text = n.to_string();
                 ds::Badge::new(&text)
                     .fill_alpha(COUNT_FILL)
                     .size(ds::BadgeSize::Small)
                     .pad(COUNT_PAD)
-                    .paint(layer, ctx.text, &ds, r.min_x() + px(40.0) + shaped.width, mid);
+                    .paint(
+                        &mut Pen { layer, text: ctx.text, icons: ctx.icons, ds: &ds },
+                        r.min_x() + px(40.0) + shaped.width,
+                        mid,
+                    );
             }
             if close {
                 let cr = ds::square_button(&ds, (r.max_x() - px(30.0), mid), button_size::COMPACT);
                 let spec = ButtonSpec::new(ButtonKind::Ghost)
                     .icon("x")
                     .hovered(self.hover == Some(Hit::DrawerClose));
-                ds::button(layer, ctx.text, ctx.icons, &ds, cr, spec);
+                ds::button(&mut Pen { layer, text: ctx.text, icons: ctx.icons, ds: &ds }, cr, spec);
                 self.hits.push((cr, Hit::DrawerClose, Some(i18n::t("profile.view.drawer_close"))));
             }
         }
-        let can_insert = self.runner.as_ref().and_then(Runner::file).is_some();
-        let ignored = report.findings.len().saturating_sub(self.shown.len());
+        let can_insert = self.runner().and_then(Runner::file).is_some();
+        let ignored = report.findings.len().saturating_sub(self.read.model().shown.get().len());
         self.findings.paint(ListPaint {
             area: f_area,
             scale: ctx.scale,
@@ -577,12 +605,13 @@ impl ProfileView {
             icons: ctx.icons,
             report,
             findings: &list,
-            generation: self.shown_generation + self.severity.map_or(0, |l| l as u64 * 1000),
+            generation: self.read.model().shown_generation
+                + self.read.model().severity.map_or(0, |l| l as u64 * 1000),
             selected,
             ignored,
             can_insert,
         });
-        let key = (node, self.shown_generation);
+        let key = (node, self.read.model().shown_generation);
         if self.details_for != Some(key) {
             self.sections = details::sections(report, node, &findings);
             self.details_for = Some(key);
@@ -595,7 +624,7 @@ impl ProfileView {
             palette: p,
             icons: ctx.icons,
         };
-        self.details.paint(painter, ctx.scale, d_area, &sections);
+        self.details.paint(painter, (ctx.scale, d_area), &sections);
         self.sections = sections;
     }
 
@@ -614,10 +643,8 @@ impl ProfileView {
         let note = self.tables_note();
         let note_h = if note.is_some() { px(30.0).round() } else { 0.0 };
         let table_area = Rect::new(
-            area.min_x(),
-            area.min_y(),
-            area.size.width,
-            (area.size.height - note_h).max(0.0),
+            (area.min_x(), area.min_y()),
+            (area.size.width, (area.size.height - note_h).max(0.0)),
         );
         self.tables.paint(TablePaint {
             bounds: table_area,
@@ -629,35 +656,41 @@ impl ProfileView {
         });
         if let Some(note) = note {
             let p = ctx.palette;
-            let r = Rect::new(area.min_x(), table_area.max_y(), area.size.width, note_h);
+            let r = Rect::new((area.min_x(), table_area.max_y()), (area.size.width, note_h));
             let layer = ctx.scene.push_layer(Some(r));
             layer.quad(Quad::filled(r, p.editor_background));
             layer.quad(Quad::filled(r, p.text.with_alpha(0.025)));
-            ds::divider(layer, &ds, r.min_x(), r.max_x(), r.min_y());
+            ds::divider((layer, &ds), (r.min_x(), r.max_x()), r.min_y());
             let font = ds.ui_font(-1.5);
             if let Some(id) = ctx.icons.id("info") {
                 let s = px(12.0);
                 draw_icon(
-                    layer,
-                    ctx.icons,
-                    id,
-                    Rect::new(
-                        (r.min_x() + px(12.0)).round(),
-                        (r.min_y() + (r.size.height - s) / 2.0).round(),
-                        s,
-                        s,
+                    (layer, ctx.icons),
+                    (
+                        id,
+                        Rect::new(
+                            (
+                                (r.min_x() + px(12.0)).round(),
+                                (r.min_y() + (r.size.height - s) / 2.0).round(),
+                            ),
+                            (s, s),
+                        ),
+                        p.text_muted,
                     ),
-                    p.text_muted,
                 );
             }
-            let shown = ds::ellipsize(ctx.text, &note, &font, r.size.width - px(44.0));
+            let shown = ds::ellipsize(ctx.text, (&note, &font), r.size.width - px(44.0));
             let shaped = ctx.text.shape_line(&shown, &font);
             draw_text(
                 layer,
-                &shaped,
-                (r.min_x() + px(32.0)).round(),
-                ds::optical_baseline(r.min_y(), r.size.height, &font),
-                p.text_muted,
+                (
+                    &shaped,
+                    (
+                        (r.min_x() + px(32.0)).round(),
+                        ds::optical_baseline(r.min_y(), r.size.height, &font),
+                    ),
+                    p.text_muted,
+                ),
             );
             self.hits.push((r, Hit::TablesNote, Some(note)));
         }

@@ -41,12 +41,17 @@ impl Module for LaravelModule {
         &MANIFEST
     }
 
+    /// Its folders no longer said what a project's dependencies are.
+    fn deactivate(&self) {
+        kernel::paths::forget(MANIFEST.id.as_str());
+    }
+
     fn activate(&self, ctx: &mut ModuleContext<'_>) -> Result<(), ModuleError> {
         // Its runtime data and Vite's output.
-        ctx.contribute(kernel::ProjectDirs {
-            generated: &["storage", "public/build"],
-            ..Default::default()
-        });
+        kernel::paths::register_by(
+            MANIFEST.id.as_str(),
+            kernel::ProjectDirs { generated: &["storage", "public/build"], ..Default::default() },
+        );
         ctx.contribute::<Arc<dyn Framework>>(Arc::new(Laravel));
         // Its `.env` groups its keys by prefix (`APP_`, `DB_`, `MAIL_`), without comments;
         // its code reads them with `env('X', default)`; it loads `.env`, then
@@ -220,8 +225,7 @@ impl FrameworkSupport for Support {
                 suggest(
                     query,
                     views.iter().map(|(n, _)| n.as_str()),
-                    CompletionKind::Value,
-                    Some("view"),
+                    (CompletionKind::Value, Some("view")),
                 )
             }
             Slot::Route | Slot::Config => {
@@ -229,8 +233,7 @@ impl FrameworkSupport for Support {
                 let mut items = suggest(
                     query,
                     named.iter().map(|n| n.name.as_str()),
-                    CompletionKind::Value,
-                    None,
+                    (CompletionKind::Value, None),
                 );
                 for item in &mut items {
                     item.detail =

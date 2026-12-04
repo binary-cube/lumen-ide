@@ -73,7 +73,7 @@ impl Walk<'_> {
                 let number = |attr: &str| {
                     token.attr(attr).and_then(|v| v.trim_end_matches("px").parse::<f32>().ok())
                 };
-                self.image(src, alt, number("width"), number("height"));
+                self.image((src, alt), (number("width"), number("height")));
             }
             "p" | "div" | "center" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => {
                 self.flush_paragraph(name == "p");
@@ -178,7 +178,7 @@ impl Walk<'_> {
         let color = self.text_color();
         self.flow_body(x0, color);
         let right = self.b.right;
-        self.b.hits.push((Rect::new(x0, top, right - x0, self.b.y - top), Hit::Fold(index)));
+        self.b.hits.push((Rect::new((x0, top), (right - x0, self.b.y - top)), Hit::Fold(index)));
         self.b.y += self.b.px(4.0);
         if !open {
             self.skip = Some(Skip::Details { nesting: 0 });

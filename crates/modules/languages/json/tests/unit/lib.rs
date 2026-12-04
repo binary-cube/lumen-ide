@@ -34,3 +34,26 @@ fn the_project_manifests_have_their_schemas() {
         assert!(line.contains(schema), "{file}");
     }
 }
+
+/// Its servers as described (`SERVERS`), read with the contract's own rules.
+fn described() -> Vec<code_intelligence::servers::described::ServerSpec> {
+    code_intelligence::servers::described::parse(SERVERS.toml, SERVERS.module).unwrap()
+}
+
+/// Its server: schemas only from the bundle (never downloaded), each under a folder it may
+/// read; `tsconfig.json` is JSON with comments; from the shared bundle.
+#[test]
+fn its_server_is_described() {
+    let json = described().remove(0);
+    assert_eq!(json.name, "vscode-json");
+    assert_eq!(json.initialization_options["handledSchemaProtocols"].to_string(), r#"["file"]"#);
+    let schemas = json.settings["json"]["schemas"].as_array().unwrap();
+    assert!(schemas.len() >= 8);
+    for schema in schemas {
+        let url = schema["url"].as_str().unwrap();
+        assert!(json.contents.keys().any(|prefix| url.starts_with(prefix.as_str())), "{url}");
+    }
+    let tsconfig = std::path::Path::new("/p/tsconfig.json");
+    assert_eq!(json.language_id("json", tsconfig), "jsonc");
+    assert_eq!(json.bundle.as_deref(), Some("vscode-langservers-extracted"));
+}

@@ -1,0 +1,17 @@
+# The module's texts (see i18n::module_texts!): its sections here, the app's in the core.
+
+[dotenv]
+choose_definition = "{key} — defined in"
+hover_title = "Environment variable"
+hover_values = "Values, in the order loaded"
+documentation = "documentation (not loaded)"
+empty = "(empty)"
+undefined = "Not defined in any .env file"
+unused = "Not read anywhere in the project"
+source = ".env"
+unused_keys = "Flag unused keys"
+unused_keys_detail = "A key no code of the project reads is marked as a note (reads the project's files in the background)."
+settings_title = ".env files"
+settings_detail = "The environment files: .env, .env.local, .env.prod, .env.example…"
+mask_secrets = "Hide secret values"
+mask_secrets_detail = "Values that look like secrets (passwords, tokens, keys, a URL's password) show as ••• until the mouse is over them or the cursor is on their line. The file itself is unchanged."

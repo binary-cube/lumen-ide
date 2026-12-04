@@ -1,0 +1,452 @@
+//! Painting the wizard: the connection's form, the folder chosen on the server, its contents as a
+//! tree, the footer.
+
+mod folders;
+mod footer;
+use super::*;
+use ui_components::ds::ScenePen;
+use ui_components::ds::{ButtonKind, ButtonSpec, button_size};
+use ui_components::tree;
+
+/// A row of the lists (the folders completing a path, a folder's entries): the chosen one in
+/// the accent, the one under the mouse faint.
+fn lit_row(chosen: bool, hovered: bool) -> ds::RowHighlight {
+    ds::RowHighlight::new(chosen, hovered)
+        .selected_alpha(ROW_CHOSEN)
+        .hover(ds::HoverFill::Faint(ROW_HOVER))
+}
+
+/// The lists' rows: the chosen one's accent alpha and the hovered one's text alpha.
+const ROW_CHOSEN: f32 = 0.14;
+const ROW_HOVER: f32 = 0.05;
+/// A path's chip: its fill's alpha of the accent; the folder's chip on the form, the chosen
+/// path's in the footer (height and room on each side, logical pixels).
+const CHIP_FILL: f32 = 0.08;
+const FOLDER_CHIP_H: f32 = 28.0;
+const FOLDER_CHIP_PAD: f32 = 10.0;
+const SELECTED_CHIP_H: f32 = 26.0;
+const SELECTED_CHIP_PAD: f32 = 9.0;
+
+/// A quiet icon button beside a field or a row (the shared ghost one): muted at rest, lit
+/// under the mouse.
+fn quiet_icon(icon: &str) -> ButtonSpec<'_> {
+    ButtonSpec::new(ButtonKind::Ghost).icon(icon).rest_tone(ds::Tone::Neutral)
+}
+
+impl ConnectView {
+    pub(super) fn style(&self, ds: &Ctx<'_>) -> TextInputStyle {
+        TextInputStyle { padding: ds.px(12.0), ..ds::field_style(ds, ds.ui_font(0.0), false) }
+    }
+
+    /// The folders completing the focused path (the local copy's, the server's), in a list
+    /// under its field.
+    pub(super) fn paint_suggestions(&mut self, pen: &mut ScenePen<'_, '_>) {
+        let ScenePen { scene, text, icons, ds } = pen.lend();
+        if self.suggestions.is_empty() {
+            return;
+        }
+        let p = ds.palette;
+        let px = |v: f32| ds.px(v);
+        let field = self.completed_field;
+        let row_h = px(30.0);
+        let list = Rect::new(
+            (field.min_x(), field.max_y() + px(4.0)),
+            (field.size.width, self.suggestions.len() as f32 * row_h + px(8.0)),
+        );
+        let layer = scene.push_layer(None);
+        ds::surface((layer, ds), list, (ds::Elevation::High, radius::MD));
+        let font = ds.ui_font(-0.5);
+        let mono = ds.ui_font(-1.0);
+        for (i, path) in self.suggestions.iter().enumerate() {
+            let r = Rect::new(
+                (list.min_x() + px(4.0), list.min_y() + px(4.0) + i as f32 * row_h),
+                (list.size.width - px(8.0), row_h),
+            );
+            lit_row(self.suggested == Some(i), self.hover == Some(Hit::Suggestion(i)))
+                .radius(radius::SM)
+                .paint(layer, ds, r);
+            if let Some(id) = icons.id("folder") {
+                let s = px(15.0);
+                ui_kit::draw_icon(
+                    (layer, icons),
+                    (
+                        id,
+                        Rect::new((r.min_x() + px(8.0), r.min_y() + (row_h - s) / 2.0), (s, s)),
+                        p.folder_icon,
+                    ),
+                );
+            }
+            let (parent, name) =
+                path.rsplit_once(['/', std::path::MAIN_SEPARATOR]).unwrap_or(("", path));
+            let shaped = text.shape_line(name, &font);
+            let x = r.min_x() + px(32.0);
+            draw_text(layer, (&shaped, (x, ds::optical_baseline(r.min_y(), row_h, &font)), p.text));
+            let room = r.max_x() - px(10.0) - (x + shaped.width + px(10.0));
+            if room > px(40.0) {
+                let shown = ds::ellipsize_start(text, (parent, &mono), room);
+                let dim = text.shape_line(&shown, &mono);
+                draw_text(
+                    layer,
+                    (
+                        &dim,
+                        (
+                            r.max_x() - px(10.0) - dim.width,
+                            ds::optical_baseline(r.min_y(), row_h, &mono),
+                        ),
+                        p.text_muted,
+                    ),
+                );
+            }
+            self.hits.push((r, Hit::Suggestion(i)));
+        }
+    }
+
+    /// A label and its field at (`x`, `y`), `w` wide.
+    pub(super) fn field(&mut self, pen: Pen<'_, '_>, f: Field, ((x, y), w): ((f32, f32), f32)) {
+        let Pen { layer, text, icons, ds } = pen;
+        let p = ds.palette;
+        let px = |v: f32| ds.px(v);
+        let key = match f {
+            Field::Host => "remote.host",
+            Field::Port => "remote.port",
+            Field::User => "remote.user",
+            Field::Secret if self.form_choices().auth == AuthKind::Key => "remote.passphrase",
+            Field::Secret => "remote.password",
+            Field::Key => "remote.key",
+            Field::Name => "remote.name",
+            Field::Label => "remote.connection_name",
+            Field::Local => "remote.local",
+            Field::Path => "remote.step_folder",
+        };
+        let label_font = ds.ui_font(-1.0);
+        let label = text.shape_line(&t(key), &label_font);
+        draw_text(
+            layer,
+            (&label, (x, ds::optical_baseline(y, px(18.0), &label_font)), p.text_muted),
+        );
+        let field_h = px(38.0);
+        let r = Rect::new((x, y + px(22.0)), (w, field_h));
+        // Editing: the kept password is never shown; empty, it stays.
+        let kept = t("remote.secret_kept");
+        let placeholder = match f {
+            Field::Host => "example.com",
+            Field::Key => "~/.ssh/id_ed25519",
+            Field::Secret if self.editing() => kept.as_str(),
+            _ => "",
+        };
+        // Editing, the project's folder stays: shown, not typed in.
+        let fixed = self.editing() && matches!(f, Field::Name | Field::Local);
+        // What the field holds, as an icon before the text (in the accent while typed in).
+        let icon = match f {
+            Field::Host => Some("globe"),
+            Field::Port => Some("hash"),
+            Field::User => Some("user"),
+            Field::Secret => Some("lock"),
+            Field::Key => Some("key"),
+            Field::Name | Field::Label => Some("tag"),
+            Field::Local => Some("folder"),
+            Field::Path => None,
+        };
+        let focused = self.focused() == f && !self.on_list && !fixed;
+        let mut style = self.style(ds);
+        if icon.is_some() {
+            style.lead = px(24.0);
+        }
+        if self.invalid() == Some(f) {
+            (style.border, style.border_focused) = (p.danger, p.danger);
+        }
+        if fixed {
+            (style.background, style.text) = (p.text.with_alpha(0.03), p.text_muted);
+        }
+        self.input(f).paint((layer, text), (r, focused), (placeholder, &style));
+        if let Some(id) = icon.and_then(|name| icons.id(name)) {
+            let s = px(16.0);
+            let at = Rect::new(
+                ((r.min_x() + px(12.0)).round(), (r.min_y() + (field_h - s) / 2.0).round()),
+                (s, s),
+            );
+            ui_kit::draw_icon(
+                (layer, icons),
+                (id, at, if focused { p.accent } else { p.text_muted }),
+            );
+        }
+        if fixed {
+            return;
+        }
+        self.hits.push((r, Hit::Field(f)));
+        // The eye: shows / hides the secret.
+        if f == Field::Secret {
+            let size = px(button_size::SMALL);
+            let eye = Rect::new(
+                (r.max_x() - size - px(8.0), r.min_y() + (field_h - size) / 2.0),
+                (size, size),
+            );
+            let icon = if self.input(f).is_masked() { "eye" } else { "eye-off" };
+            let spec = quiet_icon(icon).hovered(self.hover == Some(Hit::Eye));
+            ds::button(&mut Pen { layer, text, icons, ds }, eye, spec);
+            self.hits.push((eye, Hit::Eye));
+        }
+        // The local folder: chosen in the system's picker too.
+        if f == Field::Local {
+            self.completed_field = r;
+            let size = px(button_size::MEDIUM);
+            let browse = Rect::new(
+                (r.max_x() - size - px(6.0), r.min_y() + (field_h - size) / 2.0),
+                (size, size),
+            );
+            let spec = quiet_icon("folder-open").hovered(self.hover == Some(Hit::Browse));
+            ds::button(&mut Pen { layer, text, icons, ds }, browse, spec);
+            self.hits.push((browse, Hit::Browse));
+        }
+    }
+
+    /// A row of choices (pills) under a label.
+    pub(super) fn choices(
+        &mut self,
+        pen: Pen<'_, '_>,
+        (x0, y): (f32, &mut f32),
+        (label, options): (&str, Vec<(String, bool, Hit)>),
+    ) {
+        let Pen { layer, text, icons, ds } = pen;
+        let px = |v: f32| ds.px(v);
+        let label_font = ds.ui_font(-1.0);
+        let shaped = text.shape_line(label, &label_font);
+        draw_text(
+            layer,
+            (&shaped, (x0, ds::optical_baseline(*y, px(18.0), &label_font)), ds.palette.text_muted),
+        );
+        *y += px(24.0);
+        // One of a few, side by side (a segmented control).
+        let names: Vec<&str> = options.iter().map(|(name, _, _)| name.as_str()).collect();
+        let selected = options.iter().position(|(_, on, _)| *on).unwrap_or(0);
+        let hovered = options.iter().position(|(_, _, hit)| self.hover == Some(*hit));
+        let right = x0 + ds::segmented_width(text, ds, &names);
+        let rects = ds::segmented(
+            &mut Pen { layer, text, icons, ds },
+            ds::SegmentedSpec { right, mid: *y + px(16.0), labels: &names, selected, hovered },
+        );
+        for (r, (_, _, hit)) in rects.into_iter().zip(options) {
+            self.hits.push((r, hit));
+        }
+        *y += px(46.0);
+    }
+
+    pub(super) fn paint_connection(&mut self, pen: Pen<'_, '_>, column: Column, y: &mut f32) {
+        let Pen { layer, text, icons, ds } = pen;
+        let Column { x0, width } = column;
+        let px = |v: f32| ds.px(v);
+        if self.editing() {
+            let fonts = Fonts::of(ds);
+            self.paint_root_chip(Pen { layer, text, icons, ds }, (column, &fonts), y);
+        }
+        let protocols = PROTOCOLS
+            .iter()
+            .enumerate()
+            .map(|(i, pr)| {
+                (
+                    t(&format!("remote.protocol_{}", pr.id().replace('-', "_"))),
+                    *pr == self.form_choices().protocol,
+                    Hit::Protocol(i),
+                )
+            })
+            .collect();
+        self.choices(Pen { layer, text, icons, ds }, (x0, y), (&t("remote.protocol"), protocols));
+        let gap = px(12.0);
+        let port_w = px(110.0);
+        self.field(Pen { layer, text, icons, ds }, Field::Host, ((x0, *y), width - port_w - gap));
+        self.field(
+            Pen { layer, text, icons, ds },
+            Field::Port,
+            ((x0 + width - port_w, *y), port_w),
+        );
+        *y += px(72.0);
+        if self.form_choices().protocol == Protocol::Sftp {
+            let auths = [
+                (AuthKind::Password, "remote.auth_password"),
+                (AuthKind::Key, "remote.auth_key"),
+                (AuthKind::Agent, "remote.auth_agent"),
+            ]
+            .iter()
+            .map(|(k, key)| (t(key), *k == self.form_choices().auth, Hit::Auth(*k)))
+            .collect();
+            self.choices(Pen { layer, text, icons, ds }, (x0, y), (&t("remote.auth"), auths));
+        }
+        let half = (width - gap) / 2.0;
+        self.field(Pen { layer, text, icons, ds }, Field::User, ((x0, *y), half));
+        if self.form_choices().auth != AuthKind::Agent {
+            self.field(
+                Pen { layer, text, icons, ds },
+                Field::Secret,
+                ((x0 + half + gap, *y), half),
+            );
+        }
+        *y += px(72.0);
+        if self.form_choices().auth == AuthKind::Key
+            && self.form_choices().protocol == Protocol::Sftp
+        {
+            self.field(Pen { layer, text, icons, ds }, Field::Key, ((x0, *y), width));
+            *y += px(72.0);
+        }
+        // An unknown server: its fingerprint and "Trust".
+        if let Some(fingerprint) = self.model().unknown.get().clone() {
+            let p = ds.palette;
+            let mono = ds.code_font(-1.0);
+            let shown = ds::ellipsize(text, (&fingerprint, &mono), width - px(24.0));
+            let shaped = text.shape_line(&shown, &mono);
+            let card = Rect::new((x0, *y), (width, px(40.0)));
+            layer.quad(
+                Quad::filled(card, p.accent.with_alpha(0.08))
+                    .rounded(px(radius::MD))
+                    .bordered(ds.line(), p.accent.with_alpha(0.4)),
+            );
+            draw_text(
+                layer,
+                (&shaped, (x0 + px(12.0), ds::optical_baseline(*y, px(40.0), &mono)), p.text),
+            );
+            *y += px(52.0);
+        }
+    }
+
+    /// How the folder is worked on: two cards, one chosen.
+    pub(super) fn paint_modes(
+        &mut self,
+        pen: Pen<'_, '_>,
+        (column, fonts): (Column, &Fonts),
+        y: &mut f32,
+    ) {
+        let Pen { layer, text, icons, ds } = pen;
+        let Column { x0, width } = column;
+        let px = |v: f32| ds.px(v);
+        let label = text.shape_line(&t("remote.mode"), &fonts.small);
+        draw_text(
+            layer,
+            (&label, (x0, ds::optical_baseline(*y, px(18.0), &fonts.small)), ds.palette.text_muted),
+        );
+        *y += px(26.0);
+        let gap = px(12.0);
+        let card_w = ((width - gap) / 2.0).floor();
+        let card_h = px(92.0);
+        for (i, (mode, title, detail)) in [
+            (Mode::Mirror, "remote.mode_mirror", "remote.mode_mirror_detail"),
+            (Mode::OnDemand, "remote.mode_on_demand", "remote.mode_on_demand_detail"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let card = Rect::new((x0 + i as f32 * (card_w + gap), *y), (card_w, card_h));
+            let hit = Hit::Mode(mode);
+            ds::radio_card(
+                &mut Pen { layer, text, icons, ds },
+                ds::RadioCardSpec {
+                    rect: card,
+                    title: &t(title),
+                    detail: &t(detail),
+                    selected: self.form_choices().mode == mode,
+                    hovered: self.hover == Some(hit),
+                },
+            );
+            self.hits.push((card, hit));
+        }
+        *y += card_h + px(20.0);
+    }
+
+    /// Transfers at once: as in the settings (their value shown), or this connection's.
+    pub(super) fn paint_transfers(
+        &mut self,
+        pen: Pen<'_, '_>,
+        (column, fonts): (Column, &Fonts),
+        y: &mut f32,
+    ) {
+        let Pen { layer, text, icons, ds } = pen;
+        let x0 = column.x0;
+        let px = |v: f32| ds.px(v);
+        let small = &fonts.small;
+        let global = crate::settings::defaults().limits;
+        for (key, current, global_n, choices, hit_of) in [
+            (
+                "remote.parallel_uploads",
+                self.form_choices().uploads,
+                global.uploads,
+                [1, 2, 4],
+                Hit::Uploads as fn(Option<usize>) -> Hit,
+            ),
+            (
+                "remote.parallel_downloads",
+                self.form_choices().downloads,
+                global.downloads,
+                [2, 4, 8],
+                Hit::Downloads,
+            ),
+        ] {
+            let label = text.shape_line(&t(key), small);
+            draw_text(
+                layer,
+                (&label, (x0, ds::optical_baseline(*y, px(18.0), small)), ds.palette.text_muted),
+            );
+            *y += px(26.0);
+            let mut x = x0;
+            let options = std::iter::once(None).chain(choices.into_iter().map(Some));
+            for option in options {
+                let name = match option {
+                    None => tr!("remote.parallel_global", count = global_n),
+                    Some(n) => n.to_string(),
+                };
+                let hit = hit_of(option);
+                let r = ds::choice(
+                    &mut Pen { layer, text, icons, ds },
+                    ds::ChoiceSpec {
+                        x,
+                        mid: *y + px(16.0),
+                        label: &name,
+                        selected: current == option,
+                        hovered: self.hover == Some(hit),
+                    },
+                );
+                self.hits.push((r, hit));
+                x = r.max_x() + px(8.0);
+            }
+            *y += px(48.0);
+        }
+    }
+
+    /// An option of the connection, on or off: a checkbox and its label (`key`), `hit` when
+    /// clicked.
+    pub(super) fn paint_option(
+        &mut self,
+        pen: Pen<'_, '_>,
+        (column, fonts): (Column, &Fonts),
+        (y, (on, key, hit)): (&mut f32, (bool, &str, Hit)),
+    ) {
+        let Pen { layer, text, icons, ds } = pen;
+        let Column { x0, width } = column;
+        let p = ds.palette;
+        let px = |v: f32| ds.px(v);
+        let font = &fonts.ui;
+        let row = Rect::new((x0, *y), (width, px(28.0)));
+        let state = if on { Check::On } else { Check::Off };
+        let mid = row.min_y() + row.size.height / 2.0;
+        let check = ds::checkbox(&mut Pen { layer, text, icons, ds }, (x0, mid), (state, true));
+        let label = text.shape_line(&t(key), font);
+        let lit = self.hover == Some(hit);
+        draw_text(
+            layer,
+            (
+                &label,
+                (
+                    check.max_x() + px(10.0),
+                    ds::optical_baseline(row.min_y(), row.size.height, font),
+                ),
+                if lit { p.text } else { p.text_muted },
+            ),
+        );
+        let hit_w = check.max_x() + px(10.0) + label.width - x0;
+        self.hits.push((Rect::new((x0, row.min_y()), (hit_w, row.size.height)), hit));
+        *y += px(36.0);
+    }
+}
+
+impl Fonts {
+    pub(super) fn of(ds: &Ctx<'_>) -> Self {
+        Self { ui: ds.ui_font(-0.5), small: ds.ui_font(-1.0), mono: ds.code_font(-1.0) }
+    }
+}

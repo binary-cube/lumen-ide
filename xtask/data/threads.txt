@@ -1,0 +1,17 @@
+# a thread of its own (plan 104f), by file (`path count`, from crates/): there before; only shrinks.
+platform/ui/render/render-wgpu/src/prepared.rs 1
+modules/system/task-manager/src/collector/hub.rs 1
+app/app/src/app/ending.rs 1
+app/app/src/app/projects.rs 1
+app/app/src/config.rs 1
+app/app/src/instance.rs 1
+app/app/src/main.rs 2
+app/app/src/module_manager.rs 5
+app/app/src/peers.rs 1
+app/app/src/reload.rs 2
+app/app/src/resources.rs 1
+app/app/src/watchdog.rs 2
+app/app/src/windows.rs 1
+app/app/src/workbench/session.rs 1
+app/lsp-server/src/lib.rs 1
+app/app/left-behind/src/lib.rs 3

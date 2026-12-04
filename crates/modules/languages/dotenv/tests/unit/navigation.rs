@@ -16,7 +16,7 @@ fn docs() -> Vec<EnvDoc> {
 #[test]
 fn every_file_defining_a_key_in_order_but_the_cursors() {
     let docs = docs();
-    let places = definitions(&docs, "APP_ENV", None, Some(Path::new("/p")));
+    let places = definitions((&docs, "APP_ENV"), (None, Some(Path::new("/p"))));
     let rows: Vec<(&str, &str, u32)> =
         places.iter().map(|p| (p.label.as_str(), p.detail.as_str(), p.at.line)).collect();
     assert_eq!(rows[0], (".env", "= dev", 0));
@@ -25,16 +25,16 @@ fn every_file_defining_a_key_in_order_but_the_cursors() {
     assert_eq!(places[1].at.offset, 0);
     // On `.env`'s own definition: the others.
     let here = (Path::new("/p/.env"), 0);
-    assert_eq!(definitions(&docs, "APP_ENV", Some(here), None).len(), 2);
-    assert!(definitions(&docs, "NOPE", None, None).is_empty());
+    assert_eq!(definitions((&docs, "APP_ENV"), (Some(here), None)).len(), 2);
+    assert!(definitions((&docs, "NOPE"), (None, None)).is_empty());
 }
 
 #[test]
 fn a_secrets_value_is_hidden_in_the_places_and_the_card() {
     let docs = docs();
-    let places = definitions(&docs, "APP_SECRET", None, None);
+    let places = definitions((&docs, "APP_SECRET"), (None, None));
     assert_eq!(places[0].detail, "= ••••••");
-    let card = hover(&docs, "APP_SECRET", 3..13, Some(Path::new("/p")));
+    let card = hover((&docs, "APP_SECRET"), (3..13, Some(Path::new("/p"))));
     let rows: Vec<(Option<&str>, &str)> =
         card.params.iter().map(|p| (p.ty.as_deref(), p.name.as_str())).collect();
     assert_eq!(rows[0], (Some(".env"), "••••••"));
@@ -46,7 +46,7 @@ fn a_secrets_value_is_hidden_in_the_places_and_the_card() {
 
 #[test]
 fn a_key_no_file_defines() {
-    let card = hover(&docs(), "MISSING", 0..7, None);
+    let card = hover((&docs(), "MISSING"), (0..7, None));
     assert!(card.params.is_empty() && card.doc.is_some());
 }
 

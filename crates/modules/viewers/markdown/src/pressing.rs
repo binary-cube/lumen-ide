@@ -47,7 +47,7 @@ impl MarkdownViewer {
         let hit = self.hit_at(local);
         match hit {
             None | Some(Hit::Link(_) | Hit::Diagram(_)) => {
-                self.start_selection(p, clicks, mods, hit);
+                self.start_selection((p, clicks, mods), hit);
                 None
             }
             Some(hit) => self.act(hit),
@@ -79,9 +79,7 @@ impl MarkdownViewer {
     /// A selection starts at `p` (window coordinates).
     fn start_selection(
         &mut self,
-        p: Point,
-        clicks: u32,
-        mods: ui_components::PressMods,
+        (p, clicks, mods): (Point, u32, ui_components::PressMods),
         hit: Option<Hit>,
     ) {
         let Some(at) = self.offset_at(self.local(p)) else { return };

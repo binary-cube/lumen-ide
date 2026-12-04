@@ -31,8 +31,7 @@ fn ignored_writes_are_told_apart() {
         "all of them"
     );
     assert!(!ignored.all(&[]));
-    // The rules change: read again.
-    std::thread::sleep(std::time::Duration::from_millis(20));
+    // The rules change (their stamp set later below): read again.
     write(".gitignore", "/storage/logs/\n*.cache\n!keep.cache\n/src/\n");
     let later = std::time::SystemTime::now() + std::time::Duration::from_secs(5);
     let file = std::fs::File::options().write(true).open(root.join(".gitignore")).unwrap();

@@ -8,12 +8,9 @@ impl Runner {
     /// profiles; its plan shown and told as [`Self::explain`] says.
     pub fn profile(
         &self,
-        statement: PlannedStatement,
-        options: ProfileOptions,
-        connector: Connector,
-        source_name: String,
-        flavor: sql::Flavor,
-        document: Arc<str>,
+        (statement, options): (PlannedStatement, ProfileOptions),
+        (connector, source_name): (Connector, String),
+        (flavor, document): (sql::Flavor, Arc<str>),
     ) -> bool {
         if !self.start() {
             return false;
@@ -31,7 +28,7 @@ impl Runner {
         self.inner.changed();
         let inner = Arc::clone(&self.inner);
         self.inner.runtime.spawn(move || {
-            inner.profile(&statement, &options, &connector, &source_name, flavor, &document);
+            inner.profile((&statement, &options), (&connector, &source_name), (flavor, &document));
         });
         true
     }
@@ -105,7 +102,9 @@ impl Runner {
         self.inner.profiles().iter().map(crate::profile::store::ProfileBrief::of).collect()
     }
 
-    /// What was known of profile `id`'s tables (their statistics once read).
+    /// What was known of profile `id`'s tables (their statistics once read), from the engine
+    /// itself (tests: a view reads what's published, `ConsoleState`'s profiles).
+    #[cfg(test)]
     pub fn profile_facts(&self, id: ProfileId) -> Option<Arc<database::profile::rules::Facts>> {
         self.inner.profiles().get(id).and_then(|p| p.facts.clone())
     }

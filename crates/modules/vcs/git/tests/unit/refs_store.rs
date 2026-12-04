@@ -1,16 +1,13 @@
 //! A repository's references, read once for all its views and read again when they move.
 
-use std::sync::atomic::AtomicUsize;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use super::*;
 use crate::fake::FakeRepository;
 use version_control::SyncState;
 
 fn wait(what: &dyn Fn() -> bool) {
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-    while !what() && std::time::Instant::now() < deadline {
-        std::thread::sleep(std::time::Duration::from_millis(2));
-    }
+    kernel::eventually::until(std::time::Duration::from_secs(10), what);
 }
 
 /// Two views of a repository hold the same copy, read once in the background; its branches'
@@ -31,7 +28,7 @@ fn every_view_of_a_repository_shares_its_references() {
     });
     let woken = Arc::new(AtomicUsize::new(0));
     let count = Arc::clone(&woken);
-    let wake: Wake = Arc::new(move || {
+    let wake: kernel::Wake = Arc::new(move || {
         count.fetch_add(1, Ordering::SeqCst);
     });
     let log = of(&repo, Some(Arc::clone(&wake)));
@@ -44,8 +41,10 @@ fn every_view_of_a_repository_shares_its_references() {
     moved(&root);
     wait(&|| woken.load(Ordering::SeqCst) > before);
     assert!(woken.load(Ordering::SeqCst) > before, "read again, the views woken");
+    // Taken in (the read starts), then read: nothing new to take.
+    wait(&|| log.current().0 == number && !log.reading());
     assert_eq!(log.current().0, number, "the same as before: nothing new to take");
     drop((log, commit));
     let again = of(&repo, None);
-    assert!(again.wakes.lock().unwrap().is_empty(), "let go with its views: a new copy");
+    assert!(again.woken.lock().unwrap().is_empty(), "let go with its views: a new copy");
 }

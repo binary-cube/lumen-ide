@@ -41,7 +41,7 @@ fn its_sessions_come_from_its_config_folder() {
     let claude = Claude::with_config(config.clone());
     let found = claude.sessions(Path::new("/work/p"), 5);
     assert_eq!(found.iter().map(|s| s.title.as_str()).collect::<Vec<_>>(), ["named"]);
-    let _ = std::fs::remove_dir_all(config);
+    kernel::scratch::remove_all(&config);
 }
 
 /// What listing a real project's sessions costs, cold and then kept (`AGENT_ROOT`: the

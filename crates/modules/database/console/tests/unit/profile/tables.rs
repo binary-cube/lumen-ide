@@ -25,7 +25,7 @@ fn texts(t: &TablesTable, row: usize) -> Vec<String> {
 fn each_table_with_its_reads_its_statistics_and_its_indexes() {
     let (report, facts) = sample(true);
     let findings: Vec<&Finding> = report.findings.iter().collect();
-    let t = build(&report, &statement(), PG, &findings, Some(&facts));
+    let t = build(&report, (&statement(), PG), (&findings, Some(&facts)));
     assert!(t.has_stats);
     assert_eq!(t.cols, TCol::ORDER.to_vec(), "every figure known");
     // orders first (the heaviest), its two indexes under it; then customers and its key.
@@ -70,13 +70,13 @@ fn each_table_with_its_reads_its_statistics_and_its_indexes() {
 fn without_statistics_only_what_the_profile_knows() {
     let (report, facts) = sample(false);
     let findings: Vec<&Finding> = report.findings.iter().collect();
-    let t = build(&report, &statement(), PG, &findings, Some(&facts));
+    let t = build(&report, (&statement(), PG), (&findings, Some(&facts)));
     assert!(!t.has_stats);
     assert_eq!(t.cols, [TCol::Table, TCol::Access, TCol::Rows, TCol::Share]);
     // Its indexes from its structure.
     assert!(t.kinds.contains(&TablesRow::Index(0, "orders_pkey".into())));
     // No facts at all: the tables, no indexes.
-    let t = build(&report, &statement(), PG, &findings, None);
+    let t = build(&report, (&statement(), PG), (&findings, None));
     assert_eq!(t.kinds, [TablesRow::Table(0), TablesRow::Table(1)]);
 }
 
@@ -98,7 +98,7 @@ fn an_index_used_here_and_sqlites_statistics() {
     });
     facts.tables.push(orders);
     let findings: Vec<&Finding> = after.findings.iter().collect();
-    let t = build(&after, &statement(), PG, &findings, Some(&facts));
+    let t = build(&after, (&statement(), PG), (&findings, Some(&facts)));
     let index = t.kinds.iter().position(|k| matches!(k, TablesRow::Index(..))).unwrap();
     assert_eq!(texts(&t, index)[1], i18n::t("profile.tables.used_here"), "before never used");
     let of = |t: &TablesTable, name: &str| {
@@ -119,7 +119,7 @@ fn an_index_used_here_and_sqlites_statistics() {
         }],
         ..Facts::default()
     };
-    let t = build(&after, &statement(), PG, &findings, Some(&present));
+    let t = build(&after, (&statement(), PG), (&findings, Some(&present)));
     let analyzed = t.cols.iter().position(|c| *c == TCol::Analyzed).unwrap();
     let orders = of(&t, "orders");
     assert_eq!(texts(&t, orders)[analyzed], i18n::t("profile.tables.stats_present"));
@@ -146,7 +146,7 @@ fn the_columns_that_dont_fit_are_left_out_by_importance() {
     // What's left out is in the table's tooltip.
     let (report, facts) = sample(true);
     let findings: Vec<&Finding> = report.findings.iter().collect();
-    let t = build(&report, &statement(), PG, &findings, Some(&facts));
+    let t = build(&report, (&statement(), PG), (&findings, Some(&facts)));
     let (columns, rows) = t.narrowed(&narrow);
     assert_eq!(columns.len(), narrow.len());
     assert!(rows.iter().all(|r| r.cells.len() == narrow.len()));

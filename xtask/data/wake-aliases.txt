@@ -1,0 +1,2 @@
+# a module's own waker type (plan 104f), by file (`path count`, from crates/): there before; only shrinks.
+modules/database/explorer/src/worker.rs 1

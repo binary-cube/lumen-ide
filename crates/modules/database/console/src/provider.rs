@@ -1,14 +1,14 @@
 //! The bar above a console's editor: offered for the files of a project's consoles'
 //! folder (`consoles/<source>/<name>.sql` in its own folder), and above the project's own
 //! SQL files (39n: "No data source — Attach…", then the console's bar on the source it's
-//! attached to — [`crate::file_bar`]); nothing else. Opening it connects nothing.
+//! attached to — [`crate::views::file_bar`]); nothing else. Opening it connects nothing.
 
 use std::sync::Arc;
 
 use ui_components::editor_toolbar::{EditorToolbar, EditorToolbarProvider, ToolbarContext};
 
-use crate::bar::ConsoleBar;
-use crate::file_bar::SqlFileBar;
+use crate::views::bar::ConsoleBar;
+use crate::views::file_bar::SqlFileBar;
 
 #[derive(Debug, Default)]
 pub struct ConsoleBarProvider;

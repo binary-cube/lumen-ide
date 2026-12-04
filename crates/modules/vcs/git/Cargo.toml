@@ -10,7 +10,9 @@ publish.workspace = true
 doctest = false
 
 [dependencies]
+vcs-git-domain.workspace = true
 kernel.workspace = true
+reactive.workspace = true
 extensions.workspace = true
 command-model.workspace = true
 workbench-model.workspace = true

@@ -1,0 +1,18 @@
+# The module's texts (see i18n::module_texts!): its sections here, the app's in the core.
+
+[diagram]
+title = "Diagram"
+tab = "{name} · Diagram"
+no_type = "No class, interface, trait or enum at the cursor"
+missing = "This type isn't indexed yet"
+building = "Building the diagram…"
+types = "{count, plural, one {# type} other {# types}}"
+more = "{count, plural, one {# more} other {# more}}"
+extends = "Extends"
+implements = "Implements"
+uses_trait = "Uses trait"
+depends = "Depends on"
+
+[command]
+diagram_fit = "Fit (Diagram)"
+diagram_back = "Back (Diagram)"

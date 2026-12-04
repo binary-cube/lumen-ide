@@ -283,7 +283,7 @@ fn in_doc(text: &str, block: (usize, usize), offset: usize) -> CommentPlace {
     let at = offset - rest_start;
     match name {
         "see" => reference(rest, at),
-        n if TYPED.contains(&n) => typed(text, block, rest, at, n),
+        n if TYPED.contains(&n) => typed((text, block), (rest, at), n),
         "callback" => match first_word(rest) {
             (Some(w), _) if w.contains(&at) || w.end == at => {
                 CommentPlace::Declared(rest_start + w.start)
@@ -297,7 +297,11 @@ fn in_doc(text: &str, block: (usize, usize), offset: usize) -> CommentPlace {
 /// A tag with a `{type}`: its names are code; the word after it is the parameter it
 /// documents (`@param`), the name it declares (`@typedef`, `@template`) or a class
 /// (`@extends Base`, without braces); the rest text.
-fn typed(text: &str, block: (usize, usize), rest: &str, at: usize, tag: &str) -> CommentPlace {
+fn typed(
+    (text, block): (&str, (usize, usize)),
+    (rest, at): (&str, usize),
+    tag: &str,
+) -> CommentPlace {
     let base = rest.as_ptr() as usize - text.as_ptr() as usize;
     let skipped = rest.len() - rest.trim_start().len();
     let mut after = skipped;
@@ -305,7 +309,7 @@ fn typed(text: &str, block: (usize, usize), rest: &str, at: usize, tag: &str) ->
         let Some(close) = matching(rest, skipped) else { return CommentPlace::Text };
         if (skipped + 1..=close).contains(&at) {
             let ty = &rest[skipped + 1..close];
-            return in_type(text, block.0, ty, at - skipped - 1);
+            return in_type((text, block.0), (ty, at - skipped - 1));
         }
         if at <= skipped {
             return CommentPlace::Text;
@@ -380,7 +384,7 @@ fn last_part(name: &str) -> &str {
 
 /// `at` in the type `ty` (inside a comment opened at `open`): a name of it is code, unless
 /// it's built in, an object type's key, a literal, or a name the comments declare.
-fn in_type(text: &str, open: usize, ty: &str, at: usize) -> CommentPlace {
+fn in_type((text, open): (&str, usize), (ty, at): (&str, usize)) -> CommentPlace {
     let Some(word) = comments::word_around(ty, at, &|c| c == '$') else {
         return CommentPlace::Text;
     };

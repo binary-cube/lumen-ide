@@ -34,10 +34,7 @@ impl Module for BashModule {
         ctx.contribute(descriptor());
         ctx.contribute(grammar());
         // Its language server, as data (started, if chosen, by the language servers' module).
-        ctx.contribute(code_intelligence::servers::ServerData {
-            module: "lang.bash",
-            toml: include_str!("../data/language-servers.toml"),
-        });
+        ctx.contribute(SERVERS);
         // A script's `$X` / `${X}`: an environment variable or its own (not flagged when no
         // `.env` file defines it).
         ctx.contribute(
@@ -84,6 +81,14 @@ pub fn grammar() -> Grammar {
         own_errors: true,
     }
 }
+
+/// Its language server's description, the one way it reaches the language servers' module
+/// (as data, contributed: started, if chosen, by that module).
+pub(crate) const SERVERS: code_intelligence::servers::ServerData =
+    code_intelligence::servers::ServerData {
+        module: "lang.bash",
+        toml: include_str!("../data/language-servers.toml"),
+    };
 
 #[cfg(test)]
 #[path = "../tests/unit/lib.rs"]

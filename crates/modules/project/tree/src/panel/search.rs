@@ -16,9 +16,11 @@ impl ProjectPanel {
         let text = workspace::split_location(self.search.query().trim()).0.to_owned();
         match &self.queries {
             Some(q) if !text.is_empty() => {
-                let wake = self.waker.lock().ok().and_then(|w| w.clone());
+                let wake = self.known_waker();
                 let limits = (FOLDER_RESULTS, FILE_RESULTS);
-                self.finder.request(Arc::clone(q), text, limits, wake);
+                let asked =
+                    crate::path_search::Asked { queries: Arc::clone(q), text, most: limits };
+                self.finder.request(asked, wake);
             }
             _ => {
                 self.finder.cancel();

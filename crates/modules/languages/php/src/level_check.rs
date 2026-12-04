@@ -49,9 +49,8 @@ impl<'a> Checker<'a> {
     fn report(
         &mut self,
         at: Node<'_>,
-        feature: &'static str,
+        (feature, since): (&'static str, &'static str),
         name: Option<String>,
-        since: &'static str,
     ) {
         if parse(since) > self.level {
             let code = code_of(feature, name.as_deref());
@@ -84,21 +83,21 @@ impl<'a> Checker<'a> {
             }
             "simple_parameter" | "variadic_parameter" => self.parameter(node),
             "formal_parameters" => self.optional_before_required(node),
-            "property_promotion_parameter" => self.report(node, "promotion", None, "8.0"),
-            "optional_type" => self.report(node, "nullable_type", None, "7.1"),
-            "union_type" => self.report(node, "union_type", None, "8.0"),
-            "intersection_type" => self.report(node, "intersection_type", None, "8.1"),
-            "disjunctive_normal_form_type" => self.report(node, "dnf_type", None, "8.2"),
+            "property_promotion_parameter" => self.report(node, ("promotion", "8.0"), None),
+            "optional_type" => self.report(node, ("nullable_type", "7.1"), None),
+            "union_type" => self.report(node, ("union_type", "8.0"), None),
+            "intersection_type" => self.report(node, ("intersection_type", "8.1"), None),
+            "disjunctive_normal_form_type" => self.report(node, ("dnf_type", "8.2"), None),
             "primitive_type" => self.primitive_type(node),
-            "bottom_type" => self.report(node, "never", None, "8.1"),
+            "bottom_type" => self.report(node, ("never", "8.1"), None),
             "property_declaration" => self.property(node),
             "const_declaration" => {
                 if let Some(ty) = node.child_by_field_name("type") {
-                    self.report(ty, "typed_constant", None, "8.3");
+                    self.report(ty, ("typed_constant", "8.3"), None);
                 }
             }
             "visibility_modifier" if self.src(node).contains("(set)") => {
-                self.report(node, "asymmetric_visibility", None, "8.4");
+                self.report(node, ("asymmetric_visibility", "8.4"), None);
             }
             "readonly_modifier" => self.readonly(node),
             "binary_expression" => self.binary(node),
@@ -106,34 +105,34 @@ impl<'a> Checker<'a> {
                 if let Some(op) = node.child_by_field_name("operator")
                     && self.src(op) == "??="
                 {
-                    self.report(op, "null_coalescing_assignment", None, "7.4");
+                    self.report(op, ("null_coalescing_assignment", "7.4"), None);
                 }
             }
-            "match_expression" => self.report(keyword(node, "match"), "match", None, "8.0"),
-            "enum_declaration" => self.report(keyword(node, "enum"), "enum", None, "8.1"),
-            "attribute_list" => self.report(node, "attributes", None, "8.0"),
+            "match_expression" => self.report(keyword(node, "match"), ("match", "8.0"), None),
+            "enum_declaration" => self.report(keyword(node, "enum"), ("enum", "8.1"), None),
+            "attribute_list" => self.report(node, ("attributes", "8.0"), None),
             "nullsafe_member_access_expression" | "nullsafe_member_call_expression" => {
-                self.report(node, "nullsafe", None, "8.0");
+                self.report(node, ("nullsafe", "8.0"), None);
             }
             "throw_expression" => {
                 // `throw` as a statement is old; as an expression (`?? throw …`) it's 8.0.
                 if node.parent().is_some_and(|p| p.kind() != "expression_statement") {
-                    self.report(keyword(node, "throw"), "throw_expression", None, "8.0");
+                    self.report(keyword(node, "throw"), ("throw_expression", "8.0"), None);
                 }
             }
             "anonymous_class" => {
-                self.report(keyword(node, "class"), "anonymous_class", None, "7.0");
+                self.report(keyword(node, "class"), ("anonymous_class", "7.0"), None);
             }
-            "namespace_use_group" => self.report(node, "group_use", None, "7.0"),
-            "variadic_placeholder" => self.report(node, "first_class_callable", None, "8.1"),
+            "namespace_use_group" => self.report(node, ("group_use", "7.0"), None),
+            "variadic_placeholder" => self.report(node, ("first_class_callable", "8.1"), None),
             "argument" => {
                 if let Some(name) = node.child_by_field_name("name") {
-                    self.report(name, "named_arguments", None, "8.0");
+                    self.report(name, ("named_arguments", "8.0"), None);
                 }
             }
             "array_creation_expression" => self.array(node),
             "integer" | "float" if self.src(node).contains('_') => {
-                self.report(node, "numeric_separator", None, "7.4");
+                self.report(node, ("numeric_separator", "7.4"), None);
             }
             "function_call_expression" => self.function_call(node),
             // `new X`, `X::method()`, `X::CONST`, `catch (X $e)`…: PHP's own classes.
@@ -154,10 +153,10 @@ impl<'a> Checker<'a> {
                 "static" => ("static_return", "8.0"),
                 _ => ("return_type", "7.0"),
             };
-            self.report(ret, feature, None, since);
+            self.report(ret, (feature, since), None);
         }
         if node.kind() == "arrow_function" {
-            self.report(keyword(node, "fn"), "arrow_function", None, "7.4");
+            self.report(keyword(node, "fn"), ("arrow_function", "7.4"), None);
         }
     }
 
@@ -170,7 +169,7 @@ impl<'a> Checker<'a> {
                 "int" | "float" | "string" | "bool"
             )
         {
-            self.report(ty, "scalar_type", None, "7.0");
+            self.report(ty, ("scalar_type", "7.0"), None);
         }
     }
 
@@ -208,9 +207,9 @@ impl<'a> Checker<'a> {
 
     fn primitive_type(&mut self, node: Node<'_>) {
         match self.src(node).to_ascii_lowercase().as_str() {
-            "mixed" => self.report(node, "mixed", None, "8.0"),
-            "iterable" => self.report(node, "iterable", None, "7.1"),
-            "object" => self.report(node, "object_type", None, "7.2"),
+            "mixed" => self.report(node, ("mixed", "8.0"), None),
+            "iterable" => self.report(node, ("iterable", "7.1"), None),
+            "object" => self.report(node, ("object_type", "7.2"), None),
             _ => {}
         }
     }
@@ -218,20 +217,20 @@ impl<'a> Checker<'a> {
     /// Typed properties and property hooks.
     fn property(&mut self, node: Node<'_>) {
         if let Some(ty) = node.child_by_field_name("type") {
-            self.report(ty, "typed_property", None, "7.4");
+            self.report(ty, ("typed_property", "7.4"), None);
         }
         let mut cursor = node.walk();
         if let Some(hooks) = node.children(&mut cursor).find(|c| c.kind() == "property_hook_list") {
-            self.report(hooks, "property_hooks", None, "8.4");
+            self.report(hooks, ("property_hooks", "8.4"), None);
         }
     }
 
     fn readonly(&mut self, node: Node<'_>) {
         let in_class = node.parent().is_some_and(|p| p.kind() == "class_declaration");
         if in_class {
-            self.report(node, "readonly_class", None, "8.2");
+            self.report(node, ("readonly_class", "8.2"), None);
         } else {
-            self.report(node, "readonly", None, "8.1");
+            self.report(node, ("readonly", "8.1"), None);
         }
     }
 
@@ -239,9 +238,9 @@ impl<'a> Checker<'a> {
     fn binary(&mut self, node: Node<'_>) {
         let Some(op) = node.child_by_field_name("operator") else { return };
         match self.src(op) {
-            "??" => self.report(op, "null_coalescing", None, "7.0"),
-            "<=>" => self.report(op, "spaceship", None, "7.0"),
-            "|>" => self.report(op, "pipe", None, "8.5"),
+            "??" => self.report(op, ("null_coalescing", "7.0"), None),
+            "<=>" => self.report(op, ("spaceship", "7.0"), None),
+            "|>" => self.report(op, ("pipe", "8.5"), None),
             _ => {}
         }
     }
@@ -254,7 +253,7 @@ impl<'a> Checker<'a> {
             el.named_children(&mut c).any(|n| n.kind() == "variadic_unpacking")
         });
         if spreads {
-            self.report(node, "array_spread", None, "7.4");
+            self.report(node, ("array_spread", "7.4"), None);
         }
     }
 
@@ -263,7 +262,7 @@ impl<'a> Checker<'a> {
         let Some(function) = node.child_by_field_name("function") else { return };
         let name = self.src(function).trim_start_matches('\\');
         if let Some(since) = crate::version::since(name) {
-            self.report(function, "function", Some(name.to_owned()), since);
+            self.report(function, ("function", since), Some(name.to_owned()));
         }
         self.removed(function, "removed_function", name);
     }
@@ -282,7 +281,7 @@ impl<'a> Checker<'a> {
         if let Some(since) = crate::stubs::get().class(name).map(|c| c.since)
             && crate::stubs::get().since(name).is_some()
         {
-            self.report(class, "class", Some(name.to_owned()), since);
+            self.report(class, ("class", since), Some(name.to_owned()));
         }
         self.removed(class, "removed_class", name);
     }

@@ -27,14 +27,11 @@ impl SessionsPanel {
                     .checked_if(chosen == Some(a.id()))
             })
             .collect();
-        // Tests list their own agents only.
-        if self.agents.is_none() {
-            rows.extend(agents::planned().into_iter().map(|a| {
-                ViewMenuEntry::item(format!("{NEW_WITH}{}", a.id), a.name)
-                    .with_icon(a.icon)
-                    .disabled_if(true)
-            }));
-        }
+        rows.extend(self.planned.iter().map(|a| {
+            ViewMenuEntry::item(format!("{NEW_WITH}{}", a.id), a.name)
+                .with_icon(a.icon)
+                .disabled_if(true)
+        }));
         rows
     }
 
@@ -167,7 +164,7 @@ impl SessionsPanel {
                 let on = self.menu_on.take();
                 self.new_folder(|_, folder| {
                     if let Some((agent, session)) = on {
-                        crate::folders::move_to(project, agent, &session, Some(folder));
+                        crate::folders::move_to((project, agent, &session), Some(folder));
                     }
                 });
             }
@@ -175,7 +172,7 @@ impl SessionsPanel {
                 let Some(folder) = id.strip_prefix(MOVE) else { return false };
                 if let Some((agent, session)) = self.menu_on.take() {
                     let folder = (!folder.is_empty()).then_some(folder);
-                    crate::folders::move_to(project, agent, &session, folder);
+                    crate::folders::move_to((project, agent, &session), folder);
                 }
             }
         }

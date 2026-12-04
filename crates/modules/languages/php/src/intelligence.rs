@@ -2,6 +2,13 @@
 //! the cursor for completion, the target for "go to definition" and variable types
 //! (simple inference: `new`, parameter type, `@var`).
 
+mod made;
+mod process_wide;
+mod words;
+use process_wide::INCLUDE;
+use process_wide::NAMESPACE;
+use process_wide::TYPE;
+use process_wide::USE;
 use std::sync::{LazyLock, Mutex};
 
 use code_intelligence::{
@@ -20,267 +27,15 @@ mod extract;
 pub(crate) use context::in_attribute_name;
 use context::*;
 
-/// What code shown without a parser colors as keywords (built-in types too).
-const CODE_KEYWORDS: &[&str] = &[
-    "abstract",
-    "array",
-    "as",
-    "bool",
-    "break",
-    "case",
-    "catch",
-    "class",
-    "const",
-    "continue",
-    "default",
-    "do",
-    "echo",
-    "else",
-    "elseif",
-    "enum",
-    "extends",
-    "false",
-    "final",
-    "finally",
-    "float",
-    "fn",
-    "for",
-    "foreach",
-    "function",
-    "if",
-    "implements",
-    "include",
-    "include_once",
-    "instanceof",
-    "int",
-    "interface",
-    "match",
-    "mixed",
-    "namespace",
-    "new",
-    "null",
-    "parent",
-    "private",
-    "protected",
-    "public",
-    "readonly",
-    "require",
-    "require_once",
-    "return",
-    "self",
-    "static",
-    "string",
-    "switch",
-    "throw",
-    "trait",
-    "true",
-    "try",
-    "use",
-    "var",
-    "void",
-    "while",
-    "yield",
-];
-
-const KEYWORDS: &[&str] = &[
-    "abstract",
-    "array",
-    "as",
-    "break",
-    "case",
-    "catch",
-    "class",
-    "clone",
-    "const",
-    "continue",
-    "declare",
-    "default",
-    "do",
-    "echo",
-    "else",
-    "elseif",
-    "empty",
-    "enum",
-    "extends",
-    "false",
-    "final",
-    "finally",
-    "fn",
-    "for",
-    "foreach",
-    "function",
-    "global",
-    "if",
-    "implements",
-    "include",
-    "include_once",
-    "instanceof",
-    "insteadof",
-    "interface",
-    "isset",
-    "list",
-    "match",
-    "namespace",
-    "new",
-    "null",
-    "private",
-    "protected",
-    "public",
-    "readonly",
-    "require",
-    "require_once",
-    "return",
-    "self",
-    "static",
-    "switch",
-    "throw",
-    "trait",
-    "true",
-    "try",
-    "unset",
-    "use",
-    "var",
-    "while",
-    "yield",
-    "parent",
-    "string",
-    "int",
-    "float",
-    "bool",
-    "void",
-    "mixed",
-    "never",
-    "iterable",
-    "callable",
-    "object",
-];
-
-/// Magic constants and common predefined ones.
-const CONSTANTS: &[&str] = &[
-    "__DIR__",
-    "__FILE__",
-    "__LINE__",
-    "__CLASS__",
-    "__FUNCTION__",
-    "__METHOD__",
-    "__NAMESPACE__",
-    "__TRAIT__",
-    "PHP_EOL",
-    "PHP_VERSION",
-    "PHP_OS",
-    "PHP_OS_FAMILY",
-    "PHP_INT_MAX",
-    "PHP_INT_MIN",
-    "PHP_INT_SIZE",
-    "PHP_FLOAT_EPSILON",
-    "DIRECTORY_SEPARATOR",
-    "PATH_SEPARATOR",
-    "E_ALL",
-    "E_ERROR",
-    "E_WARNING",
-    "E_NOTICE",
-    "E_DEPRECATED",
-    "E_STRICT",
-    "JSON_THROW_ON_ERROR",
-    "JSON_PRETTY_PRINT",
-    "JSON_UNESCAPED_UNICODE",
-    "JSON_UNESCAPED_SLASHES",
-    "JSON_ERROR_NONE",
-    "SORT_REGULAR",
-    "SORT_NUMERIC",
-    "SORT_STRING",
-    "COUNT_RECURSIVE",
-    "ARRAY_FILTER_USE_KEY",
-    "ARRAY_FILTER_USE_BOTH",
-    "ENT_QUOTES",
-    "ENT_HTML5",
-    "FILTER_VALIDATE_EMAIL",
-    "FILTER_VALIDATE_INT",
-    "FILTER_VALIDATE_URL",
-    "FILTER_VALIDATE_BOOLEAN",
-    "FILE_APPEND",
-    "LOCK_EX",
-    "PREG_SPLIT_NO_EMPTY",
-    "M_PI",
-];
-
-/// Superglobal variables.
-const SUPERGLOBALS: &[&str] = &[
-    "$_GET",
-    "$_POST",
-    "$_REQUEST",
-    "$_SERVER",
-    "$_SESSION",
-    "$_COOKIE",
-    "$_FILES",
-    "$_ENV",
-    "$GLOBALS",
-];
-
-/// The methods PHP calls by itself (offered after `function` in a class), with their
-/// parameters as the detail.
-const MAGIC_METHODS: &[(&str, &str)] = &[
-    ("__construct", "()"),
-    ("__destruct", "()"),
-    ("__get", "(string $name)"),
-    ("__set", "(string $name, mixed $value)"),
-    ("__isset", "(string $name)"),
-    ("__unset", "(string $name)"),
-    ("__call", "(string $name, array $arguments)"),
-    ("__callStatic", "(string $name, array $arguments)"),
-    ("__toString", "(): string"),
-    ("__invoke", "()"),
-    ("__clone", "()"),
-    ("__debugInfo", "(): array"),
-    ("__serialize", "(): array"),
-    ("__unserialize", "(array $data)"),
-    ("__sleep", "(): array"),
-    ("__wakeup", "()"),
-    ("__set_state", "(array $properties)"),
-];
-
-/// The position of a method's name being declared in a class (`function __con|`).
-const METHOD_NAME: &str = "method_name";
-
-/// What "Move Statement" moves whole in PHP: statements, declarations, class members,
-/// `switch` cases.
-const MOVED_WHOLE: &[&str] = &[
-    "expression_statement",
-    "echo_statement",
-    "return_statement",
-    "if_statement",
-    "for_statement",
-    "foreach_statement",
-    "while_statement",
-    "do_statement",
-    "switch_statement",
-    "try_statement",
-    "break_statement",
-    "continue_statement",
-    "unset_statement",
-    "global_declaration",
-    "function_static_declaration",
-    "function_definition",
-    "class_declaration",
-    "interface_declaration",
-    "trait_declaration",
-    "enum_declaration",
-    "method_declaration",
-    "property_declaration",
-    "const_declaration",
-    "use_declaration",
-    "namespace_use_declaration",
-    "enum_case",
-    "case_statement",
-    "default_statement",
-    "declare_statement",
-];
+use words::*;
 
 #[derive(Default)]
 pub struct PhpIntelligence {
     /// `composer.json`'s PSR-4 mapping, for the project and the file's modification time
     /// it was read at (not parsed again on every "go to definition").
     psr4: Mutex<kernel::Memo<(std::path::PathBuf, std::time::SystemTime), Psr4>>,
+    /// The load its module is part of (the frameworks' calls its inference reads).
+    joined: std::sync::Arc<crate::Joined>,
 }
 
 thread_local! {
@@ -384,12 +139,6 @@ pub(crate) fn psr4(json: &str) -> Psr4 {
     }
     mappings.sort_by_key(|(prefix, _)| std::cmp::Reverse(prefix.len()));
     std::sync::Arc::new(mappings)
-}
-
-impl std::fmt::Debug for PhpIntelligence {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("PhpIntelligence")
-    }
 }
 
 impl LanguageIntelligence for PhpIntelligence {
@@ -555,7 +304,7 @@ impl LanguageIntelligence for PhpIntelligence {
         up: bool,
     ) -> code_intelligence::StatementMove {
         match parse(text) {
-            Some(tree) => syntax_ts::statement_move(&tree, text, lines, up, MOVED_WHOLE),
+            Some(tree) => syntax_ts::statement_move((&tree, text), (lines, up), MOVED_WHOLE),
             None => code_intelligence::StatementMove::Lines,
         }
     }
@@ -588,7 +337,7 @@ impl LanguageIntelligence for PhpIntelligence {
         offset: usize,
         types: &code_intelligence::Types<'_>,
     ) -> Option<String> {
-        crate::infer::api::receiver_type(text, offset, types)
+        crate::infer::api::receiver_type((text, offset), (types, &self.joined.calls()))
     }
 
     fn receiver_types(
@@ -597,7 +346,7 @@ impl LanguageIntelligence for PhpIntelligence {
         offset: usize,
         types: &code_intelligence::Types<'_>,
     ) -> Vec<String> {
-        crate::infer::api::receiver_types(text, offset, types)
+        crate::infer::api::receiver_types((text, offset), (types, &self.joined.calls()))
     }
 
     /// Where the member at `offset` is declared: an ancestor's, a `@mixin`'s, the builder
@@ -608,12 +357,12 @@ impl LanguageIntelligence for PhpIntelligence {
         offset: usize,
         types: &code_intelligence::Types<'_>,
     ) -> Option<String> {
-        crate::infer::api::member_owner(text, offset, types)
+        crate::infer::api::member_owner((text, offset), (types, &self.joined.calls()))
     }
 
     /// PHP's own members: a built-in ancestor's (the stubs), an enum's.
     fn builtin_members(&self, class: &str, types: &code_intelligence::Types<'_>) -> Vec<Symbol> {
-        crate::infer::api::builtin_members(class, types.index)
+        crate::infer::api::builtin_members(class, types.index, &self.joined.calls())
     }
 
     fn typed_hover(
@@ -622,7 +371,7 @@ impl LanguageIntelligence for PhpIntelligence {
         offset: usize,
         types: &code_intelligence::Types<'_>,
     ) -> Option<code_intelligence::HoverInfo> {
-        crate::infer::api::hover(text, offset, types)
+        crate::infer::api::hover((text, offset), (types, &self.joined.calls()))
     }
 
     /// What's certainly wrong knowing the project: unknown classes, argument counts,
@@ -632,7 +381,7 @@ impl LanguageIntelligence for PhpIntelligence {
         text: &str,
         types: &code_intelligence::Types<'_>,
     ) -> code_intelligence::Checked {
-        crate::checks::check(text, types)
+        crate::checks::check(text, types, &self.joined.calls())
     }
 
     fn checks_project(&self) -> bool {
@@ -665,6 +414,8 @@ impl LanguageIntelligence for PhpIntelligence {
     /// the module's own thread (its CPU on PHP's row in the Task Manager).
     #[allow(clippy::disallowed_methods)]
     fn warm(&self) {
+        // own thread: named for PHP, so the interpreter it runs shows on PHP's row in the
+        // Task Manager; the caller waits for it (it's already off the UI thread).
         let found = std::thread::Builder::new()
             .name(crate::DETECT_THREAD.into())
             .spawn(|| crate::interpreter::installed().is_some());
@@ -730,17 +481,7 @@ impl LanguageIntelligence for PhpIntelligence {
     /// `use Fqn;` after the last top-level `use`, otherwise after `namespace …;`, otherwise
     /// after `<?php`.
     fn import_edit(&self, text: &str, fqn: &str) -> Option<(usize, String)> {
-        static USE: LazyLock<Option<Regex>> =
-            LazyLock::new(|| Regex::new(r"(?m)^use\s+[^;(]+;[^\n]*").ok());
-        static NAMESPACE: LazyLock<Option<Regex>> =
-            LazyLock::new(|| Regex::new(r"(?m)^namespace\s+[^;{]+;[^\n]*").ok());
         // The first type declaration (made once: asked at each suggestion taken).
-        static TYPE: LazyLock<Option<Regex>> = LazyLock::new(|| {
-            Regex::new(
-                r"(?m)^\s*(?:abstract\s+|final\s+|readonly\s+)*(?:class|interface|trait|enum)\s",
-            )
-            .ok()
-        });
         let statement = format!("use {};", fqn.trim_start_matches('\\'));
         // Only before the first type declaration (imports inside class bodies are traits).
         let limit = TYPE.as_ref().and_then(|re| re.find(text)).map_or(text.len(), |m| m.start());
@@ -757,12 +498,6 @@ impl LanguageIntelligence for PhpIntelligence {
     }
 
     fn includes(&self, text: &str) -> Vec<String> {
-        static INCLUDE: LazyLock<Option<Regex>> = LazyLock::new(|| {
-            Regex::new(
-                r#"\b(?:include|require)(?:_once)?\s*\(?\s*(?:__DIR__\s*\.\s*)?['"]([^'"]+)['"]"#,
-            )
-            .ok()
-        });
         INCLUDE
             .as_ref()
             .map_or_else(Vec::new, |re| re.captures_iter(text).map(|c| c[1].to_owned()).collect())

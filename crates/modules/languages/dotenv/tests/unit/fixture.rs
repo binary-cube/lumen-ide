@@ -3,23 +3,15 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// A folder of the system's temp dir, gone with it.
-pub struct TempDir(pub PathBuf);
+pub struct TempDir(pub kernel::Scratch);
 
 impl TempDir {
+    /// A folder of its own for test `name`, gone with it.
     pub fn new(name: &str) -> Self {
-        static NEXT: AtomicUsize = AtomicUsize::new(0);
-        let dir = std::env::temp_dir().join(format!(
-            "lang-dotenv-{name}-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        Self(dir)
+        Self(kernel::Scratch::new(&format!("lang-dotenv-{name}")))
     }
 
     /// Writes `text` to `relative` (its folders made).
@@ -32,12 +24,6 @@ impl TempDir {
 
     pub fn path(&self) -> &Path {
         &self.0
-    }
-}
-
-impl Drop for TempDir {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
     }
 }
 
@@ -59,12 +45,8 @@ pub fn language_of() -> workbench_model::LanguageOf {
 }
 
 /// Waits (a few seconds at most) for `done`.
-pub fn wait_until(mut done: impl FnMut() -> bool) {
-    let until = Instant::now() + Duration::from_secs(10);
-    while !done() {
-        assert!(Instant::now() < until, "timed out");
-        std::thread::sleep(Duration::from_millis(5));
-    }
+pub fn wait_until(done: impl FnMut() -> bool) {
+    kernel::eventually::surely("the condition", Duration::from_secs(10), done);
 }
 
 /// A project on disk as the queries port tells it: its files listed, their languages as
@@ -90,7 +72,7 @@ impl workbench_model::ProjectQueries for Project {
         None
     }
     fn root(&self) -> PathBuf {
-        self.dir.0.clone()
+        self.dir.0.to_path_buf()
     }
     fn file_list(&self) -> Arc<Vec<String>> {
         fn walk(dir: &Path, root: &Path, out: &mut Vec<String>) {
@@ -128,12 +110,13 @@ impl workbench_model::ProjectQueries for Project {
     }
 }
 
-/// The ways PHP and Symfony's configuration read variables, registered as the app does.
-pub fn register_reads() {
-    use code_intelligence::env::{EnvAccess, EnvReads, register_reads};
+/// A load whose modules say the ways PHP and Symfony's configuration read variables.
+pub fn joined() -> std::sync::Arc<crate::Joined> {
+    use code_intelligence::env::{EnvAccess, EnvReads};
     const PHP: EnvReads =
         EnvReads::new(&["php"], &[EnvAccess::call("getenv"), EnvAccess::index("$_ENV")]);
     const YAML: EnvReads = EnvReads::new(&["yaml"], &[EnvAccess::placeholder("%env(", &[")%"])]);
-    register_reads(PHP);
-    register_reads(YAML);
+    let mut loaded = extensions::Loaded::default();
+    loaded.keep(vec![PHP, YAML]);
+    crate::Joined::with(loaded)
 }

@@ -25,7 +25,7 @@
 //! deltas, the findings resolved and new) until it's closed.
 
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::Arc;
 
 use database::profile::derive::ProfileReport;
 use database::profile::node::NodeId;
@@ -118,12 +118,7 @@ pub struct ProfileTabData {
 
 /// What opened it: a tab of the Services window (read again from the runner), or an editor
 /// tab (its profile given).
-#[derive(Debug, Clone)]
-enum Source {
-    Services(ServiceId),
-    Tab,
-    None,
-}
+use crate::application::profile_read::{ProfileMessage, ProfileRead, ProfileSource as Source};
 
 /// The key of the panel's width in the project's sizes ([`workbench_model::LayoutSizes`]).
 pub const PANEL_SIZE: &str = "database.profile-panel";
@@ -156,24 +151,17 @@ enum Hit {
 /// (it comes back as a command), its label, its icon, whether it can be chosen.
 type MenuRow = (String, String, &'static str, bool);
 
-/// An export being written in the background.
-type Pending = Arc<Mutex<Option<Result<PathBuf, String>>>>;
-
 /// A profile's view (see the module's doc).
 pub struct ProfileView {
-    runner: Option<Runner>,
-    source: Source,
-    set: Option<PlanSet>,
-    seen: Option<(Option<u64>, u64)>,
+    /// What it reads and waits on (its model): the plan shown, the findings shown, what's
+    /// known of its tables, its export.
+    read: reactive::Store<ProfileRead>,
+    looked_seen: reactive::Seen,
+    exported_seen: reactive::Seen,
     table: TreeTable,
     made: Option<(database::profile::ProfileId, Vec<Col>, bool, u64)>,
     built: ProfileTable,
     columns_all: Vec<Col>,
-    /// The findings shown (those of rules not ignored), by index into the report's.
-    shown: Vec<usize>,
-    shown_generation: u64,
-    ignored: Vec<String>,
-    severity: Option<Level>,
     selected_finding: Option<usize>,
     findings: FindingsList,
     details: DetailsList,
@@ -210,7 +198,6 @@ pub struct ProfileView {
     accent: Option<String>,
     action: Option<ViewerAction>,
     notifications: Vec<Notification>,
-    export: Option<Pending>,
     /// Where the mouse was last (the wheel goes to what's under it).
     /// What a press on a side panel's list hit (taken by the view after it).
     finding_pressed: Option<FindingHit>,
@@ -224,10 +211,6 @@ pub struct ProfileView {
     tables_made: Option<(database::profile::ProfileId, usize, u64)>,
     /// The tables' columns that fit the room.
     tables_fit: Vec<crate::profile::tables::TCol>,
-    /// What's known of the profile's tables (the console's latest, else its tab's).
-    facts: Option<Arc<database::profile::rules::Facts>>,
-    /// Its tables' statistics were asked for (once).
-    stats_asked: bool,
     /// Two profiles compared, while it is.
     compare: Option<CompareView>,
     /// The body's view's room this frame (the tables' and the comparison's take the panel's
@@ -241,7 +224,7 @@ pub struct ProfileView {
 
 impl std::fmt::Debug for ProfileView {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("ProfileView").field("source", &self.source).finish_non_exhaustive()
+        f.debug_struct("ProfileView").field("source", &self.source()).finish_non_exhaustive()
     }
 }
 
@@ -259,18 +242,13 @@ impl ProfileView {
         let mut table = TreeTable::new(Vec::new());
         table.set_empty(i18n::t("console.plan_empty"));
         Self {
-            runner: None,
-            source: Source::None,
-            set: None,
-            seen: None,
+            read: reactive::Store::default(),
+            looked_seen: reactive::Seen::new(),
+            exported_seen: reactive::Seen::new(),
             table,
             made: None,
             built: ProfileTable::default(),
             columns_all: Vec::new(),
-            shown: Vec::new(),
-            shown_generation: 0,
-            ignored: Vec::new(),
-            severity: None,
             selected_finding: None,
             findings: FindingsList::default(),
             details: DetailsList::default(),
@@ -300,7 +278,6 @@ impl ProfileView {
             accent: None,
             action: None,
             notifications: Vec::new(),
-            export: None,
             finding_pressed: None,
             detail_pressed: None,
             panel_scrolled: false,
@@ -308,8 +285,6 @@ impl ProfileView {
             tables_built: TablesTable::default(),
             tables_made: None,
             tables_fit: Vec::new(),
-            facts: None,
-            stats_asked: false,
             compare: None,
             body: Rect::default(),
             controls: Controls::default(),
@@ -320,8 +295,7 @@ impl ProfileView {
     /// The profile of tab `id` of `runner`'s console (the Services window's).
     pub fn new(runner: Runner, id: ServiceId) -> Self {
         let mut view = Self::blank();
-        view.source = Source::Services(id);
-        view.attach(runner);
+        view.attach(runner, Source::Services(id), None);
         view.refresh();
         view
     }
@@ -334,9 +308,7 @@ impl ProfileView {
     /// An editor tab's view of `data`.
     pub fn of(data: ProfileTabData) -> Self {
         let mut view = Self::blank();
-        view.source = Source::Tab;
-        view.set = Some(data.set);
-        view.attach(data.runner);
+        view.attach(data.runner, Source::Tab, Some(data.set));
         view.refresh();
         view
     }
@@ -349,14 +321,25 @@ impl ProfileView {
         self.sizes = Some(sizes);
     }
 
-    fn attach(&mut self, runner: Runner) {
+    fn attach(&mut self, runner: Runner, source: Source, set: Option<PlanSet>) {
         let consoles = runner.project().and_then(crate::consoles::consoles);
         let brief =
             consoles.as_ref().and_then(|c| c.access()).and_then(|a| a.source(runner.source()));
         self.source_name = brief.as_ref().map_or_else(|| runner.source_name(), |b| b.name.clone());
         self.accent = brief.and_then(|b| b.color).map(|c| c.name());
         self.console_name = runner.name();
-        self.runner = Some(runner);
+        // Its work runs where the console's does.
+        self.read = reactive::Store::run_by(ProfileRead::default(), Arc::new(runner.runtime()));
+        self.read.send(ProfileMessage::Attach(runner, source, set.map(Box::new)));
+        self.read.drain();
+    }
+
+    fn runner(&self) -> Option<&Runner> {
+        self.read.model().runner()
+    }
+
+    fn source(&self) -> Source {
+        self.read.model().source()
     }
 
     pub fn table(&self) -> &TreeTable {
@@ -369,13 +352,13 @@ impl ProfileView {
 
     /// The profile shown.
     pub fn report(&self) -> Option<&Arc<ProfileReport>> {
-        self.set.as_ref()?.report.as_ref()
+        self.read.model().report()
     }
 
     /// The findings shown (rules ignored left out), the worst first.
     pub fn shown_findings(&self) -> Vec<&Finding> {
         let Some(report) = self.report() else { return Vec::new() };
-        shown_of(report, &self.shown)
+        shown_of(report, self.read.model().shown.get())
     }
 
     /// The findings of the list (the severity's filter too): indices into the shown ones.
@@ -383,7 +366,7 @@ impl ProfileView {
         let findings = self.shown_findings();
         (0..findings.len())
             .filter(|&i| {
-                self.severity.is_none_or(|l| {
+                self.read.model().severity.is_none_or(|l| {
                     findings[i].is_problem() && figures::level(findings[i].severity) == l
                 })
             })
@@ -406,7 +389,7 @@ impl ProfileView {
     }
 
     pub fn severity_filter(&self) -> Option<Level> {
-        self.severity
+        self.read.model().severity
     }
 
     /// The panel's heads (the findings', the details') last drawn.
@@ -504,7 +487,7 @@ impl ProfileView {
             }
         } else {
             self.selected_finding = None;
-            if let Some(runner) = &self.runner {
+            if let Some(runner) = self.runner() {
                 runner.set_focus(None);
             }
         }
@@ -527,40 +510,21 @@ impl ProfileView {
     /// changed; its table made again when the profile or its columns did. `true` if
     /// something changed.
     fn refresh(&mut self) -> bool {
-        let Some(runner) = self.runner.clone() else { return false };
-        let tab = match self.source {
-            Source::Services(id) => runner.result_generation(id),
-            _ => Some(0),
-        };
-        let key = (tab, runner.generation());
-        if self.seen == Some(key) {
+        self.read.send(ProfileMessage::Look);
+        self.read.drain();
+        if !self.looked_seen.changed(self.read.model().looked.stamp()) {
             return false;
-        }
-        self.seen = Some(key);
-        if let Source::Services(id) = self.source {
-            self.set = runner.plan(id);
-        }
-        let ignored = runner.ignored();
-        if ignored != self.ignored || self.made.is_none() {
-            self.ignored = ignored;
-            self.shown_generation += 1;
         }
         let Some(report) = self.report().cloned() else {
             self.compare = None;
             return true;
         };
-        self.facts = runner
-            .profile_facts(report.profile.id)
-            .or_else(|| self.set.as_ref().and_then(|s| s.facts.clone()));
         if self.compare.as_ref().is_some_and(|c| {
             let own = if c.shown_after { &c.after.report } else { &c.before.report };
             own.profile.id != report.profile.id
         }) {
             self.compare = None;
         }
-        self.shown = (0..report.findings.len())
-            .filter(|&i| !self.ignored.iter().any(|r| r == report.findings[i].rule))
-            .collect();
         self.columns_all = tree::columns_of(&report);
         self.rebuild(&report, None);
         true
@@ -573,7 +537,8 @@ impl ProfileView {
             None => tree::Fit { cols: self.columns_all.clone(), compact: false },
         });
         let cols = fit.cols.clone();
-        let key = (report.profile.id, cols.clone(), fit.compact, self.shown_generation);
+        let key =
+            (report.profile.id, cols.clone(), fit.compact, self.read.model().shown_generation);
         if self.made.as_ref() == Some(&key) {
             return;
         }
@@ -618,16 +583,18 @@ impl ProfileView {
         if let Some(pos) = self.listed().iter().position(|&l| l == i) {
             self.findings.reveal(pos);
         }
-        let focus = match (range, self.set.as_ref().and_then(|s| s.document_hash)) {
-            (Some(range), Some(hash)) => self.set.as_ref().map(|s| FocusMark {
-                statement: s.range.clone(),
-                hash,
-                range,
-                level,
-            }),
-            _ => None,
-        };
-        if let Some(runner) = &self.runner {
+        let focus =
+            match (range, self.read.model().set.get().as_ref().and_then(|s| s.document_hash)) {
+                (Some(range), Some(hash)) => self
+                    .read
+                    .model()
+                    .set
+                    .get()
+                    .as_ref()
+                    .map(|s| FocusMark { statement: s.range.clone(), hash, range, level }),
+                _ => None,
+            };
+        if let Some(runner) = self.runner() {
             runner.set_focus(focus);
         }
     }
@@ -662,7 +629,7 @@ impl ProfileView {
 
     /// `profile [source] · orders`.
     pub fn tab_title(&self) -> String {
-        let table = self.set.as_ref().and_then(|s| s.table.clone());
+        let table = self.read.model().set.get().as_ref().and_then(|s| s.table.clone());
         match table {
             Some(table) => i18n::tr!(
                 "profile.view.tab_title_of",

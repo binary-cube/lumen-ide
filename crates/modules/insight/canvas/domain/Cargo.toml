@@ -1,0 +1,14 @@
+[package]
+name = "canvas-domain"
+description = "The canvas module's domain: the port its graph reads the project's sources through."
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+
+[lints]
+workspace = true

@@ -1,4 +1,5 @@
 use super::*;
+use kernel::sync::Locked;
 use std::path::Path;
 
 fn session(id: &str, title: &str, started: i64) -> agents::AgentSession {
@@ -13,10 +14,15 @@ fn session(id: &str, title: &str, started: i64) -> agents::AgentSession {
     }
 }
 
+/// The test's agent `id`, as a tab is started with it.
+fn agent(id: &'static str) -> Agent {
+    Agent(std::sync::Arc::new(Resumer(id)))
+}
+
 fn followed(key: &str, id: Option<&str>, since: i64, title: &str) -> Followed {
     Followed {
         key: key.into(),
-        agent: "fake",
+        agent: agent("fake"),
         id: id.map(str::to_owned),
         folder: PathBuf::from("/p"),
         since,
@@ -95,19 +101,22 @@ fn new_tabs_take_their_sessions_in_order() {
 #[test]
 fn a_rename_waits_for_its_agent_to_end() {
     let key = format!("pending-{}", kernel::id::uuid_text(kernel::id::new_uuid()));
-    follow(key.clone(), "fake", Some("s-1".into()), PathBuf::from("/p"), "Old".into());
+    follow((key.clone(), agent("fake"), Some("s-1".into())), (PathBuf::from("/p"), "Old".into()));
     assert_eq!(renamed(&key, "New"), Some("fake"));
-    let mine = |due: Vec<(&'static str, PathBuf, String, String)>| {
-        due.into_iter().filter(|(_, _, id, _)| id == "s-1").collect::<Vec<_>>()
+    let mine = |due: Vec<(Agent, PathBuf, String, String)>| {
+        due.into_iter()
+            .filter(|(_, _, id, _)| id == "s-1")
+            .map(|(a, folder, id, title)| (a.id(), folder, id, title))
+            .collect::<Vec<_>>()
     };
     assert!(mine(due(&mut |k| k == key)).is_empty(), "it runs: waits");
     assert!(mine(due(&mut |_| false)).is_empty(), "just ended: a moment more");
-    lock(&PENDING).iter_mut().filter(|p| p.key == key).for_each(|p| {
+    PENDING.locked().iter_mut().filter(|p| p.key == key).for_each(|p| {
         p.ended = Some(std::time::Instant::now() - GRACE);
     });
     let written = mine(due(&mut |_| false));
     assert_eq!(written, [("fake", PathBuf::from("/p"), "s-1".to_owned(), "New".to_owned())]);
-    assert!(!lock(&PENDING).iter().any(|p| p.key == key), "written once");
+    assert!(!PENDING.locked().iter().any(|p| p.key == key), "written once");
     forget(&key);
 }
 
@@ -122,25 +131,25 @@ fn a_session_resumed_early_finds_its_new_tab() {
     };
     let mut s = session("fresh", "Fresh", 2_000);
     s.folder = folder.clone();
-    lock(&FOLLOWED).push(new("k-a", 1_999));
+    FOLLOWED.locked().push(new("k-a", 1_999));
     assert_eq!(tab_of(&s).as_deref(), Some("k-a"));
     assert_eq!(key_of("fake", "fresh").as_deref(), Some("k-a"), "it took the id");
     // Two new tabs of the same agent, the same folder: not guessed.
     let mut other = session("second", "Second", 3_000);
     other.folder = folder.clone();
-    lock(&FOLLOWED).push(new("k-b", 2_999));
-    lock(&FOLLOWED).push(new("k-c", 2_999));
+    FOLLOWED.locked().push(new("k-b", 2_999));
+    FOLLOWED.locked().push(new("k-c", 2_999));
     assert_eq!(tab_of(&other), None);
-    lock(&FOLLOWED).retain(|f| f.folder != folder);
+    FOLLOWED.locked().retain(|f| f.folder != folder);
 }
 
 /// An agent that resumes a session with `--resume <id>`.
 #[derive(Debug)]
-struct Resumer;
+struct Resumer(&'static str);
 
 impl agents::AgentProvider for Resumer {
     fn id(&self) -> &'static str {
-        "fake-resume"
+        self.0
     }
     fn name(&self) -> String {
         "Fake".into()
@@ -166,18 +175,17 @@ impl agents::AgentProvider for Resumer {
 /// one written lately (a turn may run), never read, without an id, or not followed: none.
 #[test]
 fn a_quiet_followed_session_says_how_it_resumes() {
-    agents::register(std::sync::Arc::new(Resumer));
     let idle = Duration::from_secs(3_600);
     let key = format!("resume-{:x}", kernel::id::new_uuid());
     let mut f = followed(&key, Some("s-1"), 0, "Work");
-    f.agent = "fake-resume";
+    f.agent = agent("fake-resume");
     f.active = now() - 7_200;
-    lock(&FOLLOWED).push(f);
+    FOLLOWED.locked().push(f);
     let launch = resume_launch(&key, idle).unwrap();
     assert_eq!(launch.args, ["--resume", "s-1"]);
     assert_eq!(launch.cwd.as_deref(), Some(Path::new("/p")));
     let set = |active: i64, id: Option<&str>| {
-        let mut all = lock(&FOLLOWED);
+        let mut all = FOLLOWED.locked();
         let f = all.iter_mut().find(|f| f.key == key).unwrap();
         f.active = active;
         f.id = id.map(str::to_owned);
@@ -201,7 +209,6 @@ fn a_quiet_followed_session_says_how_it_resumes() {
     set_state(&key, Some(said));
     assert_eq!(state_of("fake-resume", "s-1"), Some(said));
     forget(&key);
-    agents::unregister("fake-resume");
 }
 
 /// A session's "Put to Sleep" row: only with its tab followed and its terminal able to; greyed
@@ -213,8 +220,8 @@ fn a_session_s_sleep_row_follows_its_terminal() {
     let id = format!("s-{:x}", kernel::id::new_uuid());
     assert!(crate::panel::sleep_row_for_tests("fake", &id).is_none(), "no tab");
     let mut f = followed(&key, Some(&id), 0, "Work");
-    f.agent = "fake";
-    lock(&FOLLOWED).push(f);
+    f.agent = agent("fake");
+    FOLLOWED.locked().push(f);
     assert!(crate::panel::sleep_row_for_tests("fake", &id).is_none(), "nothing said yet");
     let said = |can_sleep| TerminalState {
         kind: "fake",
@@ -274,7 +281,7 @@ fn following_a_tab_again_keeps_its_state() {
     use contracts::sleep::{CanSleep, SleepState as TerminalState};
     let key = format!("again-{:x}", kernel::id::new_uuid());
     let id = format!("s-{:x}", kernel::id::new_uuid());
-    follow(key.clone(), "fake", Some(id.clone()), PathBuf::from("/p"), "Work".into());
+    follow((key.clone(), agent("fake"), Some(id.clone())), (PathBuf::from("/p"), "Work".into()));
     let asleep = TerminalState {
         kind: "fake",
         memory: None,
@@ -283,7 +290,23 @@ fn following_a_tab_again_keeps_its_state() {
         can_sleep: CanSleep::No,
     };
     told(kernel::ProjectId::new(), &key, Some(asleep));
-    follow(key.clone(), "fake", Some(id.clone()), PathBuf::from("/p"), "Work".into());
+    follow((key.clone(), agent("fake"), Some(id.clone())), (PathBuf::from("/p"), "Work".into()));
     assert_eq!(state_of("fake", &id), Some(asleep));
     forget(&key);
+}
+
+/// Followed, its reads are on the clock; stopped (as the module's deactivate does through
+/// `forget_all`), none is left there.
+#[test]
+fn stopped_its_reads_leave_the_clock() {
+    follow(
+        ("stop-key".into(), agent("fake"), Some("s-stop".into())),
+        (PathBuf::from("/p"), "T".into()),
+    );
+    assert!(reading(), "read while something is followed");
+    stop_reading();
+    assert!(!reading(), "none left once stopped");
+    // Followed again: on the clock again.
+    keep_reading();
+    assert!(reading());
 }

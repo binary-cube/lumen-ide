@@ -39,12 +39,12 @@ fn setup(name: &str) -> Setup {
 fn console(s: &Setup, text: &str) -> std::path::PathBuf {
     let spec = s.consoles.create(s.access.shop, text).unwrap();
     let path = spec.path(&s.project.root);
-    s.consoles.checks().schedule(&s.consoles, &path, text.into(), 1);
+    s.consoles.checks().schedule(&s.consoles, (&path, text.into(), 1));
     path
 }
 
 fn tell(s: &Setup, path: &std::path::Path, text: &str, version: u64) {
-    s.consoles.checks().schedule(&s.consoles, path, text.into(), version);
+    s.consoles.checks().schedule(&s.consoles, (path, text.into(), version));
 }
 
 /// A finding told: its message, line, column and severity.

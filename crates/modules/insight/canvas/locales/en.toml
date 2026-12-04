@@ -1,0 +1,23 @@
+# The module's texts (see i18n::module_texts!): its sections here, the app's in the core.
+
+[tooltip]
+canvas = "Canvas: how files connect"
+
+[canvas]
+title = "Canvas"
+lines = "{count, plural, one {# line} other {# lines}}"
+unconnected = "unconnected"
+called_from = "called from {place}"
+loading = "Building the graph…"
+editing = "editing"
+search = "Jump to file or function"
+no_results = "Nothing found"
+
+[command]
+canvas_zoom_in = "Zoom In (Canvas)"
+canvas_zoom_out = "Zoom Out (Canvas)"
+canvas_fit = "Fit (Canvas)"
+canvas_functions = "Functions (Canvas)"
+canvas_files = "Files (Canvas)"
+canvas_code = "Code (Canvas)"
+view_canvas_search = "Jump on Canvas"

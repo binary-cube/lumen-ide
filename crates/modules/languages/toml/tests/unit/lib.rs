@@ -14,15 +14,15 @@ fn config() -> SyntaxConfig {
 
 fn parse(config: &SyntaxConfig, text: &str) -> SyntaxSnapshot {
     let doc = Document::new(text);
-    parse_document(config, &LANGUAGE, &doc.buffer().snapshot(), None, &[], 0).unwrap()
+    parse_document((config, &LANGUAGE), (&doc.buffer().snapshot(), None), (&[], 0)).unwrap()
 }
 
 /// The scope drawn at the start of `needle`'s `nth` occurrence (the last span applied wins).
 fn scope_at(config: &SyntaxConfig, text: &str, needle: &str, nth: usize) -> Option<String> {
     let doc = Document::new(text);
-    let snapshot = parse_document(config, &LANGUAGE, &doc.buffer().snapshot(), None, &[], 0)?;
+    let snapshot = parse_document((config, &LANGUAGE), (&doc.buffer().snapshot(), None), (&[], 0))?;
     let mut spans = Vec::new();
-    Highlighter::new().highlight(&snapshot, &doc.buffer().snapshot(), 0..text.len(), &mut spans);
+    Highlighter::new().highlight((&snapshot, &doc.buffer().snapshot()), 0..text.len(), &mut spans);
     let at = text.match_indices(needle).nth(nth).unwrap_or_else(|| panic!("{needle}")).0;
     spans
         .iter()
@@ -134,8 +134,8 @@ fn highlighting_in_parts_colors_as_the_whole() {
     ];
     let mut highlighter = Highlighter::new();
     let (mut whole, mut parts) = (Vec::new(), Vec::new());
-    highlighter.highlight(&snapshot, &buffer.snapshot(), 0..text.len(), &mut whole);
-    highlighter.highlight_ranges(&snapshot, &buffer.snapshot(), &windows, &mut parts);
+    highlighter.highlight((&snapshot, &buffer.snapshot()), 0..text.len(), &mut whole);
+    highlighter.highlight_ranges((&snapshot, &buffer.snapshot()), &windows, &mut parts);
     assert!(parts.len() < whole.len() / 4, "the long row's rest not highlighted");
     let scope = |spans: &[syntax_ts::HighlightSpan], at: usize| {
         spans.iter().rev().find(|s| s.range.contains(&at)).map(|s| s.scope)
@@ -145,4 +145,22 @@ fn highlighting_in_parts_colors_as_the_whole() {
             assert_eq!(scope(&parts, at), scope(&whole, at), "byte {at}");
         }
     }
+}
+
+/// Its servers as described (`SERVERS`), read with the contract's own rules.
+fn described() -> Vec<code_intelligence::servers::described::ServerSpec> {
+    code_intelligence::servers::described::parse(SERVERS.toml, SERVERS.module).unwrap()
+}
+
+/// Its server: no catalog, the schemas bundled, nothing fetched (its proxy goes nowhere).
+#[test]
+fn its_server_is_described() {
+    let taplo = described().remove(0);
+    assert_eq!(taplo.name, "taplo");
+    let schema = &taplo.settings["evenBetterToml"]["schema"];
+    assert!(schema["catalogs"].as_array().is_some_and(Vec::is_empty));
+    for url in schema["associations"].as_object().unwrap().values() {
+        assert!(url.as_str().unwrap().starts_with("${server-uri}/schemas/"), "{url}");
+    }
+    assert_eq!(taplo.env["HTTPS_PROXY"], "http://127.0.0.1:9");
 }

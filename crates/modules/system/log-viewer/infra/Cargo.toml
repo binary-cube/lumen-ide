@@ -1,0 +1,15 @@
+[package]
+name = "log-viewer-infra"
+description = "The log-viewer module's infrastructure: a log file read in pieces, and the files beside it."
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+log-viewer-domain.workspace = true
+
+[lints]
+workspace = true

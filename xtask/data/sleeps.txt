@@ -1,0 +1,16 @@
+# a module's thread asleep (plan 104f), by file (`path count`, from crates/): there before; only shrinks.
+modules/database/console/src/checks.rs 1
+modules/database/csv/infra/src/commit.rs 1
+modules/database/external/infra/src/toy.rs 1
+modules/database/external/infra/src/toy/session.rs 1
+modules/editing/language-servers/src/install.rs 2
+modules/http/http-client/infra/http-scripts/src/lib.rs 1
+modules/http/http-client/src/auth.rs 3
+modules/project/remote-projects/src/pool.rs 1
+modules/project/remote-projects/src/session/listing.rs 1
+modules/system/profiler/infra/src/lib.rs 1
+modules/system/relax/src/views/view.rs 1
+modules/terminal/panel/infra/src/drain.rs 2
+modules/terminal/panel/infra/src/ending.rs 1
+modules/terminal/panel/infra/src/filtered.rs 1
+modules/terminal/panel/infra/src/lib.rs 1

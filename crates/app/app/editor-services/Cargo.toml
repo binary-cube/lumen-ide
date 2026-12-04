@@ -1,0 +1,28 @@
+[package]
+name = "editor-services"
+description = "The editor's work under the window: the active document's symbols in the background, the project's frameworks, the project as the code intelligence reads it from the disk, the project's queries and the refactorings' ports. Given what the window holds through ports; it draws nothing."
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+kernel.workspace = true
+code-intelligence.workspace = true
+document.workspace = true
+i18n.workspace = true
+refactor.workspace = true
+settings-model.workspace = true
+text-search.workspace = true
+workbench-model.workspace = true
+workspace.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+fs-local.workspace = true
+
+[lints]
+workspace = true

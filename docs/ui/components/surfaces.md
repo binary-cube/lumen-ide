@@ -25,8 +25,14 @@ their parts; `backdrop*` by the overlay stack.
 
 **Ctx** — `Ctx::new(palette, scale)`, `.with_opacity(o)`; `px(v)` (logical → physical,
 rounded), `line()` (a crisp line, at least 1 physical), `fade(c)` (the appearing opacity),
-`ui_font(Δ)`, `code_font(Δ)`. `Pen { layer, text, ds }` lends the three together to a
-part's helper (`.lend()`). `optical_baseline(top, height, font)` centers text by its cap
+`ui_font(Δ)`, `code_font(Δ)`.
+
+**Pens** — what a piece of a view draws with, passed as one (never as four arguments):
+`Pen { layer, text, icons, ds }` for one layer, `ScenePen { scene, text, icons, ds }` for a
+part making layers of its own (`.layer(clip)` gives the pen of a new one). Both lend
+themselves to a part's helper (`.lend()`), staying usable after. A function drawing a
+piece takes the pen, then what it draws and where: `fn paint_row(&mut self, pen: Pen<'_, '_>,
+row: &Row, r: Rect)`. `optical_baseline(top, height, font)` centers text by its cap
 height. Tokens: `space::*`, `radius::*`, `POPOVER_GAP`, `Elevation`, `Tone` (see
 [tokens.md](../tokens.md)).
 

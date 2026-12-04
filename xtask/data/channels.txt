@@ -1,0 +1,4 @@
+# a module's channel (plan 104f), by file (`path count`, from crates/): there before; only shrinks.
+modules/database/mysql/infra/src/rows.rs 1
+modules/system/profiler/infra/src/lib.rs 1
+modules/viewers/markdown/src/layout/images.rs 1

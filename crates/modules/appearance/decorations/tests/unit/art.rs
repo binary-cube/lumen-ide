@@ -57,7 +57,8 @@ fn every_drawing_has_its_size_soft_edges_and_clear_corners() {
             }
         }
         for shape in ParticleShape::ALL {
-            drawings.push(("particle", particle(*shape, scale, 1, kernel::Rgba::rgb(0xd2691e))));
+            drawings
+                .push(("particle", particle((*shape, scale), (1, kernel::Rgba::rgb(0xd2691e)))));
         }
         for (name, canvas) in drawings {
             let (w, h) = (canvas.width as usize, canvas.height as usize);

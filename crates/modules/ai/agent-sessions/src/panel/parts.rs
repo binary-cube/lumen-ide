@@ -14,12 +14,6 @@ use ui_components::search_field::SearchField;
 use ui_components::{KeyReach, ViewerKey};
 use ui_kit::TextInput;
 
-/// The edit commands a field takes.
-const SELECT_ALL: &str = "select_all";
-const CUT: &str = "cut";
-const UNDO: &str = "undo";
-const REDO: &str = "redo";
-
 /// The agents' list under its field, as the panel uses it: hit anywhere while open (a press
 /// outside closes it), one click a press, the keys its own while open; what's typed isn't
 /// (it goes on to the field with the keys), nor are the edit commands.
@@ -187,11 +181,8 @@ impl Control for SearchPart<'_> {
 
     /// The edit commands, always used (⌘Z with nothing to undo too).
     fn command(&mut self, id: &str) -> bool {
-        if !matches!(id, SELECT_ALL | CUT | UNDO | REDO) {
-            return false;
-        }
-        let edited = Control::command(self.field, id) && id != SELECT_ALL;
-        self.said(edited);
+        let Some(done) = self.field.input.edit_command(id) else { return false };
+        self.said(done.changed);
         true
     }
 }
@@ -243,19 +234,9 @@ impl Control for FieldPart<'_> {
         true
     }
 
+    /// The edit commands every field runs (`TextInput::edit_command`), always used.
     fn command(&mut self, id: &str) -> bool {
-        match id {
-            SELECT_ALL => self.input.select_all(),
-            CUT => self.input.insert(""),
-            UNDO => {
-                self.input.undo();
-            }
-            REDO => {
-                self.input.redo();
-            }
-            _ => return false,
-        }
-        true
+        self.input.edit_command(id).is_some()
     }
 }
 

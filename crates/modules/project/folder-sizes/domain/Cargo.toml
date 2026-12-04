@@ -1,0 +1,15 @@
+[package]
+name = "folder-sizes-domain"
+description = "The folder-sizes module's domain: a folder's sizes, a measure as kept, how far a measure has come, the rule keeping the biggest, and the disk's port. Pure."
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+serde.workspace = true
+
+[lints]
+workspace = true

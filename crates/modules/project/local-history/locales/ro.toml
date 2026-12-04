@@ -1,0 +1,46 @@
+# The module's texts (see i18n::module_texts!): its sections here, the app's in the core.
+
+[settings]
+history_days_detail = "Versiunile mai vechi se șterg singure"
+history_versions_detail = "Cele mai noi se păstrează"
+history_counting = "Se calculează cât ocupă…"
+history = "Istoric local"
+history_detail = "Fiecare salvare păstrează o versiune a fișierului, în afara proiectului, independent de git"
+history_days = "Păstrează versiunile"
+history_days_value = "{count, plural, one {# zi} few {# zile} other {# de zile}}"
+history_versions = "Versiuni pe fișier"
+history_used = "Proiectul acesta: {size} în {count, plural, one {# versiune} few {# versiuni} other {# de versiuni}}"
+history_no_project = "Deschide un proiect ca să vezi cât ocupă istoricul lui"
+history_clear = "Șterge istoricul local…"
+
+[tooltip]
+local_history = "Istoric local"
+
+[dialog]
+history_clear_title = "Ștergi istoricul local?"
+history_clear = "Se șterg {count, plural, one {# versiune păstrată} few {# versiuni păstrate} other {# de versiuni păstrate}} pentru fișierele acestui proiect. Nu se poate anula."
+history_clear_all = "Se șterg toate versiunile păstrate pentru fișierele acestui proiect. Nu se poate anula."
+
+[history]
+title = "Istoric local"
+tab = "{name} · Istoric local"
+explain = "La fiecare salvare se păstrează o versiune (și cea de pe disc dinaintea ei), 30 de zile. Click pentru comparare cu fișierul."
+empty = "Nicio versiune încă"
+empty_detail = "Apar pe măsură ce fișierul e salvat"
+saved = "salvat"
+before_save = "înainte de salvare"
+current = "la fel ca fișierul"
+revert = "Revino"
+versions = "{count, plural, one {# versiune} few {# versiuni} other {# de versiuni}}"
+current_tab = "Fișierul curent"
+no_file = "Niciun fișier deschis"
+no_file_detail = "Deschide un fișier al proiectului ca să-i vezi versiunile păstrate"
+outside_project = "Fișierul nu e în proiect"
+
+[tasks]
+local_history = "Istoric local: {project}"
+
+[command]
+history_reload = "Reîncarcă (istoricul local)"
+history_current = "Istoric local (fișierul curent)"
+history_show = "Arată istoricul local"

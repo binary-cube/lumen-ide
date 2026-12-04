@@ -1,0 +1,15 @@
+# The infrastructure runs its background work on pools too (`kernel::work`: `run`, `start`,
+# `Pending`, a `Pool`, the clock's `after` / `every`): bounded, named, their threads ending
+# when idle. A thread of its own is for what holds a connection or a pipe for as long as it
+# lives (a pool's thread would be held as long): it says why where it's made, with
+# `// own thread: why` and `#[allow(clippy::disallowed_methods)]` (plan 104f). Clippy reads
+# the nearest clippy.toml, so the root's settings are repeated here.
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+
+disallowed-methods = [
+    { path = "std::thread::spawn", reason = "use a pool (`kernel::work`), or say why a thread of its own (`// own thread:`)" },
+    { path = "std::thread::Builder::spawn", reason = "use a pool (`kernel::work`), or say why a thread of its own (`// own thread:`)" },
+    { path = "std::thread::Builder::spawn_scoped", reason = "use a pool (`kernel::work`), or say why a thread of its own (`// own thread:`)" },
+    { path = "std::thread::scope", reason = "use a pool (`kernel::work`), or say why a thread of its own (`// own thread:`)" },
+]

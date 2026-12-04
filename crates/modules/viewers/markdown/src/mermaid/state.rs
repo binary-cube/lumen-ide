@@ -26,7 +26,7 @@ pub fn layout(d: &StateDiagram, look: &Look, measure: &mut dyn Measure) -> Scene
             continue;
         }
         let parent =
-            s.parent.and_then(|p| container(d, &group_of_state, &region_groups, p, s.region));
+            s.parent.and_then(|p| container(d, (&group_of_state, &region_groups), (p, s.region)));
         let g = groups.len();
         groups.push(graph::Group {
             title: s.label.clone(),
@@ -61,7 +61,7 @@ pub fn layout(d: &StateDiagram, look: &Look, measure: &mut dyn Measure) -> Scene
             continue;
         }
         let group =
-            s.parent.and_then(|p| container(d, &group_of_state, &region_groups, p, s.region));
+            s.parent.and_then(|p| container(d, (&group_of_state, &region_groups), (p, s.region)));
         let (w, h, outline) = match s.kind {
             Kind::Start => (16.0, 16.0, Outline::Ellipse),
             Kind::End => (20.0, 20.0, Outline::Ellipse),
@@ -74,9 +74,9 @@ pub fn layout(d: &StateDiagram, look: &Look, measure: &mut dyn Measure) -> Scene
             }
             Kind::Choice => (28.0, 28.0, Outline::Diamond),
             Kind::Normal => {
-                let (mut w, mut h) = text_size(measure, &s.label, size, false);
+                let (mut w, mut h) = text_size(measure, &s.label, (size, false));
                 for line in &s.descriptions {
-                    let (dw, dh) = text_size(measure, line, size * 0.9, false);
+                    let (dw, dh) = text_size(measure, line, (size * 0.9, false));
                     w = w.max(dw);
                     h += dh;
                 }
@@ -114,7 +114,7 @@ pub fn layout(d: &StateDiagram, look: &Look, measure: &mut dyn Measure) -> Scene
         .collect();
     let states = nodes.len();
     for note in &d.notes {
-        let (w, h) = text_size(measure, &note.text, size * 0.92, false);
+        let (w, h) = text_size(measure, &note.text, (size * 0.92, false));
         let state = &d.states[note.state];
         let group = if state.composite {
             group_of_state.get(&note.state).and_then(|&g| groups[g].parent)
@@ -143,11 +143,11 @@ pub fn layout(d: &StateDiagram, look: &Look, measure: &mut dyn Measure) -> Scene
     }
     let g = Graph { direction: d.direction, nodes, edges, groups };
     let mut scene = Scene::default();
-    graph::draw(&g, look, measure, &mut scene, |scene, n, r| {
+    graph::draw((&g, look), (measure, &mut scene), |scene, n, r| {
         if n >= states {
             let note = &d.notes[n - states];
-            scene.rect(r, 3.0, Some(look.note), Some(Line::solid(look.note_stroke, 1.0)));
-            label_texts(scene, &note.text, r.center(), size * 0.92, look.text, false);
+            scene.rect((r, 3.0), (Some(look.note), Some(Line::solid(look.note_stroke, 1.0))));
+            label_texts(scene, (&note.text, r.center()), (size * 0.92, look.text, false));
             return;
         }
         let s = &d.states[kinds[n]];
@@ -164,7 +164,7 @@ pub fn layout(d: &StateDiagram, look: &Look, measure: &mut dyn Measure) -> Scene
                 );
                 scene.path(scene::ellipse(super::grow(r, -4.5)), Some(look.text), None);
             }
-            Kind::Fork | Kind::Join => scene.rect(r, 2.0, Some(look.text), None),
+            Kind::Fork | Kind::Join => scene.rect((r, 2.0), (Some(look.text), None)),
             Kind::Choice => {
                 let c = r.center();
                 let p = Point::new;
@@ -180,19 +180,16 @@ pub fn layout(d: &StateDiagram, look: &Look, measure: &mut dyn Measure) -> Scene
                 );
             }
             Kind::Normal => {
-                scene.rect(r, 10.0, Some(fill), Some(Line::solid(stroke, 1.3)));
+                scene.rect((r, 10.0), (Some(fill), Some(Line::solid(stroke, 1.3))));
                 if s.descriptions.is_empty() {
-                    label_texts(scene, &s.label, r.center(), size, text, false);
+                    label_texts(scene, (&s.label, r.center()), (size, text, false));
                 } else {
                     let line_h = size * 1.3;
                     let title_y = r.min_y() + 9.0 + line_h / 2.0;
                     label_texts(
                         scene,
-                        &s.label,
-                        Point::new(r.center().x, title_y),
-                        size,
-                        text,
-                        true,
+                        (&s.label, Point::new(r.center().x, title_y)),
+                        (size, text, true),
                     );
                     let split =
                         r.min_y() + 9.0 + line_h * s.label.lines().count().max(1) as f32 + 3.0;
@@ -204,14 +201,11 @@ pub fn layout(d: &StateDiagram, look: &Look, measure: &mut dyn Measure) -> Scene
                         None,
                         Some(Line::solid(stroke.with_alpha(0.7), 1.0)),
                     );
-                    let body = Rect::new(r.min_x(), split, r.size.width, r.max_y() - split);
+                    let body = Rect::new((r.min_x(), split), (r.size.width, r.max_y() - split));
                     label_texts(
                         scene,
-                        &s.descriptions.join("\n"),
-                        body.center(),
-                        size * 0.9,
-                        look.muted,
-                        false,
+                        (&s.descriptions.join("\n"), body.center()),
+                        (size * 0.9, look.muted, false),
                     );
                 }
             }
@@ -220,13 +214,14 @@ pub fn layout(d: &StateDiagram, look: &Look, measure: &mut dyn Measure) -> Scene
     scene
 }
 
+/// Each region's group, by its state and its index among the state's regions.
+type RegionGroups = HashMap<(usize, usize), usize>;
+
 /// The group a state of composite `parent` (in its `region`) goes in.
 fn container(
     d: &StateDiagram,
-    groups: &HashMap<usize, usize>,
-    regions: &HashMap<(usize, usize), usize>,
-    parent: usize,
-    region: usize,
+    (groups, regions): (&HashMap<usize, usize>, &RegionGroups),
+    (parent, region): (usize, usize),
 ) -> Option<usize> {
     if d.states[parent].regions > 1 {
         regions.get(&(parent, region)).copied()

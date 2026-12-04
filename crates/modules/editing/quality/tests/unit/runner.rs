@@ -1,6 +1,6 @@
 #![cfg(unix)]
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use code_quality::{Choice, Severity};
 
@@ -10,7 +10,7 @@ use kernel::EventBus;
 /// A project in a temp folder, its settings in memory-like TOML there, its runs.
 fn project(name: &str) -> (PathBuf, Arc<ProjectRuns>, EventBus) {
     let root = std::env::temp_dir().join(format!("quality-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
+    kernel::scratch::remove_all(&root);
     std::fs::create_dir_all(root.join("src")).unwrap();
     std::fs::write(root.join("src/a.php"), "<?php\n$x = 1;\n").unwrap();
     let store = settings_test::Memory::default();
@@ -36,15 +36,9 @@ fn project(name: &str) -> (PathBuf, Arc<ProjectRuns>, EventBus) {
 }
 
 fn wait_done(runs: &ProjectRuns) -> Vec<Done> {
-    let deadline = Instant::now() + Duration::from_secs(10);
-    loop {
-        let done = runs.take_done();
-        if !done.is_empty() {
-            return done;
-        }
-        assert!(Instant::now() < deadline, "the run didn't end");
-        std::thread::sleep(Duration::from_millis(20));
-    }
+    kernel::eventually::found("the run to end", Duration::from_secs(10), || {
+        Some(runs.take_done()).filter(|done| !done.is_empty())
+    })
 }
 
 use crate::settings::tests as settings_test;
@@ -57,10 +51,10 @@ fn a_command_runs_once_allowed_and_names_its_file_safely() {
     let settings = runs.settings.clone().unwrap();
     let marker = root.join("ran");
     let format = Choice::Command { line: "printf '<?php\\n' > {file}".into(), reads_as: None };
-    crate::settings::save_choice(&settings, "php", Kind::Formatter, &format).unwrap();
+    crate::settings::save_choice(&settings, ("php", Kind::Formatter), &format).unwrap();
     let target = Target::File("src/a.php".into());
     assert!(matches!(
-        runs.request(Kind::Formatter, target, "php", false),
+        runs.request((Kind::Formatter, target), ("php", false)),
         Err(PlanError::NotAllowed(_))
     ));
     runs.allow(&format);
@@ -68,12 +62,12 @@ fn a_command_runs_once_allowed_and_names_its_file_safely() {
     // (It runs in the project's folder: `ran` would appear there.)
     let tricky = "src/$(touch ran).php".to_owned();
     std::fs::write(root.join(&tricky), "x").unwrap();
-    runs.request(Kind::Formatter, Target::File(tricky.clone().into()), "php", false).unwrap();
+    runs.request((Kind::Formatter, Target::File(tricky.clone().into())), ("php", false)).unwrap();
     let done = wait_done(&runs);
     assert!(done[0].outcome.is_ok(), "{done:?}");
     assert!(!marker.exists(), "the name wasn't run");
     assert_eq!(std::fs::read_to_string(root.join(&tricky)).unwrap(), "<?php\n");
-    let _ = std::fs::remove_dir_all(&root);
+    kernel::scratch::remove_all(&root);
 }
 
 /// The project's checker script: its lines read as problems, the paths relative to the
@@ -89,9 +83,9 @@ fn a_project_s_scripts_check_and_format() {
         ),
         reads_as: None,
     };
-    crate::settings::save_choice(&settings, "php", Kind::Checker, &check).unwrap();
+    crate::settings::save_choice(&settings, ("php", Kind::Checker), &check).unwrap();
     runs.allow(&check);
-    runs.request(Kind::Checker, Target::File("src/a.php".into()), "php", false).unwrap();
+    runs.request((Kind::Checker, Target::File("src/a.php".into())), ("php", false)).unwrap();
     let done = wait_done(&runs);
     let problems = done[0].outcome.as_ref().unwrap();
     assert_eq!(problems.len(), 2);
@@ -99,18 +93,18 @@ fn a_project_s_scripts_check_and_format() {
     assert_eq!((problems[0].line, problems[1].severity), (1, Severity::Warning));
     assert_eq!(done[0].target, Target::Project, "a command without {{file}}: the project");
     let format = Choice::Command { line: "printf '<?php\\n' > {file}".into(), reads_as: None };
-    crate::settings::save_choice(&settings, "php", Kind::Formatter, &format).unwrap();
+    crate::settings::save_choice(&settings, ("php", Kind::Formatter), &format).unwrap();
     runs.allow(&format);
-    runs.request(Kind::Formatter, Target::File("src/a.php".into()), "php", false).unwrap();
+    runs.request((Kind::Formatter, Target::File("src/a.php".into())), ("php", false)).unwrap();
     assert!(wait_done(&runs)[0].outcome.is_ok());
     assert_eq!(std::fs::read_to_string(root.join("src/a.php")).unwrap(), "<?php\n");
     let broken =
         Choice::Command { line: "echo 'config missing' >&2; exit 2".into(), reads_as: None };
-    crate::settings::save_choice(&settings, "php", Kind::Formatter, &broken).unwrap();
+    crate::settings::save_choice(&settings, ("php", Kind::Formatter), &broken).unwrap();
     runs.allow(&broken);
-    runs.request(Kind::Formatter, Target::Project, "php", false).unwrap();
+    runs.request((Kind::Formatter, Target::Project), ("php", false)).unwrap();
     assert_eq!(wait_done(&runs)[0].outcome, Err("config missing".into()));
-    let _ = std::fs::remove_dir_all(&root);
+    kernel::scratch::remove_all(&root);
 }
 
 /// On save: the formatter, then (as asked) the checker; nothing chosen: nothing runs.
@@ -122,17 +116,17 @@ fn on_save_the_formatter_then_the_checker() {
     std::thread::sleep(Duration::from_millis(100));
     assert!(runs.take_done().is_empty(), "nothing chosen");
     let ok = Choice::Command { line: "true".into(), reads_as: None };
-    crate::settings::save_choice(&settings, "php", Kind::Formatter, &ok).unwrap();
+    crate::settings::save_choice(&settings, ("php", Kind::Formatter), &ok).unwrap();
     runs.allow(&ok);
-    crate::settings::save_choice(&settings, "php", Kind::Checker, &ok).unwrap();
+    crate::settings::save_choice(&settings, ("php", Kind::Checker), &ok).unwrap();
     runs.allow(&ok);
-    crate::settings::save_on_save(&settings, "php", Kind::Formatter, true).unwrap();
-    crate::settings::save_on_save(&settings, "php", Kind::Checker, true).unwrap();
+    crate::settings::save_on_save(&settings, ("php", Kind::Formatter), true).unwrap();
+    crate::settings::save_on_save(&settings, ("php", Kind::Checker), true).unwrap();
     runs.saved(&root.join("src/a.php"));
     let done = wait_done(&runs);
     assert_eq!(done[0].kind, Kind::Formatter);
     assert!(done[0].then_check, "the checker comes after it (from the module's poll)");
-    let _ = std::fs::remove_dir_all(&root);
+    kernel::scratch::remove_all(&root);
 }
 
 /// Saves heard during a batch of changes (a refactoring, a paste) wait for its end, then
@@ -147,9 +141,9 @@ fn saves_in_a_batch_run_once_each_after_it() {
         line: format!("echo start >> '{0}'; sleep 0.2; echo end >> '{0}'", log.display()),
         reads_as: None,
     };
-    crate::settings::save_choice(&settings, "php", Kind::Checker, &check).unwrap();
+    crate::settings::save_choice(&settings, ("php", Kind::Checker), &check).unwrap();
     runs.allow(&check);
-    crate::settings::save_on_save(&settings, "php", Kind::Checker, true).unwrap();
+    crate::settings::save_on_save(&settings, ("php", Kind::Checker), true).unwrap();
     for i in 0..4 {
         std::fs::write(root.join(format!("src/f{i}.php")), "<?php\n").unwrap();
     }
@@ -174,7 +168,7 @@ fn saves_in_a_batch_run_once_each_after_it() {
     }
     assert!(most as usize <= AT_ONCE, "{lines}");
     assert!(lines.lines().filter(|l| *l == "start").count() <= 2, "merged: {lines}");
-    let _ = std::fs::remove_dir_all(&root);
+    kernel::scratch::remove_all(&root);
 }
 
 /// A formatter a language built in.
@@ -214,7 +208,7 @@ fn a_built_in_formatter_serves_when_no_tool_is_chosen() {
     assert!(runs.builtin("sql").is_some());
     assert!(runs.builtin("php").is_none(), "none for another language");
     let chosen = Choice::Command { line: "sqlfluff fix {file}".into(), reads_as: None };
-    crate::settings::save_choice(&settings, "sql", Kind::Formatter, &chosen).unwrap();
+    crate::settings::save_choice(&settings, ("sql", Kind::Formatter), &chosen).unwrap();
     assert!(runs.builtin("sql").is_none(), "the project's tool runs instead");
 }
 
@@ -268,7 +262,7 @@ impl QualityTool for NodeTool {
 #[test]
 fn a_projects_node_packages_check_and_format_through_stdin() {
     let root = std::env::temp_dir().join(format!("quality-node-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
+    kernel::scratch::remove_all(&root);
     std::fs::create_dir_all(root.join("src")).unwrap();
     std::fs::create_dir_all(root.join("node_modules/lint/bin")).unwrap();
     std::fs::create_dir_all(root.join("node_modules/pretty/bin")).unwrap();
@@ -308,21 +302,21 @@ fn a_projects_node_packages_check_and_format_through_stdin() {
     let runs = Arc::new(runs);
     for (kind, id) in [(Kind::Checker, "lint"), (Kind::Formatter, "pretty")] {
         let choice = Choice::Tool(id.into());
-        crate::settings::save_choice(&settings, "javascript", kind, &choice).unwrap();
+        crate::settings::save_choice(&settings, ("javascript", kind), &choice).unwrap();
         runs.allow(&choice);
     }
     let file = Target::File("src/a.js".into());
     let planned = runs.preview(Kind::Checker, "javascript").unwrap();
     assert_eq!(planned.program, code_quality::Program::Exec(node));
     assert!(planned.stdin);
-    runs.request(Kind::Checker, file.clone(), "javascript", false).unwrap();
+    runs.request((Kind::Checker, file.clone()), ("javascript", false)).unwrap();
     let done = wait_done(&runs);
     let problems = done[0].outcome.as_ref().unwrap();
     assert_eq!(problems.len(), 1, "{done:?}");
     assert_eq!((problems[0].path.as_path(), problems[0].line), (Path::new("src/a.js"), 1));
-    runs.request(Kind::Formatter, file, "javascript", false).unwrap();
+    runs.request((Kind::Formatter, file), ("javascript", false)).unwrap();
     let done = wait_done(&runs);
     assert!(done[0].outcome.is_ok(), "{done:?}");
     assert_eq!(std::fs::read_to_string(root.join("src/a.js")).unwrap(), "LET A = 1;\nDEBUGGER;\n");
-    let _ = std::fs::remove_dir_all(&root);
+    kernel::scratch::remove_all(&root);
 }

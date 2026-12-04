@@ -17,13 +17,14 @@ pub fn duplicates(text: &str, file: &EnvFile) -> Vec<Range<usize>> {
         .collect()
 }
 
+/// Whether a key is defined.
+pub type Defined<'a> = &'a dyn Fn(&str) -> bool;
+
 /// The names among `reads` (ranges of `text`) that aren't `defined` (by a `.env` file, its
 /// documentation, the environment) nor `provided` by the runtime, in order.
 pub fn undefined(
-    text: &str,
-    reads: Vec<Range<usize>>,
-    defined: &dyn Fn(&str) -> bool,
-    provided: &[&str],
+    (text, reads): (&str, Vec<Range<usize>>),
+    (defined, provided): (Defined<'_>, &[&str]),
 ) -> Vec<Range<usize>> {
     reads
         .into_iter()

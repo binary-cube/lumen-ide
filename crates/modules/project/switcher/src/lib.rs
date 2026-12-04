@@ -9,7 +9,8 @@
 //! it), from the top bar's badge (a click) or the menu its badge and button share (a right
 //! click).
 
-pub mod view;
+mod views;
+pub use views::view;
 
 use std::sync::Arc;
 
@@ -113,7 +114,7 @@ impl Module for SwitcherModule {
             icon: Some("hash"),
             handler: Arc::new(ChooseNumber),
         });
-        ctx.contribute::<Arc<dyn ViewerProvider>>(Arc::new(view::Provider));
+        ctx.contribute::<Arc<dyn ViewerProvider>>(Arc::new(views::view::Provider));
         // Its button on the right strip's end, right above Keep awake's (order 3).
         ctx.contribute::<Arc<dyn ToolWindowProvider>>(Arc::new(ToolWindow {
             id: TOOL,
@@ -160,8 +161,8 @@ impl CommandHandler for OpenSwitcher {
         // This window's picture as it is now (the others' were taken as they lost the
         // focus): on its card once read.
         host.capture_window();
-        let data = view::SwitcherData { projects: host.open_projects() };
-        host.open_modal(&i18n::t("projects.switcher_title"), view::EXTENSION, &data)
+        let data = views::view::SwitcherData { projects: host.open_projects() };
+        host.open_modal(&i18n::t("projects.switcher_title"), views::view::EXTENSION, &data)
     }
 }
 
@@ -237,6 +238,9 @@ impl TopBarBadge for Badge {
         })
     }
 }
+
+// Its texts: `locales/{ro,en}.toml`.
+i18n::module_texts!();
 
 #[cfg(test)]
 #[path = "../tests/unit/lib.rs"]

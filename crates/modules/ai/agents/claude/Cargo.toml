@@ -10,7 +10,10 @@ publish.workspace = true
 doctest = false
 
 [dependencies]
+agent-claude-domain.workspace = true
+agent-claude-infra.workspace = true
 kernel.workspace = true
+workbench-model.workspace = true
 agents.workspace = true
 agent-files.workspace = true
 extensions.workspace = true

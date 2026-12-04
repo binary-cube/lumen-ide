@@ -34,7 +34,7 @@ impl Extractor<'_> {
                 if let Some(name) = node.child_by_field_name("name") {
                     let name = self.text(name);
                     let fqn = self.fqn(&name);
-                    let index = self.push(node, name, SymbolKind::Function, fqn, None, false);
+                    let index = self.push(node, (name, SymbolKind::Function), (fqn, None, false));
                     self.file.symbols[index].detail = Some(self.signature(node).into_boxed_str());
                     self.file.symbols[index].note =
                         self.attributes_note(node).map(String::into_boxed_str);
@@ -48,7 +48,7 @@ impl Extractor<'_> {
                         let name = self.text(name);
                         let fqn = self.fqn(&name);
                         let index =
-                            self.push(element, name, SymbolKind::Constant, fqn, None, false);
+                            self.push(element, (name, SymbolKind::Constant), (fqn, None, false));
                         self.file.symbols[index].detail =
                             self.const_value(element).map(String::into_boxed_str);
                     }
@@ -110,7 +110,7 @@ impl Extractor<'_> {
             _ => SymbolKind::Class,
         };
         let fqn = self.fqn(&name);
-        let index = self.push(node, name, kind, fqn.clone(), None, false);
+        let index = self.push(node, (name, kind), (fqn.clone(), None, false));
         self.file.symbols[index].note = self.attributes_note(node).map(String::into_boxed_str);
         self.type_facts(node, index, &fqn);
         let mut parents = Vec::new();
@@ -148,11 +148,8 @@ impl Extractor<'_> {
                                 let name = self.text(*alias);
                                 let at = self.push(
                                     *alias,
-                                    name.clone(),
-                                    SymbolKind::Method,
-                                    name,
-                                    Some(&fqn),
-                                    false,
+                                    (name.clone(), SymbolKind::Method),
+                                    (name, Some(&fqn), false),
                                 );
                                 self.file.symbols[at].visibility = visibility(clause, self.text);
                             }
@@ -169,11 +166,8 @@ impl Extractor<'_> {
                             let facts = self.property_facts(member, ty.as_deref());
                             let index = self.push(
                                 element,
-                                name.clone(),
-                                SymbolKind::Property,
-                                name,
-                                Some(&fqn),
-                                is_static,
+                                (name.clone(), SymbolKind::Property),
+                                (name, Some(&fqn), is_static),
                             );
                             self.file.symbols[index].detail = ty.map(String::into_boxed_str);
                             self.file.symbols[index].types = facts;
@@ -186,11 +180,8 @@ impl Extractor<'_> {
                             let name = self.text(name);
                             let index = self.push(
                                 element,
-                                name.clone(),
-                                SymbolKind::ClassConstant,
-                                name,
-                                Some(&fqn),
-                                true,
+                                (name.clone(), SymbolKind::ClassConstant),
+                                (name, Some(&fqn), true),
                             );
                             self.file.symbols[index].detail =
                                 self.const_value(element).map(String::into_boxed_str);
@@ -202,11 +193,8 @@ impl Extractor<'_> {
                         let name = self.text(name);
                         let index = self.push(
                             member,
-                            name.clone(),
-                            SymbolKind::EnumCase,
-                            name,
-                            Some(&fqn),
-                            true,
+                            (name.clone(), SymbolKind::EnumCase),
+                            (name, Some(&fqn), true),
                         );
                         self.file.symbols[index].detail =
                             (member.child_by_field_name("value").and_then(|v| self.value_text(v)))
@@ -288,8 +276,11 @@ impl Extractor<'_> {
         let Some(name) = node.child_by_field_name("name") else { return };
         let name = self.text(name);
         let is_static = has_child(node, "static_modifier");
-        let index =
-            self.push(node, name.clone(), SymbolKind::Method, name.clone(), Some(class), is_static);
+        let index = self.push(
+            node,
+            (name.clone(), SymbolKind::Method),
+            (name.clone(), Some(class), is_static),
+        );
         self.file.symbols[index].detail = Some(self.signature(node).into_boxed_str());
         self.file.symbols[index].note = self.attributes_note(node).map(String::into_boxed_str);
         let facts = self.callable_facts(node);
@@ -307,11 +298,8 @@ impl Extractor<'_> {
                     let var = doc.filter(|d| differs(d, ty.as_deref())).cloned();
                     let index = self.push(
                         param,
-                        prop.clone(),
-                        SymbolKind::Property,
-                        prop,
-                        Some(class),
-                        false,
+                        (prop.clone(), SymbolKind::Property),
+                        (prop, Some(class), false),
                     );
                     self.file.symbols[index].detail = ty.map(String::into_boxed_str);
                     self.file.symbols[index].types =
@@ -360,7 +348,7 @@ impl Extractor<'_> {
             return None;
         }
         let name = fqn.rsplit('\\').next().unwrap_or(&fqn).to_owned();
-        let index = self.push(literal, name, SymbolKind::Constant, fqn, None, false);
+        let index = self.push(literal, (name, SymbolKind::Constant), (fqn, None, false));
         self.file.symbols[index].detail =
             (args.next().and_then(|a| a.named_child(0)).and_then(|v| self.value_text(v)))
                 .map(String::into_boxed_str);
@@ -370,11 +358,8 @@ impl Extractor<'_> {
     pub(super) fn push(
         &mut self,
         node: Node<'_>,
-        name: String,
-        kind: SymbolKind,
-        fqn: String,
-        container: Option<&str>,
-        is_static: bool,
+        (name, kind): (String, SymbolKind),
+        (fqn, container, is_static): (String, Option<&str>, bool),
     ) -> usize {
         let at = node.child_by_field_name("name").unwrap_or(node);
         self.file.symbols.push(Symbol {

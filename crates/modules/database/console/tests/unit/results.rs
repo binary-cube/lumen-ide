@@ -52,7 +52,7 @@ fn a_big_cell_is_kept_cut() {
 
 fn set(results: &mut Results, rows: i64, pinned: bool) -> ServiceId {
     results.next += 1;
-    let mut set = ResultSet::new(results.next, "r".into(), "SELECT 1".into(), 0..8);
+    let mut set = ResultSet::new((results.next, "r".into()), ("SELECT 1".into(), 0..8));
     set.rerunnable = true;
     for i in 0..rows {
         set.rows.push(row(i));

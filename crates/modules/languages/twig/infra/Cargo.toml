@@ -1,0 +1,15 @@
+[package]
+name = "lang-twig-infra"
+description = "The lang-twig module's infrastructure: its disk, network and processes, implementing its domain's ports. It holds nothing yet: the module does no I/O of its own beyond the host's, and one added later has its place and its bounds here."
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+lang-twig-domain.workspace = true
+
+[lints]
+workspace = true

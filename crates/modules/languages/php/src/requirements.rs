@@ -53,7 +53,7 @@ pub fn find(root: Node<'_>, text: &str) -> Vec<Requirement> {
                         }
                     };
                     if let Some(ext) = resolved.and_then(|r| stubs.extension(&r)) {
-                        push(&mut out, &mut seen, name, ext);
+                        push((&mut out, &mut seen), name, ext);
                     }
                 }
             }
@@ -62,7 +62,7 @@ pub fn find(root: Node<'_>, text: &str) -> Vec<Requirement> {
                     && matches!(function.kind(), "name" | "qualified_name")
                     && let Some(ext) = stubs.extension(src(function).trim_start_matches('\\'))
                 {
-                    push(&mut out, &mut seen, function, ext);
+                    push((&mut out, &mut seen), function, ext);
                 }
             }
             _ => {}
@@ -87,8 +87,7 @@ fn class_name(node: Node<'_>) -> Option<Node<'_>> {
 
 /// One requirement per extension (at its first use).
 fn push(
-    out: &mut Vec<Requirement>,
-    seen: &mut HashSet<&'static str>,
+    (out, seen): (&mut Vec<Requirement>, &mut HashSet<&'static str>),
     node: Node<'_>,
     ext: &'static str,
 ) {

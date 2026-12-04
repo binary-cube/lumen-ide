@@ -47,7 +47,7 @@ pub fn gather(project: &Project<'_>, sources: &[String]) -> Services {
     }
     let file = root.join("config/services.yaml");
     let Some(text) = (project.read)(&file) else { return Services::default() };
-    Services { all: from_yaml(&text, &file, &root.join("src"), sources), complete: false }
+    Services { all: from_yaml((&text, &file), (&root.join("src"), sources)), complete: false }
 }
 
 /// The compiled container Symfony wrote as the app ran in `dev`
@@ -103,7 +103,7 @@ fn from_container(text: &str, file: &Path) -> Vec<Service> {
 
 /// The ids under `services:` (one level in), their `class:`; a namespace loaded from a
 /// folder (`App\: resource: '../src/'`): its classes, autowired.
-fn from_yaml(text: &str, file: &Path, src: &Path, sources: &[String]) -> Vec<Service> {
+fn from_yaml((text, file): (&str, &Path), (src, sources): (&Path, &[String])) -> Vec<Service> {
     let mut all: Vec<Service> = Vec::new();
     let mut in_services = false;
     let mut namespaces: Vec<String> = Vec::new();

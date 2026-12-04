@@ -22,9 +22,9 @@ use ui_components::{
 };
 
 use crate::consoles::Consoles;
-use crate::result_source::ResultSource;
-use crate::result_view::ResultView;
 use crate::runner::{Runner, millis};
+use crate::views::result_source::ResultSource;
+use crate::views::result_view::ResultView;
 
 /// The contributor's id.
 pub const ID: &str = "database-console";
@@ -146,8 +146,18 @@ impl ConsoleServices {
         for runner in &runners {
             runner.add_wake("services", Arc::clone(&self.wake));
         }
-        let seen: Vec<(ConsoleId, u64, u64)> =
-            runners.iter().map(|r| (r.console(), r.generation(), r.results_generation())).collect();
+        let stamps = |r: &Runner| {
+            r.with_shown(|s| {
+                (s.snapshot.stamp().get(), s.tabs.stamp().get() + s.results.stamp().get())
+            })
+        };
+        let seen: Vec<(ConsoleId, u64, u64)> = runners
+            .iter()
+            .map(|r| {
+                let (bar, results) = stamps(r);
+                (r.console(), bar, results)
+            })
+            .collect();
         let mut revealed = None;
         for runner in &runners {
             if let Some(tab) = runner.take_reveal() {
@@ -188,9 +198,7 @@ impl ConsoleServices {
             let mut node =
                 ServiceNode::new(id, brief.as_ref().map_or("database", |b| b.icon), name);
             if let Some(brief) = &brief {
-                let driver = database::drivers::find(&brief.driver)
-                    .map_or_else(|| brief.driver.clone(), |d| d.name.into_owned());
-                node = node.with_detail(driver);
+                node = node.with_detail(brief.driver_name.clone());
                 if let Some(color) = brief.color {
                     node = node.with_color(color.name());
                 }
@@ -209,7 +217,7 @@ impl ConsoleServices {
                     "console"
                 };
                 let name = spec.as_ref().map_or_else(|| "console".to_owned(), |s| s.name.clone());
-                let snapshot = runner.snapshot();
+                let snapshot = runner.with_shown(|s| s.snapshot.get().clone());
                 let state = if snapshot.running.is_some() {
                     ServiceState::Running
                 } else if snapshot.in_transaction {
@@ -234,7 +242,7 @@ impl ConsoleServices {
                         .with_state(state),
                 );
                 kinds.insert(node_id, Kind::Console(console));
-                for tab in runner.result_tabs() {
+                for tab in runner.with_shown(|s| s.tabs.get().clone()) {
                     let state =
                         if tab.loading { ServiceState::Running } else { ServiceState::Idle };
                     let icon = if tab.plan { "plan" } else { "table" };
@@ -282,7 +290,7 @@ impl ProjectServices for ConsoleServices {
         if let Some(output) = self.output_tab(console) {
             tabs.push(ServiceTab::new(output, "file-text", i18n::t("console.output")).fixed());
         }
-        for tab in runner.result_tabs() {
+        for tab in runner.with_shown(|s| s.tabs.get().clone()) {
             let icon = if tab.plan { "plan" } else { "table" };
             tabs.push(ServiceTab::new(tab.id, icon, tab.title).pinned(tab.pinned));
         }
@@ -295,8 +303,9 @@ impl ProjectServices for ConsoleServices {
         if self.output_tab(console) == Some(tab) {
             return Some(Box::new(LogView::new(runner.log().clone())));
         }
-        runner.result_generation(tab)?;
-        if runner.plan(tab).is_some() {
+        let plan =
+            runner.with_shown(|s| s.result_generation(tab).map(|_| s.plan(tab).is_some()))?;
+        if plan {
             return Some(Box::new(crate::profile::ProfileView::new(runner, tab)));
         }
         let folder = self
@@ -398,12 +407,12 @@ impl ProjectServices for ConsoleServices {
             }
             (Some(Kind::Console(console)), "rename") => {
                 Some(ViewerAction::WithHost(WithHost::once(move |host| {
-                    crate::rename::ask_name(host, console);
+                    crate::views::rename::ask_name(host, console);
                 })))
             }
             (Some(Kind::Console(console)), "delete") => {
                 Some(ViewerAction::WithHost(WithHost::once(move |host| {
-                    crate::rename::confirm_delete(host, console);
+                    crate::views::rename::confirm_delete(host, console);
                 })))
             }
             _ => return false,

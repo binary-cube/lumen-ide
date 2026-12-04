@@ -127,10 +127,8 @@ fn moved(files: &[ScannedFile]) -> Vec<String> {
         subdirs: Vec::new(),
     };
     let target = MoveTarget::new(
-        class.path.clone(),
-        false,
-        PathBuf::from("/p/app/Domain"),
-        vec![class],
+        (class.path.clone(), false),
+        (PathBuf::from("/p/app/Domain"), vec![class]),
         &roots,
     );
     let context = MoveContext {
@@ -142,7 +140,7 @@ fn moved(files: &[ScannedFile]) -> Vec<String> {
         types: Arc::new(Known),
     };
     let facts = MoveFacts { files: files.to_vec() };
-    let plan = plan_move(&context, &facts, "App\\Domain", Path::new("/p/app/Domain/User.php"));
+    let plan = plan_move(&context, &facts, ("App\\Domain", Path::new("/p/app/Domain/User.php")));
     let edits = plan.edits();
     files
         .iter()

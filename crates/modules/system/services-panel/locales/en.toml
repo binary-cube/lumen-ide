@@ -1,0 +1,26 @@
+# The module's texts (see i18n::module_texts!): its sections here, the app's in the core.
+
+[services]
+title = "Services"
+filter = "Filter services…"
+no_match = "Nothing matches"
+no_tabs = "Nothing to show for {name}"
+choose = "Choose a service"
+choose_hint = "Its output and results show here."
+empty = "No services yet"
+empty_hint = "Query consoles, their sessions and their results show up here as they run."
+expand_all = "Expand all"
+collapse_all = "Collapse all"
+tx = "TX"
+running = "Running"
+failed = "The last run failed"
+tx_open = "A transaction is open"
+pin_tab = "Pin Tab"
+unpin_tab = "Unpin Tab"
+close_tab = "Close Tab"
+close_other_tabs = "Close Other Tabs"
+sample_group = "Database"
+
+[command]
+services_expand_all = "Expand All (Services)"
+services_collapse_all = "Collapse All (Services)"

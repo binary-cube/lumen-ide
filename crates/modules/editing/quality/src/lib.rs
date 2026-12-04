@@ -168,7 +168,7 @@ impl ProjectService for QualityService {
             }
             // Formatted on save, checked after it (as it is now).
             if run.then_check
-                && let Err(e) = runs.request(Kind::Checker, run.target, &run.language, false)
+                && let Err(e) = runs.request((Kind::Checker, run.target), (&run.language, false))
             {
                 tracing::debug!(error = ?e, "not checked after formatting");
             }
@@ -236,7 +236,7 @@ impl CommandHandler for Run {
                 Some(selection) => code_quality::FormatScope::Range(selection),
                 None => code_quality::FormatScope::Whole,
             };
-            return workbench_model::format_active(host, formatter, scope, report_format);
+            return workbench_model::format_active(host, (formatter, scope, report_format));
         }
         let Ok(relative) = file.path.strip_prefix(runs.root()).map(Path::to_path_buf) else {
             host.notify(workbench_model::Notification::info(i18n::t("quality.outside_project")));
@@ -251,7 +251,7 @@ impl CommandHandler for Run {
             return false;
         }
         let target = if whole_project { Target::Project } else { Target::File(relative) };
-        match runs.request(kind, target, &language, false) {
+        match runs.request((kind, target), (&language, false)) {
             Ok(()) => true,
             Err(why) => {
                 let message = match why {
@@ -324,6 +324,9 @@ impl workbench_model::ResourceReporter for Programs {
 
 /// The Task Manager's action stopping one of its programs.
 const STOP_PROGRAM: &str = "stop-program";
+
+// Its texts: `locales/{ro,en}.toml`.
+i18n::module_texts!();
 
 #[cfg(test)]
 #[path = "../tests/unit/lib.rs"]

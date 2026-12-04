@@ -46,12 +46,12 @@ pub(crate) fn chosen(
             let pop = kind == POP;
             with_host(Box::new(move |host| {
                 if let Some(repo) = host.repository() {
-                    crate::stash::apply(host, repo, stash.id, pop);
+                    crate::stash::apply(host, repo, (stash.id, pop));
                 }
             }))
         }
         BRANCH => with_host(Box::new(move |host| {
-            crate::ref_dialog::stash_branch(host, stash);
+            crate::views::ref_dialog::stash_branch(host, stash);
         })),
         COPY => ViewerAction::Request(AppRequest::CopyText(stash.message)),
         _ => with_host(Box::new(move |host| {

@@ -80,8 +80,8 @@ pub fn layout(spec: &LayoutSpec) -> ProfileLayout {
     let px = |v: f32| (v * s).round();
     let logical = b.size.width / s.max(0.01);
     let mode = Mode::of(logical);
-    let bar = Rect::new(b.min_x(), b.min_y(), b.size.width, px(BAR_H));
-    let summary = Rect::new(b.min_x(), bar.max_y(), b.size.width, px(SUMMARY_H));
+    let bar = Rect::new((b.min_x(), b.min_y()), (b.size.width, px(BAR_H)));
+    let summary = Rect::new((b.min_x(), bar.max_y()), (b.size.width, px(SUMMARY_H)));
     let mut top = summary.max_y();
     let bottom = b.max_y();
     let mut out = ProfileLayout {
@@ -94,7 +94,7 @@ pub fn layout(spec: &LayoutSpec) -> ProfileLayout {
     if mode == Mode::Stacked && spec.compact_rows > 0 {
         let rows = spec.compact_rows.min(4) as f32;
         let h = (px(COMPACT_ROW) * rows + px(8.0)).min(((bottom - top) * 0.4).max(0.0));
-        out.compact = Rect::new(b.min_x(), top, b.size.width, h.round());
+        out.compact = Rect::new((b.min_x(), top), (b.size.width, h.round()));
         top += out.compact.size.height;
     }
     let body_h = (bottom - top).max(0.0);
@@ -104,15 +104,15 @@ pub fn layout(spec: &LayoutSpec) -> ProfileLayout {
             let panel_w = px(spec.panel_w).clamp(px(PANEL_MIN).min(max), max);
             let split_w = px(SPLIT_W);
             let tree_w = (b.size.width - panel_w - split_w).max(0.0);
-            out.tree = Rect::new(b.min_x(), top, tree_w, body_h);
-            out.split = Rect::new(b.min_x() + tree_w, top, split_w, body_h);
-            out.panel = Rect::new(out.split.max_x(), top, panel_w, body_h);
+            out.tree = Rect::new((b.min_x(), top), (tree_w, body_h));
+            out.split = Rect::new((b.min_x() + tree_w, top), (split_w, body_h));
+            out.panel = Rect::new((out.split.max_x(), top), (panel_w, body_h));
         }
         Mode::Drawer | Mode::Stacked => {
-            out.tree = Rect::new(b.min_x(), top, b.size.width, body_h);
+            out.tree = Rect::new((b.min_x(), top), (b.size.width, body_h));
             if spec.drawer_open {
                 let w = px(spec.panel_w.min(PANEL_W)).min(b.size.width - px(40.0)).max(0.0);
-                out.panel = Rect::new(b.max_x() - w, top, w, body_h);
+                out.panel = Rect::new((b.max_x() - w, top), (w, body_h));
                 out.drawer = true;
             }
         }

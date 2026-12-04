@@ -1,0 +1,4 @@
+# a module's state shared with workers (plan 104f), by file (`path count`, from crates/): there before; only shrinks.
+modules/http/http-client/src/auth.rs 2
+modules/system/profiler/src/recording.rs 1
+modules/system/task-manager/src/collector/hub.rs 1

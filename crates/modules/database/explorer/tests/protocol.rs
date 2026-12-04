@@ -1,7 +1,7 @@
 //! A driver through the drivers' protocol, end to end: this test binary, started again by
 //! the tests as a driver's program (`EDITOR_TEST_DRIVER` says which: the toy driver, a toy
 //! of a newer protocol, or SQLite), installed by a manifest in a temp folder and found
-//! among the registered drivers as the app finds it — the real worker, repository and
+//! among the load's drivers as the explorer finds it — the real worker, repository and
 //! grid source over it: structure, pages with their keys, changes applied (a conflict
 //! rolled back), structure changes planned by the driver and run as shown, a cancel, a
 //! crash said and the driver started again, a protocol version refused, the password kept
@@ -20,7 +20,6 @@
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, channel};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -101,11 +100,8 @@ fn serve(which: &str) -> ExitCode {
             }
         };
     let served = db_protocol::server::serve(
-        driver,
-        description,
-        versions,
-        std::io::stdin(),
-        std::io::stdout(),
+        (driver, description, versions),
+        (std::io::stdin(), std::io::stdout()),
     );
     if served.is_err() { ExitCode::FAILURE } else { ExitCode::SUCCESS }
 }
@@ -113,25 +109,12 @@ fn serve(which: &str) -> ExitCode {
 // ─── The tests' helpers ───
 
 /// A folder of the system's temp dir, gone with it.
-struct TempDir(PathBuf);
+struct TempDir(kernel::Scratch);
 
 impl TempDir {
+    /// A folder of its own for test `name`, gone with it.
     fn new(name: &str) -> Self {
-        static NEXT: AtomicUsize = AtomicUsize::new(0);
-        let dir = std::env::temp_dir().join(format!(
-            "explorer-protocol-{name}-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        Self(dir)
-    }
-}
-
-impl Drop for TempDir {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
+        Self(kernel::Scratch::new(&format!("explorer-protocol-{name}")))
     }
 }
 
@@ -159,10 +142,18 @@ fn install_speaking(
         exe.display()
     );
     std::fs::write(folder.join(db_protocol::manifest::FILE), manifest).unwrap();
-    let installed = db_protocol::manifest::read(&folder.join(db_protocol::manifest::FILE)).unwrap();
-    let launch = Arc::new(db_protocol::ProgramLaunch::of(&installed));
-    database::drivers::register(db_protocol::manifest::factory(&installed.manifest, launch));
-    installed
+    db_protocol::manifest::read(&folder.join(db_protocol::manifest::FILE)).unwrap()
+}
+
+/// The drivers installed under `root` (as the external drivers' module finds them), and the
+/// app's SQLite.
+fn drivers_in(root: &Path) -> database::Drivers {
+    let mut drivers = database::Drivers::default().with(db_sqlite::factory());
+    for installed in db_protocol::manifest::discover(root).into_iter().flatten() {
+        let launch = Arc::new(db_protocol::ProgramLaunch::of(&installed));
+        drivers = drivers.with(db_protocol::manifest::factory(&installed.manifest, launch));
+    }
+    drivers
 }
 
 fn waker() -> (Arc<dyn Fn() + Send + Sync>, Receiver<()>) {
@@ -190,7 +181,8 @@ impl Drop for Open {
 
 fn open(root: &Path, source: &DataSource, secret: &str) -> Open {
     let events = EventBus::new();
-    let sessions = Sessions::new(ProjectId::new(), root, events.clone(), Runtime::pool(), None);
+    let sessions = Sessions::new((ProjectId::new(), root), (events.clone(), Runtime::pool()), None);
+    sessions.set_load_drivers(drivers_in(root));
     let worker = sessions.open_source(source, Secret::new(secret)).unwrap();
     Open { sessions, worker, events }
 }
@@ -284,11 +276,12 @@ fn rename(id: i64, old: &str, new: &str) -> Change {
 fn the_toy_is_read_and_changed_through_its_program_by_the_repository_and_the_grid() {
     let dir = TempDir::new("toy");
     install(&dir.0, "toy", &db_protocol::toy::description());
-    let found = database::drivers::find("toy").unwrap();
+    let found = drivers_in(&dir.0).find("toy").unwrap();
     assert!(found.external, "listed as external");
     let open = open(&dir.0, &toy_source(), PASSWORD);
     let (wake, rx) = waker();
-    let mut repo = SessionRepository::new(&open.worker, users(), wake, Some(&open.events), 1 << 20);
+    let mut repo =
+        SessionRepository::new((&open.worker, users()), (wake, Some(&open.events)), 1 << 20);
     let structure = ready(&mut repo, &rx, |r| r.structure()).unwrap();
     assert_eq!(structure.primary_key(), vec!["id".to_owned()]);
     assert_eq!(open.worker.server().as_deref(), Some("Toy 1.0"));
@@ -309,7 +302,7 @@ fn the_toy_is_read_and_changed_through_its_program_by_the_repository_and_the_gri
 
     // The grid over it: rows by block, a cell edited, submitted.
     let (wake, rx) = waker();
-    let repo = SessionRepository::new(&open.worker, users(), wake, Some(&open.events), 1 << 20);
+    let repo = SessionRepository::new((&open.worker, users()), (wake, Some(&open.events)), 1 << 20);
     let abilities = Abilities {
         sorting: database::Sorting::Any,
         edit_rows: true,
@@ -318,7 +311,7 @@ fn the_toy_is_read_and_changed_through_its_program_by_the_repository_and_the_gri
         bytes: None,
         cancel: true,
     };
-    let mut grid = TableSource::new(Box::new(repo), users(), abilities, Some(100), None);
+    let mut grid = TableSource::new(Box::new(repo), (users(), abilities), (Some(100), None));
     let settle = |grid: &mut TableSource, done: &dyn Fn(&TableSource) -> bool| {
         while !done(grid) {
             grid.poll();
@@ -426,23 +419,21 @@ fn the_password_goes_only_through_the_pipe_and_never_stays_in_the_error_output()
     let dir = TempDir::new("secret");
     let installed = install(&dir.0, "toy", &db_protocol::toy::description());
     let driver = db_protocol::ProtocolDriver::new(
-        Arc::new(installed.manifest.driver.clone()),
-        installed.manifest.protocol,
-        installed.manifest.timeout(),
-        Arc::new(db_protocol::ProgramLaunch::of(&installed)),
+        (Arc::new(installed.manifest.driver.clone()), installed.manifest.protocol),
+        (installed.manifest.timeout(), Arc::new(db_protocol::ProgramLaunch::of(&installed))),
     );
     let target = Target { user: "ana".into(), ..Target::default() };
     let mut session = driver.open(&target, &Secret::new(PASSWORD)).unwrap();
     session.tables(&[]).unwrap();
     // Its error output read: the toy says what it was given.
     let mut log = Vec::new();
-    for _ in 0..200 {
+    kernel::eventually::until(std::time::Duration::from_secs(2), || {
         log = session.log();
         if log.iter().any(|l| l.contains("connecting as")) {
-            break;
+            return true;
         }
-        std::thread::sleep(Duration::from_millis(10));
-    }
+        false
+    });
     assert!(log.iter().any(|l| l == "toy: connecting as ana with ••••"), "{log:?}");
     assert!(!log.iter().any(|l| l.contains(PASSWORD)), "scrubbed");
     assert!(!log.iter().any(|l| l.contains("LEAK")), "not in its arguments nor environment");
@@ -476,7 +467,6 @@ fn sqlite_through_the_protocol_is_sqlite_directly() {
     let dir = TempDir::new("sqlite");
     sqlite_project(&dir.0);
     install(&dir.0, "sqlite", &sqlite_description());
-    database::drivers::register(db_sqlite::factory());
     let source = |driver: &str| {
         let mut source = DataSource::new("shop", driver, Scope::Project);
         source.file = Some(PathBuf::from("shop.db"));
@@ -554,9 +544,9 @@ impl database::RowSink for Sets {
     }
 }
 
-/// A session of the installed driver `id`, opened as the console opens its own.
-fn console_session(id: &str, target: &Target, secret: &str) -> Box<dyn Session> {
-    let found = database::drivers::find(id).unwrap();
+/// A session of the driver `id` installed under `root`, opened as the console opens its own.
+fn console_session(root: &Path, id: &str, target: &Target, secret: &str) -> Box<dyn Session> {
+    let found = drivers_in(root).find(id).unwrap();
     (found.create)().connect(target, &Secret::new(secret)).unwrap()
 }
 
@@ -568,23 +558,26 @@ fn the_console_streams_through_the_drivers_program_and_a_cancel_stops_it_midway(
     let dir = TempDir::new("console");
     install(&dir.0, "toy", &db_protocol::toy::description());
     let target = toy_source().target;
-    let mut remote = console_session("toy", &target, PASSWORD);
+    let mut remote = console_session(&dir.0, "toy", &target, PASSWORD);
     let mut direct = Toy::default().connect(&target, &Secret::new(PASSWORD)).unwrap();
     assert_eq!(remote.console(), Some(db_protocol::toy::CONSOLE));
     // Several chunks of rows, exactly as the driver gives them directly.
     let (mut a, mut b) = (Sets::default(), Sets::default());
-    let ra = remote.run("SERIES 4321", &options(5_000, false), &mut a, &Cancel::default()).unwrap();
-    let rb = direct.run("SERIES 4321", &options(5_000, false), &mut b, &Cancel::default()).unwrap();
+    let ra =
+        remote.run(("SERIES 4321", &options(5_000, false)), (&mut a, &Cancel::default())).unwrap();
+    let rb =
+        direct.run(("SERIES 4321", &options(5_000, false)), (&mut b, &Cancel::default())).unwrap();
     assert_eq!((a.0.len(), a.0[0].1.len()), (1, 4321));
     assert_eq!(a, b, "the same rows streamed");
     assert_eq!(ra, rb);
     // Read on from a cursor.
     let mut first = Sets::default();
-    let outcome =
-        remote.run("SERIES 1200", &options(1000, true), &mut first, &Cancel::default()).unwrap();
+    let outcome = remote
+        .run(("SERIES 1200", &options(1000, true)), (&mut first, &Cancel::default()))
+        .unwrap();
     let cursor = outcome.more.expect("a cursor");
     let mut rest = Sets::default();
-    let outcome = remote.fetch(&cursor, 1000, &mut rest, &Cancel::default()).unwrap();
+    let outcome = remote.fetch((&cursor, 1000), (&mut rest, &Cancel::default())).unwrap();
     assert_eq!((first.0[0].1.len(), rest.0[0].1.len(), outcome.more), (1000, 200, None));
     assert_eq!(rest.0[0].1[199][0], Value::Int(1200));
     // Cancelled once its first rows came: it stops midway, and the program goes on.
@@ -601,15 +594,13 @@ fn the_console_streams_through_the_drivers_program_and_a_cancel_stops_it_midway(
     }
     let cancel = Cancel::default();
     let mut sink = Canceller(cancel.clone(), 0);
-    let result = remote.run("SERIES 500000000", &options(u32::MAX, false), &mut sink, &cancel);
+    let result = remote.run(("SERIES 500000000", &options(u32::MAX, false)), (&mut sink, &cancel));
     assert_eq!(result, Err(DbError::Cancelled));
     assert!(sink.1 >= 2_000 && sink.1 < 500_000_000, "{}", sink.1);
     // An error with its place and code.
     let error = remote.run(
-        "SELECT nope FROM users",
-        &options(10, false),
-        &mut Sets::default(),
-        &Cancel::default(),
+        ("SELECT nope FROM users", &options(10, false)),
+        (&mut Sets::default(), &Cancel::default()),
     );
     let Err(DbError::Sql(error)) = error else { panic!("{error:?}") };
     assert_eq!(error.position, Some(database::sql::EnginePosition::Character(8)));
@@ -621,20 +612,18 @@ fn a_driver_of_the_first_version_runs_in_a_limited_console() {
     let mut description = db_protocol::toy::description();
     description.id = "toy-v1".into();
     install_speaking(&dir.0, "toy-v1", &description, dto::Versions { min: 1, max: 1 });
-    let found = database::drivers::find("toy-v1").unwrap();
+    let found = drivers_in(&dir.0).find("toy-v1").unwrap();
     assert_eq!((found.create)().capabilities().console, Some(database::ConsoleCaps::LIMITED));
-    let mut session = console_session("toy-v1", &toy_source().target, PASSWORD);
+    let mut session = console_session(&dir.0, "toy-v1", &toy_source().target, PASSWORD);
     assert_eq!(session.console(), Some(database::ConsoleCaps::LIMITED));
     let mut rows = Sets::default();
     let outcome =
-        session.run("SERIES 300", &options(100, true), &mut rows, &Cancel::default()).unwrap();
+        session.run(("SERIES 300", &options(100, true)), (&mut rows, &Cancel::default())).unwrap();
     assert_eq!(rows.0[0].1.len(), 100);
     assert!(outcome.truncated && outcome.more.is_none());
     let error = session.run(
-        "SELECT nope FROM users",
-        &options(10, false),
-        &mut Sets::default(),
-        &Cancel::default(),
+        ("SELECT nope FROM users", &options(10, false)),
+        (&mut Sets::default(), &Cancel::default()),
     );
     assert!(matches!(&error, Err(DbError::Query(m)) if m.contains("nope")), "no place: {error:?}");
 }
@@ -648,12 +637,12 @@ fn sqlites_console_through_the_protocol_is_sqlites_directly() {
         ..Target::default()
     };
     let mut direct = db_sqlite::SqliteDriver.connect(&target, &Secret::default()).unwrap();
-    let mut external = console_session("sqlite-protocol", &target, "");
+    let mut external = console_session(&dir.0, "sqlite-protocol", &target, "");
     assert_eq!(external.console(), direct.console());
     let both = |sql: &str, limit: u32, a: &mut Box<dyn Session>, b: &mut Box<dyn Session>| {
         let (mut x, mut y) = (Sets::default(), Sets::default());
-        let rx = a.run(sql, &options(limit, true), &mut x, &Cancel::default());
-        let ry = b.run(sql, &options(limit, true), &mut y, &Cancel::default());
+        let rx = a.run((sql, &options(limit, true)), (&mut x, &Cancel::default()));
+        let ry = b.run((sql, &options(limit, true)), (&mut y, &Cancel::default()));
         assert_eq!(rx, ry, "{sql}");
         assert_eq!(x, y, "{sql}");
         rx
@@ -694,7 +683,7 @@ fn sqlites_console_through_the_protocol_is_sqlites_directly() {
 }
 
 fn both_write(session: &mut Box<dyn Session>, sql: &str) {
-    session.run(sql, &options(10, false), &mut Sets::default(), &Cancel::default()).unwrap();
+    session.run((sql, &options(10, false)), (&mut Sets::default(), &Cancel::default())).unwrap();
 }
 
 // ─── Running them ───

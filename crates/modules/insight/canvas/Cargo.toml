@@ -10,6 +10,9 @@ publish.workspace = true
 doctest = false
 
 [dependencies]
+reactive.workspace = true
+canvas-domain.workspace = true
+canvas-infra.workspace = true
 theming.workspace = true
 kernel.workspace = true
 extensions.workspace = true

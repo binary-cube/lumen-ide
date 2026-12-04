@@ -51,9 +51,20 @@ impl Module for SqlModule {
         functions::WORDS.peek(functions::Words::weight)
     }
 
+    /// Its code's style let go (the process's table).
+    fn deactivate(&self) {
+        code_intelligence::code_style::forget(MANIFEST.id.as_str());
+    }
+
     fn activate(&self, ctx: &mut ModuleContext<'_>) -> Result<(), ModuleError> {
+        // Its place in the Languages page's chooser (the usual languages first).
+        ctx.contribute(languages::LanguageRank { id: "sql", rank: 120 });
         ctx.contribute(descriptor());
         ctx.contribute(grammar());
+        // How its code is drawn where there's no parser (a hover, a comparison).
+        if let Some(style) = code_intelligence::LanguageIntelligence::code_style(&SqlIntelligence) {
+            code_intelligence::code_style::register_by(MANIFEST.id.as_str(), style);
+        }
         ctx.contribute::<Arc<dyn code_intelligence::LanguageIntelligence>>(Arc::new(
             SqlIntelligence,
         ));
@@ -93,7 +104,7 @@ pub fn format_items() -> Vec<workbench_model::ContextMenuItem> {
     [(workbench_model::REFORMAT_FILE, 20), (format::FORMAT_STATEMENT, 30)]
         .into_iter()
         .map(|(command, order)| {
-            ContextMenuItem::new(command, &[MenuPlace::Editor], MenuSection::Code, order)
+            ContextMenuItem::new((command, &[MenuPlace::Editor]), (MenuSection::Code, order))
                 .when(MenuWhen::Language("sql"))
         })
         .collect()
@@ -102,8 +113,11 @@ pub fn format_items() -> Vec<workbench_model::ContextMenuItem> {
 /// "Comment with Line Comment" (`--`) in a SQL file's right-click menu.
 pub fn comment_item() -> workbench_model::ContextMenuItem {
     use workbench_model::{ContextMenuItem, MenuPlace, MenuSection, MenuWhen};
-    ContextMenuItem::new(workbench_model::COMMENT_LINE, &[MenuPlace::Editor], MenuSection::Code, 10)
-        .when(MenuWhen::Language("sql"))
+    ContextMenuItem::new(
+        (workbench_model::COMMENT_LINE, &[MenuPlace::Editor]),
+        (MenuSection::Code, 10),
+    )
+    .when(MenuWhen::Language("sql"))
 }
 
 pub fn descriptor() -> LanguageDescriptor {
@@ -137,6 +151,9 @@ pub fn grammar() -> Grammar {
         own_errors: false,
     }
 }
+
+// Its texts: `locales/{ro,en}.toml`.
+i18n::module_texts!();
 
 #[cfg(test)]
 #[path = "../tests/unit/lib.rs"]

@@ -93,7 +93,7 @@ pub fn run(host: &mut dyn WorkbenchHost, script: bool) -> bool {
             host.notify(Notification::info(i18n::t("console.nothing_to_run")));
             false
         }
-        RunPlan::Run(statements) => start(host, &target, statements, false),
+        RunPlan::Run(statements) => start(host, &target, (statements, false)),
         RunPlan::Choose(statements) => {
             let items = statements
                 .iter()
@@ -117,7 +117,7 @@ pub fn run(host: &mut dyn WorkbenchHost, script: bool) -> bool {
                 list,
                 Box::new(move |i, host| {
                     if let Some(statement) = statements.get(i).cloned() {
-                        start(host, &target, vec![statement], false);
+                        start(host, &target, (vec![statement], false));
                     }
                 }),
             )
@@ -142,8 +142,7 @@ struct Target {
 fn start(
     host: &mut dyn WorkbenchHost,
     target: &Target,
-    statements: Vec<PlannedStatement>,
-    detached: bool,
+    (statements, detached): (Vec<PlannedStatement>, bool),
 ) -> bool {
     let Target { consoles, spec, brief, .. } = target;
     if let Some(i) = console::refused(&statements, brief.read_only) {
@@ -157,10 +156,11 @@ fn start(
     let next = target.clone();
     with_values(
         host,
-        crate::params::Purpose::Run,
-        target,
-        statements,
-        Box::new(move |host, statements| guarded(host, &next, statements, detached)),
+        (
+            crate::views::params::Purpose::Run,
+            Box::new(move |host, statements| guarded(host, &next, (statements, detached))),
+        ),
+        (target, statements),
     )
 }
 
@@ -170,7 +170,7 @@ pub fn history(host: &mut dyn WorkbenchHost) -> bool {
     let Some((consoles, spec)) = active(host) else { return false };
     let Some(project) = host.project_id() else { return false };
     let brief = consoles.access().and_then(|a| a.source(spec.source));
-    let request = crate::history_view::HistoryRequest {
+    let request = crate::views::history_view::HistoryRequest {
         project,
         console: spec.id,
         console_name: spec.name.clone(),
@@ -186,7 +186,11 @@ pub fn history(host: &mut dyn WorkbenchHost) -> bool {
             file = aside.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
         )));
     }
-    host.open_modal(&i18n::t("console.history_title"), crate::history_view::EXTENSION, &request)
+    host.open_modal(
+        &i18n::t("console.history_title"),
+        crate::views::history_view::EXTENSION,
+        &request,
+    )
 }
 
 /// `text` (a statement of the history: perhaps several) run as it is on console `id`'s
@@ -212,7 +216,7 @@ pub fn run_text(host: &mut dyn WorkbenchHost, id: ConsoleId, text: &str) -> bool
     match plan {
         RunPlan::Run(statements) if !statements.is_empty() => {
             let target = Target { consoles, spec, access, brief, document };
-            start(host, &target, statements, true)
+            start(host, &target, (statements, true))
         }
         _ => {
             host.notify(Notification::info(i18n::t("console.nothing_to_run")));
@@ -226,7 +230,7 @@ pub fn run_text(host: &mut dyn WorkbenchHost, id: ConsoleId, text: &str) -> bool
 pub fn open_in_services(host: &mut dyn WorkbenchHost) -> bool {
     let Some((consoles, spec)) = active(host) else { return false };
     consoles.runner(spec.id, spec.source).show_output();
-    crate::results_tab::show(host);
+    crate::views::results_tab::show(host);
     true
 }
 
@@ -253,8 +257,8 @@ pub fn close(host: &mut dyn WorkbenchHost, id: ConsoleId) -> bool {
     let Some(runner) = consoles.runner_of(id) else { return false };
     let Some(spec) = consoles.spec(id) else { return false };
     let brief = consoles.access().and_then(|a| a.source(spec.source));
-    let mut request = crate::confirm::ConfirmRequest::new(
-        crate::confirm::ConfirmKind::CloseTransaction,
+    let mut request = crate::views::confirm::ConfirmRequest::new(
+        crate::views::confirm::ConfirmKind::CloseTransaction,
         spec.name.clone(),
         brief.as_ref().map(|b| b.name.clone()).unwrap_or_default(),
     );
@@ -267,12 +271,12 @@ pub fn close(host: &mut dyn WorkbenchHost, id: ConsoleId) -> bool {
     )];
     request.statements = runner.transaction_statements();
     request.note = Some(i18n::t("console.close_tx_note"));
-    crate::confirm::ask(
+    crate::views::confirm::ask(
         host,
         request,
         Box::new(move |host, answer| {
             match answer {
-                crate::confirm::Answer::Commit => {
+                crate::views::confirm::Answer::Commit => {
                     // Committed in the background; the connection closes once it's done.
                     runner.finish_transaction(true);
                 }

@@ -1,0 +1,17 @@
+[package]
+name = "folder-sizes-infra"
+description = "The folder-sizes module's infrastructure: a folder walked on the local disk and a measure kept as JSON, implementing the domain's port."
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+kernel.workspace = true
+serde_json.workspace = true
+folder-sizes-domain.workspace = true
+
+[lints]
+workspace = true

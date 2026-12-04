@@ -14,15 +14,15 @@ fn config() -> SyntaxConfig {
 
 fn parse(config: &SyntaxConfig, text: &str) -> SyntaxSnapshot {
     let doc = Document::new(text);
-    parse_document(config, &LANGUAGE, &doc.buffer().snapshot(), None, &[], 0).unwrap()
+    parse_document((config, &LANGUAGE), (&doc.buffer().snapshot(), None), (&[], 0)).unwrap()
 }
 
 /// The scope drawn at the start of `needle`'s `nth` occurrence (the last span applied wins).
 fn scope_at(config: &SyntaxConfig, text: &str, needle: &str, nth: usize) -> Option<String> {
     let doc = Document::new(text);
-    let snapshot = parse_document(config, &LANGUAGE, &doc.buffer().snapshot(), None, &[], 0)?;
+    let snapshot = parse_document((config, &LANGUAGE), (&doc.buffer().snapshot(), None), (&[], 0))?;
     let mut spans = Vec::new();
-    Highlighter::new().highlight(&snapshot, &doc.buffer().snapshot(), 0..text.len(), &mut spans);
+    Highlighter::new().highlight((&snapshot, &doc.buffer().snapshot()), 0..text.len(), &mut spans);
     let at = text.match_indices(needle).nth(nth).unwrap_or_else(|| panic!("{needle}")).0;
     spans
         .iter()
@@ -149,4 +149,20 @@ fn bash_language_server_is_described() {
     assert!(text.contains("name = \"bash-language-server\""));
     assert!(text.contains("explainshellEndpoint = \"\""), "nothing read from the network");
     assert!(!text.contains("shellcheck\" ="), "ShellCheck isn't bundled");
+}
+
+/// Its servers as described (`SERVERS`), read with the contract's own rules.
+fn described() -> Vec<code_intelligence::servers::described::ServerSpec> {
+    code_intelligence::servers::described::parse(SERVERS.toml, SERVERS.module).unwrap()
+}
+
+/// Its server: a script is `shellscript` to it, nothing asked of the network, no syntax errors
+/// of its own (the built-in engine's stay).
+#[test]
+fn its_server_is_described() {
+    let bash = described().remove(0);
+    assert_eq!(bash.name, "bash-language-server");
+    assert_eq!(bash.language_id("bash", std::path::Path::new("/p/build.sh")), "shellscript");
+    assert_eq!(bash.settings["bashIde"]["explainshellEndpoint"].as_str(), Some(""));
+    assert_eq!(bash.built_in, ["diagnostics"]);
 }

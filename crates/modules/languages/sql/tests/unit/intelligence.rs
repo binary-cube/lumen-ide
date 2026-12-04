@@ -81,7 +81,7 @@ fn completion_offers_the_dialects_words_and_calls() {
     let index = SymbolIndex::default();
     let project = Project::none();
     let complete = |name: &str, text: &str| {
-        code_intelligence::complete(&i, &index, Path::new(name), text, text.len(), &project).1
+        code_intelligence::complete((&i, &index, &project), (Path::new(name), text), text.len()).1
     };
     let items = complete("a.sqlite.sql", "SELECT cou");
     let count = items.iter().find(|c| c.label == "COUNT").expect("COUNT");

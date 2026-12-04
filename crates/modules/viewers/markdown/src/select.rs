@@ -256,7 +256,7 @@ pub fn text(runs: &[TextRun], a: usize, b: usize) -> String {
 }
 
 /// The source of the blocks from offset `a` to `b` (whole lines of it): Copy as Markdown.
-pub fn markdown(runs: &[TextRun], source: &str, a: usize, b: usize) -> Option<String> {
+pub fn markdown(runs: &[TextRun], source: &str, (a, b): (usize, usize)) -> Option<String> {
     let first = run_of(runs, a)?;
     let mut from = usize::MAX;
     let mut to = 0;
@@ -284,8 +284,7 @@ pub fn markdown(runs: &[TextRun], source: &str, a: usize, b: usize) -> Option<St
 /// in view: each box, the code block that scrolls it, and whether it covers a whole.
 pub fn boxes(
     runs: &[TextRun],
-    a: usize,
-    b: usize,
+    (a, b): (usize, usize),
     visible: impl Fn(&Rect) -> bool,
 ) -> Vec<(Rect, Option<usize>, bool)> {
     let mut out: Vec<(Rect, Option<usize>, bool)> = Vec::new();
@@ -302,7 +301,7 @@ pub fn boxes(
         if x1 <= x0 {
             continue;
         }
-        let rect = Rect::new(x0, r.rect.min_y(), x1 - x0, r.rect.size.height);
+        let rect = Rect::new((x0, r.rect.min_y()), (x1 - x0, r.rect.size.height));
         let whole = r.shaped.is_none();
         // The words of a line make one box.
         if let Some(last) = out.last_mut()
@@ -314,10 +313,8 @@ pub fn boxes(
             && (last.0.max_x() - rect.min_x()).abs() < 1.0
         {
             last.0 = Rect::new(
-                last.0.min_x(),
-                last.0.min_y(),
-                rect.max_x() - last.0.min_x(),
-                rect.size.height,
+                (last.0.min_x(), last.0.min_y()),
+                (rect.max_x() - last.0.min_x(), rect.size.height),
             );
             continue;
         }

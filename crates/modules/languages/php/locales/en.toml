@@ -1,0 +1,38 @@
+# The module's texts (see i18n::module_texts!): its sections here, the app's in the core.
+
+[hover]
+variable = "Variable"
+variable_assigned = "From {code}"
+variable_iterated = "An element of {code}"
+variable_caught = "The exception caught"
+variable_parameter = "A parameter"
+variable_documented = "As its @var says"
+variable_narrowed = "Checked: instanceof {code}"
+
+[quality]
+not_formatted = "Not formatted ({rules})"
+
+[phpdoc]
+param = "parameter: type $name description"
+return = "the returned type"
+var = "the variable's / property's type"
+throws = "exception thrown"
+deprecated = "deprecated"
+see = "reference"
+since = "version"
+author = "author"
+inheritDoc = "the parent's documentation"
+property = "magic property"
+property_read = "magic property, read-only"
+property_write = "magic property, write-only"
+method = "magic method"
+template = "generic type"
+extends = "generic parent"
+implements = "generic interface"
+internal = "internal use"
+todo = "to do"
+link = "URL"
+mixin = "another class's members"
+psalm_param = "Psalm"
+phpstan_param = "PHPStan"
+phpstan_return = "PHPStan"

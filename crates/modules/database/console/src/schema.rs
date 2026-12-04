@@ -13,8 +13,9 @@
 //! once no console of its source is open for a while. Every arrival bumps
 //! [`Indexes::generation`] and wakes the app: an open completion list is made again.
 
+use kernel::sync::Locked;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Instant;
 
 use database::console::{Connector, ConsoleAccess, Overrides};
@@ -41,6 +42,7 @@ struct Entry {
     /// Tables whose columns are being read.
     loading: Vec<TableRef>,
     /// The second tier's connection (kept while the index is).
+    // shared with workers: the connection its reads take in turn on the runtime.
     session: Arc<Mutex<Option<Box<dyn Session>>>>,
     connector: Option<Connector>,
     /// What failed last (said in the completion list, read again when invalidated).
@@ -84,33 +86,33 @@ impl Indexes {
     }
 
     fn lock(&self) -> MutexGuard<'_, Vec<Entry>> {
-        self.entries.lock().unwrap_or_else(PoisonError::into_inner)
+        self.entries.locked()
     }
 
     /// Its work runs on `runtime` from now (the tests').
     pub fn set_runtime(&self, runtime: Runtime) {
-        *self.runtime.lock().unwrap_or_else(PoisonError::into_inner) = runtime;
+        *self.runtime.locked() = runtime;
     }
 
     /// Up to `tables` tables (and `bytes`) read at once, whatever the settings say (the
     /// tests', the snapshots').
     pub fn set_limits(&self, tables: usize, bytes: usize) {
-        *self.limits.lock().unwrap_or_else(PoisonError::into_inner) = Some((tables, bytes));
+        *self.limits.locked() = Some((tables, bytes));
     }
 
     /// What arrives wakes the app with `wake`.
     pub fn set_wake(&self, wake: Arc<dyn Fn() + Send + Sync>) {
-        *self.wake.lock().unwrap_or_else(PoisonError::into_inner) = Some(wake);
+        *self.wake.locked() = Some(wake);
     }
 
     /// `then` is called each time an index or columns arrive (on the thread that read them).
     pub fn on_arrival(&self, then: Arc<dyn Fn() + Send + Sync>) {
-        self.arrivals.lock().unwrap_or_else(PoisonError::into_inner).push(then);
+        self.arrivals.locked().push(then);
     }
 
     /// Wakes the app (something it shows changed in the background).
     pub fn wake_app(&self) {
-        let wake = self.wake.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        let wake = self.wake.locked().clone();
         if let Some(wake) = wake {
             wake();
         }
@@ -123,7 +125,7 @@ impl Indexes {
 
     fn arrived(&self) {
         self.generation.fetch_add(1, Ordering::AcqRel);
-        let arrivals = self.arrivals.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        let arrivals = self.arrivals.locked().clone();
         for then in arrivals {
             then();
         }
@@ -135,8 +137,7 @@ impl Indexes {
     pub fn index(
         self: &Arc<Self>,
         access: &dyn ConsoleAccess,
-        source: DataSourceId,
-        database: Option<&str>,
+        (source, database): (DataSourceId, Option<&str>),
         now: Instant,
     ) -> Option<Arc<SchemaIndex>> {
         let mut entries = self.lock();
@@ -176,7 +177,7 @@ impl Indexes {
                     let notes = access.notes(source);
                     let database = entry.database.clone();
                     drop(entries);
-                    self.build(source, database, connector, notes, ticket);
+                    self.build((source, database), (connector, notes), ticket);
                 }
                 Err(e) => entry.error = Some(e.to_string()),
             }
@@ -187,22 +188,23 @@ impl Indexes {
     /// Reads the index in the background (see the module's doc).
     fn build(
         self: &Arc<Self>,
-        source: DataSourceId,
-        database: Option<String>,
-        connector: Connector,
-        notes: RelationNotes,
+        (source, database): (DataSourceId, Option<String>),
+        (connector, notes): (Connector, RelationNotes),
         ticket: u64,
     ) {
         let this = Arc::clone(self);
-        let (eager, memory) =
-            self.limits.lock().unwrap_or_else(PoisonError::into_inner).unwrap_or_else(|| {
-                (crate::settings::eager_tables(), crate::settings::index_memory())
-            });
-        let runtime = self.runtime.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        let (eager, memory) = self
+            .limits
+            .locked()
+            .unwrap_or_else(|| (crate::settings::eager_tables(), crate::settings::index_memory()));
+        let runtime = self.runtime.locked().clone();
         runtime.spawn_index(move || {
             let generation = this.tickets.fetch_add(1, Ordering::AcqRel) + 1;
-            let read =
-                read_schema(&connector, source, database.clone(), notes, eager, memory, generation);
+            let read = read_schema(
+                (&connector, notes),
+                (source, database.clone()),
+                (eager, memory, generation),
+            );
             let mut entries = this.lock();
             let Some(entry) = entries.iter_mut().find(|e| {
                 e.source == source && e.database == database && e.building == Some(ticket)
@@ -222,10 +224,7 @@ impl Indexes {
                     entry.epoch += 1;
                     entry.error = None;
                     entry.loading.clear();
-                    let old = std::mem::replace(
-                        &mut *entry.session.lock().unwrap_or_else(PoisonError::into_inner),
-                        session,
-                    );
+                    let old = std::mem::replace(&mut *entry.session.locked(), session);
                     drop(entries);
                     // Closed once nothing waits on the lock.
                     drop(old);
@@ -270,10 +269,10 @@ impl Indexes {
         let database = entry.database.clone();
         drop(entries);
         let this = Arc::clone(self);
-        let runtime = self.runtime.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        let runtime = self.runtime.locked().clone();
         runtime.spawn_index(move || {
             let loaded = {
-                let mut session = session.lock().unwrap_or_else(PoisonError::into_inner);
+                let mut session = session.locked();
                 if session.is_none() {
                     *session = connector().ok();
                 }
@@ -337,7 +336,7 @@ impl Indexes {
             // A read under way is followed by another (its result is still the old schema).
             e.building = None;
             e.loading.clear();
-            closed.extend(e.session.lock().unwrap_or_else(PoisonError::into_inner).take());
+            closed.extend(e.session.locked().take());
             e.error = None;
         }
         drop(entries);
@@ -351,7 +350,7 @@ impl Indexes {
         if closed.is_empty() {
             return;
         }
-        let runtime = self.runtime.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        let runtime = self.runtime.locked().clone();
         runtime.spawn_index(move || drop(closed));
     }
 
@@ -464,13 +463,9 @@ impl Indexes {
 /// `memory` bytes), its routines. The connection is given back for the second tier (none
 /// when every column was read).
 fn read_schema(
-    connector: &Connector,
-    source: DataSourceId,
-    database: Option<String>,
-    notes: RelationNotes,
-    eager: usize,
-    memory: usize,
-    generation: u64,
+    (connector, notes): (&Connector, RelationNotes),
+    (source, database): (DataSourceId, Option<String>),
+    (eager, memory, generation): (usize, usize, u64),
 ) -> Result<(SchemaIndex, Option<Box<dyn Session>>), database::DbError> {
     let mut session = connector()?;
     let cancel = Cancel::default();

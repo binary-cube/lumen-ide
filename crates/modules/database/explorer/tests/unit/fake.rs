@@ -293,10 +293,8 @@ impl Session for FakeSession {
 
     fn read(
         &mut self,
-        table: &TableRef,
-        page: &Page,
-        sink: &mut dyn RowSink,
-        cancel: &Cancel,
+        (table, page): (&TableRef, &Page),
+        (sink, cancel): (&mut dyn RowSink, &Cancel),
     ) -> Result<Outcome, DbError> {
         let on_read = {
             let mut db = self.db.lock().unwrap();
@@ -455,3 +453,8 @@ pub fn counted_wake() -> (Arc<dyn Fn() + Send + Sync>, Arc<AtomicUsize>) {
         count,
     )
 }
+
+/// The texts' language, as a test switches it: one switching holds it alone, one comparing
+/// texts drawn with those it reads holds it beside the others (the language is the process's).
+// process-wide: the process's language, shared by every test of the crate.
+pub static LOCALE: std::sync::RwLock<()> = std::sync::RwLock::new(());

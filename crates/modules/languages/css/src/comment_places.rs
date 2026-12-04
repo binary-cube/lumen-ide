@@ -79,7 +79,7 @@ fn sass_doc(text: &str, body: usize, offset: usize) -> CommentPlace {
     let at = offset - rest_start;
     match &tag[..name_len] {
         "see" | "require" | "requires" => named(rest, at),
-        "param" | "parameter" | "arg" | "argument" => parameter(text, line_end, rest, at),
+        "param" | "parameter" | "arg" | "argument" => parameter((text, line_end), (rest, at)),
         _ => CommentPlace::Text,
     }
 }
@@ -106,7 +106,7 @@ fn named(rest: &str, at: usize) -> CommentPlace {
 
 /// `@param {Type} $x [default] description`: `$x` is the parameter of the mixin or function
 /// declared after the comment (the line ending at `line_end`); its type and the rest text.
-fn parameter(text: &str, line_end: usize, rest: &str, at: usize) -> CommentPlace {
+fn parameter((text, line_end): (&str, usize), (rest, at): (&str, usize)) -> CommentPlace {
     let trimmed = rest.trim_start();
     let mut after = rest.len() - trimmed.len();
     if trimmed.starts_with('{') {

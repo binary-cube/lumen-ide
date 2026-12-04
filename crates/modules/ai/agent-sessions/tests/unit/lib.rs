@@ -4,7 +4,7 @@ use super::*;
 #[test]
 fn its_window_is_on_the_left_while_an_agent_is_offered() {
     let mut registry = extensions::ModuleRegistry::default();
-    registry.register(Box::new(SessionsModule));
+    registry.register(Box::new(SessionsModule::default()));
     let (mut contributions, _) = registry.activate(&Default::default());
     let tools = contributions.take::<Arc<dyn ToolWindowProvider>>();
     assert_eq!((tools[0].id(), tools[0].dock()), (TOOL, Dock::Left));

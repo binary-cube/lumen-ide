@@ -1,0 +1,25 @@
+# The module's texts (see i18n::module_texts!): its sections here, the app's in the core.
+
+[log_viewer]
+details = "Details"
+copy_message = "Copy the Message"
+copy_line = "Copy the Line (JSON)"
+where_hint = "level = 'ERROR' · target LIKE '%database%' · msg LIKE '%save%'"
+newest_first = "The newest first; filter with WHERE: level = 'ERROR', msg LIKE '%save%'"
+pause = "Pause"
+resume = "Resume"
+older = "Older"
+newer = "Newer"
+live_lines = "{count, plural, one {# line, live} other {# lines, live}}"
+paused_lines = "{count, plural, one {# line, paused} other {# lines, paused}}"
+paused_count = "{shown} lines, paused · {new} new"
+off = "The log is off: nothing is written to disk (Settings → Log)."
+column_ts = "Time"
+column_level = "Level"
+column_target = "Module"
+column_thread = "Thread"
+column_msg = "Message"
+column_fields = "Fields"
+
+[command]
+log_show_log = "Show Log"

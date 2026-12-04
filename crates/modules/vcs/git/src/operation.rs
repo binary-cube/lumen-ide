@@ -4,9 +4,10 @@
 //! or the Conflicts tab's header; run in the background, one at a time per repository, how
 //! it went told in a notification.
 
+use kernel::sync::Locked;
 use std::collections::HashSet;
 use std::path::PathBuf;
-use std::sync::{Mutex, PoisonError};
+use std::sync::Mutex;
 
 use i18n::{t, tr};
 use version_control::application::{ProceedError, proceed};
@@ -36,6 +37,7 @@ pub(crate) fn operation_text(operation: &Operation) -> String {
 }
 
 /// The repositories with a step running (a second one waits for it to end).
+// process-wide: the repositories with a step running on this machine (two windows of one share it).
 static RUNNING: Mutex<Option<HashSet<PathBuf>>> = Mutex::new(None);
 
 /// `root` marked as running while this lives (also when the job is dropped or panics).
@@ -43,7 +45,7 @@ struct Running(PathBuf);
 
 impl Running {
     fn start(root: PathBuf) -> Option<Self> {
-        let mut running = RUNNING.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut running = RUNNING.locked();
         // The guard made only once it's taken: dropping one locks the set again.
         if !running.get_or_insert_default().insert(root.clone()) {
             return None;
@@ -54,7 +56,7 @@ impl Running {
 
 impl Drop for Running {
     fn drop(&mut self) {
-        if let Some(running) = RUNNING.lock().unwrap_or_else(PoisonError::into_inner).as_mut() {
+        if let Some(running) = RUNNING.locked().as_mut() {
             running.remove(&self.0);
         }
     }

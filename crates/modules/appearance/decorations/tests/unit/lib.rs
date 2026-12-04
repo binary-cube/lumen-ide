@@ -3,6 +3,7 @@
 //! counted (the windows make theirs again).
 
 use super::*;
+use kernel::sync::Locked;
 use settings::{Mine, Overlay};
 use theming::decorations::{LayerKind, LayerSpec, OverlayMode};
 
@@ -18,7 +19,7 @@ fn christmas() -> Arc<Decorations> {
 
 #[test]
 fn decorations_are_made_only_when_there_are_some_and_they_are_on() {
-    let _turn = TURNS.lock().unwrap_or_else(|e| e.into_inner());
+    let _turn = TURNS.locked();
     let provider = Provider;
     let none = Arc::new(Decorations::default());
     let some = christmas();
@@ -45,7 +46,7 @@ fn decorations_are_made_only_when_there_are_some_and_they_are_on() {
 
 #[test]
 fn the_user_s_own_go_over_any_theme() {
-    let _turn = TURNS.lock().unwrap_or_else(|e| e.into_inner());
+    let _turn = TURNS.locked();
     settings::set_mode(DecorationMode::On);
     let none = Arc::new(Decorations { layers: Vec::new(), dark: false });
     let autumn = Overlay { mine: Mine::Preset("autumn"), ..Overlay::default() };
@@ -118,7 +119,7 @@ fn the_user_s_rain_stays_over_any_theme() {
 /// default; 10 s, offered before, still read; "never": no pause).
 #[test]
 fn the_idle_pause_takes_each_choice() {
-    let _turn = TURNS.lock().unwrap_or_else(|e| e.into_inner());
+    let _turn = TURNS.locked();
     assert_eq!(settings::DECORATIONS_IDLE.default_value(), 20);
     for secs in settings::IDLE_CHOICES.into_iter().chain([10]) {
         assert!(settings::DECORATIONS_IDLE.accepts(&secs), "{secs}");

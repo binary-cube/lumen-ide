@@ -1,4 +1,5 @@
 use super::*;
+use std::time::Duration;
 
 /// Asked, a read is made in the background (once, however many times it was asked), and the
 /// project's tab sees what it found.
@@ -9,24 +10,30 @@ fn the_changes_are_read_once_when_asked() {
     let wake: Arc<dyn Fn() + Send + Sync> = Arc::new(move || {
         counted.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     });
-    let changes = Arc::new(Changes { wake: Some(wake), ..Changes::default() });
+    let changes = Arc::new(Changes::new(Some(wake)));
     let repo: Arc<dyn Repository> = Arc::new(crate::fake::FakeRepository::default());
     // Nothing asked: nothing read.
-    changes.start(Arc::clone(&repo));
-    assert!(!changes.lock().reading);
+    changes.poll_with(Some(Arc::clone(&repo)));
+    assert!(!changes.busy());
     changes.stale();
     changes.stale();
-    changes.start(Arc::clone(&repo));
-    changes.start(repo);
-    let started = std::time::Instant::now();
-    while changes.files().0 == 0 && started.elapsed() < Duration::from_secs(5) {
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    assert!(woken.load(std::sync::atomic::Ordering::Relaxed) > 0, "woken: something came");
+    polled_until(&changes, &repo, |c| c.files().0 > 0);
     let (generation, files) = changes.files();
     assert_eq!(generation, 1, "one read");
     assert_eq!(files.len(), 2);
-    let read = changes.lock();
-    assert!(!read.stale && !read.reading);
+    assert!(!changes.busy());
+}
+
+/// The service's polls, until `done` (or a few seconds).
+fn polled_until(changes: &Changes, repo: &Arc<dyn Repository>, done: impl Fn(&Changes) -> bool) {
+    kernel::eventually::until(Duration::from_secs(5), || {
+        if done(changes) {
+            return true;
+        }
+        changes.poll_with(Some(Arc::clone(repo)));
+        false
+    });
 }
 
 /// While a batch of changes runs, nothing is read; at its end, one read. The project's
@@ -53,14 +60,11 @@ fn a_batch_of_changes_is_read_once_at_its_end() {
     let changes = changes(id).unwrap();
     let repo: Arc<dyn Repository> = Arc::new(crate::fake::FakeRepository::default());
     events.publish(&workspace::events::BulkChangeStarted { id: 1 });
-    changes.start(Arc::clone(&repo));
-    assert!(!changes.lock().reading, "held");
+    // Held: polled past the quiet, nothing read.
+    polled_until(&changes, &repo, |_| false);
+    assert_eq!(changes.files().0, 0, "held");
     events.publish(&workspace::events::BulkChangeEnded { id: 1 });
-    changes.start(repo);
-    let started = std::time::Instant::now();
-    while changes.files().0 == 0 && started.elapsed() < Duration::from_secs(5) {
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    polled_until(&changes, &repo, |c| c.files().0 > 0);
     assert_eq!(changes.files().0, 1);
     drop(subscriptions);
     assert!(super::changes(id).is_none());
@@ -98,23 +102,31 @@ fn a_merged_file_saved_without_markers_is_marked_resolved() {
     let repo: Arc<dyn Repository> = Arc::clone(&fake) as Arc<dyn Repository>;
     let resolved = || fake.resolved.lock().unwrap().clone();
     let wait = |done: &dyn Fn() -> bool| {
-        let started = std::time::Instant::now();
-        while !done() && started.elapsed() < Duration::from_secs(5) {
-            std::thread::sleep(Duration::from_millis(5));
-        }
+        kernel::eventually::until(Duration::from_secs(5), || {
+            if done() {
+                return true;
+            }
+            changes.poll_with(Some(Arc::clone(&repo)));
+            false
+        });
+    };
+    // Its saves looked at: what came applied, no work left.
+    let looked = || {
+        changes.poll_with(Some(Arc::clone(&repo)));
+        changes.set.read(|s| s.model().resolving.is_empty() && s.running() == 0)
     };
 
     // Saved with a conflict left: nothing marked (and it's no longer followed).
     std::fs::write(&path, "<<<<<<< HEAD\na\n=======\nb\n>>>>>>> x\n").unwrap();
     changes.resolve_on_save(path.clone(), Arc::clone(&repo));
     events.publish(&document::events::FileSaved { path: path.clone() });
-    wait(&|| changes.lock().resolving.is_empty());
+    wait(&looked);
     std::thread::sleep(Duration::from_millis(50));
     assert!(resolved().is_empty());
 
     // The merge's result: marked resolved.
     std::fs::write(&path, "a\nb\n").unwrap();
-    changes.resolve_on_save(path.clone(), repo);
+    changes.resolve_on_save(path.clone(), Arc::clone(&repo));
     events.publish(&document::events::FileSaved { path: path.clone() });
     wait(&|| !resolved().is_empty());
     assert_eq!(resolved(), [vec!["a.php".to_owned()]]);
@@ -122,70 +134,14 @@ fn a_merged_file_saved_without_markers_is_marked_resolved() {
     events.publish(&document::events::FileSaved { path });
     std::thread::sleep(Duration::from_millis(50));
     assert_eq!(resolved().len(), 1);
-    let _ = std::fs::remove_dir_all(root);
+    kernel::scratch::remove_all(&root);
 }
 
-/// Others making, removing or writing files only the repository ignores (a framework's
-/// sessions) ask for no `git status`; a file it doesn't ignore does.
+/// A project that isn't a repository has nothing to wait for (the snapshots wait for none).
 #[test]
-fn others_changes_to_ignored_files_read_nothing() {
-    let root =
-        std::env::temp_dir().join(format!("git-status-ignored-{:x}", kernel::id::new_uuid()));
-    std::fs::create_dir_all(root.join(".git")).unwrap();
-    std::fs::write(root.join(".gitignore"), "/storage/sessions/\n").unwrap();
-    let changes = Arc::new(Changes::default());
-    let fake = Arc::new(crate::fake::FakeRepository::default());
-    let repo: Arc<dyn Repository> = Arc::clone(&fake) as Arc<dyn Repository>;
-    let settled = |changes: &Arc<Changes>| {
-        let started = std::time::Instant::now();
-        while started.elapsed() < Duration::from_secs(5) {
-            let read = changes.lock();
-            if !read.reading && read.candidates.is_empty() {
-                return;
-            }
-            drop(read);
-            std::thread::sleep(Duration::from_millis(5));
-        }
-    };
-    std::fs::create_dir_all(root.join("storage/sessions")).unwrap();
-    for name in ["a1b2", "c3d4", "e5"] {
-        std::fs::write(root.join("storage/sessions").join(name), "").unwrap();
-    }
-    let read_once_more = |changes: &Arc<Changes>, before: u64| {
-        let started = std::time::Instant::now();
-        while changes.files().0 == before && started.elapsed() < Duration::from_secs(5) {
-            std::thread::sleep(Duration::from_millis(5));
-        }
-        changes.files().0
-    };
-    changes.changed(&[root.join("storage/sessions/a1b2"), root.join("storage/sessions/c3d4")]);
-    changes.start(Arc::clone(&repo));
-    settled(&changes);
-    assert_eq!(changes.files().0, 0, "all ignored: not read");
-    changes.changed(&[root.join("storage/sessions/e5"), root.join("src/Cart.php")]);
-    changes.start(Arc::clone(&repo));
-    assert_eq!(read_once_more(&changes, 0), 1, "a file not ignored: read");
-    // Gone: it may have been a folder holding tracked files (a `.gitkeep`): read.
-    changes.changed(&[root.join("storage/sessions/gone")]);
-    changes.start(repo);
-    assert_eq!(read_once_more(&changes, 1), 2, "gone: read");
-    let _ = std::fs::remove_dir_all(root);
-}
-
-/// A batch of changes whose end never came holds the reads only so long.
-#[test]
-fn a_batch_never_ended_lets_the_reads_go() {
-    let changes = Arc::new(Changes::default());
-    let repo: Arc<dyn Repository> = Arc::new(crate::fake::FakeRepository::default());
-    let long_ago = std::time::Instant::now().checked_sub(HOLD_LIMIT + Duration::from_secs(1));
-    let Some(long_ago) = long_ago else { return };
-    changes.lock().held.push((7, long_ago));
+fn a_project_without_a_repository_waits_for_nothing() {
+    let changes = Changes::new(None);
     changes.stale();
-    changes.start(repo);
-    assert!(changes.lock().held.is_empty());
-    let started = std::time::Instant::now();
-    while changes.files().0 == 0 && started.elapsed() < Duration::from_secs(5) {
-        std::thread::sleep(Duration::from_millis(5));
-    }
-    assert_eq!(changes.files().0, 1);
+    changes.poll_with(None);
+    assert!(!changes.busy());
 }

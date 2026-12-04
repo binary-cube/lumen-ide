@@ -42,7 +42,7 @@ fn image(canvas: art::Canvas) -> ImageData {
     ImageData::gpu_only(w, h, canvas.into_rgba8())
 }
 
-fn push(layer: &mut Layer, image: &ImageData, bounds: Rect, opacity: f32) {
+fn push(layer: &mut Layer, (image, bounds): (&ImageData, Rect), opacity: f32) {
     if opacity > 0.0 {
         layer.images.push(ImageInstance::new(image.clone(), bounds, opacity));
     }
@@ -99,22 +99,23 @@ impl GarlandPainter {
         let opacity = g.opacity;
         if let (Some(image), Some(shape)) = (&self.swag, &l.swag) {
             for origin in &l.swags {
-                let bounds = Rect::new(origin.x, origin.y, shape.width.ceil(), shape.height);
-                push(layer, image, bounds, opacity);
+                let bounds = Rect::new((origin.x, origin.y), (shape.width.ceil(), shape.height));
+                push(layer, (image, bounds), opacity);
             }
         }
         if let Some(side) = &l.side {
             for tile in &l.sides {
                 let image = if tile.right { &self.side_right } else { &self.side_left };
                 if let Some(image) = image {
-                    let bounds = Rect::new(tile.origin.x, tile.origin.y, side.width, side.length);
-                    push(layer, image, bounds, opacity);
+                    let bounds =
+                        Rect::new((tile.origin.x, tile.origin.y), (side.width, side.length));
+                    push(layer, (image, bounds), opacity);
                 }
             }
         }
         for o in &l.ornaments {
             if let Some(image) = self.ornaments.get(usize::from(o.color)) {
-                push(layer, image, ornament_rect(o.hook, s), opacity);
+                push(layer, (image, ornament_rect(o.hook, s)), opacity);
             }
         }
         // The items swelling now: their sparkle over the steady one.
@@ -124,7 +125,7 @@ impl GarlandPainter {
                 if level > 0.0
                     && let Some(image) = self.sparkles.get(usize::from(light.color))
                 {
-                    push(layer, image, sparkle_rect(light.center, s), level * opacity);
+                    push(layer, (image, sparkle_rect(light.center, s)), level * opacity);
                 }
             }
         }
@@ -165,7 +166,7 @@ impl ParticlePainter {
         self.sprites = p
             .colors
             .iter()
-            .flat_map(|c| (0..n).map(move |v| image(art::particle(p.shape, scale, v, *c))))
+            .flat_map(|c| (0..n).map(move |v| image(art::particle((p.shape, scale), (v, *c)))))
             .collect();
         self.art_key = Some(scale);
     }
@@ -173,15 +174,13 @@ impl ParticlePainter {
     fn paint(
         &self,
         p: &ParticleSpec,
-        window: Rect,
-        covered: &[Rect],
-        frame: &DecorationFrame<'_>,
-        layer: &mut Layer,
+        (window, covered): (Rect, &[Rect]),
+        (frame, layer): (&DecorationFrame<'_>, &mut Layer),
     ) {
         let s = frame.geometry.scale;
         let n = variants(p.shape);
         for particle in &self.particles {
-            let level = particle_level(particle, p.shape, frame.time, p.speed);
+            let level = particle_level(particle, p.shape, (frame.time, p.speed));
             if level <= 0.0 {
                 continue;
             }
@@ -193,16 +192,16 @@ impl ParticlePainter {
             let Some(image) = self.sprites.get(usize::from(particle.color) * n + variant) else {
                 continue;
             };
-            let at = particle_at(particle, p.shape, window, s, frame.time, p.speed);
+            let at = particle_at((particle, p.shape), (window, s), (frame.time, p.speed));
             let k = size_factor(p.shape, particle.size);
             let (w, h) = (image.width as f32 * k, image.height as f32 * k);
-            let bounds = Rect::new(at.x - w / 2.0, at.y - h / 2.0, w, h);
+            let bounds = Rect::new((at.x - w / 2.0, at.y - h / 2.0), (w, h));
             // Behind a card: nothing to draw.
             if hidden(&bounds, covered) {
                 continue;
             }
             let faint = 0.8 + 0.1 * f32::from(particle.size);
-            push(layer, image, bounds, p.opacity * faint * level);
+            push(layer, (image, bounds), p.opacity * faint * level);
         }
     }
 }
@@ -260,7 +259,7 @@ impl CornerPainter {
             let image = if *right { &self.right } else { &self.left };
             if let Some(image) = image {
                 let side = image.width as f32;
-                push(layer, image, Rect::new(at.x, at.y, side, side), c.opacity);
+                push(layer, (image, Rect::new((at.x, at.y), (side, side))), c.opacity);
             }
         }
     }
@@ -285,18 +284,18 @@ impl GlowPainter {
         self.art_key = Some(reach);
     }
 
-    fn paint(&self, g: &GlowSpec, window: Rect, scale: f32, layer: &mut Layer) {
+    fn paint(&self, g: &GlowSpec, (window, scale): (Rect, f32), layer: &mut Layer) {
         let reach = glow_reach(g.width, scale).min(window.size.height / 2.0);
         let w = window;
         let rects = [
-            Rect::new(w.min_x(), w.min_y(), w.size.width, reach),
-            Rect::new(w.min_x(), w.max_y() - reach, w.size.width, reach),
-            Rect::new(w.min_x(), w.min_y(), reach, w.size.height),
-            Rect::new(w.max_x() - reach, w.min_y(), reach, w.size.height),
+            Rect::new((w.min_x(), w.min_y()), (w.size.width, reach)),
+            Rect::new((w.min_x(), w.max_y() - reach), (w.size.width, reach)),
+            Rect::new((w.min_x(), w.min_y()), (reach, w.size.height)),
+            Rect::new((w.max_x() - reach, w.min_y()), (reach, w.size.height)),
         ];
         for (strip, bounds) in self.strips.iter().zip(rects) {
             if let Some(image) = strip {
-                push(layer, image, bounds, g.opacity);
+                push(layer, (image, bounds), g.opacity);
             }
         }
     }
@@ -469,10 +468,10 @@ impl WindowDecorations for Painter {
             match (spec, painter) {
                 (LayerSpec::Garland(s), LayerPainter::Garland(p)) => p.paint(s, frame, layer),
                 (LayerSpec::Particles(s), LayerPainter::Particles(p)) => {
-                    p.paint(s, window, covered_in(s.zone, frame), frame, layer);
+                    p.paint(s, (window, covered_in(s.zone, frame)), (frame, layer));
                 }
                 (LayerSpec::Corners(s), LayerPainter::Corners(p)) => p.paint(s, frame, layer),
-                (LayerSpec::Glow(s), LayerPainter::Glow(p)) => p.paint(s, window, g.scale, layer),
+                (LayerSpec::Glow(s), LayerPainter::Glow(p)) => p.paint(s, (window, g.scale), layer),
                 (LayerSpec::Effect(e), LayerPainter::Effect(p)) => {
                     let f = FxFrame {
                         window,

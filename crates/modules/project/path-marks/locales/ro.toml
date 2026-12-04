@@ -1,0 +1,24 @@
+# The module's texts (see i18n::module_texts!): its sections here, the app's in the core.
+
+[command]
+marks_excluded = "Exclude din index"
+marks_clear = "Scoate alegerea"
+marks_library = "Indexează ca bibliotecă"
+marks_generated = "Indexează, fără căutare în text"
+marks_normal = "Indexează ca și cod al proiectului"
+
+[marks]
+state_excluded = "neindexat (fișierele rămân pe disc)"
+state_library = "indexat ca bibliotecă"
+state_generated = "indexat, în afara căutării în text"
+state_normal = "indexat ca și cod al proiectului"
+in_memory = "{holds}, cam {size} în memorie"
+page = "Ce se indexează"
+page_detail = "Ce intră în index, în căutare și în sugestii; nu atinge fișierele și nici ce se sincronizează. Clic dreapta pe un folder în arbore: Indexare."
+none = "Nimic nu e marcat în acest proiect."
+no_project = "Deschide un proiect ca să vezi ce marchează."
+counting = "se numără…"
+holds = "{files} fișiere, {size}"
+suggested = "{path} e mare ({holds}): îl excluzi?"
+rules = "Lăsate regulilor limbajelor: {folders}."
+not_saved = "Marcajele nu s-au putut salva"

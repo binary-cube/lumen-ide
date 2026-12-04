@@ -8,6 +8,7 @@ use code_intelligence::{DetectedLevel, Project};
 /// once the stubs are regenerated).
 pub fn levels() -> &'static [&'static str] {
     // Kept (a few words) when the stubs are let go.
+    // process-wide: made once from what's built in, read only.
     static LEVELS: std::sync::OnceLock<Vec<&'static str>> = std::sync::OnceLock::new();
     LEVELS.get_or_init(|| crate::stubs::get().versions.clone())
 }

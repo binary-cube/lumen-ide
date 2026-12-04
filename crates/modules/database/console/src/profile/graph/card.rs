@@ -2,6 +2,7 @@
 //! card and a folded one drawn, the tooltip's text.
 
 use super::*;
+use ui_components::ds::Pen;
 
 /// The cards' fonts at scale `k` (diagram → screen).
 #[derive(Debug)]
@@ -137,12 +138,9 @@ fn lines_of(report: &ProfileReport, id: NodeId, p: &Palette) -> Vec<(Vec<Piece>,
 }
 
 pub(super) fn paint_card(
-    pen: &mut ui_components::LayerPainter<'_>,
-    fonts: &Fonts,
-    (r, k): (Rect, f32),
-    (report, id): (&ProfileReport, NodeId),
-    finding: Option<&Finding>,
-    look: Look,
+    pen: &mut ui_components::ds::Pen<'_, '_>,
+    (fonts, (r, k)): (&Fonts, (Rect, f32)),
+    (((report, id), finding), look): (((&ProfileReport, NodeId), Option<&Finding>), Look),
 ) {
     let (layer, text, ds) = (&mut *pen.layer, &mut *pen.text, &pen.ds);
     let icons = pen.icons;
@@ -156,7 +154,7 @@ pub(super) fn paint_card(
     let opacity = if look.dim { 0.35 } else { 1.0 };
     let fade = |c: Rgba| c.with_alpha(c.a * opacity);
     if look.selected {
-        ds::surface(layer, ds, diagram::inflate(r, 1.0), ds::Elevation::Medium, rad);
+        ds::surface((layer, ds), diagram::inflate(r, 1.0), (ds::Elevation::Medium, rad));
     }
     let (border, bw) = if look.selected {
         (p.accent, (2.0 * ds.px(1.0)).round())
@@ -173,10 +171,8 @@ pub(super) fn paint_card(
     layer.quad(Quad::filled(r, fade(heat)).rounded(rad).bordered(bw, fade(border)));
     let stripe = (STRIPE * k).round().max(2.0);
     let body = Rect::new(
-        r.min_x() + bw,
-        r.min_y() + stripe,
-        r.size.width - 2.0 * bw,
-        r.size.height - stripe - bw,
+        (r.min_x() + bw, r.min_y() + stripe),
+        (r.size.width - 2.0 * bw, r.size.height - stripe - bw),
     );
     let fill = match severity {
         Some(l) => p.editor_background.mix(l.color(p), 0.06),
@@ -188,18 +184,15 @@ pub(super) fn paint_card(
     }
     // The header: the kind's icon, the engine's words, the sign in the corner.
     let header =
-        Rect::new(r.min_x(), r.min_y() + stripe, r.size.width, (HEADER_H * k).round() - stripe);
+        Rect::new((r.min_x(), r.min_y() + stripe), (r.size.width, (HEADER_H * k).round() - stripe));
     let mid = header.min_y() + header.size.height / 2.0;
     let s = (14.0 * k).round();
     let mut x = r.min_x() + 10.0 * k;
     if let Some(icon) = icons.id(tree::op_icon(node.op)) {
         let color = if look.hot { p.accent } else { p.text_muted };
         draw_icon(
-            layer,
-            icons,
-            icon,
-            Rect::new(x.round(), (mid - s / 2.0).round(), s, s),
-            fade(color),
+            (layer, icons),
+            (icon, Rect::new((x.round(), (mid - s / 2.0).round()), (s, s)), fade(color)),
         );
     }
     x += s + 7.0 * k;
@@ -213,8 +206,8 @@ pub(super) fn paint_card(
         && let Some(sid) = icons.id(icon)
     {
         let ss = (15.0 * k).round();
-        let sr = Rect::new((right - ss).round(), (mid - ss / 2.0).round(), ss, ss);
-        draw_icon(layer, icons, sid, sr, fade(color));
+        let sr = Rect::new(((right - ss).round(), (mid - ss / 2.0).round()), (ss, ss));
+        draw_icon((layer, icons), (sid, sr, fade(color)));
         right = sr.min_x() - 6.0 * k;
     }
     let mut words = node.name.clone();
@@ -225,14 +218,15 @@ pub(super) fn paint_card(
         words = format!("{} {words}", join.words());
     }
     let title_font = if look.hot { &fonts.title_strong } else { &fonts.title };
-    let shown = ds::ellipsize(text, &words, title_font, (right - x).max(0.0));
+    let shown = ds::ellipsize(text, (&words, title_font), (right - x).max(0.0));
     let shaped = text.shape_line(&shown, title_font);
     draw_text(
         layer,
-        &shaped,
-        x.round(),
-        ds::optical_baseline(header.min_y(), header.size.height, title_font),
-        fade(p.text),
+        (
+            &shaped,
+            (x.round(), ds::optical_baseline(header.min_y(), header.size.height, title_font)),
+            fade(p.text),
+        ),
     );
     if node.actuals.never_executed {
         // Never run: said in its words' place when there's room after them.
@@ -240,17 +234,20 @@ pub(super) fn paint_card(
         if x + shaped.width + 8.0 * k + note.width < right {
             draw_text(
                 layer,
-                &note,
-                (x + shaped.width + 8.0 * k).round(),
-                ds::optical_baseline(header.min_y(), header.size.height, &fonts.pill),
-                fade(p.text_muted),
+                (
+                    &note,
+                    (
+                        (x + shaped.width + 8.0 * k).round(),
+                        ds::optical_baseline(header.min_y(), header.size.height, &fonts.pill),
+                    ),
+                    fade(p.text_muted),
+                ),
             );
         }
     }
     let divider_y = (r.min_y() + HEADER_H * k).round();
     ds::divider_in(
-        layer,
-        &ds.with_opacity(opacity),
+        (layer, &ds.with_opacity(opacity)),
         (r.min_x() + bw, r.max_x() - bw, divider_y),
         p.card_border.with_alpha(CARD_RULE),
     );
@@ -275,12 +272,16 @@ pub(super) fn paint_card(
                         .size(ds::BadgeSize::Custom(CARD_PILL_H))
                         .pad(PILL_PAD)
                         .zoom(k / ds.scale)
-                        .paint_right(layer, text, &ds.with_opacity(opacity), end, y + lh / 2.0);
+                        .paint_right(
+                            &mut Pen { layer, text, icons, ds: &ds.with_opacity(opacity) },
+                            end,
+                            y + lh / 2.0,
+                        );
                     end = pr.min_x() - 6.0 * k;
                 }
                 Piece::Text(label, color, _) => {
                     let shaped = text.shape_line(&label, &fonts.line);
-                    draw_text(layer, &shaped, (end - shaped.width).round(), base, fade(color));
+                    draw_text(layer, (&shaped, ((end - shaped.width).round(), base), fade(color)));
                     end -= shaped.width + 6.0 * k;
                 }
                 Piece::Code(_) => {}
@@ -301,9 +302,9 @@ pub(super) fn paint_card(
                 Piece::Code(label) => (label, &fonts.code, p.text_muted),
                 Piece::Pill(label, color) => (label, &fonts.pill, color),
             };
-            let shown = ds::ellipsize(text, &label, font, room);
+            let shown = ds::ellipsize(text, (&label, font), room);
             let shaped = text.shape_line(&shown, font);
-            draw_text(layer, &shaped, lx.round(), base, fade(color));
+            draw_text(layer, (&shaped, (lx.round(), base), fade(color)));
             lx += shaped.width;
         }
         y += lh;
@@ -316,12 +317,9 @@ fn readable_on(color: Rgba, p: &Palette) -> Rgba {
 }
 
 pub(super) fn paint_folded(
-    pen: &mut ui_components::LayerPainter<'_>,
-    fonts: &Fonts,
-    (r, k): (Rect, f32),
-    (report, under): (&ProfileReport, NodeId),
-    count: usize,
-    hovered: bool,
+    pen: &mut ui_components::ds::Pen<'_, '_>,
+    (fonts, (r, k)): (&Fonts, (Rect, f32)),
+    (((report, under), count), hovered): (((&ProfileReport, NodeId), usize), bool),
 ) {
     let (layer, text, ds) = (&mut *pen.layer, &mut *pen.text, &pen.ds);
     let p = ds.palette;
@@ -345,14 +343,18 @@ pub(super) fn paint_folded(
         ),
         None => i18n::tr!("profile.view.folded", count = count as i64),
     };
-    let shown = ds::ellipsize(text, &label, &fonts.line, r.size.width - 20.0 * k);
+    let shown = ds::ellipsize(text, (&label, &fonts.line), r.size.width - 20.0 * k);
     let shaped = text.shape_line(&shown, &fonts.line);
     draw_text(
         layer,
-        &shaped,
-        (r.min_x() + (r.size.width - shaped.width) / 2.0).round(),
-        ds::optical_baseline(r.min_y(), r.size.height, &fonts.line),
-        p.text_muted,
+        (
+            &shaped,
+            (
+                (r.min_x() + (r.size.width - shaped.width) / 2.0).round(),
+                ds::optical_baseline(r.min_y(), r.size.height, &fonts.line),
+            ),
+            p.text_muted,
+        ),
     );
 }
 

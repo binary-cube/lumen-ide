@@ -13,13 +13,13 @@ pub fn symbols(text: &str) -> FileSymbols {
     let variables = file.variables.iter().map(|v| {
         let at = line_start(v.line);
         let end = text[at..].find('\n').map_or(text.len(), |n| at + n);
-        symbol(v.name.clone(), SymbolKind::Variable, at..end, at, v.line, None)
+        symbol((v.name.clone(), SymbolKind::Variable, None), (at..end, at, v.line))
     });
     let requests = file.requests.iter().map(|r| {
         let at = line_start(r.line);
         let name = r.name.clone().unwrap_or_else(|| format!("{} {}", r.method, r.url));
         let detail = r.name.as_ref().map(|_| format!("{} {}", r.method, r.url));
-        symbol(name, SymbolKind::Function, r.range.clone(), at, r.line, detail)
+        symbol((name, SymbolKind::Function, detail), (r.range.clone(), at, r.line))
     });
     FileSymbols {
         language: crate::ID.into(),
@@ -29,12 +29,8 @@ pub fn symbols(text: &str) -> FileSymbols {
 }
 
 fn symbol(
-    name: String,
-    kind: SymbolKind,
-    range: std::ops::Range<usize>,
-    offset: usize,
-    line: u32,
-    detail: Option<String>,
+    (name, kind, detail): (String, SymbolKind, Option<String>),
+    (range, offset, line): (std::ops::Range<usize>, usize, u32),
 ) -> Symbol {
     Symbol {
         fqn: name.clone().into_boxed_str(),

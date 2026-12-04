@@ -4,11 +4,15 @@
 //!   loading (`modules.rs`): what it needs comes through contributions;
 //! - the app writes no module's command id (`"git.log"`) or thread name (`"git-status"`) as
 //!   text: each module reports its own;
-//! - the workbench (`crates/app/src/workbench/`) names no adapter (`storage`, `fs_local`):
+//! - the workbench (`crates/app/app/src/workbench/`) names no adapter (`storage`, `fs_local`):
 //!   it reaches the outside through its `Ports`.
 //!
 //! The code built only for the snapshots (a `mod` behind `#[cfg(feature = "snapshot")]`)
 //! drives the modules by name and is left out: the shipped binary doesn't have it.
+//!
+//! The app's tests (`crates/app/app/tests`) name no module either (plan 109): they take what
+//! they need by what it declares. The tests of a module working through the app are
+//! gathered in `tests/integration/`, the one place they may.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -18,14 +22,14 @@ use std::path::{Path, PathBuf};
 pub const WORKBENCH_ADAPTERS: &[&str] = &["storage", "fs_local"];
 
 /// Text in the app equal to a module's command or thread that is something else, with why:
-/// (file under `crates/app/src`, the text).
+/// (file under `crates/app/app/src`, the text).
 pub const NOT_A_MODULE_NAME: &[(&str, &str)] = &[
     // The editing action a side panel is asked to run (`side_command`), not the tree's
     // `paste` thread.
     ("app/actions.rs", "paste"),
 ];
 
-/// An app source: its path under `crates/app/src` (with `/`) and its text.
+/// An app source: its path under `crates/app/app/src` (with `/`) and its text.
 #[derive(Debug)]
 pub struct Source {
     pub path: String,
@@ -100,7 +104,7 @@ fn declared_mod(line: &str) -> Option<&str> {
     rest.strip_prefix("mod ")?.strip_suffix(';').map(str::trim)
 }
 
-/// Whether `path` (under `crates/app/src`) is in one of the `modules` (as `snapshot_only`
+/// Whether `path` (under `crates/app/app/src`) is in one of the `modules` (as `snapshot_only`
 /// gives them).
 pub fn is_within(path: &str, modules: &[String]) -> bool {
     let stem = path.trim_end_matches(".rs");
@@ -109,7 +113,23 @@ pub fn is_within(path: &str, modules: &[String]) -> bool {
 
 /// The code of a line: without its comment (`//`, `///`, `//!`).
 pub fn code_of(line: &str) -> &str {
-    line.split("//").next().unwrap_or("")
+    let mut quoted = false;
+    let mut escaped = false;
+    let bytes = line.as_bytes();
+    for (i, &b) in bytes.iter().enumerate() {
+        match b {
+            b'"' if !escaped && !in_char(bytes, i) => quoted = !quoted,
+            b'/' if !quoted && bytes.get(i + 1) == Some(&b'/') => return &line[..i],
+            _ => {}
+        }
+        escaped = b == b'\\' && !escaped;
+    }
+    line
+}
+
+/// The `"` at `i` is a character literal's (`'"'`), not a string's start or end.
+fn in_char(bytes: &[u8], i: usize) -> bool {
+    i > 0 && bytes[i - 1] == b'\'' && bytes.get(i + 1) == Some(&b'\'')
 }
 
 /// Where in `code` crate `name` (`project_tree`) is named: a path rooted at it
@@ -248,12 +268,14 @@ pub fn violations(sources: &[Source], modules: &[String], names: &ModuleNames) -
     let mut found = Vec::new();
     for source in sources {
         // The loading names every module; the snapshots drive them.
-        if source.path == "modules.rs" || is_within(&source.path, &snapshots) {
+        if ["modules.rs", "builtin_modules.rs"].contains(&source.path.as_str())
+            || is_within(&source.path, &snapshots)
+        {
             continue;
         }
         let in_workbench = source.path.starts_with("workbench/");
         for (n, line) in source.text.lines().enumerate() {
-            let at = format!("crates/app/src/{}:{}", source.path, n + 1);
+            let at = format!("crates/app/app/src/{}:{}", source.path, n + 1);
             let code = code_of(line);
             for module in modules.iter().filter(|m| names_crate(code, m)) {
                 found.push(format!(
@@ -277,6 +299,118 @@ pub fn violations(sources: &[Source], modules: &[String], names: &ModuleNames) -
                          reports or runs it itself"
                     ));
                 }
+            }
+        }
+    }
+    found
+}
+
+/// `text` (a whole file) with its strings (on several lines too, raw ones), its character
+/// literals and its comments blanked, its line breaks kept (each line where it was): what
+/// names a crate in it is code.
+fn code_only(text: &str) -> String {
+    #[derive(Clone, Copy, PartialEq)]
+    enum In {
+        Code,
+        Text { hashes: Option<usize> },
+        Line,
+        Block,
+    }
+    let chars: Vec<char> = text.chars().collect();
+    let mut out = String::with_capacity(text.len());
+    let mut state = In::Code;
+    let mut i = 0;
+    let blank = |c: char| if c == '\n' { '\n' } else { ' ' };
+    while i < chars.len() {
+        let c = chars[i];
+        let next = chars.get(i + 1).copied();
+        match state {
+            In::Code => match c {
+                '/' if next == Some('/') => state = In::Line,
+                '/' if next == Some('*') => state = In::Block,
+                // A raw string: `r"…"`, `r#"…"#` (its hashes counted).
+                'r' if !chars
+                    .get(i.wrapping_sub(1))
+                    .is_some_and(|p| p.is_alphanumeric() || *p == '_')
+                    && matches!(next, Some('"' | '#')) =>
+                {
+                    let hashes = chars[i + 1..].iter().take_while(|&&h| h == '#').count();
+                    if chars.get(i + 1 + hashes) == Some(&'"') {
+                        out.extend(std::iter::repeat_n(' ', hashes + 2));
+                        i += hashes + 2;
+                        state = In::Text { hashes: Some(hashes) };
+                        continue;
+                    }
+                }
+                '"' => state = In::Text { hashes: None },
+                // A character literal (`'"'`, `'\''`), not a lifetime.
+                '\'' if next.is_some()
+                    && (chars.get(i + 2) == Some(&'\'') || next == Some('\\')) =>
+                {
+                    let end = (i + 1..chars.len())
+                        .find(|&j| j > i + 1 && chars[j] == '\'' && chars[j - 1] != '\\');
+                    if let Some(end) = end.filter(|e| e - i <= 4) {
+                        out.extend(std::iter::repeat_n(' ', end - i + 1));
+                        i = end + 1;
+                        continue;
+                    }
+                }
+                _ => {}
+            },
+            In::Text { hashes: None } => match c {
+                '\\' => {
+                    out.push(' ');
+                    if let Some(n) = next {
+                        out.push(blank(n));
+                    }
+                    i += 2;
+                    continue;
+                }
+                '"' => state = In::Code,
+                _ => {}
+            },
+            In::Text { hashes: Some(n) } => {
+                if c == '"' && chars[i + 1..].iter().take(n).filter(|&&h| h == '#').count() == n {
+                    out.extend(std::iter::repeat_n(' ', n + 1));
+                    i += n + 1;
+                    state = In::Code;
+                    continue;
+                }
+            }
+            In::Line if c == '\n' => state = In::Code,
+            In::Block if c == '*' && next == Some('/') => {
+                out.push_str("  ");
+                i += 2;
+                state = In::Code;
+                continue;
+            }
+            _ => {}
+        }
+        out.push(if state == In::Code && c != '"' { c } else { blank(c) });
+        i += 1;
+    }
+    out
+}
+
+/// The tests' folder where a module's own tests through the app live (plan 109): the one
+/// place under the app's tests a module may be named.
+pub const INTEGRATION: &str = "integration/";
+
+/// The app's tests naming a module outside [`INTEGRATION`] (`sources` read under
+/// `crates/app/app/tests`).
+pub fn test_violations(sources: &[Source], modules: &[String]) -> Vec<String> {
+    let mut found = Vec::new();
+    for source in sources.iter().filter(|s| !s.path.starts_with(INTEGRATION)) {
+        // Its strings (a list of names a test looks for) and comments name nothing.
+        let code = code_only(&source.text);
+        for (n, line) in code.lines().enumerate() {
+            for module in modules.iter().filter(|m| names_crate(line, m)) {
+                found.push(format!(
+                    "crates/app/app/tests/{}:{}: the app's test names the `{module}` module \
+                     (take it by what it declares, or move the test to `tests/{INTEGRATION}`)",
+                    source.path,
+                    n + 1
+                ));
             }
         }
     }

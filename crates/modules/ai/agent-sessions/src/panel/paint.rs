@@ -87,7 +87,7 @@ impl SessionsPanel {
             match row {
                 Row::Missing(m) => self.paint_missing(&mut pen, m, top),
                 Row::Folder(f) => self.paint_folder(&mut pen, f, top),
-                Row::Session { i, nested } => self.paint_session(&mut pen, i, nested, top),
+                Row::Session { i, nested } => self.paint_session(&mut pen, (i, nested, top)),
             }
         }
         self.more_rect = None;
@@ -95,19 +95,19 @@ impl SessionsPanel {
             let top = self.list.min_y() + self.rows.len() as f32 * self.row_h - scroll;
             let label = pen.text.shape_line(&t("agents.show_more"), &pen.font);
             let x = self.list.min_x() + px(40.0);
-            let r = Rect::new(x - px(6.0), top, label.width + px(12.0), self.row_h);
+            let r = Rect::new((x - px(6.0), top), (label.width + px(12.0), self.row_h));
             let base = ds::optical_baseline(top, self.row_h, &pen.font);
-            draw_text(pen.layer, &label, x, base, p.text_muted);
+            draw_text(pen.layer, (&label, (x, base), p.text_muted));
             self.more_rect = Some(r);
         }
         let content = self.max_scroll + self.list.size.height;
-        self.bar.paint(ctx.scene, p, ctx.scale, self.list, content, scroll);
+        self.bar.paint(ctx.scene, (p, ctx.scale), (self.list, content, scroll));
     }
 
     /// A row's area (inside the list's margins).
     fn row_rect(&self, ds: &Ctx<'_>, top: f32) -> Rect {
         let px = |v: f32| ds.px(v);
-        Rect::new(self.list.min_x() + px(8.0), top, self.list.size.width - px(16.0), self.row_h)
+        Rect::new((self.list.min_x() + px(8.0), top), (self.list.size.width - px(16.0), self.row_h))
     }
 
     /// A favorite whose session is gone, dimmed: "no longer exists" (its star takes it off
@@ -118,22 +118,23 @@ impl SessionsPanel {
         let Some(gone) = self.missing.get(m) else { return };
         let s = px(14.0);
         if let Some(id) = pen.icons.id(crate::FAVORITE_ICON) {
-            let at = Rect::new(self.list.min_x() + px(18.0), top + (self.row_h - s) / 2.0, s, s);
+            let at =
+                Rect::new((self.list.min_x() + px(18.0), top + (self.row_h - s) / 2.0), (s, s));
             let lit = self.hover_star == Some(Star::Missing(m));
             let color = if lit { p.accent } else { p.text_muted.with_alpha(0.5) };
-            ui_kit::draw_icon(pen.layer, pen.icons, id, at, color);
+            ui_kit::draw_icon((pen.layer, pen.icons), (id, at, color));
             self.stars.push((around(at, px(5.0)), Star::Missing(m)));
         }
         let x = self.list.min_x() + px(40.0);
         let note = pen.text.shape_line(&t("agents.favorite_gone"), &pen.small);
         let right = self.list.max_x() - px(18.0);
         let base = ds::optical_baseline(top, self.row_h, &pen.small);
-        draw_text(pen.layer, &note, right - note.width, base, p.warning);
+        draw_text(pen.layer, (&note, (right - note.width, base), p.warning));
         let room = (right - note.width - px(12.0) - x).max(0.0);
-        let title = ds::ellipsize(pen.text, &gone.title, &pen.font, room);
+        let title = ds::ellipsize(pen.text, (&gone.title, &pen.font), room);
         let title = pen.text.shape_line(&title, &pen.font);
         let base = ds::optical_baseline(top, self.row_h, &pen.font);
-        draw_text(pen.layer, &title, x, base, p.text_muted);
+        draw_text(pen.layer, (&title, (x, base), p.text_muted));
     }
 
     /// A folder: its chevron, its icon (open or closed), its name (or the field renaming
@@ -154,18 +155,18 @@ impl SessionsPanel {
         let open = folder.open || self.searched();
         let s = px(14.0);
         let mid = top + (self.row_h - s) / 2.0;
-        let at = Rect::new(r.min_x() + px(4.0), mid, s, s);
-        tree::chevron(pen.layer, pen.icons, at, open, p.text_muted);
+        let at = Rect::new((r.min_x() + px(4.0), mid), (s, s));
+        tree::chevron((pen.layer, pen.icons), at, (open, p.text_muted));
         let icon = if open { "folder-open" } else { "folder" };
         if let Some(id) = pen.icons.id(icon) {
-            let at = Rect::new(r.min_x() + px(22.0), mid, s, s);
-            ui_kit::draw_icon(pen.layer, pen.icons, id, at, p.text_muted);
+            let at = Rect::new((r.min_x() + px(22.0), mid), (s, s));
+            ui_kit::draw_icon((pen.layer, pen.icons), (id, at, p.text_muted));
         }
         let count = self.folder_counts.get(f).copied().unwrap_or(0).to_string();
         let count = pen.text.shape_line(&count, &pen.small);
         let right = r.max_x() - px(10.0);
         let base = ds::optical_baseline(top, self.row_h, &pen.small);
-        draw_text(pen.layer, &count, right - count.width, base, p.text_muted);
+        draw_text(pen.layer, (&count, (right - count.width, base), p.text_muted));
         let x = r.min_x() + px(44.0);
         let room = (right - count.width - px(12.0) - x).max(0.0);
         let id = folder.id.clone();
@@ -173,10 +174,10 @@ impl SessionsPanel {
             return;
         }
         let Some(folder) = self.folders.get(f) else { return };
-        let name = ds::ellipsize(pen.text, &folder.name, &pen.font, room);
+        let name = ds::ellipsize(pen.text, (&folder.name, &pen.font), room);
         let name = pen.text.shape_line(&name, &pen.font);
         let base = ds::optical_baseline(top, self.row_h, &pen.font);
-        draw_text(pen.layer, &name, x, base, p.text);
+        draw_text(pen.layer, (&name, (x, base), p.text));
     }
 
     /// The field renaming `target`, if it's renamed now, in its title's place (`x`, `top`,
@@ -192,10 +193,10 @@ impl SessionsPanel {
         let Some(renaming) = self.renaming.as_mut().filter(|n| n.target == *target) else {
             return false;
         };
-        let field = Rect::new(x - px(6.0), top + px(3.0), room + px(6.0), self.row_h - px(6.0));
+        let field = Rect::new((x - px(6.0), top + px(3.0)), (room + px(6.0), self.row_h - px(6.0)));
         let mut style = ds::field_style(ds, pen.font.clone(), false);
         style.padding = px(6.0);
-        renaming.input.paint(pen.layer, pen.text, field, true, "", &style);
+        renaming.input.paint((pen.layer, pen.text), (field, true), ("", &style));
         renaming.field = field;
         true
     }
@@ -232,9 +233,9 @@ impl SessionsPanel {
         let px = |v: f32| ds.px(v);
         let s = px(HELD_ICON);
         let rect = if state.asleep {
-            let at = Rect::new(right - s, top + (self.row_h - s) / 2.0, s, s);
+            let at = Rect::new((right - s, top + (self.row_h - s) / 2.0), (s, s));
             if let Some(id) = pen.icons.id(ASLEEP_ICON) {
-                ui_kit::draw_icon(pen.layer, pen.icons, id, at, p.text_muted);
+                ui_kit::draw_icon((pen.layer, pen.icons), (id, at, p.text_muted));
             }
             at
         } else {
@@ -249,7 +250,7 @@ impl SessionsPanel {
                 let label = self.held_label(pen, memory);
                 let base = ds::optical_baseline(top, self.row_h, &pen.small);
                 x -= label.width;
-                draw_text(pen.layer, &label, x, base, p.text_muted);
+                draw_text(pen.layer, (&label, (x, base), p.text_muted));
             }
             if running {
                 if state.memory.is_some() {
@@ -257,10 +258,10 @@ impl SessionsPanel {
                 }
                 let d = px(OPEN_DOT);
                 let center = kernel::Point::new(x - d / 2.0, top + self.row_h / 2.0);
-                ds::dot(pen.layer, ds, center, OPEN_DOT, ds::Tone::Success.color(p));
+                ds::dot((&mut *pen.layer, ds), (center, OPEN_DOT), ds::Tone::Success.color(p));
                 x -= d;
             }
-            Rect::new(x, top, right - x, self.row_h)
+            Rect::new((x, top), (right - x, self.row_h))
         };
         self.holds.push((rect, state));
         rect.min_x()
@@ -268,7 +269,7 @@ impl SessionsPanel {
 
     /// A session: its label's tint, its unread dot, its agent's icon, its title (dimmed when
     /// done), its pin, its star, its age — or, under the mouse, its "⋮".
-    fn paint_session(&mut self, pen: &mut Pen<'_, '_>, i: usize, nested: bool, top: f32) {
+    fn paint_session(&mut self, pen: &mut Pen<'_, '_>, (i, nested, top): (usize, bool, f32)) {
         let (ds, p) = (pen.ds, pen.ds.palette);
         let px = |v: f32| ds.px(v);
         let Some(session) = self.sessions.get(i) else { return };
@@ -294,14 +295,15 @@ impl SessionsPanel {
                 r.min_x() + indent + px(1.0 + UNREAD_DOT / 2.0),
                 top + self.row_h / 2.0,
             );
-            ds::dot(pen.layer, ds, center, UNREAD_DOT, p.accent);
+            ds::dot((&mut *pen.layer, ds), (center, UNREAD_DOT), p.accent);
         }
         let s = px(14.0);
         let faded = |c: Rgba| if done { c.with_alpha(c.a * 0.55) } else { c };
         let icon = self.icons.iter().find(|(id, _)| *id == agent).map(|(_, i)| *i);
         if let Some(id) = icon.and_then(|i| pen.icons.id(i)) {
-            let at = Rect::new(r.min_x() + indent + px(10.0), top + (self.row_h - s) / 2.0, s, s);
-            ui_kit::draw_icon(pen.layer, pen.icons, id, at, faded(p.text_muted));
+            let at =
+                Rect::new((r.min_x() + indent + px(10.0), top + (self.row_h - s) / 2.0), (s, s));
+            ui_kit::draw_icon((pen.layer, pen.icons), (id, at, faded(p.text_muted)));
         }
         let age = crate::age::short(pen.now.saturating_sub(active));
         let age = pen.text.shape_line(&age, &pen.small);
@@ -314,8 +316,8 @@ impl SessionsPanel {
         if mark.as_ref().is_some_and(|m| m.pinned)
             && let Some(id) = pen.icons.id("pin")
         {
-            let at = Rect::new(column - px(42.0), top + (self.row_h - s) / 2.0, s, s);
-            ui_kit::draw_icon(pen.layer, pen.icons, id, at, p.text_muted);
+            let at = Rect::new((column - px(42.0), top + (self.row_h - s) / 2.0), (s, s));
+            ui_kit::draw_icon((pen.layer, pen.icons), (id, at, p.text_muted));
             right -= px(22.0);
         } else {
             // Room between what it holds and the star's button (its hover reaches here).
@@ -325,7 +327,7 @@ impl SessionsPanel {
         if let Some(state) = crate::follow::state_of(agent, &session.id) {
             right = self.paint_held(pen, state, (right, top)) - px(HELD_GAP);
         }
-        let at = Rect::new(column - px(20.0), top + (self.row_h - s) / 2.0, s, s);
+        let at = Rect::new((column - px(20.0), top + (self.row_h - s) / 2.0), (s, s));
         let star = around(at, px(5.0));
         let favorite = self.favorite.get(i).copied().unwrap_or(false);
         let lit = self.hover_star == Some(Star::Session(i));
@@ -337,7 +339,11 @@ impl SessionsPanel {
             if favorite || lit {
                 spec = spec.tone(Tone::Accent);
             }
-            ds::button(pen.layer, pen.text, pen.icons, pen.ds, star, spec);
+            ds::button(
+                &mut ds::Pen { layer: pen.layer, text: pen.text, icons: pen.icons, ds: pen.ds },
+                star,
+                spec,
+            );
         }
         self.stars.push((star, Star::Session(i)));
         // Under the mouse: its "⋮" in the age's place.
@@ -351,11 +357,15 @@ impl SessionsPanel {
                 .icon("more-vertical")
                 .rest_tone(Tone::Neutral)
                 .hovered(self.hover_more);
-            ds::button(pen.layer, pen.text, pen.icons, pen.ds, at, spec);
+            ds::button(
+                &mut ds::Pen { layer: pen.layer, text: pen.text, icons: pen.icons, ds: pen.ds },
+                at,
+                spec,
+            );
             self.more_button = Some((at, i));
         } else {
             let base = ds::optical_baseline(top, self.row_h, &pen.small);
-            draw_text(pen.layer, &age, r.max_x() - px(10.0) - age.width, base, p.text_muted);
+            draw_text(pen.layer, (&age, (r.max_x() - px(10.0) - age.width, base), p.text_muted));
         }
         let x = r.min_x() + indent + px(32.0);
         let room = (right - x).max(0.0);
@@ -366,10 +376,10 @@ impl SessionsPanel {
             return;
         }
         let Some(session) = self.sessions.get(i) else { return };
-        let title = ds::ellipsize(pen.text, &session.title, &pen.font, room);
+        let title = ds::ellipsize(pen.text, (&session.title, &pen.font), room);
         let title = pen.text.shape_line(&title, &pen.font);
         let color = if done { p.text_muted } else { p.text };
         let base = ds::optical_baseline(top, self.row_h, &pen.font);
-        draw_text(pen.layer, &title, x, base, color);
+        draw_text(pen.layer, (&title, (x, base), color));
     }
 }

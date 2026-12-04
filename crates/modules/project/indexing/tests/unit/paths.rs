@@ -1,14 +1,12 @@
 use super::*;
 
 fn built(dir: &Path, events: &EventBus) -> Paths {
-    let paths = Paths::new(dir, events, Arc::new(|| {}), Default::default());
+    let paths = Paths::new((dir, Default::default()), (events, Arc::new(|| {})));
     assert!(paths.ensure());
     assert!(paths.first_build());
-    let started = Instant::now();
-    while !paths.take_built() {
-        assert!(started.elapsed() < Duration::from_secs(10), "the index wasn't built");
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    kernel::eventually::surely("the index to be built", Duration::from_secs(10), || {
+        paths.take_built()
+    });
     paths
 }
 
@@ -24,7 +22,7 @@ fn paths_listings_and_rebuilds() {
         ..Default::default()
     });
     let dir = std::env::temp_dir().join(format!("project-paths-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
+    kernel::scratch::remove_all(&dir);
     std::fs::create_dir_all(dir.join("src")).unwrap();
     std::fs::create_dir_all(dir.join("vendor/x")).unwrap();
     std::fs::write(dir.join("src/User.php"), "").unwrap();
@@ -46,13 +44,13 @@ fn paths_listings_and_rebuilds() {
     assert!(!paths.ensure());
     events.publish(&EntriesChanged { paths: vec![dir.join("src/New.php")] });
     assert!(paths.ensure());
-    while paths.first_build() || !paths.take_built() {
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    kernel::eventually::surely("the rebuild", Duration::from_secs(10), || {
+        !paths.first_build() && paths.take_built()
+    });
     events.publish(&BulkChangeEnded { id: 1 });
     assert!(paths.ensure());
     // Reindexed from scratch: forgotten (built again when asked).
     events.publish(&ReindexRequested { root: dir.clone() });
     assert!(paths.peek().is_none());
-    let _ = std::fs::remove_dir_all(&dir);
+    kernel::scratch::remove_all(&dir);
 }

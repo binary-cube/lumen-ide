@@ -31,10 +31,8 @@ impl ExplorerConsoles {
     /// the source's view through its command).
     fn open(
         &self,
-        id: DataSourceId,
-        table: &TableRef,
-        structure: bool,
-        column: Option<&str>,
+        (id, table): (DataSourceId, &TableRef),
+        (structure, column): (bool, Option<&str>),
         filter: Option<&str>,
     ) -> Option<Opening> {
         let sessions = self.sessions.upgrade()?;
@@ -45,7 +43,7 @@ impl ExplorerConsoles {
             let asked = FileTable { table: table.clone(), structure, column, filter };
             return Some(Opening::File(file, asked));
         }
-        let open = crate::view::OpenSource {
+        let open = crate::views::data::OpenSource {
             project: sessions.project(),
             source: id,
             name: source.name,
@@ -60,6 +58,7 @@ impl ExplorerConsoles {
 
 /// `source` as a console sees it.
 pub fn brief(sessions: &Sessions, source: &DataSource) -> SourceBrief {
+    let drivers = sessions.drivers();
     let driver = sessions.driver(&source.driver);
     let capabilities = driver.as_ref().map(|d| d.capabilities()).unwrap_or_default();
     let dialect = driver.as_ref().and_then(|d| d.dialect());
@@ -70,7 +69,10 @@ pub fn brief(sessions: &Sessions, source: &DataSource) -> SourceBrief {
         id: source.id,
         name: source.name.clone(),
         driver: source.driver.clone(),
-        icon: crate::window::driver_icon(&source.driver),
+        icon: crate::views::window::driver_icon(&drivers, &source.driver),
+        driver_name: drivers
+            .find(&source.driver)
+            .map_or_else(|| source.driver.clone(), |f| f.name.into_owned()),
         color: sessions.catalog().color_of(source.id),
         production: sessions.catalog().production_of(source.id),
         read_only: source.read_only,
@@ -113,23 +115,23 @@ impl ConsoleAccess for ExplorerConsoles {
             return Err(DbError::Unsupported(i18n::t("datasources.console_no_sql")));
         }
         let secret = sessions.secret_fn(&source, driver.as_ref());
-        Ok(sessions.connect_fn(&source, driver, secret, overrides.database.as_deref()))
+        Ok(sessions.connect_fn(&source, (driver, secret), overrides.database.as_deref()))
     }
 
     fn open_table(&self, id: DataSourceId, table: &TableRef) -> Option<Opening> {
-        self.open(id, table, false, None, None)
+        self.open((id, table), (false, None), None)
     }
 
     fn open_structure(&self, id: DataSourceId, table: &TableRef) -> Option<Opening> {
-        self.open(id, table, true, None, None)
+        self.open((id, table), (true, None), None)
     }
 
     fn open_column(&self, id: DataSourceId, table: &TableRef, column: &str) -> Option<Opening> {
-        self.open(id, table, true, Some(column), None)
+        self.open((id, table), (true, Some(column)), None)
     }
 
     fn open_rows(&self, id: DataSourceId, table: &TableRef, filter: &str) -> Option<Opening> {
-        self.open(id, table, false, None, Some(filter))
+        self.open((id, table), (false, None), Some(filter))
     }
 
     fn notes(&self, id: DataSourceId) -> RelationNotes {
@@ -164,41 +166,31 @@ impl ConsoleAccess for ExplorerConsoles {
     }
 }
 
-/// Asks the consoles' module for a console of `source` (its schema, its table), opened by
-/// the command the caller runs next (`new`: a new one, whatever it has).
-pub fn ask(
-    sessions: &Sessions,
-    source: DataSourceId,
-    schema: Option<String>,
-    table: Option<TableRef>,
-    new: bool,
-) -> &'static str {
-    ask_listed(sessions, source, schema, table, new, false)
+/// A console asked of the consoles' module: of which source (and which database of its
+/// server: `None`, the source's own), on which schema and table, whether a new one (whatever
+/// it has), whether its consoles are listed even when it has none ("Database Consoles…",
+/// where they're renamed and deleted).
+#[derive(Debug, Clone)]
+pub struct ConsoleAsk {
+    pub source: DataSourceId,
+    pub database: Option<String>,
+    pub schema: Option<String>,
+    pub table: Option<TableRef>,
+    pub new: bool,
+    pub list: bool,
 }
 
-/// [`ask`], the source's consoles listed even when it has none (`list`: "Database
-/// Consoles…", where they're renamed and deleted).
-pub fn ask_listed(
-    sessions: &Sessions,
-    source: DataSourceId,
-    schema: Option<String>,
-    table: Option<TableRef>,
-    new: bool,
-    list: bool,
-) -> &'static str {
-    ask_in(sessions, source, None, schema, table, new, list)
+impl ConsoleAsk {
+    /// A console of `source`, on its own database.
+    pub fn of(source: DataSourceId) -> Self {
+        Self { source, database: None, schema: None, table: None, new: false, list: false }
+    }
 }
 
-/// [`ask_listed`] on `database` of the source's server (`None`: the source's own).
-pub fn ask_in(
-    sessions: &Sessions,
-    source: DataSourceId,
-    database: Option<String>,
-    schema: Option<String>,
-    table: Option<TableRef>,
-    new: bool,
-    list: bool,
-) -> &'static str {
+/// Asks the consoles' module for the console `asked` says, opened by the command the caller
+/// runs next.
+pub fn ask(sessions: &Sessions, asked: ConsoleAsk) -> &'static str {
+    let ConsoleAsk { source, database, schema, table, new, list } = asked;
     database::console::ask_jump(JumpRequest {
         project: sessions.project(),
         source,

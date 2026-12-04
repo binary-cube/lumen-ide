@@ -25,7 +25,7 @@ static MANIFEST: ModuleManifest = ModuleManifest {
 
 /// The files the driver opens: by extension, then by a text start.
 pub fn files() -> DataFiles {
-    DataFiles::new("csv", db_csv::EXTENSIONS, db_csv::HEAD, db_csv::is_text, true)
+    DataFiles::new(("csv", db_csv::EXTENSIONS), (db_csv::HEAD, db_csv::is_text), true)
 }
 
 /// The driver (created only when a source opens).

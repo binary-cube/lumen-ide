@@ -202,15 +202,18 @@ fn service(body: &str) -> (String, usize, SymbolIndex) {
 fn complete(body: &str) -> Vec<String> {
     let (text, offset, index) = service(body);
     let php = PhpIntelligence::default();
-    let (_, items) =
-        code_intelligence::complete(&php, &index, Path::new(PATH), &text, offset, &Project::none());
+    let (_, items) = code_intelligence::complete(
+        (&php, &index, &Project::none()),
+        (Path::new(PATH), &text),
+        offset,
+    );
     items.into_iter().map(|i| i.label).collect()
 }
 
 /// The type of the receiver before the `->` at the cursor.
 fn receiver(body: &str) -> String {
     let (text, offset, index) = service(body);
-    api::receiver_at(&text, offset, &index).map(|t| t.show()).unwrap_or_default()
+    api::receiver_at((&text, offset), (&index, &[])).map(|t| t.show()).unwrap_or_default()
 }
 
 fn has(labels: &[String], wanted: &[&str]) -> bool {
@@ -290,7 +293,7 @@ fn foreach_lists_and_shapes() {
         let index = index_of(&all);
         (text, offset, index)
     };
-    let ty = api::receiver_at(&text, offset, &index).map(|t| t.show());
+    let ty = api::receiver_at((&text, offset), (&index, &[])).map(|t| t.show());
     assert_eq!(ty.as_deref(), Some("Address"), "a shape's field");
     assert_eq!(
         receiver("        [$a, $b] = [$user, new Address('a', 'b')];\n        $a->§"),
@@ -412,21 +415,27 @@ fn navigation_follows_the_inference() {
         service("        $this->repo->all()->first()->describe();\n        $user->nickname;");
     let php = PhpIntelligence::default();
     let at = text.find("describe()").unwrap() + 2;
-    let found =
-        code_intelligence::definition(&php, &index, Path::new(PATH), &text, at, &Project::none());
+    let found = code_intelligence::definition(
+        (&php, &index, &Project::none()),
+        (Path::new(PATH), &text),
+        at,
+    );
     let lines: Vec<(String, u32)> =
         found.iter().map(|l| (l.path.display().to_string(), l.line)).collect();
     assert_eq!(lines, [("/p/src/Model/User.php".to_owned(), 22)]);
     let at = text.find("nickname;").unwrap() + 2;
-    let found =
-        code_intelligence::definition(&php, &index, Path::new(PATH), &text, at, &Project::none());
+    let found = code_intelligence::definition(
+        (&php, &index, &Project::none()),
+        (Path::new(PATH), &text),
+        at,
+    );
     assert_eq!(found.first().map(|l| l.line), Some(7), "@property's line");
 }
 
 fn hover(body: &str) -> Option<HoverInfo> {
     let (text, offset, index) = service(body);
     let php = PhpIntelligence::default();
-    code_intelligence::hover(&php, &index, Path::new(PATH), &text, offset, &Project::none())
+    code_intelligence::hover((&php, &index, &Project::none()), (Path::new(PATH), &text), offset)
 }
 
 #[test]
@@ -468,17 +477,14 @@ class DB {}
         index_of(&[("/v/DB.php", facade), ("/v/Builder.php", builder), ("/p/a.php", &text)]);
     let php = PhpIntelligence::default();
     let (_, items) = code_intelligence::complete(
-        &php,
-        &index,
-        Path::new("/p/a.php"),
-        &text,
+        (&php, &index, &Project::none()),
+        (Path::new("/p/a.php"), &text),
         offset,
-        &Project::none(),
     );
     let labels: Vec<_> = items.iter().map(|i| i.label.as_str()).collect();
     assert!(labels.contains(&"get") && labels.contains(&"table"), "{labels:?}");
     let text = "<?php\nnamespace App;\nuse Illuminate\\Support\\Facades\\DB;\n$q = DB::table('users')->where(1);\n$q->";
-    let ty = api::receiver_at(text, text.len(), &index).map(|t| t.show());
+    let ty = api::receiver_at((text, text.len()), (&index, &[])).map(|t| t.show());
     assert_eq!(ty.as_deref(), Some("Builder"));
 }
 
@@ -504,10 +510,10 @@ function collect(array $items = []): Collection { return new Collection(); }
     let text = "<?php\nnamespace App;\nuse function App\\Support\\collect;\n$c = collect([new \\App\\Model\\User('a')]);\n$c->first()->";
     all.push(("/p/t.php", text));
     let index = index_of(&all);
-    let ty = api::receiver_at(text, text.len(), &index).map(|t| t.show());
+    let ty = api::receiver_at((text, text.len()), (&index, &[])).map(|t| t.show());
     assert_eq!(ty.as_deref(), Some("User"), "a function's template from its argument");
     let text = "<?php\nnamespace App;\nfunction p(Proxy $p) { $p->find(1)->";
-    let ty = api::receiver_at(text, text.len(), &index).map(|t| t.show());
+    let ty = api::receiver_at((text, text.len()), (&index, &[])).map(|t| t.show());
     assert_eq!(ty.as_deref(), Some("User"), "through @mixin");
 }
 
@@ -516,7 +522,7 @@ fn unfinished_code_still_has_types() {
     assert_eq!(receiver("        $user->§\n        $x = 1;"), "User");
     let (text, _, index) = service("");
     let text = text.replace("    }\n}\n", "        $user->address->");
-    let ty = api::receiver_at(&text, text.len(), &index).map(|t| t.show());
+    let ty = api::receiver_at((&text, text.len()), (&index, &[])).map(|t| t.show());
     assert_eq!(ty.as_deref(), Some("Address"), "at the end of an unfinished file");
 }
 
@@ -586,24 +592,18 @@ fn eloquent_models_forward_their_static_calls_to_a_builder() {
     let php = PhpIntelligence::default();
     let at = probe.find("$user").unwrap() + 2;
     let info = code_intelligence::hover(
-        &php,
-        &index,
-        Path::new("/p/probe.php"),
-        probe,
+        (&php, &index, &Project::none()),
+        (Path::new("/p/probe.php"), probe),
         at,
-        &Project::none(),
     );
     assert_eq!(info.map(|i| i.code).as_deref(), Some("?User $user"));
     let at = probe.find("orderBy").unwrap();
-    let ty = api::receiver_at(probe, at, &index).map(|t| t.show());
+    let ty = api::receiver_at((probe, at), (&index, &[])).map(|t| t.show());
     assert_eq!(ty.as_deref(), Some("Builder<User>"));
     let found = code_intelligence::definition(
-        &php,
-        &index,
-        Path::new("/p/probe.php"),
-        probe,
+        (&php, &index, &Project::none()),
+        (Path::new("/p/probe.php"), probe),
         at + 2,
-        &Project::none(),
     );
     assert_eq!(
         found.first().map(|l| l.path.display().to_string()).as_deref(),
@@ -612,12 +612,9 @@ fn eloquent_models_forward_their_static_calls_to_a_builder() {
     );
     let at = probe.find("where").unwrap() + 2;
     let found = code_intelligence::definition(
-        &php,
-        &index,
-        Path::new("/p/probe.php"),
-        probe,
+        (&php, &index, &Project::none()),
+        (Path::new("/p/probe.php"), probe),
         at,
-        &Project::none(),
     );
     assert_eq!(
         found.first().map(|l| l.path.display().to_string()).as_deref(),
@@ -627,12 +624,9 @@ fn eloquent_models_forward_their_static_calls_to_a_builder() {
     // Completion: the builder's own members, its trait's and its mixin's.
     let at = probe.find("orderBy").unwrap();
     let (_, items) = code_intelligence::complete(
-        &php,
-        &index,
-        Path::new("/p/probe.php"),
-        probe,
+        (&php, &index, &Project::none()),
+        (Path::new("/p/probe.php"), probe),
         at,
-        &Project::none(),
     );
     let labels: Vec<&str> = items.iter().map(|i| i.label.as_str()).collect();
     assert!(["where", "first", "orderBy"].iter().all(|l| labels.contains(l)), "{labels:?}");
@@ -657,12 +651,9 @@ fn shop_definition(body: &str) -> Option<(String, u32)> {
     let (text, offset, index) = shop(body);
     let php = PhpIntelligence::default();
     let found = code_intelligence::definition(
-        &php,
-        &index,
-        Path::new(PATH),
-        &text,
+        (&php, &index, &Project::none()),
+        (Path::new(PATH), &text),
         offset,
-        &Project::none(),
     );
     found.first().map(|l| (l.path.display().to_string(), l.line))
 }
@@ -670,7 +661,7 @@ fn shop_definition(body: &str) -> Option<(String, u32)> {
 fn shop_hover(body: &str) -> HoverInfo {
     let (text, offset, index) = shop(body);
     let php = PhpIntelligence::default();
-    code_intelligence::hover(&php, &index, Path::new(PATH), &text, offset, &Project::none())
+    code_intelligence::hover((&php, &index, &Project::none()), (Path::new(PATH), &text), offset)
         .expect("a card")
 }
 
@@ -680,8 +671,11 @@ fn a_union_offers_every_branch_s_members() {
     let (text, offset, index) =
         shop("    $x = $flag ? new Cart() : new Shop(new Cart());\n    $x->§");
     let php = PhpIntelligence::default();
-    let (_, items) =
-        code_intelligence::complete(&php, &index, Path::new(PATH), &text, offset, &Project::none());
+    let (_, items) = code_intelligence::complete(
+        (&php, &index, &Project::none()),
+        (Path::new(PATH), &text),
+        offset,
+    );
     let labels: Vec<String> = items.into_iter().map(|i| i.label).collect();
     assert!(has(&labels, &["total", "cart"]), "{labels:?}");
 }
@@ -695,12 +689,9 @@ fn a_call_goes_to_the_method_and_an_access_to_the_property() {
     let php = PhpIntelligence::default();
     let at = SHOP.find("$this->cart;").unwrap() + "$this->ca".len();
     let found = code_intelligence::definition(
-        &php,
-        &index,
-        Path::new("/p/Shop.php"),
-        SHOP,
+        (&php, &index, &Project::none()),
+        (Path::new("/p/Shop.php"), SHOP),
         at,
-        &Project::none(),
     );
     assert_eq!(found.first().map(|l| l.line), Some(16), "the promoted property");
 }
@@ -728,12 +719,9 @@ fn a_new_shows_the_class_with_its_constructor() {
     let (text, offset, index) = shop("    $s = new Shop(new Cart(), §);");
     let php = PhpIntelligence::default();
     let help = code_intelligence::signature_help(
-        &php,
-        &index,
-        Path::new(PATH),
-        &text,
+        (&php, &index, &Project::none()),
+        (Path::new(PATH), &text),
         offset,
-        &Project::none(),
     )
     .expect("the constructor's parameters");
     assert!(help.code.contains("__construct(") && !help.code.contains("class Shop"), "{help:?}");
@@ -771,8 +759,11 @@ fn callables_written_as_strings_name_their_method() {
     // Completion in the string: the class's methods, as bare names.
     let (text, offset, index) = shop(&body("[$shop, 'c§']"));
     let php = PhpIntelligence::default();
-    let (context, items) =
-        code_intelligence::complete(&php, &index, Path::new(PATH), &text, offset, &Project::none());
+    let (context, items) = code_intelligence::complete(
+        (&php, &index, &Project::none()),
+        (Path::new(PATH), &text),
+        offset,
+    );
     assert_eq!(context.prefix, "c");
     let cart = items.iter().find(|i| i.label == "cart").expect("cart offered");
     assert_eq!(cart.insert, "cart");
@@ -782,14 +773,12 @@ fn callables_written_as_strings_name_their_method() {
     );
 }
 
-/// A framework's call (registered: `Locator::get` gives the class its argument names) —
+/// A framework's call (the load's: `Locator::get` gives the class its argument names) —
 /// where the method's own type says only `mixed`; also through a class extending it.
 #[test]
 fn a_frameworks_call_gives_the_class_its_argument_names() {
-    code_intelligence::calls::register(
-        code_intelligence::calls::ClassArgumentCall::new("App\\Di\\Locator", "get", 0)
-            .names("test.locator"),
-    );
+    let calls = [code_intelligence::calls::ClassArgumentCall::new("App\\Di\\Locator", "get", 0)
+        .names("test.locator")];
     const LOCATOR: &str = "<?php\nnamespace App\\Di;\ninterface Locator { public function get(string $id): mixed; }\ninterface Container extends Locator {}\n";
     let code = format!(
         "<?php\nnamespace App;\nuse App\\Di\\Container;\nuse App\\Model\\User;\nfunction f(Container $c) {{ $c->get(User::class)->{CURSOR} }}\n"
@@ -800,22 +789,23 @@ fn a_frameworks_call_gives_the_class_its_argument_names() {
     all.push(("/p/src/Di/Locator.php", LOCATOR));
     all.push(("/p/src/f.php", &text));
     let index = index_of(&all);
-    let ty = api::receiver_at(&text, offset, &index).map(|t| t.show()).unwrap_or_default();
+    let ty =
+        api::receiver_at((&text, offset), (&index, &calls)).map(|t| t.show()).unwrap_or_default();
     assert_eq!(ty, "User");
     let plain = text.replace("User::class", "'user'");
     let at = offset - "User::class".len() + "'user'".len();
-    let ty = api::receiver_at(&plain, at, &index);
+    let ty = api::receiver_at((&plain, at), (&index, &calls));
     assert!(ty.is_none_or(|t| t.show() != "User"), "a name nobody knows: its declared type");
     // The project's framework knows that name's class (its table in the index).
     let mut index = index;
     let names =
         std::collections::HashMap::from([("user".to_owned(), "App\\Model\\User".to_owned())]);
     index.set_named("test.locator", names);
-    let ty = api::receiver_at(&plain, at, &index).map(|t| t.show()).unwrap_or_default();
+    let ty = api::receiver_at((&plain, at), (&index, &calls)).map(|t| t.show()).unwrap_or_default();
     assert_eq!(ty, "User", "a name its project's table has");
     let interpolated = text.replace("User::class", "\"$x\"");
     let at = offset - "User::class".len() + "\"$x\"".len();
-    let ty = api::receiver_at(&interpolated, at, &index);
+    let ty = api::receiver_at((&interpolated, at), (&index, &calls));
     assert!(ty.is_none_or(|t| t.show() != "User"), "nothing interpolated");
 }
 
@@ -847,7 +837,7 @@ fn index_packed(files: &[(&str, &str)], packed: impl Fn(&str) -> bool) -> Symbol
     for (path, symbols) in extracted {
         if packed(path) {
             let bytes: Arc<[u8]> = Arc::from(path.as_bytes());
-            index.set_file_packed(Path::new(path), &symbols, bytes, Arc::clone(&codec) as _);
+            index.set_file_packed(Path::new(path), &symbols, (bytes, Arc::clone(&codec) as _));
         } else {
             index.set_file(Path::new(path), symbols);
         }
@@ -860,18 +850,14 @@ fn index_packed(files: &[(&str, &str)], packed: impl Fn(&str) -> bool) -> Symbol
 fn answers(index: &SymbolIndex, path: &str, text: &str, offset: usize) -> Vec<String> {
     let php = PhpIntelligence::default();
     let (path, project) = (Path::new(path), Project::none());
-    let (_, items) = code_intelligence::complete(&php, index, path, text, offset, &project);
+    let (_, items) = code_intelligence::complete((&php, index, &project), (path, text), offset);
     let labels: Vec<&str> = items.iter().map(|i| i.label.as_str()).collect();
-    let hover = code_intelligence::hover(&php, index, path, text, offset, &project);
-    let found = code_intelligence::definition(&php, index, path, text, offset, &project);
+    let hover = code_intelligence::hover((&php, index, &project), (path, text), offset);
+    let found = code_intelligence::definition((&php, index, &project), (path, text), offset);
     let subject = code_intelligence::rename::subject_at(
         index,
-        path,
-        text,
-        offset,
-        "php".into(),
-        found.first().cloned(),
-        &|_| php.naming(),
+        (path, text, offset),
+        ("php".into(), found.first().cloned(), &|_| php.naming()),
     );
     let checked = php.check(text, &code_intelligence::Types { index, path });
     vec![

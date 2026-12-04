@@ -40,7 +40,7 @@ impl QualityTool for Tool {
 /// A project in a temp folder whose `vendor/bin/fmt` exists, its runs known to the module.
 fn project(name: &str) -> (PathBuf, Arc<ProjectRuns>, Arc<SettingsService>) {
     let root = std::env::temp_dir().join(format!("quality-page-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
+    kernel::scratch::remove_all(&root);
     std::fs::create_dir_all(root.join("vendor/bin")).unwrap();
     std::fs::write(root.join("vendor/bin/fmt"), "").unwrap();
     let settings = Arc::new(SettingsService::new(Arc::new(Memory::default())));
@@ -160,7 +160,7 @@ fn the_choices_are_saved_in_the_project_and_shown() {
 
     page.choose(scope, "formatter", NONE);
     assert_eq!(crate::settings::choice(&settings, "php").formatter, Choice::None);
-    let _ = std::fs::remove_dir_all(&root);
+    kernel::scratch::remove_all(&root);
 }
 
 #[test]
@@ -205,7 +205,7 @@ impl QualityTool for Lint {
 #[test]
 fn a_tool_the_project_has_is_offered_and_chosen() {
     let root = std::env::temp_dir().join(format!("quality-page-offer-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
+    kernel::scratch::remove_all(&root);
     std::fs::create_dir_all(root.join("node_modules/eslint/bin")).unwrap();
     let settings = Arc::new(SettingsService::new(Arc::new(Memory::default())));
     let events = EventBus::default();
@@ -252,25 +252,21 @@ fn a_tool_the_project_has_is_offered_and_chosen() {
     // Asked first (it runs the project's code); yes: chosen and allowed.
     let (question, _then) = page.press(scope(), action).expect("a question");
     assert!(question.danger);
-    use_found(&runs, "javascript", Kind::Checker, &found);
+    use_found(&runs, ("javascript", Kind::Checker), &found);
     assert_eq!(chosen(&settings, "javascript", Kind::Checker), Choice::Tool("eslint".into()));
     assert!(runs.allows(&Choice::Tool("eslint".into())));
-    let _ = std::fs::remove_dir_all(&root);
+    kernel::scratch::remove_all(&root);
 }
 
 /// The block once what it shows from the disk is looked at (in the background: a block is
 /// built on the UI thread).
 fn looked_block(page: &QualitySettings, scope: SettingsScope<'_>) -> SettingsBlock {
-    let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
-    loop {
+    kernel::eventually::found("the block's looks made", std::time::Duration::from_secs(10), || {
         let block = page.block(scope);
-        if !crate::looked::busy() {
-            let again = page.block(scope);
-            if !crate::looked::busy() && format!("{again:?}") == format!("{block:?}") {
-                return again;
-            }
+        if crate::looked::busy() {
+            return None;
         }
-        assert!(std::time::Instant::now() < until, "the block's looks are made");
-        std::thread::sleep(std::time::Duration::from_millis(5));
-    }
+        let again = page.block(scope);
+        (!crate::looked::busy() && format!("{again:?}") == format!("{block:?}")).then_some(again)
+    })
 }

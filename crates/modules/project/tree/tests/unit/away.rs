@@ -1,18 +1,7 @@
 use super::*;
 
-/// A scratch folder with `sub/` in it, both last changed a minute ago; removed at the end.
 #[cfg(unix)]
-struct Scratch(PathBuf);
-
-#[cfg(unix)]
-impl Drop for Scratch {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
-
-#[cfg(unix)]
-fn scratch() -> Scratch {
+fn scratch() -> kernel::Scratch {
     let dir = std::env::temp_dir().join(format!(
         "away-check-{}",
         std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
@@ -22,7 +11,7 @@ fn scratch() -> Scratch {
     for d in [dir.join("sub"), dir.clone()] {
         std::fs::File::open(&d).unwrap().set_modified(before).unwrap();
     }
-    Scratch(dir)
+    kernel::Scratch::adopt(dir)
 }
 
 /// Runs what was heard, its job here (as the listing's thread would).
@@ -38,7 +27,7 @@ fn run(check: &AwayCheck, loaded: &[PathBuf]) -> Vec<PathBuf> {
 #[test]
 fn only_the_folders_changed_while_away_are_told() {
     let dir = scratch();
-    let (root, sub) = (dir.0.clone(), dir.0.join("sub"));
+    let (root, sub) = (dir.to_path_buf(), dir.join("sub"));
     let loaded = [root, sub.clone()];
     let check = AwayCheck::default();
     // Away, nothing changed.

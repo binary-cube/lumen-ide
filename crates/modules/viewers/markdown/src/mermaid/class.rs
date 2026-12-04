@@ -28,12 +28,12 @@ pub fn layout(d: &ClassDiagram, look: &Look, measure: &mut dyn Measure) -> Scene
         .enumerate()
         .map(|(i, c)| {
             let header = if c.annotation.is_some() { row * 2.0 + 6.0 } else { row + 10.0 };
-            let mut w = text_size(measure, &c.label, size, true).0;
+            let mut w = text_size(measure, &c.label, (size, true)).0;
             if let Some(a) = &c.annotation {
-                w = w.max(text_size(measure, &format!("«{a}»"), size * 0.85, false).0);
+                w = w.max(text_size(measure, &format!("«{a}»"), (size * 0.85, false)).0);
             }
             for m in c.attributes.iter().chain(&c.methods) {
-                w = w.max(text_size(measure, &m.text, size * 0.92, false).0);
+                w = w.max(text_size(measure, &m.text, (size * 0.92, false)).0);
             }
             let rows = c.attributes.len().max(1) + c.methods.len().max(1);
             let h = header + rows as f32 * row * 0.92 + 18.0;
@@ -63,7 +63,7 @@ pub fn layout(d: &ClassDiagram, look: &Look, measure: &mut dyn Measure) -> Scene
         .collect();
     // Notes: boxes of their own, a dashed line to their class.
     for note in &d.notes {
-        let (w, h) = text_size(measure, &note.text, size * 0.92, false);
+        let (w, h) = text_size(measure, &note.text, (size * 0.92, false));
         let n = nodes.len();
         let group = note.class.and_then(|c| group_of[c]);
         nodes.push(graph::Node { size: (w + 20.0, h + 16.0), outline: Outline::Rect, group });
@@ -100,7 +100,7 @@ pub fn layout(d: &ClassDiagram, look: &Look, measure: &mut dyn Measure) -> Scene
                 .chain(&c.methods)
                 .map(|m| {
                     if m.is_static {
-                        text_size(measure, &m.text, size * 0.92, false).0
+                        text_size(measure, &m.text, (size * 0.92, false)).0
                     } else {
                         0.0
                     }
@@ -108,11 +108,11 @@ pub fn layout(d: &ClassDiagram, look: &Look, measure: &mut dyn Measure) -> Scene
                 .collect()
         })
         .collect();
-    graph::draw(&g, look, measure, &mut scene, |scene, n, r| {
+    graph::draw((&g, look), (measure, &mut scene), |scene, n, r| {
         if n >= classes {
             let note = &d.notes[n - classes];
-            scene.rect(r, 3.0, Some(look.note), Some(Line::solid(look.note_stroke, 1.0)));
-            label_texts(scene, &note.text, r.center(), size * 0.92, look.text, false);
+            scene.rect((r, 3.0), (Some(look.note), Some(Line::solid(look.note_stroke, 1.0))));
+            label_texts(scene, (&note.text, r.center()), (size * 0.92, look.text, false));
             return;
         }
         let c = &d.classes[n];
@@ -120,7 +120,7 @@ pub fn layout(d: &ClassDiagram, look: &Look, measure: &mut dyn Measure) -> Scene
         let fill = c.style.fill.unwrap_or(look.fill);
         let stroke = c.style.stroke.unwrap_or(look.stroke);
         let text = c.style.color.unwrap_or(look.text);
-        card_frame(scene, r, header, fill, stroke);
+        card_frame(scene, (r, header), (fill, stroke));
         let mut y = r.min_y() + 5.0 + row / 2.0;
         if let Some(a) = &c.annotation {
             scene.text(Text {
@@ -197,9 +197,9 @@ pub fn layout(d: &ClassDiagram, look: &Look, measure: &mut dyn Measure) -> Scene
 }
 
 /// A card's frame: its body, its header tinted, the line under the header.
-pub fn card_frame(scene: &mut Scene, r: Rect, header: f32, fill: Rgba, stroke: Rgba) {
-    scene.rect(r, 4.0, Some(fill), None);
-    let head = Rect::new(r.min_x(), r.min_y(), r.size.width, header);
+pub fn card_frame(scene: &mut Scene, (r, header): (Rect, f32), (fill, stroke): (Rgba, Rgba)) {
+    scene.rect((r, 4.0), (Some(fill), None));
+    let head = Rect::new((r.min_x(), r.min_y()), (r.size.width, header));
     scene.path(top_rounded(head, 4.0), Some(stroke.with_alpha(0.16)), None);
     scene.path(
         vec![
@@ -209,7 +209,7 @@ pub fn card_frame(scene: &mut Scene, r: Rect, header: f32, fill: Rgba, stroke: R
         None,
         Some(Line::solid(stroke.with_alpha(0.8), 1.0)),
     );
-    scene.rect(r, 4.0, None, Some(Line::solid(stroke, 1.3)));
+    scene.rect((r, 4.0), (None, Some(Line::solid(stroke, 1.3))));
 }
 
 /// A rectangle with only its top corners rounded.

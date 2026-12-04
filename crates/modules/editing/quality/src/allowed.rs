@@ -41,7 +41,7 @@ impl Allowed {
     fn with<R>(&self, f: impl FnOnce(&mut HashSet<String>) -> R) -> Option<R> {
         let mut entries = self.entries.lock().ok()?;
         let entries = entries.get_or_insert_with(|| {
-            let text = self.file.as_ref().and_then(|f| std::fs::read_to_string(f).ok());
+            let text = self.file.as_ref().and_then(|f| quality_infra::read_text(f));
             text.unwrap_or_default().lines().map(str::to_owned).collect()
         });
         Some(f(entries))
@@ -63,7 +63,7 @@ impl Allowed {
             })
         });
         let (Some(Some(text)), Some(file)) = (text, &self.file) else { return };
-        if let Err(e) = files::write_private(file, text.as_bytes()) {
+        if let Err(e) = quality_infra::write_private(file, &text) {
             tracing::warn!(error = %e, "can't keep the allowed code quality tools");
         }
     }

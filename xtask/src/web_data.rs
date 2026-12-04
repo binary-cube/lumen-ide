@@ -345,7 +345,7 @@ fn collect_keywords(syntax: &str, syntaxes: &Value, depth: usize, out: &mut BTre
 }
 
 fn one_line(text: &str) -> String {
-    text.split_whitespace().collect::<Vec<_>>().join(" ")
+    kernel::Text::of(text).one_line().into_string()
 }
 
 fn html(bcd: &Value) -> String {

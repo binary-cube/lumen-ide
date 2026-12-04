@@ -16,7 +16,7 @@ fn layout_of(source: &str) -> Layout {
         dir: Path::new("/nowhere"),
         toggled: &toggled,
     };
-    Layout::build(page, &mut Caches::inline(), &mut TextSystem::new(), &Palette::default())
+    Layout::build(page, &mut Caches::inline(), (&mut TextSystem::new(), &Palette::default()))
 }
 
 fn top_of(l: &Layout, word: &str) -> f32 {

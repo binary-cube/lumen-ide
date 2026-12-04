@@ -130,7 +130,7 @@ pub fn render(source: &str, look: &Look) -> Outcome {
         let mut measure = Measurer { text, family: look.font.clone() };
         let mut scene = layout(&parsed.diagram, look, &mut measure);
         if let Some(title) = &parsed.meta.title {
-            titled(&mut scene, title, look, &mut measure);
+            titled(&mut scene, title, (look, &mut measure));
         }
         scene
     });
@@ -144,7 +144,7 @@ pub fn picture(scene: &Scene, look: &Look, k: f32) -> Option<(u32, u32, Vec<u8>,
         let mut slot = cell.borrow_mut();
         let text = slot.get_or_insert_with(TextSystem::new);
         let mut painter = Glyphs { text, look };
-        scene::picture(scene, k, look.background, &mut painter)
+        scene::picture((scene, k), look.background, &mut painter)
     })
 }
 
@@ -208,9 +208,9 @@ pub fn layout(diagram: &Diagram, look: &Look, measure: &mut dyn Measure) -> Scen
         Diagram::Radar(r) => plots::radar(r, look, measure),
         Diagram::Packet(p) => plots::packet(p, look, measure),
         Diagram::Treemap(t) => plots::treemap(t, look, measure),
-        Diagram::Requirement(b) => cards::boxes(b, cards::Kind::Requirement, look, measure),
-        Diagram::C4(b) => cards::boxes(b, cards::Kind::C4, look, measure),
-        Diagram::Architecture(b) => cards::boxes(b, cards::Kind::Architecture, look, measure),
+        Diagram::Requirement(b) => cards::boxes((b, cards::Kind::Requirement), look, measure),
+        Diagram::C4(b) => cards::boxes((b, cards::Kind::C4), look, measure),
+        Diagram::Architecture(b) => cards::boxes((b, cards::Kind::Architecture), look, measure),
         Diagram::Block(b) => cards::block(b, look, measure),
         Diagram::Kanban(k) => cards::kanban(k, look, measure),
     };
@@ -219,9 +219,9 @@ pub fn layout(diagram: &Diagram, look: &Look, measure: &mut dyn Measure) -> Scen
 }
 
 /// The diagram's title over it, centered.
-fn titled(scene: &mut Scene, title: &str, look: &Look, measure: &mut dyn Measure) {
+fn titled(scene: &mut Scene, title: &str, (look, measure): (&Look, &mut dyn Measure)) {
     let size = look.size * 1.2;
-    let (w, h) = text_size(measure, title, size, true);
+    let (w, h) = text_size(measure, title, (size, true));
     let room = h + 12.0;
     scene.shift(0.0, room);
     scene.height += room;
@@ -250,13 +250,17 @@ fn pad(scene: &mut Scene, by: f32) {
 }
 
 /// A label's lines and its size (width, height) at `size`.
-pub fn text_size(measure: &mut dyn Measure, text: &str, size: f32, bold: bool) -> (f32, f32) {
+pub fn text_size(measure: &mut dyn Measure, text: &str, (size, bold): (f32, bool)) -> (f32, f32) {
     let lines = text.lines().count().max(1) as f32;
     (measure.width(text, size, bold), lines * size * 1.3)
 }
 
 /// A label's lines as texts centered on `at`.
-pub fn label_texts(scene: &mut Scene, text: &str, at: Point, size: f32, color: Rgba, bold: bool) {
+pub fn label_texts(
+    scene: &mut Scene,
+    (text, at): (&str, Point),
+    (size, color, bold): (f32, Rgba, bool),
+) {
     let lines: Vec<&str> = text.lines().collect();
     let line_h = size * 1.3;
     let top = at.y - line_h * lines.len() as f32 / 2.0 + line_h / 2.0;
@@ -277,7 +281,7 @@ pub fn label_texts(scene: &mut Scene, text: &str, at: Point, size: f32, color: R
 
 /// `r` grown by `by` on every side.
 pub fn grow(r: Rect, by: f32) -> Rect {
-    Rect::new(r.min_x() - by, r.min_y() - by, r.size.width + 2.0 * by, r.size.height + 2.0 * by)
+    Rect::new((r.min_x() - by, r.min_y() - by), (r.size.width + 2.0 * by, r.size.height + 2.0 * by))
 }
 
 /// The text an error shows (its line, what's wrong), in the user's language.

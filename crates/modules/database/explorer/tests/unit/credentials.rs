@@ -6,18 +6,19 @@
 use super::*;
 
 struct Fixture {
-    dir: PathBuf,
+    /// The project's vault folder, gone at the test's end.
+    dir: kernel::Scratch,
     keys: Arc<MemoryStore>,
     keychain: Arc<MemoryStore>,
     credentials: Credentials,
 }
 
 fn fixture(name: &str) -> Fixture {
-    let dir = std::env::temp_dir().join(format!("credentials-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
+    let dir = kernel::Scratch::new(&format!("credentials-{name}"));
     let keys = Arc::new(MemoryStore::default());
     let keychain = Arc::new(MemoryStore::default());
-    let vault = SourceVaults { dir: dir.clone(), keys: Arc::clone(&keys) as Arc<dyn SecretStore> };
+    let vault =
+        SourceVaults { dir: dir.to_path_buf(), keys: Arc::clone(&keys) as Arc<dyn SecretStore> };
     let credentials =
         Credentials::new(Arc::new(vault), Arc::clone(&keychain) as Arc<dyn SecretStore>);
     Fixture { dir, keys, keychain, credentials }
@@ -51,7 +52,6 @@ fn the_project_vault_is_encrypted_at_rest() {
     f.credentials.remove(&shop).unwrap();
     assert!(files(&f.dir).is_empty());
     assert!(f.keys.is_empty());
-    let _ = std::fs::remove_dir_all(&f.dir);
 }
 
 fn hex_of(text: &str) -> String {
@@ -78,7 +78,6 @@ fn the_keychain_and_memory_policies() {
     // Neither memory policy wrote anything anywhere.
     assert_eq!(f.keychain.len(), 1);
     assert!(files(&f.dir).is_empty() && f.keys.is_empty());
-    let _ = std::fs::remove_dir_all(&f.dir);
 }
 
 #[test]

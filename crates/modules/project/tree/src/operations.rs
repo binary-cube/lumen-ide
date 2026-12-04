@@ -29,7 +29,7 @@ struct ProjectFiles {
     name: String,
     disk: DiskIo,
     activities: Activities,
-    wake: Waker,
+    wake: kernel::Wake,
     open: Weak<()>,
 }
 
@@ -47,6 +47,7 @@ impl ProjectFiles {
 }
 
 /// The open projects' file operations (held weakly).
+// process-wide: each open project's, held weakly: gone with it.
 static PROJECTS: Mutex<Vec<Weak<ProjectFiles>>> = Mutex::new(Vec::new());
 
 /// Project `id`'s file operations, if it's open.
@@ -93,15 +94,15 @@ pub const RENAME: CommandId = CommandId("tree.rename");
 pub const COPY_PATH: CommandId = CommandId("tree.copy_path");
 pub const REVEAL: CommandId = CommandId("tree.reveal_in_file_manager");
 pub const CANCEL_PASTE: CommandId = CommandId("files.cancel_paste");
+/// The entry's folder and what's shown under it read again from the disk.
+pub const READ_AGAIN: CommandId = CommandId("tree.read_again");
 
 /// The paste's work in the status bar.
 const PASTING: &str = "paste";
 
 /// The copied / cut entries (absolute paths), shared by every window.
+// process-wide: the copied entries, shared by every window.
 static CLIPBOARD: Mutex<Option<(Vec<PathBuf>, bool)>> = Mutex::new(None);
-
-/// Wakes the app (its polls run): from a background thread.
-type Waker = Arc<dyn Fn() + Send + Sync>;
 
 /// A paste going on.
 struct PasteJob {
@@ -132,7 +133,7 @@ enum PasteEvent {
 /// brings a paste's progress and end back to the UI thread).
 #[derive(Default)]
 pub struct Operations {
-    wake: Mutex<Option<Waker>>,
+    wake: Mutex<Option<kernel::Wake>>,
     paste: Mutex<Option<PasteJob>>,
     deleting: AtomicBool,
 }
@@ -160,13 +161,13 @@ fn folder_of(path: &Path) -> PathBuf {
 
 impl Operations {
     /// Who to wake (known once a project is attached).
-    pub fn set_waker(&self, wake: Waker) {
+    pub fn set_waker(&self, wake: kernel::Wake) {
         if let Ok(mut slot) = self.wake.lock() {
             *slot = Some(wake);
         }
     }
 
-    fn waker(&self) -> Option<Waker> {
+    fn waker(&self) -> Option<kernel::Wake> {
         self.wake.lock().ok().and_then(|w| w.clone())
     }
 
@@ -206,9 +207,7 @@ impl Operations {
         let text = host.clipboard_text();
         let (sources, cut) = workspace::entries::paste_sources(
             &LocalEntries,
-            ours,
-            &os_files,
-            text.as_deref(),
+            (ours, &os_files, text.as_deref()),
             &dir,
         );
         if sources.is_empty() {
@@ -227,17 +226,14 @@ impl Operations {
                 [one] => kernel::paths::file_name(one),
                 many => i18n::tr!("tasks.operation_files", count = many.len()),
             };
-            let id = files.activities.start(
-                Some(files.project),
-                kind,
-                subject,
-                ActivityUnit::Files,
-                None,
-            );
+            let id = files
+                .activities
+                .start((Some(files.project), kind), (subject, ActivityUnit::Files, None));
             (files, id)
         });
         let counting = followed.clone();
         let cancel = Arc::new(AtomicBool::new(false));
+        // a stream: the paste's progress (a few times a second), then its outcome.
         let (tx, rx) = std::sync::mpsc::channel();
         // The pasting window's own (the last attached may be another's).
         let waker = followed.as_ref().map(|(f, _)| Arc::clone(&f.wake)).or_else(|| self.waker());
@@ -266,18 +262,18 @@ impl Operations {
             };
             let outcome = workspace::entries::paste(
                 &LocalEntries,
-                sources,
-                cut,
-                &target,
-                &mut progress,
-                // A copy reads the file and writes it.
-                &mut |bytes| {
-                    if let Some((files, _)) = &counting {
-                        files.disk.read(bytes);
-                        files.disk.written(bytes);
-                    }
-                },
-                &|| stop.load(Ordering::Relaxed),
+                (sources, cut, &target),
+                (
+                    &mut progress,
+                    // A copy reads the file and writes it.
+                    &mut |bytes| {
+                        if let Some((files, _)) = &counting {
+                            files.disk.read(bytes);
+                            files.disk.written(bytes);
+                        }
+                    },
+                    &|| stop.load(Ordering::Relaxed),
+                ),
             );
             let _ = tx.send(PasteEvent::Done(outcome));
             wake();
@@ -385,11 +381,8 @@ impl Operations {
                     };
                     let total = Some(paths.len() as u64);
                     let id = files.activities.start(
-                        Some(files.project),
-                        ActivityKind::Delete,
-                        subject,
-                        ActivityUnit::Files,
-                        total,
+                        (Some(files.project), ActivityKind::Delete),
+                        (subject, ActivityUnit::Files, total),
                     );
                     (files, id)
                 });
@@ -521,8 +514,17 @@ impl CommandHandler for Command {
         match self.id {
             NEW_FILE | NEW_FOLDER => host.project_root().is_some(),
             CANCEL_PASTE => true,
-            CUT | COPY | DELETE | REVEAL => context.path().is_some() && on_disk(),
-            PASTE | COPY_PATH => context.path().is_some(),
+            // Never the project's own folder: cut or deleted, the whole project would go.
+            CUT | DELETE => {
+                let root = host.project_root();
+                let inside = |p: &std::path::Path| root.as_deref().is_none_or(|r| p != r);
+                let targets = &context.targets;
+                !targets.is_empty() && targets.iter().all(|t| inside(&t.path)) && on_disk()
+            }
+            COPY => context.path().is_some() && on_disk(),
+            // The file manager shows one entry.
+            REVEAL => context.targets.len() == 1 && on_disk(),
+            PASTE | COPY_PATH | READ_AGAIN => context.path().is_some(),
             // One entry of the project (not a selection of many, not the root).
             RENAME => {
                 let root = host.project_root();
@@ -565,6 +567,11 @@ impl CommandHandler for Command {
                 None => false,
             },
             DELETE => self.operations.delete(host, &paths),
+            // Every entry chosen read again.
+            READ_AGAIN => paths.iter().fold(false, |told, path| {
+                let again = EntriesRequest::ReadAgain { path: path.clone() };
+                host.tell_panel(crate::TOOL, &again, true) || told
+            }),
             COPY_PATH => {
                 let text = paths.iter().map(|p| p.to_string_lossy()).collect::<Vec<_>>();
                 host.set_clipboard_text(&text.join("\n"));

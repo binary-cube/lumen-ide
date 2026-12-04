@@ -3,7 +3,9 @@
 Part of the project's rules: [index](project-conventions.md). Related: [modules](modules.md), [UI components](ui-components.md), [the log](logging.md), [performance](performance.md).
 
 - **English everywhere in code**: comments, docs, logs, errors, `Cargo.toml` descriptions.
-  User-facing text lives in `crates/domain/core/i18n/locales/{ro,en}.toml` (both, always);
+  User-facing text lives in the locales (both, always): the app's in
+  `crates/kernel/i18n/locales/{ro,en}.toml`, a module's in its own `locales/{ro,en}.toml`
+  (`i18n::module_texts!();` in its `lib.rs`; `check-deps` checks each key is in one catalog);
   plans in `docs/plan/` stay Romanian. Replies to the user are Romanian.
 - **Doc comments say what a thing is or does, in short prose**, often with a colon:
   `/// The file's environments: the public one, the private one, the local one.` A module
@@ -12,22 +14,84 @@ Part of the project's rules: [index](project-conventions.md). Related: [modules]
 - **Names are descriptive technical terms** (`indexer`, `http-environments`), never the
   app's name (`lumen`); thread names too (`http-run`, `http-view`). A saved id that changes
   keeps an alias.
-- **Small, focused files**; a big feature is a folder (`editor/{mod,form,paint,…}.rs`).
+- **Small, focused files**; a big feature is a folder (`editor/{mod,form,paint,…}.rs`). A file
+  under `src/` has at most 800 lines; the longer ones from before are listed with their length
+  in `xtask/data/long-files.txt` and only shrink (`check-deps`: never one new, never one grown;
+  split, it leaves the list).
   One place for each thing: no duplicated helpers (share them in the crate:
   `format::method_color`, `page::open_in_browser`).
+- **A view is split by what its parts do, each in a file of its own** (asked 2026-12-01): the
+  view's folder holds its state and its `impl Viewer` (`mod.rs` / `view.rs`), its drawing
+  (`paint.rs` or `paint/`), its input when it's long (`input.rs`, `pointer.rs`, `keys.rs`), and
+  its capabilities — `impl InTab`, `ModalView`, `FileView`, `Upkeep`, `Placed`, `Zoomable`,
+  `Selecting`, `Pointing`, `TextEditing`… — in a child `capabilities.rs` (`use super::*;`: a
+  child sees its parent's private fields, nothing is widened). A module's `lib.rs` only wires
+  it (at most 400 lines, `check-deps`); what it does lives in files named after it (`view.rs`,
+  `model.rs`, `handlers.rs`, `support.rs`).
 - **Tests in separate files** under `tests/unit/`, mirroring `src/`, included with
-  `#[cfg(test)] #[path = "…"] mod tests;`. Every new behavior gets a test; fixes get a
-  test that failed before. Temp files under `std::env::temp_dir()` with a fresh UUID,
-  removed at the end. A test against the network uses a server of its own on the loopback.
-- **Domain is pure** (`crates/domain/<group>/*`): models, parsing, rules, no I/O. Infra
-  (`crates/infra/<group>/*`) implements ports. A new crate gets its layer (and, for an infra crate a
-  module owns, `module_infra.owned`) in `architecture.toml`; `cargo xtask check-deps` checks.
-  External crates allowed in the domain are listed there with the reason.
-- **Crates are grouped by domain**, with the modules' group names (`code`, `database`,
-  `vcs`, `http`, `tools`, `appearance`, `viewers`, `project`; `core` for what the whole app
-  uses; in `infra` also `files`, `system`, `media`, `remote`): a new crate goes in its
-  group's folder (`crates/domain/http/http-requests`, `crates/infra/http/http-transport`),
-  its folder keeping its own name.
+  `#[cfg(test)] #[path = "…"] mod tests;`. **The app's tests name no module** (plan 109, asked
+  2026-12-03): they take what they need by what it declares (commands by `Requires` / `When`,
+  windows by `ToolContent`, themes as loaded). A module's own behavior through the app is an
+  integration test, under `crates/app/app/tests/integration/` (mirroring `tests/unit/`: a
+  whole file moved there, or a unit file's `mod integration` beside it). A module is named
+  only there, in the snapshots (`src/snapshot/`) and in the loading (`src/modules.rs`, the
+  generated `src/builtin_modules.rs`); `check-deps` refuses a module's crate named in code
+  anywhere else. It doesn't read texts: a module's id or its data in quotes (`"lang.php"`, a
+  theme's id) is the author's to keep out, the same way. Every new behavior gets a test; fixes get a
+  test that failed before. **A test leaves nothing behind** (asked 2026-12-03): its files go
+  in a `kernel::Scratch` (a fresh folder, removed when let go, also when the test fails; kept
+  bound to a name, never `_`; an app test's window holds it with `Workbench::keep`), a folder
+  shared by a test process is `kernel::scratch::for_process`; the gate lists what each test
+  binary left (`target/checks/leftovers.txt`). A project's data (`.lumen/…`) is written only
+  while the project is there (`kernel::paths::make_project_dir`, `files::write_atomic_into`):
+  a late write never makes a deleted project again. **A test waits through
+  `kernel::eventually`** (`until`, `surely`, `found`, or the fluent `Wait`: a shared deadline
+  `Wait::till`, a message written when the time is up `.saying(|| …)`, a quiet moment
+  `.holds`, work settling `.steady`, frames let run `.frames`), never a loop of its own; a
+  test double that blocks waits at a `kernel::sync::Gate`. Every wait has an end and says what
+  it waited for. A pause of the app's let pass is a `sleep` until plan 110's test clock. A test against the network uses a server of its own on the loopback.
+- **`crates/` holds four things** (plan 105; `check-deps` refuses a fifth): `kernel/` (the
+  foundation: `kernel`, and the pure `reactive`, `i18n`, `extensions`), `platform/` (the
+  shared capabilities, always loaded), `modules/` (the features, plug and play) and `app/`
+  (the programs: the editor with the crates only it uses beside it, the language server).
+- **A shared capability has a module's anatomy**: `crates/platform/<group>/<capability>/`
+  with its `domain/` (pure: models, parsing, rules, ports; no I/O) and its `infra/` (the
+  adapters implementing the ports), each one crate or several under it
+  (`infra/<package>`). A new crate gets its layer (and, for an infra crate a module owns,
+  `module_infra.owned`) in `architecture.toml`; `cargo xtask check-deps` checks. External
+  crates allowed in the domain are listed there with the reason. Each `domain/` and `infra/`
+  holds its layer's clippy rules, written by `cargo xtask modules` from `clippy-domain.toml`
+  and `clippy-infra.toml` (never edited by hand).
+- **Crates are grouped by domain**, with the modules' group names (`ai`, `appearance`,
+  `code`, `database`, `diagrams`, `editing`, `http`, `project`, `system`, `terminal`, `vcs`,
+  `viewers`, `web`; families of one kind: `languages`, `frameworks`; on the platform also
+  `workbench` for the contracts between the app and the modules, `files`, `media`, and `ui`
+  for the window's stack): a new crate goes in its group's folder
+  (`crates/platform/http/environments/domain`, `crates/platform/http/environments/infra`).
+  A group is a domain the user knows, never "other" (`tools`); one past ten modules is
+  split, unless it's a family.
+- **The architecture is component-based and reactive** (as a front-end framework's components
+  and stores; asked 2026-12-01, a project rule): every view is a component, and its state
+  is a model it holds, never loose fields beside its drawing.
+  - **The model** (`reactive`): its state in `Tracked` fields written only by `Model::apply`
+    (no I/O there); the work in `effects` (`start`, `start_after`); the results come back as
+    messages. It's a `Store` for one view, or a `Shared` for a project's service and its
+    views, and it's tested without a window on `kernel::work::Manual`.
+  - **What it holds:** what's read or awaited (disk, network, processes, workers), and what
+    the domain says (filters, pages, the selection that means something). What follows from
+    it is a `Derived`.
+  - **The component (the view)** holds only what drawing needs: rects, hover, scroll, its
+    parts' `Controls`.
+  - **A `Pending`** is a single result inside a model or a small part, never a reason for a
+    view without a model.
+  - **No wait without an end:** a job the model waits on (a read, a write, a phase the view
+    shows) starts with what it tells if the job falls (`start_or`, `start_kept_or`: an empty
+    result, the failure said), so no view stays "loading" and no dialog stays locked. A
+    read starts once while it runs, not again at each message.
+  - **A store never crosses modules**: `contracts` and `workbench-model` never depend on
+    `reactive`.
+  - A view found with its state as loose fields is moved onto its model, like any other bug
+    of the architecture.
 - **Settings** only through `Setting<T>` and the settings service; **caches** from
   `kernel::cache`; **ids** that never repeat are UUID v4.
 - **Untrusted input is handled as hostile**: no unchecked arithmetic on server/user values
@@ -54,6 +118,14 @@ Part of the project's rules: [index](project-conventions.md). Related: [modules]
   the long list, `cargo xtask check-deps` refuses allowing it, for the whole project. The same for what modules
   pass each other (a request's, an event's payload): a struct that can grow, not a
   function with one argument more each time.
+  **Almost always a DTO** (asked 2026-12-01): more than **3 arguments besides `self`** is a
+  named struct, or a few small tuples of what belongs together (`(text, scene)`,
+  `(tool, title)`). `check-deps` refuses any function past it (`xtask/src/signatures.rs`):
+  the list of those from before (`xtask/data/long-signatures.txt`) is empty since plan 106.
+  A signature fixed from outside (a system's callback, a C function declared, another crate's
+  trait method) says so right above it: `// a foreign signature: <why>` (above an
+  `extern … {` block, for all of it). A tuple whose type clippy finds too complex gets a
+  named `type` with its doc. Clippy's 7 stays the hard limit.
 - **Small functions, early returns** (`let … else { return }`), `match` over chains of
   `if`; no `unwrap`/`expect` outside tests (clippy forbids them: handle the `None`).
 - **One way of doing a thing**: before writing a helper, look for it (`codegraph explore`,

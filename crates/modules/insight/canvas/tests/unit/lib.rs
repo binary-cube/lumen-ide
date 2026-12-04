@@ -1,4 +1,6 @@
 use super::*;
+use ui_components::Selecting;
+use ui_components::TextEditing;
 
 /// Its actions do what its keys did: zoom, the modes; the keys themselves are the
 /// keymap's now (the canvas takes no character).
@@ -59,7 +61,7 @@ fn the_search_field_keeps_its_key_with_the_clear_button_left_of_it() {
     let palette = ui_components::palette::Palette::dark();
     let ds = Ctx::new(&palette, 1.0);
     let (mut text, icons) = (TextSystem::new(), icons::Icons::builtin());
-    let field = Rect::new(0.0, 0.0, 340.0, 40.0);
+    let field = Rect::new((0.0, 0.0), (340.0, 40.0));
     let key = if cfg!(target_os = "macos") { "⌘K" } else { "Ctrl K" };
     let key_w = text.shape_line(key, &ds.ui_font(-2.0)).width;
     let mut canvas = Canvas::default();
@@ -71,8 +73,7 @@ fn the_search_field_keeps_its_key_with_the_clear_button_left_of_it() {
         });
         let mut layer = render_api::Layer::default();
         canvas.paint_search_field(
-            Pen { layer: &mut layer, text: &mut text, ds: &ds },
-            &icons,
+            Pen { layer: &mut layer, text: &mut text, icons: &icons, ds: &ds },
             field,
         );
         let clear = canvas.search.as_ref().and_then(|s| s.field.clear_area());

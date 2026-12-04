@@ -1,6 +1,7 @@
 //! A console's work on results already there, on its pool: pages, exports, edits.
 
 use super::*;
+use kernel::sync::Locked;
 
 impl Inner {
     /// Result `id`'s next page: from its cursor, or its query run again over its result from
@@ -14,18 +15,18 @@ impl Inner {
             self.done();
             return;
         };
-        let cancel = self.cancel.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        let cancel = self.cancel.locked().clone();
         let mut session = match self.reuse() {
             Ok(session) => session,
             Err(e) => return self.result_failed(id, &e),
         };
         let limit = self.state().settings.fetch_limit;
         let at = self.runtime.now();
-        let mut sink = Collecting::new(self, Destination::Append(id), &statement, 0..0);
+        let mut sink = Collecting::new(self, Destination::Append(id), (&statement, 0..0));
         sink.current = Some(id);
         sink.sets.push(id);
         let result = match &more {
-            More::Cursor(token) => session.fetch(token, limit, &mut sink, &cancel),
+            More::Cursor(token) => session.fetch((token, limit), (&mut sink, &cancel)),
             _ => {
                 if !matches!(more, More::Rerun) {
                     drop(sink);
@@ -33,10 +34,10 @@ impl Inner {
                     return self.result_ended(id);
                 }
                 self.results().cursors_closed();
-                match self.wrapped(&statement, &view, Some(limit.saturating_add(1)), from) {
+                match self.wrapped(&statement, &view, (Some(limit.saturating_add(1)), from)) {
                     Ok(text) => {
                         let options = RunOptions { fetch_limit: limit, keep_cursor: false };
-                        session.run(&text, &options, &mut sink, &cancel)
+                        session.run((&text, &options), (&mut sink, &cancel))
                     }
                     Err(e) => Err(e),
                 }
@@ -89,7 +90,7 @@ impl Inner {
             self.done();
             return;
         };
-        let cancel = self.cancel.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        let cancel = self.cancel.locked().clone();
         let mut session = match self.reuse() {
             Ok(session) => session,
             Err(e) => return self.result_failed(id, &e),
@@ -97,7 +98,7 @@ impl Inner {
         self.results().cursors_closed();
         let limit = self.state().settings.fetch_limit;
         let prefix = prefix(&self.state().snapshot.place);
-        let text = match self.wrapped(&statement, view, Some(limit.saturating_add(1)), 0) {
+        let text = match self.wrapped(&statement, view, (Some(limit.saturating_add(1)), 0)) {
             Ok(text) => text,
             Err(e) => {
                 self.put_back(session);
@@ -107,9 +108,9 @@ impl Inner {
         self.log
             .push(self.line(LogKind::Statement, text.clone()).with_prefix(prefix).as_code("sql"));
         let at = self.runtime.now();
-        let mut sink = Collecting::new(self, Destination::Replace(id), &statement, 0..0);
+        let mut sink = Collecting::new(self, Destination::Replace(id), (&statement, 0..0));
         let options = RunOptions { fetch_limit: limit, keep_cursor: false };
-        let result = session.run(&text, &options, &mut sink, &cancel);
+        let result = session.run((&text, &options), (&mut sink, &cancel));
         let total = self.runtime.now().saturating_duration_since(at);
         let execution = sink.first.map_or(total, |f| f.saturating_duration_since(at));
         sink.flush();
@@ -157,8 +158,7 @@ impl Inner {
         &self,
         statement: &str,
         view: &ServerView,
-        limit: Option<u32>,
-        offset: u64,
+        (limit, offset): (Option<u32>, u64),
     ) -> Result<String, DbError> {
         let (dialect, flavor) = {
             let state = self.state();
@@ -167,7 +167,7 @@ impl Inner {
         // The session's own, else its source's (a driver's sessions may leave it to it).
         let dialect: Arc<dyn Dialect> =
             dialect.unwrap_or_else(|| database::console::dialect_for(flavor));
-        dialect.select_over(statement, view.filter.as_ref(), &view.order, limit, offset)
+        dialect.select_over(statement, (view.filter.as_ref(), &view.order), (limit, offset))
     }
 
     /// A result's read failed: said in the Output and on its tab.
@@ -192,59 +192,54 @@ impl Inner {
 
     /// Every row of a pure query's result (filtered and ordered as `request.view` says),
     /// run again and written as they come — never all of them in memory.
-    pub(super) fn export(self: &Arc<Self>, request: &ExportRequest, export: &ExportState) {
-        let end = |outcome: ExportOutcome| {
-            *export.outcome.lock().unwrap_or_else(PoisonError::into_inner) = Some(outcome);
-        };
+    pub(super) fn export(
+        self: &Arc<Self>,
+        request: &ExportRequest,
+        (cancel, rows): (&Cancel, &AtomicU64),
+    ) -> ExportOutcome {
+        let end = |outcome: ExportOutcome| outcome;
         let Some((statement, title)) =
             self.results().get(request.result).map(|s| (s.statement.clone(), s.title.clone()))
         else {
-            end(ExportOutcome::Failed(i18n::t("console.result_gone")));
             self.done();
-            return;
+            return end(ExportOutcome::Failed(i18n::t("console.result_gone")));
         };
         let mut session = match self.reuse() {
             Ok(session) => session,
             Err(e) => {
-                end(ExportOutcome::Failed(message(&e)));
                 self.done();
-                return;
+                return end(ExportOutcome::Failed(message(&e)));
             }
         };
         self.results().cursors_closed();
-        let text = match self.wrapped(&statement, &request.view, None, 0) {
+        let text = match self.wrapped(&statement, &request.view, (None, 0)) {
             Ok(text) => text,
             Err(e) => {
                 self.put_back(session);
-                end(ExportOutcome::Failed(message(&e)));
                 self.done();
-                return;
+                return end(ExportOutcome::Failed(message(&e)));
             }
         };
         let mut sink = match ExportSink::open(&request.target) {
             Ok(sink) => sink,
             Err(e) => {
                 self.put_back(session);
-                end(ExportOutcome::Failed(e.to_string()));
                 self.done();
-                return;
+                return end(ExportOutcome::Failed(e.to_string()));
             }
         };
         let table = title.rsplit('.').next().unwrap_or("result").to_owned();
         let mut writer = Writing {
             stream: ExportWriter::new(
-                &request.format,
-                &table,
-                &request.columns,
-                request.sql.clone(),
-                request.options,
+                (&request.format, request.sql.clone(), request.options),
+                (&table, &request.columns),
             ),
             sink: &mut sink,
             wanted: request.columns.iter().map(|c| c.name.clone()).collect(),
             at: Vec::new(),
             block: Vec::new(),
             error: None,
-            rows: &export.rows,
+            rows,
             wake: Arc::clone(self),
         };
         match writer.stream.begin() {
@@ -256,7 +251,7 @@ impl Inner {
             Err(why) => writer.error = Some(why),
         }
         let options = RunOptions { fetch_limit: u32::MAX, keep_cursor: false };
-        let result = session.run(&text, &options, &mut writer, &export.cancel);
+        let result = session.run((&text, &options), (&mut writer, cancel));
         writer.write_block();
         let text = writer.stream.is_text();
         let (mut error, written) = (writer.error.take(), writer.stream.written());
@@ -278,7 +273,7 @@ impl Inner {
                 sink.discard();
                 ExportOutcome::Cancelled
             }
-            (Ok(outcome), None) if outcome.stopped && export.cancel.is_cancelled() => {
+            (Ok(outcome), None) if outcome.stopped && cancel.is_cancelled() => {
                 sink.discard();
                 ExportOutcome::Cancelled
             }
@@ -288,12 +283,12 @@ impl Inner {
             }
             (Ok(_), None) => sink.complete(&finish, written, text),
         };
-        end(outcome);
         self.done();
+        end(outcome)
     }
 
     pub(super) fn close_cursor(self: &Arc<Self>, token: &CursorToken) {
-        let session = self.session.lock().unwrap_or_else(PoisonError::into_inner).take();
+        let session = self.session.locked().take();
         if let Some(mut session) = session {
             if let Err(e) = session.close_cursor(token) {
                 tracing::debug!(error = %e, "a console's cursor wasn't closed");
@@ -347,12 +342,12 @@ impl Inner {
             self.done();
             return;
         };
-        let cancel = self.cancel.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        let cancel = self.cancel.locked().clone();
         let read = self.reuse().and_then(|mut session| {
             let dialect = session
                 .dialect()
                 .unwrap_or_else(|| database::console::dialect_for(self.state().settings.flavor));
-            let read = whole_query(dialect.as_ref(), &editable, key, column).and_then(|sql| {
+            let read = whole_query(dialect.as_ref(), &editable, (key, column)).and_then(|sql| {
                 let mut first = FirstValue::default();
                 session.execute(&sql, &mut first, &cancel)?;
                 first.value.ok_or_else(|| DbError::Conflict(i18n::t("database.why_row_changed")))
@@ -371,7 +366,7 @@ impl Inner {
 
     /// A result's changes submitted (see [`Runner::submit`]), said in the Output.
     pub(super) fn submit(self: &Arc<Self>, job: &SubmitJob) {
-        let cancel = self.cancel.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        let cancel = self.cancel.locked().clone();
         let mut session = match self.reuse() {
             Ok(session) => session,
             Err(e) => return self.submitted(job, Err(e), false),
@@ -403,13 +398,17 @@ impl Inner {
             job.script.clone()
         };
         let log = &self.log;
-        let result = transaction::run(session.as_mut(), &script, &cancel, &mut |sql, e| {
-            log.push(LogLine::new(
-                self.runtime.clock(),
-                LogKind::Warning,
-                format!("{}: {}", sql::mask_secrets(sql, flavor), message(e)),
-            ));
-        });
+        let result = transaction::run(
+            session.as_mut(),
+            &script,
+            (&cancel, &mut |sql, e| {
+                log.push(LogLine::new(
+                    self.runtime.clock(),
+                    LogKind::Warning,
+                    format!("{}: {}", sql::mask_secrets(sql, flavor), message(e)),
+                ));
+            }),
+        );
         // Nothing of theirs is left in a transaction they opened.
         if result.is_err()
             && began
@@ -424,7 +423,7 @@ impl Inner {
             for (step, kind) in job.script.steps.iter().zip(&job.kinds) {
                 let index = state.executed;
                 state.executed += 1;
-                tx = tx.on_statement(index, *kind, true, job.tx, engine);
+                tx = tx.on_statement(index, (*kind, true), (job.tx, engine));
                 if inside {
                     state.tx_statements.push(sql::mask_secrets(&step.sql, flavor).into_owned());
                 }

@@ -105,7 +105,7 @@ pub(crate) fn headings(text: &str) -> Vec<Heading> {
             if let Some((level, title)) = atx(body) {
                 // The title is a part of the line: where it starts in it.
                 let text_at = start + (title.as_ptr() as usize - line.as_ptr() as usize);
-                out.push(heading(level, title, start, text_at, number));
+                out.push(heading((level, title), (start, text_at, number)));
                 previous = None;
                 continue;
             }
@@ -113,7 +113,7 @@ pub(crate) fn headings(text: &str) -> Vec<Heading> {
                 && let Some(level) = setext(body)
             {
                 let p_indent = p_line.len() - p_line.trim_start().len();
-                out.push(heading(level, p_line.trim(), p_start, p_start + p_indent, p_number));
+                out.push(heading((level, p_line.trim()), (p_start, p_start + p_indent, p_number)));
                 previous = None;
                 continue;
             }
@@ -129,7 +129,7 @@ pub(crate) fn headings(text: &str) -> Vec<Heading> {
     out
 }
 
-fn heading(level: u8, title: &str, start: usize, text_at: usize, line: u32) -> Heading {
+fn heading((level, title): (u8, &str), (start, text_at, line): (usize, usize, u32)) -> Heading {
     let title: String = title.split_whitespace().collect::<Vec<_>>().join(" ");
     let text = match title.char_indices().nth(MAX_NAME) {
         Some((cut, _)) => format!("{}…", &title[..cut]),

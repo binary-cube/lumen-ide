@@ -19,7 +19,7 @@ impl DocumentAssist for TemplateVars {
         "php-template-vars"
     }
 
-    fn languages(&self) -> &'static [&'static str] {
+    fn languages(&self) -> &[&'static str] {
         &["twig", "blade"]
     }
 
@@ -49,7 +49,7 @@ pub fn class_at(text: &str, offset: usize) -> Option<Target> {
             }
             // Read within the comment alone (a template has no class around it: `self`,
             // `static`, `parent` name nothing there).
-            return match crate::comment_places::type_place(body, word, at - start, 0) {
+            return match crate::comment_places::type_place((body, word), at - start, 0) {
                 CommentPlace::Code(Target::Class(name))
                     if ["self", "static", "parent", "this"]
                         .iter()

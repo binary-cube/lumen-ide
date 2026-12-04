@@ -15,7 +15,7 @@ pub(crate) fn scene_of(source: &str) -> Scene {
     let mut m = Measurer { text: &mut text, family: look.font.clone() };
     let mut scene = layout(&parsed.diagram, &look, &mut m);
     if let Some(title) = &parsed.meta.title {
-        titled(&mut scene, title, &look, &mut m);
+        titled(&mut scene, title, (&look, &mut m));
     }
     scene
 }
@@ -68,7 +68,7 @@ fn a_big_flowchart_is_laid_out_quickly() {
     let (cols, rows) = crate::tiles::grid(&r.scene, 2.0);
     let masks: usize = (0..rows)
         .flat_map(|y| (0..cols).map(move |x| (x, y)))
-        .map(|(x, y)| crate::tiles::tile(&r.scene, 2.0, x, y).len())
+        .map(|(x, y)| crate::tiles::tile(&r.scene, 2.0, (x, y)).len())
         .sum();
     assert!(masks > 0);
     let took = started.elapsed();

@@ -10,6 +10,8 @@ publish.workspace = true
 doctest = false
 
 [dependencies]
+lang-lua-domain.workspace = true
+lang-lua-infra.workspace = true
 extensions.workspace = true
 kernel.workspace = true
 languages.workspace = true

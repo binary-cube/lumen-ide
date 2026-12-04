@@ -1,0 +1,22 @@
+# The module's texts (see i18n::module_texts!): its sections here, the app's in the core.
+
+[sizes]
+menu = "Analizează mărimea"
+tab = "{name} · Mărimi"
+title = "Mărimi"
+refresh = "Reîmprospătează"
+measuring = "Se măsoară… {files} fișiere · {size}"
+measured = "{size} în {files, plural, one {# fișier} few {# fișiere} other {# de fișiere}} · măsurat {when} ({ago})"
+partial = "oprit la limita de intrări: nu e totul numărat"
+unreadable = "{count, plural, one {# folder necitit} few {# foldere necitite} other {# de foldere necitite}}"
+files = "{count, plural, one {# fișier} few {# fișiere} other {# de fișiere}}"
+other_folders = "încă {count, plural, one {# folder} few {# foldere} other {# de foldere}}"
+other_files = "încă {count, plural, one {# fișier} few {# fișiere} other {# de fișiere}}"
+empty = "Nu conține nimic"
+failed = "Nu poate fi citit"
+locate = "Selectează în arborele proiectului"
+open = "Deschide"
+reveal = "Arată în Finder"
+
+[command]
+folder_sizes_analyze = "Analizează mărimea"

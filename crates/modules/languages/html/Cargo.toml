@@ -10,6 +10,8 @@ publish.workspace = true
 doctest = false
 
 [dependencies]
+lang-html-domain.workspace = true
+lang-html-infra.workspace = true
 markup.workspace = true
 kernel.workspace = true
 extensions.workspace = true

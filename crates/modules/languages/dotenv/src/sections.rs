@@ -33,7 +33,7 @@ pub fn sections(text: &str, file: &EnvFile, rules: &[EnvSections]) -> Vec<Sectio
             EnvSections::Fenced { open, close, trail } => Some((open, close, trail)),
             EnvSections::KeyPrefix => None,
         })
-        .flat_map(|(open, close, trail)| fenced(text, file, open, close, trail))
+        .flat_map(|(open, close, trail)| fenced(text, file, ((open, close), trail)))
         .collect();
     let fenced_lines: Vec<(u32, u32)> = out.iter().map(|s| (s.first_line, s.last_line)).collect();
     let outside =
@@ -53,7 +53,11 @@ pub fn sections(text: &str, file: &EnvFile, rules: &[EnvSections]) -> Vec<Sectio
 }
 
 /// The blocks between `open label trail` and `close label trail` comments.
-fn fenced(text: &str, file: &EnvFile, open: &str, close: &str, trail: &str) -> Vec<Section> {
+fn fenced(
+    text: &str,
+    file: &EnvFile,
+    ((open, close), trail): ((&str, &str), &str),
+) -> Vec<Section> {
     let marker = |line: &Line, start: &str| -> Option<Range<usize>> {
         let LineKind::Comment { .. } = line.kind else { return None };
         let written = &text[line.span.clone()];

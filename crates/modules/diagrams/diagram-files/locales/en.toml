@@ -1,0 +1,14 @@
+# The module's texts (see i18n::module_texts!): its sections here, the app's in the core.
+
+[diagram_files]
+new_diagram = "New Diagram"
+new_folder = "New Folder"
+rename = "Rename…"
+move_to = "Move to Folder"
+cant_create = "The diagram can't be made: {reason}"
+delete = "Delete"
+window = "Diagrams"
+none = "No diagrams yet: they're kept in"
+
+[command]
+diagram_new = "New Diagram"

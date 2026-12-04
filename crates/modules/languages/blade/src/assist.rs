@@ -31,7 +31,7 @@ impl DocumentAssist for BladeAssist {
         "lang.blade"
     }
 
-    fn languages(&self) -> &'static [&'static str] {
+    fn languages(&self) -> &[&'static str] {
         &["blade"]
     }
 
@@ -54,8 +54,7 @@ impl DocumentAssist for BladeAssist {
                 suggest(
                     query,
                     visible.names.iter().map(String::as_str),
-                    CompletionKind::Variable,
-                    None,
+                    (CompletionKind::Variable, None),
                 )
             }
             BladePlace::Member { object } if object == "loop" => {

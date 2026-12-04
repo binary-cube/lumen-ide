@@ -36,10 +36,8 @@ pub fn bubble_layout(e: &EffectSpec, window: Rect, scale: f32) -> Vec<Bubble> {
 
 /// A bubble at `time`: its middle, how much it has swollen (popping) and how visible.
 pub fn bubble_at(
-    b: &Bubble,
-    e: &EffectSpec,
-    window: Rect,
-    scale: f32,
+    (b, e): (&Bubble, &EffectSpec),
+    (window, scale): (Rect, f32),
     time: f32,
 ) -> (Point, f32, f32) {
     let margin = 20.0 * scale;
@@ -93,13 +91,13 @@ impl BubblePainter {
             else {
                 continue;
             };
-            let (p, swell, alpha) = bubble_at(b, e, f.window, f.scale, f.time);
+            let (p, swell, alpha) = bubble_at((b, e), (f.window, f.scale), f.time);
             let (w, h) = (sprite.width as f32 * swell, sprite.height as f32 * swell);
-            let r = Rect::new(p.x - w / 2.0, p.y - h / 2.0, w, h);
+            let r = Rect::new((p.x - w / 2.0, p.y - h / 2.0), (w, h));
             if hidden(&r, f.covered) {
                 continue;
             }
-            push(layer, sprite, r, (e.opacity * 2.0 * alpha).min(1.0));
+            push(layer, (sprite, r), (e.opacity * 2.0 * alpha).min(1.0));
         }
     }
 
@@ -178,9 +176,9 @@ impl FireworkPainter {
                 && let Some(flash) = self.flashes.get(color_at)
             {
                 let (w, h) = (flash.width as f32, flash.height as f32);
-                let r = Rect::new(c.x - w / 2.0, c.y - h / 2.0, w, h);
+                let r = Rect::new((c.x - w / 2.0, c.y - h / 2.0), (w, h));
                 if !hidden(&r, f.covered) {
-                    push(layer, flash, r, e.opacity * 1.6 * (1.0 - age / 0.35));
+                    push(layer, (flash, r), e.opacity * 1.6 * (1.0 - age / 0.35));
                 }
             }
             let reach = (70.0 + 110.0 * e.size) * f.scale;
@@ -196,7 +194,7 @@ impl FireworkPainter {
                 let v = reach * (0.55 + 0.45 * hash(kk * 977 + i as u32 * 3));
                 let p =
                     Point::new(c.x + a.cos() * v * spread, c.y + a.sin() * v * spread + gravity);
-                let r = Rect::new(p.x - d, p.y - d, 2.0 * d, 2.0 * d);
+                let r = Rect::new((p.x - d, p.y - d), (2.0 * d, 2.0 * d));
                 if hidden(&r, f.covered) {
                     continue;
                 }
@@ -204,7 +202,7 @@ impl FireworkPainter {
                 let glint =
                     if life > 0.6 { 0.6 + 0.4 * (age * 30.0 + i as f32).sin().abs() } else { 1.0 };
                 let tint = if i % 3 == 0 { color.mix(Rgba::WHITE, 0.5) } else { color };
-                dot(layer, p, d, tint.with_alpha((e.opacity * 2.0 * fade * glint).min(1.0)));
+                dot(layer, (p, d), tint.with_alpha((e.opacity * 2.0 * fade * glint).min(1.0)));
             }
         }
     }
@@ -270,12 +268,12 @@ pub fn paint_streaks(e: &EffectSpec, f: &FxFrame<'_>, layer: &mut Layer) {
             let t = i as f32 / n as f32;
             let p = Point::new(head.x - dx * t * length, head.y - dy * t * length);
             let d = (2.2 - 1.6 * t) * f.scale;
-            let r = Rect::new(p.x - d, p.y - d, 2.0 * d, 2.0 * d);
+            let r = Rect::new((p.x - d, p.y - d), (2.0 * d, 2.0 * d));
             if hidden(&r, f.covered) {
                 continue;
             }
             let alpha = e.opacity * 2.0 * fade * (1.0 - t).powf(1.6);
-            dot(layer, p, d, color.mix(Rgba::WHITE, 0.6 * (1.0 - t)).with_alpha(alpha.min(1.0)));
+            dot(layer, (p, d), color.mix(Rgba::WHITE, 0.6 * (1.0 - t)).with_alpha(alpha.min(1.0)));
         }
     }
 }
@@ -321,7 +319,7 @@ impl WavePainter {
             .map(|(i, (w, h))| {
                 let c = e.colors[i % e.colors.len().max(1)];
                 let (tw, th) = ((w * WAVE_DETAIL).round() as u32, (h * WAVE_DETAIL).round() as u32);
-                image(art::wave_tile(tw, th, c, i as u32 + 1))
+                image(art::wave_tile((tw, th), c, i as u32 + 1))
             })
             .collect();
         self.art_key = Some(key);
@@ -338,9 +336,9 @@ impl WavePainter {
             let opacity = e.opacity * 2.0 * (1.0 - 0.25 * i as f32);
             let mut x = f.window.min_x() - offset;
             while x < f.window.max_x() {
-                let r = Rect::new(x, y, *w, *h);
+                let r = Rect::new((x, y), (*w, *h));
                 if !hidden(&r, f.covered) {
-                    push(layer, tile, r, opacity.min(1.0));
+                    push(layer, (tile, r), opacity.min(1.0));
                 }
                 x += w;
             }
@@ -393,10 +391,10 @@ pub fn paint_neon(e: &EffectSpec, f: &FxFrame<'_>, layer: &mut Layer) {
         }
         let c = c.with_alpha(alpha);
         let sides = [
-            Rect::new(w.min_x(), w.min_y(), w.size.width, width),
-            Rect::new(w.min_x(), w.max_y() - width, w.size.width, width),
-            Rect::new(w.min_x(), w.min_y() + width, width, w.size.height - 2.0 * width),
-            Rect::new(w.max_x() - width, w.min_y() + width, width, w.size.height - 2.0 * width),
+            Rect::new((w.min_x(), w.min_y()), (w.size.width, width)),
+            Rect::new((w.min_x(), w.max_y() - width), (w.size.width, width)),
+            Rect::new((w.min_x(), w.min_y() + width), (width, w.size.height - 2.0 * width)),
+            Rect::new((w.max_x() - width, w.min_y() + width), (width, w.size.height - 2.0 * width)),
         ];
         for r in sides {
             layer.quads.push(Quad::filled(r, c));

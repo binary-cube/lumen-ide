@@ -9,14 +9,8 @@
 //! the preview follows it as it's typed. Applying goes back through the port, and the
 //! whole refactoring can be undone at once.
 
-mod move_view;
-mod name_field;
-mod page;
-mod param_fields;
-mod plan_list;
-mod rename_view;
-mod signature_view;
-mod usages_view;
+mod application;
+mod views;
 
 use std::path::Path;
 use std::sync::Arc;
@@ -31,10 +25,10 @@ use workbench_model::{
     MenuPlace, MenuSection, MenuWhen, WorkbenchHost,
 };
 
-pub use move_view::{MoveData, MoveView};
-pub use rename_view::{EXTENSION, RenameData, RenameView};
-pub use signature_view::{SignatureData, SignatureView};
-pub use usages_view::{UsagesData, UsagesView};
+pub use views::move_view::{MoveData, MoveView};
+pub use views::rename_view::{EXTENSION, RenameData, RenameView};
+pub use views::signature_view::{SignatureData, SignatureView};
+pub use views::usages_view::{UsagesData, UsagesView};
 
 static MANIFEST: ModuleManifest = ModuleManifest {
     id: ModuleId::new_static("refactoring"),
@@ -134,21 +128,24 @@ impl Module for RefactoringModule {
         const EDITOR: &[MenuPlace] = &[MenuPlace::Editor];
         let offers = |feature| MenuWhen::Provides(feature);
         for item in [
-            ContextMenuItem::new(RENAME, EDITOR, MenuSection::Refactor, 10)
+            ContextMenuItem::new((RENAME, EDITOR), (MenuSection::Refactor, 10))
                 .when(offers(LanguageFeature::Rename)),
-            ContextMenuItem::new(CHANGE_SIGNATURE, EDITOR, MenuSection::Refactor, 20)
+            ContextMenuItem::new((CHANGE_SIGNATURE, EDITOR), (MenuSection::Refactor, 20))
                 .when(offers(LanguageFeature::ChangeSignature)),
-            ContextMenuItem::new(MOVE, EDITOR, MenuSection::Refactor, 30)
+            ContextMenuItem::new((MOVE, EDITOR), (MenuSection::Refactor, 30))
                 .when(offers(LanguageFeature::Move)),
-            ContextMenuItem::new(FIND_USAGES, EDITOR, MenuSection::Navigate, 20)
+            ContextMenuItem::new((FIND_USAGES, EDITOR), (MenuSection::Navigate, 20))
                 .when(offers(LanguageFeature::Navigation)),
-            // In the tree's, with its clipboard: where an entry goes.
+            // In the tree's, with its clipboard: where an entry goes (a file or a folder,
+            // never the project's own folder: plan 108).
             ContextMenuItem::new(
-                MOVE,
-                &[MenuPlace::TreeFile, MenuPlace::TreeFolder],
-                MenuSection::Clipboard,
-                40,
-            ),
+                (MOVE, &[MenuPlace::TreeFile, MenuPlace::TreeFolder]),
+                (MenuSection::Clipboard, 40),
+            )
+            .needs(workbench_model::Needs::kinds(&[
+                workbench_model::kinds::FILE,
+                workbench_model::kinds::FOLDER,
+            ])),
         ] {
             ctx.contribute(item);
         }
@@ -185,7 +182,7 @@ impl ViewerProvider for SignatureProvider {
 
     fn kind(&self, path: &Path) -> Option<ViewerKind> {
         path.extension()
-            .is_some_and(|e| e == signature_view::EXTENSION)
+            .is_some_and(|e| e == views::signature_view::EXTENSION)
             .then_some(ViewerKind::Replace)
     }
 
@@ -204,7 +201,9 @@ impl ViewerProvider for UsagesProvider {
     }
 
     fn kind(&self, path: &Path) -> Option<ViewerKind> {
-        path.extension().is_some_and(|e| e == usages_view::EXTENSION).then_some(ViewerKind::Replace)
+        path.extension()
+            .is_some_and(|e| e == views::usages_view::EXTENSION)
+            .then_some(ViewerKind::Replace)
     }
 
     fn open(&self, _path: &Path) -> std::io::Result<Box<dyn Viewer>> {
@@ -222,7 +221,9 @@ impl ViewerProvider for MoveProvider {
     }
 
     fn kind(&self, path: &Path) -> Option<ViewerKind> {
-        path.extension().is_some_and(|e| e == move_view::EXTENSION).then_some(ViewerKind::Replace)
+        path.extension()
+            .is_some_and(|e| e == views::move_view::EXTENSION)
+            .then_some(ViewerKind::Replace)
     }
 
     fn open(&self, _path: &Path) -> std::io::Result<Box<dyn Viewer>> {
@@ -271,7 +272,7 @@ impl FileRefactoring for Files {
 fn open_move(host: &mut dyn WorkbenchHost, context: refactor::moving::MoveContext) -> bool {
     let name = context.target.name().to_string_lossy().into_owned();
     let title = tr!("refactor.move_tab", name = name.as_str());
-    host.open_view_below(&title, move_view::EXTENSION, &MoveData { context })
+    host.open_view_below(&title, views::move_view::EXTENSION, &MoveData { context })
 }
 
 /// Move: the file / folder the command is for (the tree's, or the active file), with its
@@ -308,7 +309,7 @@ impl CommandHandler for FindUsages {
         match host.usages_at_cursor() {
             Ok(context) => {
                 let title = tr!("refactor.usages_tab", name = context.target.name.as_str());
-                host.open_view_below(&title, usages_view::EXTENSION, &UsagesData { context })
+                host.open_view_below(&title, views::usages_view::EXTENSION, &UsagesData { context })
             }
             Err(why) => {
                 host.notify(workbench_model::Notification::info(why));
@@ -329,7 +330,11 @@ impl CommandHandler for ChangeSignature {
         match host.change_signature_at_cursor() {
             Ok(context) => {
                 let title = tr!("refactor.signature_tab", name = context.target.name.as_str());
-                host.open_view_below(&title, signature_view::EXTENSION, &SignatureData { context })
+                host.open_view_below(
+                    &title,
+                    views::signature_view::EXTENSION,
+                    &SignatureData { context },
+                )
             }
             Err(why) => {
                 host.notify(workbench_model::Notification::info(why));
@@ -374,6 +379,9 @@ impl CommandHandler for Undo {
         true
     }
 }
+
+// Its texts: `locales/{ro,en}.toml`.
+i18n::module_texts!();
 
 #[cfg(test)]
 #[path = "../tests/unit/lib.rs"]

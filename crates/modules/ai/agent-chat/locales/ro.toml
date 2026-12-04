@@ -1,0 +1,18 @@
+# The module's texts (see i18n::module_texts!): its sections here, the app's in the core.
+
+[chat]
+starting = "pornește…"
+opening = "deschide sesiunea…"
+working = "lucrează…"
+ready = "gata"
+not_resumed = "agentul nu poate relua sesiunea: s-a deschis una nouă"
+ended = "sesiunea s-a încheiat"
+missing = "fața grafică are nevoie de adaptorul lui ACP"
+missing_detail = "Instalează adaptorul ACP al agentului, apoi deschide din nou"
+install = "Instalează adaptorul"
+install_tab = "Adaptor ACP"
+terminal = "Terminal"
+placeholder = "Scrie un mesaj… (↵ trimite, Esc oprește)"
+permission = "Agentul cere voie"
+before = "înainte"
+proposed = "propus"

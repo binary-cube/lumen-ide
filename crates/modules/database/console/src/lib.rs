@@ -2,7 +2,7 @@
 //! file of the project's own folder (`consoles/<source>/<name>.sql`, listed in
 //! `consoles/consoles.toml` — [`consoles`]), so the editor gives it everything it has
 //! (undo, find, multiple cursors, saving, local history), with a bar above it
-//! ([`bar::ConsoleBar`], through the generic [`ui_components::editor_toolbar`]):
+//! ([`views::bar::ConsoleBar`], through the generic [`ui_components::editor_toolbar`]):
 //! ▶ Run, its options and Explain, the history, the parameters, `Tx: Auto`,
 //! ■ Stop, Playground / Script, the settings, the Services window's toggle, and the database
 //! and schema it runs on. Its tab is `console [source]`, with the driver's icon and the
@@ -39,36 +39,28 @@
 //! and is checked from the source's schema and is laid out by its dialect, as a console;
 //! detached, it's a plain SQL file again.
 
-mod answer_slot;
+mod views;
+pub use views::{
+    bar, confirm, file_bar, history_view, jump, lent_rows, listing, params, rename, result_panes,
+    result_source, result_view, results_tab,
+};
+mod application;
 pub mod assist;
-pub mod bar;
 pub mod checks;
 pub mod commands;
-pub mod confirm;
 pub mod consoles;
 pub mod edit;
-mod field;
-pub mod file_bar;
 pub mod history;
-pub mod history_view;
-pub mod jump;
 pub mod layout;
-pub mod lent_rows;
-pub mod listing;
-pub mod params;
 pub mod profile;
 pub mod provider;
-pub mod rename;
-pub mod result_panes;
-pub mod result_source;
-pub mod result_view;
 pub mod results;
-pub mod results_tab;
 pub mod runner;
 pub mod runtime;
 pub mod schema;
 pub mod services;
 pub mod settings;
+pub mod targets;
 
 use std::sync::Arc;
 
@@ -245,6 +237,7 @@ impl Module for DatabaseConsoleModule {
     }
 
     fn activate(&self, ctx: &mut ModuleContext<'_>) -> Result<(), ModuleError> {
+        targets::contribute(ctx);
         // Its threads: the consoles' statements, and the watch closing the idle ones.
         ctx.contribute(workbench_model::ModuleThreads(&[
             "db-console",
@@ -264,18 +257,24 @@ impl Module for DatabaseConsoleModule {
         ctx.contribute::<Arc<dyn SettingsContribution>>(Arc::new(settings::ProfileSettings));
         // Its confirmation and its parameters (modals of its own).
         ctx.contribute::<Arc<dyn ui_components::ViewerProvider>>(Arc::new(
-            confirm::ConfirmProvider,
+            views::confirm::ConfirmProvider,
         ));
         ctx.contribute::<Arc<dyn ui_components::ViewerProvider>>(Arc::new(
-            results_tab::ResultsProvider,
+            views::results_tab::ResultsProvider,
         ));
-        ctx.contribute::<Arc<dyn ui_components::ViewerProvider>>(Arc::new(params::ParamsProvider));
+        ctx.contribute::<Arc<dyn ui_components::ViewerProvider>>(Arc::new(
+            views::params::ParamsProvider,
+        ));
         // Its history, its consoles' popover and their renaming (views of its own).
         ctx.contribute::<Arc<dyn ui_components::ViewerProvider>>(Arc::new(
-            history_view::HistoryProvider,
+            views::history_view::HistoryProvider,
         ));
-        ctx.contribute::<Arc<dyn ui_components::ViewerProvider>>(Arc::new(jump::JumpProvider));
-        ctx.contribute::<Arc<dyn ui_components::ViewerProvider>>(Arc::new(rename::RenameProvider));
+        ctx.contribute::<Arc<dyn ui_components::ViewerProvider>>(Arc::new(
+            views::jump::JumpProvider { files: Arc::new(database_console_infra::LocalFiles) },
+        ));
+        ctx.contribute::<Arc<dyn ui_components::ViewerProvider>>(Arc::new(
+            views::rename::RenameProvider,
+        ));
         // A profile in an editor tab of its own (`view-profile`), and its actions.
         ctx.contribute::<Arc<dyn ui_components::ViewerProvider>>(Arc::new(
             profile::ProfileViewProvider,
@@ -331,16 +330,16 @@ pub fn menu_items() -> Vec<workbench_model::ContextMenuItem> {
     use workbench_model::{ContextMenuItem as Item, MenuPlace, MenuSection, MenuWhen};
     const EDITOR: &[MenuPlace] = &[MenuPlace::Editor];
     vec![
-        Item::new(RUN, EDITOR, MenuSection::Run, 10),
-        Item::new(RUN_SCRIPT, EDITOR, MenuSection::Run, 20),
-        Item::new(EXPLAIN, EDITOR, MenuSection::Run, 30),
-        Item::new(ATTACH, EDITOR, MenuSection::Run, 40),
-        Item::new(DETACH, EDITOR, MenuSection::Run, 50),
+        Item::new((RUN, EDITOR), (MenuSection::Run, 10)),
+        Item::new((RUN_SCRIPT, EDITOR), (MenuSection::Run, 20)),
+        Item::new((EXPLAIN, EDITOR), (MenuSection::Run, 30)),
+        Item::new((ATTACH, EDITOR), (MenuSection::Run, 40)),
+        Item::new((DETACH, EDITOR), (MenuSection::Run, 50)),
         // Its names resolve through its source's schema (a table, a column, an alias).
-        Item::new(workbench_model::GOTO_DECLARATION, EDITOR, MenuSection::Navigate, 10)
+        Item::new((workbench_model::GOTO_DECLARATION, EDITOR), (MenuSection::Navigate, 10))
             .when(MenuWhen::With(EXPLAIN)),
-        Item::new(JUMP, EDITOR, MenuSection::Navigate, 40).when(MenuWhen::With(EXPLAIN)),
-        Item::new(OPEN_IN_SERVICES, EDITOR, MenuSection::Navigate, 50),
+        Item::new((JUMP, EDITOR), (MenuSection::Navigate, 40)).when(MenuWhen::With(EXPLAIN)),
+        Item::new((OPEN_IN_SERVICES, EDITOR), (MenuSection::Navigate, 50)),
     ]
 }
 
@@ -387,6 +386,9 @@ impl ResourceReporter for ConsolesResources {
 #[cfg(test)]
 #[path = "../tests/unit/fake.rs"]
 mod fake;
+
+// Its texts: `locales/{ro,en}.toml`.
+i18n::module_texts!();
 
 #[cfg(test)]
 #[path = "../tests/unit/lib.rs"]

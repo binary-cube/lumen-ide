@@ -1,0 +1,29 @@
+# The module's texts (see i18n::module_texts!): its sections here, the app's in the core.
+
+[compare]
+comparing = "Comparing…"
+save_to = "Save to {name}"
+selection = "selection"
+clipboard_empty = "The clipboard has no text to compare"
+changes = "{count, plural, =0 {The files are identical} one {# difference} other {# differences}}"
+conflicts_left = "{count, plural, one {one conflict to choose} other {# conflicts to choose}}"
+resolved = "No conflict left: save the result"
+resolved_written = "Resolved and saved"
+by_hand = "Write by Hand"
+diff = "Differences"
+all_left = "All from left"
+all_right = "All from right"
+write_to = "Write to"
+left = "left"
+right = "right"
+both = "both"
+none = "none"
+active_file = "Active File"
+
+[command]
+compare_next = "Next Change"
+compare_previous = "Previous Change"
+compare_take_left = "Take Left"
+compare_take_right = "Take Right"
+compare_merge = "Compose Mode"
+tree_compare_with_active = "Compare with Active File"

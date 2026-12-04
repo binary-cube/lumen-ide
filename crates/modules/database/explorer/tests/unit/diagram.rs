@@ -49,10 +49,10 @@ fn read(
         flag.store(true, Ordering::SeqCst);
         out
     });
-    while !done.load(Ordering::SeqCst) {
+    kernel::eventually::surely("the read", Duration::from_secs(10), || {
         manual.run_all();
-        std::thread::sleep(Duration::from_millis(2));
-    }
+        done.load(Ordering::SeqCst)
+    });
     let out = reader.join().unwrap();
     if out.is_ok() {
         assert_eq!(seen.lock().unwrap().last(), Some(&(2, 2)), "its progress, to the end");
@@ -62,10 +62,8 @@ fn read(
 
 fn sessions(manual: &Manual) -> Arc<Sessions> {
     Sessions::new(
-        ProjectId::new(),
-        Path::new("/projects/shop"),
-        EventBus::new(),
-        manual.runtime(),
+        (ProjectId::new(), Path::new("/projects/shop")),
+        (EventBus::new(), manual.runtime()),
         None,
     )
 }
@@ -77,7 +75,7 @@ fn every_tables_structure_is_read_through_the_sources_worker() {
     let driver = FakeDriver::new(shop(), true);
     let source = DataSource::new("shop", "fake", Scope::Project);
     let worker = sessions.open(&source, Arc::new(driver.clone()), Secret::default());
-    let access = Arc::new(SourceSchema::new(&sessions, source.id, "shop".into(), worker, None));
+    let access = Arc::new(SourceSchema::new(&sessions, (source.id, "shop".into()), (worker, None)));
     let tables = read(Arc::clone(&access), &manual, Cancel::default()).unwrap();
     let names: Vec<&str> = tables.iter().map(|(t, _)| t.table.name.as_str()).collect();
     assert_eq!(names, ["users", "orders"]);
@@ -94,7 +92,7 @@ fn a_read_cancelled_stops() {
     let driver = FakeDriver::new(shop(), true);
     let source = DataSource::new("shop", "fake", Scope::Project);
     let worker = sessions.open(&source, Arc::new(driver), Secret::default());
-    let access = Arc::new(SourceSchema::new(&sessions, source.id, "shop".into(), worker, None));
+    let access = Arc::new(SourceSchema::new(&sessions, (source.id, "shop".into()), (worker, None)));
     let cancel = Cancel::default();
     cancel.cancel();
     assert_eq!(read(access, &manual, cancel), Err(DbError::Cancelled));
@@ -111,18 +109,16 @@ fn a_table_opens_in_the_files_view_or_the_sources() {
     let file = PathBuf::from("/projects/shop/shop.db");
     let access = SourceSchema::new(
         &sessions,
-        source.id,
-        "shop".into(),
-        worker.clone(),
-        Some((file.clone(), None)),
+        (source.id, "shop".into()),
+        (worker.clone(), Some((file.clone(), None))),
     );
     assert_eq!(
         access.open(&orders),
-        Some(Opening::File(file, crate::view::rows_of(orders.clone(), None)))
+        Some(Opening::File(file, crate::views::data::rows_of(orders.clone(), None)))
     );
-    let access = SourceSchema::new(&sessions, source.id, "shop".into(), worker, None);
+    let access = SourceSchema::new(&sessions, (source.id, "shop".into()), (worker, None));
     let Some(Opening::View(view)) = access.open(&orders) else { panic!("a view") };
-    let open = view.data.downcast_ref::<crate::view::OpenSource>().unwrap();
+    let open = view.data.downcast_ref::<crate::views::data::OpenSource>().unwrap();
     assert_eq!((open.source, open.table.clone()), (source.id, Some(orders)));
 }
 
@@ -138,10 +134,8 @@ fn a_file_s_diagram_follows_its_rename() {
     let file = PathBuf::from("/projects/shop/shop.db");
     let access = SourceSchema::new(
         &sessions,
-        source.id,
-        "shop.db".into(),
-        worker,
-        Some((file.clone(), None)),
+        (source.id, "shop.db".into()),
+        (worker, Some((file.clone(), None))),
     );
     let to = PathBuf::from("/projects/shop/data/orders.db");
     sessions.events().publish(&workspace::events::FileRenamed { from: file, to: to.clone() });
@@ -149,7 +143,7 @@ fn a_file_s_diagram_follows_its_rename() {
     let orders = TableRef::new("orders");
     assert_eq!(
         access.open(&orders),
-        Some(Opening::File(to, crate::view::rows_of(orders.clone(), None)))
+        Some(Opening::File(to, crate::views::data::rows_of(orders.clone(), None)))
     );
 }
 
@@ -180,7 +174,7 @@ fn decisions_are_kept_with_a_configured_source() {
     let source = DataSource::new("shop", "fake", Scope::Project);
     sessions.catalog().add(source.clone()).unwrap();
     let worker = sessions.open(&source, Arc::new(FakeDriver::new(shop(), true)), Secret::default());
-    let access = SourceSchema::new(&sessions, source.id, "shop".into(), worker, None);
+    let access = SourceSchema::new(&sessions, (source.id, "shop".into()), (worker, None));
     assert_eq!(access.notes(), RelationNotes::default());
     access.set_notes(accepted());
     assert_eq!(sessions.catalog().get(source.id).unwrap().relations, accepted());
@@ -201,10 +195,8 @@ fn a_file_shown_by_itself_becomes_a_source_once_a_relation_is_decided() {
     let id = worker.source().id;
     let access = SourceSchema::new(
         &sessions,
-        id,
-        "shop.db".into(),
-        worker,
-        Some((file.clone(), Some(lease))),
+        (id, "shop.db".into()),
+        (worker, Some((file.clone(), Some(lease)))),
     );
     // Only which relations are shown: kept in memory, nothing added.
     let shown = RelationNotes {

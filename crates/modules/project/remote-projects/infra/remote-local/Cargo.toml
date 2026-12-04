@@ -1,0 +1,18 @@
+[package]
+name = "remote-local"
+description = "The remote projects' local side: the local folders listed (to suggest one while a path is typed), implementing the module's domain's port."
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+remote-projects-domain.workspace = true
+dirs.workspace = true
+files.workspace = true
+kernel.workspace = true
+
+[lints]
+workspace = true

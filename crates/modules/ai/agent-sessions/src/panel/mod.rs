@@ -19,17 +19,19 @@
 //! asked ("refresh"), and again when it's shown after a while (their stamps kept by each
 //! agent: a list asked again reads only what changed). Hidden, it reads nothing.
 
+use kernel::sync::Locked;
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::Receiver;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use agents::{AgentProvider, AgentSession};
 use contracts::agents::OpenAgentChat;
 use contracts::terminal::{RunInTerminal, TerminalPlace};
 
+use crate::application::sessions_read::{ReadAsked, ReadMessage, SessionsRead};
 use crate::favorites::Mark;
 use crate::folders::Folder;
+use reactive::{Seen, Store};
 
 mod filter;
 mod frame;
@@ -50,7 +52,7 @@ use ui_kit::TextInput;
 /// through.
 const FIRST: usize = 20;
 const MORE: usize = 30;
-const SEARCHED: usize = 1_000;
+pub(crate) use crate::application::sessions_read::SEARCHED;
 /// The agents' filter's width at most (logical pixels), beside the search.
 const FILTER_W: f32 = 120.0;
 /// The search field's height and its margins (logical pixels), as the project panel's.
@@ -99,6 +101,7 @@ const COPY_WHAT: [(&str, &str); 4] = [
 ];
 
 /// The agent "+" starts: the last one chosen (none yet: the first installed).
+// process-wide: the user's last choice in this run, the same for every window.
 static CHOSEN: Mutex<Option<&'static str>> = Mutex::new(None);
 
 /// What's renamed in its row: a session (its agent, its id), or a folder (its id).
@@ -149,20 +152,6 @@ const MOVE_NEW: &str = "move-new";
 const FOLDER_RENAME: &str = "folder-rename";
 const FOLDER_DELETE: &str = "folder-delete";
 
-/// What a read found: the sessions (newest first), and whether there were more.
-struct Found {
-    sessions: Vec<AgentSession>,
-    more: bool,
-    /// Favorites newly found missing (their sessions gone): the user told once.
-    told: Vec<crate::favorites::Favorite>,
-}
-
-/// A read going on: for how many, and its answer.
-struct Reading {
-    limit: usize,
-    rx: Receiver<Found>,
-}
-
 pub struct SessionsPanel {
     root: Option<PathBuf>,
     sessions: Vec<AgentSession>,
@@ -172,7 +161,9 @@ pub struct SessionsPanel {
     read_at: Option<Instant>,
     /// The follower's changes as last seen ([`crate::follow::changes`]): more, read again.
     followed: u64,
-    reading: Option<Reading>,
+    /// The sessions' read (its model), and what it found taken once.
+    reading: Store<SessionsRead>,
+    read_seen: Seen,
     waker: Option<Arc<dyn Fn() + Send + Sync>>,
     list: Rect,
     scroll: f32,
@@ -208,8 +199,10 @@ pub struct SessionsPanel {
     /// "Show more…" (the row after the last).
     more_rect: Option<Rect>,
     action: Option<ToolPanelAction>,
-    /// The agents asked for (tests: their own; else every one registered).
+    /// The agents asked for (tests: their own; else the load's, given by the app).
     agents: Option<Vec<Arc<dyn AgentProvider>>>,
+    /// The agents not hosted yet, shown greyed out (the load's; tests: none).
+    planned: Vec<agents::PlannedAgent>,
     /// Whether conversations are shown (tests: said; else asked of who answers).
     chats: Option<bool>,
     /// The session a right click was on (its agent and its id: the list may be read again
@@ -270,7 +263,8 @@ impl Default for SessionsPanel {
             limit: FIRST,
             read_at: None,
             followed: 0,
-            reading: None,
+            reading: Store::default(),
+            read_seen: Seen::new(),
             waker: None,
             list: Rect::default(),
             scroll: 0.0,
@@ -294,6 +288,7 @@ impl Default for SessionsPanel {
             more_rect: None,
             action: None,
             agents: None,
+            planned: Vec::new(),
             chats: None,
             menu_on: None,
             query: SearchField::default(),
@@ -333,49 +328,7 @@ impl std::fmt::Debug for SessionsPanel {
     }
 }
 
-fn now() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
-}
-
-/// Every agent's sessions in `root`, the most recently active first, at most `limit` (and
-/// whether there were more).
-fn gather(
-    agents: &[Arc<dyn AgentProvider>],
-    root: &Path,
-    limit: usize,
-    project: Option<kernel::ProjectId>,
-) -> Found {
-    // Each agent looked for again first (installed meanwhile; its launches ready for a
-    // click, which reads nothing).
-    for agent in agents {
-        let _ = agent.detect();
-    }
-    // The project's favorites: each found among all of its sessions (shown though older
-    // than the list), or marked missing — one read for both, as many as either needs.
-    let favorites = project.map_or_else(Vec::new, |project| {
-        crate::favorites::load(project);
-        crate::favorites::list(project).1
-    });
-    let want = if favorites.is_empty() { limit.saturating_add(1) } else { SEARCHED.max(limit + 1) };
-    let mut all: Vec<AgentSession> = agents.iter().flat_map(|a| a.sessions(root, want)).collect();
-    all.sort_by_key(|s| std::cmp::Reverse(s.active));
-    let more = all.len() > limit;
-    let mut told = Vec::new();
-    if let Some(project) = project
-        && !favorites.is_empty()
-    {
-        let found: Vec<(&str, &str)> = all.iter().map(|s| (s.agent, s.id.as_str())).collect();
-        told = crate::favorites::seen(project, &found);
-    }
-    let older = all.split_off(limit.min(all.len()));
-    let mut sessions = all;
-    sessions.extend(
-        older.into_iter().filter(|s| favorites.iter().any(|f| f.agent == s.agent && f.id == s.id)),
-    );
-    Found { sessions, more, told }
-}
+use kernel::clock::unix_now as now;
 
 impl SessionsPanel {
     /// With these agents instead of the registered ones (tests).
@@ -384,31 +337,29 @@ impl SessionsPanel {
     }
 
     fn agents(&self) -> Vec<Arc<dyn AgentProvider>> {
-        self.agents.clone().unwrap_or_else(agents::providers)
+        self.agents.clone().unwrap_or_default()
     }
 
     /// The sessions read again on a worker (unless a read for as many goes on).
     fn read(&mut self) {
         let Some(root) = self.root.clone() else { return };
-        if self.reading.as_ref().is_some_and(|r| r.limit == self.limit) {
+        if self.reading.model().reading == Some(self.limit) {
             return;
         }
-        let (agents, limit, waker) = (self.agents(), self.limit, self.waker.clone());
-        let project = self.project;
-        let (tx, rx) = std::sync::mpsc::channel();
-        kernel::work::run("agent-sessions", move || {
-            let _ = tx.send(gather(&agents, &root, limit, project));
-            if let Some(wake) = waker {
-                wake();
-            }
-        });
-        self.reading = Some(Reading { limit, rx });
+        let asked =
+            ReadAsked { agents: self.agents(), root, limit: self.limit, project: self.project };
+        self.reading.set_waker(&self.waker);
+        self.reading.send(ReadMessage::Read(asked));
+        self.reading.drain();
     }
 
     /// What a read found, taken in: `true` if it came.
     fn take_read(&mut self) -> bool {
-        let Some(reading) = &self.reading else { return false };
-        let Ok(found) = reading.rx.try_recv() else { return false };
+        self.reading.drain();
+        if !self.read_seen.changed(self.reading.model().found.stamp()) {
+            return false;
+        }
+        let Some(found) = self.reading.model().found.get().clone() else { return false };
         self.sessions = found.sessions;
         // A title given here shows until the agent's files say it.
         self.retitled.retain(|(agent, id, title)| {
@@ -429,7 +380,6 @@ impl SessionsPanel {
         self.generation += 1;
         self.icons = self.agents().iter().map(|a| (a.id(), a.icon())).collect();
         self.read_at = Some(Instant::now());
-        self.reading = None;
         true
     }
 
@@ -526,7 +476,7 @@ impl SessionsPanel {
         if let Some(project) = self.project
             && self.marked.get(i).and_then(Option::as_ref).is_some_and(|m| m.unread)
         {
-            crate::favorites::mark(project, session.agent, &session.id, |m| m.unread = false);
+            crate::favorites::mark((project, session.agent, &session.id), |m| m.unread = false);
         }
         if !terminal && self.chats() {
             self.open_chat(agent.id(), Some(session.id.clone()), session.title);
@@ -538,11 +488,8 @@ impl SessionsPanel {
             .unwrap_or_else(|| format!("{}-{}", agent.id(), session.id));
         let folder = session.folder.clone();
         crate::follow::follow(
-            key.clone(),
-            agent.id(),
-            Some(session.id.clone()),
-            folder,
-            session.title.clone(),
+            (key.clone(), crate::follow::Agent(Arc::clone(&agent)), Some(session.id.clone())),
+            (folder, session.title.clone()),
         );
         self.run_in_terminal(agent.resume(&session), (key, session.title.clone()), agent.icon());
     }
@@ -554,9 +501,12 @@ impl SessionsPanel {
         // A new session has no id yet: one of its tab's own (its id taken when its file
         // appears).
         let key = format!("{}-new-{:x}", agent.id(), kernel::id::new_uuid());
-        crate::follow::follow(key.clone(), agent.id(), None, root.clone(), title.clone());
+        crate::follow::follow(
+            (key.clone(), crate::follow::Agent(Arc::clone(agent)), None),
+            (root.clone(), title.clone()),
+        );
         self.run_in_terminal(agent.new_session(&root), (key, title), agent.icon());
-        *lock(&CHOSEN) = Some(agent.id());
+        *CHOSEN.locked() = Some(agent.id());
         // Its file appears once it's written: read again a little later, when shown.
         self.read_at = None;
     }
@@ -569,7 +519,7 @@ fn session_file(session: Option<&AgentSession>) -> Option<&Path> {
 
 /// `r` grown by `by` on every side (a small target easier to hit).
 fn around(r: Rect, by: f32) -> Rect {
-    Rect::new(r.min_x() - by, r.min_y() - by, r.size.width + 2.0 * by, r.size.height + 2.0 * by)
+    Rect::new((r.min_x() - by, r.min_y() - by), (r.size.width + 2.0 * by, r.size.height + 2.0 * by))
 }
 
 /// A row's star: a session's (by its index), or a missing favorite's (by its place).
@@ -600,7 +550,7 @@ impl SessionsPanel {
                 (f.agent.clone(), f.id.clone(), f.title.clone())
             }
         };
-        crate::favorites::toggle(project, &agent, &id, &title);
+        crate::favorites::toggle((project, &agent, &id), &title);
         true
     }
 
@@ -612,7 +562,7 @@ impl SessionsPanel {
     /// The agent "+" starts: the one chosen last, if it's installed; else the first that is.
     fn chosen(&self) -> Option<Arc<dyn AgentProvider>> {
         let agents = self.agents();
-        let chosen = *lock(&CHOSEN);
+        let chosen = *CHOSEN.locked();
         let installed = |a: &&Arc<dyn AgentProvider>| a.installed();
         chosen
             .and_then(|id| agents.iter().filter(installed).find(|a| a.id() == id))
@@ -715,10 +665,6 @@ impl SessionsPanel {
 }
 
 /// The poison-proof lock (kept here for the title counter).
-pub(crate) fn lock<T>(m: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
 /// Whether session `agent` / `id`'s "Put to Sleep" row shows, and greyed out (the tests).
 #[cfg(test)]
 pub(crate) fn sleep_row_for_tests(agent: &str, id: &str) -> Option<bool> {

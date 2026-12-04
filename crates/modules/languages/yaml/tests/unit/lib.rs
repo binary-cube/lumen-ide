@@ -30,3 +30,23 @@ fn yaml_language_server_is_described_offline() {
         assert!(prefixes.iter().any(|p| url.starts_with(p)), "{url}");
     }
 }
+
+/// Its servers as described (`SERVERS`), read with the contract's own rules.
+fn described() -> Vec<code_intelligence::servers::described::ServerSpec> {
+    code_intelligence::servers::described::parse(SERVERS.toml, SERVERS.module).unwrap()
+}
+
+/// Its server: asked for its schemas only through the app, which has them all (each under a
+/// folder it may read), never from the schema store.
+#[test]
+fn its_server_is_described() {
+    let yaml = described().remove(0);
+    assert_eq!(yaml.name, "yaml-language-server");
+    assert_eq!(yaml.on_initialized, ["yaml/registerContentRequest"]);
+    assert_eq!(yaml.settings["yaml"]["schemaStore"]["enable"].as_bool(), Some(false));
+    let schemas = yaml.settings["yaml"]["schemas"].as_object().unwrap();
+    assert!(schemas.len() >= 5);
+    for url in schemas.keys() {
+        assert!(yaml.contents.keys().any(|prefix| url.starts_with(prefix.as_str())), "{url}");
+    }
+}

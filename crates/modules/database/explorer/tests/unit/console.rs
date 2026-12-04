@@ -17,13 +17,13 @@ struct Setup {
 
 impl Drop for Setup {
     fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.root);
+        kernel::scratch::remove_all(&self.root);
     }
 }
 
 fn setup(name: &str) -> Setup {
     let root = std::env::temp_dir().join(format!("explorer-console-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
+    kernel::scratch::remove_all(&root);
     std::fs::create_dir_all(&root).unwrap();
     let mut target = Target {
         database: root.join("shop.db").to_string_lossy().into_owned(),
@@ -36,7 +36,8 @@ fn setup(name: &str) -> Setup {
         .unwrap();
     std::fs::write(root.join("people.csv"), "id,name\n1,ana\n").unwrap();
     let manual = Manual::new();
-    let sessions = Sessions::new(ProjectId::new(), &root, EventBus::new(), manual.runtime(), None);
+    let sessions =
+        Sessions::new((ProjectId::new(), &root), (EventBus::new(), manual.runtime()), None);
     sessions.set_drivers(Arc::new(|id| -> Option<Arc<dyn Driver>> {
         match id {
             "sqlite" => Some(Arc::new(db_sqlite::SqliteDriver)),

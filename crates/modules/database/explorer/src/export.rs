@@ -12,8 +12,9 @@
 //! removed and the target is left as it was. A small result can go to the clipboard
 //! instead (at most [`CLIPBOARD_ROWS`] rows).
 
+use kernel::sync::Locked;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, PoisonError, Weak};
+use std::sync::{Arc, Mutex, Weak};
 
 use database::{DbError, Filter, Order, Page, Rows, TableRef};
 use ui_components::data_grid::GridColumn;
@@ -113,10 +114,8 @@ impl Export {
     /// as it goes and when it ends; `log` records it as an operation.
     pub fn start(
         worker: &SessionWorker,
-        runtime: Runtime,
-        request: ExportRequest,
-        wake: Arc<dyn Fn() + Send + Sync>,
-        log: Option<Arc<dyn ActivityLog>>,
+        (runtime, request): (Runtime, ExportRequest),
+        (wake, log): (kernel::Wake, Option<Arc<dyn ActivityLog>>),
     ) -> Self {
         let stream = writer(&request, &request.columns);
         let activity = log.map(|log| {
@@ -125,11 +124,8 @@ impl Export {
                 Target::Clipboard => request.table.name.clone(),
             };
             let id = log.activities().start(
-                log.project(),
-                ActivityKind::Export,
-                subject,
-                ActivityUnit::Rows,
-                request.total,
+                (log.project(), ActivityKind::Export),
+                (subject, ActivityUnit::Rows, request.total),
             );
             (log, id)
         });
@@ -219,12 +215,12 @@ impl Export {
 
     /// How it ended, once it has (taken once).
     pub fn take_outcome(&self) -> Option<ExportOutcome> {
-        self.shared.state.lock().unwrap_or_else(PoisonError::into_inner).outcome.take()
+        self.shared.state.locked().outcome.take()
     }
 
     /// It ended (its outcome may have been taken).
     pub fn finished(&self) -> bool {
-        let state = self.shared.state.lock().unwrap_or_else(PoisonError::into_inner);
+        let state = self.shared.state.locked();
         state.client.is_none()
     }
 }
@@ -240,7 +236,7 @@ impl Drop for Export {
 /// One step: the file opened (the first time), the block that came written, the next
 /// asked — or the end (complete, cancelled, failed).
 fn step(shared: &Arc<Shared>) {
-    let mut state = shared.state.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut state = shared.state.locked();
     if state.client.is_none() {
         return;
     }
@@ -384,11 +380,8 @@ fn end(shared: &Shared, state: &mut State, outcome: ExportOutcome) {
 /// What writes `request`'s rows of `columns`.
 fn writer(request: &ExportRequest, columns: &[GridColumn]) -> ExportWriter {
     ExportWriter::new(
-        &request.format,
-        &request.table.name,
-        columns,
-        request.sql.clone(),
-        request.options,
+        (&request.format, request.sql.clone(), request.options),
+        (&request.table.name, columns),
     )
 }
 

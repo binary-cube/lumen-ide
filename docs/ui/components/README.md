@@ -60,6 +60,7 @@ interaction, accessibility, cost, example, don't). Start from [the guide](../REA
 - [scrollbar](scrollbar.md)
 - [overflow](overflow.md)
 - [form](form.md)
+- [tools](tools.md)
 - [tool-window](tool-window.md)
 - [editor-toolbar](editor-toolbar.md)
 - [card-preview](card-preview.md)
@@ -73,6 +74,7 @@ interaction, accessibility, cost, example, don't). Start from [the guide](../REA
 
 - [control](control.md)
 - [viewer](viewer.md)
+- [capabilities](capabilities.md)
 - [deferred](deferred.md)
 - [anim](anim.md)
 

@@ -1,0 +1,28 @@
+# The module's texts (see i18n::module_texts!): its sections here, the app's in the core.
+
+[projects]
+switcher_title = "Open projects"
+switcher_subtitle = "Each in its window: choose one to bring it to the front"
+filter = "Filter by name, path or number…"
+this_window = "This window"
+only_this = "Only this project is open"
+none = "No open project matches"
+hint_choose = "choose"
+hint_switch = "switch"
+number_title = "Project number"
+number_action = "use"
+number_free = "free"
+badge_tooltip = "Project {number} · its shortcut. A click changes its number, a right click shows more"
+
+[command]
+projects_switcher = "Open Projects…"
+projects_number = "Change Project Number…"
+projects_go_1 = "Go to Project 1"
+projects_go_2 = "Go to Project 2"
+projects_go_3 = "Go to Project 3"
+projects_go_4 = "Go to Project 4"
+projects_go_5 = "Go to Project 5"
+projects_go_6 = "Go to Project 6"
+projects_go_7 = "Go to Project 7"
+projects_go_8 = "Go to Project 8"
+projects_go_9 = "Go to Project 9"

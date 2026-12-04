@@ -6,7 +6,6 @@
 use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
-use std::sync::mpsc::{Receiver, TryRecvError};
 
 use kernel::GenerationalCache;
 
@@ -28,7 +27,7 @@ pub struct Jobs<V> {
     done: GenerationalCache<u64, V>,
     /// The keys the layout being built uses (the rest go when it's done).
     used: HashSet<u64>,
-    pending: HashMap<u64, Receiver<V>>,
+    pending: HashMap<u64, kernel::Pending<V>>,
     pool: kernel::Pool,
     wake: Option<Arc<dyn Fn() + Send + Sync>>,
     /// Worked out right away, while laying out (tests).
@@ -50,6 +49,7 @@ impl<V: Clone + Send + 'static> Default for Jobs<V> {
 
 /// The module's render pool, shared by its caches (threads only while there's work).
 fn render_pool() -> kernel::Pool {
+    // process-wide: a worker pool every project shares (its threads made once).
     static POOL: std::sync::OnceLock<kernel::Pool> = std::sync::OnceLock::new();
     POOL.get_or_init(|| kernel::Pool::new(RENDER_THREAD, 2, kernel::work::IDLE)).clone()
 }
@@ -67,6 +67,9 @@ impl<V: Clone + Send + 'static> Jobs<V> {
     }
 
     pub fn set_waker(&mut self, wake: Option<Arc<dyn Fn() + Send + Sync>>) {
+        for pending in self.pending.values() {
+            pending.set_waker(&wake);
+        }
         self.wake = wake;
     }
 
@@ -78,13 +81,14 @@ impl<V: Clone + Send + 'static> Jobs<V> {
     /// Takes the results that arrived. `true` if one did (the layout is built again).
     pub fn poll(&mut self) -> bool {
         let mut arrived = Vec::new();
-        self.pending.retain(|key, rx| match rx.try_recv() {
-            Ok(v) => {
+        self.pending.retain(|key, pending| match pending.finished() {
+            Some(Some(v)) => {
                 arrived.push((*key, v));
                 false
             }
-            Err(TryRecvError::Empty) => true,
-            Err(TryRecvError::Disconnected) => false,
+            // Gone without one (it panicked): asked again when the layout next wants it.
+            Some(None) => false,
+            None => true,
         });
         let any = !arrived.is_empty();
         for (key, v) in arrived {
@@ -139,15 +143,10 @@ impl<V: Clone + Send + 'static> Jobs<V> {
             return Some(v);
         }
         if !self.pending.contains_key(&key) {
-            let (tx, rx) = std::sync::mpsc::channel();
-            let wake = self.wake.clone();
-            self.pool.spawn(kernel::Priority::Interactive, None, move || {
-                let _ = tx.send(work());
-                if let Some(wake) = wake {
-                    wake();
-                }
-            });
-            self.pending.insert(key, rx);
+            let mut pending = kernel::Pending::default();
+            pending.set_waker(&self.wake);
+            pending.start_on((&self.pool, kernel::Priority::Soon), work);
+            self.pending.insert(key, pending);
         }
         None
     }

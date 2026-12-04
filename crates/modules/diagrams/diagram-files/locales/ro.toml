@@ -1,0 +1,14 @@
+# The module's texts (see i18n::module_texts!): its sections here, the app's in the core.
+
+[diagram_files]
+new_diagram = "Diagramă nouă"
+new_folder = "Folder nou"
+rename = "Redenumește…"
+move_to = "Mută în folderul"
+cant_create = "Diagrama nu poate fi făcută: {reason}"
+delete = "Șterge"
+window = "Diagrame"
+none = "Nicio diagramă încă: stau în"
+
+[command]
+diagram_new = "Diagramă nouă"

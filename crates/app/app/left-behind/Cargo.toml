@@ -1,0 +1,21 @@
+[package]
+name = "left-behind"
+description = "The programs the app starts, known after a crash: this run's registry and what an earlier run that ended without stopping its programs left running, asked about in its project's window and listed in the Task Manager."
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+i18n.workspace = true
+process.workspace = true
+process-registry.workspace = true
+storage.workspace = true
+sysinfo.workspace = true
+tracing.workspace = true
+workbench-model.workspace = true
+
+[lints]
+workspace = true

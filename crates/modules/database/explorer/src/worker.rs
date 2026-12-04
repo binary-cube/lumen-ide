@@ -19,9 +19,10 @@
 //! `COUNT(*)` that takes long never holds a page back; a source that writes no SQL (a CSV
 //! file, whose session holds its index) counts on its one session, after the rest.
 
+use kernel::sync::Locked;
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Instant;
 
 use database::transaction::AlterPreview;
@@ -144,7 +145,7 @@ struct Inbox {
 
 impl Inbox {
     fn push(&self, reply: Reply) {
-        self.replies.lock().unwrap_or_else(PoisonError::into_inner).push_back(reply);
+        self.replies.locked().push_back(reply);
         (self.wake)();
     }
 }
@@ -286,6 +287,7 @@ impl std::fmt::Debug for SessionWorker {
     }
 }
 
+// process-wide: ids unique within the process.
 static INBOXES: AtomicU64 = AtomicU64::new(1);
 
 impl SessionWorker {
@@ -293,8 +295,7 @@ impl SessionWorker {
     /// `events` (the project's bus).
     pub fn new(
         source: Source,
-        runtime: Runtime,
-        events: Option<EventBus>,
+        (runtime, events): (Runtime, Option<EventBus>),
         on_connect: Option<OnConnect>,
     ) -> Self {
         let state =
@@ -318,21 +319,17 @@ impl SessionWorker {
 
     /// What the user waits on listed in `tracking`'s operations, from now.
     pub fn track(&self, tracking: Tracking) {
-        *self.shared.tracking.lock().unwrap_or_else(PoisonError::into_inner) = Some(tracking);
+        *self.shared.tracking.locked() = Some(tracking);
     }
 
     /// `request` starting: its operation (stopped as cancelling it does), if it's one.
     fn begin(&self, request: &Request, cancel: &database::Cancel) -> Option<(Tracking, u128)> {
         let subject = operation(request)?;
-        let tracking =
-            self.shared.tracking.lock().unwrap_or_else(PoisonError::into_inner).clone()?;
+        let tracking = self.shared.tracking.locked().clone()?;
         let unit = workbench_model::ActivityUnit::Rows;
         let id = tracking.activities.start(
-            Some(tracking.project),
-            workbench_model::ActivityKind::Query,
-            subject,
-            unit,
-            None,
+            (Some(tracking.project), workbench_model::ActivityKind::Query),
+            (subject, unit, None),
         );
         tracking.activities.describe(id, tracking.source.clone(), None);
         let cancel = cancel.clone();
@@ -371,7 +368,7 @@ impl SessionWorker {
 
     /// What's called with the structure changes each commit makes (see [`OnAltered`]).
     pub fn on_altered(&self, hook: OnAltered) {
-        *self.shared.on_altered.lock().unwrap_or_else(PoisonError::into_inner) = Some(hook);
+        *self.shared.on_altered.locked() = Some(hook);
     }
 
     /// A client: its own replies, `wake` called when one comes (from the pool's thread).
@@ -382,12 +379,12 @@ impl SessionWorker {
     }
 
     fn lock(&self) -> MutexGuard<'_, State> {
-        self.shared.state.lock().unwrap_or_else(PoisonError::into_inner)
+        self.shared.state.locked()
     }
 
     /// The server's name and version (`PostgreSQL 16.4`), once a session opened.
     pub fn server(&self) -> Option<String> {
-        self.shared.server.lock().unwrap_or_else(PoisonError::into_inner).clone()
+        self.shared.server.locked().clone()
     }
 
     /// The session is open (or its counting one).
@@ -647,7 +644,7 @@ impl SessionWorker {
             None => match (self.shared.source.connect)() {
                 Ok(session) => {
                     let server = Some(session.server()).filter(|s| !s.is_empty());
-                    *self.shared.server.lock().unwrap_or_else(PoisonError::into_inner) = server;
+                    *self.shared.server.locked() = server;
                     session
                 }
                 Err(e) => return (Err(e), None, false),
@@ -656,7 +653,7 @@ impl SessionWorker {
         let source = &self.shared.source;
         // A driver that panics loses its session, not the worker.
         let ran = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            crate::execute::run(session.as_mut(), request, source, cancel)
+            crate::execute::run(session.as_mut(), (request, source), cancel)
         }));
         match ran {
             // A lost connection, or a driver's program that stopped: opened (started)
@@ -676,8 +673,7 @@ impl SessionWorker {
             return;
         }
         if let Request::Alter(changes) | Request::AlterAsShown { changes, .. } = request {
-            let hook =
-                self.shared.on_altered.lock().unwrap_or_else(PoisonError::into_inner).clone();
+            let hook = self.shared.on_altered.locked().clone();
             if let Some(hook) = hook {
                 hook(changes);
             }
@@ -721,7 +717,7 @@ impl Client {
 
     /// The replies come since the last call, in the order asked.
     pub fn poll(&self) -> Vec<Reply> {
-        self.inbox.replies.lock().unwrap_or_else(PoisonError::into_inner).drain(..).collect()
+        self.inbox.replies.locked().drain(..).collect()
     }
 
     pub fn worker(&self) -> &SessionWorker {

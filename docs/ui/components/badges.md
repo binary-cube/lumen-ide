@@ -58,6 +58,10 @@ letters (default: a tinted circle); `.paint(layer, text, ctx, square)`. The lett
 | `dot(layer, ctx, center, diameter, color)` | a round dot on whole pixels |
 | `ringed_dot(…, (diameter, ring), color, behind)` | a dot cut out of what it stands on: a ring per color in `behind`, in order |
 | `dot_badge(layer, ctx, at, DotBadge { kind, lit, outline })` | a dot on an icon's corner, colored by `BadgeKind` (`Count`, `Warning`, `Error`), white on a lit button |
+| `side_mark(layer, ctx, area, color, SideMark { left, inset })` | a thin colored mark down `area`'s left, round-ended: a tree row's color (the default: 2 in, 7 from top and bottom), a card's severity |
+| `icon_tile(layer, icons, ctx, (x, mid), icon)` | a window's header sign: the icon in a 30 px tile of the accent, faint; returns the tile |
+| `tone_band(layer, ctx, rect, tone, corner)` | the faint ground of a band in a tone (a change waiting to be applied, in the accent); its words drawn over it |
+| `danger_band(layer, ctx, rect, corner)` | the faint danger ground of a band that says what can't be undone or has gone; its words drawn over it |
 
 **Changed files** — `change_badge(layer, icons, ctx, rect, state)` (its colors and sign:
 `change_badge_look`, the sign's color: `sign_on`); `file_row(…, FileRow { path, mark,
@@ -106,11 +110,12 @@ ds::Badge::new(label)
     .centered()
     .paint(layer, text, ds, r.min_x(), r.min_y() + r.size.height / 2.0);
 
-let esc = ds::keycap(layer, text, &ds, "esc", panel.max_x() - px(space::LG), mid, hovered);
+let esc = ds::keycap(&mut Pen { layer, text, icons, ds: &ds }, "esc", panel.max_x() - px(space::LG), mid, hovered);
 ```
 
 ## Don't
 
-- Draw a pill, a count or a dot by hand: `Badge` or `dot`, with the option it lacks added.
+- Draw a pill, a count, a dot or a row's color mark by hand: `Badge`, `dot` or `side_mark`,
+  with the option it lacks added.
 - Call `.icon_size` or `.icon_color` before `.icon`: they change nothing then.
 - Let a dot or a badge's color be the only thing that says a state: say it in words too.

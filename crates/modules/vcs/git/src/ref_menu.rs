@@ -10,7 +10,7 @@ use i18n::{t, tr};
 use ui_components::{ViewMenuEntry, ViewerAction};
 use workbench_model::{Notification, Question, WorkbenchHost};
 
-use crate::ref_dialog::{self, Target};
+use crate::views::ref_dialog::{self, Target};
 
 /// The commands of the rows, each followed by the row's place.
 pub(crate) const NEW_BRANCH: &str = "branch.new-branch:";
@@ -135,12 +135,12 @@ pub(crate) fn chosen(
         (i.parse::<usize>().ok()?, Some(at.parse::<usize>().ok()?))
     };
     let Some(on) = reference(i).filter(|on| on.local) else { return Some(None) };
-    let preset = crate::push_dialog::PushPreset {
+    let preset = crate::views::push_dialog::PushPreset {
         branch: Some(on.name),
         remote: remote.and_then(|at| remotes.get(at).cloned()),
     };
     Some(Some(ViewerAction::WithHost(ui_components::WithHost::once(move |host| {
-        crate::push_dialog::open(host, preset);
+        crate::views::push_dialog::open(host, preset);
     }))))
 }
 

@@ -8,9 +8,10 @@
 //! A file both tracked and ignored (rare) edited by another program shows at the next read
 //! asked for anything else; the editor's own saves always ask for one.
 
+use kernel::sync::Locked;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
 
 use workspace::ignore::IgnoreRules;
@@ -67,15 +68,16 @@ impl Ignored {
 
     /// A rules file's text, as last read while its date stays (none: empty).
     fn text(&self, file: &Path) -> Arc<str> {
-        let modified = std::fs::metadata(file).and_then(|m| m.modified()).ok();
-        let mut files = self.files.lock().unwrap_or_else(PoisonError::into_inner);
+        let tree = crate::tree();
+        let modified = tree.modified(file);
+        let mut files = self.files.locked();
         if let Some((date, text)) = files.get(file)
             && *date == modified
         {
             return Arc::clone(text);
         }
         let text: Arc<str> = match modified {
-            Some(_) => std::fs::read_to_string(file).unwrap_or_default().into(),
+            Some(_) => tree.read(file).unwrap_or_default().into(),
             None => Arc::from(""),
         };
         files.insert(file.to_path_buf(), (modified, Arc::clone(&text)));

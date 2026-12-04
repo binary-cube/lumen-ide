@@ -21,8 +21,8 @@ fn the_file_is_read_with_care() {
 #[test]
 fn favorites_are_kept_and_missing_ones_told_once() {
     let project = kernel::ProjectId::new();
-    assert!(toggle(project, "claude", "a", "One"));
-    assert!(toggle(project, "claude", "b", "Two"));
+    assert!(toggle((project, "claude", "a"), "One"));
+    assert!(toggle((project, "claude", "b"), "Two"));
     let (_, list, _) = list(project);
     assert_eq!(list.len(), 2);
     // "b" gone: told once.
@@ -36,7 +36,7 @@ fn favorites_are_kept_and_missing_ones_told_once() {
     let (_, list, missing) = super::list(project);
     assert_eq!(list.iter().map(|f| f.id.as_str()).collect::<Vec<_>>(), ["a"]);
     assert!(missing.is_empty());
-    assert!(!toggle(project, "claude", "a", "One"), "taken off");
+    assert!(!toggle((project, "claude", "a"), "One"), "taken off");
 }
 
 /// Many changes in a row: the file ends with the latest list, whole (one write at a time,
@@ -49,7 +49,7 @@ fn saves_end_with_the_latest_list() {
     set_storage(project, &dir);
     with(project, |p| p.loaded = true);
     for i in 0..20 {
-        toggle(project, "claude", &format!("s{i}"), "T");
+        toggle((project, "claude", &format!("s{i}")), "T");
     }
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
     while with(project, |p| p.saving) && std::time::Instant::now() < deadline {
@@ -63,7 +63,7 @@ fn saves_end_with_the_latest_list() {
     set_storage(project, &dir);
     load(project);
     assert_eq!(list(project).1.len(), 20);
-    let _ = std::fs::remove_dir_all(&dir);
+    kernel::scratch::remove_all(&dir);
 }
 
 /// The marks file read as hostile input: unknown labels dropped, nothing-marked entries
@@ -86,16 +86,16 @@ fn marks_are_read_with_care_and_written_as_read() {
 fn a_session_is_marked_and_unmarked() {
     let project = kernel::ProjectId::new();
     let before = generation(project);
-    mark(project, "claude", "a", |m| m.label = Some(Label::Red));
-    mark(project, "claude", "a", |m| m.done = true);
+    mark((project, "claude", "a"), |m| m.label = Some(Label::Red));
+    mark((project, "claude", "a"), |m| m.done = true);
     let kept = marks(project);
     assert_eq!(kept.len(), 1);
     assert!(kept[0].done && kept[0].label == Some(Label::Red));
     assert!(generation(project) > before, "the panel shows it again");
     let at = generation(project);
-    mark(project, "claude", "a", |m| m.done = true);
+    mark((project, "claude", "a"), |m| m.done = true);
     assert_eq!(generation(project), at, "unchanged: nothing done");
-    mark(project, "claude", "a", |m| {
+    mark((project, "claude", "a"), |m| {
         m.done = false;
         m.label = None;
     });

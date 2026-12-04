@@ -135,7 +135,7 @@ let spec = ds::CheckRowSpec::new(label, checked, self.hover == Some(hit))
     .plain_label()
     .radius(radius::SM)
     .trailing(LABEL_END);
-ds::check_row(layer, text, icons, ds, row, spec);
+ds::check_row(&mut pen, row, spec);
 ```
 
 ## Don't

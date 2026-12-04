@@ -16,39 +16,39 @@ use super::Target;
 pub(super) fn guarded(
     host: &mut dyn WorkbenchHost,
     target: &Target,
-    statements: Vec<PlannedStatement>,
-    detached: bool,
+    (statements, detached): (Vec<PlannedStatement>, bool),
 ) -> bool {
     let Target { consoles, spec, access, brief, .. } = target;
     let runner = consoles.runner(spec.id, spec.source);
     let production = access.production(spec.source) || brief.production;
-    let safety =
-        console::safety(&statements, brief.flavor, production, spec.tx, runner.in_transaction());
+    let safety = console::safety(
+        (&statements, brief.flavor),
+        ((production, spec.tx), runner.in_transaction()),
+    );
     if !safety.is_clear() {
-        let request = run_request(spec, brief, &statements, &safety);
+        let request = run_request((spec, brief), &statements, &safety);
         let target = target.clone();
-        return crate::confirm::ask(
+        return crate::views::confirm::ask(
             host,
             request,
             Box::new(move |host, answer| {
-                if answer == crate::confirm::Answer::Go {
-                    launch(host, &target, statements, detached);
+                if answer == crate::views::confirm::Answer::Go {
+                    launch(host, &target, (statements, detached));
                 }
             }),
         );
     }
-    launch(host, target, statements, detached)
+    launch(host, target, (statements, detached))
 }
 
 /// What the confirmation of a run shows: the statements at stake, why.
 fn run_request(
-    spec: &ConsoleSpec,
-    brief: &SourceBrief,
+    (spec, brief): (&ConsoleSpec, &SourceBrief),
     statements: &[PlannedStatement],
     safety: &console::Safety,
-) -> crate::confirm::ConfirmRequest {
-    let mut request = crate::confirm::ConfirmRequest::new(
-        crate::confirm::ConfirmKind::Run,
+) -> crate::views::confirm::ConfirmRequest {
+    let mut request = crate::views::confirm::ConfirmRequest::new(
+        crate::views::confirm::ConfirmKind::Run,
         spec.name.clone(),
         brief.name.clone(),
     );
@@ -60,7 +60,8 @@ fn run_request(
         .filter_map(|i| statements.get(i))
         .map(|s| s.sent().to_owned())
         .collect();
-    request.reasons = safety.dangers.iter().map(|(_, d)| crate::confirm::danger_text(d)).collect();
+    request.reasons =
+        safety.dangers.iter().map(|(_, d)| crate::views::confirm::danger_text(d)).collect();
     if !safety.production_writes.is_empty() {
         request.reasons.push(i18n::tr!(
             "console.confirm_production_writes",
@@ -79,8 +80,7 @@ fn run_request(
 fn launch(
     host: &mut dyn WorkbenchHost,
     target: &Target,
-    statements: Vec<PlannedStatement>,
-    detached: bool,
+    (statements, detached): (Vec<PlannedStatement>, bool),
 ) -> bool {
     let Target { consoles, spec, access, brief, document } = target;
     let connector =
@@ -114,6 +114,6 @@ fn launch(
         return false;
     }
     // Its Output and results are seen in the Services window.
-    crate::results_tab::show(host);
+    crate::views::results_tab::show(host);
     true
 }

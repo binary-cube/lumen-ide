@@ -63,7 +63,7 @@ fn sizes_are_summed() {
     std::fs::write(dir.join("a/x"), [0u8; 10]).unwrap();
     std::fs::write(dir.join("y"), [0u8; 5]).unwrap();
     assert_eq!(size(&dir), 15);
-    let _ = std::fs::remove_dir_all(dir);
+    kernel::scratch::remove_all(&dir);
 }
 
 #[test]
@@ -113,7 +113,7 @@ fn data_files_are_pinned_on_github() {
 #[test]
 fn a_tree_is_copied_without_what_is_pruned() {
     let dir = std::env::temp_dir().join(format!("lsp-bundle-prune-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
+    kernel::scratch::remove_all(&dir);
     let from = dir.join("from");
     std::fs::create_dir_all(from.join("lib/de")).unwrap();
     std::fs::create_dir_all(from.join("bin")).unwrap();
@@ -126,7 +126,7 @@ fn a_tree_is_copied_without_what_is_pruned() {
     assert!(!dir.join("to/bin").exists());
     assert!(!dir.join("to/lib/de").exists(), "a folder left empty isn't made");
     assert!(!dir.join("to/.installed").exists());
-    let _ = std::fs::remove_dir_all(dir);
+    kernel::scratch::remove_all(&dir);
 }
 
 #[test]
@@ -213,7 +213,7 @@ fn a_universal_file_is_thinned_in_place_keeping_its_permissions() {
         use std::os::unix::fs::PermissionsExt;
         assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o755);
     }
-    let _ = std::fs::remove_dir_all(dir);
+    kernel::scratch::remove_all(&dir);
 }
 
 #[test]
@@ -248,7 +248,7 @@ fn a_single_gzipped_program_is_told_from_an_archive() {
 fn a_gzipped_program_is_unpacked_executable() {
     use std::io::Write;
     let dir = std::env::temp_dir().join(format!("lsp-gunzip-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
+    kernel::scratch::remove_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let archive = dir.join("tool.gz");
     let mut encoder =
@@ -264,7 +264,7 @@ fn a_gzipped_program_is_unpacked_executable() {
         assert_eq!(mode & 0o111, 0o111, "executable");
     }
     assert!(gunzip(&dir.join("missing.gz"), &dir.join("x")).is_err());
-    let _ = std::fs::remove_dir_all(dir);
+    kernel::scratch::remove_all(&dir);
 }
 
 #[test]

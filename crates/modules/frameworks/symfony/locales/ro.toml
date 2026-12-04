@@ -1,0 +1,15 @@
+# The module's texts (see i18n::module_texts!): its sections here, the app's in the core.
+
+[symfony]
+no_console = "Proiectul nu are bin/console"
+reading_reference = "Se citesc opțiunile de configurare Symfony…"
+no_php = "Nu am găsit PHP ca să rulez consola proiectului"
+reference_read = "Am citit opțiunile a {count} pachete"
+reference_failed = "Nu am putut citi opțiunile: {detail}"
+no_parameter = "Niciun parametru „{name}” în containerul compilat"
+no_translation = "Nicio traducere „{name}” în translations/"
+no_service = "Niciun serviciu „{name}” în containerul compilat"
+no_route = "Nicio rută numită „{name}”"
+
+[command]
+symfony_read_config_reference = "Citește opțiunile de configurare Symfony"

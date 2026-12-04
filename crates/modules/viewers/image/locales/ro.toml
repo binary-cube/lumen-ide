@@ -1,0 +1,22 @@
+# The module's texts (see i18n::module_texts!): its sections here, the app's in the core.
+
+[image]
+flip_h = "Oglindește orizontal"
+flip_v = "Oglindește vertical"
+save = "Salvează imaginea"
+modified = "modificată (⌘S salvează)"
+saved = "Imagine salvată"
+save_failed = "Nu s-a putut salva: {error}"
+save_several = "Nesalvat: fișierul conține mai multe imagini (o animație, dimensiunile unei iconițe), iar salvarea ar păstra doar una"
+unreadable = "Imaginea nu s-a putut citi: {error}"
+
+[command]
+image_zoom_in = "Mărește (imaginea)"
+image_zoom_out = "Micșorează (imaginea)"
+image_fit = "Potrivește (imaginea)"
+image_actual = "Mărimea reală (imaginea)"
+image_rotate_right = "Rotește la dreapta"
+image_rotate_left = "Rotește la stânga"
+image_flip_horizontal = "Oglindește orizontal"
+image_flip_vertical = "Oglindește vertical"
+image_background = "Fundal (imaginea)"

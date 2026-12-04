@@ -145,7 +145,7 @@ impl FrameworkSupport for Support {
             let word = typed.rfind(' ').map_or(content.start, |i| content.start + i + 1);
             let replace = word..at.offset;
             let query = &at.text[replace.clone()];
-            let items = suggest(query, values, CompletionKind::Value, Some("htmx"));
+            let items = suggest(query, values, (CompletionKind::Value, Some("htmx")));
             return (!items.is_empty()).then_some(FrameworkCompletion {
                 replace,
                 items,
@@ -155,7 +155,7 @@ impl FrameworkSupport for Support {
         let replace = code_intelligence::attribute_name_at(at.text, at.offset, &['-', ':'])?;
         let names = self.entries.iter().filter(|e| !e.element).map(|e| e.name);
         let mut items =
-            suggest(&at.text[replace.clone()], names, CompletionKind::Attribute, Some("htmx"));
+            suggest(&at.text[replace.clone()], names, (CompletionKind::Attribute, Some("htmx")));
         for item in &mut items {
             // `hx-get=""` with the cursor in the quotes; `hx-on:` for the event; `hx-ignore`.
             if attributes::takes_suffix(&item.label) {

@@ -1,0 +1,55 @@
+# The module's texts (see i18n::module_texts!): its sections here, the app's in the core.
+
+[tooltip]
+project = "Project"
+new_file = "New file"
+locate = "Reveal the active file in the tree"
+
+[dialog]
+delete_title = "Move to Trash?"
+delete_file = "{name} goes to the Trash (you can restore it from there)."
+delete_folder = "The folder {name} and everything in it go to the Trash (you can restore them from there)."
+delete_many = "{count, plural, one {# item goes} other {# items go}} to the Trash."
+
+[tasks]
+file_operations = "Files: {project}"
+
+[files]
+deleted_one = "{name} moved to the Trash"
+delete_failed = "Couldn't delete: {reason}"
+cut = "Cut — paste it in a folder (⌘V)"
+copied = "Copied — paste it in a folder (⌘V)"
+nothing_to_paste = "Nothing to paste"
+pasted = "{count, plural, one {Pasted # item} other {Pasted # items}}"
+paste_failed = "{name} couldn't be pasted: {reason}"
+copying = "Copying {done} / {total} files"
+moving = "Moving {done} / {total} files"
+placeholder = "Search files…"
+indexing = "Indexing files…"
+none = "No files found"
+new_folder = "Folder name"
+new_file = "File name (e.g. src/Foo.php)"
+mark_absent = "Only on the server: brought when you open it"
+mark_local = "Only here: not on the server yet (Push sends it)"
+mark_changed = "Changed here: to upload (Push)"
+mark_behind = "Changed on the server: to bring (Pull)"
+mark_conflict = "Changed both here and on the server: compare before transferring"
+
+[marks]
+tag_excluded = "excluded"
+tag_library = "library"
+tag_library_found = "library (automatic)"
+tag_generated = "generated"
+
+[command]
+tree_cut = "Cut"
+tree_copy = "Copy"
+tree_paste = "Paste"
+files_cancel_paste = "Stop Pasting"
+tree_new_file = "New File"
+tree_new_folder = "New Folder"
+tree_reveal_in_file_manager = "Reveal in File Manager"
+tree_delete = "Delete…"
+tree_rename = "Rename…"
+tree_copy_path = "Copy Path"
+tree_read_again = "Reload from Disk"

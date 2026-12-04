@@ -30,13 +30,10 @@ impl UsedKeys {
     /// Walks the project at `root` again: what's new or changed read, what's gone dropped.
     pub fn refresh(
         &mut self,
-        root: &Path,
-        marks: &PathMarks,
-        language_of: &LanguageOf,
-        registered: &[EnvReads],
+        (root, marks): (&Path, &PathMarks),
+        (language_of, registered): (&LanguageOf, &[EnvReads]),
     ) {
-        let mut found = Vec::new();
-        walk(root, root, marks, &mut found);
+        let found = crate::disk::project_files(root, marks);
         let mut files = HashMap::with_capacity(found.len());
         for (path, stamp) in found {
             let name =
@@ -49,7 +46,7 @@ impl UsedKeys {
             let seen = match self.files.remove(&path) {
                 Some(seen) if seen.stamp == stamp => seen,
                 _ => {
-                    let Ok(text) = std::fs::read_to_string(&path) else { continue };
+                    let Some(text) = crate::disk::read_text(&path) else { continue };
                     let keys = reads(&text, &file.accesses).into_iter().map(|r| text[r].to_owned());
                     Seen { stamp, keys: keys.collect() }
                 }
@@ -62,39 +59,6 @@ impl UsedKeys {
     /// Every key some file reads.
     pub fn keys(&self) -> HashSet<&str> {
         self.files.values().flat_map(|s| s.keys.iter().map(String::as_str)).collect()
-    }
-}
-
-/// The files under `dir` (with their stamps): not in folders never listed, not the
-/// libraries', none too big to be code.
-fn walk(
-    root: &Path,
-    dir: &Path,
-    marks: &PathMarks,
-    out: &mut Vec<(PathBuf, (u64, Option<SystemTime>))>,
-) {
-    let Ok(entries) = std::fs::read_dir(dir) else { return };
-    for entry in entries.flatten() {
-        if out.len() >= workspace::search::FILE_LIMIT {
-            return;
-        }
-        let path = entry.path();
-        let Ok(kind) = entry.file_type() else { continue };
-        let relative = path.strip_prefix(root).unwrap_or(&path);
-        if kernel::in_dependencies_or_git(relative)
-            || marks.is_excluded(&relative.to_string_lossy().replace('\\', "/"))
-        {
-            continue;
-        }
-        if kind.is_dir() {
-            if !workspace::search::skipped_dir(&entry.file_name().to_string_lossy()) {
-                walk(root, &path, marks, out);
-            }
-        } else if let Ok(meta) = entry.metadata()
-            && meta.len() <= workspace::MAX_SOURCE_FILE
-        {
-            out.push((path, (meta.len(), meta.modified().ok())));
-        }
     }
 }
 

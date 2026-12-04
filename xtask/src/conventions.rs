@@ -8,9 +8,14 @@
 //!   comment just above it (`alias`, `before it was renamed`, `before a rename`);
 //! - settings are declared once, in a crate's `settings.rs` (`Setting::new`): nowhere else;
 //! - every locale key the code names (`t("tasks.title")`, `tr!("console.error_at", …)`) is
-//!   in the locales (both have the same keys: the i18n crate's own test);
+//!   in one of the catalogs (the core's or a module's: `locales`);
 //! - what's passed is a DTO, never a long list of arguments: no
-//!   `#[allow(clippy::too_many_arguments)]` anywhere (clippy refuses the list itself).
+//!   `#[allow(clippy::too_many_arguments)]` anywhere (clippy refuses the list itself);
+//! - the core ([`CORE`]: the foundation, the contracts, the workspace) names no language a
+//!   module brings: a language's
+//!   place, name or behavior is said by its module (`languages::LanguageRank`, its descriptor);
+//! - a lock is taken with `kernel::sync` (`locked`, `read_locked`, `write_locked`), never
+//!   `lock().unwrap_or_else(PoisonError::into_inner)` written again.
 //!
 //! Test code (`tests/` folders) and the build-only tools (`xtask`) are left out.
 
@@ -29,12 +34,18 @@ const ALIAS_REACH: usize = 3;
 /// id and `locale_keys` the keys the locales define (`section.key`).
 pub fn violations(root: &Path, brand: &str, locale_keys: &BTreeSet<String>) -> Vec<String> {
     let mut found = Vec::new();
-    for source in crate_sources(&root.join("crates")) {
+    let sources = crate_sources(&root.join("crates"));
+    let languages = module_languages(&sources);
+    for source in &sources {
+        found.extend(core_language_names(source, &languages));
+    }
+    for source in sources {
         found.extend(inline_tests(&source));
         found.extend(brand_literals(&source, brand));
         found.extend(settings_outside(&source));
         found.extend(unknown_keys(&source, locale_keys));
         found.extend(long_arguments(&source));
+        found.extend(poisoned_locks(&source));
     }
     found
 }
@@ -55,6 +66,85 @@ pub fn long_arguments(source: &Source) -> Vec<String> {
             )
         })
         .collect()
+}
+
+/// The ids of the languages the modules bring (`LanguageDescriptor::new("php", …)`).
+pub fn module_languages(sources: &[Source]) -> BTreeSet<String> {
+    const MARK: &str = "LanguageDescriptor::new(\"";
+    sources
+        .iter()
+        .filter(|s| s.path.starts_with("modules/"))
+        .flat_map(|s| s.text.match_indices(MARK).map(|(at, _)| &s.text[at + MARK.len()..]))
+        .filter_map(|rest| rest.split('"').next())
+        .map(str::to_owned)
+        .collect()
+}
+
+/// The core every module meets (from `crates/`): the foundation, the contracts between the
+/// app and the modules, the workspace, the sleep's contract.
+pub const CORE: &[&str] = &[
+    "kernel/",
+    "platform/workbench/",
+    "platform/files/workspace/domain/",
+    "platform/system/sleep/domain/",
+];
+
+/// A language a module brings named in the core's code (a string literal of its id).
+pub fn core_language_names(source: &Source, languages: &BTreeSet<String>) -> Vec<String> {
+    if !CORE.iter().any(|core| source.path.starts_with(core)) {
+        return Vec::new();
+    }
+    let mut found = Vec::new();
+    for (n, line) in source.text.lines().enumerate() {
+        for literal in literals(code_of(line)) {
+            if languages.contains(literal) {
+                found.push(format!(
+                    "{}:{}: the core names the language `{literal}`: its module says what's \
+                     needed (a contribution: `languages::LanguageRank`, its descriptor…)",
+                    source.path,
+                    n + 1
+                ));
+            }
+        }
+    }
+    found
+}
+
+/// Where taking a lock by hand is allowed: `kernel::sync` itself, and the web engine's host,
+/// built apart from the workspace's kernel.
+const LOCKS_BY_HAND: &[&str] = &["kernel/src/sync.rs", "platform/web/engine/infra/web-host-core/"];
+
+/// A lock taken by hand (`.lock()` / `.read()` / `.write()` then `unwrap_or_else(… into_inner
+/// …)`, on one line or across a few): `kernel::sync` takes it the one way.
+pub fn poisoned_locks(source: &Source) -> Vec<String> {
+    if LOCKS_BY_HAND.iter().any(|allowed| source.path.contains(allowed)) {
+        return Vec::new();
+    }
+    let lines: Vec<&str> = source.text.lines().map(code_of).collect();
+    let mut found = Vec::new();
+    for (n, line) in lines.iter().enumerate() {
+        let Some(open) = ["lock()", "read()", "write()"].iter().find(|m| {
+            line.trim_end().ends_with(&format!(".{m}"))
+                || line.contains(&format!(".{m}.unwrap_or_else("))
+        }) else {
+            continue;
+        };
+        let joined: String = lines[n..(n + 3).min(lines.len())]
+            .iter()
+            .map(|l| l.trim())
+            .collect::<Vec<_>>()
+            .concat();
+        let taken = format!(".{open}.unwrap_or_else(");
+        if joined.contains(&taken) && joined.contains("into_inner") {
+            found.push(format!(
+                "{}:{}: a lock taken by hand: `kernel::sync::Locked` (`locked()`, `read_locked()`, \
+                 `write_locked()`)",
+                source.path,
+                n + 1
+            ));
+        }
+    }
+    found
 }
 
 /// The `.rs` files under each crate's `src` (not its `tests`), paths from `crates/`.

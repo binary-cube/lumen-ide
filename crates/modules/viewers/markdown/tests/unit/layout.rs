@@ -6,10 +6,8 @@ use super::*;
 
 /// A fresh folder of the test's own under the system temp directory.
 fn temp_dir(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir()
-        .join(format!("viewer-markdown-tests-{}", std::process::id()))
-        .join(name);
-    let _ = std::fs::remove_dir_all(&dir);
+    let dir = kernel::scratch::for_process("viewer-markdown").join(name);
+    kernel::scratch::remove_all(&dir);
     std::fs::create_dir_all(&dir).expect("temp dir");
     dir
 }
@@ -42,13 +40,13 @@ fn a_layout_reads_only_sizes_and_keeps_every_one_it_uses() {
         let toggled = HashSet::new();
         let page =
             Page { source: &source, version: 1, width, scale: 1.0, dir: &dir, toggled: &toggled };
-        let layout = Layout::build(page, &mut caches, &mut text, &palette);
+        let layout = Layout::build(page, &mut caches, (&mut text, &palette));
         let shown = layout.items.iter().filter(|item| matches!(item, Item::Picture { .. })).count();
         assert_eq!(shown, count);
     }
     // Sizes only (the pixels are the paint's, decoded only when shown).
     assert_eq!(caches.images.sizes.len(), count);
-    let _ = std::fs::remove_dir_all(&dir);
+    kernel::scratch::remove_all(&dir);
 }
 
 #[test]
@@ -62,21 +60,21 @@ fn an_image_edited_on_disk_is_read_again() {
     sizes.recheck_every = Duration::ZERO;
     let (probe, _, stamp) = sizes.size(&dir, "a.svg");
     assert_eq!((probe, stamp), (Probe::Size(2, 1), Some(first)));
-    let a = pixels.image(&path, stamp, 256, 1.0).expect("decoded");
+    let a = pixels.image((&path, stamp), (256, 1.0)).expect("decoded");
     // Unchanged: the same decoded image (the first poll only starts the clock).
     assert!(!sizes.poll());
     assert!(!sizes.poll());
-    assert_eq!(pixels.image(&path, stamp, 256, 1.0).map(|i| i.id), Some(a.id));
+    assert_eq!(pixels.image((&path, stamp), (256, 1.0)).map(|i| i.id), Some(a.id));
     // Edited: read again once the stamps are looked at.
     let later = first + Duration::from_secs(60);
     write_svg(&path, 3, later);
     assert!(sizes.poll(), "the layout is built again");
     let (probe, _, stamp) = sizes.size(&dir, "a.svg");
     assert_eq!((probe, stamp), (Probe::Size(3, 1), Some(later)));
-    assert_ne!(pixels.image(&path, stamp, 256, 1.0).map(|i| i.id), Some(a.id));
+    assert_ne!(pixels.image((&path, stamp), (256, 1.0)).map(|i| i.id), Some(a.id));
     // Missing: known as such.
     assert_eq!(sizes.size(&dir, "missing.svg").0, Probe::Missing);
-    let _ = std::fs::remove_dir_all(&dir);
+    kernel::scratch::remove_all(&dir);
 }
 
 /// Laying out never reads the disk: an edit is seen only once a worker looked at the
@@ -92,7 +90,7 @@ fn layout_never_reads_a_stamp() {
     write_svg(&path, 3, first + Duration::from_secs(60));
     assert!(!sizes.poll());
     assert_eq!(sizes.size(&dir, "a.svg"), (Probe::Size(2, 1), path, Some(first)));
-    let _ = std::fs::remove_dir_all(&dir);
+    kernel::scratch::remove_all(&dir);
 }
 
 /// A layout's pictures carry the stamp their size came with; once another layout is in
@@ -111,7 +109,7 @@ fn pictures_carry_their_stamp_and_old_pixels_go() {
     let mut lay = |caches: &mut Caches| {
         let page =
             Page { source, version: 1, width: 600.0, scale: 1.0, dir: &dir, toggled: &toggled };
-        Layout::build(page, caches, &mut text, &palette)
+        Layout::build(page, caches, (&mut text, &palette))
     };
     let stamp_of = |layout: &Layout| {
         layout.items.iter().find_map(|i| match i {
@@ -122,7 +120,7 @@ fn pictures_carry_their_stamp_and_old_pixels_go() {
     let layout = lay(&mut caches);
     assert_eq!(stamp_of(&layout), Some(Some(first)));
     let mut pixels = ImageCache::inline();
-    assert!(pixels.image(&path, Some(first), 256, 1.0).is_some());
+    assert!(pixels.image((&path, Some(first)), (256, 1.0)).is_some());
     let later = first + Duration::from_secs(60);
     write_svg(&path, 2, later);
     caches.images.recheck_every = Duration::ZERO;
@@ -132,7 +130,7 @@ fn pictures_carry_their_stamp_and_old_pixels_go() {
     assert_eq!(stamp_of(&layout), Some(Some(later)));
     pixels.keep(&layout);
     assert!(pixels.decoded.is_empty(), "the old stamp's pixels went");
-    let _ = std::fs::remove_dir_all(&dir);
+    kernel::scratch::remove_all(&dir);
 }
 
 /// The stamp arrives with the size: a picture is decoded once, under it.
@@ -145,22 +143,23 @@ fn a_picture_is_decoded_once_under_the_stamp_it_was_probed_with() {
     let mut sizes = ImageSizes::default();
     assert_eq!(sizes.size(&dir, "a.svg").0, Probe::Pending);
     let started = std::time::Instant::now();
-    while !sizes.poll() {
-        assert!(started.elapsed() < Duration::from_secs(10), "probed meanwhile");
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    kernel::eventually::surely(
+        "probed meanwhile",
+        (Duration::from_secs(10)).saturating_sub(started.elapsed()),
+        || sizes.poll(),
+    );
     let (probe, _, stamp) = sizes.size(&dir, "a.svg");
     assert_eq!((probe, stamp), (Probe::Size(2, 1), Some(when)));
     let mut pixels = ImageCache::default();
-    assert!(pixels.image(&path, stamp, 256, 1.0).is_none(), "asked for");
-    while pixels.loading() {
+    assert!(pixels.image((&path, stamp), (256, 1.0)).is_none(), "asked for");
+    kernel::eventually::surely("the picture", Duration::from_secs(10), || {
         pixels.poll();
-        std::thread::sleep(Duration::from_millis(5));
-    }
-    assert!(pixels.image(&path, stamp, 256, 1.0).is_some());
+        !pixels.loading()
+    });
+    assert!(pixels.image((&path, stamp), (256, 1.0)).is_some());
     let keys: Vec<_> = pixels.decoded.keys().cloned().collect();
     assert_eq!(keys, vec![(path.clone(), Some(when), 256)]);
-    let _ = std::fs::remove_dir_all(&dir);
+    kernel::scratch::remove_all(&dir);
 }
 
 #[test]
@@ -174,9 +173,9 @@ fn images_are_decoded_at_the_width_shown() {
     let (probe, _, stamp) = sizes.size(&dir, "big.png");
     assert_eq!(probe, Probe::Size(3000, 2000));
     let image =
-        ImageCache::inline().image(&path, stamp, decode_width(700.0), 2.0).expect("decoded");
+        ImageCache::inline().image((&path, stamp), (decode_width(700.0), 2.0)).expect("decoded");
     assert_eq!((image.width, image.height), (768, 512));
-    let _ = std::fs::remove_dir_all(&dir);
+    kernel::scratch::remove_all(&dir);
 }
 
 /// Painting never waits for an image: its size and its pixels are read on a worker.
@@ -188,23 +187,24 @@ fn images_are_read_off_the_painting_thread() {
     assert_eq!(sizes.size(&dir, "a.svg").0, Probe::Pending);
     assert!(sizes.loading());
     let started = std::time::Instant::now();
-    while !sizes.poll() {
-        assert!(started.elapsed() < Duration::from_secs(10), "read meanwhile");
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    kernel::eventually::surely(
+        "read meanwhile",
+        (Duration::from_secs(10)).saturating_sub(started.elapsed()),
+        || sizes.poll(),
+    );
     let (probe, path, stamp) = sizes.size(&dir, "a.svg");
     assert_eq!(probe, Probe::Size(2, 1));
     let mut pixels = ImageCache::default();
-    assert!(pixels.image(&path, stamp, 256, 1.0).is_none(), "not yet");
-    while pixels.loading() {
+    assert!(pixels.image((&path, stamp), (256, 1.0)).is_none(), "not yet");
+    kernel::eventually::surely("the picture", Duration::from_secs(10), || {
         pixels.poll();
-        std::thread::sleep(Duration::from_millis(5));
-    }
-    assert!(pixels.image(&path, stamp, 256, 1.0).is_some());
+        !pixels.loading()
+    });
+    assert!(pixels.image((&path, stamp), (256, 1.0)).is_some());
     // A device or a pipe is never read as an image.
     #[cfg(unix)]
     assert!(image_decode::read(Path::new("/dev/zero")).is_err());
-    let _ = std::fs::remove_dir_all(&dir);
+    kernel::scratch::remove_all(&dir);
 }
 
 /// How long a ~500 KB document takes to lay out, first and after an edit (a measure, not a
@@ -242,7 +242,7 @@ fn layout_cost_of_a_big_document() {
             toggled: &toggled,
         };
         let started = std::time::Instant::now();
-        let layout = Layout::build(page, &mut caches, &mut text, &palette);
+        let layout = Layout::build(page, &mut caches, (&mut text, &palette));
         times.push(started.elapsed());
         assert!(layout.height > 0.0);
     }

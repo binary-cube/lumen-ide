@@ -87,7 +87,7 @@ impl LanguageIntelligence for CssIntelligence {
             return code_intelligence::StatementMove::Lines;
         }
         match parser.parse(text, None) {
-            Some(tree) => syntax_ts::statement_move(&tree, text, lines, up, MOVED_WHOLE),
+            Some(tree) => syntax_ts::statement_move((&tree, text), (lines, up), MOVED_WHOLE),
             None => code_intelligence::StatementMove::Lines,
         }
     }
@@ -474,11 +474,11 @@ fn extract(text: &str) -> FileSymbols {
             }
             b'"' | b'\'' => quote = Some(b),
             b'{' => {
-                selector(&text[statement..i], statement, &mut file, &mut push);
+                selector((&text[statement..i], statement), (&mut file, &mut push));
                 statement = i + 1;
             }
             b';' | b'}' => {
-                declaration(&text[statement..i], statement, &mut file, &mut push);
+                declaration((&text[statement..i], statement), (&mut file, &mut push));
                 statement = i + 1;
             }
             _ => {}
@@ -491,7 +491,7 @@ fn extract(text: &str) -> FileSymbols {
 type Push<'a> = dyn FnMut(&mut FileSymbols, String, SymbolKind, usize) + 'a;
 
 /// A selector (or `@mixin name(...)`) before an opening brace.
-fn selector(segment: &str, base: usize, file: &mut FileSymbols, push: &mut Push<'_>) {
+fn selector((segment, base): (&str, usize), (file, push): (&mut FileSymbols, &mut Push<'_>)) {
     let trimmed = segment.trim_start();
     let lead = segment.len() - trimmed.len();
     for at in ["@mixin", "@function"] {
@@ -513,7 +513,7 @@ fn selector(segment: &str, base: usize, file: &mut FileSymbols, push: &mut Push<
 }
 
 /// A `--x: …` or `$x: …` declaration (variable).
-fn declaration(segment: &str, base: usize, file: &mut FileSymbols, push: &mut Push<'_>) {
+fn declaration((segment, base): (&str, usize), (file, push): (&mut FileSymbols, &mut Push<'_>)) {
     let trimmed = segment.trim_start();
     let lead = segment.len() - trimmed.len();
     let Some((name, _)) = trimmed.split_once(':') else { return };

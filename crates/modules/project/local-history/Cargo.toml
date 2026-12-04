@@ -24,9 +24,11 @@ render-api.workspace = true
 history.workspace = true
 history-fs.workspace = true
 settings-model.workspace = true
+reactive.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
+uuid.workspace = true
 icons.workspace = true
 
 [lints]

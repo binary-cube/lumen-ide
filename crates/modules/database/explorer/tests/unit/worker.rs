@@ -17,7 +17,7 @@ fn setup(rows: usize) -> (Manual, FakeDriver, SessionWorker) {
     let manual = Manual::new();
     let driver = FakeDriver::new(FakeDb::users(rows), true);
     let worker =
-        SessionWorker::new(driver.source(DataSourceId::new()), manual.runtime(), None, None);
+        SessionWorker::new(driver.source(DataSourceId::new()), (manual.runtime(), None), None);
     (manual, driver, worker)
 }
 
@@ -111,7 +111,7 @@ fn one_session_runs_pages_before_totals_and_the_lists_counts_last() {
     let manual = Manual::new();
     let driver = FakeDriver::new(FakeDb::users(30), false);
     let worker =
-        SessionWorker::new(driver.source(DataSourceId::new()), manual.runtime(), None, None);
+        SessionWorker::new(driver.source(DataSourceId::new()), (manual.runtime(), None), None);
     let (wake, _) = counted_wake();
     let client = worker.client(wake);
     let listed = [client.send(Request::RowCount(users())), client.send(Request::RowCount(users()))];
@@ -307,7 +307,7 @@ fn a_commit_is_said_on_the_projects_bus() {
         bus.subscribe(move |e: &database::events::DataChanged| seen.lock().unwrap().push(e.clone()))
     };
     let id = DataSourceId::new();
-    let worker = SessionWorker::new(driver.source(id), manual.runtime(), Some(bus), None);
+    let worker = SessionWorker::new(driver.source(id), (manual.runtime(), Some(bus)), None);
     let (wake, _) = counted_wake();
     let client = worker.client(wake);
     client.send(read(0, false));
@@ -414,7 +414,7 @@ fn a_session_opened_closed_or_refused_is_said_on_the_projects_bus() {
         bus.subscribe(move |e: &ConnectionChanged| seen.lock().unwrap().push(*e))
     };
     let id = DataSourceId::new();
-    let worker = SessionWorker::new(driver.source(id), manual.runtime(), Some(bus), None);
+    let worker = SessionWorker::new(driver.source(id), (manual.runtime(), Some(bus)), None);
     let (wake, _) = counted_wake();
     let client = worker.client(wake);
     client.send(read(0, false));

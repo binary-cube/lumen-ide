@@ -80,7 +80,7 @@ pub fn place(text: &str, offset: usize) -> Option<CommentPlace> {
         return Some(backticked(&text[code.clone()], offset - code.start));
     }
     match comment {
-        Comment::Doc { open, close } => Some(in_doc(text, open, close, offset)),
+        Comment::Doc { open, close } => Some(in_doc(text, (open, close), offset)),
         Comment::Other => Some(CommentPlace::Text),
     }
 }
@@ -168,7 +168,7 @@ fn word_around(s: &str, at: usize) -> Option<std::ops::Range<usize>> {
 }
 
 /// In the doc comment `open..close`: the tag of `offset`'s line, then what it is there.
-fn in_doc(text: &str, open: usize, close: usize, offset: usize) -> CommentPlace {
+fn in_doc(text: &str, (open, close): (usize, usize), offset: usize) -> CommentPlace {
     let line_start = text[..offset].rfind('\n').map_or(0, |i| i + 1).max(open);
     let line_end = text[offset..].find('\n').map_or(text.len(), |i| offset + i).min(close);
     let line = &text[line_start..line_end];
@@ -184,7 +184,7 @@ fn in_doc(text: &str, open: usize, close: usize, offset: usize) -> CommentPlace 
         return CommentPlace::Text;
     }
     // An inline tag (`{@see X}`, `{@link X}`) around the offset.
-    if let Some(place) = inline_tag(text, line_start, line_end, offset) {
+    if let Some(place) = inline_tag(text, (line_start, line_end), offset) {
         return place;
     }
     let body = &text[body_start..line_end];
@@ -209,13 +209,13 @@ fn in_doc(text: &str, open: usize, close: usize, offset: usize) -> CommentPlace 
     let at = offset - rest_start;
     match bare {
         "covers" if rest.trim_start().starts_with("::") => covered(text, rest, at),
-        b if TYPED.contains(&b) => typed(text, rest, at, (open, close), b),
+        b if TYPED.contains(&b) => typed((text, rest), (at, (open, close)), b),
         "template" | "template-covariant" | "template-contravariant" => {
-            declaring(text, (rest_start, rest), at, open, &["of", "as", "="])
+            declaring((text, (rest_start, rest)), (at, open), &["of", "as", "="])
         }
-        "type" => declaring(text, (rest_start, rest), at, open, &["="]),
+        "type" => declaring((text, (rest_start, rest)), (at, open), &["="]),
         "import-type" => import_type((rest_start, rest), at),
-        "method" => method(text, (rest_start, rest), at, open),
+        "method" => method(text, (rest_start, rest), (at, open)),
         b if REFERENCES.contains(&b) => reference(rest, at),
         _ if is_annotation(name) => annotation_argument(rest, at),
         "dataProvider" | "depends" => {
@@ -235,30 +235,32 @@ fn in_doc(text: &str, open: usize, close: usize, offset: usize) -> CommentPlace 
 /// A tag with a type (`@param Type $x description`): the type's names are code, `$x` the
 /// parameter it documents (`@param`, `@param-out`, the assertions), the rest text.
 fn typed(
-    text: &str,
-    rest: &str,
-    at: usize,
-    (open, close): (usize, usize),
+    (text, rest): (&str, &str),
+    (at, (open, close)): (usize, (usize, usize)),
     tag: &str,
 ) -> CommentPlace {
     let skipped = rest.len() - rest.trim_start().len();
     let (ty, after) = split_doc_type(rest);
     if ty.starts_with('$') && ty != "$this" {
         // No type (`@param $x`): the variable.
-        return parameter_at(text, ty, at - skipped.min(at), close, tag);
+        return parameter_at((text, ty), (at - skipped.min(at), close), tag);
     }
     if (skipped..skipped + ty.len()).contains(&at) || at == skipped + ty.len() && at > skipped {
-        return in_type(text, ty, at - skipped, open);
+        return in_type((text, ty), at - skipped, open);
     }
     let after_start = rest.len() - after.len();
     match at.checked_sub(after_start) {
-        Some(rel) => parameter_at(text, after, rel, close, tag),
+        Some(rel) => parameter_at((text, after), (rel, close), tag),
         None => CommentPlace::Text,
     }
 }
 
 /// `$x` after a parameter's tag: the function's parameter (declared after the comment).
-fn parameter_at(text: &str, after: &str, at: usize, close: usize, tag: &str) -> CommentPlace {
+fn parameter_at(
+    (text, after): (&str, &str),
+    (at, close): (usize, usize),
+    tag: &str,
+) -> CommentPlace {
     let documents =
         matches!(tag, "param" | "param-out" | "assert" | "assert-if-true" | "assert-if-false");
     let (Some(word), _) = first_word(after) else { return CommentPlace::Text };
@@ -315,13 +317,13 @@ fn declared_parameter(text: &str, close: usize, name: &str) -> Option<usize> {
 
 /// `at` in the type `ty` written in another file's comment (a template's `@var`, its
 /// comment opened at `open` of `text`): what [`in_type`] says of it.
-pub(crate) fn type_place(text: &str, ty: &str, at: usize, open: usize) -> CommentPlace {
-    in_type(text, ty, at, open)
+pub(crate) fn type_place((text, ty): (&str, &str), at: usize, open: usize) -> CommentPlace {
+    in_type((text, ty), at, open)
 }
 
 /// `at` in the type `ty` (of a comment of `text` opened at `open`): a name of it is code, unless it's
 /// built in, a shape's key, a literal, or a name the comments declare (`T`, an alias).
-fn in_type(text: &str, ty: &str, at: usize, open: usize) -> CommentPlace {
+fn in_type((text, ty): (&str, &str), at: usize, open: usize) -> CommentPlace {
     let at = at.min(ty.len());
     let Some(word) = word_around(ty, at) else {
         return CommentPlace::Text;
@@ -405,10 +407,8 @@ fn declared_name(text: &str, open: usize, name: &str) -> Option<usize> {
 /// `@template T of Bound = Default`, `@phpstan-type Name = Type`: the name is its own
 /// declaration; after one of `separators`, a type.
 fn declaring(
-    text: &str,
-    (base, rest): (usize, &str),
-    at: usize,
-    open: usize,
+    (text, (base, rest)): (&str, (usize, &str)),
+    (at, open): (usize, usize),
     separators: &[&str],
 ) -> CommentPlace {
     let (Some(word), end) = first_word(rest) else { return CommentPlace::Text };
@@ -433,7 +433,7 @@ fn declaring(
     let skipped = tail.len() - tail.trim_start().len();
     let (ty, _) = split_doc_type(tail);
     match rel.checked_sub(skipped).filter(|r| *r <= ty.len()) {
-        Some(r) => in_type(text, ty, r, open),
+        Some(r) => in_type((text, ty), r, open),
         None => CommentPlace::Text,
     }
 }
@@ -459,9 +459,9 @@ fn import_type((base, rest): (usize, &str), at: usize) -> CommentPlace {
 
 /// `@method [static] [Type] name(Type $a = default) description`: the types are code, the
 /// name its own declaration, the rest text.
-fn method(text: &str, (base, rest): (usize, &str), at: usize, open: usize) -> CommentPlace {
+fn method(text: &str, (base, rest): (usize, &str), (at, open): (usize, usize)) -> CommentPlace {
     let Some(paren) = rest.find('(') else {
-        return in_type_or_text(text, rest, at, open);
+        return in_type_or_text((text, rest), at, open);
     };
     let head = &rest[..paren];
     let name_start =
@@ -473,7 +473,7 @@ fn method(text: &str, (base, rest): (usize, &str), at: usize, open: usize) -> Co
     if at < name_start {
         // The return type (after `static`).
         let ty_part = &rest[..name_start];
-        return in_type_or_text(text, ty_part, at, open);
+        return in_type_or_text((text, ty_part), at, open);
     }
     // The parameters (to the matching `)`), then `: Type`, then the description.
     let mut depth = 0usize;
@@ -498,7 +498,7 @@ fn method(text: &str, (base, rest): (usize, &str), at: usize, open: usize) -> Co
             let skipped = ty.len() - ty.trim_start().len();
             let (ty, _) = split_doc_type(ty);
             if let Some(rel) = at.checked_sub(ty_start + skipped).filter(|r| *r <= ty.len()) {
-                return in_type(text, ty, rel, open);
+                return in_type((text, ty), rel, open);
             }
         }
         return CommentPlace::Text;
@@ -514,11 +514,11 @@ fn method(text: &str, (base, rest): (usize, &str), at: usize, open: usize) -> Co
     if inside >= dollar {
         return CommentPlace::Text;
     }
-    in_type_or_text(text, &param[..dollar], inside, open)
+    in_type_or_text((text, &param[..dollar]), inside, open)
 }
 
 /// `at` in `part`: a type's name if it's in one (`static` is a modifier there).
-fn in_type_or_text(text: &str, part: &str, at: usize, open: usize) -> CommentPlace {
+fn in_type_or_text((text, part): (&str, &str), at: usize, open: usize) -> CommentPlace {
     let skipped = part.len() - part.trim_start().len();
     let trimmed = part.trim_start();
     let (modifier, ty_rest) = match trimmed.strip_prefix("static") {
@@ -528,7 +528,7 @@ fn in_type_or_text(text: &str, part: &str, at: usize, open: usize) -> CommentPla
     let ty_skipped = skipped + modifier + (ty_rest.len() - ty_rest.trim_start().len());
     let (ty, _) = split_doc_type(ty_rest);
     match at.checked_sub(ty_skipped).filter(|r| *r <= ty.len() && !ty.is_empty()) {
-        Some(rel) => in_type(text, ty, rel, open),
+        Some(rel) => in_type((text, ty), rel, open),
         None => CommentPlace::Text,
     }
 }
@@ -678,8 +678,7 @@ fn annotation_argument(rest: &str, at: usize) -> CommentPlace {
 /// An inline tag on the line (`{@see X}`, `{@link X}`, `{@inheritDoc}`) around `offset`.
 fn inline_tag(
     text: &str,
-    line_start: usize,
-    line_end: usize,
+    (line_start, line_end): (usize, usize),
     offset: usize,
 ) -> Option<CommentPlace> {
     let before = &text[line_start..offset];

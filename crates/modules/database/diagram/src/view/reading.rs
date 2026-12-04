@@ -4,54 +4,22 @@
 use super::*;
 
 impl RelationsView {
-    pub(super) fn wake(&self) -> Waker {
-        let waker = Arc::clone(&self.waker);
-        Arc::new(move || {
-            if let Some(wake) = waker.lock().unwrap_or_else(PoisonError::into_inner).as_ref() {
-                wake();
-            }
-        })
+    pub(super) fn wake(&self) -> kernel::Wake {
+        self.waker.waker()
     }
 
     /// Reads the source's structure again, in the background (what's shown stays until
     /// it comes).
     pub(super) fn read(&mut self) {
         let Some(request) = self.request.clone() else { return };
-        if let Some(old) = self.reading.take() {
-            old.cancel.cancel();
-        }
-        let cancel = Cancel::default();
-        let progress = Arc::new((AtomicUsize::new(0), AtomicUsize::new(0)));
-        let (tx, rx) = std::sync::mpsc::channel();
-        let (stop, counts, wake) = (cancel.clone(), Arc::clone(&progress), self.wake());
-        kernel::work::run(THREAD, move || {
-            let told = Arc::clone(&wake);
-            // The counts kept at each table; the app woken at most every 50 ms (thousands
-            // of tables read: not a wake each), and at the last.
-            let started = std::time::Instant::now();
-            // When it was last woken (0: never; the first table wakes it).
-            let last = AtomicU64::new(0);
-            let tell = move |done: usize, total: usize| {
-                counts.0.store(done, Ordering::Relaxed);
-                counts.1.store(total, Ordering::Relaxed);
-                let now = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
-                let before = last.load(Ordering::Relaxed);
-                let due = before == 0 || now.saturating_sub(before) >= 50;
-                if due || done >= total {
-                    last.store(now.max(1), Ordering::Relaxed);
-                    told();
-                }
-            };
-            let result = request.access.read(request.schema.as_deref(), &stop, &tell).map(|t| {
-                let graph = SchemaGraph::new(t);
-                let found = infer(&graph);
-                Read { graph, found, notes: request.access.notes() }
-            });
-            if !stop.is_cancelled() && tx.send(result).is_ok() {
-                wake();
-            }
-        });
-        self.reading = Some(Reading { rx, cancel, progress });
+        self.tell(SchemaMessage::Read(request, self.wake()));
+    }
+
+    /// `message` applied to the model now.
+    pub(super) fn tell(&mut self, message: SchemaMessage) {
+        self.schema.set_waker(&Some(self.wake()));
+        self.schema.send(message);
+        self.schema.drain();
     }
 
     /// Shows `graph` (given directly in tests): the relations its names say found here,
@@ -141,23 +109,17 @@ impl RelationsView {
         let wanted = self.wanted();
         let Some(graph) = self.graph.clone() else { return };
         if wanted == self.shown
-            && self.laying.is_none()
+            && self.schema.model().laying.is_none()
             && Arc::ptr_eq(&graph, &self.drawn)
             && !self.layout.layout.cards.is_empty()
         {
             return;
         }
-        if self.laying.as_ref().is_some_and(|(s, g, _)| *s == wanted && Arc::ptr_eq(g, &graph)) {
+        let laying = &self.schema.model().laying;
+        if laying.as_ref().is_some_and(|(s, g)| *s == wanted && Arc::ptr_eq(g, &graph)) {
             return;
         }
-        let (tx, rx) = std::sync::mpsc::channel();
-        let (shown, wake, of) = (wanted.clone(), self.wake(), Arc::clone(&graph));
-        kernel::work::run(THREAD, move || {
-            if tx.send(lay_out(&of, &shown)).is_ok() {
-                wake();
-            }
-        });
-        self.laying = Some((wanted, graph, rx));
+        self.tell(SchemaMessage::Lay(wanted, graph));
     }
 
     /// Lays out what's to be shown here and now (tests, snapshots: the same function the
@@ -165,7 +127,7 @@ impl RelationsView {
     pub fn lay_out_now(&mut self) {
         let Some(graph) = self.graph.clone() else { return };
         let wanted = self.wanted();
-        self.laying = None;
+        self.tell(SchemaMessage::StopLaying);
         let layout = lay_out(&graph, &wanted);
         self.take_layout(wanted, graph, layout);
     }

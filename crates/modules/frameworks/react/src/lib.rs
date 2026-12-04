@@ -6,6 +6,7 @@
 
 mod components;
 
+use kernel::sync::Locked;
 use std::sync::{Arc, Mutex};
 
 use code_intelligence::{
@@ -125,7 +126,7 @@ struct Support {
 impl Support {
     fn components(&self, at: &FrameworkContext<'_>) -> Arc<Vec<Component>> {
         self.components.get_or_make(at.own, || {
-            let mut files = self.files.lock().unwrap_or_else(|e| e.into_inner());
+            let mut files = self.files.locked();
             let files = files.get_or_insert_with(|| FileComponents::new(10_000));
             Arc::new(components::gather(at.project, files))
         })
@@ -181,8 +182,11 @@ impl FrameworkSupport for Support {
             let replace = tag.start..at.offset;
             let components = self.components(at);
             let names = components.iter().map(|c| c.name.as_str());
-            let items =
-                suggest(&at.text[replace.clone()], names, CompletionKind::Class, Some("component"));
+            let items = suggest(
+                &at.text[replace.clone()],
+                names,
+                (CompletionKind::Class, Some("component")),
+            );
             return (!items.is_empty()).then_some(FrameworkCompletion {
                 replace,
                 items,

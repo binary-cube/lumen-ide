@@ -9,6 +9,8 @@ publish.workspace = true
 doctest = false
 
 [dependencies]
+reactive.workspace = true
+viewer-charts-infra.workspace = true
 kernel.workspace = true
 i18n.workspace = true
 extensions.workspace = true
@@ -23,7 +25,6 @@ settings-model.workspace = true
 tracing.workspace = true
 charts-model.workspace = true
 data-tables.workspace = true
-image-decode.workspace = true
 command-model.workspace = true
 # A chart's settings kept as text by its host.
 serde_json.workspace = true

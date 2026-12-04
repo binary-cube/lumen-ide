@@ -1,0 +1,17 @@
+# The module's texts (see i18n::module_texts!): its sections here, the app's in the core.
+
+[dotenv]
+choose_definition = "{key} — definită în"
+hover_title = "Variabilă de mediu"
+hover_values = "Valori, în ordinea încărcării"
+documentation = "documentație (nu se încarcă)"
+empty = "(gol)"
+undefined = "Nedefinită în niciun fișier .env"
+unused = "Necitită nicăieri în proiect"
+source = ".env"
+unused_keys = "Marchează cheile nefolosite"
+unused_keys_detail = "O cheie pe care n-o citește niciun cod al proiectului e marcată ca notă (citește fișierele proiectului în fundal)."
+settings_title = "Fișiere .env"
+settings_detail = "Fișierele de mediu: .env, .env.local, .env.prod, .env.example…"
+mask_secrets = "Ascunde valorile secrete"
+mask_secrets_detail = "Valorile care arată a secrete (parole, token-uri, chei, parola dintr-un URL) apar ca ••• până când mouse-ul e peste ele sau cursorul e pe linia lor. Fișierul rămâne neschimbat."

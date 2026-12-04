@@ -5,9 +5,9 @@
 //! a plain User-Agent; nothing asked when the setting is off. A downloaded SVG is drawn
 //! without anything it would load itself.
 
+use kernel::sync::Locked;
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::mpsc::Receiver;
 use std::sync::{Arc, Mutex, OnceLock};
 
 use web_fetch::{DiskCache, Limits};
@@ -54,24 +54,61 @@ fn extension(kind: &str) -> &'static str {
 #[derive(Default)]
 pub struct WebImages {
     known: HashMap<String, Fetch>,
-    pending: HashMap<String, Receiver<Fetch>>,
+    pending: HashMap<String, kernel::Pending<Fetch>>,
     wake: Option<Arc<dyn Fn() + Send + Sync>>,
 }
 
 /// What every preview downloads with (one at a time per URL across previews).
 fn pool() -> kernel::Pool {
+    // process-wide: a worker pool every project shares (its threads made once).
     static POOL: OnceLock<kernel::Pool> = OnceLock::new();
     POOL.get_or_init(|| kernel::Pool::new(WEB_THREAD, 2, kernel::work::IDLE)).clone()
 }
 
-/// The URLs being downloaded by any preview (another asking waits for the same file).
-fn in_flight() -> &'static Mutex<std::collections::HashSet<String>> {
-    static FLIGHT: OnceLock<Mutex<std::collections::HashSet<String>>> = OnceLock::new();
+/// The URLs being downloaded by any preview, and the signal that one ended (another asking
+/// for the same file waits for its copy, woken when it's there: never a sleep in a loop).
+#[derive(Default)]
+struct InFlight {
+    urls: Mutex<std::collections::HashSet<String>>,
+    ended: std::sync::Condvar,
+}
+
+fn in_flight() -> &'static InFlight {
+    // process-wide: the downloads in flight, shared by every preview.
+    static FLIGHT: OnceLock<InFlight> = OnceLock::new();
     FLIGHT.get_or_init(Default::default)
+}
+
+/// A URL held as being downloaded until dropped (its download ended, or panicked): then let
+/// go and whoever waits for it woken.
+struct Downloading<'a> {
+    flight: &'a InFlight,
+    url: String,
+}
+
+impl Drop for Downloading<'_> {
+    fn drop(&mut self) {
+        self.flight.urls.locked().remove(&self.url);
+        self.flight.ended.notify_all();
+    }
+}
+
+impl InFlight {
+    /// `url` taken as being downloaded, once nobody else is downloading it.
+    fn hold(&self, url: &str) -> Downloading<'_> {
+        let mut urls = self.urls.locked();
+        while !urls.insert(url.to_owned()) {
+            urls = self.ended.wait(urls).unwrap_or_else(std::sync::PoisonError::into_inner);
+        }
+        Downloading { flight: self, url: url.to_owned() }
+    }
 }
 
 impl WebImages {
     pub fn set_waker(&mut self, wake: Option<Arc<dyn Fn() + Send + Sync>>) {
+        for pending in self.pending.values() {
+            pending.set_waker(&wake);
+        }
         self.wake = wake;
     }
 
@@ -82,13 +119,14 @@ impl WebImages {
     /// Takes the downloads that ended: `true` if one did.
     pub fn poll(&mut self) -> bool {
         let mut done = Vec::new();
-        self.pending.retain(|url, rx| match rx.try_recv() {
-            Ok(f) => {
+        self.pending.retain(|url, pending| match pending.finished() {
+            Some(Some(f)) => {
                 done.push((url.clone(), f));
                 false
             }
-            Err(std::sync::mpsc::TryRecvError::Empty) => true,
-            Err(std::sync::mpsc::TryRecvError::Disconnected) => false,
+            // Gone without one (it panicked): asked again at the next layout.
+            Some(None) => false,
+            None => true,
         });
         let any = !done.is_empty();
         self.known.extend(done);
@@ -128,19 +166,13 @@ impl WebImages {
             self.known.insert(url.to_owned(), f.clone());
             return f;
         }
-        let (tx, rx) = std::sync::mpsc::channel();
-        let (url_owned, wake) = (url.to_owned(), self.wake.clone());
+        let url_owned = url.to_owned();
         let flight = in_flight();
-        pool().spawn(kernel::Priority::Background, None, move || {
+        let mut pending = kernel::Pending::default();
+        pending.set_waker(&self.wake);
+        pending.start_on((&pool(), kernel::Priority::Background), move || {
             // Another preview fetching the same file: wait for its copy.
-            loop {
-                let mut busy = flight.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-                if busy.insert(url_owned.clone()) {
-                    break;
-                }
-                drop(busy);
-                std::thread::sleep(std::time::Duration::from_millis(50));
-            }
+            let held = flight.hold(&url_owned);
             let result = match cache.get(&url_owned) {
                 Some(path) => Fetch::Ready(path),
                 None => match web_fetch::fetch(&url_owned, Limits::default(), &|k| {
@@ -153,13 +185,10 @@ impl WebImages {
                     Err(e) => Fetch::Failed(e.to_string()),
                 },
             };
-            flight.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(&url_owned);
-            let _ = tx.send(result);
-            if let Some(wake) = wake {
-                wake();
-            }
+            drop(held);
+            result
         });
-        self.pending.insert(url.to_owned(), rx);
+        self.pending.insert(url.to_owned(), pending);
         Fetch::Pending
     }
 }

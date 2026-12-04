@@ -8,13 +8,14 @@
 use std::sync::Mutex;
 
 use super::*;
-use crate::confirm::Answer;
 use crate::consoles::Consoles;
 use crate::fake::{FakeAccess, FakeHost, Manual, Project};
-use crate::result_source::ResultSource;
-use crate::result_view::ResultView;
+use crate::views::confirm::Answer;
+use crate::views::result_source::ResultSource;
+use crate::views::result_view::ResultView;
 use database::Value;
 use database::console::{ConsoleSpec, TxMode};
+use ui_components::InTab;
 use ui_components::Viewer as _;
 use ui_components::data_grid::{CellRef, CellValue, Editing, GridQuery, GridSource, Total, Whole};
 use workbench_model::EditorHost as _;
@@ -110,7 +111,7 @@ fn a_tables_rows_are_edited_and_submitted_at_once_in_auto() {
     assert_eq!(source.pending(), 3);
     assert!(ask(&mut s, &runner, &source));
     let confirm = s.host.confirms.last().unwrap().clone();
-    assert_eq!(confirm.kind, crate::confirm::ConfirmKind::Submit);
+    assert_eq!(confirm.kind, crate::views::confirm::ConfirmKind::Submit);
     assert!(!confirm.pending && !confirm.needs_tick(), "not production");
     assert_eq!(confirm.statements.len(), 3);
     assert!(confirm.statements[0].starts_with("DELETE FROM \"users\" WHERE"), "{confirm:?}");

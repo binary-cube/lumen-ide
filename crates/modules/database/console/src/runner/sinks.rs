@@ -37,8 +37,7 @@ impl<'a> Collecting<'a> {
     pub(super) fn new(
         inner: &'a Inner,
         into: Destination,
-        statement: &'a str,
-        range: Range<usize>,
+        (statement, range): (&'a str, Range<usize>),
     ) -> Self {
         let memory = inner.state().settings.result_memory;
         Self {
@@ -88,8 +87,10 @@ impl RowSink for Collecting<'_> {
                     Some(title) => title,
                     None => i18n::tr!("console.result_title", number = number),
                 };
-                let mut set =
-                    ResultSet::new(number, title, self.statement.to_owned(), self.range.clone());
+                let mut set = ResultSet::new(
+                    (number, title),
+                    (self.statement.to_owned(), self.range.clone()),
+                );
                 set.rerunnable = self.rerunnable && self.sets.is_empty();
                 if self.sets.is_empty()
                     && let Some(shape) = self.shape.take()
@@ -155,6 +156,7 @@ pub(super) struct Writing<'a> {
     pub(super) at: Vec<Option<usize>>,
     pub(super) block: Vec<Vec<Value>>,
     pub(super) error: Option<String>,
+    /// The rows written so far (the bar counts them).
     pub(super) rows: &'a AtomicU64,
     pub(super) wake: Arc<Inner>,
 }

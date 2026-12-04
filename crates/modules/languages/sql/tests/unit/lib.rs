@@ -15,15 +15,15 @@ fn config() -> SyntaxConfig {
 
 fn parse(config: &SyntaxConfig, text: &str) -> SyntaxSnapshot {
     let doc = Document::new(text);
-    parse_document(config, &LANGUAGE, &doc.buffer().snapshot(), None, &[], 0).unwrap()
+    parse_document((config, &LANGUAGE), (&doc.buffer().snapshot(), None), (&[], 0)).unwrap()
 }
 
 /// The scope drawn at the start of `needle`'s `nth` occurrence (the last span applied wins).
 fn scope_at(config: &SyntaxConfig, text: &str, needle: &str, nth: usize) -> Option<String> {
     let doc = Document::new(text);
-    let snapshot = parse_document(config, &LANGUAGE, &doc.buffer().snapshot(), None, &[], 0)?;
+    let snapshot = parse_document((config, &LANGUAGE), (&doc.buffer().snapshot(), None), (&[], 0))?;
     let mut spans = Vec::new();
-    Highlighter::new().highlight(&snapshot, &doc.buffer().snapshot(), 0..text.len(), &mut spans);
+    Highlighter::new().highlight((&snapshot, &doc.buffer().snapshot()), 0..text.len(), &mut spans);
     let at = text.match_indices(needle).nth(nth).unwrap_or_else(|| panic!("{needle}")).0;
     spans
         .iter()
@@ -160,7 +160,7 @@ fn new_lines_indent_inside_parentheses() {
     let text = "CREATE TABLE t (\n    id INT,\n    name TEXT\n);\n";
     let doc = Document::new(text);
     let snap = doc.buffer().snapshot();
-    let snapshot = parse_document(&c, &LANGUAGE, &snap, None, &[], 0).unwrap();
+    let snapshot = parse_document((&c, &LANGUAGE), (&snap, None), (&[], 0)).unwrap();
     let inside = text.find("    name").unwrap();
     assert_eq!(snapshot.indent_anchor(&snap, inside).map(|a| a.line), Some(0));
 }

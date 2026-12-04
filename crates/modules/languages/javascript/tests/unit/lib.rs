@@ -62,3 +62,15 @@ fn tsx_parses_and_type_only_uses_count() {
     assert_eq!(names, ["Card"]);
     assert!(tsx.unused(src).is_empty(), "{:?}", tsx.unused(src));
 }
+
+/// Its servers as described (`SERVERS`), read with the contract's own rules.
+fn described() -> Vec<code_intelligence::servers::described::ServerSpec> {
+    code_intelligence::servers::described::parse(SERVERS.toml, SERVERS.module).unwrap()
+}
+
+/// Its server: vtsls.
+#[test]
+fn its_server_is_described() {
+    let names: Vec<String> = described().into_iter().map(|s| s.name).collect();
+    assert_eq!(names, ["vtsls"]);
+}

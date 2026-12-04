@@ -28,10 +28,8 @@ pub fn listed(description: &Description, base: &str) -> Result<Package, String> 
     let plain = web_engine_versions::archive_name(&package.url) == Some(name.as_str());
     if !plain
         || !web_engine_versions::well_formed(
-            &package.version,
-            &package.sha256,
-            package.size,
-            &package.url,
+            (&package.version, &package.sha256),
+            (package.size, &package.url),
         )
     {
         return Err(format!(

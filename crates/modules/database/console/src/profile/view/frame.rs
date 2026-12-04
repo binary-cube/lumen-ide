@@ -3,6 +3,8 @@
 
 use super::parts::{FilterPart, Panel};
 use super::*;
+use ui_components::Painter;
+use ui_components::ds::Pen;
 
 /// The splitter's and the filter's places among the view's parts.
 pub(super) const SPLITTER: usize = 0;
@@ -41,14 +43,16 @@ impl ProfileView {
         let Some(report) = self.report().cloned() else {
             let ds = Ctx::new(ctx.palette, ctx.scale);
             let body = Rect::new(
-                b.min_x(),
-                laid.bar.max_y(),
-                b.size.width,
-                (b.max_y() - laid.bar.max_y()).max(0.0),
+                (b.min_x(), laid.bar.max_y()),
+                (b.size.width, (b.max_y() - laid.bar.max_y()).max(0.0)),
             );
             let layer = ctx.scene.push_layer(Some(body));
             layer.quad(Quad::filled(body, ctx.palette.editor_background));
-            ds::empty_state(layer, ctx.text, &ds, body, &i18n::t("console.result_gone"), None);
+            ds::empty_state(
+                &mut Pen { layer, text: ctx.text, icons: ctx.icons, ds: &ds },
+                body,
+                (&i18n::t("console.result_gone"), None),
+            );
             return;
         };
         self.paint_summary(&mut ctx, laid.summary, &report);
@@ -70,10 +74,8 @@ impl ProfileView {
         // tables are wide); in a drawer the panel still opens over them.
         let whole = if laid.mode_wide {
             Rect::new(
-                laid.tree.min_x(),
-                laid.tree.min_y(),
-                laid.panel.max_x() - laid.tree.min_x(),
-                laid.tree.size.height,
+                (laid.tree.min_x(), laid.tree.min_y()),
+                (laid.panel.max_x() - laid.tree.min_x(), laid.tree.size.height),
             )
         } else {
             laid.tree
@@ -83,7 +85,16 @@ impl ProfileView {
         if own_room {
             self.body = whole;
             if let Some(compare) = self.compare.as_mut() {
-                compare.paint(whole, ctx.scale, ctx.text, ctx.scene, ctx.palette, ctx.icons);
+                compare.paint(
+                    whole,
+                    ctx.scale,
+                    Painter {
+                        text: ctx.text,
+                        scene: ctx.scene,
+                        palette: ctx.palette,
+                        icons: ctx.icons,
+                    },
+                );
             } else {
                 self.paint_tables(&mut ctx, whole, &report);
             }
@@ -100,7 +111,7 @@ impl ProfileView {
         match self.mode {
             ProfileMode::Tables => {}
             ProfileMode::Graph => {
-                let findings = shown_of(&report, &self.shown);
+                let findings = shown_of(&report, self.read.model().shown.get());
                 self.graph.paint(crate::profile::graph::GraphPaint {
                     area: laid.tree,
                     scale: ctx.scale,
@@ -116,15 +127,15 @@ impl ProfileView {
                 });
             }
             ProfileMode::Flame => {
-                let findings = shown_of(&report, &self.shown);
-                self.flame.sync(&report, &findings, self.shown_generation);
+                let findings = shown_of(&report, self.read.model().shown.get());
+                self.flame.sync(&report, &findings, self.read.model().shown_generation);
                 let painter = ui_components::Painter {
                     text: ctx.text,
                     scene: ctx.scene,
                     palette: ctx.palette,
                     icons: ctx.icons,
                 };
-                self.flame.paint(laid.tree, ctx.scale, painter, selected);
+                self.flame.paint((laid.tree, ctx.scale), painter, selected);
             }
             ProfileMode::Tree => self.table.paint(TablePaint {
                 bounds: laid.tree,
@@ -171,14 +182,14 @@ impl ProfileView {
             FindingHit::Ignore(i) => {
                 let rule =
                     listed.get(i).and_then(|&f| self.shown_findings().get(f).map(|f| f.rule));
-                if let (Some(rule), Some(runner)) = (rule, &self.runner) {
+                if let (Some(rule), Some(runner)) = (rule, self.runner()) {
                     runner.ignore_rule(rule, true);
                     self.selected_finding = None;
                     self.notifications.push(Notification::info(i18n::t("profile.view.ignored")));
                 }
             }
             FindingHit::ShowIgnored => {
-                if let Some(runner) = &self.runner {
+                if let Some(runner) = self.runner() {
                     runner.unignore_all();
                 }
             }

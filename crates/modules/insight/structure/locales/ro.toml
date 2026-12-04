@@ -1,0 +1,17 @@
+# The module's texts (see i18n::module_texts!): its sections here, the app's in the core.
+
+[structure]
+title = "Structură"
+at_cursor = "La cursor"
+used_in = "Folosit în"
+searching = "Se caută utilizările…"
+no_usages = "Nicio utilizare în proiect"
+problems = "Probleme"
+outline = "Structură"
+lines = "{count, plural, one {linia {start}} other {liniile {start}–{end}}}"
+empty = "Nicio declarație în fișier"
+no_symbol = "Cursorul nu e într-o declarație."
+more = "{count, plural, one {încă # loc} few {încă # locuri} other {încă # de locuri}}"
+
+[command]
+view_toggle_structure = "Structură"

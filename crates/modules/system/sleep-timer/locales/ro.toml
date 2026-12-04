@@ -1,0 +1,5 @@
+# The module's texts (see i18n::module_texts!): its sections here, the app's in the core.
+
+[command]
+sleep_now = "Adoarme tabul"
+sleep_wake = "Trezește tabul"

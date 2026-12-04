@@ -45,7 +45,7 @@ pub fn flavor(project: Option<ProjectId>, path: &Path) -> Flavor {
 pub fn lay_out(request: &FormatRequest, options: &FormatOptions) -> Formatted {
     let flavor = flavor(request.project, &request.path);
     let text = &*request.text;
-    let part = |range: std::ops::Range<usize>| sql::format_range(text, range, flavor, options);
+    let part = |range: std::ops::Range<usize>| sql::format_range(text, range, (flavor, options));
     let (range, laid, left) = match &request.scope {
         FormatScope::Whole => {
             let whole = sql::format(text, flavor, options);
@@ -82,7 +82,7 @@ impl CommandHandler for FormatStatement {
             Some(selection) => FormatScope::Range(selection),
             None => FormatScope::At(file.cursor),
         };
-        workbench_model::format_active(host, Arc::new(SqlFormatter), scope, report)
+        workbench_model::format_active(host, (Arc::new(SqlFormatter), scope, report))
     }
 }
 

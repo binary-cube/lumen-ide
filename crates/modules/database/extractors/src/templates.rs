@@ -9,10 +9,11 @@
 //! "Go to Extractors Directory" makes the project's folder, with a few examples the first
 //! time ([`crate::examples`]), and opens one.
 
+use kernel::sync::Locked;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, PoisonError, Weak};
+use std::sync::{Arc, Mutex, Weak};
 
 use extractors::template::{EXTENSION, TemplateExtractor};
 use kernel::{EventBus, ProjectId, Subscription};
@@ -47,27 +48,18 @@ impl Origin {
 
 /// The templates of folder `dir` (sorted by their file's name; none if it isn't there).
 pub fn read_dir(dir: &Path, origin: Origin) -> Vec<TemplateExtractor> {
-    let Ok(entries) = std::fs::read_dir(dir) else { return Vec::new() };
-    let mut paths: Vec<PathBuf> = entries
-        .filter_map(Result::ok)
-        .map(|e| e.path())
-        .filter(|p| p.extension().is_some_and(|e| e == EXTENSION) && p.is_file())
-        .collect();
-    paths.sort();
-    paths.truncate(MAX_FILES);
-    paths
+    use data_extractors_infra::Read;
+    let asked = (EXTENSION, MAX_FILES, extractors::template::MAX_LEN);
+    data_extractors_infra::files_of(dir, asked)
         .into_iter()
-        .map(|path| {
+        .map(|(path, read)| {
             let name = kernel::paths::file_name(&path);
             let id = format!("template:{}:{name}", origin.id());
-            let text = match std::fs::metadata(&path) {
-                Ok(m) if m.len() as usize > extractors::template::MAX_LEN => {
-                    "x".repeat(extractors::template::MAX_LEN + 1)
-                }
-                _ => std::fs::read_to_string(&path).unwrap_or_else(|_| {
-                    // Not text: an error said like the others' (its first byte isn't).
-                    "{{".to_owned()
-                }),
+            let text = match read {
+                Read::Text(text) => text,
+                Read::TooLong => "x".repeat(extractors::template::MAX_LEN + 1),
+                // Not text: an error said like the others' (its first byte isn't).
+                Read::NotText => "{{".to_owned(),
             };
             TemplateExtractor::new(id, &path, &text)
         })
@@ -97,15 +89,14 @@ impl std::fmt::Debug for Templates {
 }
 
 /// The projects' templates open now (the config folder's watcher reads them all again).
+// process-wide: each open project's, held weakly: gone with it.
 static OPEN: Mutex<Vec<Weak<Templates>>> = Mutex::new(Vec::new());
 
 impl Templates {
     /// Project `project` (at `root`)'s templates, and every project's in `user`.
     pub fn new(
-        project: ProjectId,
-        root: &Path,
-        user: Option<PathBuf>,
-        events: EventBus,
+        (project, root): (ProjectId, &Path),
+        (user, events): (Option<PathBuf>, EventBus),
     ) -> Arc<Self> {
         Arc::new(Self {
             project,
@@ -139,7 +130,7 @@ impl Templates {
 
     /// The project's templates' errors said on its bus (a clean one's cleared).
     fn report(&self, own: &[TemplateExtractor]) {
-        let mut reported = self.reported.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut reported = self.reported.locked();
         let mut now = BTreeSet::new();
         for template in own {
             let Some(path) = extractors::Extractor::origin(template) else { continue };
@@ -244,7 +235,7 @@ impl Templates {
 
     /// Kept among the open ones (the config folder's watcher reads them again), until dropped.
     pub fn register(self: &Arc<Self>) {
-        let mut open = OPEN.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut open = OPEN.locked();
         open.retain(|w| w.strong_count() > 0);
         open.push(Arc::downgrade(self));
     }
@@ -268,7 +259,7 @@ fn present(own: &[TemplateExtractor], root: &Path, relative: &Path) -> bool {
 
 /// The project's templates' folder: `<root>/<project dir>/extractors`.
 pub fn own_dir(root: &Path) -> PathBuf {
-    root.join(kernel::brand::PROJECT_DIR).join(DIR)
+    kernel::paths::project_data(root).join(DIR)
 }
 
 /// The config folder's templates' folder (every project's), if there's a config folder.
@@ -278,12 +269,7 @@ pub fn user_dir() -> Option<PathBuf> {
 
 /// Every open project's templates read again (the config folder changed).
 pub fn reload_all() {
-    let open: Vec<Arc<Templates>> = OPEN
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .iter()
-        .filter_map(Weak::upgrade)
-        .collect();
+    let open: Vec<Arc<Templates>> = OPEN.locked().iter().filter_map(Weak::upgrade).collect();
     for templates in open {
         templates.reload();
     }
@@ -291,11 +277,7 @@ pub fn reload_all() {
 
 /// The open projects' templates of project `id`, if it's open.
 pub fn of(id: ProjectId) -> Option<Arc<Templates>> {
-    OPEN.lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .iter()
-        .filter_map(Weak::upgrade)
-        .find(|t| t.project == id)
+    OPEN.locked().iter().filter_map(Weak::upgrade).find(|t| t.project == id)
 }
 
 /// The config folder's watcher, while a project is open: the projects that hold it.
@@ -304,6 +286,7 @@ struct UserWatch {
     holders: usize,
 }
 
+// process-wide: one watcher of the user's config folder, while some project holds it.
 static USER_WATCH: Mutex<Option<UserWatch>> = Mutex::new(None);
 
 /// The config folder `dir` watched (once, for every project): what changes there is read
@@ -312,7 +295,7 @@ pub fn watch_user_dir(dir: &Path) -> Option<Subscription> {
     if !dir.is_dir() {
         return None;
     }
-    let mut watch = USER_WATCH.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut watch = USER_WATCH.locked();
     if watch.is_none() {
         let wake: Arc<dyn Fn() + Send + Sync> = Arc::new(reload_all);
         let watcher = <fs_local::LocalWatching as workspace::FileWatching>::watch(
@@ -327,7 +310,7 @@ pub fn watch_user_dir(dir: &Path) -> Option<Subscription> {
         w.holders += 1;
     }
     Some(Subscription::on_end(|| {
-        let mut watch = USER_WATCH.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut watch = USER_WATCH.locked();
         if let Some(w) = watch.as_mut() {
             w.holders = w.holders.saturating_sub(1);
             if w.holders == 0 {

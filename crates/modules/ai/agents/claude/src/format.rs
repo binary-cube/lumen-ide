@@ -74,15 +74,8 @@ pub fn title_record(id: &str, title: &str) -> String {
 
 /// `text` as a title: on one line, its spaces collapsed, cut to [`TITLE_MAX`] characters.
 fn tidy(text: &str) -> Option<String> {
-    let one: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    if one.is_empty() {
-        return None;
-    }
-    if one.chars().count() <= TITLE_MAX {
-        return Some(one);
-    }
-    let cut: String = one.chars().take(TITLE_MAX - 1).collect();
-    Some(format!("{}…", cut.trim_end()))
+    let title = kernel::Text::of(text).one_line().limit_marked(TITLE_MAX);
+    (!title.is_empty()).then(|| title.into_string())
 }
 
 /// A user's message as typed (not a command's wrapper, nor a tool's result).

@@ -2,6 +2,7 @@
 //! the header's buttons, the menus and their commands.
 
 use std::time::Instant;
+use ui_components::ds::ScenePen;
 
 use i18n::t;
 use kernel::{Point, Rect};
@@ -25,6 +26,12 @@ impl ToolPanel for SessionsPanel {
     fn update(&mut self, _ctx: &PanelContext<'_>) {}
 
     fn set_data(&mut self, data: &dyn std::any::Any) {
+        if let Some(workbench_model::LoadedData(loaded)) = data.downcast_ref() {
+            let offered = agents::by_id(loaded.all());
+            self.planned = agents::planned(loaded.all(), &offered);
+            self.agents = Some(offered);
+            return;
+        }
         let Some(view) = data.downcast_ref::<workbench_model::ProjectView>() else { return };
         self.project = view.project;
         let root = view.queries.as_ref().map(|q| q.root());
@@ -33,7 +40,7 @@ impl ToolPanel for SessionsPanel {
             self.sessions.clear();
             self.more = false;
             self.read_at = None;
-            self.reading = None;
+            self.reading = reactive::Store::default();
         }
     }
 
@@ -48,12 +55,12 @@ impl ToolPanel for SessionsPanel {
     }
 
     fn is_loading(&self) -> bool {
-        self.reading.is_some() && self.read_at.is_none()
+        self.reading.model().reading.is_some() && self.read_at.is_none()
     }
 
     /// Hidden: the read going on given up (asked again when shown).
     fn parked(&mut self) {
-        self.reading = None;
+        self.reading = reactive::Store::default();
     }
 
     fn paint(&mut self, mut ctx: ViewerPaint<'_>) {
@@ -66,7 +73,11 @@ impl ToolPanel for SessionsPanel {
         {
             let ds = Ctx::new(ctx.palette, ctx.scale);
             let bounds = ctx.bounds;
-            self.filter_list.paint(ctx.scene, ctx.text, ctx.icons, &ds, (anchor, bounds), "");
+            self.filter_list.paint(
+                &mut ScenePen { scene: ctx.scene, text: ctx.text, icons: ctx.icons, ds: &ds },
+                (anchor, bounds),
+                "",
+            );
         } else {
             self.filter_list.close();
         }
@@ -75,7 +86,9 @@ impl ToolPanel for SessionsPanel {
     fn scroll(&mut self, dy: f32) -> bool {
         // The agents' list open takes the wheel (whether or not the mouse reached it yet).
         if self.filter_list.is_open() {
-            return self.with_controls(|c, parts| c.wheel(parts, 0.0, dy)).is_some_and(|(_, m)| m);
+            return self
+                .with_controls(|c, parts| c.wheel(parts, (0.0, dy)))
+                .is_some_and(|(_, m)| m);
         }
         let before = self.scroll;
         self.scroll = (self.scroll + dy).clamp(0.0, self.max_scroll);
@@ -181,7 +194,7 @@ impl ToolPanel for SessionsPanel {
                     DropOn::Folder(id) => Some(id.as_str()),
                     DropOn::Loose => None,
                 };
-                crate::folders::move_to(project, session.agent, &session.id, folder);
+                crate::folders::move_to((project, session.agent, &session.id), folder);
             }
             return true;
         }
@@ -306,7 +319,8 @@ impl ToolPanel for SessionsPanel {
             Row::Folder(f) => self.folders.get(*f)?.name.clone(),
             Row::Missing(_) => return None,
         };
-        let rect = Rect::new(self.list.min_x(), self.row_top(n), self.list.size.width, self.row_h);
+        let rect =
+            Rect::new((self.list.min_x(), self.row_top(n)), (self.list.size.width, self.row_h));
         Some(ui_components::tooltip::Tip::new(rect, label))
     }
 
@@ -323,10 +337,7 @@ impl ToolPanel for SessionsPanel {
             (crate::FAVORITE_ICON, "agents.only_favorites")
         };
         buttons.insert(0, button(ONLY_FAVORITES, icon, key));
-        let offered = match &self.agents {
-            Some(agents) => !agents.is_empty(),
-            None => agents::any(|_| true),
-        };
+        let offered = self.agents.as_ref().is_some_and(|agents| !agents.is_empty());
         if self.root.is_some() && offered {
             buttons.insert(0, button(CHOOSE, "chevron-down", "agents.choose"));
             buttons.insert(0, button(NEW, "plus", "agents.new"));
@@ -433,7 +444,7 @@ impl ToolPanel for SessionsPanel {
                 return false;
             };
             let label = id.strip_prefix(LABEL).map(Label::from_key);
-            crate::favorites::mark(project, agent, &session, |m| match label {
+            crate::favorites::mark((project, agent, &session), |m| match label {
                 Some(label) => m.label = label,
                 None if id == PIN => m.pinned = !m.pinned,
                 None if id == DONE => m.done = !m.done,
@@ -446,7 +457,7 @@ impl ToolPanel for SessionsPanel {
             let (Some(project), Some(f)) = (self.project, self.menu_favorite.take()) else {
                 return false;
             };
-            crate::favorites::toggle(project, &f.agent, &f.id, &f.title);
+            crate::favorites::toggle((project, &f.agent, &f.id), &f.title);
             return true;
         }
         if id == super::SLEEP || id == super::WAKE {

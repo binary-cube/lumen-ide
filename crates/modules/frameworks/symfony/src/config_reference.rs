@@ -24,7 +24,7 @@ const USUAL_PHP: &[&str] = &["/opt/homebrew/bin/php", "/usr/local/bin/php", "/us
 
 /// The file kept for project `root`.
 pub(crate) fn file_of(root: &Path) -> PathBuf {
-    root.join(kernel::brand::PROJECT_DIR).join(FILE)
+    kernel::paths::project_data(root).join(FILE)
 }
 
 /// The options known, by the dotted path of what holds them (`""`: the bundles).
@@ -89,7 +89,7 @@ impl Reference {
     pub(crate) fn suggestions(&self, path: &[String], query: &str) -> Vec<CompletionItem> {
         let Some(keys) = self.under(path) else { return Vec::new() };
         let names = keys.iter().map(String::as_str).filter(|k| *k != ANY);
-        suggest(query, names, CompletionKind::Property, None)
+        suggest(query, names, (CompletionKind::Property, None))
     }
 }
 
@@ -135,39 +135,19 @@ pub(crate) fn bundles(php: &str) -> Vec<String> {
     found
 }
 
-fn php() -> Option<PathBuf> {
-    process::which("php").or_else(|| USUAL_PHP.iter().map(PathBuf::from).find(|p| p.is_file()))
-}
-
 /// How it went: how many bundles were read, or why none was.
 fn read_all(root: &Path, php: &Path) -> Result<usize, String> {
-    if !root.join(CONSOLE).is_file() {
+    if !crate::disk::is_file(&root.join(CONSOLE)) {
         return Err(t("symfony.no_console"));
     }
-    let declared = std::fs::read_to_string(root.join(BUNDLES)).map_err(|e| e.to_string())?;
-    let (mut all, mut read, mut last_error) = (String::new(), 0, None);
-    for bundle in bundles(&declared) {
+    let declared = crate::disk::read_text(&root.join(BUNDLES))?;
+    let each = bundles(&declared).into_iter().map(|bundle| {
         let args = [CONSOLE, "config:dump-reference", &bundle, "--format=yaml", "--env=dev", "-n"];
-        let run = process::Run::new(php, args).dir(root).timeout(TIMEOUT).owner("symfony");
-        match process::run(&run) {
-            Ok(out) if out.success() => {
-                all.push_str(&out.stdout);
-                all.push('\n');
-                read += 1;
-            }
-            // Some bundles have no options.
-            Ok(out) => last_error = Some(out.summary()),
-            Err(e) => return Err(format!("{e:?}")),
-        }
-    }
-    if read == 0 {
-        return Err(last_error.unwrap_or_default());
-    }
-    let file = file_of(root);
-    if let Some(dir) = file.parent() {
-        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-    }
-    std::fs::write(file, all).map_err(|e| e.to_string())?;
+        args.map(str::to_owned).to_vec()
+    });
+    let run = crate::disk::Console { root, php, timeout: TIMEOUT };
+    let (all, read) = run.each(each.collect())?;
+    crate::disk::write(&file_of(root), &all)?;
     Ok(read)
 }
 
@@ -182,7 +162,7 @@ impl CommandHandler for ReadReference {
 
     fn run(&self, host: &mut dyn WorkbenchHost) -> bool {
         let Some(root) = host.project_root() else { return false };
-        let Some(php) = php() else {
+        let Some(php) = crate::disk::php(USUAL_PHP) else {
             host.notify(Notification::error(t("symfony.no_php")));
             return false;
         };

@@ -156,14 +156,13 @@ fn function_variables(node: Node<'_>, text: &str, out: &mut Vec<Unused>) {
                 }
                 sources.extend(children(n));
             }
-            scope_variables(body, text, &given, out);
+            scope_variables((body, text), &given, out);
         }
     }
 }
 
 fn scope_variables<'t>(
-    body: Node<'t>,
-    text: &'t str,
+    (body, text): (Node<'t>, &'t str),
     given: &HashSet<&str>,
     out: &mut Vec<Unused>,
 ) {

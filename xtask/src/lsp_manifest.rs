@@ -1,5 +1,5 @@
 //! `cargo xtask lsp-manifest [--check]`: the manifest of the language servers the app
-//! downloads when they're first needed (`crates/modules/tools/lsp/data/downloads.toml`,
+//! downloads when they're first needed (`crates/modules/editing/language-servers/data/downloads.toml`,
 //! inside the app), made from `packaging/lsp.toml` and the lockfiles beside it — the same
 //! pins `lsp-bundle` builds the full bundle from:
 //!
@@ -23,7 +23,7 @@ use std::process::Command;
 use toml::{Table, Value};
 
 /// Where the manifest goes.
-pub const OUT: &str = "crates/modules/tools/lsp/data/downloads.toml";
+pub const OUT: &str = "crates/modules/editing/language-servers/data/downloads.toml";
 
 /// The manifest's format (the app's `lsp_client::downloads::FORMAT`).
 const FORMAT: i64 = 1;

@@ -9,6 +9,9 @@
 //!   in place meanwhile (its date moved: it may not be the old version any more);
 //! - else (Windows: an open file can't be replaced) it's read at once.
 //!
+//! Each version kept is told to the project's versions ([`crate::application`]): the views
+//! showing that file read its list again.
+//!
 //! Versions past the retention (the user's settings, read each time: a change applies at
 //! once) are dropped before the first one is kept, and in each file as its versions are.
 
@@ -38,6 +41,7 @@ struct Usage {
 }
 
 /// The open projects' histories (held weakly: one ends with its project's thread).
+// process-wide: each open project's, held weakly: gone with it.
 static OPEN: Mutex<Vec<Weak<Usage>>> = Mutex::new(Vec::new());
 
 /// The open projects' histories in the Task Manager.
@@ -118,8 +122,15 @@ impl ProjectService for HistoryService {
             open.retain(|w| w.strong_count() > 0);
             open.push(Arc::downgrade(&usage));
         }
+        let working = Arc::new(history_fs::LocalFiles { disk: &crate::DISK });
+        let versions = Arc::new(reactive::Shared::new(crate::application::Versions::new(
+            Arc::new(store.clone()),
+            working,
+        )));
+        crate::application::open(project.id, &versions);
         let keeper = Arc::new(Keeper {
             pool: kernel::work::Pool::new("local-history", 1, kernel::work::IDLE),
+            inbox: versions.inbox(),
             store,
             usage,
             fixed: self.retention,
@@ -128,16 +139,22 @@ impl ProjectService for HistoryService {
         });
         let project = project.id;
         vec![
-            subscribe_before(events, root.to_path_buf(), Arc::clone(&keeper), self.retention),
+            subscribe_before((events, root.to_path_buf()), (Arc::clone(&keeper), self.retention)),
             subscribe_after(events, root.to_path_buf(), keeper),
-            Subscription::on_end(move || crate::follow::forget(project)),
+            Subscription::on_end(move || {
+                crate::follow::forget(project);
+                crate::application::close(project);
+                drop(versions);
+            }),
         ]
     }
 
-    /// The window's fixed tab, while it shows: the active file asked (else nothing).
+    /// What reached the project's versions taken (a version kept, a list read); the window's
+    /// fixed tab, while it shows: the active file asked (else nothing).
     fn poll(&self, host: &mut dyn workbench_model::WorkbenchHost) -> bool {
         let Some(project) = host.project_id() else { return false };
-        crate::follow::poll(project, || host.active_file().map(|f| f.path))
+        let changed = crate::application::of(project).is_some_and(|v| v.drain().changed);
+        crate::follow::poll(project, || host.active_file().map(|f| f.path)) || changed
     }
 }
 
@@ -145,6 +162,8 @@ impl ProjectService for HistoryService {
 struct Keeper {
     /// One job at a time, in the order asked.
     pool: kernel::work::Pool,
+    /// The project's versions, told of each version kept.
+    inbox: reactive::Inbox<crate::application::VersionsMessage>,
     store: DiskHistory,
     usage: Arc<Usage>,
     fixed: Option<Retention>,
@@ -206,8 +225,11 @@ impl Keeper {
             }
         };
         let retention = HistoryService::retention(self.fixed);
-        if let Err(e) = keep(&self.store, &retention, &path, &text, kind, now_ms()) {
-            tracing::warn!(%path, error = %e, "local history: can't keep");
+        match keep((&self.store, &retention), (&path, &text, kind), now_ms()) {
+            Ok(_) => {
+                self.inbox.send(crate::application::VersionsMessage::Kept { path });
+            }
+            Err(e) => tracing::warn!(%path, error = %e, "local history: can't keep"),
         }
     }
 
@@ -225,10 +247,8 @@ impl Keeper {
 /// Before a save: the version on disk kept (small files only), without reading it here when
 /// it can be helped (see the module's doc).
 fn subscribe_before(
-    events: &EventBus,
-    root: PathBuf,
-    keeper: Arc<Keeper>,
-    fixed: Option<Retention>,
+    (events, root): (&EventBus, PathBuf),
+    (keeper, fixed): (Arc<Keeper>, Option<Retention>),
 ) -> Subscription {
     events.subscribe(move |e: &document::events::FileWillSave| {
         let Some(path) = relative(&root, &e.path) else { return };

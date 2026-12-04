@@ -9,6 +9,8 @@ publish.workspace = true
 doctest = false
 
 [dependencies]
+project-switcher-domain.workspace = true
+project-switcher-infra.workspace = true
 kernel.workspace = true
 i18n.workspace = true
 extensions.workspace = true

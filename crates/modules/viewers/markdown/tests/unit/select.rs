@@ -17,7 +17,7 @@ fn layout_of(source: &str, width: f32) -> Layout {
         dir: Path::new("/nowhere"),
         toggled: &toggled,
     };
-    Layout::build(page, &mut Caches::inline(), &mut TextSystem::new(), &Palette::default())
+    Layout::build(page, &mut Caches::inline(), (&mut TextSystem::new(), &Palette::default()))
 }
 
 fn all(source: &str) -> String {
@@ -115,8 +115,8 @@ fn copy_as_markdown_takes_the_source_lines() {
     let l = layout_of(source, 800.0);
     let a = offset_of(&l.runs, "one");
     let b = offset_of(&l.runs, "two") + 1;
-    assert_eq!(markdown(&l.runs, source, a, b).as_deref(), Some("- **one**\n- two"));
-    assert_eq!(markdown(&l.runs, source, 0, total(&l.runs)).as_deref(), Some(source));
+    assert_eq!(markdown(&l.runs, source, (a, b)).as_deref(), Some("- **one**\n- two"));
+    assert_eq!(markdown(&l.runs, source, (0, total(&l.runs))).as_deref(), Some(source));
 }
 
 #[test]
@@ -133,13 +133,13 @@ fn formulas_and_diagrams_are_selected_whole_and_copy_their_source() {
 #[test]
 fn selection_boxes_join_a_line_and_follow_code_scroll() {
     let l = layout_of("one two three\n\n```\nabc\n```", 800.0);
-    let lines = boxes(&l.runs, 0, total(&l.runs), |_| true);
+    let lines = boxes(&l.runs, (0, total(&l.runs)), |_| true);
     // One box for the line of words, one for the code line.
     assert_eq!(lines.len(), 2, "{lines:?}");
     let words: f32 = l.runs.iter().take(3).map(|r| r.rect.size.width).sum();
     assert!((lines[0].0.size.width - words).abs() < 1.0);
     // Part of a word: from its first letter to the cut.
-    let half = boxes(&l.runs, 1, 2, |_| true);
+    let half = boxes(&l.runs, (1, 2), |_| true);
     assert_eq!(half.len(), 1);
     assert!(half[0].0.min_x() > l.runs[0].rect.min_x() && half[0].0.size.width > 0.0);
 }

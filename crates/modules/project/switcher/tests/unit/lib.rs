@@ -124,7 +124,8 @@ fn a_projects_number_is_chosen_from_the_badge_and_its_menu() {
     );
     let menus = contributions.take::<MenuContribution>();
     let menu = menus.iter().find(|m| m.id == TOOL).expect("its menu");
-    let rows = menu.rows_in(MenuPlace::ToolStrip, &|_| true);
+    let rows =
+        menu.rows_in(&workbench_model::ActionContext::empty(MenuPlace::ToolStrip), &|_| true);
     assert_eq!(rows.len(), 2);
     let tools = contributions.take::<Arc<dyn ToolWindowProvider>>();
     assert_eq!(tools[0].id(), TOOL);

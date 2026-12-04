@@ -65,6 +65,7 @@ pub fn autolinks(text: &str) -> Vec<Piece<'_>> {
 
 /// The shortcodes and their emoji (GitHub's gemoji, `data/emoji.data`), read once.
 fn emoji_table() -> &'static HashMap<&'static str, &'static str> {
+    // process-wide: made once from what's built in, read only.
     static TABLE: OnceLock<HashMap<&'static str, &'static str>> = OnceLock::new();
     TABLE.get_or_init(|| {
         include_str!("../data/emoji.data")

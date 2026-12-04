@@ -16,10 +16,10 @@ pub fn symbols(text: &str, rules: &[EnvSections]) -> FileSymbols {
     let file = EnvFile::parse(text);
     let sections = sections(text, &file, rules)
         .into_iter()
-        .map(|s| symbol(s.label, SymbolKind::Section, s.range, s.label_at.start, s.first_line));
+        .map(|s| symbol((s.label, SymbolKind::Section), (s.range, s.label_at.start, s.first_line)));
     let keys = file.entries().map(|(line, entry)| {
         let name = text[entry.key.clone()].to_owned();
-        symbol(name, SymbolKind::Constant, line.span.clone(), entry.key.start, line.first)
+        symbol((name, SymbolKind::Constant), (line.span.clone(), entry.key.start, line.first))
     });
     FileSymbols {
         language: crate::ID.into(),
@@ -29,11 +29,8 @@ pub fn symbols(text: &str, rules: &[EnvSections]) -> FileSymbols {
 }
 
 fn symbol(
-    name: String,
-    kind: SymbolKind,
-    range: std::ops::Range<usize>,
-    offset: usize,
-    line: u32,
+    (name, kind): (String, SymbolKind),
+    (range, offset, line): (std::ops::Range<usize>, usize, u32),
 ) -> Symbol {
     Symbol {
         fqn: name.clone().into_boxed_str(),

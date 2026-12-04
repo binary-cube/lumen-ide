@@ -29,8 +29,7 @@ const ID_MOST: usize = 64;
 
 /// A folder's name as kept: one line, no control characters, trimmed, bounded.
 fn tidy(name: &str) -> String {
-    let line: String = name.chars().filter(|c| !c.is_control()).take(NAME_MOST).collect();
-    line.trim().to_owned()
+    kernel::Text::of(name).without_controls().limit(NAME_MOST).trim().into_string()
 }
 
 /// The folders as a file's text says them (bounded; what isn't one, skipped; an id seen
@@ -140,13 +139,13 @@ pub(crate) fn remove(project: kernel::ProjectId, id: &str) {
 
 /// Session `id` of `agent` moved into folder `folder` (`None`: out of any); a folder that
 /// isn't there, nothing.
-pub(crate) fn move_to(project: kernel::ProjectId, agent: &str, id: &str, folder: Option<&str>) {
+pub(crate) fn move_to((project, agent, id): (kernel::ProjectId, &str, &str), folder: Option<&str>) {
     if let Some(folder) = folder
         && !with(project, |p| p.folders.iter().any(|f| f.id == folder))
     {
         return;
     }
-    crate::favorites::mark(project, agent, id, |m| m.folder = folder.map(str::to_owned));
+    crate::favorites::mark((project, agent, id), |m| m.folder = folder.map(str::to_owned));
 }
 
 #[cfg(test)]

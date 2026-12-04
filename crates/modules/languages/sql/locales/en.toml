@@ -1,0 +1,30 @@
+# The module's texts (see i18n::module_texts!): its sections here, the app's in the core.
+
+[settings]
+sql_format_keyword_case_detail = "Upper case, lower case or as written"
+sql_format_indent_detail = "How many spaces a level has"
+sql_format_width_detail = "Longer than this, a line is broken"
+sql_format_commas_detail = "At the line's end or at the next one's start"
+sql_format_lists_detail = "In every list of several: columns, values, assignments"
+sql_format_title = "SQL formatting"
+sql_format_detail = "How Reformat Code lays out SQL files and query consoles: only spaces, line breaks and the keywords' case change"
+sql_format_keyword_case = "Keywords"
+sql_format_upper = "UPPER"
+sql_format_lower = "lower"
+sql_format_preserve = "As written"
+sql_format_indent = "Indentation (spaces)"
+sql_format_width = "Line width"
+sql_format_commas = "Commas of a broken list"
+sql_format_commas_trailing = "After each item"
+sql_format_commas_leading = "Before the next"
+sql_format_lists = "One item a line"
+sql_format_note = "Comments, strings and $$ bodies stay exactly as written; an unfinished statement is left alone. A console follows its source's dialect, a file its name (.pgsql, x.sqlite.sql)."
+
+[sql]
+format_left = "Formatted; {count, plural, one {# unfinished statement was} other {# unfinished statements were}} left as written"
+format_unchanged = "Already formatted"
+format_nothing = "Put the cursor on a statement (or select some) to format it"
+format_moved = "Not formatted: the text changed meanwhile"
+
+[command]
+sql_format_statement = "Reformat SQL Statement"

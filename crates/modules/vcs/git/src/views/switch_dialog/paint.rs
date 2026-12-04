@@ -1,0 +1,81 @@
+//! Drawing the view: what it shows, laid out from its state.
+
+use super::*;
+use ui_components::ds::Pen;
+
+impl SwitchDialog {
+    /// Draws the view (its [`Viewer::paint`]).
+    pub(super) fn paint_view(&mut self, ctx: ViewerPaint<'_>) {
+        if ctx.waker.is_some() {
+            self.write.set_waker(&ctx.waker);
+        }
+        let ViewerPaint { bounds: b, scale, text, scene, palette: p, icons, .. } = ctx;
+        let ds = Ctx::new(p, scale);
+        let px = |v: f32| ds.px(v);
+        self.badges.clear();
+        let Some(r) = self.request.clone() else { return };
+        let pad = px(20.0);
+        let layer = scene.push_layer(Some(b));
+        let small = ds.ui_font(-1.0);
+        // What happens, or what git answered.
+        let (note, color) = match self.write.model().failed() {
+            Some(failed) => (failed.to_owned(), p.danger),
+            None => (t("git.switch_blocked_note"), p.text_muted),
+        };
+        let width = b.size.width - 2.0 * pad;
+        let lines = ds::wrap(text, (&note, &small), (width, 2));
+        let mut y = b.min_y() + px(6.0);
+        for line in &lines {
+            let shaped = text.shape_line(line, &small);
+            draw_text(
+                layer,
+                (&shaped, (b.min_x() + pad, ds::optical_baseline(y, px(20.0), &small)), color),
+            );
+            y += px(20.0);
+        }
+        y += px(8.0);
+        // The files, in a box that scrolls.
+        let rows = r.files.len().clamp(1, ROWS_SHOWN) as f32;
+        let list = Rect::new((b.min_x() + pad, y), (width, rows * px(ROW_H) + px(8.0)));
+        layer.quad(
+            render_api::Quad::filled(list, p.text.with_alpha(0.03))
+                .rounded(px(ds::radius::MD))
+                .bordered(px(1.0).max(1.0), p.card_border),
+        );
+        self.list = list;
+        let content = self.content() * scale + px(8.0);
+        self.bounds = b;
+        self.max_scroll = (content - list.size.height).max(0.0);
+        self.scroll = self.scroll.clamp(0.0, self.max_scroll);
+        let rows_layer = scene.push_layer(Some(list));
+        for (i, file) in r.files.iter().enumerate() {
+            let top = list.min_y() + px(4.0) + i as f32 * px(ROW_H) - self.scroll;
+            if top + px(ROW_H) < list.min_y() || top > list.max_y() {
+                continue;
+            }
+            let row =
+                Rect::new((list.min_x() + px(8.0), top), (list.size.width - px(16.0), px(ROW_H)));
+            let side = px(ds::CHANGE_BADGE);
+            let badge = Rect::new(
+                (row.min_x().round(), (row.min_y() + (row.size.height - side) / 2.0).round()),
+                (side, side),
+            );
+            let state = crate::views::files_tree::change_state(file.state);
+            ds::change_badge((rows_layer, icons, &ds), badge, state);
+            self.badges.push((badge.intersect(&list).unwrap_or_default(), file.state));
+            let line = Rect::new(
+                (badge.max_x() + px(4.0), row.min_y()),
+                (row.size.width - side, row.size.height),
+            );
+            let path = file.path.as_str();
+            let color = p.text_muted;
+            ds::file_row(
+                &mut Pen { layer: rows_layer, text, icons, ds: &ds },
+                line,
+                ds::FileRow { path, mark: "", color, tag: None },
+            );
+        }
+        self.bar.set_auto_hiding(true);
+        self.bar.paint(scene, (p, scale), (list, content, self.scroll));
+    }
+}

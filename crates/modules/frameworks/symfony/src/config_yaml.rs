@@ -88,13 +88,13 @@ impl File {
     }
 }
 
+// process-wide: made once from what's built in, read only.
 static WORDS: OnceLock<Vocabulary> = OnceLock::new();
 
 /// The keys for a key's place: nested or not and, in a package, under which top-level key.
 pub(crate) fn keys(
     file: File,
-    nested: bool,
-    parent: Option<&str>,
+    (nested, parent): (bool, Option<&str>),
     query: &str,
 ) -> Vec<CompletionItem> {
     let group = match (file, nested) {

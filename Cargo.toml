@@ -1,183 +1,333 @@
 [workspace]
 resolver = "3"
 members = [
-    "crates/kernel",
-    "crates/domain/core/workspace",
-    "crates/domain/code/quality",
-    "crates/domain/code/document",
-    "crates/domain/code/language",
-    "crates/domain/code/intelligence",
-    "crates/domain/code/search",
-    "crates/domain/appearance/theming",
-    "crates/domain/tools/terminal",
-    "crates/domain/tools/app-updates",
-    "crates/domain/tools/web-engine-versions",
-    "crates/infra/system/self-update",
-    "crates/infra/system/logging",
-    "crates/modules/tools/log-viewer",
-    "crates/domain/ai/agents",
-    "crates/domain/ai/acp",
-    "crates/domain/ai/mcp",
-    "crates/domain/vcs/vcs",
-    "crates/domain/http/http-requests",
-    "crates/domain/code/refactor",
-    "crates/domain/core/workbench",
-    "crates/domain/core/contracts",
-    "crates/domain/core/sleep",
-    "crates/domain/core/commands",
-    "crates/domain/core/settings",
-    "crates/domain/core/extensions",
-    "crates/domain/core/i18n",
-    "crates/render/render-api",
-    "crates/render/text",
-    "crates/render/icons",
-    "crates/render/render-wgpu",
-    "crates/render/render-software",
-    "crates/platform/platform-api",
-    "crates/platform/platform-winit",
-    "crates/ui/ui-kit",
-    "crates/ui/vector-tiles",
-    "crates/ui/ui-components",
-    "crates/ui/ui-workbench",
-    "crates/infra/files/fs-local",
-    "crates/domain/code/stylesheet",
-    "crates/domain/code/markup",
-    "crates/domain/tools/power",
-    "crates/domain/tools/profiling",
-    "crates/domain/tools/diagram-model",
-    "crates/infra/code/syntax-treesitter",
-    "crates/infra/code/lsp-client",
-    "crates/infra/code/lsp-protocol",
-    "crates/infra/system/web-engine-protocol",
-    "crates/infra/system/web-host-core",
-    "crates/infra/system/web-engine",
-    "crates/infra/system/web-pages",
-    "crates/infra/system/mach-ports",
-    "crates/language-server",
-    "crates/infra/system/pty",
-    "crates/infra/ai/acp-client",
-    "crates/infra/ai/agent-files",
-    "crates/infra/ai/mcp-transport",
-    "crates/infra/files/storage",
-    "crates/infra/vcs/git",
-    "crates/infra/system/process",
-    "crates/infra/files/files",
-    "crates/infra/files/pinned-downloads",
-    "crates/infra/code/indexer",
-    "crates/infra/code/embed",
-    "crates/infra/media/image",
+    "crates/kernel/kernel",
+    "crates/platform/files/workspace/domain",
+    "crates/platform/code/quality/domain",
+    "crates/platform/code/document/domain",
+    "crates/platform/code/languages/domain",
+    "crates/platform/code/intelligence/domain",
+    "crates/platform/code/indexing/domain",
+    "crates/platform/appearance/theming/domain",
+    "crates/platform/terminal/session/domain",
+    "crates/platform/system/updates/domain",
+    "crates/platform/web/engine/domain",
+    "crates/platform/system/updates/infra",
+    "crates/platform/system/logging/infra",
+    "crates/modules/system/log-viewer/domain",
+    "crates/modules/system/log-viewer/infra",
+    "crates/modules/system/log-viewer",
+    "crates/platform/ai/agents/domain",
+    "crates/modules/ai/agent-chat/domain",
+    "crates/platform/ai/mcp/domain",
+    "crates/platform/vcs/version-control/domain",
+    "crates/platform/http/environments/domain",
+    "crates/platform/code/refactor/domain",
+    "crates/platform/workbench/model/domain",
+    "crates/platform/workbench/contracts/domain",
+    "crates/platform/system/sleep/domain",
+    "crates/kernel/reactive",
+    "crates/platform/workbench/commands/domain",
+    "crates/platform/workbench/settings/domain",
+    "crates/kernel/extensions",
+    "crates/kernel/i18n",
+    "crates/platform/ui/render/render-api",
+    "crates/platform/ui/render/text-layout",
+    "crates/platform/ui/render/icons",
+    "crates/platform/ui/render/render-wgpu",
+    "crates/platform/ui/render/render-software",
+    "crates/platform/ui/window/platform-api",
+    "crates/platform/ui/window/platform-winit",
+    "crates/platform/ui/components/ui-kit",
+    "crates/platform/ui/render/vector-tiles",
+    "crates/platform/ui/components/ui-components",
+    "crates/app/app/ui-workbench",
+    "crates/platform/files/workspace/infra/fs-local",
+    "crates/modules/languages/shared/stylesheet",
+    "crates/platform/code/markup/domain",
+    "crates/modules/system/keep-awake/domain",
+    "crates/modules/system/profiler/domain",
+    "crates/modules/diagrams/shared/diagram-model",
+    "crates/platform/code/intelligence/infra",
+    "crates/platform/code/lsp/infra/lsp-client",
+    "crates/platform/code/lsp/infra/lsp-protocol",
+    "crates/platform/web/engine/infra/web-engine-protocol",
+    "crates/platform/web/engine/infra/web-host-core",
+    "crates/platform/web/engine/infra/web-engine",
+    "crates/platform/web/engine/infra/web-pages",
+    "crates/platform/web/engine/infra/mach-ports",
+    "crates/app/lsp-server",
+    "crates/modules/terminal/panel/infra",
+    "crates/modules/ai/agent-chat/infra",
+    "crates/modules/ai/shared/agent-files",
+    "crates/modules/ai/mcp-server/infra",
+    "crates/platform/files/workspace/infra/storage",
+    "crates/modules/vcs/git/infra",
+    "crates/platform/system/process/infra/process",
+    "crates/platform/files/workspace/infra/files",
+    "crates/platform/files/downloads/infra",
+    "crates/platform/code/indexing/infra/indexer",
+    "crates/platform/code/indexing/infra/embed",
+    "crates/platform/media/image/infra",
+    "crates/modules/languages/php/domain",
+    "crates/modules/languages/php/infra",
     "crates/modules/languages/php",
+    "crates/modules/languages/html/domain",
+    "crates/modules/languages/html/infra",
     "crates/modules/languages/html",
+    "crates/modules/languages/javascript/domain",
+    "crates/modules/languages/javascript/infra",
     "crates/modules/languages/javascript",
+    "crates/modules/languages/css/domain",
+    "crates/modules/languages/css/infra",
     "crates/modules/languages/css",
+    "crates/modules/languages/scss/domain",
+    "crates/modules/languages/scss/infra",
     "crates/modules/languages/scss",
+    "crates/modules/languages/json/domain",
+    "crates/modules/languages/json/infra",
     "crates/modules/languages/json",
+    "crates/modules/languages/yaml/domain",
+    "crates/modules/languages/yaml/infra",
     "crates/modules/languages/yaml",
+    "crates/modules/languages/sql/domain",
+    "crates/modules/languages/sql/infra",
     "crates/modules/languages/sql",
+    "crates/modules/languages/cpp/domain",
+    "crates/modules/languages/cpp/infra",
     "crates/modules/languages/cpp",
+    "crates/modules/languages/lua/domain",
+    "crates/modules/languages/lua/infra",
     "crates/modules/languages/lua",
+    "crates/modules/languages/zig/domain",
+    "crates/modules/languages/zig/infra",
     "crates/modules/languages/zig",
+    "crates/modules/languages/bash/domain",
+    "crates/modules/languages/bash/infra",
     "crates/modules/languages/bash",
+    "crates/modules/languages/toml/domain",
+    "crates/modules/languages/toml/infra",
     "crates/modules/languages/toml",
+    "crates/modules/languages/markdown/domain",
+    "crates/modules/languages/markdown/infra",
     "crates/modules/languages/markdown",
+    "crates/modules/languages/dockerfile/domain",
+    "crates/modules/languages/dockerfile/infra",
     "crates/modules/languages/dockerfile",
+    "crates/modules/languages/dotenv/domain",
+    "crates/modules/languages/dotenv/infra",
     "crates/modules/languages/dotenv",
+    "crates/modules/languages/http/domain",
+    "crates/modules/languages/http/infra",
     "crates/modules/languages/http",
+    "crates/modules/appearance/file-icons/domain",
+    "crates/modules/appearance/file-icons/infra",
     "crates/modules/appearance/file-icons",
+    "crates/modules/appearance/icon-packs/domain",
+    "crates/modules/appearance/icon-packs/infra",
     "crates/modules/appearance/icon-packs",
+    "crates/modules/languages/twig/domain",
+    "crates/modules/languages/twig/infra",
     "crates/modules/languages/twig",
+    "crates/modules/languages/blade/domain",
+    "crates/modules/languages/blade/infra",
     "crates/modules/languages/blade",
+    "crates/modules/project/tree/domain",
+    "crates/modules/project/tree/infra",
     "crates/modules/project/tree",
+    "crates/modules/project/indexing/domain",
+    "crates/modules/project/indexing/infra",
     "crates/modules/project/indexing",
-    "crates/modules/tools/terminal",
+    "crates/modules/terminal/panel/domain",
+    "crates/modules/terminal/panel",
+    "crates/modules/editing/quality/domain",
+    "crates/modules/editing/quality/infra",
     "crates/modules/editing/quality",
-    "crates/modules/appearance/themes",
+    "crates/modules/appearance/themes-builtin/domain",
+    "crates/modules/appearance/themes-builtin/infra",
+    "crates/modules/appearance/themes-builtin",
+    "crates/modules/viewers/image/domain",
+    "crates/modules/viewers/image/infra",
     "crates/modules/viewers/image",
+    "crates/modules/viewers/charts/infra",
     "crates/modules/viewers/charts",
+    "crates/modules/insight/structure/domain",
+    "crates/modules/insight/structure/infra",
     "crates/modules/insight/structure",
+    "crates/modules/editing/colors/domain",
+    "crates/modules/editing/colors/infra",
     "crates/modules/editing/colors",
+    "crates/modules/editing/language-levels/domain",
+    "crates/modules/editing/language-levels/infra",
     "crates/modules/editing/language-levels",
+    "crates/modules/insight/canvas/domain",
+    "crates/modules/insight/canvas/infra",
     "crates/modules/insight/canvas",
+    "crates/modules/frameworks/symfony/domain",
+    "crates/modules/frameworks/symfony/infra",
     "crates/modules/frameworks/symfony",
+    "crates/modules/frameworks/laravel/domain",
+    "crates/modules/frameworks/laravel/infra",
     "crates/modules/frameworks/laravel",
+    "crates/modules/frameworks/yii/domain",
+    "crates/modules/frameworks/yii/infra",
     "crates/modules/frameworks/yii",
+    "crates/modules/frameworks/htmx/domain",
+    "crates/modules/frameworks/htmx/infra",
     "crates/modules/frameworks/htmx",
+    "crates/modules/frameworks/react/domain",
+    "crates/modules/frameworks/react/infra",
     "crates/modules/frameworks/react",
+    "crates/modules/frameworks/vue/domain",
+    "crates/modules/frameworks/vue/infra",
     "crates/modules/frameworks/vue",
-    "crates/domain/code/diff",
-    "crates/modules/tools/compare",
+    "crates/platform/code/diff/domain",
+    "crates/modules/editing/compare/domain",
+    "crates/modules/editing/compare/infra",
+    "crates/modules/editing/compare",
+    "crates/modules/appearance/theme-studio/domain",
+    "crates/modules/appearance/theme-studio/infra",
     "crates/modules/appearance/theme-studio",
+    "crates/modules/appearance/decorations/domain",
+    "crates/modules/appearance/decorations/infra",
     "crates/modules/appearance/decorations",
     "crates/modules/viewers/markdown",
-    "crates/domain/viewers/diagram-text",
-    "crates/domain/viewers/charts-model",
-    "crates/domain/viewers/data-tables",
-    "crates/domain/viewers/tex",
-    "crates/infra/media/web-fetch",
-    "crates/infra/http/http-transport",
-    "crates/infra/http/http-environments",
-    "crates/infra/http/http-scripts",
+    "crates/modules/viewers/markdown/domain/diagram-text",
+    "crates/platform/viewers/charts/domain",
+    "crates/modules/viewers/charts/domain",
+    "crates/modules/viewers/markdown/domain/tex",
+    "crates/modules/viewers/markdown/infra",
+    "crates/modules/http/http-client/infra/http-transport",
+    "crates/platform/http/environments/infra",
+    "crates/modules/http/http-client/infra/http-files",
+    "crates/modules/http/http-client/infra/http-scripts",
+    "crates/modules/editing/emmet/domain",
+    "crates/modules/editing/emmet/infra",
     "crates/modules/editing/emmet",
-    "crates/app",
+    "crates/app/app",
+    "crates/app/app/editor-services",
+    "crates/app/app/left-behind",
     "xtask",
+    "crates/modules/vcs/git/domain",
     "crates/modules/vcs/git",
+    "crates/modules/editing/refactoring/domain",
+    "crates/modules/editing/refactoring/infra",
     "crates/modules/editing/refactoring",
-    "crates/modules/viewers/binary",
-    "crates/modules/tools/diagram-editor",
-    "crates/modules/tools/diagram-files",
-    "crates/modules/tools/diagram-web",
-    "crates/modules/insight/diagrams",
+    "crates/modules/viewers/binary-files/domain",
+    "crates/modules/viewers/binary-files/infra",
+    "crates/modules/viewers/binary-files",
+    "crates/modules/diagrams/diagram-editor/domain",
+    "crates/modules/diagrams/diagram-editor/infra",
+    "crates/modules/diagrams/diagram-editor",
+    "crates/modules/diagrams/diagram-files/domain",
+    "crates/modules/diagrams/diagram-files/infra",
+    "crates/modules/diagrams/diagram-files",
+    "crates/modules/diagrams/diagram-web/domain",
+    "crates/modules/diagrams/diagram-web/infra",
+    "crates/modules/diagrams/diagram-web",
+    "crates/modules/diagrams/diagrams/domain",
+    "crates/modules/diagrams/diagrams/infra",
+    "crates/modules/diagrams/diagrams",
+    "crates/modules/database/explorer/domain",
+    "crates/modules/database/explorer/infra",
     "crates/modules/database/explorer",
+    "crates/modules/database/console/domain",
+    "crates/modules/database/console/infra",
     "crates/modules/database/console",
+    "crates/modules/database/extractors/domain",
+    "crates/modules/database/extractors/infra",
     "crates/modules/database/extractors",
     "crates/modules/project/local-history",
+    "crates/modules/project/folder-sizes/domain",
+    "crates/modules/project/folder-sizes/infra",
     "crates/modules/project/folder-sizes",
-    "crates/domain/vcs/history",
-    "crates/domain/project/remote",
-    "crates/domain/database/database",
-    "crates/domain/database/extractors",
-    "crates/infra/remote/remote-sftp",
-    "crates/infra/remote/remote-ftp",
-    "crates/infra/system/secrets",
-    "crates/infra/system/process-stats",
-    "crates/infra/system/profiling-collect",
-    "crates/infra/system/process-registry",
-    "crates/infra/system/power",
-    "crates/infra/database/postgres",
+    "crates/modules/project/local-history/domain",
+    "crates/platform/project/remote/domain",
+    "crates/platform/database/sources/domain/database",
+    "crates/platform/database/sources/domain/extractors",
+    "crates/modules/project/remote-projects/infra/remote-sftp",
+    "crates/modules/project/remote-projects/infra/remote-ftp",
+    "crates/modules/project/remote-projects/infra/remote-local",
+    "crates/platform/system/secrets/infra",
+    "crates/platform/system/process/infra/process-stats",
+    "crates/modules/system/profiler/infra",
+    "crates/platform/system/process/infra/process-registry",
+    "crates/modules/system/keep-awake/infra",
+    "crates/modules/database/postgres/infra",
+    "crates/modules/database/postgres/domain",
     "crates/modules/database/postgres",
-    "crates/infra/database/mysql",
+    "crates/modules/database/mysql/infra",
+    "crates/modules/database/mysql/domain",
     "crates/modules/database/mysql",
-    "crates/infra/database/sqlite",
+    "crates/modules/database/sqlite/infra",
+    "crates/modules/database/sqlite/domain",
     "crates/modules/database/sqlite",
-    "crates/infra/database/csv",
+    "crates/modules/database/csv/infra",
+    "crates/modules/database/csv/domain",
     "crates/modules/database/csv",
-    "crates/infra/database/protocol",
+    "crates/modules/database/external/infra",
+    "crates/modules/database/external/domain",
     "crates/modules/database/external",
+    "crates/modules/database/diagram/domain",
+    "crates/modules/database/diagram/infra",
     "crates/modules/database/diagram",
-    "crates/modules/project/remote",
+    "crates/modules/project/remote-projects/domain",
+    "crates/modules/project/remote-projects",
+    "crates/modules/project/switcher/domain",
+    "crates/modules/project/switcher/infra",
     "crates/modules/project/switcher",
-    "crates/modules/tools/task-manager",
-    "crates/modules/tools/relax",
-    "crates/modules/tools/focus",
-    "crates/modules/tools/keep-awake",
-    "crates/modules/tools/sleep",
-    "crates/modules/tools/profiler",
-    "crates/modules/tools/updates",
-    "crates/modules/tools/web-engine-install",
+    "crates/modules/system/task-manager/domain",
+    "crates/modules/system/task-manager/infra",
+    "crates/modules/system/task-manager",
+    "crates/modules/system/relax/domain",
+    "crates/modules/system/relax/infra",
+    "crates/modules/system/relax",
+    "crates/modules/system/focus-mode/domain",
+    "crates/modules/system/focus-mode/infra",
+    "crates/modules/system/focus-mode",
+    "crates/modules/system/keep-awake",
+    "crates/modules/system/sleep-timer/domain",
+    "crates/modules/system/sleep-timer/infra",
+    "crates/modules/system/sleep-timer",
+    "crates/modules/system/profiler",
+    "crates/modules/system/updates/domain",
+    "crates/modules/system/updates/infra",
+    "crates/modules/system/updates",
+    "crates/modules/web/web-engine-install/domain",
+    "crates/modules/web/web-engine-install/infra",
+    "crates/modules/web/web-engine-install",
+    "crates/modules/ai/agents/claude/domain",
+    "crates/modules/ai/agents/claude/infra",
     "crates/modules/ai/agents/claude",
+    "crates/modules/ai/agents/cline/domain",
+    "crates/modules/ai/agents/cline/infra",
     "crates/modules/ai/agents/cline",
+    "crates/modules/ai/agents/planned/domain",
+    "crates/modules/ai/agents/planned/infra",
     "crates/modules/ai/agents/planned",
+    "crates/modules/ai/agent-sessions/domain",
+    "crates/modules/ai/agent-sessions/infra",
     "crates/modules/ai/agent-sessions",
     "crates/modules/ai/agent-chat",
+    "crates/modules/ai/mcp-server/domain",
     "crates/modules/ai/mcp-server",
-    "crates/modules/tools/http-client",
-    "crates/modules/project/marks",
-    "crates/modules/tools/running-work",
-    "crates/modules/tools/services",
-    "crates/modules/tools/lsp",
-    "crates/infra/files/history-fs",
+    "crates/modules/http/http-client/domain",
+    "crates/modules/http/http-client",
+    "crates/modules/project/path-marks/domain",
+    "crates/modules/project/path-marks/infra",
+    "crates/modules/project/path-marks",
+    "crates/modules/system/running-work/domain",
+    "crates/modules/system/running-work/infra",
+    "crates/modules/system/running-work",
+    "crates/modules/system/services-panel/domain",
+    "crates/modules/system/services-panel/infra",
+    "crates/modules/system/services-panel",
+    "crates/modules/editing/language-servers/domain",
+    "crates/modules/editing/language-servers/infra",
+    "crates/modules/editing/language-servers",
+    "crates/modules/project/local-history/infra",
 ]
-default-members = ["crates/app"]
+default-members = ["crates/app/app"]
 # Third-party code kept in the repo (grammars not published on crates.io): not linted.
 exclude = ["third_party"]
 
@@ -195,179 +345,331 @@ repository = "https://github.com/binary-cube/lumen-ide"
 date = "2026-11-27"
 
 [workspace.dependencies]
+# Lists filled at link time (a module's texts reach the translations without a call).
+linkme = "0.3"
 # Internal crates
-kernel = { path = "crates/kernel" }
-app-updates = { path = "crates/domain/tools/app-updates" }
-web-engine-versions = { path = "crates/domain/tools/web-engine-versions" }
-self-update = { path = "crates/infra/system/self-update" }
-code-quality = { path = "crates/domain/code/quality" }
-workspace = { path = "crates/domain/core/workspace" }
-document = { path = "crates/domain/code/document" }
-languages = { path = "crates/domain/code/language" }
-code-intelligence = { path = "crates/domain/code/intelligence" }
-text-search = { path = "crates/domain/code/search" }
-theming = { path = "crates/domain/appearance/theming" }
-terminal-session = { path = "crates/domain/tools/terminal" }
-workbench-model = { path = "crates/domain/core/workbench" }
-command-model = { path = "crates/domain/core/commands" }
-settings-model = { path = "crates/domain/core/settings" }
-extensions = { path = "crates/domain/core/extensions" }
-i18n = { path = "crates/domain/core/i18n" }
-render-api = { path = "crates/render/render-api" }
-text-layout = { path = "crates/render/text" }
-icons = { path = "crates/render/icons" }
-render-wgpu = { path = "crates/render/render-wgpu" }
-render-software = { path = "crates/render/render-software" }
-platform-api = { path = "crates/platform/platform-api" }
-platform-winit = { path = "crates/platform/platform-winit" }
-ui-kit = { path = "crates/ui/ui-kit" }
-vector-tiles = { path = "crates/ui/vector-tiles" }
-ui-components = { path = "crates/ui/ui-components" }
-ui-workbench = { path = "crates/ui/ui-workbench" }
-fs-local = { path = "crates/infra/files/fs-local" }
-stylesheet = { path = "crates/domain/code/stylesheet" }
-markup = { path = "crates/domain/code/markup" }
-power = { path = "crates/domain/tools/power" }
-profiling = { path = "crates/domain/tools/profiling" }
-diagram-model = { path = "crates/domain/tools/diagram-model" }
-power-system = { path = "crates/infra/system/power" }
-diagram-text = { path = "crates/domain/viewers/diagram-text" }
-charts-model = { path = "crates/domain/viewers/charts-model" }
-data-tables = { path = "crates/domain/viewers/data-tables" }
-tex = { path = "crates/domain/viewers/tex" }
-http-requests = { path = "crates/domain/http/http-requests" }
-web-fetch = { path = "crates/infra/media/web-fetch" }
-http-transport = { path = "crates/infra/http/http-transport" }
-http-environments = { path = "crates/infra/http/http-environments" }
-http-scripts = { path = "crates/infra/http/http-scripts" }
-syntax-ts = { path = "crates/infra/code/syntax-treesitter" }
-lsp-client = { path = "crates/infra/code/lsp-client" }
-lsp-protocol = { path = "crates/infra/code/lsp-protocol" }
-web-engine-protocol = { path = "crates/infra/system/web-engine-protocol" }
-web-host-core = { path = "crates/infra/system/web-host-core" }
-web-engine = { path = "crates/infra/system/web-engine" }
-web-pages = { path = "crates/infra/system/web-pages" }
-mach-ports = { path = "crates/infra/system/mach-ports" }
-pty = { path = "crates/infra/system/pty" }
-storage = { path = "crates/infra/files/storage" }
+kernel = { path = "crates/kernel/kernel" }
+app-updates = { path = "crates/platform/system/updates/domain" }
+web-engine-versions = { path = "crates/platform/web/engine/domain" }
+self-update = { path = "crates/platform/system/updates/infra" }
+code-quality = { path = "crates/platform/code/quality/domain" }
+workspace = { path = "crates/platform/files/workspace/domain" }
+document = { path = "crates/platform/code/document/domain" }
+languages = { path = "crates/platform/code/languages/domain" }
+code-intelligence = { path = "crates/platform/code/intelligence/domain" }
+text-search = { path = "crates/platform/code/indexing/domain" }
+theming = { path = "crates/platform/appearance/theming/domain" }
+terminal-session = { path = "crates/platform/terminal/session/domain" }
+workbench-model = { path = "crates/platform/workbench/model/domain" }
+command-model = { path = "crates/platform/workbench/commands/domain" }
+settings-model = { path = "crates/platform/workbench/settings/domain" }
+extensions = { path = "crates/kernel/extensions" }
+i18n = { path = "crates/kernel/i18n" }
+render-api = { path = "crates/platform/ui/render/render-api" }
+text-layout = { path = "crates/platform/ui/render/text-layout" }
+icons = { path = "crates/platform/ui/render/icons" }
+render-wgpu = { path = "crates/platform/ui/render/render-wgpu" }
+render-software = { path = "crates/platform/ui/render/render-software" }
+platform-api = { path = "crates/platform/ui/window/platform-api" }
+platform-winit = { path = "crates/platform/ui/window/platform-winit" }
+ui-kit = { path = "crates/platform/ui/components/ui-kit" }
+vector-tiles = { path = "crates/platform/ui/render/vector-tiles" }
+ui-components = { path = "crates/platform/ui/components/ui-components" }
+ui-workbench = { path = "crates/app/app/ui-workbench" }
+fs-local = { path = "crates/platform/files/workspace/infra/fs-local" }
+stylesheet = { path = "crates/modules/languages/shared/stylesheet" }
+markup = { path = "crates/platform/code/markup/domain" }
+power = { path = "crates/modules/system/keep-awake/domain" }
+profiling = { path = "crates/modules/system/profiler/domain" }
+diagram-model = { path = "crates/modules/diagrams/shared/diagram-model" }
+power-system = { path = "crates/modules/system/keep-awake/infra" }
+diagram-text = { path = "crates/modules/viewers/markdown/domain/diagram-text" }
+charts-model = { path = "crates/platform/viewers/charts/domain" }
+data-tables = { path = "crates/modules/viewers/charts/domain" }
+tex = { path = "crates/modules/viewers/markdown/domain/tex" }
+http-requests = { path = "crates/platform/http/environments/domain" }
+web-fetch = { path = "crates/modules/viewers/markdown/infra" }
+http-transport = { path = "crates/modules/http/http-client/infra/http-transport" }
+http-environments = { path = "crates/platform/http/environments/infra" }
+http-files = { path = "crates/modules/http/http-client/infra/http-files" }
+http-scripts = { path = "crates/modules/http/http-client/infra/http-scripts" }
+syntax-ts = { path = "crates/platform/code/intelligence/infra" }
+lsp-client = { path = "crates/platform/code/lsp/infra/lsp-client" }
+lsp-protocol = { path = "crates/platform/code/lsp/infra/lsp-protocol" }
+web-engine-protocol = { path = "crates/platform/web/engine/infra/web-engine-protocol" }
+web-host-core = { path = "crates/platform/web/engine/infra/web-host-core" }
+web-engine = { path = "crates/platform/web/engine/infra/web-engine" }
+web-pages = { path = "crates/platform/web/engine/infra/web-pages" }
+mach-ports = { path = "crates/platform/web/engine/infra/mach-ports" }
+pty = { path = "crates/modules/terminal/panel/infra" }
+storage = { path = "crates/platform/files/workspace/infra/storage" }
+lang-php-domain = { path = "crates/modules/languages/php/domain" }
+lang-php-infra = { path = "crates/modules/languages/php/infra" }
 lang-php = { path = "crates/modules/languages/php" }
+lang-html-domain = { path = "crates/modules/languages/html/domain" }
+lang-html-infra = { path = "crates/modules/languages/html/infra" }
 lang-html = { path = "crates/modules/languages/html" }
+lang-javascript-domain = { path = "crates/modules/languages/javascript/domain" }
+lang-javascript-infra = { path = "crates/modules/languages/javascript/infra" }
 lang-javascript = { path = "crates/modules/languages/javascript" }
+lang-css-domain = { path = "crates/modules/languages/css/domain" }
+lang-css-infra = { path = "crates/modules/languages/css/infra" }
 lang-css = { path = "crates/modules/languages/css" }
+lang-scss-domain = { path = "crates/modules/languages/scss/domain" }
+lang-scss-infra = { path = "crates/modules/languages/scss/infra" }
 lang-scss = { path = "crates/modules/languages/scss" }
+lang-json-domain = { path = "crates/modules/languages/json/domain" }
+lang-json-infra = { path = "crates/modules/languages/json/infra" }
 lang-json = { path = "crates/modules/languages/json" }
+lang-yaml-domain = { path = "crates/modules/languages/yaml/domain" }
+lang-yaml-infra = { path = "crates/modules/languages/yaml/infra" }
 lang-yaml = { path = "crates/modules/languages/yaml" }
+lang-sql-domain = { path = "crates/modules/languages/sql/domain" }
+lang-sql-infra = { path = "crates/modules/languages/sql/infra" }
 lang-sql = { path = "crates/modules/languages/sql" }
+lang-cpp-domain = { path = "crates/modules/languages/cpp/domain" }
+lang-cpp-infra = { path = "crates/modules/languages/cpp/infra" }
 lang-cpp = { path = "crates/modules/languages/cpp" }
+lang-lua-domain = { path = "crates/modules/languages/lua/domain" }
+lang-lua-infra = { path = "crates/modules/languages/lua/infra" }
 lang-lua = { path = "crates/modules/languages/lua" }
+lang-zig-domain = { path = "crates/modules/languages/zig/domain" }
+lang-zig-infra = { path = "crates/modules/languages/zig/infra" }
 lang-zig = { path = "crates/modules/languages/zig" }
+lang-bash-domain = { path = "crates/modules/languages/bash/domain" }
+lang-bash-infra = { path = "crates/modules/languages/bash/infra" }
 lang-bash = { path = "crates/modules/languages/bash" }
+lang-toml-domain = { path = "crates/modules/languages/toml/domain" }
+lang-toml-infra = { path = "crates/modules/languages/toml/infra" }
 lang-toml = { path = "crates/modules/languages/toml" }
+lang-markdown-domain = { path = "crates/modules/languages/markdown/domain" }
+lang-markdown-infra = { path = "crates/modules/languages/markdown/infra" }
 lang-markdown = { path = "crates/modules/languages/markdown" }
+lang-dockerfile-domain = { path = "crates/modules/languages/dockerfile/domain" }
+lang-dockerfile-infra = { path = "crates/modules/languages/dockerfile/infra" }
 lang-dockerfile = { path = "crates/modules/languages/dockerfile" }
+lang-dotenv-domain = { path = "crates/modules/languages/dotenv/domain" }
+lang-dotenv-infra = { path = "crates/modules/languages/dotenv/infra" }
 lang-dotenv = { path = "crates/modules/languages/dotenv" }
+lang-http-domain = { path = "crates/modules/languages/http/domain" }
+lang-http-infra = { path = "crates/modules/languages/http/infra" }
 lang-http = { path = "crates/modules/languages/http" }
+file-icons-domain = { path = "crates/modules/appearance/file-icons/domain" }
+file-icons-infra = { path = "crates/modules/appearance/file-icons/infra" }
 file-icons = { path = "crates/modules/appearance/file-icons" }
+icon-packs-domain = { path = "crates/modules/appearance/icon-packs/domain" }
+icon-packs-infra = { path = "crates/modules/appearance/icon-packs/infra" }
 icon-packs = { path = "crates/modules/appearance/icon-packs" }
+lang-twig-domain = { path = "crates/modules/languages/twig/domain" }
+lang-twig-infra = { path = "crates/modules/languages/twig/infra" }
 lang-twig = { path = "crates/modules/languages/twig" }
+lang-blade-domain = { path = "crates/modules/languages/blade/domain" }
+lang-blade-infra = { path = "crates/modules/languages/blade/infra" }
 lang-blade = { path = "crates/modules/languages/blade" }
+project-tree-domain = { path = "crates/modules/project/tree/domain" }
+project-tree-infra = { path = "crates/modules/project/tree/infra" }
 project-tree = { path = "crates/modules/project/tree" }
+indexing-domain = { path = "crates/modules/project/indexing/domain" }
+indexing-infra = { path = "crates/modules/project/indexing/infra" }
 indexing = { path = "crates/modules/project/indexing" }
-terminal-panel = { path = "crates/modules/tools/terminal" }
+terminal-panel-domain = { path = "crates/modules/terminal/panel/domain" }
+terminal-panel = { path = "crates/modules/terminal/panel" }
+quality-domain = { path = "crates/modules/editing/quality/domain" }
+quality-infra = { path = "crates/modules/editing/quality/infra" }
 quality = { path = "crates/modules/editing/quality" }
-indexer = { path = "crates/infra/code/indexer" }
-embed = { path = "crates/infra/code/embed" }
-image-decode = { path = "crates/infra/media/image" }
+indexer = { path = "crates/platform/code/indexing/infra/indexer" }
+embed = { path = "crates/platform/code/indexing/infra/embed" }
+image-decode = { path = "crates/platform/media/image/infra" }
+viewer-image-domain = { path = "crates/modules/viewers/image/domain" }
+viewer-image-infra = { path = "crates/modules/viewers/image/infra" }
 viewer-image = { path = "crates/modules/viewers/image" }
+viewer-charts-infra = { path = "crates/modules/viewers/charts/infra" }
 viewer-charts = { path = "crates/modules/viewers/charts" }
+structure-domain = { path = "crates/modules/insight/structure/domain" }
+structure-infra = { path = "crates/modules/insight/structure/infra" }
 structure = { path = "crates/modules/insight/structure" }
+colors-domain = { path = "crates/modules/editing/colors/domain" }
+colors-infra = { path = "crates/modules/editing/colors/infra" }
 colors = { path = "crates/modules/editing/colors" }
+language-levels-domain = { path = "crates/modules/editing/language-levels/domain" }
+language-levels-infra = { path = "crates/modules/editing/language-levels/infra" }
 language-levels = { path = "crates/modules/editing/language-levels" }
+canvas-domain = { path = "crates/modules/insight/canvas/domain" }
+canvas-infra = { path = "crates/modules/insight/canvas/infra" }
 canvas = { path = "crates/modules/insight/canvas" }
-contracts = { path = "crates/domain/core/contracts" }
-sleep = { path = "crates/domain/core/sleep" }
-agents = { path = "crates/domain/ai/agents" }
-acp = { path = "crates/domain/ai/acp" }
-mcp = { path = "crates/domain/ai/mcp" }
-acp-client = { path = "crates/infra/ai/acp-client" }
-agent-files = { path = "crates/infra/ai/agent-files" }
-mcp-transport = { path = "crates/infra/ai/mcp-transport" }
-diff = { path = "crates/domain/code/diff" }
-version-control = { path = "crates/domain/vcs/vcs" }
-refactor = { path = "crates/domain/code/refactor" }
-git = { path = "crates/infra/vcs/git" }
-process = { path = "crates/infra/system/process" }
-files = { path = "crates/infra/files/files" }
-pinned-downloads = { path = "crates/infra/files/pinned-downloads" }
+contracts = { path = "crates/platform/workbench/contracts/domain" }
+sleep = { path = "crates/platform/system/sleep/domain" }
+reactive = { path = "crates/kernel/reactive" }
+agents = { path = "crates/platform/ai/agents/domain" }
+acp = { path = "crates/modules/ai/agent-chat/domain" }
+mcp = { path = "crates/platform/ai/mcp/domain" }
+acp-client = { path = "crates/modules/ai/agent-chat/infra" }
+agent-files = { path = "crates/modules/ai/shared/agent-files" }
+mcp-transport = { path = "crates/modules/ai/mcp-server/infra" }
+diff = { path = "crates/platform/code/diff/domain" }
+version-control = { path = "crates/platform/vcs/version-control/domain" }
+refactor = { path = "crates/platform/code/refactor/domain" }
+editor-services = { path = "crates/app/app/editor-services" }
+left-behind = { path = "crates/app/app/left-behind" }
+git = { path = "crates/modules/vcs/git/infra" }
+process = { path = "crates/platform/system/process/infra/process" }
+files = { path = "crates/platform/files/workspace/infra/files" }
+pinned-downloads = { path = "crates/platform/files/downloads/infra" }
+vcs-git-domain = { path = "crates/modules/vcs/git/domain" }
 vcs-git = { path = "crates/modules/vcs/git" }
+refactoring-domain = { path = "crates/modules/editing/refactoring/domain" }
+refactoring-infra = { path = "crates/modules/editing/refactoring/infra" }
 refactoring = { path = "crates/modules/editing/refactoring" }
-binary-files = { path = "crates/modules/viewers/binary" }
-diagram-editor = { path = "crates/modules/tools/diagram-editor" }
-diagram-files = { path = "crates/modules/tools/diagram-files" }
-diagram-web = { path = "crates/modules/tools/diagram-web" }
-diagrams = { path = "crates/modules/insight/diagrams" }
+binary-files-domain = { path = "crates/modules/viewers/binary-files/domain" }
+binary-files-infra = { path = "crates/modules/viewers/binary-files/infra" }
+binary-files = { path = "crates/modules/viewers/binary-files" }
+diagram-editor-domain = { path = "crates/modules/diagrams/diagram-editor/domain" }
+diagram-editor-infra = { path = "crates/modules/diagrams/diagram-editor/infra" }
+diagram-editor = { path = "crates/modules/diagrams/diagram-editor" }
+diagram-files-domain = { path = "crates/modules/diagrams/diagram-files/domain" }
+diagram-files-infra = { path = "crates/modules/diagrams/diagram-files/infra" }
+diagram-files = { path = "crates/modules/diagrams/diagram-files" }
+diagram-web-domain = { path = "crates/modules/diagrams/diagram-web/domain" }
+diagram-web-infra = { path = "crates/modules/diagrams/diagram-web/infra" }
+diagram-web = { path = "crates/modules/diagrams/diagram-web" }
+diagrams-domain = { path = "crates/modules/diagrams/diagrams/domain" }
+diagrams-infra = { path = "crates/modules/diagrams/diagrams/infra" }
+diagrams = { path = "crates/modules/diagrams/diagrams" }
 local-history = { path = "crates/modules/project/local-history" }
+folder-sizes-domain = { path = "crates/modules/project/folder-sizes/domain" }
+folder-sizes-infra = { path = "crates/modules/project/folder-sizes/infra" }
 folder-sizes = { path = "crates/modules/project/folder-sizes" }
-history = { path = "crates/domain/vcs/history" }
-remote = { path = "crates/domain/project/remote" }
-database = { path = "crates/domain/database/database" }
-extractors = { path = "crates/domain/database/extractors" }
-remote-sftp = { path = "crates/infra/remote/remote-sftp" }
-remote-ftp = { path = "crates/infra/remote/remote-ftp" }
-secrets = { path = "crates/infra/system/secrets" }
-process-stats = { path = "crates/infra/system/process-stats" }
-profiling-collect = { path = "crates/infra/system/profiling-collect" }
-process-registry = { path = "crates/infra/system/process-registry" }
-logging = { path = "crates/infra/system/logging" }
-log-viewer = { path = "crates/modules/tools/log-viewer" }
-db-postgres = { path = "crates/infra/database/postgres" }
+history = { path = "crates/modules/project/local-history/domain" }
+remote = { path = "crates/platform/project/remote/domain" }
+database = { path = "crates/platform/database/sources/domain/database" }
+extractors = { path = "crates/platform/database/sources/domain/extractors" }
+remote-sftp = { path = "crates/modules/project/remote-projects/infra/remote-sftp" }
+remote-ftp = { path = "crates/modules/project/remote-projects/infra/remote-ftp" }
+remote-local = { path = "crates/modules/project/remote-projects/infra/remote-local" }
+secrets = { path = "crates/platform/system/secrets/infra" }
+process-stats = { path = "crates/platform/system/process/infra/process-stats" }
+profiling-collect = { path = "crates/modules/system/profiler/infra" }
+process-registry = { path = "crates/platform/system/process/infra/process-registry" }
+logging = { path = "crates/platform/system/logging/infra" }
+log-viewer-domain = { path = "crates/modules/system/log-viewer/domain" }
+log-viewer-infra = { path = "crates/modules/system/log-viewer/infra" }
+log-viewer = { path = "crates/modules/system/log-viewer" }
+db-postgres = { path = "crates/modules/database/postgres/infra" }
+database-postgres-domain = { path = "crates/modules/database/postgres/domain" }
 database-postgres = { path = "crates/modules/database/postgres" }
-db-mysql = { path = "crates/infra/database/mysql" }
+db-mysql = { path = "crates/modules/database/mysql/infra" }
+database-mysql-domain = { path = "crates/modules/database/mysql/domain" }
 database-mysql = { path = "crates/modules/database/mysql" }
-db-sqlite = { path = "crates/infra/database/sqlite" }
+db-sqlite = { path = "crates/modules/database/sqlite/infra" }
+database-sqlite-domain = { path = "crates/modules/database/sqlite/domain" }
 database-sqlite = { path = "crates/modules/database/sqlite" }
-db-csv = { path = "crates/infra/database/csv" }
+db-csv = { path = "crates/modules/database/csv/infra" }
+database-csv-domain = { path = "crates/modules/database/csv/domain" }
 database-csv = { path = "crates/modules/database/csv" }
-db-protocol = { path = "crates/infra/database/protocol" }
+db-protocol = { path = "crates/modules/database/external/infra" }
+database-external-domain = { path = "crates/modules/database/external/domain" }
 database-external = { path = "crates/modules/database/external" }
+database-diagram-domain = { path = "crates/modules/database/diagram/domain" }
+database-diagram-infra = { path = "crates/modules/database/diagram/infra" }
 database-diagram = { path = "crates/modules/database/diagram" }
-remote-projects = { path = "crates/modules/project/remote" }
+remote-projects-domain = { path = "crates/modules/project/remote-projects/domain" }
+remote-projects = { path = "crates/modules/project/remote-projects" }
+database-explorer-domain = { path = "crates/modules/database/explorer/domain" }
+database-explorer-infra = { path = "crates/modules/database/explorer/infra" }
 database-explorer = { path = "crates/modules/database/explorer" }
+database-console-domain = { path = "crates/modules/database/console/domain" }
+database-console-infra = { path = "crates/modules/database/console/infra" }
 database-console = { path = "crates/modules/database/console" }
+data-extractors-domain = { path = "crates/modules/database/extractors/domain" }
+data-extractors-infra = { path = "crates/modules/database/extractors/infra" }
 data-extractors = { path = "crates/modules/database/extractors" }
-task-manager = { path = "crates/modules/tools/task-manager" }
-relax = { path = "crates/modules/tools/relax" }
-focus-mode = { path = "crates/modules/tools/focus" }
-keep-awake = { path = "crates/modules/tools/keep-awake" }
-sleep-timer = { path = "crates/modules/tools/sleep" }
-profiler = { path = "crates/modules/tools/profiler" }
-updates = { path = "crates/modules/tools/updates" }
-web-engine-install = { path = "crates/modules/tools/web-engine-install" }
+task-manager-domain = { path = "crates/modules/system/task-manager/domain" }
+task-manager-infra = { path = "crates/modules/system/task-manager/infra" }
+task-manager = { path = "crates/modules/system/task-manager" }
+relax-domain = { path = "crates/modules/system/relax/domain" }
+relax-infra = { path = "crates/modules/system/relax/infra" }
+relax = { path = "crates/modules/system/relax" }
+focus-mode-domain = { path = "crates/modules/system/focus-mode/domain" }
+focus-mode-infra = { path = "crates/modules/system/focus-mode/infra" }
+focus-mode = { path = "crates/modules/system/focus-mode" }
+keep-awake = { path = "crates/modules/system/keep-awake" }
+sleep-timer-domain = { path = "crates/modules/system/sleep-timer/domain" }
+sleep-timer-infra = { path = "crates/modules/system/sleep-timer/infra" }
+sleep-timer = { path = "crates/modules/system/sleep-timer" }
+profiler = { path = "crates/modules/system/profiler" }
+updates-domain = { path = "crates/modules/system/updates/domain" }
+updates-infra = { path = "crates/modules/system/updates/infra" }
+updates = { path = "crates/modules/system/updates" }
+web-engine-install-domain = { path = "crates/modules/web/web-engine-install/domain" }
+web-engine-install-infra = { path = "crates/modules/web/web-engine-install/infra" }
+web-engine-install = { path = "crates/modules/web/web-engine-install" }
+agent-claude-domain = { path = "crates/modules/ai/agents/claude/domain" }
+agent-claude-infra = { path = "crates/modules/ai/agents/claude/infra" }
 agent-claude = { path = "crates/modules/ai/agents/claude" }
+agent-cline-domain = { path = "crates/modules/ai/agents/cline/domain" }
+agent-cline-infra = { path = "crates/modules/ai/agents/cline/infra" }
 agent-cline = { path = "crates/modules/ai/agents/cline" }
+agent-planned-domain = { path = "crates/modules/ai/agents/planned/domain" }
+agent-planned-infra = { path = "crates/modules/ai/agents/planned/infra" }
 agent-planned = { path = "crates/modules/ai/agents/planned" }
+agent-sessions-domain = { path = "crates/modules/ai/agent-sessions/domain" }
+agent-sessions-infra = { path = "crates/modules/ai/agent-sessions/infra" }
 agent-sessions = { path = "crates/modules/ai/agent-sessions" }
 agent-chat = { path = "crates/modules/ai/agent-chat" }
+mcp-server-domain = { path = "crates/modules/ai/mcp-server/domain" }
 mcp-server = { path = "crates/modules/ai/mcp-server" }
-http-client = { path = "crates/modules/tools/http-client" }
-path-marks = { path = "crates/modules/project/marks" }
+http-client-domain = { path = "crates/modules/http/http-client/domain" }
+http-client = { path = "crates/modules/http/http-client" }
+path-marks-domain = { path = "crates/modules/project/path-marks/domain" }
+path-marks-infra = { path = "crates/modules/project/path-marks/infra" }
+path-marks = { path = "crates/modules/project/path-marks" }
+project-switcher-domain = { path = "crates/modules/project/switcher/domain" }
+project-switcher-infra = { path = "crates/modules/project/switcher/infra" }
 project-switcher = { path = "crates/modules/project/switcher" }
-running-work = { path = "crates/modules/tools/running-work" }
-services-panel = { path = "crates/modules/tools/services" }
-language-servers = { path = "crates/modules/tools/lsp" }
-history-fs = { path = "crates/infra/files/history-fs" }
-compare = { path = "crates/modules/tools/compare" }
+running-work-domain = { path = "crates/modules/system/running-work/domain" }
+running-work-infra = { path = "crates/modules/system/running-work/infra" }
+running-work = { path = "crates/modules/system/running-work" }
+services-panel-domain = { path = "crates/modules/system/services-panel/domain" }
+services-panel-infra = { path = "crates/modules/system/services-panel/infra" }
+services-panel = { path = "crates/modules/system/services-panel" }
+language-servers-domain = { path = "crates/modules/editing/language-servers/domain" }
+language-servers-infra = { path = "crates/modules/editing/language-servers/infra" }
+language-servers = { path = "crates/modules/editing/language-servers" }
+history-fs = { path = "crates/modules/project/local-history/infra" }
+compare-domain = { path = "crates/modules/editing/compare/domain" }
+compare-infra = { path = "crates/modules/editing/compare/infra" }
+compare = { path = "crates/modules/editing/compare" }
+theme-studio-domain = { path = "crates/modules/appearance/theme-studio/domain" }
+theme-studio-infra = { path = "crates/modules/appearance/theme-studio/infra" }
 theme-studio = { path = "crates/modules/appearance/theme-studio" }
+theme-decorations-domain = { path = "crates/modules/appearance/decorations/domain" }
+theme-decorations-infra = { path = "crates/modules/appearance/decorations/infra" }
 theme-decorations = { path = "crates/modules/appearance/decorations" }
 viewer-markdown = { path = "crates/modules/viewers/markdown" }
+emmet-domain = { path = "crates/modules/editing/emmet/domain" }
+emmet-infra = { path = "crates/modules/editing/emmet/infra" }
 emmet = { path = "crates/modules/editing/emmet" }
+fw-symfony-domain = { path = "crates/modules/frameworks/symfony/domain" }
+fw-symfony-infra = { path = "crates/modules/frameworks/symfony/infra" }
 fw-symfony = { path = "crates/modules/frameworks/symfony" }
+fw-laravel-domain = { path = "crates/modules/frameworks/laravel/domain" }
+fw-laravel-infra = { path = "crates/modules/frameworks/laravel/infra" }
 fw-laravel = { path = "crates/modules/frameworks/laravel" }
+fw-yii-domain = { path = "crates/modules/frameworks/yii/domain" }
+fw-yii-infra = { path = "crates/modules/frameworks/yii/infra" }
 fw-yii = { path = "crates/modules/frameworks/yii" }
+fw-htmx-domain = { path = "crates/modules/frameworks/htmx/domain" }
+fw-htmx-infra = { path = "crates/modules/frameworks/htmx/infra" }
 fw-htmx = { path = "crates/modules/frameworks/htmx" }
+fw-react-domain = { path = "crates/modules/frameworks/react/domain" }
+fw-react-infra = { path = "crates/modules/frameworks/react/infra" }
 fw-react = { path = "crates/modules/frameworks/react" }
+fw-vue-domain = { path = "crates/modules/frameworks/vue/domain" }
+fw-vue-infra = { path = "crates/modules/frameworks/vue/infra" }
 fw-vue = { path = "crates/modules/frameworks/vue" }
-themes-builtin = { path = "crates/modules/appearance/themes" }
+themes-builtin-domain = { path = "crates/modules/appearance/themes-builtin/domain" }
+themes-builtin-infra = { path = "crates/modules/appearance/themes-builtin/infra" }
+themes-builtin = { path = "crates/modules/appearance/themes-builtin" }
 
 # External dependencies (versions pinned here, used with `.workspace = true`)
 serde_json = "1"

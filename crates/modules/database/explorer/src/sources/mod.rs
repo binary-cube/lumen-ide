@@ -13,24 +13,24 @@
 //! which gives it its request through `ViewerAction::OpenView`.
 
 pub mod form;
-mod modal;
-mod paint;
 
 use std::path::Path;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::Arc;
 use std::time::Instant;
 
 use command_model::CommandId;
 use database::{DataSource, DataSourceId, Driver, SecretPolicy, TableKind};
 use kernel::Secret;
+use reactive::Store;
+
+use crate::application::connection_test::{ConnectionTest, TestMessage};
 use ui_components::{Viewer, ViewerKind, ViewerProvider};
 use workbench_model::{CommandHandler, WorkbenchHost};
 
+pub use crate::views::sources::{Choice, SourcesView};
 pub use form::{
     DriverInfo, Editor, Entry, Field, Item, ListRow, Place, Plan, Problem, SecretOp, Tab,
 };
-pub use modal::{Choice, SourcesView};
 
 use crate::credentials::{Credentials, effective};
 use crate::runtime::Runtime;
@@ -107,13 +107,15 @@ impl ViewerProvider for SourcesProvider {
     }
 }
 
-/// The drivers registered, as the modal shows them.
+/// The load's drivers, as the modal shows them.
 pub fn drivers(sessions: &Sessions) -> Vec<DriverInfo> {
-    let mut all: Vec<DriverInfo> = database::drivers::all()
+    let listed = sessions.drivers();
+    let mut all: Vec<DriverInfo> = listed
+        .all()
         .into_iter()
         .filter_map(|f| {
             let driver = sessions.driver(&f.id)?;
-            let mut info = info(&f.id, &f.name, driver.as_ref());
+            let mut info = info(&listed, (&f.id, &f.name), driver.as_ref());
             info.external = f.external;
             Some(info)
         })
@@ -123,9 +125,13 @@ pub fn drivers(sessions: &Sessions) -> Vec<DriverInfo> {
 }
 
 /// What the modal knows of `driver`.
-pub fn info(id: &str, name: &str, driver: &dyn Driver) -> DriverInfo {
+pub fn info(
+    drivers: &database::Drivers,
+    (id, name): (&str, &str),
+    driver: &dyn Driver,
+) -> DriverInfo {
     let capabilities = driver.capabilities();
-    let (icon, tone) = crate::engine_icon::of(id);
+    let (icon, tone) = crate::engine_icon::of(drivers, id);
     DriverInfo {
         id: id.to_owned(),
         name: name.to_owned(),
@@ -161,12 +167,13 @@ pub enum Probe {
     Cancelled,
 }
 
-/// A test of a source's connection, in the background: the latest one asked wins (one
-/// cancelled, or asked again, is left to end on its own and forgotten).
-#[derive(Clone, Default)]
+/// A test of a source's connection, in the background (its model: the latest one asked
+/// wins; one cancelled, or asked again, is left to end on its own and forgotten).
+#[derive(Default)]
 pub struct Tester {
-    state: Arc<Mutex<(u64, Probe)>>,
-    generation: Arc<AtomicU64>,
+    store: Store<ConnectionTest>,
+    /// Its store runs on the explorer's runtime (made so at the first test).
+    on_runtime: bool,
 }
 
 impl std::fmt::Debug for Tester {
@@ -175,31 +182,50 @@ impl std::fmt::Debug for Tester {
     }
 }
 
+/// What a test is given: the driver, the source (its file, if any, absolute), its password
+/// typed (`None`: as kept, read there, never here), where it's kept.
+pub struct TestRequest {
+    pub driver: Arc<dyn Driver>,
+    pub source: DataSource,
+    pub typed: Option<Secret>,
+    pub credentials: Arc<Credentials>,
+}
+
+impl std::fmt::Debug for TestRequest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TestRequest").field("source", &self.source.id).finish_non_exhaustive()
+    }
+}
+
 impl Tester {
+    /// How the last test went, as last taken in ([`Tester::poll`]).
     pub fn probe(&self) -> Probe {
-        self.state.lock().unwrap_or_else(PoisonError::into_inner).1.clone()
+        self.store.model().probe.get().clone()
+    }
+
+    /// What a test said since, taken in.
+    pub fn poll(&mut self) {
+        self.store.drain();
+    }
+
+    fn tell(&mut self, message: TestMessage) {
+        self.store.send(message);
+        self.store.drain();
     }
 
     /// The result shown now (a snapshot's, a test's).
-    pub fn set(&self, probe: Probe) {
-        let generation = self.generation.fetch_add(1, Ordering::Relaxed) + 1;
-        *self.state.lock().unwrap_or_else(PoisonError::into_inner) = (generation, probe);
+    pub fn set(&mut self, probe: Probe) {
+        self.tell(TestMessage::Set(probe));
     }
 
-    /// Tests `source` (its file, if any, absolute) with `driver` on `runtime`: its password
-    /// typed (`typed`), else as kept (read there, never here); `wake` called once it's
-    /// known.
-    pub fn start(
-        &self,
-        runtime: &Runtime,
-        driver: Arc<dyn Driver>,
-        source: DataSource,
-        typed: Option<Secret>,
-        credentials: Arc<Credentials>,
-        wake: Arc<dyn Fn() + Send + Sync>,
-    ) {
-        let generation = self.generation.fetch_add(1, Ordering::Relaxed) + 1;
-        *self.state.lock().unwrap_or_else(PoisonError::into_inner) = (generation, Probe::Running);
+    /// Tests the connection `request` says on `runtime`; `wake` called once it's known.
+    pub fn start(&mut self, runtime: &Runtime, request: TestRequest, wake: kernel::Wake) {
+        if !self.on_runtime {
+            self.store = Store::run_by(ConnectionTest::default(), Arc::new(runtime.clone()));
+            self.on_runtime = true;
+        }
+        self.store.set_waker(&Some(wake));
+        let TestRequest { driver, source, typed, credentials } = request;
         let mut target = source.target.clone();
         if let Some(file) = &source.file {
             target.database = file.to_string_lossy().into_owned();
@@ -207,17 +233,16 @@ impl Tester {
         if source.read_only {
             target.options.insert(database::Target::READ_ONLY.to_owned(), "true".to_owned());
         }
-        let state = Arc::clone(&self.state);
         let needs = driver.connection().has_secret();
         let file_based = driver.capabilities().file_based;
-        runtime.spawn(move || {
+        self.tell(TestMessage::Start(Box::new(move || {
             let secret = match typed {
                 Some(secret) => secret,
                 None if needs => credentials.peek(&source).unwrap_or_default(),
                 None => Secret::default(),
             };
             let started = Instant::now();
-            let probe = match driver.connect(&target, &secret) {
+            match driver.connect(&target, &secret) {
                 Ok(mut session) => {
                     let millis = started.elapsed().as_millis() as u64;
                     let schemas = schemas(session.as_mut());
@@ -229,25 +254,13 @@ impl Tester {
                     Probe::Connected { server: session.server(), millis, schemas, databases }
                 }
                 Err(e) => Probe::Failed(probe_error(&e)),
-            };
-            drop(secret);
-            {
-                let mut state = state.lock().unwrap_or_else(PoisonError::into_inner);
-                // A newer test (or a cancel) came: this one's forgotten.
-                if state.0 != generation {
-                    return;
-                }
-                state.1 = probe;
             }
-            wake();
-        });
+        })));
     }
 
     /// The test running is forgotten (its connection ends on its own).
-    pub fn cancel(&self) {
-        if self.probe() == Probe::Running {
-            self.set(Probe::Cancelled);
-        }
+    pub fn cancel(&mut self) {
+        self.tell(TestMessage::Cancel);
     }
 }
 
@@ -370,4 +383,4 @@ pub fn apply(
 
 #[cfg(test)]
 #[path = "../../tests/unit/sources/mod.rs"]
-mod tests;
+pub(crate) mod tests;

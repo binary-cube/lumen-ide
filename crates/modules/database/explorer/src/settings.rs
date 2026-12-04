@@ -42,11 +42,16 @@ pub const CSV_SAMPLE_CHOICES: [i64; 4] = [100, 1000, 5000, 20_000];
 pub const CONFIRM_DELETE: Setting<bool> = Setting::new("database", "confirm_delete", || true);
 
 /// The values in use; `u64::MAX` until configured (the settings' defaults then).
+// process-wide: the module's settings as applied (`apply`), the same for every project.
 static MINUTES: AtomicU64 = AtomicU64::new(u64::MAX);
+// process-wide: the module's settings as applied (`apply`), the same for every project.
 static PAGE: AtomicU64 = AtomicU64::new(u64::MAX);
+// process-wide: the module's settings as applied (`apply`), the same for every project.
 static SAMPLE: AtomicU64 = AtomicU64::new(u64::MAX);
+// process-wide: the module's settings as applied (`apply`), the same for every project.
 static CONFIRM: AtomicBool = AtomicBool::new(true);
 /// Bumped at each change of the page size: the open grids take the new one.
+// process-wide: the module's settings as applied (`apply`), the same for every project.
 static GENERATION: AtomicU64 = AtomicU64::new(0);
 
 /// Hands the idle minutes to the sessions (at startup and when it changes).

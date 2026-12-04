@@ -53,8 +53,8 @@ fn matrix_rains_down_its_columns() {
     assert!(dense.len() > columns.len() && dense.len() <= MAX_COLUMNS);
     let rows = WINDOW.size.height / cell;
     let col = &columns[0];
-    let a = matrix_head(col, rows, 1.0, e.speed);
-    let b = matrix_head(col, rows, 1.2, e.speed);
+    let a = matrix_head(col, rows, (1.0, e.speed));
+    let b = matrix_head(col, rows, (1.2, e.speed));
     assert!(b > a || b < 1.0, "falls (or starts over at the top)");
     let icons = icons();
     let mut painter = MatrixPainter::default();
@@ -73,7 +73,7 @@ fn matrix_rains_down_its_columns() {
     let brightest = layer.glyphs.iter().map(|g| g.color.a).fold(0.0, f32::max);
     assert!(brightest <= 1.0 && brightest > e.opacity);
     // Hidden under a card covering the left half: nothing drawn there.
-    let card = [Rect::new(0.0, 0.0, 1200.0, 1400.0)];
+    let card = [Rect::new((0.0, 0.0), (1200.0, 1400.0))];
     let mut covered = Layer::default();
     painter.paint(&e, &FxFrame { covered: &card, ..f }, &mut covered);
     assert!(covered.glyphs.iter().all(|g| g.origin.x + cell > 1200.0));
@@ -93,14 +93,14 @@ fn the_stars_come_toward_you_or_drift() {
     assert!(!stars.is_empty() && stars.len() <= MAX_STARS);
     let s = &stars[3];
     let mid = Point::new(1200.0, 700.0);
-    let (p0, d0, _) = star_at(s, &warp, WINDOW, 2.0, 0.0);
-    let (p1, d1, _) = star_at(s, &warp, WINDOW, 2.0, 0.5);
+    let (p0, d0, _) = star_at((s, &warp), (WINDOW, 2.0), 0.0);
+    let (p1, d1, _) = star_at((s, &warp), (WINDOW, 2.0), 0.5);
     let far = |p: Point| (p.x - mid.x).hypot(p.y - mid.y);
     assert!(far(p1) > far(p0) || far(p1) < 40.0, "outward (or born again in the middle)");
     assert!(d1 >= d0 || far(p1) < 40.0);
     let drift = EffectSpec { style: "drift", ..warp };
-    let (a, ..) = star_at(s, &drift, WINDOW, 2.0, 0.0);
-    let (b, ..) = star_at(s, &drift, WINDOW, 2.0, 5.0);
+    let (a, ..) = star_at((s, &drift), (WINDOW, 2.0), 0.0);
+    let (b, ..) = star_at((s, &drift), (WINDOW, 2.0), 5.0);
     assert_eq!(a.y, b.y, "its row");
     assert!(WINDOW.contains(a) && WINDOW.contains(b));
 }
@@ -136,18 +136,18 @@ fn fireflies_wander_and_bubbles_rise() {
     let flies = fly_layout(&e, WINDOW, 2.0);
     assert!(!flies.is_empty() && flies.len() <= MAX_FLIES);
     let levels: Vec<f32> =
-        (0..40).map(|t| fly_at(&flies[0], &e, WINDOW, t as f32 * 0.25).1).collect();
+        (0..40).map(|t| fly_at((&flies[0], &e), WINDOW, t as f32 * 0.25).1).collect();
     let (lo, hi) = levels.iter().fold((1.0f32, 0.0f32), |(a, b), l| (a.min(*l), b.max(*l)));
     assert!(hi - lo > 0.2, "it pulses: {lo}..{hi}");
     let b = spec(LayerKind::Bubbles);
     let bubbles = bubble_layout(&b, WINDOW, 2.0);
     assert!(!bubbles.is_empty() && bubbles.len() <= MAX_BUBBLES);
-    let (p0, ..) = bubble_at(&bubbles[0], &b, WINDOW, 2.0, 1.0);
-    let (p1, ..) = bubble_at(&bubbles[0], &b, WINDOW, 2.0, 1.1);
+    let (p0, ..) = bubble_at((&bubbles[0], &b), (WINDOW, 2.0), 1.0);
+    let (p1, ..) = bubble_at((&bubbles[0], &b), (WINDOW, 2.0), 1.1);
     assert!(p1.y < p0.y || p1.y > 1300.0, "up (or born again at the bottom)");
     // At the top of its way it swells and fades.
     let (_, swell, alpha) = (0..2000)
-        .map(|t| bubble_at(&bubbles[0], &b, WINDOW, 2.0, t as f32 * 0.01))
+        .map(|t| bubble_at((&bubbles[0], &b), (WINDOW, 2.0), t as f32 * 0.01))
         .max_by(|a, b| a.1.total_cmp(&b.1))
         .unwrap();
     assert!(swell > 1.2 && alpha < 0.5);
@@ -190,8 +190,8 @@ fn an_effect_s_zone_says_what_hides_it() {
     use std::sync::Arc;
     use theming::decorations::{Decorations, LayerSpec};
     use ui_components::decorations::{DecorationFrame, Geometry, WindowDecorations};
-    let side = Rect::new(0.0, 100.0, 500.0, 1200.0);
-    let editor = Rect::new(520.0, 100.0, 1860.0, 1200.0);
+    let side = Rect::new((0.0, 100.0), (500.0, 1200.0));
+    let editor = Rect::new((520.0, 100.0), (1860.0, 1200.0));
     let cards = [editor, side];
     let count = |zone: Zone| {
         let e = EffectSpec { zone, density: 1.0, ..spec(LayerKind::Starfield) };
@@ -355,7 +355,7 @@ fn raindrops_slide_down_the_glass() {
     let period = d.period / (0.4 + 1.2 * e.speed);
     let at = |share: f32| {
         let t = (share - d.phase).rem_euclid(1.0) * period;
-        drop_at(d, &e, WINDOW, 2.0, t)
+        drop_at((d, &e), (WINDOW, 2.0), t)
     };
     assert_eq!(at(0.2).0, at(0.4).0, "still at first");
     let (a, b, c) = (at(0.6).0.y, at(0.7).0.y, at(0.8).0.y);
@@ -386,11 +386,11 @@ fn clouds_float_along_the_top() {
     assert!(layer.images.iter().all(|i| i.bounds.min_y() < 400.0), "at the top");
     assert!(layer.images.iter().all(|i| i.bounds.min_x().fract() == 0.0));
     let (near, far) = (&clouds[clouds.len() - 1], &clouds[0]);
-    let (rn, on) = cloud_at(near, &e, WINDOW, 2.0, 0.0);
-    let (rf, of) = cloud_at(far, &e, WINDOW, 2.0, 0.0);
+    let (rn, on) = cloud_at((near, &e), (WINDOW, 2.0), 0.0);
+    let (rf, of) = cloud_at((far, &e), (WINDOW, 2.0), 0.0);
     assert!(on >= of && rn.size.width * 0.8 >= rf.size.width * 0.6);
-    let (r0, _) = cloud_at(near, &e, WINDOW, 2.0, 0.0);
-    let (r1, _) = cloud_at(near, &e, WINDOW, 2.0, 2.0);
+    let (r0, _) = cloud_at((near, &e), (WINDOW, 2.0), 0.0);
+    let (r1, _) = cloud_at((near, &e), (WINDOW, 2.0), 2.0);
     assert_ne!(r0.min_x(), r1.min_x(), "it floats");
     // Small images, stretched: a cloud is drawn at a quarter of its pixels or less.
     let image = &layer.images[0];
@@ -433,14 +433,14 @@ fn butterflies_rest_and_fly() {
     let cycle = b.rest + b.flight;
     // The start of a cycle (resting), then the middle of its flight.
     let start = (10.0 * cycle - b.phase * cycle) / pace;
-    let (rest_a, _) = butterfly_at(b, &e, WINDOW, 2.0, start + 0.1 / pace);
-    let (rest_b, _) = butterfly_at(b, &e, WINDOW, 2.0, start + (b.rest - 0.1) / pace);
+    let (rest_a, _) = butterfly_at((b, &e), (WINDOW, 2.0), start + 0.1 / pace);
+    let (rest_b, _) = butterfly_at((b, &e), (WINDOW, 2.0), start + (b.rest - 0.1) / pace);
     assert_eq!(rest_a, rest_b, "resting in place");
     let flying = start + (b.rest + b.flight / 2.0) / pace;
     let frames: Vec<usize> =
-        (0..12).map(|k| butterfly_at(b, &e, WINDOW, 2.0, flying + k as f32 * 0.02).1).collect();
+        (0..12).map(|k| butterfly_at((b, &e), (WINDOW, 2.0), flying + k as f32 * 0.02).1).collect();
     assert!(frames.iter().any(|f| *f >= 2), "flapping: {frames:?}");
-    let (mid, _) = butterfly_at(b, &e, WINDOW, 2.0, flying);
+    let (mid, _) = butterfly_at((b, &e), (WINDOW, 2.0), flying);
     assert!(WINDOW.contains(mid) && (mid.x - rest_a.x).hypot(mid.y - rest_a.y) < 700.0, "short");
     let mut painter = ButterflyPainter::default();
     painter.sync_layout(&e, WINDOW, 2.0);
@@ -457,8 +457,8 @@ fn balloons_rise_on_their_strings() {
     let e = spec(LayerKind::Balloons);
     let balloons = balloon_layout(&e, WINDOW, 2.0);
     assert!(!balloons.is_empty() && balloons.len() <= MAX_BALLOONS);
-    let (p0, _) = balloon_at(&balloons[0], &e, WINDOW, 2.0, 1.0);
-    let (p1, _) = balloon_at(&balloons[0], &e, WINDOW, 2.0, 1.2);
+    let (p0, _) = balloon_at((&balloons[0], &e), (WINDOW, 2.0), 1.0);
+    let (p1, _) = balloon_at((&balloons[0], &e), (WINDOW, 2.0), 1.2);
     assert!(p1.y < p0.y || p1.y > 1400.0, "up (or born again below)");
     let mut painter = BalloonPainter::default();
     painter.sync_layout(&e, WINDOW, 2.0);
@@ -484,11 +484,11 @@ fn hearts_float_up_and_beat() {
     assert!(!hearts.is_empty() && hearts.len() <= MAX_HEARTS);
     let h = &hearts[0];
     let sizes: Vec<f32> =
-        (0..60).map(|k| heart_at(h, &e, WINDOW, 2.0, k as f32 * 0.05).1).collect();
+        (0..60).map(|k| heart_at((h, &e), (WINDOW, 2.0), k as f32 * 0.05).1).collect();
     let (lo, hi) = sizes.iter().fold((2.0f32, 0.0f32), |(a, b), s| (a.min(*s), b.max(*s)));
     assert!(hi - lo > 0.04 && hi <= 1.0, "it beats: {lo}..{hi}");
-    let (p0, ..) = heart_at(h, &e, WINDOW, 2.0, 1.0);
-    let (p1, ..) = heart_at(h, &e, WINDOW, 2.0, 1.5);
+    let (p0, ..) = heart_at((h, &e), (WINDOW, 2.0), 1.0);
+    let (p1, ..) = heart_at((h, &e), (WINDOW, 2.0), 1.5);
     assert!(p1.y < p0.y || p1.y > 1400.0, "up");
     let mut painter = HeartPainter::default();
     painter.sync_layout(&e, WINDOW, 2.0);
@@ -507,7 +507,7 @@ fn bats_flit_across() {
     assert!(!bats.is_empty() && bats.len() <= MAX_BATS);
     let b = &bats[0];
     let seen: Vec<Option<(Point, usize)>> =
-        (0..400).map(|k| bat_at(b, &e, WINDOW, 2.0, k as f32 * 0.1)).collect();
+        (0..400).map(|k| bat_at((b, &e), (WINDOW, 2.0), k as f32 * 0.1)).collect();
     assert!(seen.iter().any(Option::is_some) && seen.iter().any(Option::is_none));
     let frames: Vec<usize> = seen.iter().flatten().map(|(_, f)| *f).collect();
     assert!((0..BAT_FRAMES).all(|f| frames.contains(&f)), "flapping");
@@ -527,7 +527,7 @@ fn the_lava_lamp_s_blobs_merge_and_part() {
     let blobs = blob_layout(&e, WINDOW, 2.0);
     assert!(blobs.len() >= 2 && blobs.len() <= MAX_BLOBS);
     let ys: Vec<f32> =
-        (0..40).map(|k| blob_at(&blobs[0], &e, WINDOW, 2.0, k as f32 * 3.0).0.y).collect();
+        (0..40).map(|k| blob_at((&blobs[0], &e), (WINDOW, 2.0), k as f32 * 3.0).0.y).collect();
     let (lo, hi) = ys.iter().fold((f32::MAX, f32::MIN), |(a, b), y| (a.min(*y), b.max(*y)));
     assert!(hi - lo > 400.0, "it rises and sinks: {lo}..{hi}");
     let mut painter = LavaPainter::default();
@@ -661,7 +661,7 @@ fn neon_rain_falls_and_splashes() {
     assert!(dense.len() > streaks.len());
     let s = &streaks[0];
     let states: Vec<RainAt> =
-        (0..400).map(|k| streak_at(s, &e, WINDOW, 2.0, k as f32 * 0.01)).collect();
+        (0..400).map(|k| streak_at((s, &e), (WINDOW, 2.0), k as f32 * 0.01)).collect();
     assert!(states.iter().any(|r| matches!(r, RainAt::Splash { .. })), "it lands");
     let heads: Vec<f32> = states
         .iter()
@@ -681,7 +681,7 @@ fn neon_rain_falls_and_splashes() {
     let thin = layer.quads.iter().filter(|q| q.bounds.size.width <= 2.0).count();
     assert!(thin * 2 > layer.quads.len(), "fine streaks");
     // Behind a card covering everything (and past the top, where streaks start): nothing.
-    let card = [Rect::new(-10.0, -400.0, 2420.0, 1820.0)];
+    let card = [Rect::new((-10.0, -400.0), (2420.0, 1820.0))];
     let mut covered = Layer::default();
     painter.paint(&e, &FxFrame { covered: &card, ..frame(STATIC_TIME) }, &mut covered);
     assert!(covered.quads.is_empty());
@@ -695,7 +695,7 @@ fn holographic_signs_stand_in_the_corners_and_flicker() {
     let signs = sign_layout(&e);
     assert_eq!(sign_layout(&EffectSpec { density: 0.0, ..e.clone() }).len(), 1);
     assert_eq!(sign_layout(&EffectSpec { density: 1.0, ..e.clone() }).len(), MAX_SIGNS);
-    let rects: Vec<Rect> = signs.iter().map(|s| sign_rect(s, &e, WINDOW, 2.0)).collect();
+    let rects: Vec<Rect> = signs.iter().map(|s| sign_rect((s, &e), (WINDOW, 2.0))).collect();
     for r in &rects {
         assert!(r.min_y() >= 100.0 && r.max_y() <= 1400.0 - 70.0, "clear of the bars: {r:?}");
         assert!(r.min_x() < 300.0 || r.max_x() > 2100.0, "in a corner: {r:?}");

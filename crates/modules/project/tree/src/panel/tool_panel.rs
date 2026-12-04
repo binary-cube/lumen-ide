@@ -2,7 +2,7 @@
 //! mouse, the keys and the text, its commands and menus' targets, the drag let go.
 
 use std::path::Path;
-use std::sync::Arc;
+use ui_components::Painter;
 
 use kernel::Point;
 use ui_components::tooltip::Tip;
@@ -38,10 +38,8 @@ impl ToolPanel for ProjectPanel {
     }
 
     fn paint(&mut self, ctx: ViewerPaint<'_>) {
-        if let (Some(waker), Ok(mut slot)) = (&ctx.waker, self.waker.lock())
-            && slot.is_none()
-        {
-            *slot = Some(Arc::clone(waker));
+        if !self.waker.is_set() {
+            self.waker.set(ctx.waker.as_ref());
         }
         self.restyle(ctx.palette);
         self.layout(ctx.bounds, ctx.scale);
@@ -56,18 +54,21 @@ impl ToolPanel for ProjectPanel {
         cache.borrow_mut().stamp(icons);
         // The icons' registry decides (the chosen set's, else ours by language).
         let file_icon =
-            |name: &str| cache.borrow_mut().icon(name, icons, palette, queries.as_deref());
+            |name: &str| cache.borrow_mut().icon(name, (icons, palette), queries.as_deref());
         let folder_color = |name: &str| {
             let key = queries.as_ref()?.folder_color(name)?;
             Some(palette.folder_tint(key))
         };
         self.view.set_path_marks(queries.as_ref().and_then(|q| q.path_marks()));
         let search_focused = ctx.focused && self.keys == Keys::Search;
-        self.search.paint_field(search_focused, icons, ctx.text, ctx.scene, palette);
+        self.search.paint_field(
+            search_focused,
+            Painter { text: ctx.text, scene: ctx.scene, palette, icons },
+        );
         if self.search.is_active() {
-            self.search.paint_results(icons, &file_icon, ctx.text, ctx.scene, palette);
+            self.search.paint_results((icons, &file_icon), (ctx.text, ctx.scene), palette);
         } else {
-            self.view.paint(tree, ctx.text, ctx.scene, icons, &file_icon, &folder_color);
+            self.view.paint(tree, (ctx.text, ctx.scene), ((icons, &file_icon), &folder_color));
         }
         let mut ctx = ctx;
         self.paint_drag(&mut ctx, &file_icon);
@@ -336,11 +337,8 @@ impl ToolPanel for ProjectPanel {
                 return true;
             }
         };
-        match id {
-            "select_all" => input.select_all(),
-            _ => return false,
-        }
-        true
+        // The edit commands every field runs (its cut, undo, case…; the files' own are above).
+        input.edit_command(id).is_some_and(|e| e.used)
     }
 
     fn context_at(&mut self, p: Point) -> Option<ActionContext> {

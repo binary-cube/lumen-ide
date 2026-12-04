@@ -14,7 +14,7 @@ fn run(name: &str) -> String {
         vec![Cell::Int(1), Cell::Text("O'Hara"), Cell::Bool(true)],
         vec![Cell::Int(2), Cell::Null, Cell::Bool(false)],
     ];
-    extract(&e, Input::new("users", columns), Options::default(), &rows)
+    extract((&e, Options::default()), Input::new("users", columns), &rows)
 }
 
 #[test]
@@ -65,5 +65,5 @@ fn examples_are_written_once_and_never_over_the_user_s() {
     let again = write(&dir).unwrap();
     assert_eq!(again, vec![dir.join("Markdown-List.extractor")]);
     assert_eq!(std::fs::read_to_string(dir.join("PHP-Array.extractor")).unwrap(), "mine");
-    let _ = std::fs::remove_dir_all(dir);
+    kernel::scratch::remove_all(&dir);
 }

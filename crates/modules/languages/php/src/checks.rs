@@ -11,7 +11,11 @@ use syntax_ts::tree_sitter::Node;
 use crate::infer::{Binding, Found, Infer, MemberKind, Source, named_children};
 use crate::types::Ty;
 
-pub fn check(text: &str, types: &Types<'_>) -> Checked {
+pub fn check(
+    text: &str,
+    types: &Types<'_>,
+    calls: &[code_intelligence::calls::ClassArgumentCall],
+) -> Checked {
     // A library's file isn't the project's to fix (its optional dependencies aren't
     // installed, its private members aren't indexed): nothing said there.
     let meta =
@@ -19,7 +23,7 @@ pub fn check(text: &str, types: &Types<'_>) -> Checked {
     if kernel::in_dependencies(types.path) || meta {
         return Checked::default();
     }
-    crate::infer::api::with(text, types.index, |infer| {
+    crate::infer::api::with(text, (types.index, calls), |infer| {
         let mut out = Checked::default();
         // A text that doesn't parse (being typed) is read in pieces: what's missing may be
         // there once it does.

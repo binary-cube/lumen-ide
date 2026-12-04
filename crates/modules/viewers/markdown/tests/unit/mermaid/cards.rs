@@ -81,8 +81,12 @@ fn block_spans_share_the_columns() {
     let Diagram::Block(d) = parsed.diagram else { panic!() };
     let sizes = vec![(60.0, 38.0); d.blocks.len()];
     let mut rects = vec![kernel::Rect::default(); d.blocks.len()];
-    let (w, h) = super::grid_size(&d, &d.top, d.columns, &sizes);
-    super::place(&d, &d.top, d.columns, kernel::Rect::new(0.0, 0.0, w, h), &sizes, &mut rects);
+    let (w, h) = super::grid_size((&d, &d.top), (d.columns, &sizes));
+    super::place(
+        (&d, &d.top),
+        (d.columns, &sizes),
+        (kernel::Rect::new((0.0, 0.0), (w, h)), &mut rects),
+    );
     let [a, b, c] = [rects[d.top[0]], rects[d.top[1]], rects[d.top[2]]];
     assert!((a.min_y() - b.min_y()).abs() < 0.01 && c.min_y() > a.max_y());
     assert!((b.size.width - (2.0 * a.size.width + super::BLOCK_GAP)).abs() < 0.01);

@@ -25,18 +25,18 @@ fn has(items: Vec<CompletionItem>, word: &str) -> bool {
 
 #[test]
 fn each_file_has_its_keys() {
-    assert!(has(keys(File::Services, true, Some("services"), "autow"), "autowire"));
-    assert!(has(keys(File::Services, false, None, "serv"), "services"));
-    assert!(has(keys(File::Routes, true, Some("home"), "contr"), "controller"));
+    assert!(has(keys(File::Services, (true, Some("services")), "autow"), "autowire"));
+    assert!(has(keys(File::Services, (false, None), "serv"), "services"));
+    assert!(has(keys(File::Routes, (true, Some("home")), "contr"), "controller"));
 }
 
 #[test]
 fn a_package_s_keys_are_its_bundle_s() {
-    assert!(has(keys(File::Package, false, None, "doct"), "doctrine"));
-    assert!(has(keys(File::Package, true, Some("framework"), "sec"), "secret"));
-    assert!(has(keys(File::Package, true, Some("twig"), "default"), "default_path"));
-    assert!(!has(keys(File::Package, true, Some("twig"), "sec"), "secret"));
-    assert!(keys(File::Package, true, None, "sec").is_empty(), "deeper in");
+    assert!(has(keys(File::Package, (false, None), "doct"), "doctrine"));
+    assert!(has(keys(File::Package, (true, Some("framework")), "sec"), "secret"));
+    assert!(has(keys(File::Package, (true, Some("twig")), "default"), "default_path"));
+    assert!(!has(keys(File::Package, (true, Some("twig")), "sec"), "secret"));
+    assert!(keys(File::Package, (true, None), "sec").is_empty(), "deeper in");
 }
 
 #[test]
@@ -48,8 +48,8 @@ fn the_parent_is_only_for_its_direct_children() {
 
 #[test]
 fn route_names_and_other_files_have_none() {
-    assert!(keys(File::Routes, false, None, "serv").is_empty());
-    assert!(keys(File::Other, true, None, "pat").is_empty());
+    assert!(keys(File::Routes, (false, None), "serv").is_empty());
+    assert!(keys(File::Other, (true, None), "pat").is_empty());
 }
 
 #[test]

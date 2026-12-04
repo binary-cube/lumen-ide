@@ -28,10 +28,10 @@ impl SourceTree {
             });
         }
         for scope in [Scope::Project, Scope::Global] {
-            self.level_rows((Some(scope), None, 0), filter, false, words, &mut out);
+            self.level_rows((Some(scope), None, 0), (filter, words), (false, &mut out));
         }
         // The files shown by themselves (in no list), last.
-        self.level_rows((None, None, 0), filter, false, words, &mut out);
+        self.level_rows((None, None, 0), (filter, words), (false, &mut out));
         out
     }
 
@@ -49,10 +49,8 @@ impl SourceTree {
     fn level_rows(
         &self,
         (scope, parent, depth): (Option<Scope>, Option<FolderId>, u16),
-        filter: &ListFilter,
-        all: bool,
-        words: &Words,
-        out: &mut Vec<Row>,
+        (filter, words): (&ListFilter, &Words),
+        (all, out): (bool, &mut Vec<Row>),
     ) {
         let filtering = !filter.is_empty();
         if let Some(scope) = scope {
@@ -64,10 +62,8 @@ impl SourceTree {
                 if open {
                     self.level_rows(
                         (Some(scope), Some(f.id), depth + 1),
-                        filter,
-                        named,
-                        words,
-                        &mut inside,
+                        (filter, words),
+                        (named, &mut inside),
                     );
                 }
                 if filtering && !named && inside.is_empty() {
@@ -103,7 +99,7 @@ impl SourceTree {
                 continue;
             }
             let at = out.len();
-            self.source_rows(source, if all { &none } else { filter }, words, out);
+            self.source_rows(source, (if all { &none } else { filter }, words), out);
             for row in &mut out[at..] {
                 row.depth += depth;
             }
@@ -113,8 +109,7 @@ impl SourceTree {
     fn source_rows(
         &self,
         source: &TreeSource,
-        filter: &ListFilter,
-        words: &Words,
+        (filter, words): (&ListFilter, &Words),
         out: &mut Vec<Row>,
     ) {
         let key = NodeKey::Source(source.id);
@@ -132,20 +127,22 @@ impl SourceTree {
         if open {
             match known.map(|k| &k.tables) {
                 _ if !source.configured => {
-                    children.push(status(&key, 1, RowKind::Hint, &words.not_configured));
+                    children.push(status((&key, 1), (RowKind::Hint, &words.not_configured)));
                 }
                 _ if source.databases => match databases {
                     Some(Load::Ready(list)) => {
-                        self.database_rows(source, list, filter, words, &mut children)
+                        self.database_rows((source, list), (filter, words), &mut children)
                     }
-                    Some(Load::Failed(why)) => children.push(status(&key, 1, RowKind::Error, why)),
-                    _ => children.push(status(&key, 1, RowKind::Loading, &words.loading)),
+                    Some(Load::Failed(why)) => {
+                        children.push(status((&key, 1), (RowKind::Error, why)))
+                    }
+                    _ => children.push(status((&key, 1), (RowKind::Loading, &words.loading))),
                 },
                 Some(Load::Ready(tables)) => {
-                    self.schema_rows(source, &key, tables, filter, words, &mut children)
+                    self.schema_rows((source, (&key, tables)), (filter, words), &mut children)
                 }
-                Some(Load::Failed(why)) => children.push(status(&key, 1, RowKind::Error, why)),
-                _ => children.push(status(&key, 1, RowKind::Loading, &words.loading)),
+                Some(Load::Failed(why)) => children.push(status((&key, 1), (RowKind::Error, why))),
+                _ => children.push(status((&key, 1), (RowKind::Loading, &words.loading))),
             }
         }
         if filtering {
@@ -205,17 +202,15 @@ impl SourceTree {
     /// as a source's).
     fn database_rows(
         &self,
-        source: &TreeSource,
-        list: &[TreeDatabase],
-        filter: &ListFilter,
-        words: &Words,
+        (source, list): (&TreeSource, &[TreeDatabase]),
+        (filter, words): (&ListFilter, &Words),
         out: &mut Vec<Row>,
     ) {
         let filtering = !filter.is_empty();
         let shown: Vec<&TreeDatabase> = self.shown_databases(source, list).collect();
         if shown.is_empty() {
             let key = NodeKey::Source(source.id);
-            out.push(status(&key, 1, RowKind::Hint, &words.no_databases));
+            out.push(status((&key, 1), (RowKind::Hint, &words.no_databases)));
             return;
         }
         let none = ListFilter::new("");
@@ -234,13 +229,15 @@ impl SourceTree {
                 match known.map(|k| &k.tables) {
                     Some(Load::Ready(tables)) => {
                         let at = children.len();
-                        self.schema_rows(own, &key, tables, filter, words, &mut children);
+                        self.schema_rows((own, (&key, tables)), (filter, words), &mut children);
                         for row in &mut children[at..] {
                             row.depth += 1;
                         }
                     }
-                    Some(Load::Failed(why)) => children.push(status(&key, 2, RowKind::Error, why)),
-                    _ => children.push(status(&key, 2, RowKind::Loading, &words.loading)),
+                    Some(Load::Failed(why)) => {
+                        children.push(status((&key, 2), (RowKind::Error, why)))
+                    }
+                    _ => children.push(status((&key, 2), (RowKind::Loading, &words.loading))),
                 }
             }
             if filtering {
@@ -285,7 +282,7 @@ pub(super) fn push_word(text: &mut String, word: &str) {
 }
 
 /// A loading, error or hint row under `parent`.
-pub(super) fn status(parent: &NodeKey, depth: u16, kind: RowKind, label: &str) -> Row {
+pub(super) fn status((parent, depth): (&NodeKey, u16), (kind, label): (RowKind, &str)) -> Row {
     Row {
         key: NodeKey::Status(Box::new(parent.clone())),
         depth,

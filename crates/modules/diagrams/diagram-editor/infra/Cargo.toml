@@ -1,0 +1,16 @@
+[package]
+name = "diagram-editor-infra"
+description = "The diagram-editor module's infrastructure: a diagram's file read and written whole on the local disk."
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+diagram-editor-domain.workspace = true
+files.workspace = true
+
+[lints]
+workspace = true

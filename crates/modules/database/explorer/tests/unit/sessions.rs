@@ -1,4 +1,5 @@
 use database::Scope;
+use kernel::sync::Locked;
 
 use super::*;
 use crate::fake::{FakeDb, FakeDriver, Manual, counted_wake};
@@ -8,10 +9,8 @@ const IDLE: Duration = Duration::from_secs(600);
 
 fn project(manual: &Manual) -> Arc<Sessions> {
     Sessions::new(
-        ProjectId::new(),
-        Path::new("/projects/shop"),
-        EventBus::new(),
-        manual.runtime(),
+        (ProjectId::new(), Path::new("/projects/shop")),
+        (EventBus::new(), manual.runtime()),
         None,
     )
 }
@@ -185,10 +184,11 @@ fn a_project_opening_gets_an_empty_table_of_sources() {
         text_formatters: Vec::new(),
         notifier: std::sync::Arc::new(workbench_model::NoNotifier),
     };
-    let guards = SessionsService.attach(&context);
+    let service = SessionsService::default();
+    let guards = service.attach(&context);
     let sessions = sessions(id).expect("registered");
     assert!(sessions.is_empty());
-    assert!(!SessionsService.busy(id));
+    assert!(!service.busy(id));
     drop(guards);
     assert!(super::sessions(id).is_none());
 }
@@ -234,14 +234,14 @@ struct MemoryLayouts {
 
 impl database::layouts::LayoutStore for MemoryLayouts {
     fn load(&self) -> Vec<(database::layouts::LayoutKey, database::layouts::GridLayout)> {
-        self.saved.lock().unwrap_or_else(PoisonError::into_inner).clone()
+        self.saved.locked().clone()
     }
     fn save(
         &self,
         layouts: &[(database::layouts::LayoutKey, database::layouts::GridLayout)],
     ) -> std::io::Result<()> {
         self.writes.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        *self.saved.lock().unwrap_or_else(PoisonError::into_inner) = layouts.to_vec();
+        *self.saved.locked() = layouts.to_vec();
         Ok(())
     }
 }
@@ -312,11 +312,12 @@ fn a_file_configured_as_a_source_is_opened_as_that_source() {
 #[cfg(unix)]
 fn linked_project(manual: &Manual, name: &str) -> (Arc<Sessions>, PathBuf) {
     let dir = std::env::temp_dir().join(format!("sessions-link-{}-{name}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
+    kernel::scratch::remove_all(&dir);
     std::fs::create_dir_all(dir.join("data")).unwrap();
     std::fs::write(dir.join("data/shop.db"), b"").unwrap();
     std::os::unix::fs::symlink(dir.join("data"), dir.join("linked")).unwrap();
-    let sessions = Sessions::new(ProjectId::new(), &dir, EventBus::new(), manual.runtime(), None);
+    let sessions =
+        Sessions::new((ProjectId::new(), &dir), (EventBus::new(), manual.runtime()), None);
     let driver = FakeDriver::new(FakeDb::users(1), true);
     sessions.set_drivers(Arc::new(move |id| {
         (id == "fake").then(|| Arc::new(driver.clone()) as Arc<dyn Driver>)
@@ -349,7 +350,7 @@ fn a_file_opened_through_a_link_is_its_configured_source() {
     assert_eq!(sessions.file_users(&linked), 1);
     drop(second);
     assert!(sessions.open_files().is_empty());
-    let _ = std::fs::remove_dir_all(&dir);
+    kernel::scratch::remove_all(&dir);
 }
 
 /// A driver telling which file each session opened.

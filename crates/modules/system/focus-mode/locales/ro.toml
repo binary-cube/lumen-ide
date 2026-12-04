@@ -1,0 +1,21 @@
+# The module's texts (see i18n::module_texts!): its sections here, the app's in the core.
+
+[focus]
+title = "Mod concentrare"
+settings_title = "Mod concentrare"
+settings_detail = "Zona în care lucrezi rămâne colorată; restul ferestrei devine gri"
+strength = "Intensitate"
+strength_detail = "Cât de gri devine restul ferestrei"
+dim = "Estompează restul"
+dim_detail = "Și mai întunecat în afara zonei (iese mai bine în evidență pe temele luminoase)"
+dim_off = "Nu"
+follow = "Zona colorată"
+follow_detail = "Care: unde merg tastele, sub mouse sau amândouă (a mouse-ului cât se mișcă, a tastaturii când scrii)"
+follow_keyboard = "Tastatura"
+follow_mouse = "Mouse-ul"
+follow_both = "Amândouă"
+notes_effects = "Cât e pornit, efectele animate ale temei stau pe loc; pornesc din nou când îl oprești"
+notes_shortcut = "Scurtătura se alege în Keymap (Mod concentrare)"
+
+[command]
+focus_toggle = "Mod concentrare"

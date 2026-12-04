@@ -3,6 +3,7 @@
 
 use super::card::{Look, paint_card, paint_folded};
 use super::*;
+use ui_components::ds::Pen;
 
 impl GraphView {
     pub fn paint(&mut self, ctx: GraphPaint<'_, '_>) {
@@ -31,7 +32,11 @@ impl GraphView {
         base.quad(Quad::filled(area, p.editor_background));
         let Some(laid) = self.laid().cloned() else { return };
         if laid.cards.is_empty() {
-            ds::empty_state(base, text, &ds, area, &i18n::t("console.plan_empty"), None);
+            ds::empty_state(
+                &mut Pen { layer: base, text, icons, ds: &ds },
+                area,
+                (&i18n::t("console.plan_empty"), None),
+            );
             return;
         }
         // Fitted once per profile and flow; the chosen step followed into view.
@@ -53,12 +58,13 @@ impl GraphView {
         let zoom = self.view.zoom;
         // A dot grid: the canvas's surface, the same at any zoom.
         let origin = self.view.to_screen(Point::new(0.0, 0.0));
-        diagram::dot_grid(base, p, area, origin, self.view.scale);
+        diagram::dot_grid((base, p), (area, origin, self.view.scale));
         let view_rect = Rect::new(
-            self.view.to_diagram(Point::new(area.min_x(), area.min_y())).x,
-            self.view.to_diagram(Point::new(area.min_x(), area.min_y())).y,
-            area.size.width / k,
-            area.size.height / k,
+            (
+                self.view.to_diagram(Point::new(area.min_x(), area.min_y())).x,
+                self.view.to_diagram(Point::new(area.min_x(), area.min_y())).y,
+            ),
+            (area.size.width / k, area.size.height / k),
         );
         let filter = !table.filter().is_empty();
         let matches =
@@ -94,7 +100,7 @@ impl GraphView {
                 width: info.width,
             };
             let points: Vec<Point> = e.points.iter().map(|&pt| self.view.to_screen(pt)).collect();
-            diagram::edge(edges_layer, &points, e.dir, k, style);
+            diagram::edge(edges_layer, (&points, e.dir), (k, style));
         }
         // The labels of the rows, on a pill so they read over the lines.
         let label_font =
@@ -118,7 +124,11 @@ impl GraphView {
                     .zoom(k / ds.scale);
                 let w = pill.width(text, &ds);
                 let left = r.min_x() + (r.size.width - w) / 2.0;
-                pill.paint(edges_layer, text, &ds, left, r.min_y() + r.size.height / 2.0);
+                pill.paint(
+                    &mut Pen { layer: edges_layer, text, icons, ds: &ds },
+                    left,
+                    r.min_y() + r.size.height / 2.0,
+                );
             }
         }
         // The cards in view.
@@ -133,12 +143,9 @@ impl GraphView {
             match card.item {
                 Item::Folded { under, count } => {
                     paint_folded(
-                        &mut ui_components::LayerPainter::new(cards_layer, text, icons, ds),
-                        &fonts,
-                        (r, k),
-                        (report, under),
-                        count,
-                        hovered,
+                        &mut ui_components::ds::Pen { layer: cards_layer, text, icons, ds: &ds },
+                        (&fonts, (r, k)),
+                        (((report, under), count), hovered),
                     );
                     self.tips.push((r, i18n::t("profile.view.graph_open_folded")));
                 }
@@ -157,12 +164,9 @@ impl GraphView {
                         hot_spot: hot_spot(findings) == Some(id),
                     };
                     paint_card(
-                        &mut ui_components::LayerPainter::new(cards_layer, text, icons, ds),
-                        &fonts,
-                        (r, k),
-                        (report, id),
-                        finding,
-                        look,
+                        &mut ui_components::ds::Pen { layer: cards_layer, text, icons, ds: &ds },
+                        (&fonts, (r, k)),
+                        (((report, id), finding), look),
                     );
                     self.tips.push((r, card_tip(report, id, finding)));
                 }
@@ -170,19 +174,16 @@ impl GraphView {
         }
         // The controls, floating in the corner: zoom, fit, center, the flow.
         let controls = scene.push_layer(Some(area));
-        self.paint_controls(controls, text, icons, &ds, area, selected.is_some());
-        self.paint_legend(controls, text, &ds, area);
+        self.paint_controls(
+            &mut Pen { layer: controls, text, icons, ds: &ds },
+            area,
+            selected.is_some(),
+        );
+        self.paint_legend(&mut Pen { layer: controls, text, icons, ds: &ds }, area);
     }
 
-    fn paint_controls(
-        &mut self,
-        layer: &mut Layer,
-        text: &mut TextSystem,
-        icons: &icons::Icons,
-        ds: &Ctx<'_>,
-        area: Rect,
-        can_center: bool,
-    ) {
+    fn paint_controls(&mut self, pen: &mut Pen<'_, '_>, area: Rect, can_center: bool) {
+        let Pen { layer, text, icons, ds } = pen.lend();
         let px = |v: f32| ds.px(v);
         let h = px(30.0);
         let font = ds.ui_font(-1.5);
@@ -191,15 +192,13 @@ impl GraphView {
         let b = px(28.0);
         let w = b * 5.0 + pct_w + px(4.0) * 2.0 + px(10.0);
         let r = Rect::new(
-            (area.max_x() - w - px(12.0)).round(),
-            (area.max_y() - h - px(12.0)).round(),
-            w.round(),
-            h,
+            ((area.max_x() - w - px(12.0)).round(), (area.max_y() - h - px(12.0)).round()),
+            (w.round(), h),
         );
         if r.min_x() < area.min_x() + px(8.0) || r.min_y() < area.min_y() + px(8.0) {
             return;
         }
-        ds::surface(layer, ds, r, ds::Elevation::Low, px(radius::MD));
+        ds::surface((layer, ds), r, (ds::Elevation::Low, px(radius::MD)));
         let mut x = r.min_x() + px(3.0);
         let flow_icon = match self.flow {
             Flow::Down => "arrow-down",
@@ -220,16 +219,14 @@ impl GraphView {
         for (i, (hit, icon, tip)) in items.into_iter().enumerate() {
             if i == 3 {
                 ds::divider_vertical(
-                    layer,
-                    ds,
+                    (layer, ds),
                     (x + px(2.0)).round(),
-                    r.min_y() + px(7.0),
-                    r.max_y() - px(7.0),
+                    (r.min_y() + px(7.0), r.max_y() - px(7.0)),
                 );
                 x += px(4.0);
             }
             let bw = if icon.is_none() { pct_w } else { b };
-            let br = Rect::new(x, r.min_y() + px(2.0), bw, h - px(4.0));
+            let br = Rect::new((x, r.min_y() + px(2.0)), (bw, h - px(4.0)));
             let enabled = hit != GraphHit::Center || can_center;
             let spec = ButtonSpec::new(ButtonKind::Ghost)
                 .enabled(enabled)
@@ -239,14 +236,15 @@ impl GraphView {
                 Some(icon) => spec.icon(icon),
                 None => spec.label(&pct).tone(Tone::Neutral),
             };
-            ds::button(layer, text, icons, ds, br, spec);
+            ds::button(&mut Pen { layer, text, icons, ds }, br, spec);
             self.controls.push((br, hit, tip));
             x += bw;
         }
     }
 
     /// What the lines and colors mean, in the bottom left corner (when there's room).
-    fn paint_legend(&mut self, layer: &mut Layer, text: &mut TextSystem, ds: &Ctx<'_>, area: Rect) {
+    fn paint_legend(&mut self, pen: &mut Pen<'_, '_>, area: Rect) {
+        let Pen { layer, text, ds, .. } = pen.lend();
         let p = ds.palette;
         let px = |v: f32| ds.px(v);
         let font = ds.ui_font(-2.0);
@@ -262,10 +260,8 @@ impl GraphView {
         }
         let h = px(26.0);
         let r = Rect::new(
-            (area.min_x() + px(12.0)).round(),
-            (area.max_y() - h - px(14.0)).round(),
-            w.round(),
-            h,
+            ((area.min_x() + px(12.0)).round(), (area.max_y() - h - px(14.0)).round()),
+            (w.round(), h),
         );
         layer.quad(
             Quad::filled(r, p.editor_background.with_alpha(0.92))
@@ -280,35 +276,33 @@ impl GraphView {
             let tw = px(*t).max(1.0);
             layer.quad(Quad::filled(
                 Rect::new(
-                    (x + i as f32 * px(9.0)).round(),
-                    (mid - tw / 2.0).round(),
-                    px(7.0),
-                    tw.round().max(1.0),
+                    ((x + i as f32 * px(9.0)).round(), (mid - tw / 2.0).round()),
+                    (px(7.0), tw.round().max(1.0)),
                 ),
                 p.text_muted,
             ));
         }
         x += sample + px(4.0);
-        draw_text(layer, &rows, x.round(), base, p.text_muted);
+        draw_text(layer, (&rows, (x.round(), base), p.text_muted));
         x += rows.width + px(12.0);
         let tw = px(2.5).round();
         layer.quad(Quad::filled(
-            Rect::new(x.round(), (mid - tw / 2.0).round(), sample, tw),
+            Rect::new((x.round(), (mid - tw / 2.0).round()), (sample, tw)),
             p.accent,
         ));
         x += sample + px(6.0);
-        draw_text(layer, &hot, x.round(), base, p.text_muted);
+        draw_text(layer, (&hot, (x.round(), base), p.text_muted));
         x += hot.width + px(12.0);
         let steps = 10;
         for i in 0..steps {
             let t = i as f32 / (steps - 1) as f32;
             let sw = ramp / steps as f32;
             layer.quad(Quad::filled(
-                Rect::new((x + sw * i as f32).round(), mid - px(4.0), sw.ceil(), px(8.0)),
+                Rect::new(((x + sw * i as f32).round(), mid - px(4.0)), (sw.ceil(), px(8.0))),
                 p.heat(t),
             ));
         }
         x += ramp + px(6.0);
-        draw_text(layer, &heat, x.round(), base, p.text_muted);
+        draw_text(layer, (&heat, (x.round(), base), p.text_muted));
     }
 }

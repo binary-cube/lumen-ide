@@ -7,7 +7,7 @@
 //!   is Apple's squircle (the 824-of-1024 grid, a soft shadow below) filled with the
 //!   painting's black, the round art nearly filling it — as the painting itself is.
 //! - `assets/app-icon.ico` (committed; embedded into the Windows executable by
-//!   `crates/app/build.rs`) and `assets/app-icon-256.png` (committed; the window icon on
+//!   `crates/app/app/build.rs`) and `assets/app-icon-256.png` (committed; the window icon on
 //!   Linux, the Dock's when run outside the bundle). The art nearly fills these: Windows
 //!   and Linux don't mask or shrink icons.
 //!

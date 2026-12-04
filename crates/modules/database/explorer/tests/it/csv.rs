@@ -8,7 +8,6 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, channel};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -24,29 +23,16 @@ use kernel::{EventBus, ProjectId};
 const WAIT: Duration = Duration::from_secs(20);
 
 /// A folder of the system's temp dir, gone with it.
-struct TempDir(PathBuf);
+struct TempDir(kernel::Scratch);
 
 impl TempDir {
+    /// A folder of its own for test `name`, gone with it.
     fn new(name: &str) -> Self {
-        static NEXT: AtomicUsize = AtomicUsize::new(0);
-        let dir = std::env::temp_dir().join(format!(
-            "explorer-csv-{name}-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        Self(dir)
+        Self(kernel::Scratch::new(&format!("explorer-csv-{name}")))
     }
 
     fn file(&self) -> PathBuf {
         self.0.join("users.csv")
-    }
-}
-
-impl Drop for TempDir {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
     }
 }
 
@@ -84,12 +70,13 @@ impl Drop for Open {
     }
 }
 
-/// `users.csv` of `dir` as the project's source, its driver found by id among those
-/// registered (as the app registers the modules' contributions).
+/// `users.csv` of `dir` as the project's source, its driver found by id among
+/// the load's (as the module gives each project's sessions).
 fn open(dir: &TempDir, read_only: bool) -> Open {
-    database::drivers::register(db_csv::factory());
     let events = EventBus::new();
-    let sessions = Sessions::new(ProjectId::new(), &dir.0, events.clone(), Runtime::pool(), None);
+    let sessions =
+        Sessions::new((ProjectId::new(), &dir.0), (events.clone(), Runtime::pool()), None);
+    sessions.set_load_drivers(database::Drivers::default().with(db_csv::factory()));
     let mut source = DataSource::new("users", "csv", Scope::Project);
     source.file = Some(PathBuf::from("users.csv"));
     source.read_only = read_only;
@@ -175,7 +162,8 @@ fn a_csv_file_is_read_and_changed_through_the_repository() {
         })
     };
     let (wake, rx) = waker();
-    let mut repo = SessionRepository::new(&open.worker, users(), wake, Some(&open.events), 1 << 20);
+    let mut repo =
+        SessionRepository::new((&open.worker, users()), (wake, Some(&open.events)), 1 << 20);
 
     let structure = ready(&mut repo, &rx, |r| r.structure()).unwrap();
     assert_eq!(structure.key_kind(), database::KeyKind::Line);
@@ -235,7 +223,8 @@ fn a_file_changed_by_another_program_is_not_written_over() {
     let dir = project("conflict", USERS);
     let open = open(&dir, false);
     let (wake, rx) = waker();
-    let mut repo = SessionRepository::new(&open.worker, users(), wake, Some(&open.events), 1 << 20);
+    let mut repo =
+        SessionRepository::new((&open.worker, users()), (wake, Some(&open.events)), 1 << 20);
     let page = ready(&mut repo, &rx, |r| r.page(&Page::first(5))).unwrap();
     let theirs = b"id;name;score\r\n1;ana;10\r\n2;BOB;20\r\n".to_vec();
     std::fs::write(dir.file(), &theirs).unwrap();
@@ -303,7 +292,8 @@ fn a_read_only_csv_source_is_read_and_never_written() {
     let dir = project("readonly", USERS);
     let open = open(&dir, true);
     let (wake, rx) = waker();
-    let mut repo = SessionRepository::new(&open.worker, users(), wake, Some(&open.events), 1 << 20);
+    let mut repo =
+        SessionRepository::new((&open.worker, users()), (wake, Some(&open.events)), 1 << 20);
     let page = ready(&mut repo, &rx, |r| r.page(&Page::first(1))).unwrap();
     repo.apply(ChangeSet {
         table: users(),

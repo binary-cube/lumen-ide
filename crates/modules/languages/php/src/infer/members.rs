@@ -168,7 +168,7 @@ impl<'a> Infer<'a> {
             if let Some(source) = self.declared(&class, name, kind) {
                 return Some(Found { source, owner, substitution });
             }
-            let apply = |t: &Ty| substitute(t, &substitution, None, &owner, &owner);
+            let apply = |t: &Ty| substitute(t, (&substitution, None), (&owner, &owner));
             // PHP's order: the traits it uses (their methods win), then its parent, then the
             // interfaces.
             let mut parents: Vec<(u8, String, Vec<Ty>)> = class
@@ -263,10 +263,14 @@ impl<'a> Infer<'a> {
                 let doc =
                     if symbol.kind == SymbolKind::Method { &facts.returns } else { &facts.var };
                 let ty = choose(doc.as_deref(), native, &scope);
-                let own = self.method_templates(&facts, &scope, symbol, args);
+                let own = self.method_templates((&facts, &scope), (symbol, args));
                 let receiver = receiver_or(receiver, &found.owner);
-                return substitute(&ty, &found.substitution, Some(&own), receiver, &found.owner)
-                    .settled();
+                return substitute(
+                    &ty,
+                    (&found.substitution, Some(&own)),
+                    (receiver, &found.owner),
+                )
+                .settled();
             }
             Source::Stub(_, method) => {
                 crate::types::parse(method.returns, &NameScope::GLOBAL).unwrap_or(Ty::Mixed)
@@ -278,7 +282,7 @@ impl<'a> Infer<'a> {
             Source::EnumProperty(t) => t.clone(),
         };
         let receiver = receiver_or(receiver, &found.owner);
-        substitute(&declared, &found.substitution, None, receiver, &found.owner).settled()
+        substitute(&declared, (&found.substitution, None), (receiver, &found.owner)).settled()
     }
 
     /// The method's own templates, worked out from the call's arguments: `class-string<T>`
@@ -286,10 +290,8 @@ impl<'a> Infer<'a> {
     /// with a return type.
     fn method_templates(
         &self,
-        facts: &Facts,
-        scope: &NameScope<'_>,
-        symbol: &Symbol,
-        args: Option<Node<'_>>,
+        (facts, scope): (&Facts, &NameScope<'_>),
+        (symbol, args): (&Symbol, Option<Node<'_>>),
     ) -> Vec<(Box<str>, Ty)> {
         let Some(args) = args.filter(|_| !facts.templates.is_empty()) else { return Vec::new() };
         let params = parameter_names(symbol.detail.as_deref().unwrap_or(""));
@@ -312,7 +314,7 @@ impl<'a> Infer<'a> {
             } else {
                 self.type_of(value)
             };
-            unify(&ty, &given, &facts.templates, &mut out);
+            unify((&ty, &given), &facts.templates, &mut out);
         }
         out
     }
@@ -335,8 +337,8 @@ impl<'a> Infer<'a> {
         let scope = NameScope { file, at: symbol.offset, templates: &templates };
         let native = symbol.detail.as_deref().and_then(return_of);
         let ty = choose(facts.returns.as_deref(), native, &scope);
-        let own = self.method_templates(&facts, &scope, symbol, args);
-        substitute(&ty, &[], Some(&own), &Ty::Mixed, &Ty::Mixed).settled()
+        let own = self.method_templates((&facts, &scope), (symbol, args));
+        substitute(&ty, (&[], Some(&own)), (&Ty::Mixed, &Ty::Mixed)).settled()
     }
 
     /// The project's function `name` (as written in the document): `use function`d, in the
@@ -442,7 +444,7 @@ impl<'a> Infer<'a> {
         });
         let ty = choose(doc, native.as_deref(), &scope);
         let receiver = receiver_or(&receiver, &found.owner);
-        substitute(&ty, &found.substitution, None, receiver, &found.owner)
+        substitute(&ty, (&found.substitution, None), (receiver, &found.owner))
     }
 }
 
@@ -451,8 +453,7 @@ impl<'a> Infer<'a> {
 /// `X<T>` ← the same class's arguments, `class-string<T>` ← `X::class`, `callable(): T` ← a
 /// function's result.
 fn unify(
-    param: &Ty,
-    arg: &Ty,
+    (param, arg): (&Ty, &Ty),
     templates: &[(String, Option<String>)],
     out: &mut Vec<(Box<str>, Ty)>,
 ) {
@@ -465,30 +466,30 @@ fn unify(
         }
         (Ty::Union(parts), arg) => {
             for p in parts {
-                unify(p, arg, templates, out);
+                unify((p, arg), templates, out);
             }
         }
         (Ty::Array(k, v), Ty::Array(k2, v2)) => {
-            unify(k, k2, templates, out);
-            unify(v, v2, templates, out);
+            unify((k, k2), templates, out);
+            unify((v, v2), templates, out);
         }
         (Ty::Array(_, v), Ty::Shape(fields)) => {
             if let Some(values) = fields.iter().map(|(_, t)| t.clone()).reduce(Ty::union) {
-                unify(v, &values, templates, out);
+                unify((v, &values), templates, out);
             }
         }
         (Ty::Named(a, args), Ty::Named(b, args2)) if a.eq_ignore_ascii_case(b) => {
             for (p, g) in args.iter().zip(args2) {
-                unify(p, g, templates, out);
+                unify((p, g), templates, out);
             }
         }
         // `Arrayable<TKey, TValue>` given an array.
         (Ty::Named(_, args), Ty::Array(k, v)) if args.len() == 2 => {
-            unify(&args[0], k, templates, out);
-            unify(&args[1], v, templates, out);
+            unify((&args[0], k), templates, out);
+            unify((&args[1], v), templates, out);
         }
-        (Ty::ClassString(inner), Ty::ClassString(class)) => unify(inner, class, templates, out),
-        (Ty::Callable(_, ret), Ty::Callable(_, ret2)) => unify(ret, ret2, templates, out),
+        (Ty::ClassString(inner), Ty::ClassString(class)) => unify((inner, class), templates, out),
+        (Ty::Callable(_, ret), Ty::Callable(_, ret2)) => unify((ret, ret2), templates, out),
         _ => {}
     }
 }
@@ -526,15 +527,16 @@ fn substitution(class: &Class, args: &[Ty]) -> Vec<(Box<str>, Ty)> {
         .collect()
 }
 
+/// Templates bound to types: each template's name and what it stands for.
+pub type Bound = [(Box<str>, Ty)];
+
 /// `ty` with its templates replaced (the method's own, then the class's), `static` /
 /// `$this` by the receiver (with the arguments written after `static<…>`), `self` by the
 /// declaring class (`owner`).
 pub fn substitute(
     ty: &Ty,
-    class: &[(Box<str>, Ty)],
-    method: Option<&[(Box<str>, Ty)]>,
-    receiver: &Ty,
-    owner: &Ty,
+    (class, method): (&Bound, Option<&Bound>),
+    (receiver, owner): (&Ty, &Ty),
 ) -> Ty {
     ty.map(&|t| match t {
         Ty::Template(name) => Some(
@@ -547,7 +549,7 @@ pub fn substitute(
             (_, true) => receiver.clone(),
             (Ty::Named(fqn, _), false) => Ty::Named(
                 fqn.clone(),
-                args.iter().map(|a| substitute(a, class, method, receiver, owner)).collect(),
+                args.iter().map(|a| substitute(a, (class, method), (receiver, owner))).collect(),
             ),
             _ => receiver.clone(),
         }),

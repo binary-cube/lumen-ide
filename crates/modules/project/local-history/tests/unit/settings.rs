@@ -1,43 +1,30 @@
 use super::*;
-
-#[test]
-fn a_project_s_history_is_measured_by_its_versions() {
-    let dir = std::env::temp_dir().join(format!("history-usage-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(dir.join("0123")).unwrap();
-    std::fs::write(dir.join("0123/path"), "src/a.php").unwrap();
-    std::fs::write(dir.join("0123/1-s-00-10.gz"), vec![0u8; 100]).unwrap();
-    std::fs::write(dir.join("0123/2-s-00-10.gz"), vec![0u8; 50]).unwrap();
-    let (bytes, versions) = usage(&dir);
-    assert_eq!(versions, 2);
-    assert_eq!(bytes, 150 + "src/a.php".len() as u64);
-    assert_eq!(usage(&dir.join("none")), (0, 0));
-    let _ = std::fs::remove_dir_all(&dir);
-}
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::time::Duration;
 
 /// What the history holds is counted in the background: not known at once, then known, the
-/// settings told (`poll`) and the app woken.
+/// settings told (`poll`) and the app woken; asked again while fresh, not counted again.
 #[test]
 fn the_history_is_counted_in_the_background() {
-    let dir = std::env::temp_dir().join(format!("history-count-{}", std::process::id()));
-    let file = dir.join("a.php");
-    std::fs::create_dir_all(&file).unwrap();
-    std::fs::write(file.join("1.gz"), b"x").unwrap();
-    std::fs::write(file.join("2.gz"), b"yy").unwrap();
+    let counts = Arc::new(AtomicUsize::new(0));
+    let counted = Arc::clone(&counts);
+    let settings = HistorySettings::new(Arc::new(move |_: &std::path::Path| {
+        counted.fetch_add(1, Ordering::Relaxed);
+        (3, 2)
+    }));
     let woken = Arc::new(AtomicBool::new(false));
     let flag = Arc::clone(&woken);
-    let wake: Arc<dyn Fn() + Send + Sync> = Arc::new(move || flag.store(true, Ordering::Release));
-    assert_eq!(counted(&dir, Some(&wake)), None, "not counted yet");
-    let deadline = Instant::now() + Duration::from_secs(10);
-    while !woken.load(Ordering::Acquire) {
-        assert!(Instant::now() < deadline, "the count didn't end");
-        std::thread::sleep(Duration::from_millis(2));
-    }
-    assert!(HistorySettings.poll(), "the settings are told");
-    assert_eq!(counted(&dir, None), Some((3, 2)));
-    // Another project's history asked about: only it is kept.
-    let other = dir.join("elsewhere");
-    let _ = counted(&other, None);
-    assert!(!USAGE.lock().unwrap().contains_key(&dir), "the first one's figure goes");
-    let _ = std::fs::remove_dir_all(&dir);
+    let wake: kernel::Wake = Arc::new(move || flag.store(true, Ordering::Release));
+    let dir = std::path::Path::new("/data/history");
+    assert_eq!(settings.counted(dir, Some(&wake)), None, "not counted yet");
+    kernel::eventually::surely("the count to end", Duration::from_secs(10), || {
+        woken.load(Ordering::Acquire)
+    });
+    assert!(settings.poll(), "the settings are told");
+    assert_eq!(settings.counted(dir, None), Some((3, 2)));
+    assert_eq!(counts.load(Ordering::Relaxed), 1, "fresh: not counted again");
+    // Another project's history asked about: the first one's figure goes.
+    assert_eq!(settings.counted(&dir.join("elsewhere"), None), None);
+    assert_eq!(settings.usage.read(|s| s.model().of(dir)), None);
 }

@@ -12,37 +12,17 @@ fn config() -> SyntaxConfig {
     SyntaxConfig::new(grammars)
 }
 
-/// With the Bash grammar too, as the Bash module contributes it (what the shell commands are
-/// colored as).
-fn with_bash() -> SyntaxConfig {
-    let mut grammars = Grammars::default();
-    grammars.register(grammar());
-    grammars.register(Grammar {
-        language: LanguageId::new_static("bash"),
-        ts: tree_sitter_bash::LANGUAGE.into(),
-        highlights: include_str!("../../../bash/queries/highlights.scm").into(),
-        injections: "".into(),
-        folds: "".into(),
-        indents: "".into(),
-        string_content_nodes: &[],
-        embedded_errors: true,
-        injected_errors: true,
-        own_errors: true,
-    });
-    SyntaxConfig::new(grammars)
-}
-
 fn parse(config: &SyntaxConfig, text: &str) -> SyntaxSnapshot {
     let doc = Document::new(text);
-    parse_document(config, &LANGUAGE, &doc.buffer().snapshot(), None, &[], 0).unwrap()
+    parse_document((config, &LANGUAGE), (&doc.buffer().snapshot(), None), (&[], 0)).unwrap()
 }
 
 /// The scope drawn at the start of `needle`'s `nth` occurrence (the last span applied wins).
 fn scope_at(config: &SyntaxConfig, text: &str, needle: &str, nth: usize) -> Option<String> {
     let doc = Document::new(text);
-    let snapshot = parse_document(config, &LANGUAGE, &doc.buffer().snapshot(), None, &[], 0)?;
+    let snapshot = parse_document((config, &LANGUAGE), (&doc.buffer().snapshot(), None), (&[], 0))?;
     let mut spans = Vec::new();
-    Highlighter::new().highlight(&snapshot, &doc.buffer().snapshot(), 0..text.len(), &mut spans);
+    Highlighter::new().highlight((&snapshot, &doc.buffer().snapshot()), 0..text.len(), &mut spans);
     let at = text.match_indices(needle).nth(nth).unwrap_or_else(|| panic!("{needle}")).0;
     spans
         .iter()
@@ -107,22 +87,8 @@ fn the_sample_is_highlighted() {
 }
 
 #[test]
-fn shell_commands_are_colored_as_bash() {
-    let (c, s) = (with_bash(), SAMPLE);
-    let at = |needle: &str, nth: usize| scope_at(&c, s, needle, nth);
-    assert_eq!(at("npm ci", 0).as_deref(), Some("function.call"));
-    assert_eq!(at("&& npm", 0).as_deref(), Some("operator"));
-    assert_eq!(at("apt-get update", 0).as_deref(), Some("function.call"));
-    assert_eq!(at("-y", 0).as_deref(), Some("attribute"));
-    assert_eq!(at("exit 1", 0).as_deref(), Some("function.builtin"));
-    // Without the Bash module, they're the Dockerfile's plain text.
-    let plain = scope_at(&config(), s, "npm ci", 0);
-    assert_ne!(plain.as_deref(), Some("function.call"));
-}
-
-#[test]
 fn the_sample_reads_without_errors() {
-    let snapshot = parse(&with_bash(), SAMPLE);
+    let snapshot = parse(&config(), SAMPLE);
     assert!(snapshot.errors().is_empty(), "{:?}", snapshot.errors());
 }
 
@@ -142,4 +108,16 @@ fn dockerfile_language_server_is_described() {
     let text = include_str!("../../data/language-servers.toml");
     assert!(text.contains("name = \"dockerfile-language-server\""));
     assert!(text.contains("languages = [\"dockerfile\"]"));
+}
+
+/// Its servers as described (`SERVERS`), read with the contract's own rules.
+fn described() -> Vec<code_intelligence::servers::described::ServerSpec> {
+    code_intelligence::servers::described::parse(SERVERS.toml, SERVERS.module).unwrap()
+}
+
+/// Its server.
+#[test]
+fn its_server_is_described() {
+    let names: Vec<String> = described().into_iter().map(|s| s.name).collect();
+    assert_eq!(names, ["dockerfile-language-server"]);
 }

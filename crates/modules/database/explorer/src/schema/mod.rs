@@ -16,18 +16,16 @@
 //! The view opens it through its action (`ViewerAction::OpenView`).
 
 pub mod form;
-mod modal;
-mod paint;
 
 use std::path::Path;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::Arc;
 
 use database::{Applied, SchemaChange, Value};
 use i18n::{t, tr};
 use ui_components::{Viewer, ViewerKind, ViewerProvider};
 
+pub use crate::views::schema::{Answer, Choice, Popup, SchemaView, Tick, take_answer};
 pub use form::{Context, Form, Kind, Text};
-pub use modal::{Answer, Choice, Popup, SchemaView, Tick, take_answer};
 
 use crate::worker::SessionWorker;
 
@@ -48,7 +46,7 @@ pub struct SchemaRequest {
     pub ctx: Context,
     pub worker: SessionWorker,
     /// Set once the changes are made (a modal closed otherwise leaves it empty).
-    pub answer: Arc<Mutex<Option<Done>>>,
+    pub answer: Answer,
     /// Wakes the view that asked.
     pub wake: Arc<dyn Fn() + Send + Sync>,
 }
@@ -60,8 +58,8 @@ impl std::fmt::Debug for SchemaRequest {
 }
 
 impl SchemaRequest {
-    fn done(&self, done: Done) {
-        *self.answer.lock().unwrap_or_else(PoisonError::into_inner) = Some(done);
+    pub(crate) fn done(&self, done: Done) {
+        self.answer.put(done);
         (self.wake)();
     }
 }

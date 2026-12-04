@@ -17,8 +17,7 @@ fn moved(repo: &dyn Repository) {
 pub(crate) fn apply(
     host: &mut dyn WorkbenchHost,
     repo: Arc<dyn Repository>,
-    id: String,
-    pop: bool,
+    (id, pop): (String, bool),
 ) {
     host.spawn(Box::new(move || {
         let result = repo.stash_apply(&id, pop);

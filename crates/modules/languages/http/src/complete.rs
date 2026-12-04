@@ -185,7 +185,10 @@ fn values_of(name: &str) -> &'static [&'static str] {
     }
 }
 
-fn item(label: &str, kind: CompletionKind, detail: Option<&str>, insert: &str) -> CompletionItem {
+fn item(
+    (label, kind): (&str, CompletionKind),
+    (detail, insert): (Option<&str>, &str),
+) -> CompletionItem {
     CompletionItem {
         label: label.to_owned(),
         kind,
@@ -201,26 +204,27 @@ pub fn items(place: &Place, variables: &[(String, String)]) -> Vec<CompletionIte
     match place {
         Place::Method => http_requests::parse::METHODS
             .iter()
-            .map(|m| item(m, CompletionKind::Keyword, None, &format!("{m} ")))
+            .map(|m| item((m, CompletionKind::Keyword), (None, &format!("{m} "))))
             .collect(),
         Place::HeaderName => HEADERS
             .iter()
-            .map(|h| item(h, CompletionKind::Property, None, &format!("{h}: ")))
+            .map(|h| item((h, CompletionKind::Property), (None, &format!("{h}: "))))
             .collect(),
-        Place::HeaderValue(name) => {
-            values_of(name).iter().map(|v| item(v.trim(), CompletionKind::Value, None, v)).collect()
-        }
+        Place::HeaderValue(name) => values_of(name)
+            .iter()
+            .map(|v| item((v.trim(), CompletionKind::Value), (None, v)))
+            .collect(),
         Place::Directive => DIRECTIVES
             .iter()
-            .map(|(name, what)| item(name, CompletionKind::Keyword, Some(what), name))
+            .map(|(name, what)| item((name, CompletionKind::Keyword), (Some(what), name)))
             .collect(),
         Place::Variable => variables
             .iter()
-            .map(|(name, from)| item(name, CompletionKind::Variable, Some(from), name))
+            .map(|(name, from)| item((name, CompletionKind::Variable), (Some(from), name)))
             .chain(
                 DYNAMIC
                     .iter()
-                    .map(|(name, what)| item(name, CompletionKind::Function, Some(what), name)),
+                    .map(|(name, what)| item((name, CompletionKind::Function), (Some(what), name))),
             )
             .collect(),
     }

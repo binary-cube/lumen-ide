@@ -5,8 +5,9 @@
 //! them is told: [`follow`]), shown on the Languages page while `.env` is chosen
 //! ([`DotenvSettings`]).
 
+use kernel::sync::Locked;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, PoisonError, Weak};
+use std::sync::{Arc, Mutex, Weak};
 
 use i18n::t;
 use settings_model::{Setting, SettingType, SettingsService};
@@ -20,9 +21,12 @@ pub const MASK_SECRETS: Setting<bool> = Setting::new("dotenv", "mask_secrets", |
 /// `[dotenv] unused_keys`: a key no code of the project reads is a note.
 pub const UNUSED_KEYS: Setting<bool> = Setting::new("dotenv", "unused_keys", || false);
 
+// process-wide: the module's settings as applied (`apply`), the same for every project.
 static MASK: AtomicBool = AtomicBool::new(false);
+// process-wide: the module's settings as applied (`apply`), the same for every project.
 static UNUSED: AtomicBool = AtomicBool::new(false);
 /// Bumped whenever a value changes: what was made from the settings is made again.
+// process-wide: the user's settings, the same for every project.
 static GENERATION: AtomicU64 = AtomicU64::new(0);
 
 /// Secret-looking values are hidden (the setting, as last applied).
@@ -55,12 +59,13 @@ pub fn set_unused_keys(on: bool) {
 /// What's told when a value changes (dropped with its owner: the project's checks).
 type Follower = Weak<dyn Fn() + Send + Sync>;
 
+// process-wide: each project's checks, held weakly: gone with them.
 static FOLLOWERS: Mutex<Vec<Follower>> = Mutex::new(Vec::new());
 
 /// Calls `changed` (on the thread applying them) whenever a value changes, as long as it's
 /// kept.
 pub fn follow(changed: &Arc<dyn Fn() + Send + Sync>) {
-    FOLLOWERS.lock().unwrap_or_else(PoisonError::into_inner).push(Arc::downgrade(changed));
+    FOLLOWERS.locked().push(Arc::downgrade(changed));
 }
 
 fn store(flag: &AtomicBool, on: bool) {
@@ -74,7 +79,7 @@ fn store_telling(flag: &AtomicBool, on: bool, told: &Mutex<Vec<Follower>>) {
     }
     GENERATION.fetch_add(1, Ordering::Relaxed);
     let followers: Vec<Arc<dyn Fn() + Send + Sync>> = {
-        let mut all = told.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut all = told.locked();
         all.retain(|f| f.strong_count() > 0);
         all.iter().filter_map(Weak::upgrade).collect()
     };

@@ -1,0 +1,22 @@
+# The module's texts (see i18n::module_texts!): its sections here, the app's in the core.
+
+[image]
+flip_h = "Flip horizontally"
+flip_v = "Flip vertically"
+save = "Save image"
+modified = "modified (⌘S saves)"
+saved = "Image saved"
+save_failed = "Couldn't save: {error}"
+save_several = "Not saved: this file holds several pictures (an animation, an icon's sizes), and saving would keep only one"
+unreadable = "Couldn't read the image: {error}"
+
+[command]
+image_zoom_in = "Zoom In (Image)"
+image_zoom_out = "Zoom Out (Image)"
+image_fit = "Fit (Image)"
+image_actual = "Actual Size (Image)"
+image_rotate_right = "Rotate Right"
+image_rotate_left = "Rotate Left"
+image_flip_horizontal = "Flip Horizontally"
+image_flip_vertical = "Flip Vertically"
+image_background = "Background (Image)"

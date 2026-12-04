@@ -8,27 +8,39 @@
 mod app_icon;
 mod app_sources;
 mod architecture;
+mod crate_folders;
+mod locales;
 mod module_coupling;
+mod module_files;
+mod modules_list;
+mod new_module;
 // Shared with the app's language-server downloads: one source for both.
+mod anatomy;
 #[allow(dead_code)]
-#[path = "../../crates/infra/code/lsp-client/src/assemble.rs"]
+#[path = "../../crates/platform/code/lsp/infra/lsp-client/src/assemble.rs"]
 mod assemble;
 mod conventions;
 mod dts;
 mod emoji_data;
+mod families;
+mod file_sizes;
 mod icon_packs;
 mod lsp_bundle;
 mod lsp_manifest;
 mod lsp_update;
 #[allow(dead_code)]
-#[path = "../../crates/infra/files/pinned-downloads/src/paths.rs"]
+#[path = "../../crates/platform/files/downloads/infra/src/paths.rs"]
 mod paths;
 mod php_stubs;
 mod release;
+mod signatures;
 mod sql_data;
+mod statics;
+mod threads;
 mod ui_conventions;
 mod web_data;
 mod web_engine;
+mod work_census;
 use std::path::Path;
 use std::process::{Command, ExitCode};
 
@@ -52,6 +64,60 @@ fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
         },
+        Some("work-census") => {
+            let sources = app_sources::read_sources(&workspace_root().join("crates"));
+            println!("{}", work_census::table(&work_census::take(&sources)));
+            // `--write-lists`: plan 104f's lists started from the code as it is.
+            if std::env::args().any(|a| a == "--write-lists") {
+                for rule in threads::RULES {
+                    let path = workspace_root().join(rule.listed);
+                    if let Err(e) = std::fs::write(&path, threads::list_now(rule, &sources)) {
+                        eprintln!("work-census: can't write {}: {e}", path.display());
+                        return ExitCode::FAILURE;
+                    }
+                }
+            }
+            // `--write-signatures`: the long signatures' list started from the code as it is.
+            if std::env::args().any(|a| a == "--write-signatures") {
+                let path = workspace_root().join(signatures::LISTED);
+                if let Err(e) = std::fs::write(&path, signatures::list_now(&sources)) {
+                    eprintln!("work-census: can't write {}: {e}", path.display());
+                    return ExitCode::FAILURE;
+                }
+            }
+            ExitCode::SUCCESS
+        }
+        Some("modules") => {
+            let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap_or(Path::new("."));
+            match modules_list::generate(root) {
+                Ok(done) => {
+                    println!("modules: {done}");
+                    ExitCode::SUCCESS
+                }
+                Err(e) => {
+                    eprintln!("modules: {e}");
+                    ExitCode::FAILURE
+                }
+            }
+        }
+        Some("new-module") => {
+            let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap_or(Path::new("."));
+            let (group, name) = (std::env::args().nth(2), std::env::args().nth(3));
+            let made = match (group, name) {
+                (Some(group), Some(name)) => new_module::make(root, &group, &name),
+                _ => Err("usage: cargo xtask new-module <group> <name>".into()),
+            };
+            match made {
+                Ok(done) => {
+                    println!("new-module: {done}");
+                    ExitCode::SUCCESS
+                }
+                Err(e) => {
+                    eprintln!("new-module: {e}");
+                    ExitCode::FAILURE
+                }
+            }
+        }
         Some("php-stubs") => {
             let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap_or(Path::new("."));
             let pull = std::env::args().any(|a| a == "--pull");
@@ -363,7 +429,9 @@ fn check_deps() -> Result<usize, String> {
         .flatten()
         .flat_map(|p| p["targets"].as_array().into_iter().flatten())
         .filter(|t| t["kind"].as_array().is_some_and(|k| k.iter().any(|k| k == "bin")))
-        .filter(|t| t["src_path"].as_str().is_some_and(|p| p.ends_with("crates/app/src/main.rs")))
+        .filter(|t| {
+            t["src_path"].as_str().is_some_and(|p| p.ends_with("crates/app/app/src/main.rs"))
+        })
         .any(|t| t["name"].as_str() != Some(kernel::brand::ID));
     if binary_mismatch {
         eprintln!("the app's binary isn't named `{}` (see brand.toml)", kernel::brand::ID);
@@ -374,14 +442,110 @@ fn check_deps() -> Result<usize, String> {
     let mut violations = find_violations(&packages, &rules);
     violations.extend(app_module_references(&meta, Path::new(root)));
     violations.extend(module_coupling::violations(&module_coupling::read_sources(Path::new(root))));
-    let locales = Path::new(root).join("crates/domain/core/i18n/locales/en.toml");
-    let keys = conventions::locale_keys(&std::fs::read_to_string(&locales).unwrap_or_default());
+    // Plan 105h: a module's files are reached only through what it contributes.
+    violations.extend(module_files::violations(&module_files::read(Path::new(root))));
+    violations.extend(modules_list::stale(Path::new(root)));
+    let listed = std::fs::read_to_string(Path::new(root).join(statics::LISTED)).unwrap_or_default();
+    let crate_sources = app_sources::read_sources(&Path::new(root).join("crates"));
+    violations.extend(statics::violations(&crate_sources, &statics::read_listed(&listed)));
+    let long =
+        std::fs::read_to_string(Path::new(root).join(file_sizes::LISTED)).unwrap_or_default();
+    violations.extend(file_sizes::violations(&crate_sources, &file_sizes::read_listed(&long)));
+    // Plan 104 §7f: a module's use cases do no I/O and never reach into its views.
+    violations.extend(anatomy::violations(&crate_sources));
+    let signatures =
+        std::fs::read_to_string(Path::new(root).join(signatures::LISTED)).unwrap_or_default();
+    violations
+        .extend(signatures::violations(&crate_sources, &signatures::read_listed(&signatures)));
+    let catalogs = locales::catalogs(Path::new(root));
+    violations.extend(locales::violations(&catalogs));
+    let keys = locales::all_keys(&catalogs);
     violations.extend(conventions::violations(Path::new(root), kernel::brand::ID, &keys));
     violations.extend(ui_conventions::violations(Path::new(root)));
+    violations.extend(crate_folders::violations(
+        &crate_paths(&meta, Path::new(root)),
+        &top_folders(Path::new(root)),
+    ));
+    let families = family_crates(&meta, Path::new(root));
+    violations.extend(families::violations(&families));
+    // Plan 104z: binding (104i showed them): a module takes from outside its family only the
+    // host's zone.
+    violations.extend(families::warnings(&families, &rules.host_zone));
+    // Plan 104 (section 8.2): every module has its domain and its infrastructure crate.
+    let list =
+        std::fs::read_to_string(Path::new(root).join(modules_list::LIST)).unwrap_or_default();
+    let modules: Vec<String> = modules_list::parse(&list)
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|m| families.get(&m.package).map(|k| k.folder.clone()))
+        .collect();
+    violations.extend(families::incomplete(&families, &modules));
     for v in &violations {
         eprintln!("  ✗ {v}");
     }
-    Ok(violations.len() + brand_violations)
+    let mut threads_found = 0;
+    // Plan 104p: binding (a thread of its own, a module's sleep or shared state without its
+    // reason, past what was listed).
+    for rule in threads::RULES {
+        let listed = std::fs::read_to_string(Path::new(root).join(rule.listed)).unwrap_or_default();
+        let found = threads::warnings(rule, &crate_sources, &threads::read_listed(&listed));
+        for v in &found {
+            eprintln!("  ✗ {v}");
+        }
+        threads_found += found.len();
+    }
+    Ok(violations.len() + brand_violations + threads_found)
+}
+
+/// The workspace's packages under `crates/`: their folders (from `crates/`, with `/`) and
+/// their names.
+fn crate_paths(meta: &Value, root: &Path) -> Vec<(String, String)> {
+    let crates = root.join("crates");
+    meta["packages"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|p| {
+            let manifest = Path::new(p["manifest_path"].as_str()?);
+            let folder = manifest.parent()?.strip_prefix(&crates).ok()?;
+            let folder = folder.to_string_lossy().replace('\\', "/");
+            Some((folder, p["name"].as_str()?.to_owned()))
+        })
+        .collect()
+}
+
+/// Every crate under `crates/` by name: its folder and its path dependencies (normal ones).
+fn family_crates(meta: &Value, root: &Path) -> std::collections::BTreeMap<String, families::Crate> {
+    let crates = root.join("crates");
+    meta["packages"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|p| {
+            let manifest = Path::new(p["manifest_path"].as_str()?);
+            let folder = manifest.parent()?.strip_prefix(&crates).ok()?;
+            let deps = p["dependencies"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter(|d| d["kind"].is_null() && d["path"].is_string())
+                .filter_map(|d| d["name"].as_str().map(str::to_owned))
+                .collect();
+            let folder = folder.to_string_lossy().replace('\\', "/");
+            Some((p["name"].as_str()?.to_owned(), families::Crate { folder, deps }))
+        })
+        .collect()
+}
+
+/// The folders `crates/` holds.
+fn top_folders(root: &Path) -> Vec<String> {
+    std::fs::read_dir(root.join("crates"))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.path().is_dir())
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect()
 }
 
 /// The rules over the app's sources (`app_sources`): the modules' names, commands and
@@ -401,9 +565,12 @@ fn app_module_references(meta: &Value, root: &Path) -> Vec<String> {
         .filter(|t| t["kind"].as_array().is_some_and(|k| k.iter().any(|k| k == "lib")))
         .filter_map(|t| t["name"].as_str().map(|n| n.replace('-', "_")))
         .collect();
-    let sources = app_sources::read_sources(&root.join("crates/app/src"));
+    let sources = app_sources::read_sources(&root.join("crates/app/app/src"));
     let names = app_sources::ModuleNames::read(&root.join("crates/modules"));
-    app_sources::violations(&sources, &modules, &names)
+    let mut found = app_sources::violations(&sources, &modules, &names);
+    let tests = app_sources::read_sources(&root.join("crates/app/app/tests"));
+    found.extend(app_sources::test_violations(&tests, &modules));
+    found
 }
 
 fn parse_packages(meta: &Value, root: &Path, rules: &Architecture) -> Result<Vec<Package>, String> {

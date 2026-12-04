@@ -23,6 +23,8 @@ pub struct Runtime {
     /// What an engine measures itself (a profile's times) replaced by fixed figures: the
     /// snapshots' (the same picture every run).
     frozen: bool,
+    /// Where a delayed job waits (the consoles' pool's clock), the app's only.
+    later: Option<kernel::work::Pool>,
 }
 
 impl std::fmt::Debug for Runtime {
@@ -38,13 +40,17 @@ impl Runtime {
     pub fn pool() -> Self {
         use kernel::work::{IDLE, Pool, Priority, default_limit};
         let consoles = Pool::new("db-console", default_limit(), IDLE);
+        // A query takes as long as the database does: never called stuck.
+        consoles.set_kind(kernel::work::Kind::Long);
         let index = Pool::new("db-schema-index", default_limit(), IDLE);
+        let later = consoles.clone();
         let mut runtime = Self::new(
-            move |job| consoles.spawn(Priority::Interactive, None, job),
+            move |job| consoles.spawn(Priority::Soon, None, job),
             Instant::now,
             || clock_text(SystemTime::now()),
         );
-        runtime.index = Arc::new(move |job| index.spawn(Priority::Interactive, None, job));
+        runtime.index = Arc::new(move |job| index.spawn(Priority::Soon, None, job));
+        runtime.later = Some(later);
         runtime
     }
 
@@ -61,6 +67,7 @@ impl Runtime {
             clock: Arc::new(clock),
             wall: Arc::new(|| epoch_ms(SystemTime::now())),
             frozen: false,
+            later: None,
         }
     }
 
@@ -151,3 +158,40 @@ pub fn utc_text(at: SystemTime) -> String {
 #[cfg(test)]
 #[path = "../tests/unit/runtime.rs"]
 mod tests;
+
+/// The runtime as the state's framework's port (plan 104y): a model of the module started on
+/// it ([`reactive::Store::run_by`]) runs its work where the module's does — the project's pool
+/// in the app, by hand in the tests — and reads the same time. A job whose cancel is cancelled
+/// before it begins doesn't run. A delayed job waits on the process's clock, then goes to
+/// the pool; a runtime made by hand (the tests') has no clock of its own: the job is queued
+/// at once, the test deciding when it runs.
+impl kernel::work::Runner for Runtime {
+    fn start(&self, work: kernel::work::Work, job: kernel::work::Job) {
+        let cancel = work.cancel;
+        self.spawn(move || {
+            if !cancel.is_some_and(|c| c.is_cancelled()) {
+                job();
+            }
+        });
+    }
+
+    fn after(
+        &self,
+        delay: std::time::Duration,
+        work: kernel::work::Work,
+        job: kernel::work::Job,
+    ) -> Option<kernel::work::Deadline> {
+        let Some(clock) = &self.later else {
+            kernel::work::Runner::start(self, work, job);
+            return None;
+        };
+        let runtime = self.clone();
+        Some(clock.after(delay, kernel::work::Priority::Background, move || {
+            kernel::work::Runner::start(&runtime, work, job);
+        }))
+    }
+
+    fn now(&self) -> Instant {
+        Runtime::now(self)
+    }
+}

@@ -1,0 +1,15 @@
+[package]
+name = "http-client-domain"
+description = "The http-client module's domain: which environment files are the user's own (kept out of the repository) and the port its files are read and written through. Pure."
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+http-requests.workspace = true
+
+[lints]
+workspace = true

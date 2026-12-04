@@ -10,7 +10,10 @@ publish.workspace = true
 doctest = false
 
 [dependencies]
+project-tree-domain.workspace = true
+project-tree-infra.workspace = true
 kernel.workspace = true
+reactive.workspace = true
 extensions.workspace = true
 workspace.workspace = true
 ui-kit.workspace = true
@@ -26,6 +29,7 @@ tracing.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+kernel = { workspace = true, features = ["test-clock"] }
 refactor.workspace = true
 version-control.workspace = true
 diff.workspace = true

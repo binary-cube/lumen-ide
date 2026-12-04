@@ -1,0 +1,26 @@
+# The module's texts (see i18n::module_texts!): its sections here, the app's in the core.
+
+[services]
+title = "Servicii"
+filter = "Filtrează serviciile…"
+no_match = "Nimic nu se potrivește"
+no_tabs = "Nimic de arătat pentru {name}"
+choose = "Alege un serviciu"
+choose_hint = "Jurnalul și rezultatele lui apar aici."
+empty = "Niciun serviciu încă"
+empty_hint = "Consolele de interogare, sesiunile și rezultatele lor apar aici pe măsură ce rulează."
+expand_all = "Deschide tot"
+collapse_all = "Închide tot"
+tx = "TX"
+running = "Rulează"
+failed = "Ultima rulare a eșuat"
+tx_open = "O tranzacție e deschisă"
+pin_tab = "Fixează tab-ul"
+unpin_tab = "Desprinde tab-ul"
+close_tab = "Închide tab-ul"
+close_other_tabs = "Închide celelalte tab-uri"
+sample_group = "Baze de date"
+
+[command]
+services_expand_all = "Deschide tot (Servicii)"
+services_collapse_all = "Închide tot (Servicii)"

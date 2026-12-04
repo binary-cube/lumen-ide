@@ -129,7 +129,7 @@ pub fn layout(report: &ProfileReport, open: &dyn Fn(NodeId) -> bool, flow: Flow)
         Flow::Down => Gaps { sibling: 28.0, subtree: 40.0, level: 64.0 },
         Flow::Right => Gaps { sibling: 22.0, subtree: 34.0, level: 80.0 },
     };
-    let rects = diagram::tidy(&children, &roots, &sizes, flow, gaps);
+    let rects = diagram::tidy((&children, &roots, &sizes), (flow, gaps));
     let edges = diagram::links(&children, &rects, flow);
     let cards: Vec<Card> =
         items.iter().zip(&rects).map(|(item, rect)| Card { item: *item, rect: *rect }).collect();

@@ -467,12 +467,9 @@ fn namespaces_are_offered_after_a_separator() {
         let offset = src.find('|').unwrap();
         let text = src.replace('|', "");
         let (_, items) = code_intelligence::complete(
-            &php,
-            &index,
-            std::path::Path::new("/p/t.php"),
-            &text,
+            (&php, &index, &Project::none()),
+            (std::path::Path::new("/p/t.php"), &text),
             offset,
-            &Project::none(),
         );
         items
             .into_iter()
@@ -503,8 +500,9 @@ fn only_what_a_comment_writes_as_code_leads_somewhere() {
     }
     let path = std::path::Path::new("/p/start.php");
     let ask = |at: usize| {
-        let found = code_intelligence::definition(&php, &index, path, text, at, &Project::none());
-        let hover = code_intelligence::hover(&php, &index, path, text, at, &Project::none());
+        let found =
+            code_intelligence::definition((&php, &index, &Project::none()), (path, text), at);
+        let hover = code_intelligence::hover((&php, &index, &Project::none()), (path, text), at);
         (found.first().map(|l| (l.path.display().to_string(), l.offset)), hover.map(|h| h.code))
     };
     let word = text.find("runtime.").unwrap() + 2;
@@ -536,7 +534,8 @@ fn a_comment_s_own_class_words_lead_to_it() {
     let path = std::path::Path::new("/p/box.php");
     index.set_file(path, symbols);
     let line = |at: usize| {
-        let found = code_intelligence::definition(&php, &index, path, text, at, &Project::none());
+        let found =
+            code_intelligence::definition((&php, &index, &Project::none()), (path, text), at);
         found.first().map(|l| l.line)
     };
     assert_eq!(line(text.find("inheritDoc").unwrap() + 3), Some(5), "Base::save");

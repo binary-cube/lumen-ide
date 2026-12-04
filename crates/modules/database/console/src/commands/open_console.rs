@@ -96,7 +96,7 @@ pub fn jump(host: &mut dyn WorkbenchHost, new: bool) -> bool {
 }
 
 /// The console `request` asks for: its source's consoles listed in the module's popover
-/// (filtered as typed, a new one first: [`crate::jump`]), or a new one made at once (none
+/// (filtered as typed, a new one first: [`crate::views::jump`]), or a new one made at once (none
 /// yet, or a new one asked; "Database Consoles…" lists them even when there are none).
 pub fn open_for(
     host: &mut dyn WorkbenchHost,
@@ -111,7 +111,7 @@ pub fn open_for(
     host.spawn(Box::new(move || {
         let listed = listing.consoles_of(request.source);
         Box::new(move |host: &mut dyn WorkbenchHost| {
-            offer_listed(host, &listing, request, listed);
+            offer_listed(host, &listing, (request, listed));
         }) as workbench_model::Completion
     }));
     true
@@ -121,8 +121,7 @@ pub fn open_for(
 fn offer_listed(
     host: &mut dyn WorkbenchHost,
     consoles: &Arc<Consoles>,
-    request: JumpRequest,
-    listed: Vec<ConsoleSpec>,
+    (request, listed): (JumpRequest, Vec<ConsoleSpec>),
 ) -> bool {
     let Some((access, brief)) = source_of(host, consoles, request.source) else { return false };
     // Asked on another database of its server: only the consoles opened there.
@@ -131,7 +130,7 @@ fn offer_listed(
         .filter(|s| request.database.is_none() || s.database == request.database)
         .collect();
     if request.new || (existing.is_empty() && !request.list) {
-        return create(host, consoles, &*access, &brief, &request);
+        return create(host, (consoles, &*access), (&brief, &request));
     }
     let detail = |s: &ConsoleSpec| match s.last_run_ms {
         Some(ms) => i18n::tr!(
@@ -141,7 +140,7 @@ fn offer_listed(
         None => i18n::t("console.never_run"),
     };
     // The popover, its filter having the keyboard.
-    let data = crate::jump::JumpData {
+    let data = crate::views::jump::JumpData {
         project: consoles.project(),
         request: request.clone(),
         source_name: brief.name.clone(),
@@ -149,7 +148,7 @@ fn offer_listed(
             .iter()
             .map(|s| {
                 let file = s.path(consoles.root());
-                crate::jump::JumpConsole {
+                crate::views::jump::JumpConsole {
                     id: s.id,
                     name: s.name.clone(),
                     detail: detail(s),
@@ -163,7 +162,7 @@ fn offer_listed(
             })
             .collect(),
     };
-    if host.open_overlay(crate::jump::EXTENSION, &data, true) {
+    if host.open_overlay(crate::views::jump::EXTENSION, &data, true) {
         return true;
     }
     // A host without popovers of modules: its own list.
@@ -189,9 +188,9 @@ fn offer_listed(
         list,
         Box::new(move |i, host| {
             if i == 0 {
-                create(host, &consoles, &*access, &brief, &request);
+                create(host, (&consoles, &*access), (&brief, &request));
             } else if let Some(spec) = existing.get(i - 1) {
-                open_existing(host, &consoles, &*access, spec, &request);
+                open_existing(host, (&consoles, &*access), (spec, &request));
             }
         }),
     )
@@ -202,26 +201,26 @@ fn offer_listed(
 pub fn jump_picked(
     host: &mut dyn WorkbenchHost,
     request: JumpRequest,
-    pick: crate::jump::JumpPick,
+    pick: crate::views::jump::JumpPick,
 ) -> bool {
-    use crate::jump::JumpPick;
+    use crate::views::jump::JumpPick;
     let Some(consoles) = host.project_id().and_then(consoles) else { return false };
     match pick {
-        JumpPick::Rename(id) => crate::rename::ask_name(host, id),
-        JumpPick::Delete(id) => crate::rename::confirm_delete(host, id),
+        JumpPick::Rename(id) => crate::views::rename::ask_name(host, id),
+        JumpPick::Delete(id) => crate::views::rename::confirm_delete(host, id),
         JumpPick::New | JumpPick::Open(_) => {
             let Some((access, brief)) = source_of(host, &consoles, request.source) else {
                 return false;
             };
             match pick {
                 JumpPick::Open(id) => match consoles.spec(id) {
-                    Some(spec) => open_existing(host, &consoles, &*access, &spec, &request),
+                    Some(spec) => open_existing(host, (&consoles, &*access), (&spec, &request)),
                     None => {
                         host.notify(Notification::warning(i18n::t("console.gone")));
                         false
                     }
                 },
-                _ => create(host, &consoles, &*access, &brief, &request),
+                _ => create(host, (&consoles, &*access), (&brief, &request)),
             }
         }
     }
@@ -231,10 +230,8 @@ pub fn jump_picked(
 /// it when asked on a table), then opened, the table's name selected.
 pub(super) fn create(
     host: &mut dyn WorkbenchHost,
-    consoles: &Arc<Consoles>,
-    access: &dyn ConsoleAccess,
-    brief: &SourceBrief,
-    request: &JumpRequest,
+    (consoles, access): (&Arc<Consoles>, &dyn ConsoleAccess),
+    (brief, request): (&SourceBrief, &JumpRequest),
 ) -> bool {
     let (text, select) = match &request.table {
         Some(table) => {
@@ -247,7 +244,7 @@ pub(super) fn create(
     host.spawn(Box::new(move || {
         let made = making.create(request.source, &text);
         Box::new(move |host: &mut dyn WorkbenchHost| {
-            created(host, &making, (&request, select), made);
+            created(host, &making, ((&request, select), made));
         }) as workbench_model::Completion
     }));
     true
@@ -258,8 +255,10 @@ pub(super) fn create(
 fn created(
     host: &mut dyn WorkbenchHost,
     consoles: &Consoles,
-    (request, select): (&JumpRequest, Option<std::ops::Range<usize>>),
-    made: std::io::Result<ConsoleSpec>,
+    ((request, select), made): (
+        (&JumpRequest, Option<std::ops::Range<usize>>),
+        std::io::Result<ConsoleSpec>,
+    ),
 ) -> bool {
     let spec = match made {
         Ok(spec) => spec,
@@ -292,10 +291,8 @@ fn created(
 /// table's query (the name selected).
 fn open_existing(
     host: &mut dyn WorkbenchHost,
-    consoles: &Consoles,
-    access: &dyn ConsoleAccess,
-    spec: &ConsoleSpec,
-    request: &JumpRequest,
+    (consoles, access): (&Consoles, &dyn ConsoleAccess),
+    (spec, request): (&ConsoleSpec, &JumpRequest),
 ) -> bool {
     let schema =
         request.schema.clone().or_else(|| request.table.as_ref().and_then(|t| t.schema.clone()));

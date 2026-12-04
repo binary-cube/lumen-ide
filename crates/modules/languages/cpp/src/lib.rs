@@ -35,14 +35,22 @@ impl Module for CppModule {
         &MANIFEST
     }
 
+    /// Its folders no longer said what a project's dependencies are.
+    fn deactivate(&self) {
+        kernel::paths::forget(MANIFEST.id.as_str());
+    }
+
     fn activate(&self, ctx: &mut ModuleContext<'_>) -> Result<(), ModuleError> {
         // CMake's and CLion's build folders, clangd's index: not searched as text.
-        ctx.contribute(kernel::ProjectDirs {
-            dependencies: &[],
-            unlisted: &[],
-            generated: &["build", "cmake-build-debug", "cmake-build-release", ".cache/clangd"],
-            ..Default::default()
-        });
+        kernel::paths::register_by(
+            MANIFEST.id.as_str(),
+            kernel::ProjectDirs {
+                dependencies: &[],
+                unlisted: &[],
+                generated: &["build", "cmake-build-debug", "cmake-build-release", ".cache/clangd"],
+                ..Default::default()
+            },
+        );
         ctx.contribute(c_descriptor());
         ctx.contribute(cpp_descriptor());
         ctx.contribute(c_grammar());

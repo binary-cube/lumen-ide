@@ -10,6 +10,9 @@ publish.workspace = true
 doctest = false
 
 [dependencies]
+reactive.workspace = true
+database-console-domain.workspace = true
+database-console-infra.workspace = true
 database.workspace = true
 kernel.workspace = true
 extensions.workspace = true

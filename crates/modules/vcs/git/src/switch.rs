@@ -9,9 +9,10 @@
 //! The work put aside to switch is remembered per repository: the notification after the
 //! switch brings it back with one click.
 
+use kernel::sync::Locked;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex};
 
 use i18n::{t, tr};
 use version_control::{
@@ -195,7 +196,7 @@ pub(crate) fn plan(repo: &dyn Repository, target: &SwitchTarget) -> Result<Switc
     let operation = repo.operation();
     let dirty = repo.staged_files()?;
     if operation.is_some() || dirty.is_empty() {
-        return Ok(switch_plan(operation, &dirty, &[], &[]));
+        return Ok(switch_plan(operation, (&dirty, &[], &[])));
     }
     let (untracked, tracked): (Vec<_>, Vec<_>) = dirty.iter().partition(|f| is_untracked(f));
     let paths = |files: &[&version_control::StagedFile]| -> Vec<String> {
@@ -207,7 +208,7 @@ pub(crate) fn plan(repo: &dyn Repository, target: &SwitchTarget) -> Result<Switc
     } else {
         repo.present_in(target.revision(), &paths(&untracked))?
     };
-    Ok(switch_plan(None, &dirty, &differs, &present))
+    Ok(switch_plan(None, (&dirty, &differs, &present)))
 }
 
 /// The files in the way, with their states.
@@ -233,10 +234,10 @@ fn show(host: &mut dyn WorkbenchHost, repo: Arc<dyn Repository>, found: Found) {
         }
         Found::Switched { label, carried } => host.notify(switched(&label, carried, false)),
         Found::Blocked { target, label, files } => {
-            let request = crate::switch_dialog::SwitchRequest { repo, target, label, files };
+            let request = crate::views::switch_dialog::SwitchRequest { repo, target, label, files };
             host.open_modal(
                 &t("git.switch_blocked_title"),
-                crate::switch_dialog::EXTENSION,
+                crate::views::switch_dialog::EXTENSION,
                 &request,
             );
         }
@@ -249,8 +250,9 @@ fn show(host: &mut dyn WorkbenchHost, repo: Arc<dyn Repository>, found: Found) {
             );
         }
         Found::NameTaken(remote) => {
-            let target = crate::ref_dialog::Target::Reference { name: remote, local_branch: false };
-            crate::ref_dialog::new_branch(host, Some(target));
+            let target =
+                crate::views::ref_dialog::Target::Reference { name: remote, local_branch: false };
+            crate::views::ref_dialog::new_branch(host, Some(target));
         }
         Found::Failed(message) => {
             host.notify(Notification::error(t("git.switch_failed")).with_detail(message));
@@ -274,16 +276,17 @@ pub(crate) fn switched(label: &str, carried: usize, stashed: bool) -> Notificati
 }
 
 /// The stash made to switch, per repository: what "bring it back" applies.
+// process-wide: the stash put aside to switch, by repository, for this run.
 static PUT_ASIDE: Mutex<Option<HashMap<PathBuf, String>>> = Mutex::new(None);
 
 /// The work in `root` put aside to switch (its stash's commit).
 pub(crate) fn remember_put_aside(root: &Path, id: String) {
-    let mut held = PUT_ASIDE.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut held = PUT_ASIDE.locked();
     held.get_or_insert_with(HashMap::new).insert(root.to_path_buf(), id);
 }
 
 fn take_put_aside(root: &Path) -> Option<String> {
-    let mut held = PUT_ASIDE.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut held = PUT_ASIDE.locked();
     held.as_mut()?.remove(root)
 }
 
@@ -310,7 +313,7 @@ impl CommandHandler for PopSwitchStash {
             host.notify(Notification::info(t("git.stash_gone")));
             return false;
         };
-        crate::stash::apply(host, repo, id, true);
+        crate::stash::apply(host, repo, (id, true));
         true
     }
 }

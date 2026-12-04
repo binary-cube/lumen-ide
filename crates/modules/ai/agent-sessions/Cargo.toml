@@ -10,7 +10,10 @@ publish.workspace = true
 doctest = false
 
 [dependencies]
+agent-sessions-domain.workspace = true
+agent-sessions-infra.workspace = true
 kernel.workspace = true
+reactive.workspace = true
 agents.workspace = true
 contracts.workspace = true
 extensions.workspace = true

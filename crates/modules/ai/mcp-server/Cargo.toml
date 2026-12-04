@@ -10,13 +10,13 @@ publish.workspace = true
 doctest = false
 
 [dependencies]
+mcp-server-domain.workspace = true
 kernel.workspace = true
 agents.workspace = true
 mcp.workspace = true
 mcp-transport.workspace = true
 extensions.workspace = true
 i18n.workspace = true
-process.workspace = true
 secrets.workspace = true
 serde_json.workspace = true
 settings-model.workspace = true

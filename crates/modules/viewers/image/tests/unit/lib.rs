@@ -1,4 +1,8 @@
 use super::*;
+use std::sync::atomic::Ordering;
+use ui_components::FileView;
+use ui_components::Upkeep;
+use ui_components::Zoomable;
 
 /// Its actions do what its keys did (rotate, flip, zoom…), on the image's keys in its
 /// view only; a key alone does nothing (the keymap sends the action).
@@ -27,7 +31,7 @@ fn the_actions_do_what_the_keys_did() {
     assert!(commands.iter().all(|c| c.handler.when() == command_model::When::View(VIEW)));
     let rotate_left = commands.iter().find(|c| c.spec.id.0 == "image.rotate_left").unwrap();
     assert_eq!(rotate_left.spec.shortcuts, ["Shift+R"], "`R`, as before");
-    let _ = std::fs::remove_dir_all(dir);
+    kernel::scratch::remove_all(&dir);
 }
 
 /// A view of `path` painted once at `bounds` and `scale`.
@@ -52,11 +56,17 @@ fn paint(viewer: &mut ImageViewer, bounds: Rect, scale: f32) {
 fn settle(viewer: &mut ImageViewer, bounds: Rect, scale: f32) {
     let started = std::time::Instant::now();
     paint(viewer, bounds, scale);
-    while viewer.decoding.is_some() {
-        assert!(started.elapsed() < std::time::Duration::from_secs(10), "decoded meanwhile");
-        std::thread::sleep(std::time::Duration::from_millis(5));
-        paint(viewer, bounds, scale);
-    }
+    kernel::eventually::surely(
+        "decoded meanwhile",
+        (std::time::Duration::from_secs(10)).saturating_sub(started.elapsed()),
+        || {
+            if viewer.file.model().decoding.is_none() {
+                return true;
+            }
+            paint(viewer, bounds, scale);
+            false
+        },
+    );
 }
 
 /// An SVG is drawn as large as it's shown in physical pixels (a Retina screen's, a zoom's),
@@ -73,7 +83,7 @@ fn an_svg_stays_sharp_on_retina_and_when_zoomed() {
     )
     .unwrap();
     let mut viewer = ImageViewer::open(&path).unwrap();
-    let bounds = Rect::new(0.0, 0.0, 2000.0, 1600.0);
+    let bounds = Rect::new((0.0, 0.0), (2000.0, 1600.0));
     settle(&mut viewer, bounds, 2.0);
     let side = |v: &ImageViewer| v.shown.as_ref().map(|s| s.side).unwrap_or(0);
     // Fitted at its size on a Retina screen: 200 × 100 physical pixels, drawn at least so.
@@ -89,13 +99,14 @@ fn an_svg_stays_sharp_on_retina_and_when_zoomed() {
     let before = viewer.shown.as_ref().map(|s| s.image.id);
     viewer.zoom(1.1, viewer.center());
     paint(&mut viewer, bounds, 2.0);
-    assert!(viewer.decoding.is_none());
+    assert!(!viewer.file.model().decoding.is_some());
     assert_eq!(viewer.shown.as_ref().map(|s| s.image.id), before);
     // A raster image keeps its rule: never decoded over its own size.
-    let target = ImageViewer { svg: false, ..ImageViewer::open(&path).unwrap() }
-        .target_side(Rect::new(0.0, 0.0, 4000.0, 2000.0));
+    let mut raster = ImageViewer::open(&path).unwrap();
+    raster.svg = false;
+    let target = raster.target_side(Rect::new((0.0, 0.0), (4000.0, 2000.0)));
     assert_eq!(target.ask, 100);
-    let _ = std::fs::remove_dir_all(dir);
+    kernel::scratch::remove_all(&dir);
 }
 
 /// A decode asked before a later one, still queued, is let go without reading the file.
@@ -106,17 +117,14 @@ fn a_superseded_decode_is_skipped() {
     let path = dir.join("a.svg");
     std::fs::write(&path, "<svg xmlns='http://www.w3.org/2000/svg' width='4' height='2'/>")
         .unwrap();
-    let latest = AtomicU64::new(2);
-    assert!(decode_job(&latest, 1, &path, 64, true).is_none(), "superseded");
-    assert!(decode_job(&latest, 2, &path, 64, true).is_some_and(|r| r.is_ok()));
     // Asked twice: only the second counts; a purge lets it go too.
     let mut viewer = ImageViewer::open(&path).unwrap();
     viewer.decode(64, None);
     viewer.decode(128, None);
-    assert_eq!(viewer.generation.load(Ordering::Relaxed), 2);
+    assert_eq!(viewer.file.model().decoding, Some(128));
     viewer.purge();
-    assert_eq!(viewer.generation.load(Ordering::Relaxed), 3);
-    let _ = std::fs::remove_dir_all(dir);
+    assert_eq!(viewer.file.model().decoding, None);
+    kernel::scratch::remove_all(&dir);
 }
 
 /// A turned image is saved on a worker (the file read, turned, encoded and written off the
@@ -142,17 +150,18 @@ fn a_turned_image_is_saved_on_a_worker() {
     assert!(viewer.run(Tool::RotateRight));
     assert!(viewer.is_dirty());
     viewer.save().unwrap();
-    assert!(viewer.saving.is_some(), "written on the worker");
+    assert!(viewer.file.model().saving.is_some(), "written on the worker");
     assert!(!viewer.is_dirty(), "a save on its way is no unsaved change");
     assert!(!viewer.run(Tool::RotateRight), "the image stays as it's saved meanwhile");
-    let started = std::time::Instant::now();
-    while viewer.saving.is_some() {
-        assert!(started.elapsed() < std::time::Duration::from_secs(10), "saved meanwhile");
-        std::thread::sleep(std::time::Duration::from_millis(5));
+    kernel::eventually::surely("saved meanwhile", std::time::Duration::from_secs(10), || {
+        if viewer.file.model().saving.is_none() {
+            return true;
+        }
         viewer.poll();
-    }
+        false
+    });
     let (size, _) = image_decode::probe(&path).unwrap();
-    let _ = std::fs::remove_dir_all(&dir);
+    kernel::scratch::remove_all(&dir);
     assert!(woken.load(Ordering::SeqCst), "the app woken for it");
     assert_eq!(size, (2, 4), "turned once, in the file");
     assert_eq!(viewer.original, (2, 4));

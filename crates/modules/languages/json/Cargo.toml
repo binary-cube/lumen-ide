@@ -10,6 +10,8 @@ publish.workspace = true
 doctest = false
 
 [dependencies]
+lang-json-domain.workspace = true
+lang-json-infra.workspace = true
 kernel.workspace = true
 extensions.workspace = true
 languages.workspace = true

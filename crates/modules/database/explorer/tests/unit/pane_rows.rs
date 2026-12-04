@@ -7,10 +7,10 @@ fn read(rows: usize, limit: usize) -> (Manual, PaneRows) {
     let manual = Manual::new();
     let driver = FakeDriver::new(FakeDb::users(rows), true);
     let worker =
-        SessionWorker::new(driver.source(DataSourceId::new()), manual.runtime(), None, None);
+        SessionWorker::new(driver.source(DataSourceId::new()), (manual.runtime(), None), None);
     let (wake, _) = counted_wake();
     let ask = ReadAsk { table: TableRef::new("users"), order: Vec::new(), filter: None, limit };
-    let reading = PaneRows::start(&worker, manual.runtime(), ask, wake);
+    let reading = PaneRows::start(&worker, manual.runtime(), (ask, wake));
     manual.run_all();
     (manual, reading)
 }

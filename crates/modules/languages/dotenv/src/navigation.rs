@@ -21,7 +21,17 @@ use crate::catalog::{self, Catalog, EnvDoc};
 use crate::{keys, values};
 
 #[derive(Debug, Default)]
-pub struct Navigation;
+pub struct Navigation {
+    joined: Arc<crate::Joined>,
+    /// The `.env` language and the languages reading variables (made at the first ask).
+    languages: OnceLock<Vec<&'static str>>,
+}
+
+impl Navigation {
+    pub fn new(joined: Arc<crate::Joined>) -> Self {
+        Self { joined, languages: OnceLock::new() }
+    }
+}
 
 impl DocumentAssist for Navigation {
     fn id(&self) -> &'static str {
@@ -30,11 +40,10 @@ impl DocumentAssist for Navigation {
 
     /// The `.env` language and the languages reading variables (read once the modules
     /// are in).
-    fn languages(&self) -> &'static [&'static str] {
-        static LANGUAGES: OnceLock<Vec<&'static str>> = OnceLock::new();
-        LANGUAGES.get_or_init(|| {
+    fn languages(&self) -> &[&'static str] {
+        self.languages.get_or_init(|| {
             let mut all = vec![crate::ID];
-            for language in code_intelligence::env::reads().iter().flat_map(|r| r.languages) {
+            for language in self.joined.reads().iter().flat_map(|r| r.languages) {
                 if !all.contains(language) {
                     all.push(language);
                 }
@@ -44,9 +53,9 @@ impl DocumentAssist for Navigation {
     }
 
     fn definition(&self, at: &AssistContext<'_>) -> Option<AssistTarget> {
-        let (key, docs) = lookup(at)?;
+        let (key, docs) = lookup(&self.joined.reads(), at)?;
         let here = (at.language == crate::ID).then_some((at.path, key.start));
-        let mut places = definitions(&docs, &at.text[key.clone()], here, at.root);
+        let mut places = definitions((&docs, &at.text[key.clone()]), (here, at.root));
         match places.len() {
             0 => None,
             1 => places.pop().map(|p| AssistTarget::Location(p.at)),
@@ -62,15 +71,15 @@ impl DocumentAssist for Navigation {
         if at.language == crate::ID {
             return None;
         }
-        let (key, docs) = lookup(at)?;
+        let (key, docs) = lookup(&self.joined.reads(), at)?;
         let replace = key.start..at.offset.min(key.end).max(key.start);
         let items = suggestions(&docs, &at.text[replace.clone()]);
         (!items.is_empty()).then_some(FrameworkCompletion { replace, items, merge: false })
     }
 
     fn hover(&self, at: &AssistContext<'_>) -> Option<HoverInfo> {
-        let (key, docs) = lookup(at)?;
-        Some(hover(&docs, &at.text[key.clone()], key, at.root))
+        let (key, docs) = lookup(&self.joined.reads(), at)?;
+        Some(hover((&docs, &at.text[key.clone()]), (key, at.root)))
     }
 
     /// Changes as the project's `.env` files are read.
@@ -81,10 +90,12 @@ impl DocumentAssist for Navigation {
 
 /// The key at the cursor and the `.env` files serving the document — an open `.env` file
 /// as it is in the editor.
-fn lookup(at: &AssistContext<'_>) -> Option<(Range<usize>, Arc<[EnvDoc]>)> {
+fn lookup(
+    registered: &[code_intelligence::env::EnvReads],
+    at: &AssistContext<'_>,
+) -> Option<(Range<usize>, Arc<[EnvDoc]>)> {
     let name = at.path.file_name()?.to_string_lossy();
-    let registered = code_intelligence::env::reads();
-    let key = keys::key_at(&registered, at.language, &name, at.text, at.offset)?;
+    let key = keys::key_at((registered, at.language), (&name, at.text, at.offset))?;
     let catalog: Arc<Catalog> = at.project.and_then(catalog::of)?;
     let docs = catalog.files_for(at.path)?;
     if at.language != crate::ID {
@@ -101,7 +112,7 @@ pub fn suggestions(docs: &[EnvDoc], query: &str) -> Vec<CompletionItem> {
     let keys: BTreeSet<&str> =
         docs.iter().flat_map(|d| d.file.names().map(|(r, _)| &d.text[r])).collect();
     let mut items =
-        code_intelligence::suggest(query, keys.iter().copied(), CompletionKind::Constant, None);
+        code_intelligence::suggest(query, keys.iter().copied(), (CompletionKind::Constant, None));
     for item in &mut items {
         let value = docs.iter().find_map(|d| d.value(&item.label));
         item.detail = value.map(|value| shown(&item.label, value));
@@ -129,10 +140,8 @@ fn shown(key: &str, value: &str) -> String {
 /// The places defining `key` among `docs`, in their order — but the one at `here` (the
 /// definition the cursor is on).
 pub fn definitions(
-    docs: &[EnvDoc],
-    key: &str,
-    here: Option<(&Path, usize)>,
-    root: Option<&Path>,
+    (docs, key): (&[EnvDoc], &str),
+    (here, root): (Option<(&Path, usize)>, Option<&Path>),
 ) -> Vec<AssistPlace> {
     docs.iter()
         .filter_map(|doc| {
@@ -153,7 +162,10 @@ pub fn definitions(
 
 /// The hover card of `key` (written at `range`): its value in each of `docs`, in their
 /// order (a secret's hidden), the documentation marked.
-pub fn hover(docs: &[EnvDoc], key: &str, range: Range<usize>, root: Option<&Path>) -> HoverInfo {
+pub fn hover(
+    (docs, key): (&[EnvDoc], &str),
+    (range, root): (Range<usize>, Option<&Path>),
+) -> HoverInfo {
     let params: Vec<HoverParam> = docs
         .iter()
         .filter_map(|doc| {

@@ -17,7 +17,7 @@ impl ProfileView {
         else {
             return;
         };
-        let Some(file) = self.runner.as_ref().and_then(Runner::file) else { return };
+        let Some(file) = self.runner().and_then(Runner::file) else { return };
         self.action = Some(ViewerAction::WithHost(ui_components::WithHost::once(move |host| {
             crate::profile::insert_into(host, &file, &sql);
         })));
@@ -32,17 +32,24 @@ impl ProfileView {
                 None => self.notifications.push(Notification::info(i18n::t("profile.view.no_raw"))),
             },
             ExportKind::Markdown => {
-                let statement = self.set.as_ref().map(|s| s.statement.clone()).unwrap_or_default();
+                let statement = self
+                    .read
+                    .model()
+                    .set
+                    .get()
+                    .as_ref()
+                    .map(|s| s.statement.clone())
+                    .unwrap_or_default();
                 let findings = self.shown_findings();
                 let md = export::markdown(&report, &statement, &findings);
                 self.copy(md, "profile.view.copied_markdown");
             }
             ExportKind::Json => {
-                let name =
-                    export::file_name(self.set.as_ref().map_or("profile", |s| s.title.as_str()));
+                let name = export::file_name(
+                    self.read.model().set.get().as_ref().map_or("profile", |s| s.title.as_str()),
+                );
                 let start = self
-                    .runner
-                    .as_ref()
+                    .runner()
                     .and_then(Runner::file)
                     .and_then(|f| f.parent().map(PathBuf::from));
                 self.action = Some(ViewerAction::Request(AppRequest::PickSavePath { start, name }));
@@ -53,22 +60,16 @@ impl ProfileView {
     /// Our JSON written to `path` in the background (told when done).
     pub(super) fn write_json(&mut self, path: PathBuf) {
         let Some(report) = self.report().cloned() else { return };
-        let pending: Pending = Arc::default();
-        let slot = Arc::clone(&pending);
-        let job = move || {
-            let json = export::json(&report);
-            let result = std::fs::write(&path, json).map(|()| path).map_err(|e| e.to_string());
-            *slot.lock().unwrap_or_else(PoisonError::into_inner) = Some(result);
-        };
-        match &self.runner {
-            Some(runner) => runner.runtime().spawn(job),
-            None => job(),
-        }
-        self.export = Some(pending);
+        self.read.send(ProfileMessage::Export(report, path));
+        self.read.drain();
     }
 
     pub(super) fn open_in_tab(&mut self) {
-        let (Some(runner), Some(set)) = (self.runner.clone(), self.set.clone()) else { return };
+        let (Some(runner), Some(set)) =
+            (self.runner().cloned(), self.read.model().set.get().clone())
+        else {
+            return;
+        };
         let title = self.tab_title();
         let data = ProfileTabData { runner, set };
         self.action = Some(ViewerAction::OpenView(ui_components::OpenView::new(
@@ -140,7 +141,7 @@ impl ProfileView {
                 true,
             ),
         ];
-        if matches!(self.source, Source::Services(_)) {
+        if matches!(self.source(), Source::Services(_)) {
             items.push((
                 "profile.open_in_tab".to_owned(),
                 i18n::t("profile.view.open_in_tab"),
@@ -180,8 +181,8 @@ impl ProfileView {
             Hit::Drawer => self.drawer_open = !self.drawer_open,
             Hit::DrawerClose => self.drawer_open = false,
             Hit::Severity(l) => {
-                self.severity = if self.severity == Some(l) { None } else { Some(l) };
-                self.shown_generation += 1;
+                self.read.send(ProfileMessage::Severity(Some(l)));
+                self.read.drain();
                 if !self.laid.mode_wide {
                     self.drawer_open = true;
                 }

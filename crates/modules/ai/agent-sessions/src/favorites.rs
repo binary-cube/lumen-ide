@@ -8,9 +8,10 @@
 //! folder), kept the same way in `agent-sessions/marks.json`, and the project's folders of
 //! sessions (`crate::folders`) in `agent-sessions/folders.json`: one state, one writer.
 
+use kernel::sync::Locked;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, PoisonError};
+use std::sync::Mutex;
 
 use serde_json::{Value, json};
 
@@ -124,10 +125,11 @@ pub(crate) struct Project {
     dirty: bool,
 }
 
+// process-wide: each open project's favorites, let go when it closes (`release`).
 static PROJECTS: Mutex<Option<HashMap<kernel::ProjectId, Project>>> = Mutex::new(None);
 
 pub(crate) fn with<R>(project: kernel::ProjectId, f: impl FnOnce(&mut Project) -> R) -> R {
-    let mut all = PROJECTS.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut all = PROJECTS.locked();
     f(all.get_or_insert_with(HashMap::new).entry(project).or_default())
 }
 
@@ -228,7 +230,7 @@ pub(crate) fn load(project: kernel::ProjectId) {
     .flatten() else {
         return;
     };
-    let read = |file: &Path| std::fs::read_to_string(file).unwrap_or_default();
+    let read = agent_sessions_infra::read_text;
     let list = parse(&read(&file));
     let marks = parse_marks(&read(&marks_file));
     let folders = crate::folders::parse(&read(&folders_file));
@@ -254,7 +256,7 @@ pub(crate) fn list(project: kernel::ProjectId) -> (u64, Vec<Favorite>, Vec<(Stri
 }
 
 /// A favorite's title kept anew (its session renamed): the name it's known by once gone.
-pub(crate) fn retitle(project: kernel::ProjectId, agent: &str, id: &str, title: &str) {
+pub(crate) fn retitle((project, agent, id): (kernel::ProjectId, &str, &str), title: &str) {
     let changed = with(project, |p| {
         let Some(f) = p.list.iter_mut().find(|f| f.agent == agent && f.id == id) else {
             return false;
@@ -276,9 +278,7 @@ pub(crate) fn marks(project: kernel::ProjectId) -> Vec<Mark> {
 /// Session `id` of `agent` marked anew (`change` given its marks as they stand): kept, or
 /// let go when nothing's marked any more.
 pub(crate) fn mark(
-    project: kernel::ProjectId,
-    agent: &str,
-    id: &str,
+    (project, agent, id): (kernel::ProjectId, &str, &str),
     change: impl FnOnce(&mut Mark),
 ) {
     let changed = with(project, |p| {
@@ -310,7 +310,7 @@ pub(crate) fn mark(
 
 /// The project's favorites let go (it closed): read again if it opens again.
 pub(crate) fn release(project: kernel::ProjectId) {
-    let mut all = PROJECTS.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut all = PROJECTS.locked();
     if let Some(all) = all.as_mut()
         && all.get(&project).is_some_and(|p| !p.saving)
     {
@@ -348,34 +348,21 @@ pub(crate) fn save(project: kernel::ProjectId) {
             }) else {
                 return;
             };
-            if let Err(e) = write_whole(&file, &text) {
+            if let Err(e) = agent_sessions_infra::write_whole(&file, &text) {
                 tracing::warn!(error = %e, "the favorite sessions weren't saved");
             }
-            if let Err(e) = write_whole(&marks.0, &marks.1) {
+            if let Err(e) = agent_sessions_infra::write_whole(&marks.0, &marks.1) {
                 tracing::warn!(error = %e, "the sessions' marks weren't saved");
             }
-            if let Err(e) = write_whole(&folders.0, &folders.1) {
+            if let Err(e) = agent_sessions_infra::write_whole(&folders.0, &folders.1) {
                 tracing::warn!(error = %e, "the sessions' folders weren't saved");
             }
         }
     });
 }
 
-/// `text` written to `file` through a temporary file beside it, renamed over it.
-fn write_whole(file: &Path, text: &str) -> std::io::Result<()> {
-    if let Some(dir) = file.parent() {
-        std::fs::create_dir_all(dir)?;
-    }
-    // One write at a time per project: one temporary name is enough.
-    let temp = file.with_extension("json.tmp");
-    std::fs::write(&temp, text)?;
-    std::fs::rename(&temp, file).inspect_err(|_| {
-        let _ = std::fs::remove_file(&temp);
-    })
-}
-
 /// A session added to the favorites, or taken off them (`true`: it's one now).
-pub(crate) fn toggle(project: kernel::ProjectId, agent: &str, id: &str, title: &str) -> bool {
+pub(crate) fn toggle((project, agent, id): (kernel::ProjectId, &str, &str), title: &str) -> bool {
     let now = with(project, |p| {
         let at = p.list.iter().position(|f| f.agent == agent && f.id == id);
         let now = match at {

@@ -115,10 +115,14 @@ impl Overlay {
 
 /// The mode in use (its place in [`DecorationMode::ALL`]), the user's own and how many
 /// times either changed.
+// process-wide: the module's settings as applied (`apply`), the same for every project.
 static MODE: AtomicU8 = AtomicU8::new(0);
+// process-wide: the module's settings as applied (`apply`), the same for every project.
 static OVERLAY: RwLock<Option<Overlay>> = RwLock::new(None);
+// process-wide: the module's settings as applied (`apply`), the same for every project.
 static VERSION: AtomicU64 = AtomicU64::new(0);
 /// How they move (the frame rate, the idle seconds — 0: never —, following the system).
+// process-wide: the module's settings as applied (`apply`), the same for every project.
 static PACE: RwLock<(u32, i64, bool)> = RwLock::new((FPS, 20, true));
 
 /// The most frames a second.

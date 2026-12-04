@@ -10,7 +10,10 @@ publish.workspace = true
 doctest = false
 
 [dependencies]
+viewer-image-domain.workspace = true
+viewer-image-infra.workspace = true
 kernel.workspace = true
+reactive.workspace = true
 i18n.workspace = true
 extensions.workspace = true
 image-decode.workspace = true

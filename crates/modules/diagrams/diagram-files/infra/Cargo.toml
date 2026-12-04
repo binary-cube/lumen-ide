@@ -1,0 +1,19 @@
+[package]
+name = "diagram-files-infra"
+description = "The diagram-files module's infrastructure: the diagrams folder listed, diagrams and folders made, entries put in the trash."
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+diagram-files-domain.workspace = true
+kernel.workspace = true
+files.workspace = true
+fs-local.workspace = true
+diagram-model.workspace = true
+
+[lints]
+workspace = true

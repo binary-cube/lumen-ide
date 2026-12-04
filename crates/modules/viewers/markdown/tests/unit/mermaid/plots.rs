@@ -103,7 +103,7 @@ fn treemap_sections_and_leaves() {
 fn squarified_rectangles_fill_their_area() {
     let values = [6.0, 6.0, 4.0, 3.0, 2.0, 2.0, 1.0];
     let items: Vec<usize> = (0..values.len()).collect();
-    let area = kernel::Rect::new(0.0, 0.0, 600.0, 400.0);
+    let area = kernel::Rect::new((0.0, 0.0), (600.0, 400.0));
     let placed = super::squarify(&items, &values, area);
     assert_eq!(placed.len(), values.len());
     let total: f32 = placed.iter().map(|(_, r)| r.size.width * r.size.height).sum();

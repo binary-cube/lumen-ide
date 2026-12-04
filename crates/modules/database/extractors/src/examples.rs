@@ -94,17 +94,7 @@ extension: md
 /// The examples written in `dir` (made if missing), those already there left as they are:
 /// the files written.
 pub fn write(dir: &Path) -> std::io::Result<Vec<PathBuf>> {
-    std::fs::create_dir_all(dir)?;
-    let mut written = Vec::new();
-    for (name, text) in EXAMPLES {
-        let path = dir.join(name);
-        if path.exists() {
-            continue;
-        }
-        std::fs::write(&path, text)?;
-        written.push(path);
-    }
-    Ok(written)
+    data_extractors_infra::write_new(dir, EXAMPLES)
 }
 
 #[cfg(test)]

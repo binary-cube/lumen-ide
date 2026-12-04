@@ -1,0 +1,15 @@
+# The module's texts (see i18n::module_texts!): its sections here, the app's in the core.
+
+[symfony]
+no_console = "This project has no bin/console"
+reading_reference = "Reading Symfony configuration options…"
+no_php = "No PHP found to run the project's console"
+reference_read = "Read the options of {count} bundles"
+reference_failed = "Couldn't read the options: {detail}"
+no_parameter = "No parameter “{name}” in the compiled container"
+no_translation = "No translation “{name}” in translations/"
+no_service = "No service “{name}” in the compiled container"
+no_route = "No route named “{name}”"
+
+[command]
+symfony_read_config_reference = "Read Symfony Configuration Options"

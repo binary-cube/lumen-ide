@@ -49,7 +49,7 @@ impl Editor {
         for scope in [Scope::Project, Scope::Global] {
             out.push(ListRow::Section(scope));
             let before = out.len();
-            self.level_rows((scope, None, 0), &typed, filtering, false, &mut out);
+            self.level_rows((scope, None, 0), ((&typed, filtering), false), &mut out);
             if out.len() == before {
                 out.push(ListRow::Empty(scope));
             }
@@ -60,9 +60,7 @@ impl Editor {
     fn level_rows(
         &self,
         (scope, parent, depth): (Scope, Option<FolderId>, u16),
-        typed: &str,
-        filtering: bool,
-        all: bool,
+        ((typed, filtering), all): ((&str, bool), bool),
         out: &mut Vec<ListRow>,
     ) {
         for f in folders::children(&self.folders, scope, parent) {
@@ -72,7 +70,7 @@ impl Editor {
             let at = out.len();
             out.push(ListRow::Folder { id: f.id, depth, open, count });
             if open {
-                self.level_rows((scope, Some(f.id), depth + 1), typed, filtering, named, out);
+                self.level_rows((scope, Some(f.id), depth + 1), ((typed, filtering), named), out);
             }
             // Filtering: a folder neither named like it nor holding a match goes.
             if filtering && !named && out.len() == at + 1 {

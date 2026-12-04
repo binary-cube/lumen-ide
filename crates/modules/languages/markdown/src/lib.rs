@@ -39,6 +39,8 @@ impl Module for MarkdownModule {
     }
 
     fn activate(&self, ctx: &mut ModuleContext<'_>) -> Result<(), ModuleError> {
+        // Its place in the Languages page's chooser (the usual languages first).
+        ctx.contribute(languages::LanguageRank { id: "markdown", rank: 130 });
         ctx.contribute(descriptor());
         ctx.contribute(grammar());
         ctx.contribute(inline_grammar());

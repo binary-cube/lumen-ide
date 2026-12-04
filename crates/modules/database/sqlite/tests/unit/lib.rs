@@ -1,30 +1,14 @@
-use std::path::PathBuf;
-use std::sync::atomic::{AtomicUsize, Ordering};
-
 use extensions::{ModuleRegistry, ModuleSelection};
 
 use super::*;
 
 /// A folder of the system's temp dir, gone with it (never the user's files).
-struct TempDir(PathBuf);
+struct TempDir(kernel::Scratch);
 
 impl TempDir {
+    /// A folder of its own for test `name`, gone with it.
     fn new(name: &str) -> Self {
-        static NEXT: AtomicUsize = AtomicUsize::new(0);
-        let dir = std::env::temp_dir().join(format!(
-            "database-sqlite-{name}-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        Self(dir)
-    }
-}
-
-impl Drop for TempDir {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
+        Self(kernel::Scratch::new(&format!("database-sqlite-{name}")))
     }
 }
 

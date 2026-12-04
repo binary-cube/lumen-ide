@@ -27,12 +27,17 @@ impl Module for LuaModule {
         &MANIFEST
     }
 
+    /// Its folders no longer said what a project's dependencies are.
+    fn deactivate(&self) {
+        kernel::paths::forget(MANIFEST.id.as_str());
+    }
+
     fn activate(&self, ctx: &mut ModuleContext<'_>) -> Result<(), ModuleError> {
         // LuaRocks' local packages (`luarocks --tree lua_modules`).
-        ctx.contribute(kernel::ProjectDirs {
-            dependencies: &["lua_modules"],
-            ..Default::default()
-        });
+        kernel::paths::register_by(
+            MANIFEST.id.as_str(),
+            kernel::ProjectDirs { dependencies: &["lua_modules"], ..Default::default() },
+        );
         ctx.contribute(descriptor());
         ctx.contribute(grammar());
         // Its language server, as data (started, if chosen, by the language servers' module).

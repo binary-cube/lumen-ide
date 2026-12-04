@@ -9,230 +9,120 @@
 //! once (a notification leading to the Conflicts tab), the button turns to a warning while
 //! they last.
 
-use std::sync::{Arc, Mutex, PoisonError};
-use std::time::Duration;
+use kernel::sync::Locked;
+use std::sync::{Arc, Mutex};
 
-use kernel::work::{self, Pool, Priority};
 use kernel::{EventBus, ProjectId, Subscription};
+use reactive::{Inbox, Shared};
 use version_control::{FileState, FileStatus, Operation, Repository};
 use workbench_model::{ProjectContext, ProjectService, ToolBadge, WorkbenchHost};
 
-/// How long a read waits for the requests to calm down (a save, a formatter after it).
-const QUIET: Duration = Duration::from_millis(300);
-
-/// How long a batch of changes may hold the reads: one whose end never came (a paste that
-/// failed midway) lets them go after this.
-const HOLD_LIMIT: Duration = Duration::from_secs(600);
+use crate::application::{ChangeSet, ChangesMessage};
 
 /// Each open project's changes (held by its subscriptions: gone with the project).
 static PROJECTS: workbench_model::PerProject<Changes> = workbench_model::PerProject::new();
 
-/// A project's changed files, as last read.
-#[derive(Default)]
+/// A project's changed files, as last read: its model ([`crate::application::changes`]),
+/// what reaches it from any thread (its inbox), what the button shows.
 pub struct Changes {
-    state: Mutex<Read>,
-    wake: Option<Arc<dyn Fn() + Send + Sync>>,
-    /// Its reads, one at a time (this project's: another's never waits for them).
-    reads: std::sync::OnceLock<Pool>,
-    /// The repository's ignore rules, to let others' changes to ignored files go.
-    ignored: crate::ignored::Ignored,
+    set: Shared<ChangeSet>,
+    inbox: Inbox<ChangesMessage>,
+    /// What the button and the conflicts' notification last said (the service's poll only).
+    shown: Mutex<Shown>,
+    /// The project woken when something reaches the model (while it's held).
+    _woken: Option<Subscription>,
+}
+
+#[derive(Debug, Default)]
+struct Shown {
+    /// The conflicts were told (a notification); again once they're gone and come back.
+    told: bool,
+    /// The count the button shows now.
+    count: Option<(usize, bool)>,
 }
 
 impl std::fmt::Debug for Changes {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Changes").field("state", &self.state).finish_non_exhaustive()
+        f.debug_struct("Changes").field("set", &self.set).finish_non_exhaustive()
     }
-}
-
-#[derive(Debug, Default)]
-struct Read {
-    files: Arc<Vec<FileStatus>>,
-    /// The operation in progress, as last read.
-    operation: Option<Operation>,
-    /// The conflicts were told (a notification); again once they're gone and come back.
-    told: bool,
-    /// Bumped at each read (0: never read yet).
-    generation: u64,
-    reading: bool,
-    /// Asked to read again (the files changed since the last read started).
-    stale: bool,
-    /// Paths others changed since: a read only if one of them isn't ignored (looked at on
-    /// the read's thread).
-    candidates: Vec<std::path::PathBuf>,
-    /// The count the button shows now.
-    shown: Option<(usize, bool)>,
-    /// git refused to run: the repository's own settings run programs (those lines), not
-    /// trusted yet. Asked once per opening.
-    untrusted: Option<Vec<String>>,
-    asked: bool,
-    /// The batches of changes running (their identities, when they began): no read until
-    /// they end, or until [`HOLD_LIMIT`].
-    held: Vec<(u128, std::time::Instant)>,
-    /// The conflicted files open in a three-part merge (on disk): marked resolved once its
-    /// result is saved, with the repository to do it in.
-    resolving: Vec<(std::path::PathBuf, Arc<dyn Repository>)>,
 }
 
 impl Changes {
-    fn lock(&self) -> std::sync::MutexGuard<'_, Read> {
-        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    /// A project's changes, `wake` woken when something reaches them.
+    pub fn new(wake: Option<Arc<dyn Fn() + Send + Sync>>) -> Self {
+        // Its reads on a pool of its own, one at a time: another project's never wait for them.
+        let pool = kernel::work::Pool::new("git-status", 1, kernel::work::IDLE);
+        let runner = kernel::work::OnPool { pool, priority: kernel::work::Priority::Background };
+        let set = Shared::from_store(reactive::Store::run_by(
+            ChangeSet::new(crate::tree()),
+            Arc::new(runner),
+        ));
+        let inbox = set.inbox();
+        let woken = wake.map(|wake| set.add_waker(wake));
+        Self { set, inbox, shown: Mutex::default(), _woken: woken }
     }
 
-    /// The files as last read, and their generation (0: not read yet).
+    /// The files as last read, and how many reads were made (0: not read yet).
     pub fn files(&self) -> (u64, Arc<Vec<FileStatus>>) {
-        let read = self.lock();
-        (read.generation, Arc::clone(&read.files))
+        self.set.read(|s| (s.model().reads, Arc::clone(s.model().files.get())))
+    }
+
+    /// What the last status says of each file (`None`: not read yet): made by the read, on its
+    /// worker, so a menu only looks into it.
+    pub(crate) fn lookup(&self) -> Option<Arc<crate::facts::Lookup>> {
+        self.set.read(|s| (s.model().reads > 0).then(|| Arc::clone(&s.model().lookup)))
     }
 
     /// The operation in progress, as last read.
     pub fn operation(&self) -> Option<Operation> {
-        self.lock().operation.clone()
+        self.set.read(|s| s.model().operation.clone())
     }
 
     /// The conflicted files, as last read.
     pub fn conflicted(&self) -> Vec<String> {
-        conflicted(&self.lock().files)
+        self.set.read(|s| conflicted(s.model().files.get()))
     }
 
     /// Conflicted file `path` (on disk) marked resolved in `repo` when it's next saved
     /// without conflict markers (its three-part merge's result).
     pub fn resolve_on_save(&self, path: std::path::PathBuf, repo: Arc<dyn Repository>) {
-        let mut read = self.lock();
-        read.resolving.retain(|(p, _)| *p != path);
-        read.resolving.push((path, repo));
+        self.inbox.send(ChangesMessage::Resolving(path, repo));
     }
 
-    /// `path` was saved: if it was being resolved and has no conflict markers left, it's
-    /// marked resolved (in the background), the changes read again after.
-    fn saved(self: &Arc<Self>, path: &std::path::Path) {
-        let found = {
-            let mut read = self.lock();
-            if read.resolving.is_empty() {
-                return;
-            }
-            // The same file however its path is spelled (a link in the project's path).
-            let real = std::fs::canonicalize(path).ok();
-            let at = read.resolving.iter().position(|(p, _)| {
-                p == path
-                    || real
-                        .as_ref()
-                        .is_some_and(|r| std::fs::canonicalize(p).ok().as_ref() == Some(r))
-            });
-            at.map(|at| read.resolving.remove(at))
-        };
-        let Some((path, repo)) = found else { return };
-        let weak = Arc::downgrade(self);
-        kernel::work::run("git-conflicts", move || {
-            let text = std::fs::read_to_string(&path).unwrap_or_default();
-            crate::DISK.read(text.len() as u64);
-            let relative = version_control::relative_path(repo.root(), &path);
-            if let Some(relative) = relative
-                && version_control::Merged::parse(&text).is_resolved()
-                && let Err(e) = repo.mark_resolved(&[relative])
-            {
-                tracing::warn!(error = ?e, "can't mark the merged file resolved");
-            }
-            if let Some(changes) = weak.upgrade() {
-                changes.stale();
-            }
-        });
-    }
-
-    /// Asks for a read (made at the next poll, `repo` in hand).
+    /// Asks for a read (made after the quiet, at the polls; from any thread).
     pub fn stale(&self) {
-        self.lock().stale = true;
-        if let Some(wake) = &self.wake {
-            wake();
-        }
+        self.inbox.send(ChangesMessage::Stale);
     }
 
-    /// Paths others changed on disk: a read unless all of them are ignored (too many: a
-    /// read).
+    /// Paths others changed on disk: a read unless all of them are ignored.
     fn changed(&self, paths: &[std::path::PathBuf]) {
-        if paths.len() > crate::ignored::MOST {
-            return self.stale();
-        }
-        {
-            let mut read = self.lock();
-            read.candidates.extend_from_slice(paths);
-            if read.candidates.len() > crate::ignored::MOST {
-                read.candidates.clear();
-                read.stale = true;
-            }
-        }
-        if let Some(wake) = &self.wake {
-            wake();
-        }
+        self.inbox.send(ChangesMessage::Changed(paths.to_vec()));
     }
 
-    /// Starts a read if one is asked and none is going on.
-    pub(crate) fn start(self: &Arc<Self>, repo: Arc<dyn Repository>) {
-        let (candidates, expired) = {
-            let mut read = self.lock();
-            // A batch whose end never came lets the reads go.
-            let before = read.held.len();
-            read.held.retain(|(_, began)| began.elapsed() < HOLD_LIMIT);
-            let expired = read.held.len() < before;
-            let asked = read.stale || !read.candidates.is_empty();
-            if !asked || read.reading || !read.held.is_empty() {
-                (None, expired)
-            } else {
-                read.reading = true;
-                (Some(std::mem::take(&mut read.candidates)), expired)
-            }
-        };
-        if expired {
-            tracing::warn!("a batch of changes never ended: the status is read again");
-        }
-        let Some(candidates) = candidates else { return };
-        let weak = Arc::downgrade(self);
-        let reads = self.reads.get_or_init(|| Pool::new("git-status", 1, work::IDLE));
-        reads.spawn(Priority::Background, None, move || {
-            std::thread::sleep(QUIET);
-            let Some(changes) = weak.upgrade() else { return };
-            // Only others' changes to ignored files that are still there: nothing to read
-            // (unless asked meanwhile). One gone may have been a folder holding tracked
-            // files (a force-added `.gitkeep` in an ignored folder): read.
-            let ignored = !candidates.is_empty()
-                && candidates.iter().all(|p| p.exists())
-                && changes.ignored.all(&candidates);
-            {
-                let mut read = changes.lock();
-                if ignored && !read.stale {
-                    read.reading = false;
-                    let more = !read.candidates.is_empty();
-                    drop(read);
-                    if more && let Some(wake) = &changes.wake {
-                        wake();
-                    }
-                    return;
-                }
-                // The read covers what came meanwhile too.
-                read.stale = false;
-                read.candidates.clear();
-            }
-            let files = repo.status();
-            let operation = repo.operation();
-            {
-                let mut read = changes.lock();
-                read.reading = false;
-                match files {
-                    Ok(files) => {
-                        read.files = Arc::new(files);
-                        read.operation = operation;
-                        read.generation += 1;
-                    }
-                    Err(version_control::VcsError::Untrusted(lines)) => {
-                        read.untrusted = Some(lines);
-                    }
-                    Err(e) => tracing::warn!(error = ?e, "can't read the working tree's status"),
-                }
-            }
-            // Asked again meanwhile: the next poll starts it.
-            if let Some(wake) = &changes.wake {
-                wake();
-            }
+    /// A read is asked or going on.
+    fn busy(&self) -> bool {
+        self.set.read(|s| s.model().busy())
+    }
+
+    /// The service's poll (the UI thread): the project's repository told if it's another,
+    /// what came applied (a read started after its quiet, one come taken).
+    pub(crate) fn poll_with(&self, repo: Option<Arc<dyn Repository>>) -> bool {
+        // What came first (an ask makes it busy), then the repository compared.
+        let came = self.set.drain().changed;
+        let same = self.set.read(|s| match (s.model().repository(), &repo) {
+            (Some(a), Some(b)) => std::ptr::addr_eq(Arc::as_ptr(a), Arc::as_ptr(b)),
+            // No repository, and nothing waiting for one.
+            (None, None) => !s.model().busy(),
+            _ => false,
         });
+        if same {
+            return came;
+        }
+        self.inbox.send(match repo {
+            Some(repo) => ChangesMessage::Repository(repo),
+            None => ChangesMessage::NoRepository,
+        });
+        self.set.drain().changed || came
     }
 }
 
@@ -255,8 +145,7 @@ pub(crate) struct ChangesService;
 
 impl ProjectService for ChangesService {
     fn attach(&self, project: &ProjectContext<'_>) -> Vec<Subscription> {
-        let changes =
-            Arc::new(Changes { wake: Some(Arc::clone(&project.wake)), ..Changes::default() });
+        let changes = Arc::new(Changes::new(Some(Arc::clone(&project.wake))));
         PROJECTS.insert(project.id, &changes);
         changes.stale();
         let events = project.events;
@@ -267,7 +156,7 @@ impl ProjectService for ChangesService {
             {
                 let changes = Arc::clone(&changes);
                 events.subscribe(move |e: &document::events::FileSaved| {
-                    changes.saved(&e.path);
+                    changes.inbox.send(ChangesMessage::Saved(e.path.clone()));
                     changes.stale();
                 })
             },
@@ -304,14 +193,13 @@ impl ProjectService for ChangesService {
             {
                 let changes = Arc::clone(&changes);
                 events.subscribe(move |e: &workspace::events::BulkChangeStarted| {
-                    changes.lock().held.push((e.id, std::time::Instant::now()));
+                    changes.inbox.send(ChangesMessage::Held(e.id, std::time::Instant::now()));
                 })
             },
             {
                 let changes = Arc::clone(&changes);
                 events.subscribe(move |e: &workspace::events::BulkChangeEnded| {
-                    changes.lock().held.retain(|(h, _)| *h != e.id);
-                    changes.stale();
+                    changes.inbox.send(ChangesMessage::Released(e.id));
                 })
             },
             on::<version_control::HeadChanged>(&changes, events),
@@ -319,43 +207,41 @@ impl ProjectService for ChangesService {
     }
 
     fn busy(&self, id: ProjectId) -> bool {
-        changes(id).is_some_and(|changes| {
-            let read = changes.lock();
-            read.stale || read.reading || !read.candidates.is_empty()
-        })
+        changes(id).is_some_and(|changes| changes.busy())
     }
 
     fn poll(&self, host: &mut dyn WorkbenchHost) -> bool {
         let Some(changes) = host.project_id().and_then(changes) else { return false };
         let Some(repo) = host.repository() else {
             // Not a repository (opened before the services start): nothing to read, no count.
-            let shown = {
-                let mut read = changes.lock();
-                read.stale = false;
-                read.shown.take()
-            };
+            changes.poll_with(None);
+            let shown = changes.shown.locked().count.take();
             if shown.is_some() {
-                host.set_tool_badge(crate::log_view::TOOL, None);
+                host.set_tool_badge(crate::views::log_view::TOOL, None);
             }
             return shown.is_some();
         };
+        changes.poll_with(Some(repo));
         if ask_trust(&changes, host) {
             return true;
         }
-        changes.start(repo);
-        let (count, conflicted, generation, tell) = {
-            let mut read = changes.lock();
-            let conflicted = conflicted(&read.files).len();
-            // Told once each time they appear (by us or another program: SourceTree).
-            let tell = read.generation > 0 && conflicted > 0 && !read.told;
-            read.told = conflicted > 0;
-            (read.files.len(), conflicted > 0, read.generation, tell.then_some(conflicted))
+        let (generation, files) = changes.files();
+        let conflicted = conflicted(&files).len();
+        let count = files.len();
+        let tell = {
+            let mut shown = changes.shown.locked();
+            // Told once each time they appear (by us or another program).
+            let tell = generation > 0 && conflicted > 0 && !shown.told;
+            shown.told = conflicted > 0;
+            tell.then_some(conflicted)
         };
+        let conflicted = conflicted > 0;
         if let Some(count) = tell {
             tell_conflicts(host, count, changes.operation().as_ref());
         }
         let now = Some((count, conflicted));
-        let moved = generation > 0 && std::mem::replace(&mut changes.lock().shown, now) != now;
+        let moved =
+            generation > 0 && std::mem::replace(&mut changes.shown.locked().count, now) != now;
         if moved {
             let label = i18n::tr!("git.changed_files", count = count);
             let kind = if conflicted {
@@ -364,7 +250,7 @@ impl ProjectService for ChangesService {
                 workbench_model::BadgeKind::Count
             };
             let badge = ToolBadge { count, kind, label };
-            host.set_tool_badge(crate::log_view::TOOL, Some(badge));
+            host.set_tool_badge(crate::views::log_view::TOOL, Some(badge));
         }
         moved
     }
@@ -377,7 +263,8 @@ fn tell_conflicts(host: &mut dyn WorkbenchHost, count: usize, operation: Option<
         .with_action(i18n::t("git.conflicts_resolve"), crate::SHOW_CONFLICTS)
         .with_key("git.conflicts");
     if let Some(operation) = operation {
-        notification = notification.with_detail(crate::conflicts_view::operation_text(operation));
+        notification =
+            notification.with_detail(crate::views::conflicts_view::operation_text(operation));
     }
     host.notify(notification);
 }
@@ -385,15 +272,12 @@ fn tell_conflicts(host: &mut dyn WorkbenchHost, count: usize, operation: Option<
 /// The repository's own settings run programs: asked once whether git may run in it ("yes"
 /// trusts it as it is, kept with the user's settings, and reads it). `true` if it asked.
 fn ask_trust(changes: &Arc<Changes>, host: &mut dyn WorkbenchHost) -> bool {
-    let lines = {
-        let mut read = changes.lock();
-        if read.asked {
-            return false;
-        }
-        let Some(lines) = read.untrusted.take() else { return false };
-        read.asked = true;
-        lines
-    };
+    let lines = changes.set.read(|s| {
+        let model = s.model();
+        if model.asked { None } else { model.untrusted.clone() }
+    });
+    let Some(lines) = lines else { return false };
+    changes.inbox.send(ChangesMessage::AskedTrust);
     let Some(root) = host.project_root() else { return false };
     let shown: Vec<&str> = lines.iter().take(6).map(String::as_str).collect();
     let question = workbench_model::Question {

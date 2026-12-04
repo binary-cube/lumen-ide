@@ -45,13 +45,14 @@ pub fn explain(host: &mut dyn WorkbenchHost, analyze: bool) -> bool {
     let next = target.clone();
     with_values(
         host,
-        crate::params::Purpose::Explain,
-        &target,
-        vec![statement],
-        Box::new(move |host, mut statements| {
-            let Some(statement) = statements.pop() else { return false };
-            explain_now(host, next, statement, analyze)
-        }),
+        (
+            crate::views::params::Purpose::Explain,
+            Box::new(move |host, mut statements| {
+                let Some(statement) = statements.pop() else { return false };
+                explain_now(host, next, (statement, analyze))
+            }),
+        ),
+        (&target, vec![statement]),
     )
 }
 
@@ -63,14 +64,13 @@ pub const PROFILE_ON_PRODUCTION: &str = "profile-production";
 fn explain_now(
     host: &mut dyn WorkbenchHost,
     target: Target,
-    statement: PlannedStatement,
-    analyze: bool,
+    (statement, analyze): (PlannedStatement, bool),
 ) -> bool {
     let Target { consoles, spec, access, brief, document } = target;
     let writes = analyze && statement.writes();
     let confirm = writes.then(|| {
-        let mut request = crate::confirm::ConfirmRequest::new(
-            crate::confirm::ConfirmKind::Analyze,
+        let mut request = crate::views::confirm::ConfirmRequest::new(
+            crate::views::confirm::ConfirmKind::Analyze,
             spec.name.clone(),
             brief.name.clone(),
         );
@@ -83,8 +83,8 @@ fn explain_now(
     });
     let confirm = confirm.or_else(|| {
         (analyze && brief.production).then(|| {
-            let mut request = crate::confirm::ConfirmRequest::new(
-                crate::confirm::ConfirmKind::Profile,
+            let mut request = crate::views::confirm::ConfirmRequest::new(
+                crate::views::confirm::ConfirmKind::Profile,
                 spec.name.clone(),
                 brief.name.clone(),
             );
@@ -115,19 +115,22 @@ fn explain_now(
             notes: access.notes(spec.source),
             production: brief.production,
         });
-        if runner.explain(statement, analyze, connector, brief.name.clone(), brief.flavor, document)
-        {
-            crate::results_tab::show(host);
+        if runner.explain(
+            (statement, analyze),
+            (connector, brief.name.clone()),
+            (brief.flavor, document),
+        ) {
+            crate::views::results_tab::show(host);
         } else {
             host.notify(Notification::info(i18n::t("console.busy")));
         }
     };
     if let Some(request) = confirm {
-        return crate::confirm::ask(
+        return crate::views::confirm::ask(
             host,
             request,
             Box::new(move |host, answer| {
-                if answer == crate::confirm::Answer::Go {
+                if answer == crate::views::confirm::Answer::Go {
                     go(host);
                 }
             }),

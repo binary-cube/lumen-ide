@@ -15,7 +15,7 @@ use crate::format::{self, Facts};
 /// Session `id` working in `root` named `title`, as Claude Code's `/rename` does: its record
 /// added at the end of the session's file (only an existing one, a file itself — never a
 /// link —, and only an id that can name a file).
-pub fn rename(projects: &Path, root: &Path, id: &str, title: &str) -> Result<(), String> {
+pub fn rename((projects, root): (&Path, &Path), (id, title): (&str, &str)) -> Result<(), String> {
     use std::io::Write;
     if !format::valid_id(id) {
         return Err("not a session's id".into());

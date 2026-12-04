@@ -1,4 +1,4 @@
-# Tool panel (`ui_components::tool_panel`)
+# Tool panel (`ui_components::tools::panel`)
 
 **For:** a side panel's content (Structure, a module's own), made by its tool window
 (`ToolWindowProvider::create`) the first time it's shown.

@@ -10,6 +10,7 @@ publish.workspace = true
 doctest = false
 
 [dependencies]
+database-external-domain.workspace = true
 database.workspace = true
 db-protocol.workspace = true
 extensions.workspace = true

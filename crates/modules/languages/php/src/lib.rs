@@ -8,7 +8,8 @@ mod doctree;
 mod hover;
 mod infer;
 mod intelligence;
-mod interpreter;
+// The PHP installed, found by the module's infrastructure.
+use lang_php_infra::interpreter;
 mod level_check;
 mod locals;
 mod namespaces;
@@ -42,7 +43,31 @@ static MANIFEST: ModuleManifest = ModuleManifest {
 };
 
 #[derive(Debug, Default)]
-pub struct PhpModule;
+pub struct PhpModule {
+    joined: Arc<Joined>,
+}
+
+/// The load this module is part of, told once every module contributed: the frameworks'
+/// calls whose argument names the class they give ([`Joined::calls`]), read by its
+/// inference.
+#[derive(Debug, Default)]
+pub struct Joined(std::sync::OnceLock<Arc<extensions::Loaded>>);
+
+impl Joined {
+    /// The load's calls whose argument names the class they give (none before it's told).
+    pub fn calls(&self) -> Vec<code_intelligence::calls::ClassArgumentCall> {
+        let all: Vec<code_intelligence::calls::ClassArgumentCall> =
+            self.0.get().map(|loaded| loaded.all()).unwrap_or_default();
+        // Each once, wherever it repeats, in their order.
+        let mut calls = Vec::with_capacity(all.len());
+        for call in all {
+            if !calls.contains(&call) {
+                calls.push(call);
+            }
+        }
+        calls
+    }
+}
 
 impl Module for PhpModule {
     fn manifest(&self) -> &ModuleManifest {
@@ -70,16 +95,31 @@ impl Module for PhpModule {
         crate::stubs::STUBS.peek(crate::stubs::Stubs::weight).map(|w| w + crate::doctree::weight())
     }
 
+    fn joined(&self, loaded: &Arc<extensions::Loaded>) {
+        let _ = self.joined.0.set(Arc::clone(loaded));
+    }
+
+    /// Its folders and its code's style let go (the process's tables).
+    fn deactivate(&self) {
+        kernel::paths::forget(MANIFEST.id.as_str());
+        code_intelligence::code_style::forget(MANIFEST.id.as_str());
+    }
+
     fn activate(&self, ctx: &mut ModuleContext<'_>) -> Result<(), ModuleError> {
+        // Its place in the Languages page's chooser (the usual languages first).
+        ctx.contribute(languages::LanguageRank { id: "php", rank: 10 });
         // Composer's libraries: in `vendor`, or where `composer.json` puts them.
-        ctx.contribute(kernel::ProjectDirs {
-            dependencies: &["vendor"],
-            found_by: &[kernel::DependencyFinder {
-                manifest: "composer.json",
-                folders: composer_vendor_dir,
-            }],
-            ..Default::default()
-        });
+        kernel::paths::register_by(
+            MANIFEST.id.as_str(),
+            kernel::ProjectDirs {
+                dependencies: &["vendor"],
+                found_by: &[kernel::DependencyFinder {
+                    manifest: "composer.json",
+                    folders: composer_vendor_dir,
+                }],
+                ..Default::default()
+            },
+        );
         // Asking the PHP found for its version: its threads count on this module's row.
         ctx.contribute(workbench_model::ModuleThreads(&["php-input", "php-output", DETECT_THREAD]));
         ctx.contribute(
@@ -100,9 +140,12 @@ impl Module for PhpModule {
         );
         ctx.contribute(grammar());
         ctx.contribute::<Arc<dyn InjectionProvider>>(Arc::new(JsonFunctionArgument::default()));
-        ctx.contribute::<Arc<dyn code_intelligence::LanguageIntelligence>>(Arc::new(
-            intelligence::PhpIntelligence::default(),
-        ));
+        let intelligence = intelligence::PhpIntelligence::new(Arc::clone(&self.joined));
+        // How its code is drawn where there's no parser (a hover, a comparison).
+        if let Some(style) = code_intelligence::LanguageIntelligence::code_style(&intelligence) {
+            code_intelligence::code_style::register_by(MANIFEST.id.as_str(), style);
+        }
+        ctx.contribute::<Arc<dyn code_intelligence::LanguageIntelligence>>(Arc::new(intelligence));
         // PHPDoc's tags, types and names colored as code.
         ctx.contribute::<Arc<dyn syntax_ts::DocComments>>(Arc::new(comment_places::DocParts));
         // The classes named by `@var` in Twig's and Blade's comments.
@@ -122,10 +165,7 @@ impl Module for PhpModule {
         ));
         // Its language server (phpactor), as data (started, if chosen, by the language
         // servers' module).
-        ctx.contribute(code_intelligence::servers::ServerData {
-            module: "lang.php",
-            toml: include_str!("../data/language-servers.toml"),
-        });
+        ctx.contribute(SERVERS);
         Ok(())
     }
 }
@@ -220,6 +260,17 @@ impl InjectionProvider for JsonFunctionArgument {
         });
     }
 }
+
+// Its texts: `locales/{ro,en}.toml`.
+i18n::module_texts!();
+
+/// Its language server's description, the one way it reaches the language servers' module
+/// (as data, contributed: started, if chosen, by that module).
+pub(crate) const SERVERS: code_intelligence::servers::ServerData =
+    code_intelligence::servers::ServerData {
+        module: "lang.php",
+        toml: include_str!("../data/language-servers.toml"),
+    };
 
 #[cfg(test)]
 #[path = "../tests/unit/lib.rs"]

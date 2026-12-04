@@ -6,6 +6,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
+use ui_components::ds::Pen;
 
 use kernel::{Point, Rect};
 use ui_components::{Palette, ToolPanelAction, ViewerAction, ViewerPaint};
@@ -39,7 +40,7 @@ impl workspace::FileSystem for Listed<'_> {
     }
 
     fn read_file(&self, path: &Path) -> std::io::Result<Vec<u8>> {
-        std::fs::read(path)
+        project_tree_infra::read(path)
     }
 }
 
@@ -75,11 +76,15 @@ pub struct ProjectPanel {
     selecting: bool,
     /// The entries changed meanwhile (heard on the project's events), and who to wake for
     /// them; the subscription lives as long as the panel.
+    // shared with workers: the paths the project's events tell (on whoever publishes them),
+    // gathered until the poll merges them into one look at the tree.
     changes: Arc<Mutex<Vec<PathBuf>>>,
     /// A look at everything again was asked: every folder read so far is read again.
     rescan_all: Arc<std::sync::atomic::AtomicBool>,
     /// Batches of folders read on the listing's thread, waiting to be put in the tree (a
     /// batch to open: folders clicked, never read before).
+    // shared with workers: the listing's batches, in the order they were sent, all put in
+    // the tree at the next poll (an older one never over a newer one).
     listed: Arc<Mutex<Vec<Batch>>>,
     /// Batches sent to that thread and not put in yet: while there are, the next go there
     /// too (in order: an older listing never put over a newer one).
@@ -95,7 +100,7 @@ pub struct ProjectPanel {
     away: crate::away::AwayCheck,
     /// The project's events (the folders found changed are told there, as the watcher would).
     events: Option<kernel::EventBus>,
-    waker: Arc<Mutex<Option<Waker>>>,
+    waker: kernel::WakeSlot,
     subscriptions: Vec<kernel::Subscription>,
     /// A search result was taken: the editor gets the keyboard (a row clicked keeps it).
     hand_over: bool,
@@ -104,8 +109,6 @@ pub struct ProjectPanel {
     /// The files' icons by name: asked for every visible row on every frame.
     file_icons: std::cell::RefCell<ui_components::tree::FileIcons>,
 }
-
-type Waker = Arc<dyn Fn() + Send + Sync>;
 
 /// A folder read again, with what it holds now.
 type Listing = (PathBuf, std::io::Result<Vec<DirEntry>>);
@@ -160,6 +163,13 @@ fn open(path: PathBuf, place: Option<(u32, u32)>) -> ToolPanelAction {
 }
 
 impl ProjectPanel {
+    /// The window's waker, once a paint gave it (`None` before: nothing would wake yet).
+    fn known_waker(&self) -> Option<kernel::Wake> {
+        self.waker.is_set().then(|| self.waker.waker())
+    }
+}
+
+impl ProjectPanel {
     pub fn new() -> Self {
         Self {
             queries: None,
@@ -183,7 +193,7 @@ impl ProjectPanel {
             lister: None,
             away: Default::default(),
             events: None,
-            waker: Arc::default(),
+            waker: kernel::WakeSlot::default(),
             subscriptions: Vec::new(),
             hand_over: false,
             renamed: None,
@@ -209,9 +219,13 @@ impl ProjectPanel {
     /// Rows `ids` as what an action acts on (each with its mark), in the place of the first:
     /// a file's or a folder's. `None`: no rows.
     fn context_of(tree: &FileTree, ids: &[NodeId]) -> Option<ActionContext> {
+        // The tree's top row is the project's own folder (plan 108): a menu there offers what
+        // acts on the whole project, never what would cut, move or delete it.
         let target = |id: NodeId| {
             let is_dir = tree.kind(id) == NodeKind::Directory;
-            Target::new(tree.path(id), is_dir).with_mark(tree.mark(id), tree.is_absent(id))
+            let target =
+                Target::new(tree.path(id), is_dir).with_mark(tree.mark(id), tree.is_absent(id));
+            if id == tree.root() { target.of_kind(workbench_model::kinds::ROOT) } else { target }
         };
         let first = *ids.first()?;
         let place = if tree.kind(first) == NodeKind::Directory {
@@ -281,19 +295,21 @@ impl ProjectPanel {
             file_icon(&drag.title)
         };
         let lead = ds_card::Lead::Icon(id, color);
-        ds_card::paint(layer, &c, ctx.text, ctx.icons, lead, &drag.title, drag.at);
+        ds_card::paint(
+            &mut Pen { layer, text: ctx.text, icons: ctx.icons, ds: &c },
+            (lead, &drag.title),
+            drag.at,
+        );
     }
 
     fn layout(&mut self, content: Rect, scale: f32) {
         let search_h = self.search.field_area_height(scale);
-        let area = Rect::new(content.min_x(), content.min_y(), content.size.width, search_h);
+        let area = Rect::new((content.min_x(), content.min_y()), (content.size.width, search_h));
         // Clear of the card's rounded bottom.
         let radius = (8.0 * scale).round();
         let list = Rect::new(
-            content.min_x(),
-            area.max_y(),
-            content.size.width,
-            (content.size.height - search_h - radius).max(0.0),
+            (content.min_x(), area.max_y()),
+            (content.size.width, (content.size.height - search_h - radius).max(0.0)),
         );
         self.search.set_bounds(area, list, scale);
         self.view.set_bounds(list, scale);

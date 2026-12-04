@@ -59,7 +59,7 @@ impl Canvas {
     }
 
     /// `color` at `alpha` over the pixel.
-    fn blend(&mut self, x: i32, y: i32, color: Rgba, alpha: f32) {
+    fn blend(&mut self, (x, y): (i32, i32), color: Rgba, alpha: f32) {
         if alpha <= 0.0 || x < 0 || y < 0 || x >= self.width as i32 || y >= self.height as i32 {
             return;
         }
@@ -84,20 +84,20 @@ impl Canvas {
         for y in ya..yb {
             for x in xa..xb {
                 if let Some((color, alpha)) = shade(x as f32 + 0.5, y as f32 + 0.5) {
-                    self.blend(x, y, color, alpha);
+                    self.blend((x, y), color, alpha);
                 }
             }
         }
     }
 
     /// A filled disc.
-    pub fn disc(&mut self, cx: f32, cy: f32, r: f32, color: Rgba, alpha: f32) {
+    pub fn disc(&mut self, (cx, cy, r): (f32, f32, f32), (color, alpha): (Rgba, f32)) {
         let b = (cx - r - 1.0, cy - r - 1.0, cx + r + 1.0, cy + r + 1.0);
         self.each(b, |x, y| Some((color, alpha * coverage((x - cx).hypot(y - cy) - r))));
     }
 
     /// A soft glow: brightest in the middle, gone at `r`.
-    pub fn glow(&mut self, cx: f32, cy: f32, r: f32, color: Rgba, alpha: f32) {
+    pub fn glow(&mut self, (cx, cy, r): (f32, f32, f32), (color, alpha): (Rgba, f32)) {
         let b = (cx - r, cy - r, cx + r, cy + r);
         self.each(b, |x, y| {
             let d = (x - cx).hypot(y - cy) / r.max(0.5);
@@ -111,11 +111,9 @@ impl Canvas {
     /// A segment with round caps, `half` its half-thickness.
     pub fn capsule(
         &mut self,
-        (ax, ay): (f32, f32),
-        (bx, by): (f32, f32),
+        ((ax, ay), (bx, by)): ((f32, f32), (f32, f32)),
         half: f32,
-        color: Rgba,
-        alpha: f32,
+        (color, alpha): (Rgba, f32),
     ) {
         let pad = half + 1.0;
         let b = (ax.min(bx) - pad, ay.min(by) - pad, ax.max(bx) + pad, ay.max(by) + pad);
@@ -132,11 +130,8 @@ impl Canvas {
     /// place in it (-1..1 on both axes).
     pub fn ellipse(
         &mut self,
-        (cx, cy): (f32, f32),
-        (rx, ry): (f32, f32),
-        angle: f32,
-        alpha: f32,
-        shade: impl Fn(f32, f32) -> Rgba,
+        ((cx, cy), (rx, ry), angle): ((f32, f32), (f32, f32), f32),
+        (alpha, shade): (f32, impl Fn(f32, f32) -> Rgba),
     ) {
         let r = rx.max(ry) + 1.0;
         let (sin, cos) = angle.sin_cos();
@@ -192,7 +187,7 @@ impl Canvas {
                 out.extend_from_slice(&[hint[0], hint[1], hint[2], 0]);
             } else {
                 let a = p[3];
-                out.extend_from_slice(&Rgba::new(p[0] / a, p[1] / a, p[2] / a, a).to_rgba8());
+                out.extend_from_slice(&Rgba::new((p[0] / a, p[1] / a, p[2] / a), a).to_rgba8());
             }
         }
         out

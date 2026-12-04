@@ -9,7 +9,11 @@ use kernel::{Point, Rect, Rgba};
 use super::scene::{self, Anchor, Line, Scene, Seg, Text};
 use super::{Look, Measure, label_texts, text_size};
 
-pub(crate) fn text(at: Point, s: &str, size: f32, color: Rgba, anchor: Anchor, bold: bool) -> Text {
+pub(crate) fn text(
+    (at, s): (Point, &str),
+    (size, color, bold): (f32, Rgba, bool),
+    anchor: Anchor,
+) -> Text {
     Text {
         at,
         text: s.to_owned(),
@@ -25,7 +29,7 @@ pub(crate) fn text(at: Point, s: &str, size: f32, color: Rgba, anchor: Anchor, b
 
 /// An arc of the circle around `c` from angle `a0` to `a1` (radians, clockwise from
 /// the right), as cubics.
-pub(crate) fn arc(c: Point, r: f32, a0: f32, a1: f32, segs: &mut Vec<Seg>) {
+pub(crate) fn arc((c, r): (Point, f32), (a0, a1): (f32, f32), segs: &mut Vec<Seg>) {
     let steps = ((a1 - a0).abs() / std::f32::consts::FRAC_PI_2).ceil().max(1.0) as usize;
     let step = (a1 - a0) / steps as f32;
     let k = 4.0 / 3.0 * (step / 4.0).tan();
@@ -55,7 +59,7 @@ pub fn pie(p: &Pie, look: &Look, measure: &mut dyn Measure) -> Scene {
         let sweep = share * std::f32::consts::TAU;
         let mut segs =
             vec![Seg::Move(c), Seg::Line(Point::new(c.x + r * a.cos(), c.y + r * a.sin()))];
-        arc(c, r, a, a + sweep, &mut segs);
+        arc((c, r), (a, a + sweep), &mut segs);
         segs.push(Seg::Close);
         let fill = color(i).mix(look.background, 0.15);
         scene.path(segs, Some(fill), Some(Line::solid(look.background, 2.0)));
@@ -63,7 +67,7 @@ pub fn pie(p: &Pie, look: &Look, measure: &mut dyn Measure) -> Scene {
             let mid = a + sweep / 2.0;
             let at = Point::new(c.x + r * 0.62 * mid.cos(), c.y + r * 0.62 * mid.sin());
             let label = format!("{:.0}%", share * 100.0);
-            scene.text(text(at, &label, size * 0.9, look.background, Anchor::Middle, true));
+            scene.text(text((at, &label), (size * 0.9, look.background, true), Anchor::Middle));
         }
         a += sweep;
     }
@@ -75,15 +79,17 @@ pub fn pie(p: &Pie, look: &Look, measure: &mut dyn Measure) -> Scene {
     for (i, (name, v)) in p.slices.iter().enumerate() {
         let y = ly + row * i as f32;
         scene.rect(
-            Rect::new(lx, y - 7.0, 14.0, 14.0),
-            3.0,
-            Some(color(i).mix(look.background, 0.15)),
-            None,
+            (Rect::new((lx, y - 7.0), (14.0, 14.0)), 3.0),
+            (Some(color(i).mix(look.background, 0.15)), None),
         );
         let label =
             if p.show_data { format!("{name} [{}]", trim_number(*v)) } else { name.clone() };
-        let w = text_size(measure, &label, size, false).0;
-        scene.text(text(Point::new(lx + 22.0, y), &label, size, look.text, Anchor::Start, false));
+        let w = text_size(measure, &label, (size, false)).0;
+        scene.text(text(
+            (Point::new(lx + 22.0, y), &label),
+            (size, look.text, false),
+            Anchor::Start,
+        ));
         right = right.max(lx + 22.0 + w);
     }
     scene.width = right + 4.0;
@@ -103,7 +109,8 @@ pub fn gantt(g: &Gantt, look: &Look, measure: &mut dyn Measure) -> Scene {
     let row = bar_h + 8.0;
     let top = 4.0;
     let left =
-        g.sections.iter().map(|s| text_size(measure, s, small, true).0).fold(0.0, f32::max) + 24.0;
+        g.sections.iter().map(|s| text_size(measure, s, (small, true)).0).fold(0.0, f32::max)
+            + 24.0;
     let (t0, t1) = g
         .tasks
         .iter()
@@ -117,13 +124,13 @@ pub fn gantt(g: &Gantt, look: &Look, measure: &mut dyn Measure) -> Scene {
     let width = 760.0f32;
     let x = |t: f64| left + ((t - t0) / span) as f32 * width;
     let body_h = g.tasks.len() as f32 * row;
-    let body = Rect::new(left, top, width, body_h);
+    let body = Rect::new((left, top), (width, body_h));
     // Sections' bands (each task row in its section's color).
     for (i, t) in g.tasks.iter().enumerate() {
         let y = top + i as f32 * row;
         let s = t.section.unwrap_or(0);
         let band = look.series[s % look.series.len()].with_alpha(0.07);
-        scene.rect(Rect::new(0.0, y, left + width, row), 0.0, Some(band), None);
+        scene.rect((Rect::new((0.0, y), (left + width, row)), 0.0), (Some(band), None));
     }
     for (s, name) in g.sections.iter().enumerate() {
         let rows: Vec<usize> = g
@@ -135,7 +142,7 @@ pub fn gantt(g: &Gantt, look: &Look, measure: &mut dyn Measure) -> Scene {
             .collect();
         let (Some(&a), Some(&b)) = (rows.first(), rows.last()) else { continue };
         let mid = top + (a + b + 1) as f32 * row / 2.0;
-        scene.text(text(Point::new(8.0, mid), name, small, look.text, Anchor::Start, true));
+        scene.text(text((Point::new(8.0, mid), name), (small, look.text, true), Anchor::Start));
     }
     // The axis: a tick every round interval, about eight of them.
     let steps = [
@@ -165,12 +172,9 @@ pub fn gantt(g: &Gantt, look: &Look, measure: &mut dyn Measure) -> Scene {
         );
         let label = gantt::format_time(t, &format);
         scene.text(text(
-            Point::new(tx, top + body_h + size),
-            &label,
-            small * 0.92,
-            look.muted,
+            (Point::new(tx, top + body_h + size), &label),
+            (small * 0.92, look.muted, false),
             Anchor::Middle,
-            false,
         ));
         t += step;
     }
@@ -204,42 +208,37 @@ pub fn gantt(g: &Gantt, look: &Look, measure: &mut dyn Measure) -> Scene {
                 Some(Line::solid(stroke, 1.3)),
             );
             scene.text(text(
-                Point::new(c.x + h + 6.0, c.y),
-                &task.name,
-                small,
-                look.text,
+                (Point::new(c.x + h + 6.0, c.y), &task.name),
+                (small, look.text, false),
                 Anchor::Start,
-                false,
             ));
             continue;
         }
-        let r = Rect::new(x0, y, (x1 - x0).max(2.0), bar_h);
+        let r = Rect::new((x0, y), ((x1 - x0).max(2.0), bar_h));
         scene.rect(
-            r,
-            4.0,
-            Some(fill),
-            Some(Line::solid(stroke, if task.active || task.crit { 1.6 } else { 1.0 })),
+            (r, 4.0),
+            (
+                Some(fill),
+                Some(Line::solid(stroke, if task.active || task.crit { 1.6 } else { 1.0 })),
+            ),
         );
-        let w = text_size(measure, &task.name, small, false).0;
+        let w = text_size(measure, &task.name, (small, false)).0;
         let color = if task.done { look.muted } else { look.text };
         if w + 12.0 <= r.size.width {
-            scene.text(text(r.center(), &task.name, small, color, Anchor::Middle, false));
+            scene.text(text((r.center(), &task.name), (small, color, false), Anchor::Middle));
         } else {
             scene.text(text(
-                Point::new(r.max_x() + 6.0, r.center().y),
-                &task.name,
-                small,
-                color,
+                (Point::new(r.max_x() + 6.0, r.center().y), &task.name),
+                (small, color, false),
                 Anchor::Start,
-                false,
             ));
         }
     }
-    scene.rect(body, 0.0, None, Some(Line::solid(look.group_stroke, 1.0)));
+    scene.rect((body, 0.0), (None, Some(Line::solid(look.group_stroke, 1.0))));
     let names_right = g
         .tasks
         .iter()
-        .map(|t| x(t.end) + 12.0 + text_size(measure, &t.name, small, false).0)
+        .map(|t| x(t.end) + 12.0 + text_size(measure, &t.name, (small, false)).0)
         .fold(left + width, f32::max);
     scene.width = names_right + 4.0;
     scene.height = top + body_h + size * 2.0;
@@ -269,35 +268,34 @@ pub fn timeline(t: &Timeline, look: &Look, measure: &mut dyn Measure) -> Scene {
             .collect();
         let (Some(&a), Some(&b)) = (cols.first(), cols.last()) else { continue };
         let r = Rect::new(
-            a as f32 * (col + gap),
-            top,
-            (b - a + 1) as f32 * (col + gap) - gap,
-            section_h - 4.0,
+            (a as f32 * (col + gap), top),
+            ((b - a + 1) as f32 * (col + gap) - gap, section_h - 4.0),
         );
-        scene.rect(r, 6.0, Some(color(s).mix(look.background, 0.55)), None);
-        label_texts(&mut scene, name, r.center(), size, look.text, true);
+        scene.rect((r, 6.0), (Some(color(s).mix(look.background, 0.55)), None));
+        label_texts(&mut scene, (name, r.center()), (size, look.text, true));
     }
     let mut bottom = period_top + period_h;
     let axis_y = period_top + period_h + 18.0;
     for (i, p) in t.periods.iter().enumerate() {
         let x0 = i as f32 * (col + gap);
         let tone = color(p.section.unwrap_or(i));
-        let r = Rect::new(x0, period_top, col, period_h);
-        scene.rect(r, 6.0, Some(tone.mix(look.background, 0.25)), None);
-        label_texts(&mut scene, &p.name, r.center(), size, look.background, true);
+        let r = Rect::new((x0, period_top), (col, period_h));
+        scene.rect((r, 6.0), (Some(tone.mix(look.background, 0.25)), None));
+        label_texts(&mut scene, (&p.name, r.center()), (size, look.background, true));
         let cx = r.center().x;
         let mut y = axis_y + 14.0;
         for e in &p.events {
-            let wrapped = wrap(measure, e, small, col - 16.0);
-            let (_, h) = text_size(measure, &wrapped, small, false);
-            let er = Rect::new(x0 + 4.0, y, col - 8.0, h + 14.0);
+            let wrapped = wrap(measure, e, (small, col - 16.0));
+            let (_, h) = text_size(measure, &wrapped, (small, false));
+            let er = Rect::new((x0 + 4.0, y), (col - 8.0, h + 14.0));
             scene.rect(
-                er,
-                5.0,
-                Some(tone.mix(look.background, 0.82)),
-                Some(Line::solid(tone.mix(look.background, 0.4), 1.0)),
+                (er, 5.0),
+                (
+                    Some(tone.mix(look.background, 0.82)),
+                    Some(Line::solid(tone.mix(look.background, 0.4), 1.0)),
+                ),
             );
-            label_texts(&mut scene, &wrapped, er.center(), small, look.text, false);
+            label_texts(&mut scene, (&wrapped, er.center()), (small, look.text, false));
             y = er.max_y() + 8.0;
         }
         if !p.events.is_empty() {
@@ -321,12 +319,8 @@ pub fn timeline(t: &Timeline, look: &Look, measure: &mut dyn Measure) -> Scene {
     );
     scene::head(
         &mut scene,
-        Point::new(width - 10.0, axis_y),
-        Point::new(width + 6.0, axis_y),
-        scene::HeadKind::Arrow,
-        10.0,
-        look.line,
-        look.background,
+        (Point::new(width - 10.0, axis_y), Point::new(width + 6.0, axis_y)),
+        (scene::HeadKind::Arrow, 10.0, look.line, look.background),
     );
     scene.width = width + 8.0;
     scene.height = bottom;
@@ -334,7 +328,7 @@ pub fn timeline(t: &Timeline, look: &Look, measure: &mut dyn Measure) -> Scene {
 }
 
 /// `s` with new lines where it's wider than `width`.
-pub fn wrap(measure: &mut dyn Measure, s: &str, size: f32, width: f32) -> String {
+pub fn wrap(measure: &mut dyn Measure, s: &str, (size, width): (f32, f32)) -> String {
     let mut out = String::new();
     for line in s.lines() {
         let mut current = String::new();

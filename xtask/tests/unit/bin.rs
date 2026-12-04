@@ -47,19 +47,19 @@ fn only_the_app_builds_on_its_screens() {
 #[test]
 fn a_module_uses_only_the_infrastructure_it_is_allowed() {
     let packages = vec![
-        pkg("pty", "infra", &[]),
+        pkg("lsp-client", "infra", &[]),
         pkg("fs-local", "infra", &[]),
         pkg("process", "infra-shared", &[]),
-        pkg("db-postgres", "infra", &[]),
-        pkg("terminal-panel", "module", &[("pty", true), ("fs-local", true)]),
-        pkg("quality", "module", &[("process", true), ("pty", true)]),
-        pkg("structure", "module", &[("db-postgres", true)]),
-        pkg("app", "app", &[("db-postgres", true), ("pty", true)]),
+        pkg("history-fs", "infra", &[]),
+        pkg("language-servers", "module", &[("lsp-client", true), ("fs-local", true)]),
+        pkg("quality", "module", &[("process", true), ("lsp-client", true)]),
+        pkg("structure", "module", &[("history-fs", true)]),
+        pkg("app", "app", &[("history-fs", true), ("lsp-client", true)]),
     ];
     let found = find_violations(&packages, &rules());
     assert_eq!(found.len(), 2, "{found:?}");
-    assert!(found.iter().any(|v| v.starts_with("quality ") && v.contains("pty")));
-    assert!(found.iter().any(|v| v.starts_with("structure ") && v.contains("db-postgres")));
+    assert!(found.iter().any(|v| v.starts_with("quality ") && v.contains("lsp-client")));
+    assert!(found.iter().any(|v| v.starts_with("structure ") && v.contains("history-fs")));
 }
 
 /// The release's date: days since 1970 as a calendar date, leap years included.

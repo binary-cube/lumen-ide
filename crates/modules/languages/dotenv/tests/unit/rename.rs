@@ -1,6 +1,6 @@
 use super::*;
 use crate::catalog::Catalog;
-use crate::fixture::{Project, TempDir, language_of, register_reads, wait_until};
+use crate::fixture::{Project, TempDir, joined, language_of, wait_until};
 use refactor::application::plan_rename;
 
 /// A project with a `.env` file, PHP and YAML reading its key, and a comment naming it.
@@ -16,7 +16,6 @@ fn project() -> Project {
 
 /// The context at `needle` in `relative` (its text from disk), the project's catalog read.
 fn context_at(project: &Arc<Project>, relative: &str, needle: &str) -> Option<RenameContext> {
-    register_reads();
     // Composer's, as PHP's module says.
     kernel::paths::register(kernel::ProjectDirs {
         dependencies: &["vendor"],
@@ -24,7 +23,7 @@ fn context_at(project: &Arc<Project>, relative: &str, needle: &str) -> Option<Re
     });
     let root = project.dir.path().to_path_buf();
     let id = kernel::ProjectId::new();
-    let catalog = Catalog::new(root.clone(), language_of(), Arc::new(|| {}));
+    let catalog = Catalog::new((root.clone(), language_of()), (joined(), Arc::new(|| {})));
     wait_until(|| !catalog.busy());
     let _kept = catalog::keep(id, catalog);
     let path = root.join(relative);
@@ -40,12 +39,12 @@ fn context_at(project: &Arc<Project>, relative: &str, needle: &str) -> Option<Re
         text: &text,
         offset: text.find(needle)? + 1,
     };
-    Keys.rename_context(&at)
+    Keys(joined()).rename_context(&at)
 }
 
 /// The places a plan finds: (file, line text) of each occurrence.
 fn places(context: &RenameContext) -> Vec<(String, String)> {
-    let plan = plan_rename(&context.target, &*context.sources, &*context.resolver, &|| false);
+    let plan = plan_rename(&context.target, (&*context.sources, &*context.resolver, &|| false));
     let root = context.sources.root().unwrap().to_path_buf();
     plan.files
         .iter()

@@ -9,7 +9,6 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::mpsc::Receiver;
 
 use kernel::{Point, Rect};
 use render_api::Quad;
@@ -19,11 +18,13 @@ use ui_components::{
 };
 use ui_kit::draw_text;
 
+use crate::application::diagram_picture::{DiagramPicture, Export, PictureMessage};
 use crate::diagrams::text_items;
 use crate::jobs::{self, Jobs};
 use crate::layout::Item;
+use crate::mermaid::Look;
 use crate::mermaid::scene::{self, Scene};
-use crate::mermaid::{self as mm, Look};
+use reactive::{Handoff, Seen, Store};
 
 /// The modal's virtual extension (its view's kind).
 pub const EXTENSION: &str = "view-markdown-diagram";
@@ -57,15 +58,6 @@ impl ViewerProvider for DiagramProvider {
     }
 }
 
-/// What a copy or a save waits for: the pixels (made on the pool).
-enum Export {
-    CopyPng,
-    SavePng(PathBuf),
-}
-
-/// The picture of a diagram for the clipboard or a file: its size, its pixels, its PNG.
-type Picture = Option<(u32, u32, Vec<u8>, Vec<u8>)>;
-
 #[derive(Default)]
 pub struct DiagramView {
     request: Option<DiagramRequest>,
@@ -75,13 +67,13 @@ pub struct DiagramView {
     /// The last scale whose tiles in view were all there (shown, stretched, while the
     /// zoom's are made).
     shown_k: Option<f32>,
-    export: Option<(Export, Receiver<Picture>)>,
+    /// Its picture made and its files written (its model), the picture taken once.
+    picture: Store<DiagramPicture>,
+    made_seen: Seen,
     /// A save asked for: the format the chosen path gets.
     saving: Option<bool>,
     action: Option<ViewerAction>,
     notifications: Vec<workbench_model::Notification>,
-    /// Files being written on the pool: what each says once done.
-    writing: Vec<Receiver<workbench_model::Notification>>,
     wake: Option<Arc<dyn Fn() + Send + Sync>>,
 }
 
@@ -94,27 +86,24 @@ impl DiagramView {
     }
 
     fn bounds(&self) -> Rect {
-        self.scene().map_or(Rect::default(), |s| Rect::new(0.0, 0.0, s.width, s.height))
+        self.scene().map_or(Rect::default(), |s| Rect::new((0.0, 0.0), (s.width, s.height)))
     }
 
     /// The picture made on the pool (2× the diagram), for the clipboard or a file.
     fn export(&mut self, export: Export) {
         let (Some(scene), Some(look)) = (self.scene().cloned(), self.look.clone()) else { return };
-        let (tx, rx) = std::sync::mpsc::channel();
-        let wake = self.wake.clone();
-        kernel::work::run(jobs::RENDER_THREAD, move || {
-            let _ = tx.send(mm::picture(&scene, &look, 2.0));
-            if let Some(wake) = wake {
-                wake();
-            }
-        });
-        self.export = Some((export, rx));
+        self.picture.set_waker(&self.wake);
+        self.picture.send(PictureMessage::Make(Box::new((export, scene, look))));
+        self.picture.drain();
     }
 
     fn take_export(&mut self) -> bool {
-        let Some((_, rx)) = &self.export else { return false };
-        let Ok(picture) = rx.try_recv() else { return false };
-        let Some((export, _)) = self.export.take() else { return false };
+        self.picture.drain();
+        if !self.made_seen.changed(self.picture.model().made.stamp()) {
+            return false;
+        }
+        let made = self.picture.model().made.get().as_ref().and_then(Handoff::take);
+        let Some((export, picture)) = made else { return false };
         let Some((w, h, rgba, png)) = picture else { return true };
         match export {
             Export::CopyPng => {
@@ -127,47 +116,25 @@ impl DiagramView {
                     "markdown.diagram_copied",
                 )));
             }
-            Export::SavePng(path) => self.write(&path, &png),
+            Export::SavePng(path) => self.write(&path, png),
         }
         true
     }
 
     /// `bytes` written to `path` on the pool (never the UI thread's disk), told once done.
-    fn write(&mut self, path: &Path, bytes: &[u8]) {
-        let (path, bytes, wake) = (path.to_path_buf(), bytes.to_vec(), self.wake.clone());
-        let (tx, rx) = std::sync::mpsc::channel();
-        kernel::work::run(jobs::RENDER_THREAD, move || {
-            let note = match std::fs::write(&path, &bytes) {
-                Ok(()) => workbench_model::Notification::success(i18n::tr!(
-                    "markdown.diagram_saved",
-                    path = path.display().to_string()
-                )),
-                Err(e) => {
-                    workbench_model::Notification::error(i18n::t("markdown.diagram_not_saved"))
-                        .with_detail(e.to_string())
-                }
-            };
-            let _ = tx.send(note);
-            if let Some(wake) = wake {
-                wake();
-            }
-        });
-        self.writing.push(rx);
+    fn write(&mut self, path: &Path, bytes: Vec<u8>) {
+        self.picture.set_waker(&self.wake);
+        self.picture.send(PictureMessage::Write(path.to_path_buf(), bytes));
+        self.picture.drain();
     }
 
-    /// The files written meanwhile: their notes (a worker gone without one ends its wait).
+    /// The files written meanwhile: their notes.
     fn take_written(&mut self) -> bool {
-        let before = self.writing.len();
-        let notes = &mut self.notifications;
-        self.writing.retain(|rx| match rx.try_recv() {
-            Ok(note) => {
-                notes.push(note);
-                false
-            }
-            Err(std::sync::mpsc::TryRecvError::Empty) => true,
-            Err(std::sync::mpsc::TryRecvError::Disconnected) => false,
-        });
-        self.writing.len() != before
+        self.picture.drain();
+        let notes = self.picture.model().take_notes();
+        let any = !notes.is_empty();
+        self.notifications.extend(notes);
+        any
     }
 
     fn svg(&self) -> Option<String> {
@@ -202,6 +169,10 @@ fn file_stem(title: Option<&str>) -> String {
 }
 
 impl Viewer for DiagramView {
+    fn modal(&self) -> Option<&dyn ui_components::ModalView> {
+        Some(self)
+    }
+
     fn set_data(&mut self, data: &dyn std::any::Any) {
         if let Some(request) = data.downcast_ref::<DiagramRequest>() {
             self.request = Some(request.clone());
@@ -210,101 +181,8 @@ impl Viewer for DiagramView {
         }
     }
 
-    fn memory(&self) -> ui_components::ViewMemory {
-        let gpu = self.tiles.values().flat_map(|t| t.iter()).map(|(i, _)| i.gpu_memory()).sum();
-        let ram = self.scene().map_or(0, |s| s.memory() as u64);
-        ui_components::ViewMemory { ram, gpu }
-    }
-
-    fn key_hints(&self) -> Vec<(Vec<&'static str>, String)> {
-        vec![
-            (vec!["0"], i18n::t("markdown.diagram_fit")),
-            (vec!["1"], "100%".to_owned()),
-            (vec!["⌘C"], i18n::t("markdown.diagram_copy_png")),
-        ]
-    }
-
-    fn modal_icon(&self) -> Option<&'static str> {
-        Some("graph")
-    }
-
     fn paint(&mut self, ctx: ViewerPaint<'_>) {
-        self.wake.clone_from(&ctx.waker);
-        self.tiles.set_waker(ctx.waker.clone());
-        self.tiles.poll();
-        self.take_export();
-        let palette = ctx.palette;
-        if self.look.as_ref().is_none_or(|l| *l != Look::of(palette)) {
-            self.look = Some(Look::of(palette));
-        }
-        let b = ctx.bounds;
-        self.viewport.bounds = b;
-        self.viewport.scale = ctx.scale;
-        let layer = ctx.scene.push_layer(Some(b));
-        layer.quad(Quad::filled(b, palette.editor_background));
-        let Some(scene) = self.scene().cloned() else { return };
-        if self.viewport.fit_pending {
-            let bounds = self.bounds();
-            self.viewport.fit(bounds, None, MIN_ZOOM, 1.5);
-        }
-        ui_components::diagram::dot_grid(
-            layer,
-            palette,
-            b,
-            self.viewport.to_screen(Point::new(0.0, 0.0)),
-            self.viewport.k(),
-        );
-        let k = self.viewport.k();
-        // The shapes in tiles made for this zoom (rounded to an eighth), only those in view;
-        // the last complete ones stretched under them meanwhile.
-        let kb = ((k * 8.0).round() / 8.0).max(0.125);
-        let origin = self.viewport.to_screen(Point::new(0.0, 0.0));
-        let base = jobs::key(&(Arc::as_ptr(&scene) as usize,));
-        let view = self.viewport.area();
-        if let Some(prev) = self.shown_k.filter(|p| (*p - kb).abs() > f32::EPSILON) {
-            let at = crate::tiles::Placement {
-                origin,
-                stretch: k / prev,
-                view,
-                margin: 0.0,
-                fetch: false,
-            };
-            crate::tiles::draw(
-                layer,
-                &mut self.tiles,
-                &scene,
-                prev,
-                jobs::key(&(base, prev.to_bits())),
-                at,
-            );
-        }
-        let at =
-            crate::tiles::Placement { origin, stretch: k / kb, view, margin: 256.0, fetch: true };
-        if crate::tiles::draw(
-            layer,
-            &mut self.tiles,
-            &scene,
-            kb,
-            jobs::key(&(base, kb.to_bits())),
-            at,
-        ) {
-            self.shown_k = Some(kb);
-        }
-        crate::budget::frame_done(crate::budget::GPU_BUDGET);
-        let look = self.look.clone().unwrap_or_else(|| Look::of(palette));
-        for item in text_items(&scene, &look, origin, k, ctx.text) {
-            if let Item::Text { x, baseline, text, font, color } = item {
-                if baseline + font.size < b.min_y() || baseline - font.size > b.max_y() {
-                    continue;
-                }
-                let shaped = ctx.text.shape_line(&text, &font);
-                draw_text(layer, &shaped, x, baseline, color);
-            }
-        }
-    }
-
-    fn is_loading(&self) -> bool {
-        self.tiles.loading() || self.export.is_some()
+        self.paint_view(ctx);
     }
 
     fn poll(&mut self) -> bool {
@@ -316,21 +194,9 @@ impl Viewer for DiagramView {
         true
     }
 
-    fn zoom(&mut self, factor: f32, at: Point) -> bool {
-        self.viewport.zoom_at(factor, at, MIN_ZOOM, MAX_ZOOM)
-    }
-
-    fn zoom_level(&self) -> Option<f32> {
-        Some(self.viewport.zoom)
-    }
-
-    fn reset_zoom(&mut self) -> bool {
-        self.viewport.reset_zoom(MIN_ZOOM, MAX_ZOOM)
-    }
-
     fn press(&mut self, p: Point, clicks: u32) -> Option<ViewerAction> {
         if clicks >= 2 {
-            self.viewport.zoom_at(1.6, p, MIN_ZOOM, MAX_ZOOM);
+            self.viewport.zoom_at(1.6, p, (MIN_ZOOM, MAX_ZOOM));
             return None;
         }
         self.viewport.press(p);
@@ -349,17 +215,17 @@ impl Viewer for DiagramView {
         match key {
             '0' => {
                 let bounds = self.bounds();
-                self.viewport.fit(bounds, None, MIN_ZOOM, MAX_ZOOM);
+                self.viewport.fit(bounds, None, (MIN_ZOOM, MAX_ZOOM));
                 true
             }
             '1' => self.viewport.reset_zoom(MIN_ZOOM, MAX_ZOOM),
             '+' | '=' => {
                 let c = self.viewport.visible().center();
-                self.viewport.zoom_at(1.25, c, MIN_ZOOM, MAX_ZOOM)
+                self.viewport.zoom_at(1.25, c, (MIN_ZOOM, MAX_ZOOM))
             }
             '-' => {
                 let c = self.viewport.visible().center();
-                self.viewport.zoom_at(0.8, c, MIN_ZOOM, MAX_ZOOM)
+                self.viewport.zoom_at(0.8, c, (MIN_ZOOM, MAX_ZOOM))
             }
             _ => false,
         }
@@ -376,7 +242,7 @@ impl Viewer for DiagramView {
                 Some(true) => self.export(Export::SavePng(path)),
                 Some(false) => {
                     if let Some(svg) = self.svg() {
-                        self.write(&path, svg.as_bytes());
+                        self.write(&path, svg.into_bytes());
                     }
                 }
                 None => {}
@@ -386,16 +252,40 @@ impl Viewer for DiagramView {
         run_menu(self, id)
     }
 
-    fn selected_text(&self) -> Option<String> {
-        None
-    }
-
     fn take_action(&mut self) -> Option<ViewerAction> {
         self.action.take()
     }
 
     fn take_notifications(&mut self) -> Vec<workbench_model::Notification> {
         std::mem::take(&mut self.notifications)
+    }
+
+    fn modal_mut(&mut self) -> Option<&mut dyn ui_components::ModalView> {
+        Some(self)
+    }
+
+    fn upkeep(&self) -> Option<&dyn ui_components::Upkeep> {
+        Some(self)
+    }
+
+    fn upkeep_mut(&mut self) -> Option<&mut dyn ui_components::Upkeep> {
+        Some(self)
+    }
+
+    fn zoomable(&self) -> Option<&dyn ui_components::Zoomable> {
+        Some(self)
+    }
+
+    fn zoomable_mut(&mut self) -> Option<&mut dyn ui_components::Zoomable> {
+        Some(self)
+    }
+
+    fn selecting(&self) -> Option<&dyn ui_components::Selecting> {
+        Some(self)
+    }
+
+    fn selecting_mut(&mut self) -> Option<&mut dyn ui_components::Selecting> {
+        Some(self)
     }
 }
 
@@ -449,7 +339,7 @@ impl DiagramView {
 
     /// What the view asked for meanwhile (a copy).
     pub fn waiting(&self) -> bool {
-        self.export.is_some() || !self.writing.is_empty()
+        self.picture.model().waiting()
     }
 
     pub fn set_waker(&mut self, wake: Option<Arc<dyn Fn() + Send + Sync>>) {
@@ -464,6 +354,8 @@ impl DiagramView {
     }
 }
 
+mod capabilities;
+mod paint;
 #[cfg(test)]
 #[path = "../tests/unit/view.rs"]
 mod tests;

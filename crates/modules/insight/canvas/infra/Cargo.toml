@@ -1,0 +1,20 @@
+[package]
+name = "canvas-infra"
+description = "The canvas module's infrastructure: the project's sources read from the local disk, implementing its domain's port."
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+workbench-model.workspace = true
+workspace.workspace = true
+canvas-domain.workspace = true
+
+[dev-dependencies]
+kernel.workspace = true
+
+[lints]
+workspace = true

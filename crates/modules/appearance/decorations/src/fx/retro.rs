@@ -48,7 +48,7 @@ impl CrtPainter {
         }
         let color = e.colors.first().copied().unwrap_or(Rgba::BLACK);
         let (period, thick) = scanline_pitch(e, scale);
-        self.lines = Some(image(art::scanlines(period, thick, (480 / period).max(1), color)));
+        self.lines = Some(image(art::scanlines((period, thick), ((480 / period).max(1), color))));
         self.strips = if curved {
             let shade = theming::decorations::GlowSpec {
                 style: theming::decorations::GlowStyle::Vignette,
@@ -69,19 +69,19 @@ impl CrtPainter {
         let reach = Self::reach(e, f.scale).min(w.size.width / 3.0);
         // Where the lines and the glitch show: the whole window, or the edges' shade.
         let sides = [
-            Rect::new(w.min_x(), w.min_y(), reach, w.size.height),
-            Rect::new(w.max_x() - reach, w.min_y(), reach, w.size.height),
+            Rect::new((w.min_x(), w.min_y()), (reach, w.size.height)),
+            Rect::new((w.max_x() - reach, w.min_y()), (reach, w.size.height)),
         ];
         if curved {
             let rects = [
-                Rect::new(w.min_x(), w.min_y(), w.size.width, reach),
-                Rect::new(w.min_x(), w.max_y() - reach, w.size.width, reach),
+                Rect::new((w.min_x(), w.min_y()), (w.size.width, reach)),
+                Rect::new((w.min_x(), w.max_y() - reach), (w.size.width, reach)),
                 sides[0],
                 sides[1],
             ];
             for (strip, r) in self.strips.iter().zip(rects) {
                 if let Some(image) = strip {
-                    push(layer, image, r, (e.opacity * 2.5).min(1.0));
+                    push(layer, (image, r), (e.opacity * 2.5).min(1.0));
                 }
             }
         }
@@ -94,13 +94,12 @@ impl CrtPainter {
                     for side in sides {
                         push(
                             layer,
-                            lines,
-                            Rect::new(side.min_x(), y, side.size.width, tile),
+                            (lines, Rect::new((side.min_x(), y), (side.size.width, tile))),
                             opacity,
                         );
                     }
                 } else {
-                    push(layer, lines, Rect::new(w.min_x(), y, w.size.width, tile), opacity);
+                    push(layer, (lines, Rect::new((w.min_x(), y), (w.size.width, tile))), opacity);
                 }
                 y += tile;
             }
@@ -128,10 +127,10 @@ impl CrtPainter {
                 for side in sides {
                     layer
                         .quads
-                        .push(Quad::filled(Rect::new(side.min_x(), y, side.size.width, h), c));
+                        .push(Quad::filled(Rect::new((side.min_x(), y), (side.size.width, h)), c));
                 }
             } else {
-                layer.quads.push(Quad::filled(Rect::new(w.min_x(), y, w.size.width, h), c));
+                layer.quads.push(Quad::filled(Rect::new((w.min_x(), y), (w.size.width, h)), c));
             }
         };
         for j in 0..3 {
@@ -199,14 +198,14 @@ pub fn paint_glitch(e: &EffectSpec, f: &FxFrame<'_>, layer: &mut Layer) {
         let jump = (hash(seed + 2 + step * 101) - 0.5) * 2.0 * (8.0 + 40.0 * e.size) * f.scale;
         let jump = jump.round();
         let mut bar = |x: f32, width: f32| {
-            layer.quads.push(Quad::filled(Rect::new(x, y, width, h), first.with_alpha(a)));
+            layer.quads.push(Quad::filled(Rect::new((x, y), (width, h)), first.with_alpha(a)));
             layer.quads.push(Quad::filled(
-                Rect::new(x + split, y + (split / 2.0).round(), width, h),
+                Rect::new((x + split, y + (split / 2.0).round()), (width, h)),
                 second.with_alpha(a),
             ));
             if hash(seed + 3) > 0.5 {
                 layer.quads.push(Quad::filled(
-                    Rect::new(x, (y + h / 2.0).round(), width, thin),
+                    Rect::new((x, (y + h / 2.0).round()), (width, thin)),
                     bright.with_alpha(a * 0.6),
                 ));
             }
@@ -270,7 +269,11 @@ pub enum RainAt {
     Gone,
 }
 
-pub fn streak_at(s: &Streak, e: &EffectSpec, window: Rect, scale: f32, time: f32) -> RainAt {
+pub fn streak_at(
+    (s, e): (&Streak, &EffectSpec),
+    (window, scale): (Rect, f32),
+    time: f32,
+) -> RainAt {
     let speed = (450.0 + 1100.0 * e.speed) * scale * s.rate;
     let length = ((24.0 + 90.0 * e.size) * scale * s.length).round();
     let fall = window.size.height / speed;
@@ -302,9 +305,9 @@ impl NeonRainPainter {
         let floor = (3.0 * f.scale).round();
         for s in &self.streaks {
             let base = e.colors.get(usize::from(s.color)).copied().unwrap_or(Rgba::WHITE);
-            match streak_at(s, e, f.window, f.scale, f.time) {
+            match streak_at((s, e), (f.window, f.scale), f.time) {
                 RainAt::Falling { head, length } => {
-                    let r = Rect::new(head.x - 2.0 * line, head.y - length, 5.0 * line, length);
+                    let r = Rect::new((head.x - 2.0 * line, head.y - length), (5.0 * line, length));
                     if hidden(&r, f.covered) {
                         continue;
                     }
@@ -314,20 +317,20 @@ impl NeonRainPainter {
                         let y = head.y - third * (k + 1.0);
                         let a = (e.opacity * 2.2 * strength).min(1.0);
                         layer.quads.push(Quad::filled(
-                            Rect::new(head.x, y, line, third),
+                            Rect::new((head.x, y), (line, third)),
                             base.with_alpha(a),
                         ));
                     }
                     if e.glow > 0.0 {
                         let a = (e.opacity * 0.5 * e.glow).min(1.0);
                         layer.quads.push(Quad::filled(
-                            Rect::new(head.x - line, head.y - third, 3.0 * line, third),
+                            Rect::new((head.x - line, head.y - third), (3.0 * line, third)),
                             base.with_alpha(a),
                         ));
                     }
                     let a = (e.opacity * (1.4 + 1.2 * e.glow)).min(1.0);
                     layer.quads.push(Quad::filled(
-                        Rect::new(head.x, head.y - 2.0 * line, line, 2.0 * line),
+                        Rect::new((head.x, head.y - 2.0 * line), (line, 2.0 * line)),
                         base.mix(Rgba::WHITE, 0.3 + 0.4 * e.glow).with_alpha(a),
                     ));
                 }
@@ -336,14 +339,15 @@ impl NeonRainPainter {
                     let fade = (1.0 - t) * (1.0 - t);
                     let y = at.y - floor;
                     let wide = ((4.0 + 26.0 * t) * f.scale * (0.6 + 0.8 * e.size)).round();
-                    let r = Rect::new(at.x - wide, y - 30.0 * f.scale, 2.0 * wide, 30.0 * f.scale);
+                    let r =
+                        Rect::new((at.x - wide, y - 30.0 * f.scale), (2.0 * wide, 30.0 * f.scale));
                     if hidden(&r, f.covered) {
                         continue;
                     }
                     // The reflection: a short line widening along the bottom.
                     let a = (e.opacity * 1.4 * fade * (0.6 + 0.4 * e.glow)).min(1.0);
                     layer.quads.push(Quad::filled(
-                        Rect::new((at.x - wide / 2.0).round(), y, wide, line),
+                        Rect::new(((at.x - wide / 2.0).round(), y), (wide, line)),
                         base.with_alpha(a),
                     ));
                     // A few drops jumping out and falling back.
@@ -361,7 +365,7 @@ impl NeonRainPainter {
                         let c = base
                             .mix(Rgba::WHITE, 0.3)
                             .with_alpha((e.opacity * 1.6 * fade).min(1.0));
-                        dot(layer, Point::new(px, py), 1.6 * line, c);
+                        dot(layer, (Point::new(px, py), 1.6 * line), c);
                     }
                 }
                 RainAt::Gone => {}
@@ -420,7 +424,7 @@ pub fn sign_cell(e: &EffectSpec, scale: f32) -> f32 {
 
 /// Where a sign stands: in its corner, clear of the top bar, the status bar and the tool
 /// strips' buttons (behind the side panels, where it shows through them).
-pub fn sign_rect(s: &Sign, e: &EffectSpec, window: Rect, scale: f32) -> Rect {
+pub fn sign_rect((s, e): (&Sign, &EffectSpec), (window, scale): (Rect, f32)) -> Rect {
     let cell = sign_cell(e, scale);
     let pad = (cell * 0.35).round();
     let gap = (cell * 0.15).round();
@@ -435,7 +439,7 @@ pub fn sign_rect(s: &Sign, e: &EffectSpec, window: Rect, scale: f32) -> Rect {
     } else {
         window.min_y() + (110.0 * scale).round()
     };
-    Rect::new(x.round(), y.round(), w, h)
+    Rect::new((x.round(), y.round()), (w, h))
 }
 
 /// How lit a sign is at `time`: steady, but now and then a short flicker.
@@ -499,7 +503,7 @@ impl HoloPainter {
         let gap = (cell * 0.15).round();
         let tube = (1.2 * f.scale).round().max(1.0);
         for s in &self.signs {
-            let r = sign_rect(s, e, f.window, f.scale);
+            let r = sign_rect((s, e), (f.window, f.scale));
             if hidden(&r, f.covered) {
                 continue;
             }
@@ -509,12 +513,10 @@ impl HoloPainter {
             if let Some(halo) = self.halos.get(usize::from(s.color)) {
                 let spread = cell * 0.9;
                 let bounds = Rect::new(
-                    r.min_x() - spread,
-                    r.min_y() - spread,
-                    r.size.width + 2.0 * spread,
-                    r.size.height + 2.0 * spread,
+                    (r.min_x() - spread, r.min_y() - spread),
+                    (r.size.width + 2.0 * spread, r.size.height + 2.0 * spread),
                 );
-                push(layer, halo, bounds, (a * 0.9 * e.glow).min(1.0));
+                push(layer, (halo, bounds), (a * 0.9 * e.glow).min(1.0));
             }
             // The frame: a neon tube round a faint pane.
             layer.quads.push(

@@ -1,0 +1,16 @@
+[package]
+name = "http-files"
+description = "The HTTP client's files on the local disk: read, written whole (through a temporary file), a response's head, the private environments kept out of the repository; implementing its domain's port."
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+http-client-domain.workspace = true
+files.workspace = true
+
+[lints]
+workspace = true

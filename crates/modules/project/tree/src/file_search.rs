@@ -10,8 +10,10 @@ use icons::{IconId, Icons};
 use kernel::{Point, Rect, Rgba};
 use render_api::Scene;
 use text_layout::{Font, FontFamily, TextSystem};
+use ui_components::Painter;
 use ui_components::control::Control;
 use ui_components::ds;
+use ui_components::ds::Pen;
 use ui_components::search_field::SearchField;
 use ui_components::{KeyReach, Palette, ViewerCursor, ViewerKey};
 use ui_kit::{centered_baseline, draw_icon, draw_text};
@@ -35,6 +37,9 @@ pub struct FileSearchStyle {
     pub field_height: f32,
     pub row_height: f32,
 }
+
+/// A file's icon and its color, by its name.
+type FileIconOf<'a> = &'a dyn Fn(&str) -> (IconId, Rgba);
 
 impl FileSearchStyle {
     pub fn from_palette(p: &Palette) -> Self {
@@ -102,10 +107,8 @@ impl FileSearch {
         let px = |v: f32| (v * scale).round();
         let h = px(self.style.field_height);
         self.field_rect = Rect::new(
-            area.min_x() + px(12.0),
-            area.min_y() + px(2.0),
-            (area.size.width - px(24.0)).max(0.0),
-            h,
+            (area.min_x() + px(12.0), area.min_y() + px(2.0)),
+            ((area.size.width - px(24.0)).max(0.0), h),
         );
     }
 
@@ -250,30 +253,26 @@ impl FileSearch {
     }
 
     /// The field: the app's search field (its caret while `focused`, × with text).
-    pub fn paint_field(
-        &mut self,
-        focused: bool,
-        icons: &Icons,
-        text: &mut TextSystem,
-        scene: &mut Scene,
-        palette: &Palette,
-    ) {
+    pub fn paint_field(&mut self, focused: bool, painter: Painter<'_>) {
+        let Painter { text, scene, palette, icons } = painter;
         if self.field_rect.size.width <= 0.0 {
             return;
         }
         let ctx = ui_components::ds::Ctx::new(palette, self.scale);
         let layer = scene.push_layer(Some(self.area));
         let placeholder = i18n::t("files.placeholder");
-        self.field.paint(layer, text, icons, &ctx, (self.field_rect, focused), &placeholder);
+        self.field.paint(
+            &mut Pen { layer, text, icons, ds: &ctx },
+            (self.field_rect, focused),
+            &placeholder,
+        );
     }
 
     /// The results, in the list area. `file_icon(name)` gives the file's icon and color.
     pub fn paint_results(
         &self,
-        icons: &Icons,
-        file_icon: &dyn Fn(&str) -> (IconId, Rgba),
-        text: &mut TextSystem,
-        scene: &mut Scene,
+        (icons, file_icon): (&Icons, FileIconOf<'_>),
+        (text, scene): (&mut TextSystem, &mut Scene),
         palette: &Palette,
     ) {
         let st = &self.style;
@@ -291,7 +290,7 @@ impl FileSearch {
             let message = i18n::t(if self.indexing { "files.indexing" } else { "files.none" });
             let shaped = text.shape_line(&message, &font);
             let baseline = centered_baseline(b.min_y(), row, &metrics);
-            draw_text(layer, &shaped, b.min_x() + padding, baseline, st.muted);
+            draw_text(layer, (&shaped, (b.min_x() + padding, baseline), st.muted));
             return;
         }
 
@@ -302,10 +301,8 @@ impl FileSearch {
         for (index, m) in self.results.iter().enumerate().skip(first).take(count) {
             let top = b.min_y() + index as f32 * row - self.scroll_y;
             let pill = Rect::new(
-                b.min_x() + inset,
-                top + px(1.0),
-                b.size.width - 2.0 * inset,
-                row - px(2.0),
+                (b.min_x() + inset, top + px(1.0)),
+                (b.size.width - 2.0 * inset, row - px(2.0)),
             );
             let lit = if index == self.selected {
                 Some(st.selection)
@@ -313,22 +310,20 @@ impl FileSearch {
                 (self.hovered == Some(index)).then_some(st.hover)
             };
             if let Some(color) = lit {
-                ui_components::tree::highlight(layer, pill, color, px(ROW_RADIUS));
+                ui_components::tree::highlight(layer, pill, (color, px(ROW_RADIUS)));
             }
             // A line between the folders and the files.
             if index == self.folders && self.folders > 0 {
                 let (x0, x1) = (b.min_x() + padding, b.max_x() - padding);
                 let color = st.muted.with_alpha(FOLDERS_LINE);
-                ds::divider_in(layer, &ctx, (x0, x1, top.round()), color);
+                ds::divider_in((layer, &ctx), (x0, x1, top.round()), color);
             }
             rows.push((index, m, top, pill));
         }
         for (index, m, top, pill) in rows {
             let clip = Rect::new(
-                pill.min_x(),
-                pill.min_y(),
-                (pill.size.width - px(10.0)).max(0.0),
-                pill.size.height,
+                (pill.min_x(), pill.min_y()),
+                ((pill.size.width - px(10.0)).max(0.0), pill.size.height),
             );
             let layer = scene.push_layer(Some(clip.intersect(&b).unwrap_or_default()));
             let baseline = centered_baseline(top, row, &metrics);
@@ -339,11 +334,8 @@ impl FileSearch {
                 None => file_icon(m.name()),
             };
             draw_icon(
-                layer,
-                icons,
-                id,
-                Rect::new(x, (top + (row - icon) / 2.0).round(), icon, icon),
-                color,
+                (layer, icons),
+                (id, Rect::new((x, (top + (row - icon) / 2.0).round()), (icon, icon)), color),
             );
             x += icon + px(8.0);
 
@@ -364,7 +356,7 @@ impl FileSearch {
             }
             // Too long for the row: cut in the middle, its extension kept (unlit).
             let room = (clip.max_x() - x - px(6.0)).max(0.0);
-            let fitted = ui_components::ds::ellipsize_file(text, name, &font, room);
+            let fitted = ui_components::ds::ellipsize_file(text, (name, &font), room);
             if fitted != name {
                 segments = vec![(fitted.as_str(), false)];
             }
@@ -372,10 +364,7 @@ impl FileSearch {
                 let shaped = text.shape_line(segment, &font);
                 draw_text(
                     layer,
-                    &shaped,
-                    x.round(),
-                    baseline,
-                    if matched { st.highlight } else { st.text },
+                    (&shaped, (x.round(), baseline), if matched { st.highlight } else { st.text }),
                 );
                 x += shaped.width;
             }
@@ -392,7 +381,7 @@ impl FileSearch {
                     dir = format!("…/{rest}");
                     shaped = text.shape_line(&dir, &font);
                 }
-                draw_text(layer, &shaped, x.round(), baseline, st.muted);
+                draw_text(layer, (&shaped, (x.round(), baseline), st.muted));
             }
         }
     }

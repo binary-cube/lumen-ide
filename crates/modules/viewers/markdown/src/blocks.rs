@@ -9,6 +9,9 @@ use text_layout::Font;
 use crate::layout::{Align, Builder, Item, Run, Span, Style};
 use crate::select::Sep;
 
+/// The names a code block captured: where each is in its body, and the name.
+type Captures<'a> = Option<&'a [(std::ops::Range<usize>, std::sync::Arc<str>)]>;
+
 pub(crate) struct TableState {
     pub aligns: Vec<Alignment>,
     /// Each row: whether it's the header, and its cells.
@@ -107,9 +110,7 @@ fn captured_lines(
 /// in the corner. Kept in the layout's code blocks (their copy button).
 pub(crate) fn code_block(
     b: &mut Builder<'_>,
-    lang: &str,
-    body: &str,
-    captures: Option<&[(std::ops::Range<usize>, std::sync::Arc<str>)]>,
+    (lang, body, captures): (&str, &str, Captures<'_>),
     x0: f32,
 ) {
     let body = body.trim_end_matches('\n');
@@ -119,15 +120,13 @@ pub(crate) fn code_block(
             .map(|line| color_line(&line.replace('\t', "    "), lang, b))
             .collect()
     });
-    code_lines(b, lang, body, &lines, x0);
+    code_lines(b, (lang, body, &lines), x0);
 }
 
 /// [`code_block`] with its lines already colored.
 pub(crate) fn code_lines(
     b: &mut Builder<'_>,
-    lang: &str,
-    body: &str,
-    lines: &[Vec<(String, Rgba)>],
+    (lang, body, lines): (&str, &str, &[Vec<(String, Rgba)>]),
     x0: f32,
 ) {
     let font = Font::new(b.palette.code_font.clone(), (b.palette.code_font_size * b.s).round());
@@ -168,7 +167,7 @@ pub(crate) fn code_lines(
         rows.push(row);
     }
     let height = rows.len() as f32 * line_h + 2.0 * pad;
-    let rect = Rect::new(x0, b.y, b.right - x0, height);
+    let rect = Rect::new((x0, b.y), (b.right - x0, height));
     let radius = b.px(8.0);
     b.items.push(Item::Rect { rect, color: b.palette.text.with_alpha(0.05), radius });
     let width = b.px(1.0).max(1.0);
@@ -205,14 +204,18 @@ pub(crate) fn code_lines(
         }
         let row_top = b.y + pad + i as f32 * line_h;
         if row.is_empty() {
-            let rect = Rect::new(x, row_top, 0.0, line_h);
+            let rect = Rect::new((x, row_top), (0.0, line_h));
             let empty = std::sync::Arc::new(text_layout::ShapedLine::default());
-            b.run(rect, String::new(), Some(empty), String::new(), sep);
+            b.run(rect, (String::new(), Some(empty), String::new()), sep);
         }
         for (text, color) in row {
             let shaped = b.text.shape_line(text, &font);
             let w = shaped.width;
-            b.run(Rect::new(x, row_top, w, line_h), text.clone(), Some(shaped), String::new(), sep);
+            b.run(
+                Rect::new((x, row_top), (w, line_h)),
+                (text.clone(), Some(shaped), String::new()),
+                sep,
+            );
             sep = Sep::None;
             if !text.trim().is_empty() {
                 texts.push(Item::Text {
@@ -230,7 +233,7 @@ pub(crate) fn code_lines(
     if widest > room + 0.5 {
         // Wider than the block: its text scrolls across, clipped inside the frame.
         let view =
-            Rect::new(x0 + pad * 0.5, rect.min_y() + 1.0, rect.size.width - pad, height - 2.0);
+            Rect::new((x0 + pad * 0.5, rect.min_y() + 1.0), (rect.size.width - pad, height - 2.0));
         let block = b.scrolls;
         b.scrolls += 1;
         for run in &mut b.runs[first_run..] {
@@ -246,7 +249,7 @@ pub(crate) fn code_lines(
         // The language over the scrolled text, on the block's color.
         if let Some(Item::Text { x, baseline, text, font, color }) = label {
             let w = b.text.shape_line(&text, &font).width;
-            let pill = Rect::new(x - b.px(6.0), b.y + b.px(4.0), w + b.px(12.0), b.px(20.0));
+            let pill = Rect::new((x - b.px(6.0), b.y + b.px(4.0)), (w + b.px(12.0), b.px(20.0)));
             let bg = b.palette.editor_background.mix(b.palette.text, 0.05);
             let text = Box::new(Item::Text { x, baseline, text, font, color });
             b.items.push(Item::Badge { pill, bg, text });
@@ -354,7 +357,7 @@ pub(crate) fn table(b: &mut Builder<'_>, table: &TableState, x0: f32) {
             b.items.insert(
                 first_item,
                 Item::Rect {
-                    rect: Rect::new(x0, row_top, width, bottom - row_top),
+                    rect: Rect::new((x0, row_top), (width, bottom - row_top)),
                     color: b.palette.text.with_alpha(0.05),
                     radius: 0.0,
                 },
@@ -362,17 +365,17 @@ pub(crate) fn table(b: &mut Builder<'_>, table: &TableState, x0: f32) {
         }
         b.y = bottom;
     }
-    let rect = Rect::new(x0, top, width, b.y - top);
+    let rect = Rect::new((x0, top), (width, b.y - top));
     for row_top in row_tops.iter().skip(1) {
         b.items.push(Item::Rect {
-            rect: Rect::new(x0, *row_top, width, line),
+            rect: Rect::new((x0, *row_top), (width, line)),
             color: b.palette.border,
             radius: 0.0,
         });
     }
     for x in starts.iter().skip(1) {
         b.items.push(Item::Rect {
-            rect: Rect::new(x.round(), top, line, rect.size.height),
+            rect: Rect::new((x.round(), top), (line, rect.size.height)),
             color: b.palette.border,
             radius: 0.0,
         });

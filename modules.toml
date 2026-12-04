@@ -1,0 +1,342 @@
+# The modules built into the app, in the order the app registers them (and asks them: of two
+# that answer the same, the first wins). A module is added or taken out here, nowhere else:
+# `cargo xtask modules` writes the app's side from this list (its dependencies, each also a
+# feature of the app, all on by default, so a build without one leaves it out; and its
+# registration, `crates/app/app/src/builtin_modules.rs`), and `cargo xtask check-deps` says when
+# that side isn't up to date.
+#
+# `package`: the module's crate. `entry`: its module (a unit value), or `entries`: the
+# expressions giving its modules (a crate bringing several). `note`: why it's where it is.
+
+[[module]]
+package = "lang-html"
+entry = "lang_html::HtmlModule"
+
+[[module]]
+package = "lang-javascript"
+entry = "lang_javascript::JavaScriptModule"
+
+[[module]]
+package = "lang-css"
+entry = "lang_css::CssModule"
+
+[[module]]
+package = "lang-scss"
+entry = "lang_scss::ScssModule"
+
+[[module]]
+package = "lang-json"
+entry = "lang_json::JsonModule"
+
+[[module]]
+package = "lang-yaml"
+entry = "lang_yaml::YamlModule"
+
+[[module]]
+package = "lang-sql"
+entry = "lang_sql::SqlModule"
+
+[[module]]
+package = "lang-cpp"
+entry = "lang_cpp::CppModule"
+
+[[module]]
+package = "lang-lua"
+entry = "lang_lua::LuaModule"
+
+[[module]]
+package = "lang-zig"
+entry = "lang_zig::ZigModule"
+
+[[module]]
+package = "lang-bash"
+entry = "lang_bash::BashModule"
+
+[[module]]
+package = "lang-toml"
+entry = "lang_toml::TomlModule"
+
+[[module]]
+package = "lang-markdown"
+entry = "lang_markdown::MarkdownModule"
+
+[[module]]
+package = "lang-dockerfile"
+entry = "lang_dockerfile::DockerfileModule"
+
+[[module]]
+package = "lang-dotenv"
+entry = "lang_dotenv::DotenvModule::default()"
+
+[[module]]
+package = "lang-http"
+entry = "lang_http::HttpModule"
+
+[[module]]
+package = "http-client"
+entry = "http_client::HttpClientModule"
+
+[[module]]
+package = "lang-php"
+entry = "lang_php::PhpModule::default()"
+
+[[module]]
+package = "lang-twig"
+entry = "lang_twig::TwigModule"
+
+[[module]]
+package = "lang-blade"
+entry = "lang_blade::BladeModule"
+
+[[module]]
+package = "file-icons"
+entry = "file_icons::FileIconsModule"
+
+[[module]]
+package = "icon-packs"
+entries = ["icon_packs::modules()", "icon_packs::file_set_modules()"]
+
+[[module]]
+package = "themes-builtin"
+entry = "themes_builtin::ThemesModule"
+
+[[module]]
+package = "theme-decorations"
+entry = "theme_decorations::DecorationsModule"
+
+[[module]]
+package = "language-servers"
+entry = "language_servers::LanguageServersModule"
+note = "Before the code quality's: its blocks lead their shared settings page."
+
+[[module]]
+package = "quality"
+entry = "quality::QualityModule"
+
+[[module]]
+package = "viewer-image"
+entry = "viewer_image::ImageViewerModule"
+
+[[module]]
+package = "viewer-charts"
+entry = "viewer_charts::ChartsModule"
+
+[[module]]
+package = "viewer-markdown"
+entry = "viewer_markdown::MarkdownViewerModule"
+
+[[module]]
+package = "emmet"
+entry = "emmet::EmmetModule"
+
+[[module]]
+package = "structure"
+entry = "structure::StructureModule"
+
+[[module]]
+package = "colors"
+entry = "colors::ColorsModule"
+
+[[module]]
+package = "language-levels"
+entry = "language_levels::LanguageLevelsModule"
+
+[[module]]
+package = "canvas"
+entry = "canvas::CanvasModule"
+
+[[module]]
+package = "diagrams"
+entry = "diagrams::DiagramsModule"
+
+[[module]]
+package = "compare"
+entry = "compare::CompareModule"
+
+[[module]]
+package = "vcs-git"
+entry = "vcs_git::GitModule"
+
+[[module]]
+package = "local-history"
+entry = "local_history::LocalHistoryModule"
+
+[[module]]
+package = "folder-sizes"
+entry = "folder_sizes::FolderSizesModule"
+
+[[module]]
+package = "remote-projects"
+entry = "remote_projects::RemoteModule"
+
+[[module]]
+package = "database-explorer"
+entry = "database_explorer::DatabaseExplorerModule::default()"
+
+[[module]]
+package = "database-console"
+entry = "database_console::DatabaseConsoleModule"
+
+[[module]]
+package = "data-extractors"
+entry = "data_extractors::DataExtractorsModule"
+
+[[module]]
+package = "database-sqlite"
+entry = "database_sqlite::DatabaseSqliteModule"
+
+[[module]]
+package = "database-csv"
+entry = "database_csv::DatabaseCsvModule"
+
+[[module]]
+package = "database-postgres"
+entry = "database_postgres::DatabasePostgresModule"
+
+[[module]]
+package = "database-mysql"
+entry = "database_mysql::DatabaseMySqlModule"
+
+[[module]]
+package = "database-external"
+entry = "database_external::DatabaseExternalModule"
+
+[[module]]
+package = "database-diagram"
+entry = "database_diagram::DatabaseDiagramModule"
+
+[[module]]
+package = "diagram-editor"
+entry = "diagram_editor::DiagramEditorModule"
+
+[[module]]
+package = "diagram-files"
+entry = "diagram_files::DiagramFilesModule"
+
+[[module]]
+package = "diagram-web"
+entry = "diagram_web::DiagramWebModule"
+
+[[module]]
+package = "task-manager"
+entry = "task_manager::TaskManagerModule"
+
+[[module]]
+package = "relax"
+entry = "relax::RelaxModule"
+
+[[module]]
+package = "path-marks"
+entry = "path_marks::PathMarksModule"
+
+[[module]]
+package = "keep-awake"
+entry = "keep_awake::KeepAwakeModule"
+
+[[module]]
+package = "profiler"
+entry = "profiler::ProfilerModule"
+
+[[module]]
+package = "updates"
+entry = "updates::UpdatesModule"
+
+[[module]]
+package = "web-engine-install"
+entry = "web_engine_install::WebEngineModule"
+
+[[module]]
+package = "log-viewer"
+entry = "log_viewer::LogViewerModule"
+
+[[module]]
+package = "project-switcher"
+entry = "project_switcher::SwitcherModule"
+
+[[module]]
+package = "focus-mode"
+entry = "focus_mode::FocusModule::default()"
+
+[[module]]
+package = "running-work"
+entry = "running_work::RunningWorkModule"
+
+[[module]]
+package = "sleep-timer"
+entry = "sleep_timer::SleepModule"
+
+[[module]]
+package = "terminal-panel"
+entry = "terminal_panel::TerminalModule"
+
+[[module]]
+package = "agent-claude"
+entry = "agent_claude::ClaudeModule"
+
+[[module]]
+package = "agent-cline"
+entry = "agent_cline::ClineModule"
+
+[[module]]
+package = "agent-planned"
+entry = "agent_planned::PlannedModule"
+
+[[module]]
+package = "agent-sessions"
+entry = "agent_sessions::SessionsModule::default()"
+
+[[module]]
+package = "mcp-server"
+entry = "mcp_server::McpModule::default()"
+
+# `agent-chat` (the agents' graphical conversation, ACP) stays in the code, tested, but isn't
+# offered for now (docs/plan/TODO.md): the sessions open in terminals.
+[[module]]
+package = "services-panel"
+entry = "services_panel::ServicesModule"
+
+[[module]]
+package = "project-tree"
+entry = "project_tree::ProjectTreeModule"
+
+[[module]]
+package = "indexing"
+entry = "indexing::IndexingModule"
+
+[[module]]
+package = "refactoring"
+entry = "refactoring::RefactoringModule"
+
+[[module]]
+package = "theme-studio"
+entry = "theme_studio::ThemeStudioModule"
+
+[[module]]
+package = "binary-files"
+entry = "binary_files::BinaryFilesModule"
+note = "Asked last: only files no other viewer shows (and only their start is read)."
+
+[[module]]
+package = "fw-symfony"
+entry = "fw_symfony::SymfonyModule"
+note = "Frameworks: only detectors here; their help is created per project, when used."
+
+[[module]]
+package = "fw-laravel"
+entry = "fw_laravel::LaravelModule"
+
+[[module]]
+package = "fw-yii"
+entry = "fw_yii::YiiModule"
+
+[[module]]
+package = "fw-htmx"
+entry = "fw_htmx::HtmxModule"
+
+[[module]]
+package = "fw-react"
+entry = "fw_react::ReactModule"
+
+[[module]]
+package = "fw-vue"
+entry = "fw_vue::VueModule"

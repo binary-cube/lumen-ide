@@ -17,6 +17,14 @@ fn contributes_the_service_the_view_the_command_and_its_menu() {
     assert_eq!(commands[2].handler.when(), command_model::When::View(MODULE_ID));
     assert_eq!(commands[2].spec.shortcuts, ["r"]);
     let menus = contributions.take::<MenuContribution>();
-    assert_eq!(menus[0].rows_in(MenuPlace::TreeFile, &|_| true).len(), 1);
-    assert!(menus[0].rows_in(MenuPlace::ToolStrip, &|_| true).is_empty());
+    // One file's history (plan 108): a file chosen, not two.
+    let file = |p: &str| workbench_model::Target::new(p.into(), false);
+    let on = |targets| workbench_model::ActionContext::new(MenuPlace::TreeFile, targets);
+    assert_eq!(menus[0].rows_in(&on(vec![file("/p/a.php")]), &|_| true).len(), 1);
+    assert!(menus[0].rows_in(&on(vec![file("/p/a.php"), file("/p/b.php")]), &|_| true).is_empty());
+    assert!(
+        menus[0]
+            .rows_in(&workbench_model::ActionContext::empty(MenuPlace::ToolStrip), &|_| true)
+            .is_empty()
+    );
 }

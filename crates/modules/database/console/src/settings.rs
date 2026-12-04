@@ -110,9 +110,13 @@ pub const PROFILE_KEEP: Setting<i64> =
 pub const PROFILE_MEMORY: Setting<i64> =
     Setting::new("database", "console_profile_memory", || 32).valid(|n| (4..=1024).contains(n));
 
+// process-wide: the module's settings as applied (`apply`), the same for every project.
 static PROFILE_SECONDS: AtomicU64 = AtomicU64::new(u64::MAX);
+// process-wide: the module's settings as applied (`apply`), the same for every project.
 static PROFILE_FLAGS: AtomicU64 = AtomicU64::new(u64::MAX);
+// process-wide: the module's settings as applied (`apply`), the same for every project.
 static PROFILE_KEPT: AtomicU64 = AtomicU64::new(u64::MAX);
+// process-wide: the module's settings as applied (`apply`), the same for every project.
 static PROFILE_MB: AtomicU64 = AtomicU64::new(u64::MAX);
 
 const BUFFERS_BIT: u64 = 1;
@@ -122,22 +126,17 @@ const STATS_BIT: u64 = 8;
 
 /// The profiles' settings in use.
 pub fn configure_profiles(
-    timeout_s: i64,
-    buffers: bool,
-    timing: bool,
-    verbose: bool,
-    statement_stats: bool,
-    keep: i64,
-    memory_mb: i64,
+    (timeout_s, keep, memory_mb): (i64, i64, i64),
+    (buffers, timing, verbose, statement_stats): (bool, bool, bool, bool),
 ) {
     PROFILE_SECONDS.store(timeout_s.clamp(1, 86_400) as u64, Ordering::Relaxed);
-    PROFILE_FLAGS.store(bits(buffers, timing, verbose, statement_stats), Ordering::Relaxed);
+    PROFILE_FLAGS.store(bits((buffers, timing), (verbose, statement_stats)), Ordering::Relaxed);
     PROFILE_KEPT.store(keep.clamp(1, 200) as u64, Ordering::Relaxed);
     PROFILE_MB.store(memory_mb.clamp(4, 1024) as u64, Ordering::Relaxed);
 }
 
 /// The switches as one number.
-fn bits(buffers: bool, timing: bool, verbose: bool, statement_stats: bool) -> u64 {
+fn bits((buffers, timing): (bool, bool), (verbose, statement_stats): (bool, bool)) -> u64 {
     [
         (buffers, BUFFERS_BIT),
         (timing, TIMING_BIT),
@@ -152,10 +151,8 @@ fn bits(buffers: bool, timing: bool, verbose: bool, statement_stats: bool) -> u6
 fn profile_flags() -> u64 {
     match PROFILE_FLAGS.load(Ordering::Relaxed) {
         u64::MAX => bits(
-            PROFILE_BUFFERS.default_value(),
-            PROFILE_TIMING.default_value(),
-            PROFILE_VERBOSE.default_value(),
-            PROFILE_STATEMENT_STATS.default_value(),
+            (PROFILE_BUFFERS.default_value(), PROFILE_TIMING.default_value()),
+            (PROFILE_VERBOSE.default_value(), PROFILE_STATEMENT_STATS.default_value()),
         ),
         flags => flags,
     }
@@ -266,12 +263,18 @@ pub fn profile_limits() -> (usize, usize) {
 }
 
 /// The values in use; `u64::MAX` until configured (the defaults then).
+// process-wide: the module's settings as applied (`apply`), the same for every project.
 static FETCH: AtomicU64 = AtomicU64::new(u64::MAX);
 
+// process-wide: the module's settings as applied (`apply`), the same for every project.
 static STOP: AtomicBool = AtomicBool::new(true);
+// process-wide: the module's settings as applied (`apply`), the same for every project.
 static MEMORY: AtomicU64 = AtomicU64::new(u64::MAX);
+// process-wide: the module's settings as applied (`apply`), the same for every project.
 static HISTORY_KEPT: AtomicU64 = AtomicU64::new(u64::MAX);
+// process-wide: the module's settings as applied (`apply`), the same for every project.
 static EAGER: AtomicU64 = AtomicU64::new(u64::MAX);
+// process-wide: the module's settings as applied (`apply`), the same for every project.
 static INDEX_MB: AtomicU64 = AtomicU64::new(u64::MAX);
 
 pub fn configure_index(eager_tables: i64, memory_mb: i64) {
@@ -296,6 +299,7 @@ pub fn index_memory() -> usize {
     (mb as usize) << 20
 }
 /// Every form of parameter read (`all`), or the engine's (`engine`).
+// process-wide: the module's settings as applied (`apply`), the same for every project.
 static ALL_STYLES: AtomicBool = AtomicBool::new(false);
 
 pub fn configure_param_styles(id: &str) {
@@ -349,6 +353,7 @@ pub fn fetch_limit() -> u32 {
 }
 
 /// The grammar's errors are shown as hints.
+// process-wide: the module's settings as applied (`apply`), the same for every project.
 static HINTS: AtomicBool = AtomicBool::new(false);
 
 pub fn configure_grammar_hints(on: bool) {
@@ -379,13 +384,17 @@ pub fn apply(settings: &SettingsService) {
     configure_index(settings.get(&EAGER_TABLES), settings.get(&INDEX_MEMORY));
     configure_grammar_hints(settings.get(&GRAMMAR_HINTS));
     configure_profiles(
-        settings.get(&PROFILE_TIMEOUT),
-        settings.get(&PROFILE_BUFFERS),
-        settings.get(&PROFILE_TIMING),
-        settings.get(&PROFILE_VERBOSE),
-        settings.get(&PROFILE_STATEMENT_STATS),
-        settings.get(&PROFILE_KEEP),
-        settings.get(&PROFILE_MEMORY),
+        (
+            settings.get(&PROFILE_TIMEOUT),
+            settings.get(&PROFILE_KEEP),
+            settings.get(&PROFILE_MEMORY),
+        ),
+        (
+            settings.get(&PROFILE_BUFFERS),
+            settings.get(&PROFILE_TIMING),
+            settings.get(&PROFILE_VERBOSE),
+            settings.get(&PROFILE_STATEMENT_STATS),
+        ),
     );
 }
 

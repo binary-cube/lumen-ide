@@ -1,0 +1,15 @@
+[package]
+name = "language-servers-infra"
+description = "The language-servers module's infrastructure: the files and folders it keeps, read, made, moved and removed."
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+language-servers-domain.workspace = true
+
+[lints]
+workspace = true

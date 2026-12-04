@@ -57,7 +57,7 @@ fn problems_go_out_as_diagnostics() {
 #[test]
 #[allow(clippy::disallowed_methods)]
 fn a_running_program_is_stopped_from_the_task_manager() {
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
     use workbench_model::ResourceReporter as _;
     let spec = process::Run::shell("sleep 30")
         .timeout(Duration::from_secs(60))
@@ -65,17 +65,15 @@ fn a_running_program_is_stopped_from_the_task_manager() {
     // Its own program (others' tests run theirs alongside).
     let before = runner::RUNNING.pids();
     let run = std::thread::spawn(move || process::run(&spec));
-    let deadline = Instant::now() + Duration::from_secs(10);
-    let (part, pid) = loop {
-        // Nothing running: no part.
-        if let Some(part) = Programs.report().pop()
-            && let Some(&pid) = part.processes.iter().find(|p| !before.contains(p))
-        {
-            break (part, pid);
-        }
-        assert!(Instant::now() < deadline, "it started");
-        std::thread::sleep(Duration::from_millis(10));
-    };
+    let (part, pid) = kernel::eventually::Wait::up_to(Duration::from_secs(10))
+        .every(Duration::from_millis(10))
+        .for_("it to start")
+        .found(|| {
+            // Nothing running: no part.
+            let part = Programs.report().pop()?;
+            let pid = *part.processes.iter().find(|p| !before.contains(p))?;
+            Some((part, pid))
+        });
     let stop = part.actions.iter().find(|a| a.target == ActionTarget::Process(pid)).unwrap();
     assert!(stop.confirm, "asked first");
     assert_eq!(stop.kind, ActionKind::Stop);

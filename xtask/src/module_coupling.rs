@@ -9,29 +9,48 @@ use std::path::{Component, Path, PathBuf};
 /// A source file of a module.
 #[derive(Debug, Clone)]
 pub struct Source {
-    /// Its module's folder (`crates/modules/tools/relax`).
+    /// Its module's folder (`crates/modules/system/relax`).
     pub module: String,
     /// The file (relative to the workspace, with `/`).
     pub path: String,
     pub text: String,
 }
 
-/// Every module's sources under `root/crates/modules`.
+/// How deep under `crates/modules` a crate is looked for (a family's agent's
+/// `<group>/agents/<agent>/infra/<crate>`).
+const CRATE_DEPTH: usize = 6;
+
+/// Every module's sources under `root/crates/modules`: each crate found there (a module's, its
+/// family's `domain/` and `infra/` ones however deep, a group's shared ones), as its module's
+/// (plan 104, variant B).
 pub fn read_sources(root: &Path) -> Vec<Source> {
     let mut found = Vec::new();
-    let Ok(families) = std::fs::read_dir(root.join("crates/modules")) else { return found };
-    for family in families.flatten() {
-        let Ok(modules) = std::fs::read_dir(family.path()) else { continue };
-        for module in modules.flatten() {
-            let dir = module.path();
-            if !dir.join("Cargo.toml").is_file() {
-                continue;
+    let modules = root.join("crates/modules");
+    let mut next = vec![(modules, 0)];
+    while let Some((dir, depth)) = next.pop() {
+        if dir.join("Cargo.toml").is_file()
+            && let Some(module) = module_of(root, &dir)
+        {
+            collect(root, &dir.join("src"), &module, &mut found);
+        }
+        let Ok(entries) = std::fs::read_dir(&dir) else { continue };
+        for entry in entries.flatten() {
+            let skipped = ["src", "tests", "target", "benches", "data", "locales"];
+            let walked = entry.file_type().is_ok_and(|t| t.is_dir())
+                && !skipped.iter().any(|s| entry.file_name() == *s);
+            if walked && depth < CRATE_DEPTH {
+                next.push((entry.path(), depth + 1));
             }
-            let name = relative(root, &dir);
-            collect(root, &dir.join("src"), &name, &mut found);
         }
     }
+    found.sort_by(|a, b| a.path.cmp(&b.path));
     found
+}
+
+/// The module (its folder, from the workspace) a crate's folder belongs to.
+fn module_of(root: &Path, dir: &Path) -> Option<String> {
+    let folder = relative(&root.join("crates"), dir);
+    crate::families::family(&folder).map(|family| format!("crates/{family}"))
 }
 
 fn collect(root: &Path, dir: &Path, module: &str, found: &mut Vec<Source>) {

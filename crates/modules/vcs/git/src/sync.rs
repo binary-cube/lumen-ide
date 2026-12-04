@@ -3,9 +3,10 @@
 //! branch stands against its upstream, or what's missing (git not installed, no remote,
 //! credentials).
 
+use kernel::sync::Locked;
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use i18n::{t, tr};
@@ -23,6 +24,7 @@ struct Underway {
 
 /// The repositories with an operation on their remote running (a second one on the same
 /// repository waits for it to end; another project's runs meanwhile).
+// process-wide: the repositories with a remote operation running on this machine (two windows of one share it).
 static RUNNING: Mutex<Option<HashMap<PathBuf, Underway>>> = Mutex::new(None);
 
 /// `root` marked as running while this lives: also when the job is dropped without running
@@ -32,7 +34,7 @@ struct Running(PathBuf);
 impl Running {
     /// `None` if `root` already runs.
     fn start(root: PathBuf, op: SyncOp, project: Option<kernel::ProjectId>) -> Option<Self> {
-        let mut running = RUNNING.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut running = RUNNING.locked();
         let running = running.get_or_insert_default();
         if running.contains_key(&root) {
             return None;
@@ -44,7 +46,7 @@ impl Running {
 
 impl Drop for Running {
     fn drop(&mut self) {
-        if let Some(running) = RUNNING.lock().unwrap_or_else(PoisonError::into_inner).as_mut() {
+        if let Some(running) = RUNNING.locked().as_mut() {
             running.remove(&self.0);
         }
     }
@@ -55,7 +57,7 @@ impl Drop for Running {
 /// git stopped midway leaves its `index.lock` (and a half-written repository) behind — they
 /// finish on their own.
 pub(crate) fn running() -> Vec<workbench_model::RunningWork> {
-    let running = RUNNING.lock().unwrap_or_else(PoisonError::into_inner);
+    let running = RUNNING.locked();
     let Some(running) = running.as_ref() else { return Vec::new() };
     running
         .iter()
@@ -66,11 +68,8 @@ pub(crate) fn running() -> Vec<workbench_model::RunningWork> {
                 SyncOp::Push => ("git.pushing", workbench_model::StopImpact::LosesWork),
             };
             let mut work = workbench_model::RunningWork::new(
-                workbench_model::running::WorkKind::Network,
-                t(key),
-                crate::MANIFEST.id.as_str(),
-                underway.project,
-                impact,
+                (workbench_model::running::WorkKind::Network, t(key)),
+                (crate::MANIFEST.id.as_str(), underway.project, impact),
             );
             work.detail = root.display().to_string();
             work.since = Some(underway.since);
@@ -90,7 +89,7 @@ impl CommandHandler for Sync {
     fn run(&self, host: &mut dyn WorkbenchHost) -> bool {
         let Some(repo) = host.repository() else { return false };
         let op = self.0;
-        start(host, repo, op, move |repo| sync(repo, op))
+        start(host, (repo, op), move |repo| sync(repo, op))
     }
 }
 
@@ -98,8 +97,7 @@ impl CommandHandler for Sync {
 /// how it went, in the status bar. `false` if the repository's remote is busy.
 pub(crate) fn start(
     host: &mut dyn WorkbenchHost,
-    repo: Arc<dyn Repository>,
-    op: SyncOp,
+    (repo, op): (Arc<dyn Repository>, SyncOp),
     job: impl FnOnce(&dyn Repository) -> Result<RemoteOutcome, VcsError> + Send + 'static,
 ) -> bool {
     let Some(running) = Running::start(repo.root().to_path_buf(), op, host.project_id()) else {

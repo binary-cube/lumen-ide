@@ -4,6 +4,7 @@
 //! Console…" making the first console (a table's query in it) or listing the source's;
 //! the tab closing with a transaction open asking first; Explain Analyze of a write asked.
 
+use kernel::sync::Locked;
 use std::sync::Mutex;
 
 use database::TableRef;
@@ -324,10 +325,10 @@ fn a_tab_closing_with_a_transaction_open_asks_then_rolls_back() {
     assert!(close(&mut s.host, spec.id));
     assert_eq!(s.host.confirms.len(), 1);
     let asked = s.host.confirms[0].clone();
-    assert_eq!(asked.kind, crate::confirm::ConfirmKind::CloseTransaction);
+    assert_eq!(asked.kind, crate::views::confirm::ConfirmKind::CloseTransaction);
     assert_eq!(asked.statements, ["DELETE FROM users WHERE id > 0"], "what Commit would keep");
     assert!(runner.in_transaction(), "nothing done before the answer");
-    assert!(s.host.answer(crate::confirm::Answer::Rollback));
+    assert!(s.host.answer(crate::views::confirm::Answer::Rollback));
     assert!(!runner.in_transaction());
     assert_eq!(s.host.commands, [workbench_model::CLOSE_TAB]);
     assert!(s.consoles.take_allowed_close(spec.id), "the tab may close now");
@@ -347,7 +348,7 @@ fn a_tab_closing_may_commit_first() {
     let runner = s.consoles.runner_of(spec.id).unwrap();
     let lease = runner.lease();
     assert!(close(&mut s.host, spec.id));
-    assert!(s.host.answer(crate::confirm::Answer::Commit));
+    assert!(s.host.answer(crate::views::confirm::Answer::Commit));
     assert_eq!(s.host.commands, [workbench_model::CLOSE_TAB]);
     // The tab goes (its lease with it) while the commit runs: it still commits.
     drop(lease);
@@ -362,7 +363,7 @@ fn explain_analyze_of_a_write_asks_first() {
     open(&mut s, "DELETE FROM users WHERE id = 1;", 0);
     explain(&mut s.host, true);
     assert_eq!(s.host.confirms.len(), 1);
-    assert_eq!(s.host.confirms[0].kind, crate::confirm::ConfirmKind::Analyze);
+    assert_eq!(s.host.confirms[0].kind, crate::views::confirm::ConfirmKind::Analyze);
     assert!(s.host.confirms[0].note.is_some(), "what isn't undone");
     open(&mut s, "SELECT * FROM users;", 0);
     explain(&mut s.host, false);
@@ -378,11 +379,11 @@ fn profiling_a_read_on_production_is_asked_once_per_console() {
     assert!(explain(&mut s.host, true));
     assert_eq!(s.host.confirms.len(), 1);
     let asked = s.host.confirms[0].clone();
-    assert_eq!(asked.kind, crate::confirm::ConfirmKind::Profile);
+    assert_eq!(asked.kind, crate::views::confirm::ConfirmKind::Profile);
     assert_eq!(asked.once, Some((spec.id, PROFILE_ON_PRODUCTION)));
     assert!(asked.production && asked.needs_tick());
     assert!(asked.reasons[0].contains("300"), "its time limit said: {:?}", asked.reasons);
-    assert!(s.host.answer(crate::confirm::Answer::Go));
+    assert!(s.host.answer(crate::views::confirm::Answer::Go));
     s.manual.run_all();
     let runner = s.consoles.runner_of(spec.id).unwrap();
     assert!(runner.latest_profile().is_some_and(|p| p.profile.depth.runs()));
@@ -398,7 +399,7 @@ fn profiling_a_read_on_production_is_asked_once_per_console() {
     open(&mut s, "DELETE FROM users WHERE id = 1;", 0);
     explain(&mut s.host, true);
     assert_eq!(s.host.confirms.len(), 2);
-    assert_eq!(s.host.confirms[1].kind, crate::confirm::ConfirmKind::Analyze);
+    assert_eq!(s.host.confirms[1].kind, crate::views::confirm::ConfirmKind::Analyze);
 }
 
 /// What can't run inside the transaction that would undo it isn't profiled as it runs:
@@ -436,7 +437,7 @@ fn a_dangerous_statement_is_confirmed_first() {
     assert!(run(&mut s.host, false));
     assert_eq!(s.host.confirms.len(), 1);
     let asked = s.host.confirms[0].clone();
-    assert_eq!(asked.kind, crate::confirm::ConfirmKind::Run);
+    assert_eq!(asked.kind, crate::views::confirm::ConfirmKind::Run);
     assert_eq!(asked.statements, ["DELETE FROM orders"]);
     assert_eq!(asked.reasons.len(), 1);
     assert!(asked.reasons[0].contains("orders"), "{:?}", asked.reasons);
@@ -445,16 +446,16 @@ fn a_dangerous_statement_is_confirmed_first() {
     s.manual.run_all();
     assert_eq!(s.project.look("SELECT count(*) FROM orders"), [[database::Value::Int(2)]]);
     // Given up (the modal closed without an answer): nothing.
-    let mut view = crate::confirm::ConfirmView::default();
+    let mut view = crate::views::confirm::ConfirmView::default();
     ui_components::Viewer::set_data(&mut view, &asked);
     view.cancel();
     drop(view);
-    assert!(!s.host.answer(crate::confirm::Answer::Go), "forgotten");
+    assert!(!s.host.answer(crate::views::confirm::Answer::Go), "forgotten");
     s.manual.run_all();
     assert_eq!(s.project.look("SELECT count(*) FROM orders"), [[database::Value::Int(2)]]);
     // Asked again and confirmed: it runs.
     assert!(run(&mut s.host, false));
-    assert!(s.host.answer(crate::confirm::Answer::Go));
+    assert!(s.host.answer(crate::views::confirm::Answer::Go));
     s.manual.run_all();
     assert_eq!(s.project.look("SELECT count(*) FROM orders"), [[database::Value::Int(0)]]);
 }
@@ -508,7 +509,7 @@ fn a_read_only_source_refuses_a_write_in_the_output_too() {
 /// again once confirmed; another console's is.
 #[test]
 fn a_question_asked_once_is_remembered_by_its_console() {
-    use crate::confirm::{Answer, ConfirmKind, ConfirmRequest, ask};
+    use crate::views::confirm::{Answer, ConfirmKind, ConfirmRequest, ask};
     let mut s = setup("once", |_| {});
     let spec = open(&mut s, "SELECT 1;", 0);
     let runner = s.consoles.runner(spec.id, spec.source);
@@ -524,7 +525,7 @@ fn a_question_asked_once_is_remembered_by_its_console() {
         Box::new(move |_: &mut dyn WorkbenchHost, a: Answer| {
             assert_eq!(a, Answer::Go);
             *ran.lock().unwrap() += 1;
-        }) as crate::confirm::OnAnswer
+        }) as crate::views::confirm::OnAnswer
     };
     assert!(ask(&mut s.host, question(), count(&ran)));
     assert_eq!(s.host.confirms.len(), 1);
@@ -627,7 +628,7 @@ fn parameters_given_up_run_nothing() {
     let spec = open(&mut s, "DELETE FROM users WHERE id = :id;", 0);
     run(&mut s.host, false);
     assert_eq!(s.host.params.len(), 1);
-    let mut view = crate::params::ParamsView::default();
+    let mut view = crate::views::params::ParamsView::default();
     ui_components::Viewer::set_data(&mut view, &s.host.params[0].clone());
     view.cancel();
     assert!(!s.host.give_texts(&["1"]), "forgotten");
@@ -653,7 +654,7 @@ fn values_are_remembered_in_memory_only() {
     let runner = s.consoles.runner_of(spec.id).unwrap();
     let kept = runner.remembered_params();
     assert_eq!(kept.len(), 1);
-    assert_eq!((kept[0].text.as_str(), kept[0].kind), ("1", crate::params::ValueKind::Text));
+    assert_eq!((kept[0].text.as_str(), kept[0].kind), ("1", crate::views::params::ValueKind::Text));
     assert_eq!(s.consoles.spec(spec.id).unwrap().params, [":id", ":secret"]);
     // Asked again: the kept value is there, the other empty.
     run(&mut s.host, false);
@@ -707,7 +708,7 @@ fn explain_asks_values_and_shows_its_plan() {
     let spec = open(&mut s, "SELECT * FROM users WHERE id = :id;", 0);
     explain(&mut s.host, false);
     assert_eq!(s.host.params.len(), 1);
-    assert_eq!(s.host.params[0].purpose, crate::params::Purpose::Explain);
+    assert_eq!(s.host.params[0].purpose, crate::views::params::Purpose::Explain);
     assert!(s.host.give_texts(&["2"]));
     s.manual.run_all();
     let runner = s.consoles.runner_of(spec.id).unwrap();
@@ -733,7 +734,7 @@ fn the_parameters_are_edited_without_running() {
     let mut s = setup("param-edit", |_| {});
     let spec = open(&mut s, "SELECT 1;\nSELECT * FROM users WHERE id = :id;", 0);
     assert!(edit_params(&mut s.host));
-    assert_eq!(s.host.params[0].purpose, crate::params::Purpose::Edit);
+    assert_eq!(s.host.params[0].purpose, crate::views::params::Purpose::Edit);
     assert!(s.host.give_texts(&["3"]));
     assert_eq!(s.manual.run_all(), 1, "the list written, nothing run");
     let runner = s.consoles.runner_of(spec.id).unwrap();
@@ -751,5 +752,5 @@ fn commands_explain(host: &mut dyn WorkbenchHost) -> bool {
 /// One test at a time among those closing a console (what's asked is the process's).
 fn closing_alone() -> std::sync::MutexGuard<'static, ()> {
     static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-    LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    LOCK.locked()
 }

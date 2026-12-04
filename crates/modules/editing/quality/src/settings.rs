@@ -69,8 +69,7 @@ pub fn saved(settings: &SettingsService, language: &str, kind: Kind) -> Saved {
 /// Saves a `kind` tool for `language` as written (empty values removed).
 pub fn save(
     settings: &SettingsService,
-    language: &str,
-    kind: Kind,
+    (language, kind): (&str, Kind),
     saved: &Saved,
 ) -> std::io::Result<()> {
     let p = prefix(kind);
@@ -89,8 +88,7 @@ pub fn save(
 /// Saves the project's choice of a `kind` tool for `language`.
 pub fn save_choice(
     settings: &SettingsService,
-    language: &str,
-    kind: Kind,
+    (language, kind): (&str, Kind),
     choice: &Choice,
 ) -> std::io::Result<()> {
     let (what, value, reads) = match choice {
@@ -102,8 +100,7 @@ pub fn save_choice(
     let owned = |v: Option<&String>| v.cloned().unwrap_or_default();
     save(
         settings,
-        language,
-        kind,
+        (language, kind),
         &Saved { what: what.into(), value: owned(value), reads: owned(reads) },
     )
 }
@@ -120,8 +117,7 @@ pub fn on_save(settings: &SettingsService, language: &str, kind: Kind) -> bool {
 /// Saves whether a `kind` tool runs on save for `language`.
 pub fn save_on_save(
     settings: &SettingsService,
-    language: &str,
-    kind: Kind,
+    (language, kind): (&str, Kind),
     on: bool,
 ) -> std::io::Result<()> {
     let key = match kind {

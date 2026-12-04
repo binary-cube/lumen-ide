@@ -2,9 +2,10 @@
 //! would start): looked at in the background, kept a while, the settings woken when it's
 //! there. A block is built on the UI thread, which never reads the disk.
 
+use kernel::sync::Locked;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 /// A look older than this is made again (the project's tools change as it's worked on).
@@ -14,9 +15,11 @@ const FRESH: Duration = Duration::from_secs(10);
 const MOST: usize = 64;
 
 /// The looks being made now (all of them: what a test waits for).
+// process-wide: the background looks every project shares.
 static LOOKING: AtomicUsize = AtomicUsize::new(0);
 
 /// A look finished since the settings last asked.
+// process-wide: the background looks every project shares.
 static LOOKED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Whether a look finished since the last call (the block shows it then).
@@ -43,7 +46,7 @@ impl<V: Clone + Send + 'static> Looked<V> {
     /// Everything looked at forgotten (a test's disk changed under it).
     #[cfg(test)]
     pub(crate) fn forget(&self) {
-        self.known.lock().unwrap_or_else(PoisonError::into_inner).clear();
+        self.known.locked().clear();
     }
 
     /// What `key` was found to be, from memory; looked at again with `look` on a worker
@@ -54,7 +57,7 @@ impl<V: Clone + Send + 'static> Looked<V> {
         wake: Option<&Arc<dyn Fn() + Send + Sync>>,
         look: impl FnOnce() -> V + Send + 'static,
     ) -> Option<V> {
-        let mut known = self.known.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut known = self.known.locked();
         let had = known.get(&key).cloned();
         if let Some((value, at)) = &had
             && at.elapsed() < FRESH
@@ -75,10 +78,7 @@ impl<V: Clone + Send + 'static> Looked<V> {
         LOOKING.fetch_add(1, Ordering::AcqRel);
         kernel::work::run("quality-look", move || {
             let found = look();
-            me.known
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .insert(key, (Some(found), Instant::now()));
+            me.known.locked().insert(key, (Some(found), Instant::now()));
             LOOKING.fetch_sub(1, Ordering::AcqRel);
             LOOKED.store(true, Ordering::Release);
             if let Some(wake) = wake {

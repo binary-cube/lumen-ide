@@ -25,19 +25,19 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "env-filter", "std"] }
 # An HTML page's address: a random token no other page finds.
 uuid = { version = "1", features = ["v4"] }
-web-engine-protocol = { path = "../crates/infra/system/web-engine-protocol" }
-web-host-core = { path = "../crates/infra/system/web-host-core" }
-web-pages = { path = "../crates/infra/system/web-pages" }
+web-engine-protocol = { path = "../crates/platform/web/engine/infra/web-engine-protocol" }
+web-host-core = { path = "../crates/platform/web/engine/infra/web-host-core" }
+web-pages = { path = "../crates/platform/web/engine/infra/web-pages" }
 
 # The consumption test (`tests/consumption.rs`): the app's side, and what a process tree uses.
 [dev-dependencies]
-process-stats = { path = "../crates/infra/system/process-stats" }
-web-engine = { path = "../crates/infra/system/web-engine" }
+process-stats = { path = "../crates/platform/system/process/infra/process-stats" }
+web-engine = { path = "../crates/platform/web/engine/infra/web-engine" }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 # Chromium's sandbox library, entered by each helper (`helper.rs`).
 libloading = "0.8"
-mach-ports = { path = "../crates/infra/system/mach-ports" }
+mach-ports = { path = "../crates/platform/web/engine/infra/mach-ports" }
 objc2 = "0.6"
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSResponder", "NSRunningApplication"] }
 objc2-foundation = { version = "0.3", default-features = false, features = ["std"] }

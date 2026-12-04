@@ -88,7 +88,7 @@ impl ProjectPanel {
         let (parent, name, is_dir) =
             (tree.path(pending.parent), pending.input.text(), pending.is_dir);
         let store = fs_local::entries::LocalEntries;
-        let path = match workspace::entries::create(&store, &parent, name, is_dir) {
+        let path = match workspace::entries::create(&store, (&parent, name, is_dir)) {
             Ok(path) => path,
             Err(e) => {
                 tracing::warn!(name = %name.trim(), parent = %parent.display(), error = %e, "can't create");

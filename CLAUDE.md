@@ -3,7 +3,9 @@
 - **English in the code.** Everything in the code and its metadata is English: comments
   (`//`, `///`, `//!`), log messages, error / panic messages, `Cargo.toml` descriptions,
   module manifests, xtask output. User-facing text lives in the locales
-  (`crates/domain/core/i18n/locales/{ro,en}.toml`); the plan documents (`docs/plan`) stay Romanian.
+  (the app's in `crates/kernel/i18n/locales/{ro,en}.toml`, a module's in its own
+  `locales/{ro,en}.toml`, built in with `i18n::module_texts!`); the plan documents
+  (`docs/plan`) stay Romanian.
 - **Every feature is a module** (`crates/modules/*`), contributed through extension points;
   modules load lazily and release their resources when unused.
   Modules build their views with `ui-components` (the `Viewer` contract, `ds`, the palette,
@@ -41,9 +43,11 @@
 - **Identities are UUID v4** (`uuid` crate) when something needs one that never repeats
   (a bottom window's views…), never a name or a position.
 - **Layers (DDD, see `docs/plan/02-arhitectura-ddd.md`)**: domain is pure (models, ports,
-  use cases), infra implements ports, `app` only wires things together. Declared in
+  use cases), infra implements ports, `app` only wires things together. `crates/` holds
+  `kernel/` (the foundation), `platform/` (the shared capabilities, each with its `domain/`
+  and `infra/`), `modules/` and `app/` (plan 105). Declared in
   `architecture.toml` (as deptrac.yaml in PHP), checked by `cargo xtask check-deps`.
-- **Settings** are declared once in `crates/app/src/settings.rs` (`Setting<T>`: section,
+- **Settings** are declared once in `crates/app/app/src/settings.rs` (`Setting<T>`: section,
   key, type, default, validation) and read / written only through the settings service
   (`crate::config::settings()`: cached, announces `SettingChanged`) — never by section /
   key strings elsewhere. A module's own settings are declared the same way in its crate

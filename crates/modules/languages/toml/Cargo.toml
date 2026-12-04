@@ -10,6 +10,8 @@ publish.workspace = true
 doctest = false
 
 [dependencies]
+lang-toml-domain.workspace = true
+lang-toml-infra.workspace = true
 extensions.workspace = true
 languages.workspace = true
 syntax-ts.workspace = true

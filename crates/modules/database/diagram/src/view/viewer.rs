@@ -2,12 +2,15 @@
 //! the keys, the status, the paint.
 
 use super::*;
+mod capabilities;
 
 impl Viewer for RelationsView {
-    /// Its source's color (its own, else its folder's).
-    fn accent(&self, palette: &ui_components::Palette) -> Option<kernel::Rgba> {
-        let color = self.request.as_ref()?.access.color()?;
-        ui_components::tag_colors::named(&color.name(), palette)
+    fn text_editing(&self) -> Option<&dyn ui_components::TextEditing> {
+        Some(self)
+    }
+
+    fn text_editing_mut(&mut self) -> Option<&mut dyn ui_components::TextEditing> {
+        Some(self)
     }
 
     fn set_data(&mut self, data: &dyn std::any::Any) {
@@ -35,39 +38,28 @@ impl Viewer for RelationsView {
             self.read();
             changed = true;
         }
-        if let Some(reading) = &self.reading {
-            match reading.rx.try_recv() {
-                Ok(result) => {
-                    self.reading = None;
-                    match result {
-                        Ok(read) => self.show_read(read),
-                        Err(e) => self.error = Some(e.to_string()),
-                    }
-                    changed = true;
-                }
-                // Its progress is drawn as it goes.
-                Err(TryRecvError::Empty) => changed = true,
-                Err(TryRecvError::Disconnected) => {
-                    self.reading = None;
-                    changed = true;
-                }
+        self.schema.drain();
+        // Its progress is drawn as it goes.
+        changed |= self.schema.model().reading();
+        if self.read_seen.changed(self.schema.model().read.stamp())
+            && let Some(answer) = self.schema.model().read.get().as_ref().and_then(Handoff::take)
+        {
+            changed = true;
+            match answer {
+                Some(Ok(read)) => self.show_read(read),
+                Some(Err(e)) => self.error = Some(e),
+                // The reader stopped without an answer.
+                None => {}
             }
         }
-        if let Some((shown, graph, rx)) = self.laying.take() {
-            match rx.try_recv() {
-                Ok(layout) => {
-                    self.take_layout(shown, graph, layout);
-                    changed = true;
-                }
-                Err(TryRecvError::Empty) => self.laying = Some((shown, graph, rx)),
-                Err(TryRecvError::Disconnected) => {}
-            }
+        if self.laid_seen.changed(self.schema.model().laid.stamp())
+            && let Some((shown, graph, layout)) =
+                self.schema.model().laid.get().as_ref().and_then(Handoff::take)
+        {
+            self.take_layout(shown, graph, layout);
+            changed = true;
         }
         changed
-    }
-
-    fn is_loading(&self) -> bool {
-        self.busy()
     }
 
     fn command(&mut self, id: &str) -> bool {
@@ -195,50 +187,6 @@ impl Viewer for RelationsView {
         true
     }
 
-    fn zoom(&mut self, factor: f32, at: Point) -> bool {
-        self.view.zoom_at(factor, at, ZOOM_MIN, ZOOM_MAX)
-    }
-
-    fn zoom_level(&self) -> Option<f32> {
-        Some(self.view.zoom)
-    }
-
-    fn reset_zoom(&mut self) -> bool {
-        self.view.reset_zoom(ZOOM_MIN, ZOOM_MAX)
-    }
-
-    fn pointer_down(&mut self, p: Point, clicks: u32, _mods: PressMods) -> Option<ViewerAction> {
-        let hit = self.hit(p);
-        // A popover closes at a click outside it (as the app's popovers do); the click
-        // goes on.
-        if !hit.is_some_and(Hit::in_popover) {
-            self.popover = None;
-        }
-        // The filter (its caret put): it has the keys; any other press takes them back.
-        if self.with_controls(|c, parts| c.press(parts, p, clicks)).is_some() {
-            return None;
-        }
-        // The second click of a double click: the card the first one centered opens.
-        if clicks >= 2
-            && let Some(t) = self.clicked.take()
-        {
-            self.view.press = None;
-            return self.open(t);
-        }
-        if hit.and_then(Hit::table).is_none() {
-            self.clicked = None;
-        }
-        // Over the list, a bar or a popover: its buttons act at release, the diagram
-        // doesn't pan.
-        if hit.is_some_and(|h| !h.in_diagram()) {
-            self.view.press(p);
-            self.view.moved = false;
-            return None;
-        }
-        self.view.press(p);
-        None
-    }
-
     fn drag(&mut self, p: Point) -> bool {
         if let Some((_, moved)) = self.with_controls(|c, parts| c.drag(parts, p)) {
             return moved;
@@ -273,37 +221,19 @@ impl Viewer for RelationsView {
     }
 
     fn context_menu(&mut self, p: Point) -> Option<Vec<ViewMenuEntry>> {
+        self.menu_on = None;
         let t = self.hit(p).and_then(Hit::table)?;
+        self.menu_on = Some(t);
         Some(self.card_menu(t))
     }
 
-    fn tooltip_at(&self, p: Point) -> Option<Tip> {
-        // The filter's ×: what it does.
-        if self.filter_shown && Control::cursor(&self.filter, p) == Some(ViewerCursor::Pointer) {
-            return Some(Tip::new(self.filter.area(), t("relations.tip_clear")));
-        }
-        let under = self.hit(p)?;
-        self.tips
-            .iter()
-            .rev()
-            .find(|(hit, tip)| *hit == under && tip.anchor.contains(p))
-            .map(|(_, tip)| tip.clone())
-    }
-
-    fn cursor_at(&self, p: Point) -> Option<ViewerCursor> {
-        if let Some(cursor) = self.controls.cursor_at(p) {
-            return Some(cursor);
-        }
-        match self.hit(p)? {
-            Hit::Field => Some(ViewerCursor::Text),
-            Hit::Bar | Hit::Popover | Hit::List => None,
-            _ => Some(ViewerCursor::Pointer),
-        }
-    }
-
-    /// Its hover says when what it shows changed.
-    fn hover_tells_changes(&self) -> bool {
-        true
+    /// The table its menu was opened on, by its qualified name (plan 108).
+    fn menu_targets(&self) -> Vec<workbench_model::Target> {
+        let tables = self.graph.as_ref().map(|g| &g.tables);
+        let table = self.menu_on.and_then(|t| tables?.get(t));
+        let target =
+            |t: &database::diagram::GraphTable| crate::table_target(t.structure.table.to_string());
+        table.map(target).into_iter().collect()
     }
 
     fn hover(&mut self, p: Point) -> bool {
@@ -314,61 +244,50 @@ impl Viewer for RelationsView {
         changed | self.with_controls(|c, parts| c.hover(parts, Some(p)))
     }
 
-    fn wants_text(&self) -> bool {
-        self.typing()
-    }
-
-    fn text_input(&mut self, text: &str) -> bool {
-        self.with_controls(|c, parts| c.text(parts, text)).is_some()
-    }
-
-    fn edit_key_with(&mut self, key: ViewerKey, reach: ui_components::KeyReach) -> bool {
-        // The filter's keys while it has them.
-        if self.typing() {
-            return self.with_controls(|c, parts| c.key(parts, key, reach)).is_some();
-        }
-        match key {
-            // Esc: the popover closed, then the line let go.
-            ViewerKey::Escape => self.close_popover() || self.edge.take().is_some(),
-            // Tab (⇧: back) goes through the selected table's lines; Enter opens the
-            // popover of the one selected.
-            ViewerKey::Tab => self.cycle_edges(reach.extend),
-            ViewerKey::Enter => match self.selected_edge() {
-                Some(_) if self.popover.is_some() => false,
-                Some(_) => {
-                    let key = self.edge.clone();
-                    let link = key.and_then(|k| k.find(&self.drawn));
-                    link.is_some_and(|l| self.open_edge(l, None))
-                }
-                None => false,
-            },
-            _ => false,
-        }
-    }
-
-    fn edit_key(&mut self, key: ViewerKey) -> bool {
-        self.edit_key_with(key, ui_components::KeyReach::default())
-    }
-
-    fn select_all(&mut self) -> bool {
-        self.with_controls(|c, parts| c.command(parts, "select_all")).is_some()
-    }
-
-    fn status(&self) -> Option<String> {
-        self.graph.as_ref()?;
-        Some(tr!(
-            "relations.status",
-            tables = self.shown.tables.len(),
-            links = self.shown.links.len()
-        ))
-    }
-
     fn paint(&mut self, ctx: ViewerPaint<'_>) {
-        if let Some(waker) = &ctx.waker {
-            *self.waker.lock().unwrap_or_else(PoisonError::into_inner) = Some(Arc::clone(waker));
-        }
+        self.waker.set(ctx.waker.as_ref());
         // Only what's drawn now can be pressed.
         self.filter_shown = false;
         self.paint_view(ctx);
+    }
+
+    fn in_tab(&self) -> Option<&dyn ui_components::InTab> {
+        Some(self)
+    }
+
+    fn in_tab_mut(&mut self) -> Option<&mut dyn ui_components::InTab> {
+        Some(self)
+    }
+
+    fn upkeep(&self) -> Option<&dyn ui_components::Upkeep> {
+        Some(self)
+    }
+
+    fn upkeep_mut(&mut self) -> Option<&mut dyn ui_components::Upkeep> {
+        Some(self)
+    }
+
+    fn zoomable(&self) -> Option<&dyn ui_components::Zoomable> {
+        Some(self)
+    }
+
+    fn zoomable_mut(&mut self) -> Option<&mut dyn ui_components::Zoomable> {
+        Some(self)
+    }
+
+    fn selecting(&self) -> Option<&dyn ui_components::Selecting> {
+        Some(self)
+    }
+
+    fn selecting_mut(&mut self) -> Option<&mut dyn ui_components::Selecting> {
+        Some(self)
+    }
+
+    fn pointing(&self) -> Option<&dyn ui_components::Pointing> {
+        Some(self)
+    }
+
+    fn pointing_mut(&mut self) -> Option<&mut dyn ui_components::Pointing> {
+        Some(self)
     }
 }

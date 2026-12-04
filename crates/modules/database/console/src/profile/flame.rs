@@ -107,8 +107,7 @@ impl FlameView {
     /// Drawn in `area`, the step chosen in the other views followed.
     pub fn paint(
         &mut self,
-        area: Rect,
-        scale: f32,
+        (area, scale): (Rect, f32),
         painter: ui_components::Painter<'_>,
         selected: Option<NodeId>,
     ) {

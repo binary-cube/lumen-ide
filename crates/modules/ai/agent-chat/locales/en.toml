@@ -1,0 +1,18 @@
+# The module's texts (see i18n::module_texts!): its sections here, the app's in the core.
+
+[chat]
+starting = "starting…"
+opening = "opening the session…"
+working = "working…"
+ready = "ready"
+not_resumed = "the agent can't take the session up again: a new one was opened"
+ended = "the session ended"
+missing = "the graphical face needs its ACP adapter"
+missing_detail = "Install the agent's ACP adapter, then open it again"
+install = "Install the adapter"
+install_tab = "ACP adapter"
+terminal = "Terminal"
+placeholder = "Write a message… (↵ sends, Esc stops)"
+permission = "The agent asks for permission"
+before = "before"
+proposed = "proposed"

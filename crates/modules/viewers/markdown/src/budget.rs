@@ -4,6 +4,7 @@
 //! frame) — what's on screen (drawn in the last moment, by any window) is never. A given-up
 //! one is made again if it's shown again.
 
+use kernel::sync::Locked;
 use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -22,10 +23,11 @@ struct Registry {
 /// Drawn this recently: on screen in some window (never given up).
 const SHOWN: Duration = Duration::from_millis(500);
 
+// process-wide: the images drawn in every window, one budget for the app.
 static REGISTRY: Mutex<Option<Registry>> = Mutex::new(None);
 
 fn with<R>(f: impl FnOnce(&mut Registry) -> R) -> R {
-    let mut guard = REGISTRY.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut guard = REGISTRY.locked();
     f(guard.get_or_insert_with(Registry::default))
 }
 

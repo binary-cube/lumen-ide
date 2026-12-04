@@ -32,16 +32,10 @@ fn png() -> Vec<u8> {
 }
 
 fn wait(images: &mut WebImages, url: &str) -> Fetch {
-    let started = std::time::Instant::now();
-    loop {
+    kernel::eventually::found("the download", std::time::Duration::from_secs(20), || {
         images.poll();
-        let f = images.get(url);
-        if f != Fetch::Pending {
-            return f;
-        }
-        assert!(started.elapsed().as_secs() < 20, "downloaded meanwhile");
-        std::thread::sleep(std::time::Duration::from_millis(10));
-    }
+        Some(images.get(url)).filter(|f| *f != Fetch::Pending)
+    })
 }
 
 #[test]
@@ -67,5 +61,23 @@ fn web_images_are_downloaded_kept_and_refused() {
     assert!(matches!(WebImages::default().get("http://127.0.0.1:9/never"), Fetch::Failed(_)));
     crate::settings::set_web_images(true);
     cache.clear();
-    let _ = std::fs::remove_dir_all(&root);
+    kernel::scratch::remove_all(&root);
+}
+
+/// A second preview asking for a URL being downloaded waits for it, woken once it ends (or
+/// panics), never polling.
+#[test]
+fn a_url_downloaded_is_waited_for_until_it_ends() {
+    let flight: &'static InFlight = Box::leak(Box::default());
+    let first = flight.hold("https://example.org/a.png");
+    let (tx, rx) = std::sync::mpsc::channel();
+    #[allow(clippy::disallowed_methods)] // The other preview, on a thread of the test's own.
+    let other = std::thread::spawn(move || {
+        let _second = flight.hold("https://example.org/a.png");
+        let _ = tx.send(());
+    });
+    assert!(rx.recv_timeout(std::time::Duration::from_millis(50)).is_err(), "waits meanwhile");
+    drop(first);
+    assert!(rx.recv_timeout(std::time::Duration::from_secs(30)).is_ok(), "woken once it ended");
+    let _ = other.join();
 }

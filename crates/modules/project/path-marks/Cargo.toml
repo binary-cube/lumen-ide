@@ -1,0 +1,25 @@
+[package]
+name = "path-marks"
+description = "The user's marks on the project's folders and files: what's indexed and how."
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+path-marks-domain.workspace = true
+path-marks-infra.workspace = true
+kernel.workspace = true
+i18n.workspace = true
+extensions.workspace = true
+command-model.workspace = true
+workbench-model.workspace = true
+workspace.workspace = true
+settings-model.workspace = true
+files.workspace = true
+tracing.workspace = true
+
+[lints]
+workspace = true

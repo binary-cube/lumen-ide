@@ -8,7 +8,6 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, channel};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -48,25 +47,12 @@ const WAIT: Duration = Duration::from_secs(60);
 const ROWS: u64 = 50_000;
 
 /// A folder of the system's temp dir, gone with it.
-struct TempDir(PathBuf);
+struct TempDir(kernel::Scratch);
 
 impl TempDir {
+    /// A folder of its own for test `name`, gone with it.
     fn new(name: &str) -> Self {
-        static NEXT: AtomicUsize = AtomicUsize::new(0);
-        let dir = std::env::temp_dir().join(format!(
-            "explorer-export-{name}-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        Self(dir)
-    }
-}
-
-impl Drop for TempDir {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
+        Self(kernel::Scratch::new(&format!("explorer-export-{name}")))
     }
 }
 
@@ -93,9 +79,11 @@ impl Drop for Open {
 }
 
 fn open(dir: &TempDir, driver: &str, file: &str) -> Open {
-    database::drivers::register(db_sqlite::factory());
-    database::drivers::register(db_csv::factory());
-    let sessions = Sessions::new(ProjectId::new(), &dir.0, EventBus::new(), Runtime::pool(), None);
+    let sessions =
+        Sessions::new((ProjectId::new(), &dir.0), (EventBus::new(), Runtime::pool()), None);
+    sessions.set_load_drivers(
+        database::Drivers::default().with(db_sqlite::factory()).with(db_csv::factory()),
+    );
     let mut source = DataSource::new(file, driver, Scope::Project);
     source.file = Some(PathBuf::from(file));
     let worker = sessions.open_source(&source, Secret::default()).unwrap();
@@ -152,7 +140,7 @@ fn expected(id: &str, table: &str, columns: &[GridColumn], rows: &[Vec<Value>]) 
     let refs: Vec<Vec<CellRef<'_>>> =
         rows.iter().map(|r| r.iter().map(cell_ref).collect()).collect();
     let ExportFormat::Text(extractor) = format(id) else { panic!("{id} isn't text") };
-    copy_text(extractor.as_ref(), table, columns, None, extractors::Options::default(), &refs)
+    copy_text((extractor.as_ref(), None, extractors::Options::default()), (table, columns), &refs)
 }
 
 fn run(open: &Open, request: ExportRequest) -> (ExportOutcome, u64) {
@@ -164,10 +152,8 @@ fn start(open: &Open, request: ExportRequest) -> (Export, Receiver<()>) {
     let (wake, rx) = waker();
     let export = Export::start(
         &open.worker,
-        open.sessions.runtime().clone(),
-        request,
-        wake,
-        Some(open.sessions.clone()),
+        (open.sessions.runtime().clone(), request),
+        (wake, Some(open.sessions.clone())),
     );
     (export, rx)
 }
@@ -292,10 +278,11 @@ fn a_cancelled_export_leaves_the_target_as_it_was() {
     let (wake, rx) = waker();
     let export = Export::start(
         &open.worker,
-        open.sessions.runtime().clone(),
-        request("items", sqlite_columns(), "json", Target::File(path.clone())),
-        wake,
-        Some(open.sessions.clone()),
+        (
+            open.sessions.runtime().clone(),
+            request("items", sqlite_columns(), "json", Target::File(path.clone())),
+        ),
+        (wake, Some(open.sessions.clone())),
     );
     export.cancel();
     let outcome = loop {
@@ -312,10 +299,11 @@ fn a_cancelled_export_leaves_the_target_as_it_was() {
     let (wake, _rx) = waker();
     drop(Export::start(
         &open.worker,
-        open.sessions.runtime().clone(),
-        request("items", sqlite_columns(), "sql", Target::File(other.clone())),
-        wake,
-        None,
+        (
+            open.sessions.runtime().clone(),
+            request("items", sqlite_columns(), "sql", Target::File(other.clone())),
+        ),
+        (wake, None),
     ));
     // Its jobs run on: given a moment to start, then to clean up.
     std::thread::sleep(Duration::from_millis(300));

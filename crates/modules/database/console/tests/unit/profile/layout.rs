@@ -6,7 +6,7 @@ use super::*;
 
 fn spec(width: f32, drawer: bool) -> LayoutSpec {
     LayoutSpec {
-        bounds: Rect::new(0.0, 0.0, width * 2.0, 1000.0),
+        bounds: Rect::new((0.0, 0.0), (width * 2.0, 1000.0)),
         scale: 2.0,
         panel_w: PANEL_W,
         drawer_open: drawer,

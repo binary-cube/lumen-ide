@@ -1,0 +1,18 @@
+# The module's texts (see i18n::module_texts!): its sections here, the app's in the core.
+
+[diagram]
+title = "Diagramă"
+tab = "{name} · Diagramă"
+no_type = "Nicio clasă, interfață, trait sau enum la cursor"
+missing = "Tipul nu e indexat încă"
+building = "Se construiește diagrama…"
+types = "{count, plural, one {# tip} few {# tipuri} other {# de tipuri}}"
+more = "{count, plural, one {încă #} other {încă #}}"
+extends = "Extinde"
+implements = "Implementează"
+uses_trait = "Folosește trait"
+depends = "Depinde de"
+
+[command]
+diagram_fit = "Potrivește (diagrama)"
+diagram_back = "Înapoi (diagrama)"

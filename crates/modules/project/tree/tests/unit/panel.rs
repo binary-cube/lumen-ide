@@ -1,4 +1,5 @@
 use code_intelligence::{SymbolHit, SymbolQuery};
+use ui_components::Painter;
 use ui_components::{KeyReach, PanelContext, ToolPanel, ViewerCursor, ViewerKey};
 use workbench_model::{EntriesRequest, ProjectView};
 use workspace::{FileSystem as _, PathQuery};
@@ -55,7 +56,7 @@ impl ProjectQueries for Disk {
 /// A scratch project: `src/User.php`, `index.php`; a panel showing it, laid out.
 fn project(name: &str) -> (PathBuf, ProjectPanel) {
     let root = std::env::temp_dir().join(format!("project-panel-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
+    kernel::scratch::remove_all(&root);
     std::fs::create_dir_all(root.join("src")).unwrap();
     std::fs::write(root.join("src/User.php"), "<?php\n").unwrap();
     std::fs::write(root.join("index.php"), "<?php\n").unwrap();
@@ -69,7 +70,7 @@ fn project(name: &str) -> (PathBuf, ProjectPanel) {
         events: kernel::EventBus::new(),
         indexing: false,
     });
-    panel.layout(Rect::new(0.0, 0.0, 240.0, 400.0), 1.0);
+    panel.layout(Rect::new((0.0, 0.0), (240.0, 400.0)), 1.0);
     (root, panel)
 }
 
@@ -77,13 +78,14 @@ fn project(name: &str) -> (PathBuf, ProjectPanel) {
 /// The folders opened meanwhile put in the tree: they're read on the listing's thread (a
 /// click never reads the disk), so a test waits for them as a frame would.
 fn settled(panel: &mut ProjectPanel) {
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
     panel.poll();
-    while panel.in_flight > 0 {
-        assert!(std::time::Instant::now() < deadline, "the folders are read");
-        std::thread::sleep(std::time::Duration::from_millis(5));
+    kernel::eventually::surely("the folders are read", std::time::Duration::from_secs(10), || {
+        if !(panel.in_flight > 0) {
+            return true;
+        }
         panel.poll();
-    }
+        false
+    });
 }
 
 fn names(panel: &mut ProjectPanel) -> Vec<String> {
@@ -139,7 +141,7 @@ fn the_project_comes_through_the_queries_and_another_one_starts_anew() {
         indexing: false,
     });
     assert!(panel.tree().is_none());
-    let _ = std::fs::remove_dir_all(root);
+    kernel::scratch::remove_all(&root);
 }
 
 #[test]
@@ -160,11 +162,9 @@ fn a_file_clicked_or_found_is_opened_where_typed() {
     panel.text_input("User.php:12");
     assert!(panel.search.is_active());
     // Found on the search's thread: shown once it comes.
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-    while !ToolPanel::poll(&mut panel) {
-        assert!(std::time::Instant::now() < deadline, "the search didn't end");
-        std::thread::sleep(std::time::Duration::from_millis(5));
-    }
+    kernel::eventually::surely("the search to end", std::time::Duration::from_secs(5), || {
+        ToolPanel::poll(&mut panel)
+    });
     assert!(panel.edit_key(ViewerKey::Enter));
     assert_eq!(
         panel.take_action(),
@@ -177,7 +177,7 @@ fn a_file_clicked_or_found_is_opened_where_typed() {
     // Taken: the search is empty and the file shown in the tree.
     assert!(!panel.search.is_active());
     assert_eq!(panel.selection(), Some(root.join("src/User.php")));
-    let _ = std::fs::remove_dir_all(root);
+    kernel::scratch::remove_all(&root);
 }
 
 #[test]
@@ -221,7 +221,7 @@ fn a_new_entry_is_checked_made_and_opened() {
     panel.text_input("index.php");
     panel.focus_lost();
     assert!(panel.view.pending().is_none(), "taken: given up, nothing made");
-    let _ = std::fs::remove_dir_all(root);
+    kernel::scratch::remove_all(&root);
 }
 
 #[test]
@@ -249,7 +249,7 @@ fn the_header_locates_expands_collapses_and_hides() {
         panel.header_action("hide"),
         Some(ToolPanelAction::View(ViewerAction::RunCommand(TOGGLE.into())))
     );
-    let _ = std::fs::remove_dir_all(root);
+    kernel::scratch::remove_all(&root);
 }
 
 #[test]
@@ -259,6 +259,7 @@ fn a_right_click_or_the_keyboard_says_what_commands_act_on() {
     let context = panel.context_at(src).unwrap();
     assert_eq!(context.place, MenuPlace::TreeFolder);
     assert_eq!(context.path(), Some(root.join("src").as_path()));
+    assert_eq!(context.targets[0].kind, workbench_model::kinds::FOLDER);
     // Selected: the keyboard's commands act on it too.
     assert_eq!(panel.context(), Some(context));
     let index = row(&mut panel, "index.php");
@@ -270,10 +271,12 @@ fn a_right_click_or_the_keyboard_says_what_commands_act_on() {
     panel.view.select(None);
     let context = panel.context_at(empty).unwrap();
     assert_eq!((context.place, context.path()), (MenuPlace::TreeFolder, Some(root.as_path())));
+    // The project's own folder is its root (plan 108): its menu acts on the whole project.
+    assert_eq!(context.targets[0].kind, workbench_model::kinds::ROOT);
     // While the search has the keyboard, no row is what they act on.
     panel.click(Point::new(60.0, 20.0));
     assert_eq!(panel.context(), None);
-    let _ = std::fs::remove_dir_all(root);
+    kernel::scratch::remove_all(&root);
 }
 
 #[test]
@@ -296,7 +299,7 @@ fn an_entry_dragged_onto_a_folder_asks_to_move_it() {
     panel.drag(Point::new(index.x, index.y + 40.0));
     panel.release();
     assert_eq!(panel.take_action(), None);
-    let _ = std::fs::remove_dir_all(root);
+    kernel::scratch::remove_all(&root);
 }
 
 #[test]
@@ -333,7 +336,7 @@ fn the_tree_s_keys_and_the_module_s_requests_reach_its_entries() {
     panel.edit_key(ViewerKey::Escape);
     panel.set_data(&EntriesRequest::Reveal { path: root.join("src/User.php"), expand: false });
     assert_eq!(panel.selection(), Some(root.join("src/User.php")));
-    let _ = std::fs::remove_dir_all(root);
+    kernel::scratch::remove_all(&root);
 }
 
 /// The panel follows the project's entries as they change (heard on the project's events,
@@ -369,7 +372,7 @@ fn the_panel_follows_the_disk_and_the_app_s_requests() {
     settled(&mut panel);
     assert!(names(&mut panel).contains(&"User.php".to_owned()));
     assert!(!panel.wants_text());
-    let _ = std::fs::remove_dir_all(root);
+    kernel::scratch::remove_all(&root);
 }
 
 /// Many folders changed at once (a checkout): read on the listing's thread, put in the tree
@@ -403,14 +406,15 @@ fn many_changed_folders_are_read_in_the_background() {
     }
     events.publish(&workspace::events::EntriesChanged { paths: made.clone() });
     panel.poll();
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-    while names(&mut panel).iter().filter(|n| *n == "new.php").count() < made.len() {
-        assert!(std::time::Instant::now() < deadline, "not put in the tree");
-        std::thread::sleep(std::time::Duration::from_millis(10));
+    kernel::eventually::surely("not put in the tree", std::time::Duration::from_secs(10), || {
+        if !(names(&mut panel).iter().filter(|n| *n == "new.php").count() < made.len()) {
+            return true;
+        }
         panel.poll();
-    }
+        false
+    });
     assert_eq!(panel.in_flight, 0);
-    let _ = std::fs::remove_dir_all(root);
+    kernel::scratch::remove_all(&root);
 }
 
 /// Typing while the tree's rows have the keyboard starts its search (what it held
@@ -428,7 +432,7 @@ fn typing_on_the_rows_starts_the_search() {
     panel.keys = Keys::Tree;
     assert!(panel.text_on_rows("m"));
     assert_eq!(panel.search.query(), "m", "a new search");
-    let _ = std::fs::remove_dir_all(root);
+    kernel::scratch::remove_all(&root);
 }
 
 /// The search is the app's search field: typed into, ⌘A selects it, a drag from a press
@@ -440,7 +444,10 @@ fn the_search_is_the_apps_search_field_with_the_panels_focus() {
     let paint = |panel: &mut ProjectPanel| {
         let (mut text, mut scene) = (text_layout::TextSystem::new(), render_api::Scene::default());
         let (icons, palette) = (icons::Icons::builtin(), Palette::dark());
-        panel.search.paint_field(true, &icons, &mut text, &mut scene, &palette);
+        panel.search.paint_field(
+            true,
+            Painter { text: &mut text, scene: &mut scene, palette: &palette, icons: &icons },
+        );
     };
     panel.press(Point::new(60.0, 20.0), 1);
     assert!(!panel.release(), "a press without a drag changes nothing");
@@ -468,7 +475,7 @@ fn the_search_is_the_apps_search_field_with_the_panels_focus() {
     assert_eq!(panel.keys, Keys::NewEntry, "the search has no caret now");
     assert!(panel.text_input("n"));
     assert_eq!(panel.search.query(), "", "typing reaches the name, not the search");
-    let _ = std::fs::remove_dir_all(root);
+    kernel::scratch::remove_all(&root);
 }
 
 /// A folder clicked twice before it's read stays closed (the second click closes it); read,
@@ -486,5 +493,26 @@ fn a_second_click_before_the_folder_is_read_closes_it() {
     panel.click(src);
     assert_eq!(panel.in_flight, 0, "read before: opened at once");
     assert!(names(&mut panel).contains(&"User.php".to_owned()));
-    let _ = std::fs::remove_dir_all(root);
+    kernel::scratch::remove_all(&root);
+}
+
+/// "Reload from Disk": what the watcher missed (a file made behind its back) shows, read on
+/// the listing's thread; the folders open stay open.
+#[test]
+fn reload_from_disk_shows_what_was_missed_and_keeps_whats_open() {
+    let (root, mut panel) = project("read-again");
+    let src = row(&mut panel, "src");
+    panel.click(src);
+    settled(&mut panel);
+    std::fs::write(root.join("src/Missed.php"), "<?php\n").unwrap();
+    std::fs::write(root.join("missed.txt"), "").unwrap();
+    assert!(!names(&mut panel).contains(&"Missed.php".to_owned()), "nothing told the tree");
+    panel.request(&EntriesRequest::ReadAgain { path: root.clone() });
+    assert!(panel.in_flight > 0, "read in the background, not here");
+    settled(&mut panel);
+    let shown = names(&mut panel);
+    assert!(shown.contains(&"Missed.php".to_owned()), "{shown:?}");
+    assert!(shown.contains(&"missed.txt".to_owned()), "{shown:?}");
+    assert!(shown.contains(&"User.php".to_owned()), "src still open: {shown:?}");
+    kernel::scratch::remove_all(&root);
 }

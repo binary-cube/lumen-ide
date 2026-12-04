@@ -6,7 +6,7 @@ use super::*;
 /// A folder of its own under the system's temporary one.
 fn temp(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("file-identity-{}-{name}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
+    kernel::scratch::remove_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir
 }
@@ -45,7 +45,7 @@ fn a_linked_folder_names_the_same_file() {
     let kept = identities.len();
     assert!(identities.same(&dir.join("link/new.db"), &dir.join("real/new.db")));
     assert_eq!(identities.len(), kept);
-    let _ = std::fs::remove_dir_all(&dir);
+    kernel::scratch::remove_all(&dir);
 }
 
 #[test]
@@ -80,5 +80,5 @@ fn a_file_found_is_kept_until_purged() {
     assert!(identities.is_empty());
     assert_eq!(identities.key(&file), first);
     assert_eq!(fs.0.load(Ordering::Relaxed), 2, "looked up again after the purge");
-    let _ = std::fs::remove_dir_all(&dir);
+    kernel::scratch::remove_all(&dir);
 }

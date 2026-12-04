@@ -35,19 +35,23 @@ pub fn balloon(radius: f32, color: Rgba) -> Canvas {
     let mut c = Canvas::new(w, h, color);
     let (cx, cy) = (w as f32 / 2.0, ry + 1.5);
     let shade = darker(color, 0.35);
-    c.ellipse((cx, cy), (rx, ry), 0.0, 1.0, move |u, v| {
-        let light = ((-u * 0.6 - v * 0.8) * 0.5 + 0.5).clamp(0.0, 1.0);
-        shade.mix(lighter(color, 0.25), light)
-    });
+    c.ellipse(
+        ((cx, cy), (rx, ry), 0.0),
+        (1.0, move |u, v| {
+            let light = ((-u * 0.6 - v * 0.8) * 0.5 + 0.5).clamp(0.0, 1.0);
+            shade.mix(lighter(color, 0.25), light)
+        }),
+    );
     let k = rx * 0.2;
     c.polygon(
         &[(cx - k, cy + ry + k * 0.9), (cx + k, cy + ry + k * 0.9), (cx, cy + ry - k * 0.3)],
         1.0,
         move |_, _| shade,
     );
-    c.ellipse((cx - rx * 0.38, cy - ry * 0.42), (rx * 0.16, ry * 0.26), 0.5, 0.7, |_, _| {
-        Rgba::WHITE
-    });
+    c.ellipse(
+        ((cx - rx * 0.38, cy - ry * 0.42), (rx * 0.16, ry * 0.26), 0.5),
+        (0.7, |_, _| Rgba::WHITE),
+    );
     c
 }
 
@@ -59,7 +63,7 @@ pub fn heart(size: f32, color: Rgba, glow: f32) -> Canvas {
     let mut c = Canvas::new(side, side, color);
     let m = side as f32 / 2.0;
     if glow > 0.0 {
-        c.glow(m, m, s * 0.85, color, 0.4 * glow);
+        c.glow((m, m, s * 0.85), (color, 0.4 * glow));
     }
     // The classic curve, (x² + y² − 1)³ − x² y³ ≤ 0, about 2.3 units across.
     let unit = s / 2.3;
@@ -77,7 +81,10 @@ pub fn heart(size: f32, color: Rgba, glow: f32) -> Canvas {
             rim.mix(lighter(color, 0.3), light)
         },
     );
-    c.ellipse((m - s * 0.2, m - s * 0.18), (s * 0.09, s * 0.06), -0.7, 0.55, |_, _| Rgba::WHITE);
+    c.ellipse(
+        ((m - s * 0.2, m - s * 0.18), (s * 0.09, s * 0.06), -0.7),
+        (0.55, |_, _| Rgba::WHITE),
+    );
     c
 }
 
@@ -143,7 +150,7 @@ pub fn blob(size: u32, color: Rgba) -> Canvas {
 
 /// A CRT's scanlines: `lines` periods of `period` pixels (a line `thick` pixels dark, the
 /// rest clear), two pixels wide (stretched across the window, the rows stay exact).
-pub fn scanlines(period: u32, thick: u32, lines: u32, color: Rgba) -> Canvas {
+pub fn scanlines((period, thick): (u32, u32), (lines, color): (u32, Rgba)) -> Canvas {
     let p = period.max(2);
     let t = thick.clamp(1, p - 1);
     let h = p * lines.max(1);
@@ -151,7 +158,7 @@ pub fn scanlines(period: u32, thick: u32, lines: u32, color: Rgba) -> Canvas {
     for y in 0..h {
         if y % p < t {
             for x in 0..2 {
-                c.blend(x, y as i32, color, 1.0);
+                c.blend((x, y as i32), color, 1.0);
             }
         }
     }
@@ -167,14 +174,14 @@ pub fn halo(size: u32, color: Rgba) -> Canvas {
     let side = size.max(8);
     let mut c = Canvas::new(side, side, color);
     let m = side as f32 / 2.0;
-    c.glow(m, m, m, color, 1.0);
+    c.glow((m, m, m), (color, 1.0));
     c
 }
 
 /// A city's skyline, `width` × `height` texels: buildings of `body` standing on the bottom
 /// edge, a few of their windows lit in `lights`, an antenna now and then; `seed` makes it
 /// its own.
-pub fn skyline(width: u32, height: u32, body: Rgba, lights: Rgba, seed: u32) -> Canvas {
+pub fn skyline((width, height): (u32, u32), (body, lights): (Rgba, Rgba), seed: u32) -> Canvas {
     let (w, h) = (width.max(1), height.max(4));
     let mut c = Canvas::new(w, h, body);
     let mut x = 0u32;
@@ -186,14 +193,14 @@ pub fn skyline(width: u32, height: u32, body: Rgba, lights: Rgba, seed: u32) -> 
         let top = h - bh;
         for y in top..h {
             for px in x..(x + bw).min(w) {
-                c.blend(px as i32, y as i32, body, 1.0);
+                c.blend((px as i32, y as i32), body, 1.0);
             }
         }
         // Lit windows, one texel each, in a grid of every other texel.
         for y in (top + 1..h.saturating_sub(1)).step_by(2) {
             for px in (x + 1..(x + bw).min(w).saturating_sub(1)).step_by(2) {
                 if hash(s.wrapping_mul(131) ^ (y * 977 + px * 31)) < 0.16 {
-                    c.blend(px as i32, y as i32, lights, 0.9);
+                    c.blend((px as i32, y as i32), lights, 0.9);
                 }
             }
         }
@@ -202,9 +209,9 @@ pub fn skyline(width: u32, height: u32, body: Rgba, lights: Rgba, seed: u32) -> 
             let ax = (x + bw / 2) as i32;
             let tall = (2 + (hash(s + 3) * 3.0) as u32).min(top);
             for y in top - tall..top {
-                c.blend(ax, y as i32, body, 1.0);
+                c.blend((ax, y as i32), body, 1.0);
             }
-            c.blend(ax, (top - tall) as i32, lights, 1.0);
+            c.blend((ax, (top - tall) as i32), lights, 1.0);
         }
         x += bw + (hash(s + 4) * 2.0) as u32;
         i += 1;

@@ -14,6 +14,7 @@ doctest = false
 charts-model.workspace = true
 workbench-model.workspace = true
 kernel.workspace = true
+reactive.workspace = true
 extensions.workspace = true
 image-decode.workspace = true
 render-api.workspace = true

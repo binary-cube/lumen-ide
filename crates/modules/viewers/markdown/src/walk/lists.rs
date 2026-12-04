@@ -56,27 +56,23 @@ impl Walk<'_> {
                 b.blocks += 1;
                 let sep = b.take_sep(Sep::Line);
                 // Up to the item's text: one box with it when selected.
-                b.run(Rect::new(x, b.y, x0 - x, line_h), String::new(), None, copy, sep);
+                b.run(Rect::new((x, b.y), (x0 - x, line_h)), (String::new(), None, copy), sep);
                 b.sep = Some(Sep::None);
                 b.items.push(Item::Text { x, baseline, text: marker, font, color });
             }
             Marker::Task(done, range) => {
                 let side = b.px(15.0);
                 let rect = Rect::new(
-                    x0 - side - b.px(7.0),
-                    (b.y + (line_h - side) / 2.0).round(),
-                    side,
-                    side,
+                    (x0 - side - b.px(7.0), (b.y + (line_h - side) / 2.0).round()),
+                    (side, side),
                 );
                 let radius = b.px(4.0);
                 if done {
                     b.items.push(Item::Rect { rect, color: b.palette.accent, radius });
                     let inset = b.px(2.0);
                     let icon = Rect::new(
-                        rect.min_x() + inset,
-                        rect.min_y() + inset,
-                        side - 2.0 * inset,
-                        side - 2.0 * inset,
+                        (rect.min_x() + inset, rect.min_y() + inset),
+                        (side - 2.0 * inset, side - 2.0 * inset),
                     );
                     let color = b.palette.editor_background;
                     b.items.push(Item::Icon { rect: icon, name: "check", color });
@@ -87,10 +83,8 @@ impl Walk<'_> {
                 }
                 let pad = b.px(4.0);
                 let area = Rect::new(
-                    rect.min_x() - pad,
-                    rect.min_y() - pad,
-                    side + 2.0 * pad,
-                    side + 2.0 * pad,
+                    (rect.min_x() - pad, rect.min_y() - pad),
+                    (side + 2.0 * pad, side + 2.0 * pad),
                 );
                 b.hits.push((area, Hit::Task(range)));
                 let copy = format!(
@@ -100,8 +94,8 @@ impl Walk<'_> {
                 );
                 b.blocks += 1;
                 let sep = b.take_sep(Sep::Line);
-                let to_text = Rect::new(rect.min_x(), b.y, x0 - rect.min_x(), line_h);
-                b.run(to_text, String::new(), None, copy, sep);
+                let to_text = Rect::new((rect.min_x(), b.y), (x0 - rect.min_x(), line_h));
+                b.run(to_text, (String::new(), None, copy), sep);
                 b.sep = Some(Sep::None);
             }
         }
@@ -127,7 +121,8 @@ impl Walk<'_> {
         let size = b.body;
         let line_h = (size * 1.6).round();
         let icon_side = b.px(16.0);
-        let icon = Rect::new(x0, (b.y + (line_h - icon_side) / 2.0).round(), icon_side, icon_side);
+        let icon =
+            Rect::new((x0, (b.y + (line_h - icon_side) / 2.0).round()), (icon_side, icon_side));
         b.items.push(Item::Icon { rect: icon, name: alert.icon(), color });
         let title = title.unwrap_or_else(|| alert.title());
         let fold = fold.map(|open| {
@@ -154,7 +149,7 @@ impl Walk<'_> {
             },
         );
         if let Some((index, open)) = fold {
-            b.hits.push((Rect::new(x0, top, b.right - x0, b.y - top), Hit::Fold(index)));
+            b.hits.push((Rect::new((x0, top), (b.right - x0, b.y - top)), Hit::Fold(index)));
             if !open {
                 self.callout_line = false;
                 self.skip = Some(Skip::Block { depth: 0 });
@@ -176,7 +171,7 @@ impl Walk<'_> {
             None => b.palette.accent.with_alpha(0.55),
         };
         b.items.push(Item::Rect {
-            rect: Rect::new(x.max(b.left), quote.start, b.px(3.0), bottom - quote.start),
+            rect: Rect::new((x.max(b.left), quote.start), (b.px(3.0), bottom - quote.start)),
             color,
             radius: b.px(1.5),
         });

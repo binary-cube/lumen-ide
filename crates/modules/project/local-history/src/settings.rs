@@ -4,11 +4,7 @@
 //! settings' "Editor" section, with what it holds for the open project (counted in the
 //! background: a project's history can be many thousands of files) and deleting it.
 
-use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use reactive::Shared;
 
 use i18n::{t, tr};
 use settings_model::{Setting, SettingsService};
@@ -30,9 +26,30 @@ pub const VERSIONS: [i64; 4] = [50, 200, 500, 1000];
 
 const CLEAR: &str = "clear";
 
-/// The block in the settings' "Editor" section.
+use crate::application::usage::{Counter, HistoryUsage, UsageMessage};
+
+/// The block in the settings' "Editor" section, and what the project's history holds (its
+/// model).
 #[derive(Debug)]
-pub(crate) struct HistorySettings;
+pub(crate) struct HistorySettings {
+    usage: Shared<HistoryUsage>,
+}
+
+impl HistorySettings {
+    /// Its history counted by `count` (the module's infrastructure).
+    pub fn new(count: Counter) -> Self {
+        Self { usage: Shared::new(HistoryUsage::new(count)) }
+    }
+
+    /// Folder `dir`'s figure (`None`: being counted), counted again if it's old (the app
+    /// woken when done).
+    fn counted(&self, dir: &std::path::Path, wake: Option<&kernel::Wake>) -> Option<(u64, usize)> {
+        self.usage.set_waker(&wake.cloned());
+        self.usage.send(UsageMessage::Ask(dir.to_path_buf()));
+        self.usage.drain();
+        self.usage.read(|store| store.model().of(dir))
+    }
+}
 
 impl SettingsContribution for HistorySettings {
     fn id(&self) -> &'static str {
@@ -61,12 +78,13 @@ impl SettingsContribution for HistorySettings {
     }
 
     fn poll(&self) -> bool {
-        COUNTED.swap(false, Ordering::AcqRel)
+        self.usage.drain().changed
     }
 
     fn block(&self, scope: SettingsScope<'_>) -> SettingsBlock {
         let settings = scope.settings;
-        let used = scope.project_data.map(|data| counted(&data.join(crate::FOLDER), scope.wake));
+        let used =
+            scope.project_data.map(|data| self.counted(&data.join(crate::FOLDER), scope.wake));
         let text = match used {
             Some(None) => t("settings.history_counting"),
             Some(Some((bytes, versions))) => {
@@ -125,7 +143,9 @@ impl SettingsContribution for HistorySettings {
         }
         let dir = scope.project_data?.join(crate::FOLDER);
         // The figure the block shows (counted in the background): a press reads no disk.
-        let versions = known(&dir).map(|(_, versions)| versions);
+        let versions =
+            self.usage.read(|store| store.model().of(&dir)).map(|(_, versions)| versions);
+        let inbox = self.usage.inbox();
         let question = Question {
             title: t("dialog.history_clear_title"),
             message: match versions {
@@ -141,78 +161,16 @@ impl SettingsContribution for HistorySettings {
         let then: OnYes = Box::new(move |_| {
             // A long history is many files: deleted off the UI thread.
             kernel::work::run("local-history", move || {
-                match std::fs::remove_dir_all(&dir) {
+                match history_fs::remove_all(&dir) {
                     Ok(()) => tracing::info!(dir = %dir.display(), "local history deleted"),
                     Err(e) => tracing::warn!(error = %e, "the local history can't be deleted"),
                 }
                 // Counted again next time.
-                if let Ok(mut all) = USAGE.lock() {
-                    all.remove(&dir);
-                }
+                inbox.send(UsageMessage::Forget(dir));
             });
         });
         Some((question, then))
     }
-}
-
-/// What the projects' histories hold, as last counted (`None` while the first count runs),
-/// and when it was counted: the one the settings last asked about (another one's figure
-/// would be counted again anyway — it goes).
-static USAGE: Mutex<BTreeMap<PathBuf, Counted>> = Mutex::new(BTreeMap::new());
-
-/// Bytes and versions as last counted (`None`: the first count runs), and when.
-type Counted = (Option<(u64, usize)>, Instant);
-/// A count finished since the settings last looked.
-static COUNTED: AtomicBool = AtomicBool::new(false);
-/// A count older than this is made again (the history grows as files are saved).
-const FRESH: Duration = Duration::from_secs(10);
-
-/// What `dir` holds as last counted, from memory only (`None`: not counted yet).
-fn known(dir: &Path) -> Option<(u64, usize)> {
-    USAGE.lock().ok()?.get(dir).and_then(|(value, _)| *value)
-}
-
-/// What `dir` holds as last counted; counted again in the background when it's old (the app
-/// woken when done). `None`: not counted yet.
-fn counted(dir: &Path, wake: Option<&Arc<dyn Fn() + Send + Sync>>) -> Option<(u64, usize)> {
-    let Ok(mut all) = USAGE.lock() else { return None };
-    let known = all.get(dir).copied();
-    if known.is_some_and(|(_, at)| at.elapsed() < FRESH) {
-        return known.and_then(|(value, _)| value);
-    }
-    // Being counted from now on (the old figure shown meanwhile); the others' go.
-    all.retain(|other, _| other == dir);
-    all.insert(dir.to_path_buf(), (known.and_then(|(value, _)| value), Instant::now()));
-    drop(all);
-    let (dir, wake) = (dir.to_path_buf(), wake.cloned());
-    kernel::work::run("history-usage", move || {
-        let found = usage(&dir);
-        if let Ok(mut all) = USAGE.lock() {
-            all.insert(dir, (Some(found), Instant::now()));
-        }
-        COUNTED.store(true, Ordering::Release);
-        if let Some(wake) = wake {
-            wake();
-        }
-    });
-    known.and_then(|(value, _)| value)
-}
-
-/// What a project's local history holds (its folder `dir`): bytes and versions kept.
-pub fn usage(dir: &Path) -> (u64, usize) {
-    let Ok(files) = std::fs::read_dir(dir) else { return (0, 0) };
-    let mut total = (0, 0);
-    for file in files.flatten() {
-        let Ok(versions) = std::fs::read_dir(file.path()) else { continue };
-        for version in versions.flatten() {
-            let Ok(meta) = version.metadata() else { continue };
-            total.0 += meta.len();
-            if version.file_name().to_string_lossy().ends_with(".gz") {
-                total.1 += 1;
-            }
-        }
-    }
-    total
 }
 
 #[cfg(test)]
@@ -221,6 +179,7 @@ mod tests;
 
 /// The retention in use (the user's settings), set at startup and when they change; read
 /// each time a version is kept or old ones are dropped.
+// process-wide: the module's settings as applied (`apply`), the same for every project.
 static CONFIGURED: std::sync::RwLock<Option<history::Retention>> = std::sync::RwLock::new(None);
 
 /// Keep versions this long, this many per file (from now on).

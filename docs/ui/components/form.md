@@ -76,7 +76,7 @@ studio (all of it: `nav_list` / `nav_tabs`, `fold_card_head`, `gallery_card`).
 
 ```rust
 form::nav_list(
-    &mut LayerPainter::new(layer, ctx.text, ctx.icons, ds),
+    &mut Pen { layer, text: ctx.text, icons: ctx.icons, ds: &ds },
     form::NavPlace::new(nav.min_x() + pad, nav.min_y() + ds.px(18.0), nav.size.width - 2.0 * pad),
     form::Nav::new(&nav_items, selected, hovered),
     |i, r| nav_hits.push((r, i)),

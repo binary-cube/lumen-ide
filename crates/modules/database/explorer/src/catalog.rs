@@ -17,8 +17,9 @@
 //! [`Catalog::get`] that identity the source as it opens that database — never saved, its
 //! password, color, production mark and relations its source's.
 
+use kernel::sync::Locked;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use database::events::DataSourcesChanged;
 use database::folders::{self, FolderId, SourceFolder, SourceList};
@@ -96,6 +97,8 @@ pub struct Catalog {
     store: Mutex<Arc<dyn DataSourceStore>>,
     runtime: Runtime,
     events: EventBus,
+    // shared with workers: the lists as read and written on the runtime, copied out by the
+    // views (the project's service, read by every window).
     state: Arc<Mutex<State>>,
     /// Bumped whenever a list changes (what's shown from it is worked out again).
     generation: Arc<AtomicU64>,
@@ -129,16 +132,13 @@ impl Catalog {
     /// The identity of database `name` of source `source` (kept: [`Self::get`] finds it).
     pub fn database_id(&self, source: DataSourceId, name: &str) -> DataSourceId {
         let id = source.of_database(name);
-        self.databases
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .insert(id, (source, name.to_owned()));
+        self.databases.locked().insert(id, (source, name.to_owned()));
         id
     }
 
     /// Which source's database `id` is, and its name (`None`: a source of its own).
     pub fn database_of(&self, id: DataSourceId) -> Option<(DataSourceId, String)> {
-        self.databases.lock().unwrap_or_else(PoisonError::into_inner).get(&id).cloned()
+        self.databases.locked().get(&id).cloned()
     }
 
     /// The source configured that `id` is, or whose database it is.
@@ -147,18 +147,18 @@ impl Catalog {
     }
 
     fn lock(&self) -> MutexGuard<'_, State> {
-        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+        self.state.locked()
     }
 
     /// Where its lists are kept from now on (read again when next asked).
     pub fn set_store(&self, store: Arc<dyn DataSourceStore>) {
-        *self.store.lock().unwrap_or_else(PoisonError::into_inner) = store;
+        *self.store.locked() = store;
         *self.lock() = State::default();
         self.generation.fetch_add(1, Ordering::Relaxed);
     }
 
     fn store(&self) -> Arc<dyn DataSourceStore> {
-        Arc::clone(&self.store.lock().unwrap_or_else(PoisonError::into_inner))
+        Arc::clone(&self.store.locked())
     }
 
     /// Changes with every change of a list (a cache of what's shown from them is kept
@@ -169,7 +169,7 @@ impl Catalog {
 
     /// Who hears this project's changes of the global list.
     pub fn on_global(&self, hook: OnGlobal) {
-        *self.on_global.lock().unwrap_or_else(PoisonError::into_inner) = Some(hook);
+        *self.on_global.locked() = Some(hook);
     }
 
     /// Both lists read in the background if they weren't yet (each once); said on the bus
@@ -196,7 +196,7 @@ impl Catalog {
                     }
                 };
                 {
-                    let mut state = shared.lock().unwrap_or_else(PoisonError::into_inner);
+                    let mut state = shared.locked();
                     let slot = state.slot(scope);
                     // Another project's change came first (the global list): it's newer.
                     if slot.list == Listed::Loading {
@@ -412,14 +412,14 @@ impl Catalog {
             if !std::mem::replace(&mut slot.writing, true) {
                 let (store, shared) = (self.store(), Arc::clone(&self.state));
                 let events = self.events.clone();
-                self.runtime.spawn(move || write(&*store, &shared, &events, scope));
+                self.runtime.spawn(move || write((&*store, &shared), (&events, scope)));
             }
             global
         };
         self.generation.fetch_add(1, Ordering::Relaxed);
         self.events.publish(&DataSourcesChanged { scope });
         if let Some(list) = global {
-            let hook = self.on_global.lock().unwrap_or_else(PoisonError::into_inner).clone();
+            let hook = self.on_global.locked().clone();
             if let Some(hook) = hook {
                 hook(&list);
             }
@@ -462,7 +462,7 @@ impl ColorCache {
         find: impl FnOnce(&Catalog) -> Option<database::SourceColor>,
     ) -> Option<database::SourceColor> {
         let generation = catalog.generation();
-        let mut kept = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut kept = self.0.locked();
         match *kept {
             Some((g, color)) if g == generation => color,
             _ => {
@@ -476,10 +476,13 @@ impl ColorCache {
 
 /// Writes `scope`'s list until what's written is the newest (a write job: one at a time);
 /// a write failing (or working again after one failed) is said on the bus.
-fn write(store: &dyn DataSourceStore, shared: &Mutex<State>, events: &EventBus, scope: Scope) {
+fn write(
+    (store, shared): (&dyn DataSourceStore, &Mutex<State>),
+    (events, scope): (&EventBus, Scope),
+) {
     loop {
         let (version, list) = {
-            let mut state = shared.lock().unwrap_or_else(PoisonError::into_inner);
+            let mut state = shared.locked();
             let slot = state.slot(scope);
             let list = match &slot.list {
                 Listed::Ready(list) => list.clone(),
@@ -492,7 +495,7 @@ fn write(store: &dyn DataSourceStore, shared: &Mutex<State>, events: &EventBus, 
             tracing::warn!(?scope, error = %why, "the data sources weren't written");
         }
         let (said, done) = {
-            let mut state = shared.lock().unwrap_or_else(PoisonError::into_inner);
+            let mut state = shared.locked();
             let slot = state.slot(scope);
             let failed = outcome.err();
             let said = slot.failed != failed;

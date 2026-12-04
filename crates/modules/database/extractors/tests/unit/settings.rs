@@ -4,7 +4,7 @@ use crate::memory;
 
 #[test]
 fn formats_are_read_back_without_the_broken_or_repeated() {
-    let mine = CsvFormat::new("csv-1", "Mine", "#", false);
+    let mine = CsvFormat::new(("csv-1", "Mine"), ("#", false));
     let lines = vec![mine.encode(), "garbage".to_owned(), mine.encode()];
     assert_eq!(formats_of(&lines), Some(vec![mine]));
     assert_eq!(formats_of(&[]), None);

@@ -109,8 +109,8 @@ let spec = ButtonSpec::new(ButtonKind::Ghost)
     .hovered(self.hover == Some(Hit::ShowAll));
 let h = px(button_size::LARGE);
 let w = ds::button_width(text, ds, &spec, h);
-let r = Rect::new(x, (mid - h / 2.0).round(), w, h);
-ds::button(layer, text, icons, ds, r, spec);
+let r = Rect::new((x, (mid - h / 2.0).round()), (w, h));
+ds::button(&mut pen, r, spec); // pen: ds::Pen { layer, text, icons, ds }
 self.hits.push((r, Hit::ShowAll));
 ```
 
@@ -129,7 +129,7 @@ let buttons = [
     ds::RowButton::start(ButtonSpec::new(ButtonKind::Toolbar).label(&add).icon("plus")),
     ds::RowButton::end(ButtonSpec::new(ButtonKind::Toolbar).label(&bulk).icon("file-text")),
 ];
-for (hit, placed) in [Hit::Add, Hit::Bulk].into_iter().zip(ds::button_row(layer, text, icons, ds, row, &buttons)) {
+for (hit, placed) in [Hit::Add, Hit::Bulk].into_iter().zip(ds::button_row(&mut pen, row, &buttons)) {
     self.hits.push((placed.rect, hit));
     if let Some(tip) = placed.tip {
         self.tips.push((placed.rect, tip.to_owned()));

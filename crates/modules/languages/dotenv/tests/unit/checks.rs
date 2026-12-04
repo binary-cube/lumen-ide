@@ -18,7 +18,7 @@ fn reads_no_env_file_defines() {
             text.match_indices(n).map(|(i, m)| i + 1..i + m.len() - 1).collect::<Vec<_>>()
         })
         .collect();
-    let found: Vec<&str> = undefined(text, reads, &|k| k == "A", &["NODE_ENV"])
+    let found: Vec<&str> = undefined((text, reads), (&|k| k == "A", &["NODE_ENV"]))
         .into_iter()
         .map(|r| &text[r])
         .collect();

@@ -15,6 +15,7 @@
 //!
 //! Lazy: until a source opens, a project holds an empty table, no thread, no connection.
 
+mod application;
 pub mod cache;
 pub mod catalog;
 pub mod console;
@@ -28,7 +29,6 @@ pub mod grid_source;
 pub mod identity;
 pub mod layout;
 pub mod pane_rows;
-pub mod preview;
 pub mod provider;
 pub mod repository;
 pub mod runtime;
@@ -37,8 +37,7 @@ pub mod sessions;
 pub mod settings;
 pub mod sources;
 pub mod tree;
-pub mod view;
-pub mod window;
+pub mod views;
 pub mod worker;
 
 use std::sync::Arc;
@@ -69,20 +68,46 @@ static MANIFEST: ModuleManifest = ModuleManifest {
 };
 
 #[derive(Debug, Default)]
-pub struct DatabaseExplorerModule;
+pub struct DatabaseExplorerModule {
+    joined: Arc<Joined>,
+}
+
+/// The load this module is part of, told once every module contributed: its drivers
+/// ([`Joined::drivers`]), given to each project's sessions and to the files' provider.
+#[derive(Debug, Default)]
+pub(crate) struct Joined(std::sync::OnceLock<database::Drivers>);
+
+impl Joined {
+    /// The load's drivers (none before it's told).
+    pub(crate) fn drivers(&self) -> database::Drivers {
+        self.0.get().cloned().unwrap_or_default()
+    }
+}
 
 impl Module for DatabaseExplorerModule {
     fn manifest(&self) -> &ModuleManifest {
         &MANIFEST
     }
 
+    fn joined(&self, loaded: &Arc<extensions::Loaded>) {
+        let _ = self.joined.0.set(database::Drivers::of(loaded));
+    }
+
     fn activate(&self, ctx: &mut ModuleContext<'_>) -> Result<(), ModuleError> {
         // Its threads: the sessions' requests, and the watch closing the idle ones.
-        ctx.contribute(workbench_model::ModuleThreads(&["db", "db-idle"]));
-        ctx.contribute::<Arc<dyn ProjectService>>(Arc::new(SessionsService));
+        ctx.contribute(workbench_model::ModuleThreads(&[
+            "db",
+            "db-idle",
+            application::table_data::POOL,
+        ]));
+        ctx.contribute::<Arc<dyn ProjectService>>(Arc::new(SessionsService(Arc::clone(
+            &self.joined,
+        ))));
         ctx.contribute::<Arc<dyn ResourceReporter>>(Arc::new(SessionsResources));
-        ctx.contribute::<Arc<dyn ViewerProvider>>(Arc::new(DataViewProvider));
-        ctx.contribute::<Arc<dyn ViewerProvider>>(Arc::new(preview::PreviewProvider));
+        ctx.contribute::<Arc<dyn ViewerProvider>>(Arc::new(DataViewProvider(Arc::clone(
+            &self.joined,
+        ))));
+        ctx.contribute::<Arc<dyn ViewerProvider>>(Arc::new(views::preview::PreviewProvider));
         ctx.contribute::<Arc<dyn ViewerProvider>>(Arc::new(schema::SchemaProvider));
         // The data sources' modal.
         ctx.contribute::<Arc<dyn ViewerProvider>>(Arc::new(sources::SourcesProvider));
@@ -109,9 +134,13 @@ impl Module for DatabaseExplorerModule {
                 handler,
             });
         }
+        // Its own things the others' menus may be asked about (plan 108).
+        for (kind, sample) in [(TABLE, sample_table as fn() -> _), (SOURCE, sample_source)] {
+            ctx.contribute(workbench_model::TargetKindSpec { kind, sample });
+        }
         // Its button's right-click menu (the same id).
         ctx.contribute(MenuContribution {
-            id: window::TOOL,
+            id: views::window::TOOL,
             label_key: "datasources.title",
             icon: "database",
             places: &[MenuPlace::ToolStrip],
@@ -125,7 +154,7 @@ impl Module for DatabaseExplorerModule {
             ctx.contribute(CommandContribution {
                 spec: CommandSpec { id, label, menu: None, shortcuts },
                 icon: None,
-                handler: Arc::new(ViewAction { view: view::VIEW, action }),
+                handler: Arc::new(ViewAction { view: views::data::VIEW, action }),
             });
         }
         Ok(())
@@ -138,7 +167,7 @@ pub struct DatabaseTool;
 
 impl ToolWindowProvider for DatabaseTool {
     fn id(&self) -> &'static str {
-        window::TOOL
+        views::window::TOOL
     }
 
     fn icon(&self) -> &'static str {
@@ -164,7 +193,7 @@ impl ToolWindowProvider for DatabaseTool {
     }
 
     fn toggle_command(&self) -> Option<&'static str> {
-        Some(window::TOGGLE.0)
+        Some(views::window::TOGGLE.0)
     }
 
     fn content(&self) -> ToolContent {
@@ -172,7 +201,7 @@ impl ToolWindowProvider for DatabaseTool {
     }
 
     fn create(&self) -> Option<Box<dyn ToolPanel>> {
-        Some(Box::new(window::DatabaseWindow::new()))
+        Some(Box::new(views::window::DatabaseWindow::new()))
     }
 }
 
@@ -191,7 +220,7 @@ struct Toggle;
 
 impl CommandHandler for Toggle {
     fn run(&self, host: &mut dyn WorkbenchHost) -> bool {
-        host.toggle_tool(window::TOOL)
+        host.toggle_tool(views::window::TOOL)
     }
 }
 
@@ -201,7 +230,7 @@ struct Tell(&'static str);
 
 impl CommandHandler for Tell {
     fn run(&self, host: &mut dyn WorkbenchHost) -> bool {
-        host.tell_panel(window::TOOL, &WindowCommand(self.0), false)
+        host.tell_panel(views::window::TOOL, &WindowCommand(self.0), false)
     }
 }
 
@@ -217,13 +246,13 @@ type WindowCommandSpec = (
 /// button's menu's rows, and the source's view it opens.
 fn window_commands() -> Vec<WindowCommandSpec> {
     vec![
-        (window::TOGGLE, "Database", Some("database"), &[], Arc::new(Toggle)),
+        (views::window::TOGGLE, "Database", Some("database"), &[], Arc::new(Toggle)),
         (
-            window::REFRESH,
+            views::window::REFRESH,
             "Refresh Data Sources",
             Some("refresh"),
             &["F5"],
-            Arc::new(ViewAction { view: window::TOOL, action: "refresh" }),
+            Arc::new(ViewAction { view: views::window::TOOL, action: "refresh" }),
         ),
         (REFRESH_ALL, "Refresh Data Sources", Some("refresh"), &[], Arc::new(Tell("refresh-all"))),
         (COLLAPSE, "Collapse All", Some("chevrons-collapse"), &[], Arc::new(Tell("collapse"))),
@@ -309,9 +338,32 @@ impl ResourceReporter for SessionsResources {
 /// The Task Manager's action closing a project's idle database sessions.
 const CLOSE_IDLE: &str = "close-idle";
 
+/// A table, as the data view gives it to the others' menus (plan 108): its database's (the
+/// view's file or source), by its qualified name.
+pub const TABLE: workbench_model::TargetKind = workbench_model::TargetKind("database.table");
+
+/// A data source, as the sources' window gives it to the others' menus: by its identity.
+pub const SOURCE: workbench_model::TargetKind = workbench_model::TargetKind("database.source");
+
+/// A table, as an example of its kind (made from nothing).
+fn sample_table() -> workbench_model::Target {
+    workbench_model::Target::thing(TABLE, "/project/data.sqlite".into(), "main.users".into())
+}
+
+/// The examples' identity: fixed, so an example is the same every time it's asked.
+const SAMPLE_ID: &str = "00000000-0000-4000-8000-000000000000";
+
+/// A data source, as an example of its kind.
+fn sample_source() -> workbench_model::Target {
+    workbench_model::Target::thing(SOURCE, std::path::PathBuf::new(), SAMPLE_ID.to_owned())
+}
+
 #[cfg(test)]
 #[path = "../tests/unit/fake.rs"]
 mod fake;
+
+// Its texts: `locales/{ro,en}.toml`.
+i18n::module_texts!();
 
 #[cfg(test)]
 #[path = "../tests/unit/lib.rs"]

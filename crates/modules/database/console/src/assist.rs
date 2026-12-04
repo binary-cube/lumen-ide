@@ -17,6 +17,7 @@
 //! of the project attached to a source (39n): both asked the same way, through
 //! [`attachment`].
 
+use kernel::sync::Locked;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Instant;
@@ -87,7 +88,7 @@ impl std::fmt::Debug for ConsoleAssist {
 impl ConsoleAssist {
     /// `at`'s document's tokens, by `flavor`'s rules (read again only for a new version).
     fn tokens(&self, at: &AssistContext<'_>, flavor: Flavor) -> Arc<[Token]> {
-        let mut memo = self.tokens.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut memo = self.tokens.locked();
         let key = (at.path.to_path_buf(), at.version, flavor);
         Arc::clone(memo.get_or_update(key, || lex(at.text, flavor).into()))
     }
@@ -98,7 +99,7 @@ impl DocumentAssist for ConsoleAssist {
         "database-console"
     }
 
-    fn languages(&self) -> &'static [&'static str] {
+    fn languages(&self) -> &[&'static str] {
         &["sql"]
     }
 
@@ -111,7 +112,7 @@ impl DocumentAssist for ConsoleAssist {
         }
         let tokens = self.tokens(at, brief.flavor);
         let place = Place { text: at.text, tokens: Some(&tokens), offset: at.offset };
-        Some(suggest(&consoles, access.as_ref(), &brief, &attachment, &place, Instant::now()))
+        Some(suggest((&consoles, access.as_ref()), (&brief, &attachment), (&place, Instant::now())))
     }
 
     fn definition(&self, at: &AssistContext<'_>) -> Option<AssistTarget> {
@@ -123,7 +124,7 @@ impl DocumentAssist for ConsoleAssist {
         }
         let tokens = self.tokens(at, brief.flavor);
         let place = Place { text: at.text, tokens: Some(&tokens), offset: at.offset };
-        let (found, _) = look(&consoles, access.as_ref(), &brief, &attachment, &place, false);
+        let (found, _) = look((&consoles, access.as_ref()), (&brief, &attachment), (&place, false));
         let found = found?;
         let location = |range: std::ops::Range<usize>| {
             let line = at.text[..range.start.min(at.text.len())].matches('\n').count() as u32;
@@ -159,7 +160,8 @@ impl DocumentAssist for ConsoleAssist {
         }
         let tokens = self.tokens(at, brief.flavor);
         let place = Place { text: at.text, tokens: Some(&tokens), offset: at.offset };
-        let (found, index) = look(&consoles, access.as_ref(), &brief, &attachment, &place, true);
+        let (found, index) =
+            look((&consoles, access.as_ref()), (&brief, &attachment), (&place, true));
         let found = found?;
         Some(card(&found, index.as_deref(), &brief.name))
     }
@@ -177,8 +179,11 @@ impl DocumentAssist for ConsoleAssist {
             .filter(|n| !n.is_empty())?;
         // The index as it is (asked for in the background when it isn't read yet).
         let database = attachment.database.as_deref();
-        let index =
-            consoles.indexes().index(access.as_ref(), attachment.source, database, Instant::now());
+        let index = consoles.indexes().index(
+            access.as_ref(),
+            (attachment.source, database),
+            Instant::now(),
+        );
         completion::signature(name, brief.flavor, index.as_deref())
     }
 
@@ -194,12 +199,9 @@ pub const GOTO: command_model::CommandId = command_model::CommandId("database.co
 /// What the name at `place` is, with the index it was found in (asked for when there's
 /// none, the columns it needs asked for when `fetch`).
 fn look(
-    consoles: &Arc<Consoles>,
-    access: &dyn ConsoleAccess,
-    brief: &SourceBrief,
-    attachment: &Attachment,
-    place: &Place<'_>,
-    fetch: bool,
+    (consoles, access): (&Arc<Consoles>, &dyn ConsoleAccess),
+    (brief, attachment): (&SourceBrief, &Attachment),
+    (place, fetch): (&Place<'_>, bool),
 ) -> (Option<Lookup>, Option<Arc<SchemaIndex>>) {
     let read;
     let tokens = match place.tokens {
@@ -211,12 +213,12 @@ fn look(
     };
     let indexes = consoles.indexes();
     let database = attachment.database.as_deref();
-    let index = indexes.index(access, attachment.source, database, Instant::now());
+    let index = indexes.index(access, (attachment.source, database), Instant::now());
     if index.is_none() {
         crate::consoles::watch();
     }
     let (found, missing) =
-        navigation::lookup(place.text, tokens, place.offset, brief.flavor, index.as_deref());
+        navigation::lookup((place.text, tokens), (place.offset, brief.flavor), index.as_deref());
     if fetch && !missing.is_empty() {
         indexes.request(attachment.source, database, &missing);
     }
@@ -382,7 +384,7 @@ pub fn goto(host: &mut dyn workbench_model::WorkbenchHost) -> bool {
     let Some(access) = consoles.access() else { return false };
     let Some(brief) = access.source(attachment.source) else { return false };
     let place = Place { text: &file.text, tokens: None, offset: file.cursor };
-    let (found, index) = look(&consoles, access.as_ref(), &brief, &attachment, &place, false);
+    let (found, index) = look((&consoles, access.as_ref()), (&brief, &attachment), (&place, false));
     let (Some(found), Some(index)) = (found, index) else { return false };
     let opening = match found.target {
         Target::Table { table, .. } => {
@@ -414,15 +416,12 @@ pub struct Place<'a> {
 
 /// The suggestions at `place`, in a console of `brief`'s source (`attachment`).
 pub fn suggest(
-    consoles: &Arc<Consoles>,
-    access: &dyn ConsoleAccess,
-    brief: &SourceBrief,
-    attachment: &Attachment,
-    place: &Place<'_>,
-    now: Instant,
+    (consoles, access): (&Arc<Consoles>, &dyn ConsoleAccess),
+    (brief, attachment): (&SourceBrief, &Attachment),
+    (place, now): (&Place<'_>, Instant),
 ) -> FrameworkCompletion {
     let text = place.text;
-    let (found, replace, pending) = work(consoles, access, brief, attachment, place, now);
+    let (found, replace, pending) = work((consoles, access), (brief, attachment), (place, now));
     let mut items: Vec<CompletionItem> = found.items.iter().map(|s| item(s, &brief.name)).collect();
     // The schema not read yet: said, the list made again when it comes.
     if let Some(label) = pending {
@@ -444,12 +443,9 @@ pub fn suggest(
 /// The domain's suggestions at `offset`, the word they replace, and what to say when the
 /// schema isn't read yet.
 fn work(
-    consoles: &Arc<Consoles>,
-    access: &dyn ConsoleAccess,
-    brief: &SourceBrief,
-    attachment: &Attachment,
-    place: &Place<'_>,
-    now: Instant,
+    (consoles, access): (&Arc<Consoles>, &dyn ConsoleAccess),
+    (brief, attachment): (&SourceBrief, &Attachment),
+    (place, now): (&Place<'_>, Instant),
 ) -> (completion::Completion, std::ops::Range<usize>, Option<String>) {
     let flavor = brief.flavor;
     let text = place.text;
@@ -461,13 +457,13 @@ fn work(
             &read[..]
         }
     };
-    let scope = scope_in(text, tokens, place.offset, flavor);
+    let scope = scope_in((text, tokens), place.offset, flavor);
     let indexes = consoles.indexes();
     let database = attachment.database.as_deref();
     let index = match scope.expect {
         Expect::Nothing if scope.star.is_none() => None,
         _ => {
-            let index = indexes.index(access, attachment.source, database, now);
+            let index = indexes.index(access, (attachment.source, database), now);
             crate::consoles::watch();
             index
         }
@@ -564,7 +560,7 @@ pub fn expand_star(host: &mut dyn workbench_model::WorkbenchHost) -> bool {
         }
         let place = Place { text: &text, tokens: None, offset };
         let (found, _, _) =
-            work(&consoles, access.as_ref(), &brief, &attachment, &place, Instant::now());
+            work((&consoles, access.as_ref()), (&brief, &attachment), (&place, Instant::now()));
         if let (Some(item), Some(range)) =
             (found.items.first().filter(|i| i.expansion), found.replace)
         {

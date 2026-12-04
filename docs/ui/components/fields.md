@@ -85,7 +85,7 @@ let mut style = ds::field_style(&ds, font.clone(), self.naming_error);
 style.border = style.border_focused;
 input.paint(layer, text, field, focused, &t("http.collection_name"), &style);
 
-let parts = ds::number_field(layer, text, &ds, rect, &shown, typing == Some(n));
+let parts = ds::number_field(&mut Pen { layer, text, icons, ds: &ds }, rect, &shown, typing == Some(n));
 
 ds::ColorField::new(color, &hex)
     .hovered(hovered)

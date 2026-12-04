@@ -20,7 +20,10 @@ pub fn variable_at(text: &str, offset: usize) -> Option<(Range<usize>, &str)> {
 
 /// The card of variable `name` (at `range`) in a file reading `text`, its environments
 /// `environments`.
-pub fn card(text: &str, name: &str, range: Range<usize>, environments: &Environments) -> HoverInfo {
+pub fn card(
+    (text, name): (&str, &str),
+    (range, environments): (Range<usize>, &Environments),
+) -> HoverInfo {
     let title = Some((i18n::t("http.hover_title"), Some(CompletionKind::Variable)));
     if name.starts_with('$') {
         let base = name.split('(').next().unwrap_or(name);
