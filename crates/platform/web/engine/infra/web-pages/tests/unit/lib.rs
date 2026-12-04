@@ -211,3 +211,27 @@ fn a_root_kept_serves_many_requests() {
     assert_eq!((page.status, page.body.as_slice()), (200, b"<p>later</p>".as_slice()));
     kernel::scratch::remove_all(&dir);
 }
+
+/// A user's page is served from its folder as an app's is, but its HTML without the apps'
+/// policy (it loads what it links to, as in a browser); nothing outside the folder either way.
+#[test]
+fn a_user_s_page_is_served_without_the_apps_policy() {
+    let scratch = kernel::Scratch::new("web-pages-page");
+    std::fs::write(scratch.path().join("index.html"), "<p>hi</p>").expect("written");
+    let app = Root::new(scratch.path()).serve("GET", Some(HOST), "/index.html");
+    let page = Root::page(scratch.path()).serve("GET", Some(HOST), "/index.html");
+    assert!(app.policy && !page.policy);
+    assert_eq!(page.body, b"<p>hi</p>");
+    assert_eq!(Root::page(scratch.path()).serve("GET", Some(HOST), "/../x").status, 404);
+}
+
+/// A user's page goes where a browser would (its files, the web), never to another scheme.
+#[test]
+fn a_user_s_page_navigates_as_a_browser() {
+    assert!(page_allows_navigation(&entry_url("other.html")));
+    assert!(page_allows_navigation("https://example.org/embed"));
+    assert!(page_allows_navigation("HTTP://example.org/"));
+    assert!(!page_allows_navigation("file:///etc/passwd"));
+    assert!(!page_allows_navigation("javascript:alert(1)"));
+    assert!(!allows_navigation("https://example.org/"), "an app's page: still not");
+}

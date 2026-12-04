@@ -34,7 +34,7 @@ pub use messages::*;
 pub const MAX_PAGE_MESSAGE: usize = 64 << 20;
 
 /// The protocol's version: raised whenever a message changes.
-pub const PROTOCOL: u32 = 3;
+pub const PROTOCOL: u32 = 4;
 
 /// The local channel's name a host of this protocol listens on (one per user: the channel
 /// itself is the user's — a named pipe of theirs on Windows, a socket in their private

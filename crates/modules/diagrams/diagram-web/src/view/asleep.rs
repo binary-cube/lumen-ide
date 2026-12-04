@@ -15,7 +15,7 @@
 use super::*;
 use kernel::sync::Locked;
 use ui_components::sleep::{
-    self as views, Quiet, SleepKind, SleepPart, SleepPlace, SleepTexts, SleepWhy, Veto,
+    PageSleep, Quiet, SleepCommand, SleepKind, SleepPlace, SleepTexts, Taken, Veto,
 };
 
 /// draw.io tabs, as a kind of view that can sleep: their hint, their words.
@@ -98,19 +98,6 @@ impl Quiet for LastChange {
     }
 }
 
-/// Where its page stands as it sleeps.
-#[derive(Debug, Default)]
-pub(crate) enum Slumber {
-    #[default]
-    Awake,
-    /// Its picture asked for, for this sleep.
-    Freezing(SleepWhy),
-    /// Asleep, its picture (`None`: none could be taken).
-    Asleep { picture: Option<render_api::ImageData> },
-    /// Coming back: the picture shown until the new page is drawn.
-    Waking(Option<render_api::ImageData>),
-}
-
 impl DiagramWebView {
     /// A view of `file` in the tab at `tab` (its path: where it's brought back to when woken
     /// from elsewhere, what its hint points at).
@@ -123,20 +110,25 @@ impl DiagramWebView {
             let extension = if extension == EXTENSION { EXTENSION } else { crate::FILE_EXTENSION };
             let key = format!("diagram-{:x}", kernel::id::new_uuid());
             let place = SleepPlace::Editor { name, extension };
-            view.sleep = Some(SleepPart::new(&DIAGRAMS, (key, None), place));
+            view.sleep = Some(PageSleep::new(&DIAGRAMS, (key, None), place));
         }
         view
     }
 
     /// Asleep or on its way (no page of its own to show, or the one going).
     pub(crate) fn sleeping(&self) -> bool {
-        !matches!(self.slumber, Slumber::Awake)
+        self.sleep.as_ref().is_some_and(PageSleep::sleeping)
+    }
+
+    /// Asleep now (its keys and clicks wake it).
+    pub(crate) fn asleep(&self) -> bool {
+        self.sleep.as_ref().is_some_and(PageSleep::asleep)
     }
 
     /// Acted on by the user now: it sleeps only once left alone long enough.
     pub(crate) fn touch(&self) {
-        if let Some(part) = &self.sleep {
-            part.touch();
+        if let Some(sleep) = &self.sleep {
+            sleep.touch();
         }
     }
 
@@ -154,137 +146,101 @@ impl DiagramWebView {
         } else {
             None
         };
-        part.set_veto(veto);
+        part.part().set_veto(veto);
     }
 
-    /// Its page drawn: coming back, it's back; and whenever the sleeping doesn't know yet how
-    /// quiet it is (its first page, a page after a sleep), it started — its time left alone
-    /// counting from now. (Its tab chosen touches it earlier: that's no start.)
+    /// Its page drawn: coming back, it's back; its time left alone counting from its first
+    /// page (or a page after a sleep).
     pub(crate) fn page_shown(&mut self) {
-        let Some(part) = &mut self.sleep else { return };
-        match std::mem::take(&mut self.slumber) {
-            Slumber::Waking(picture) => {
-                if let Some(picture) = picture {
-                    picture.release();
-                }
-                part.waking(false);
-            }
-            other => self.slumber = other,
-        }
-        if part.slot().lock().quiet.is_none() {
-            part.started(Some(Arc::clone(&self.quiet) as Arc<dyn Quiet>));
+        let quiet = Arc::clone(&self.quiet) as Arc<dyn Quiet>;
+        if let Some(sleep) = &mut self.sleep {
+            sleep.page_shown(&quiet);
         }
     }
 
     /// The orders waiting (a wake, a sleep), taken at its poll: `true` if it changed.
     pub(crate) fn take_sleep_orders(&mut self) -> bool {
-        let Some(part) = &self.sleep else { return false };
-        if part.take_wake() {
-            return self.wake_by_user();
+        let Some(sleep) = &mut self.sleep else { return false };
+        match sleep.take_orders() {
+            Taken::Nothing => false,
+            Taken::Falling => true,
+            Taken::Woken => {
+                self.new_page();
+                true
+            }
         }
-        let Some(why) = part.take_order() else { return false };
-        tracing::debug!(
-            by_hand = why == SleepWhy::ByHand,
-            "a diagram falls asleep: its picture asked"
-        );
-        self.slumber = Slumber::Freezing(why);
-        true
     }
 
     /// Its page's picture come (`None`: none could be taken): asleep from now on.
     pub(crate) fn got_picture(&mut self, picture: Option<render_api::ImageData>) {
         tracing::debug!(picture = picture.is_some(), "a diagram's picture came");
-        let Slumber::Freezing(why) = self.slumber else {
-            // Not asked for (or not any more): let go.
-            if let Some(picture) = picture {
-                picture.release();
+        match &mut self.sleep {
+            Some(sleep) => sleep.got_picture(picture),
+            None => {
+                if let Some(picture) = picture {
+                    picture.release();
+                }
             }
-            return;
-        };
-        self.slumber = Slumber::Asleep { picture };
-        if let Some(part) = &mut self.sleep {
-            part.fell_asleep(why);
         }
     }
 
     /// Asleep and acted on by the user (a key, a click, "Wake Up"): a page made anew, the
     /// picture shown till it's drawn. `true` if it was asleep.
     pub(crate) fn wake_by_user(&mut self) -> bool {
-        let Slumber::Asleep { picture, .. } = std::mem::take(&mut self.slumber) else {
-            return false;
-        };
-        self.slumber = Slumber::Waking(picture);
-        self.new_page();
-        if let Some(part) = &mut self.sleep {
-            part.waking(true);
+        let woke = self.sleep.as_mut().is_some_and(PageSleep::wake);
+        if woke {
+            self.new_page();
         }
-        true
+        woke
     }
 
-    /// Its page as the sleeping wants it: asked for its picture while it falls asleep; kept
-    /// once asleep until its picture's copy of its frame is made (the renderer's next
-    /// frame); then none.
+    /// Its page as the sleeping wants it (see `PageSleep::page_wanted`).
     pub(crate) fn page_wanted(&self) -> Option<bool> {
-        match &self.slumber {
-            Slumber::Awake | Slumber::Waking(_) => Some(false),
-            Slumber::Freezing(_) => Some(true),
-            Slumber::Asleep { picture } => {
-                picture.as_ref().is_some_and(|p| p.copy_source().is_some()).then_some(false)
-            }
-        }
+        self.sleep.as_ref().map_or(Some(false), PageSleep::page_wanted)
     }
 
     /// Asleep, its picture's copy of its page's frame not made yet (its page kept till then).
     pub(crate) fn copy_waits(&self) -> bool {
-        matches!(&self.slumber, Slumber::Asleep { picture: Some(p) } if p.copy_source().is_some())
+        self.sleep.as_ref().is_some_and(PageSleep::copy_waits)
     }
 
-    /// Asleep or coming back: its picture, dimmed, and the card over it, in `bounds`. `true`
-    /// if drawn (nothing else is then).
+    /// Asleep or coming back: its picture, dimmed, and the card over it. `true` if drawn.
     pub(crate) fn paint_asleep(&mut self, ctx: &mut ViewerPaint<'_>) -> bool {
-        let (picture, resuming) = match &self.slumber {
-            Slumber::Asleep { picture } => (picture.clone(), false),
-            Slumber::Waking(picture) => (picture.clone(), true),
-            Slumber::Awake | Slumber::Freezing(_) => return false,
-        };
-        let bounds = ctx.bounds;
-        let layer = ctx.scene.push_layer(Some(bounds));
-        views::paint_picture(layer, bounds, (picture.as_ref(), ctx.palette.editor_background));
-        let over = ctx.scene.push_layer(Some(bounds));
-        let ds = Ctx::new(ctx.palette, ctx.scale);
-        if let Some(part) = &mut self.sleep {
-            part.paint_card((over, &ds), (ctx.text, ctx.icons), (bounds, resuming));
-        }
-        true
+        self.sleep.as_mut().is_some_and(|sleep| sleep.paint(ctx))
     }
 
     /// Its tab's sleeping rows (read from memory).
     pub(crate) fn sleep_menu(&self) -> Vec<ui_components::ViewMenuEntry> {
-        self.sleep.as_ref().map(SleepPart::tab_menu).unwrap_or_default()
+        self.sleep.as_ref().map(PageSleep::tab_menu).unwrap_or_default()
     }
 
     /// "Put to Sleep" / "Wake Up" from its menu or the commands: `None` if `id` is neither.
     pub(crate) fn sleep_command(&mut self, id: &str) -> Option<bool> {
-        let sleeping = SleepPart::action(id)?;
-        self.touch();
-        if !sleeping {
-            return Some(self.wake_by_user());
-        }
-        let part = self.sleep.as_ref()?;
-        match part.sleep_by_hand() {
-            Ok(()) => Some(self.take_sleep_orders()),
-            Err(can) => {
-                // Never silently nothing: why it can't, told.
-                let refusal = part.refusal(can);
+        match self.sleep.as_mut()?.command(id)? {
+            SleepCommand::Woke(woke) => {
+                if woke {
+                    self.new_page();
+                }
+                Some(woke)
+            }
+            SleepCommand::Sleeps(changed) => Some(changed),
+            // Never silently nothing: why it can't, told.
+            SleepCommand::Refused(refusal) => {
                 self.notifications.push(refusal);
                 Some(true)
             }
         }
     }
 
+    /// Where its page stands as it sleeps (tests; `None`: it can't sleep).
+    #[cfg(test)]
+    pub(crate) fn slumber(&self) -> Option<&ui_components::sleep::Slumber> {
+        self.sleep.as_ref().map(PageSleep::slumber)
+    }
+
     /// Whether it can be put to sleep by hand now (tests).
     #[cfg(test)]
-    pub(crate) fn can_sleep(&self) -> views::CanSleep {
-        self.sleep.as_ref().map_or(views::CanSleep::No, SleepPart::can_sleep)
+    pub(crate) fn can_sleep(&self) -> ui_components::sleep::CanSleep {
+        self.sleep.as_ref().map_or(ui_components::sleep::CanSleep::No, PageSleep::can_sleep)
     }
 }

@@ -15,7 +15,7 @@ impl DiagramWebView {
         }
         // What wakes its window, for the sleeping's orders (taken at once, not at an unrelated
         // poll); with the keyboard, what "Put Tab to Sleep" acts on.
-        if let Some(part) = &self.sleep {
+        if let Some(part) = self.sleep.as_ref().map(ui_components::sleep::PageSleep::part) {
             if let Some(waker) = &ctx.waker {
                 part.give_waker(waker);
             }

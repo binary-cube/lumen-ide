@@ -57,6 +57,8 @@ type Asked = Rc<RefCell<Option<Option<platform_api::WebPicture>>>>;
 struct Live {
     id: u128,
     source: WebSource,
+    /// The engine it asked for.
+    engine: ui_workbench::WebEngine,
     view: Box<dyn WebView>,
     area: kernel::Rect,
     visible: bool,
@@ -225,7 +227,11 @@ impl WebViews {
         &mut self,
         pages: Vec<(WebPage, S)>,
         (covered, now): (bool, Instant),
-        mut make: impl FnMut(&WebSource, kernel::Rect, platform_api::WebInbox) -> Option<M>,
+        mut make: impl FnMut(
+            (&WebSource, ui_workbench::WebEngine),
+            kernel::Rect,
+            platform_api::WebInbox,
+        ) -> Option<M>,
     ) -> bool {
         if pages.is_empty() && self.live.is_empty() && self.failed.is_empty() {
             return false;
@@ -292,12 +298,13 @@ impl WebViews {
                 // Made when it's first seen (a page never seen makes nothing), once.
                 None if visible && !self.failed.contains(&page.id) => {
                     let to_view = inbox::to_view(&self.inbox, page.id);
-                    match make(&page.source, page.area, to_view).map(Into::into) {
+                    match make((&page.source, page.engine), page.area, to_view).map(Into::into) {
                         Some(MadePage { view, drawn, popup }) => {
                             view.set_access(self.access);
                             self.live.push(Live {
                                 id: page.id,
                                 source: page.source,
+                                engine: page.engine,
                                 view,
                                 drawn,
                                 popup,
@@ -508,7 +515,8 @@ impl WebViews {
     /// The pages the system shows let go (each made again at the next sync, by the app's
     /// engine now that it's there); the system's that couldn't be made tried again too.
     pub(super) fn let_go_system_pages(&mut self) {
-        self.live.retain(Live::is_drawn);
+        // A page that asked for the system's keeps it.
+        self.live.retain(|l| l.is_drawn() || l.engine == ui_workbench::WebEngine::System);
         self.failed.clear();
         self.forget_gone();
     }

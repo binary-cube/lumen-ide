@@ -77,6 +77,11 @@ pub enum Source {
     /// (nothing outside the folder, no network), its scripts running, messages both ways;
     /// `entry` the page opened first, relative to `root`, with its query.
     App { root: PathBuf, entry: String },
+    /// A user's page on this computer (a project's file previewed): `root`'s files served
+    /// through the app scheme (nothing outside the folder), what it links to on the network
+    /// loaded as a browser would, its scripts running while `scripts`; a link leaving the
+    /// folder isn't followed but told to the app. `entry`: the page, relative to `root`.
+    Page { root: PathBuf, entry: String, scripts: bool },
 }
 
 /// A page to open.

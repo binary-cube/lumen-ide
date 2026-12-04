@@ -261,6 +261,12 @@ pub enum WebSource<'a> {
     /// talks to the host through messages. `entry`: the page opened first, relative to
     /// `root`, with its query (`index.html?embed=1`).
     App { root: &'a Path, entry: &'a str },
+    /// A user's page on this computer (a project's file previewed): the files of `root`
+    /// served through the same scheme (nothing outside the folder), what it links to on the
+    /// network loaded as a browser would, its scripts running while `scripts`; it goes where a
+    /// browser would (its files, the web), a new window it asks for told
+    /// ([`WebEvent::OpenLink`]). `entry`: the page, relative to `root`.
+    File { root: &'a Path, entry: &'a str, scripts: bool },
 }
 
 /// What an app's page tells the host ([`WebInbox`]).

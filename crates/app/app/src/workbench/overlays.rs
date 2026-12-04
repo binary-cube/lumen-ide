@@ -7,6 +7,9 @@ pub(super) mod stack;
 pub(super) mod toasts;
 use super::*;
 
+/// The room around the corner bar's buttons, as the bar draws it (logical pixels).
+const CORNER_PAD: f32 = 4.0;
+
 impl Workbench {
     /// The space taken by the window buttons in the top bar (macOS, unified bar).
     pub fn set_titlebar_inset(&mut self, inset: f32) {
@@ -355,6 +358,24 @@ impl Workbench {
         if let Some(tip) = self.annotation_tip(p) {
             return Some(tip);
         }
+        // A view's own corner button: its tooltip.
+        if let Some((rect, item)) = self
+            .tabs
+            .get(self.active)
+            .and_then(|t| t.viewer.as_ref())
+            .and_then(|v| v.corner.iter().find(|(r, _)| r.contains(p)))
+        {
+            return Some(Tip::new(*rect, item.tooltip.clone()));
+        }
+        // A module's corner button over the file's text: its tooltip, its command's shortcut.
+        if let Some((rect, corner)) =
+            self.tabs.get(self.active).and_then(|t| t.corner.iter().find(|(r, _)| r.contains(p)))
+        {
+            return Some(
+                Tip::new(*rect, i18n::t(corner.tooltip_key))
+                    .with_shortcut(crate::commands::shortcut_label(corner.command)),
+            );
+        }
         // A side panel's header button: its tooltip.
         if let Some((rect, tooltip)) = self.side_button_at(p) {
             return Some(Tip::new(rect, tooltip));
@@ -541,11 +562,32 @@ impl Workbench {
 
     /// The floating overlays' areas, as they show now (the notifications' cards).
     pub(super) fn floating_areas(&self) -> Vec<kernel::Rect> {
-        Overlay::ALL
+        let mut areas: Vec<kernel::Rect> = Overlay::ALL
             .into_iter()
             .filter(|o| o.slot().floats(self) && self.overlay_is_open(*o))
             .filter_map(|o| o.slot().area(self))
-            .collect()
+            .collect();
+        // The corner's bar over a page shown alone: it floats over the page (a hole in it).
+        areas.extend(self.corner_over_page());
+        areas
+    }
+
+    /// The active tab's corner bar, when it stands over its view's page (the view alone,
+    /// showing a page): the area around its buttons.
+    fn corner_over_page(&self) -> Option<kernel::Rect> {
+        let v = self.tabs.get(self.active)?.viewer.as_ref()?;
+        if v.splits() || !v.viewer_visible() || v.viewer.web().and_then(|w| w.web_page()).is_none()
+        {
+            return None;
+        }
+        let rects = v.toggles.iter().map(|(r, _)| *r).chain(v.corner.iter().map(|(r, _)| *r));
+        let union = rects.reduce(|a, b| a.union(&b))?;
+        // The bar's own room around its buttons.
+        let pad = (CORNER_PAD * self.scale).round();
+        Some(kernel::Rect::new(
+            (union.min_x() - pad, union.min_y() - pad),
+            (union.size.width + 2.0 * pad, union.size.height + 2.0 * pad),
+        ))
     }
 
     /// A window is open over the editor (settings, search, projects, dialog, About,

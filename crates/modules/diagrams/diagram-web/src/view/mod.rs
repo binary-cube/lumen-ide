@@ -38,7 +38,7 @@ use crate::{file, package, page};
 use reactive::Store;
 
 pub use asleep::DIAGRAMS;
-use asleep::{LastChange, Slumber};
+use asleep::LastChange;
 
 /// The extension its tabs are opened by.
 pub const EXTENSION: &str = "view-diagram-web";
@@ -109,11 +109,9 @@ pub struct DiagramWebView {
     buttons: Vec<(Rect, Button)>,
     hovered: Option<Button>,
     /// Its part of the sleeping (a tab with a file: [`Self::in_tab`]).
-    sleep: Option<ui_components::sleep::SleepPart>,
+    sleep: Option<ui_components::sleep::PageSleep>,
     /// When the diagram last changed: how long it's been quiet.
     quiet: Arc<LastChange>,
-    /// Where its page stands as it sleeps.
-    slumber: Slumber,
 }
 
 impl Default for DiagramWebView {
@@ -139,7 +137,6 @@ impl Default for DiagramWebView {
             hovered: None,
             sleep: None,
             quiet: Arc::default(),
-            slumber: Slumber::Awake,
         }
     }
 }
@@ -219,8 +216,8 @@ impl DiagramWebView {
     fn new_page(&mut self) {
         // Made anew while falling asleep (a theme changed): it stays awake (the picture asked
         // of the old page would never come).
-        if matches!(self.slumber, Slumber::Freezing(_)) {
-            self.slumber = Slumber::Awake;
+        if let Some(sleep) = &mut self.sleep {
+            sleep.page_remade();
         }
         self.page_id = kernel::id::new_uuid();
         self.page = PageState::Opening;
@@ -337,7 +334,7 @@ impl Viewer for DiagramWebView {
         // Its own file (known from the tab's path): the project's events followed now.
         if self.path() == Some(&data.path) {
             if let Some(sleep) = &self.sleep {
-                sleep.set_project(data.project);
+                sleep.part().set_project(data.project);
             }
             if self.subscriptions.is_empty()
                 && let Some(events) = &data.events
@@ -432,12 +429,6 @@ impl Viewer for DiagramWebView {
 /// on the worker, never lost (a write under way finishes on its own).
 impl Drop for DiagramWebView {
     fn drop(&mut self) {
-        // Its picture (kept on the GPU till it's let go), let go with it.
-        if let Slumber::Asleep { picture: Some(picture) } | Slumber::Waking(Some(picture)) =
-            &self.slumber
-        {
-            picture.release();
-        }
         if !self.session().dirty() {
             return;
         }

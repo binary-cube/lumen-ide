@@ -163,6 +163,19 @@ pub trait InTab {
     fn tab_menu(&self) -> Vec<ViewMenuEntry> {
         Vec::new()
     }
+    /// In a tab: the buttons it puts in its corner's bar, after a preview's Editor / Split /
+    /// Preview (an engine's choice, "Open In ▾"). Asked as it's drawn: from what it holds.
+    /// A click comes back as a [`Viewer::command`] with its id (what it asks done: a question
+    /// to the host for what its menu lists); then, for one with a menu, [`Self::corner_menu`].
+    fn corner(&self) -> Vec<crate::corner_bar::CornerItem> {
+        Vec::new()
+    }
+    /// The rows of the menu under its corner button `id` (one with a menu), asked at its
+    /// click after its command; a chosen row comes back as a [`Viewer::command`].
+    fn corner_menu(&self, id: &str) -> Vec<ViewMenuEntry> {
+        let _ = id;
+        Vec::new()
+    }
     /// In a tab: it can be renamed (a session's terminal), its tab's menu offering it.
     fn renamable(&self) -> bool {
         false

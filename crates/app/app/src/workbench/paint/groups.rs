@@ -193,12 +193,15 @@ impl Workbench {
         scene: &mut Scene,
         editor_focused: bool,
     ) {
+        self.paint_file_corner(text, scene);
         let palette = &self.palette;
         let tab = &mut self.tabs[self.active];
         if let Some(v) = &mut tab.viewer {
+            // Split: the bar in the text's own area (under the find bar when it's open).
+            let text_area = tab.view.bounds();
             paint_viewer(
                 (v, &tab.doc),
-                (self.editor_area, self.scale),
+                ((self.editor_area, text_area), self.scale),
                 (
                     Painter { text, scene, palette, icons: &self.icons },
                     self.waker.as_ref().map(|w| Arc::clone(&w.0)),

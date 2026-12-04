@@ -9,7 +9,7 @@ impl ui_components::InTab for DiagramWebView {
     }
 
     fn tab_icon(&self) -> Option<&'static str> {
-        let asleep = matches!(self.slumber, Slumber::Asleep { .. });
+        let asleep = self.asleep();
         Some(if asleep { ui_components::sleep::ASLEEP_ICON } else { "file-pen" })
     }
 

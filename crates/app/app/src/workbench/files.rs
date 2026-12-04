@@ -35,8 +35,13 @@ impl Workbench {
             return Ok(());
         }
         // Does a module know how to show it (image, Markdown)?
-        let provider =
-            self.support.viewers.iter().find_map(|p| Some((Arc::clone(p), p.kind(&path)?)));
+        // One offered only on request isn't asked here.
+        let provider = self
+            .support
+            .viewers
+            .iter()
+            .filter(|p| !p.on_request())
+            .find_map(|p| Some((Arc::clone(p), p.kind(&path)?)));
         if let Some((provider, ui_workbench::ViewerKind::Replace)) = &provider {
             let mut viewer = provider.open(&path)?;
             self.give_sizes(viewer.as_mut());
@@ -88,7 +93,7 @@ impl Workbench {
     }
 
     /// The project a file's view is in (given to it when it opens).
-    fn restored(&self) -> ui_workbench::Restored {
+    pub(super) fn restored(&self) -> ui_workbench::Restored {
         ui_workbench::Restored {
             project: self.project.as_ref().map(|p| p.root_path().to_path_buf()),
             id: workbench_model::WorkbenchHost::project_id(self),

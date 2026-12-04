@@ -1,0 +1,12 @@
+[package]
+name = "html-preview-infra"
+description = "The html-preview module's infrastructure. It holds nothing yet: a page is served by the web engines' shared rules (`web-pages`), and the browsers are another module's, asked through a contract."
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+doctest = false
+
+[lints]
+workspace = true

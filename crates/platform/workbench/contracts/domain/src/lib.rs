@@ -6,6 +6,7 @@
 //! session and sizes, the idle actions, the status signs, the windows, the tab tints.
 
 pub mod agents;
+pub mod browsers;
 pub mod concealment;
 pub mod decorations;
 pub mod diagnostics;

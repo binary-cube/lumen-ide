@@ -42,6 +42,7 @@ theme-decorations = { workspace = true, optional = true }
 language-servers = { workspace = true, optional = true }
 quality = { workspace = true, optional = true }
 viewer-image = { workspace = true, optional = true }
+html-preview = { workspace = true, optional = true }
 viewer-charts = { workspace = true, optional = true }
 viewer-markdown = { workspace = true, optional = true }
 emmet = { workspace = true, optional = true }
@@ -71,6 +72,7 @@ task-manager = { workspace = true, optional = true }
 relax = { workspace = true, optional = true }
 path-marks = { workspace = true, optional = true }
 keep-awake = { workspace = true, optional = true }
+web-browsers = { workspace = true, optional = true }
 profiler = { workspace = true, optional = true }
 updates = { workspace = true, optional = true }
 web-engine-install = { workspace = true, optional = true }
@@ -208,6 +210,7 @@ default = [
     "language-servers",
     "quality",
     "viewer-image",
+    "html-preview",
     "viewer-charts",
     "viewer-markdown",
     "emmet",
@@ -237,6 +240,7 @@ default = [
     "relax",
     "path-marks",
     "keep-awake",
+    "web-browsers",
     "profiler",
     "updates",
     "web-engine-install",

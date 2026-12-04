@@ -1,0 +1,12 @@
+[package]
+name = "html-preview-domain"
+description = "The html-preview module's domain: which files are pages, a page's folder and its entry as an address in it, and what's chosen for a page (its engine, its scripts)."
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+doctest = false
+
+[lints]
+workspace = true

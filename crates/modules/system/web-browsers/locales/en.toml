@@ -1,0 +1,5 @@
+# The module's texts (see i18n::module_texts!).
+
+[web_browsers]
+default = "Default Browser"
+is_default = "{name} (default)"

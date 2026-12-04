@@ -25,6 +25,8 @@ pub(crate) struct WryWebView {
     view: wry::WebView,
     /// An app's page (its scripts run: it can be sent messages).
     app: bool,
+    /// A user's page of files (its own content: no HTML loaded in its place).
+    file: bool,
     /// Its window: asked for a frame when a picture of the page is ready.
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     window: Arc<winit::window::Window>,
@@ -67,6 +69,7 @@ impl WryWebView {
             .with_devtools(false)
             .with_incognito(true);
         let app = matches!(source, WebSource::App { .. });
+        let file = matches!(source, WebSource::File { .. });
         let built = match source {
             WebSource::Html(html) => builder
                 .with_html(html)
@@ -79,6 +82,10 @@ impl WryWebView {
                 .build_as_child(window.as_ref()),
             WebSource::App { root, entry } => {
                 app_page((builder, window), (root, entry, inbox)).build_as_child(window.as_ref())
+            }
+            WebSource::File { root, entry, scripts } => {
+                file_page((builder, window), (root, entry, scripts), inbox)
+                    .build_as_child(window.as_ref())
             }
         };
         match built {
@@ -103,6 +110,7 @@ impl WryWebView {
                 Some(Self {
                     view,
                     app,
+                    file,
                     window: Arc::clone(window),
                     area: std::cell::Cell::new(bounds),
                     holes,
@@ -217,6 +225,65 @@ fn app_page<'a>(
     builder
 }
 
+/// `builder` made into a user's page: `entry` of `root`, its files served by the app's scheme
+/// (none outside the folder), without the apps' policy (what it links to on the network loads
+/// as in a browser), its scripts off unless `scripts`. It goes where a browser would (its files,
+/// the web); a new window it asks for is told to its view, which opens it in the browser.
+fn file_page<'a>(
+    (builder, window): (wry::WebViewBuilder<'a>, &Arc<winit::window::Window>),
+    (root, entry, scripts): (&std::path::Path, &str, bool),
+    inbox: WebInbox,
+) -> wry::WebViewBuilder<'a> {
+    let inbox = Rc::new(inbox);
+    let root = Arc::new(web_pages::Root::page(root));
+    let told = |inbox: &Rc<WebInbox>, window: &Arc<winit::window::Window>, url: String| {
+        inbox(WebEvent::OpenLink(url));
+        window.request_redraw();
+    };
+    let builder = builder
+        .with_url(web_pages::entry_url(entry))
+        .with_clipboard(true)
+        .with_asynchronous_custom_protocol(
+            web_pages::SCHEME.to_owned(),
+            move |_, request, reply| {
+                let root = Arc::clone(&root);
+                let method = request.method().as_str().to_owned();
+                let host = request.uri().host().map(str::to_owned);
+                let path = request.uri().path().to_owned();
+                kernel::work::run("web-app", move || {
+                    reply.respond(response_of(root.serve(&method, host.as_deref(), &path)));
+                });
+            },
+        )
+        // As a browser would: its files, the web (an embed loads, a link is followed in
+        // place); any other scheme refused. A new window (`target=_blank`) is the browser's.
+        .with_navigation_handler(|url| web_pages::page_allows_navigation(&url))
+        .with_on_page_load_handler({
+            let (inbox, window) = (Rc::clone(&inbox), Arc::clone(window));
+            move |event, _| {
+                if matches!(event, wry::PageLoadEvent::Finished) {
+                    inbox(WebEvent::Shown);
+                    window.request_redraw();
+                }
+            }
+        })
+        .with_new_window_req_handler({
+            let (inbox, window) = (Rc::clone(&inbox), Arc::clone(window));
+            move |url, _| {
+                told(&inbox, &window, url);
+                wry::NewWindowResponse::Deny
+            }
+        })
+        .with_download_started_handler(|_, _| false);
+    let builder = if scripts { builder } else { builder.with_javascript_disabled() };
+    #[cfg(target_os = "windows")]
+    let builder = {
+        use wry::WebViewBuilderExtWindows;
+        builder.with_https_scheme(true)
+    };
+    builder
+}
+
 /// What the engine is answered with for a request to an app's scheme.
 fn response_of(served: web_pages::Served) -> wry::http::Response<Vec<u8>> {
     let mut response = wry::http::Response::builder()
@@ -311,8 +378,8 @@ impl platform_api::WebView for WryWebView {
     }
 
     fn load_html(&self, html: &str) {
-        if self.app {
-            tracing::warn!("an app's page keeps its own; no HTML loaded in its place");
+        if self.app || self.file {
+            tracing::warn!("a page of files keeps its own; no HTML loaded in its place");
             return;
         }
         if let Err(e) = self.view.load_html(html) {

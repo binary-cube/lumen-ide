@@ -51,6 +51,7 @@ mod system_sign;
 mod theme;
 mod unseen_motion;
 mod web_engine;
+pub(crate) use web_engine::{installed as web_engine_installed, on_disk as web_engine_on_disk};
 mod web_keys;
 mod web_views;
 

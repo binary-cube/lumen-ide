@@ -46,6 +46,7 @@ members = [
     "crates/modules/languages/shared/stylesheet",
     "crates/platform/code/markup/domain",
     "crates/modules/system/keep-awake/domain",
+    "crates/modules/system/web-browsers/domain",
     "crates/modules/system/profiler/domain",
     "crates/modules/diagrams/shared/diagram-model",
     "crates/platform/code/intelligence/infra",
@@ -147,8 +148,11 @@ members = [
     "crates/modules/appearance/themes-builtin/infra",
     "crates/modules/appearance/themes-builtin",
     "crates/modules/viewers/image/domain",
+    "crates/modules/viewers/html-preview/domain",
     "crates/modules/viewers/image/infra",
+    "crates/modules/viewers/html-preview/infra",
     "crates/modules/viewers/image",
+    "crates/modules/viewers/html-preview",
     "crates/modules/viewers/charts/infra",
     "crates/modules/viewers/charts",
     "crates/modules/insight/structure/domain",
@@ -253,6 +257,7 @@ members = [
     "crates/modules/system/profiler/infra",
     "crates/platform/system/process/infra/process-registry",
     "crates/modules/system/keep-awake/infra",
+    "crates/modules/system/web-browsers/infra",
     "crates/modules/database/postgres/infra",
     "crates/modules/database/postgres/domain",
     "crates/modules/database/postgres",
@@ -286,6 +291,7 @@ members = [
     "crates/modules/system/focus-mode/infra",
     "crates/modules/system/focus-mode",
     "crates/modules/system/keep-awake",
+    "crates/modules/system/web-browsers",
     "crates/modules/system/sleep-timer/domain",
     "crates/modules/system/sleep-timer/infra",
     "crates/modules/system/sleep-timer",
@@ -380,9 +386,11 @@ fs-local = { path = "crates/platform/files/workspace/infra/fs-local" }
 stylesheet = { path = "crates/modules/languages/shared/stylesheet" }
 markup = { path = "crates/platform/code/markup/domain" }
 power = { path = "crates/modules/system/keep-awake/domain" }
+browsers = { path = "crates/modules/system/web-browsers/domain" }
 profiling = { path = "crates/modules/system/profiler/domain" }
 diagram-model = { path = "crates/modules/diagrams/shared/diagram-model" }
 power-system = { path = "crates/modules/system/keep-awake/infra" }
+browsers-system = { path = "crates/modules/system/web-browsers/infra" }
 diagram-text = { path = "crates/modules/viewers/markdown/domain/diagram-text" }
 charts-model = { path = "crates/platform/viewers/charts/domain" }
 data-tables = { path = "crates/modules/viewers/charts/domain" }
@@ -481,8 +489,11 @@ indexer = { path = "crates/platform/code/indexing/infra/indexer" }
 embed = { path = "crates/platform/code/indexing/infra/embed" }
 image-decode = { path = "crates/platform/media/image/infra" }
 viewer-image-domain = { path = "crates/modules/viewers/image/domain" }
+html-preview-domain = { path = "crates/modules/viewers/html-preview/domain" }
 viewer-image-infra = { path = "crates/modules/viewers/image/infra" }
+html-preview-infra = { path = "crates/modules/viewers/html-preview/infra" }
 viewer-image = { path = "crates/modules/viewers/image" }
+html-preview = { path = "crates/modules/viewers/html-preview" }
 viewer-charts-infra = { path = "crates/modules/viewers/charts/infra" }
 viewer-charts = { path = "crates/modules/viewers/charts" }
 structure-domain = { path = "crates/modules/insight/structure/domain" }
@@ -593,6 +604,7 @@ focus-mode-domain = { path = "crates/modules/system/focus-mode/domain" }
 focus-mode-infra = { path = "crates/modules/system/focus-mode/infra" }
 focus-mode = { path = "crates/modules/system/focus-mode" }
 keep-awake = { path = "crates/modules/system/keep-awake" }
+web-browsers = { path = "crates/modules/system/web-browsers" }
 sleep-timer-domain = { path = "crates/modules/system/sleep-timer/domain" }
 sleep-timer-infra = { path = "crates/modules/system/sleep-timer/infra" }
 sleep-timer = { path = "crates/modules/system/sleep-timer" }

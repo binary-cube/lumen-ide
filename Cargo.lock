@@ -488,6 +488,7 @@ dependencies = [
  "fw-vue",
  "fw-yii",
  "history",
+ "html-preview",
  "http-client",
  "i18n",
  "icon-packs",
@@ -579,6 +580,7 @@ dependencies = [
  "viewer-charts",
  "viewer-image",
  "viewer-markdown",
+ "web-browsers",
  "web-engine",
  "web-engine-install",
  "workbench-model",
@@ -1108,6 +1110,23 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.9",
+]
+
+[[package]]
+name = "browsers"
+version = "0.0.0"
+
+[[package]]
+name = "browsers-system"
+version = "0.0.0"
+dependencies = [
+ "browsers",
+ "kernel",
+ "objc2 0.6.5",
+ "objc2-app-kit 0.3.2",
+ "objc2-foundation 0.3.2",
+ "process",
+ "tracing",
 ]
 
 [[package]]
@@ -4837,6 +4856,30 @@ checksum = "cc627f471c528ff0c4a49e1d5e60450c8f6461dd6d10ba9dcd3a61d3dff7728d"
 dependencies = [
  "windows-sys 0.61.2",
 ]
+
+[[package]]
+name = "html-preview"
+version = "0.0.0"
+dependencies = [
+ "command-model",
+ "contracts",
+ "extensions",
+ "html-preview-domain",
+ "i18n",
+ "kernel",
+ "settings-model",
+ "tracing",
+ "ui-components",
+ "workbench-model",
+]
+
+[[package]]
+name = "html-preview-domain"
+version = "0.0.0"
+
+[[package]]
+name = "html-preview-infra"
+version = "0.0.0"
 
 [[package]]
 name = "html5ever"
@@ -11069,6 +11112,7 @@ dependencies = [
  "proptest",
  "refactor",
  "render-api",
+ "settings-model",
  "sleep",
  "text-layout",
  "theming",
@@ -11773,6 +11817,21 @@ dependencies = [
  "log",
  "once_cell",
  "pkg-config",
+]
+
+[[package]]
+name = "web-browsers"
+version = "0.0.0"
+dependencies = [
+ "browsers",
+ "browsers-system",
+ "contracts",
+ "extensions",
+ "i18n",
+ "kernel",
+ "languages",
+ "tracing",
+ "workbench-model",
 ]
 
 [[package]]

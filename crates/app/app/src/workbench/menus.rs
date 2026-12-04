@@ -57,6 +57,11 @@ impl Workbench {
         let items = &support.context_items;
         let mut entries =
             arranged(workbench_model::arrange(items, place, &|i| !last(i) && enabled(i)));
+        let listed = self.listed_submenus(&chosen, &[]);
+        if !listed.is_empty() {
+            entries.push(MenuEntry::Separator);
+            entries.extend(listed);
+        }
         let submenus = self.contributed_menus(place);
         if !submenus.is_empty() {
             entries.push(MenuEntry::Separator);
@@ -93,12 +98,61 @@ impl Workbench {
             .collect()
     }
 
+    /// The rows the modules list in a menu opened on `context`, each section's as its submenu
+    /// ("Open In ›": the browsers), the sections in `handled` left out (the menu shows them
+    /// its own way). A section that isn't a submenu has none here.
+    pub fn listed_submenus(
+        &self,
+        context: &ActionContext,
+        handled: &[workbench_model::MenuSection],
+    ) -> Vec<MenuEntry> {
+        let support = Arc::clone(&self.support);
+        let mut sections: Vec<workbench_model::MenuSection> = support
+            .listed_items
+            .iter()
+            .filter(|l| l.places.contains(&context.place) && !handled.contains(&l.section))
+            .map(|l| l.section)
+            .collect();
+        sections.sort();
+        sections.dedup();
+        sections
+            .into_iter()
+            .filter_map(|section| {
+                let (label, icon) = section.submenu()?;
+                let entries: Vec<MenuEntry> = support
+                    .listed_items
+                    .iter()
+                    .filter(|l| l.section == section && l.places.contains(&context.place))
+                    .flat_map(|l| {
+                        l.list.rows(self, context).into_iter().map(|row| MenuEntry::Item {
+                            id: l.row_id(&row.argument),
+                            label: row.label,
+                            shortcut: None,
+                            icon: row.icon.or(l.icon),
+                            on: None,
+                            look: Default::default(),
+                        })
+                    })
+                    .collect();
+                (!entries.is_empty()).then(|| MenuEntry::Submenu {
+                    label: i18n::t(label),
+                    icon: Some(icon),
+                    entries,
+                })
+            })
+            .collect()
+    }
+
     /// A row a module listed was clicked (`id`): what it runs. `None`: not such a row;
     /// `Some(true)`: something opened.
     pub fn run_listed(&mut self, id: &str) -> Option<bool> {
         let support = Arc::clone(&self.support);
-        let (listed, argument) =
-            support.listed_items.iter().find_map(|l| Some((l, l.argument(id)?)))?;
+        let Some((listed, argument)) =
+            support.listed_items.iter().find_map(|l| Some((l, l.argument(id)?)))
+        else {
+            // A corner button's menu's row (a page's preview: how to show it).
+            return self.run_corner_row(id);
+        };
         Some(listed.list.run(self, argument))
     }
 

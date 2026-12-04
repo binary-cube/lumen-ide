@@ -1,0 +1,26 @@
+[package]
+name = "web-browsers"
+description = "The web browsers installed on this computer: found in the background at the first need, offered as \"Open In ›\" on a page (the tree's, the tab's menu) and answered to the modules that ask (the list, a page opened in one)."
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+browsers.workspace = true
+browsers-system.workspace = true
+contracts.workspace = true
+extensions.workspace = true
+i18n.workspace = true
+kernel.workspace = true
+languages.workspace = true
+tracing.workspace = true
+workbench-model.workspace = true
+
+[dev-dependencies]
+kernel = { workspace = true, features = ["test-clock"] }
+
+[lints]
+workspace = true

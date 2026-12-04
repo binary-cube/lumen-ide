@@ -155,6 +155,7 @@ impl MenuList for OtherTabs {
             .map(|t| ListedRow {
                 label: t.title.clone(),
                 argument: format!("{}:{}", this.id.get(), t.id.get()),
+                icon: None,
             })
             .collect()
     }

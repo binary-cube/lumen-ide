@@ -40,6 +40,7 @@ impl ui_components::WebView for ResponseView {
             )),
             area: self.body,
             freeze: false,
+            engine: ui_components::WebEngine::Any,
         })
     }
 }

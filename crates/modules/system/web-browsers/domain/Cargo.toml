@@ -1,0 +1,13 @@
+[package]
+name = "browsers"
+description = "The web browsers installed on this computer, as rules: a browser and the ports that find and start one, their order (the default first), and what each system says about them read as data (a Linux desktop entry and its default list, the Windows registry's answers), a page's command made from them."
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+# No doctests (none written); `rustdoc` per crate made `cargo test` 3× slower.
+[lib]
+doctest = false
+
+[lints]
+workspace = true

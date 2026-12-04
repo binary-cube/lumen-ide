@@ -43,6 +43,9 @@ pub fn open_browsers() -> usize {
 pub enum Kind {
     /// An app's page: its scripts run, its own files.
     App,
+    /// A user's page: its own files, what it links to on the network, its scripts running
+    /// while `scripts`.
+    Page { scripts: bool },
     /// A response's HTML, at its address now (the only one it may be at).
     Html(String),
 }
@@ -119,9 +122,28 @@ impl PageState {
         }
     }
 
-    /// An app's page (its scripts run, its own files), not a response's HTML.
+    /// An app's page (its scripts run, its own files, messages both ways).
     pub fn is_app(&self) -> bool {
         *self.kind.borrow() == Kind::App
+    }
+
+    /// A user's page (its own files, the network for what it links to).
+    pub fn is_page(&self) -> bool {
+        matches!(*self.kind.borrow(), Kind::Page { .. })
+    }
+
+    /// It keeps its own content (an app's, a user's page): no HTML loaded in its place.
+    pub fn keeps_own(&self) -> bool {
+        !matches!(*self.kind.borrow(), Kind::Html(_))
+    }
+
+    /// Its scripts run (an app's; a user's page's while asked).
+    pub fn scripts(&self) -> bool {
+        match *self.kind.borrow() {
+            Kind::App => true,
+            Kind::Page { scripts } => scripts,
+            Kind::Html(_) => false,
+        }
     }
 
     /// Its frames come as pixels (else as GPU textures).
@@ -311,13 +333,15 @@ impl PageState {
     }
 }
 
-/// Whether a page may be at `url`: an app's own files, or the HTML given to it (at its
-/// address, none while it's empty) — nothing else, not even a `data:` document (it would
-/// run without the app's content policy).
+/// Whether a page may be at `url`: an app's or a user's page's own files, or the HTML given
+/// to it (at its address, none while it's empty) — nothing else, not even a `data:` document
+/// (it would run without the app's content policy); a user's page also the web, as a browser
+/// goes (an embed, a link followed in place).
 pub(crate) fn may_go(kind: &Kind, url: &str) -> bool {
     url == "about:blank"
         || match kind {
             Kind::App => web_pages::allows_navigation(url),
+            Kind::Page { .. } => web_pages::page_allows_navigation(url),
             Kind::Html(at) => !at.is_empty() && url == at,
         }
 }

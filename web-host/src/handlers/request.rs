@@ -111,7 +111,8 @@ wrap_resource_request_handler! {
     }
 
     impl ResourceRequestHandler {
-        /// The page's own resources load; anything from the network is cancelled.
+        /// The page's own resources load; anything from the network is cancelled, except for a
+        /// user's page (a CDN's script, a font: as a browser would load them).
         fn on_before_resource_load(
             &self,
             _browser: Option<&mut Browser>,
@@ -120,7 +121,7 @@ wrap_resource_request_handler! {
             _callback: Option<&mut Callback>,
         ) -> ReturnValue {
             let Some(request) = request else { return ReturnValue::CANCEL };
-            if web_pages::allows_load(&text_of(&request.url())) {
+            if self.page.0.is_page() || web_pages::allows_load(&text_of(&request.url())) {
                 ReturnValue::CONTINUE
             } else {
                 ReturnValue::CANCEL

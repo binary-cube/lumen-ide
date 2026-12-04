@@ -3,7 +3,6 @@
 mod actions;
 mod pages;
 use super::*;
-use ui_workbench::ds::Pen;
 
 impl Workbench {
     /// Opens `path` at a line and column as written (1-based; a `file:line:column` link),
@@ -497,6 +496,14 @@ impl Workbench {
     }
 }
 
+/// A view's menu rows as the app's (each row's id the view's, prefixed): for a menu the app
+/// opens on a view's behalf (its corner button's).
+pub(super) fn view_menu_entries(
+    entries: Vec<ui_workbench::ViewMenuEntry>,
+) -> Vec<ui_workbench::MenuEntry> {
+    view_menu(entries)
+}
+
 fn view_menu(entries: Vec<ui_workbench::ViewMenuEntry>) -> Vec<ui_workbench::MenuEntry> {
     prefixed_menu(entries, VIEW_MENU)
 }
@@ -560,7 +567,7 @@ fn is_view_of(t: &Tab, extension: &str) -> bool {
 /// switcher in the top-right corner.
 pub(super) fn paint_viewer(
     (v, doc): (&mut TabViewer, &Document),
-    (area, scale): (Rect, f32),
+    ((area, text_area), scale): ((Rect, Rect), f32),
     (painter, waker): (ui_workbench::Painter<'_>, Option<Arc<dyn Fn() + Send + Sync>>),
 ) {
     let ui_workbench::Painter { text, scene, palette, icons } = painter;
@@ -613,6 +620,7 @@ pub(super) fn paint_viewer(
         }
     }
     v.toggles.clear();
+    v.corner.clear();
     if v.kind != ui_workbench::ViewerKind::Preview {
         return;
     }
@@ -621,28 +629,26 @@ pub(super) fn paint_viewer(
         (ViewMode::Split, "view-split"),
         (ViewMode::Preview, "view-preview"),
     ];
-    let (bw, bh, pad) = (px(ui_workbench::ds::button_size::LARGE), px(24.0), px(3.0));
-    let ctx = ui_workbench::ds::Ctx::new(palette, scale);
-    let width = bw * modes.len() as f32 + 2.0 * pad;
-    let bar = Rect::new(
-        (area.max_x() - width - px(22.0), area.min_y() + px(10.0)),
-        (width, bh + 2.0 * pad),
-    );
-    let layer = scene.push_layer(None);
-    layer.quad(
-        Quad::filled(bar, palette.popup_background.with_alpha(0.94))
-            .rounded(px(8.0))
-            .bordered(scale.round().max(1.0), palette.popup_border),
-    );
-    for (i, (mode, icon)) in modes.into_iter().enumerate() {
-        let r = Rect::new((bar.min_x() + pad + i as f32 * bw, bar.min_y() + pad), (bw, bh));
-        let spec = ui_workbench::ds::ButtonSpec::new(ui_workbench::ds::ButtonKind::Ghost)
-            .icon(icon)
-            .rest_tone(ui_workbench::ds::Tone::Neutral)
-            .on(v.mode == mode);
-        ui_workbench::ds::button(&mut Pen { layer, text, icons, ds: &ctx }, r, spec);
-        v.toggles.push((r, mode));
-    }
+    // The view's own buttons after the modes (an engine's choice, "Open In ▾").
+    let items = v.viewer.in_tab().map(|t| t.corner()).unwrap_or_default();
+    let mut buttons: Vec<ui_workbench::corner_bar::CornerButton> = modes
+        .iter()
+        .map(|(mode, icon)| ui_workbench::corner_bar::CornerButton {
+            icon,
+            on: v.mode == *mode,
+            menu: false,
+        })
+        .collect();
+    buttons.extend(items.iter().map(|item| item.button));
+    // Split: in the text's half's corner (a page the system draws goes over anything the app
+    // draws in its own half).
+    // Split: in the text's own area's corner (a page the system draws goes over anything the
+    // app draws in its half; the find bar, open, stays above it).
+    let corner = if v.splits() { text_area } else { area };
+    let painter = ui_workbench::Painter { text, scene, palette, icons };
+    let mut rects = ui_workbench::corner_bar::paint((corner, scale), &buttons, painter).into_iter();
+    v.toggles = rects.by_ref().zip(modes.map(|(mode, _)| mode)).collect();
+    v.corner = rects.zip(items).collect();
 }
 
 #[cfg(test)]

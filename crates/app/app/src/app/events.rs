@@ -467,7 +467,9 @@ impl EditorApp {
                 return;
             }
             let covered = self.workbench.overlay_open();
-            let none = |_: &ui_workbench::WebSource, _, _| None::<super::web_views::MadePage>;
+            let none = |_: (&ui_workbench::WebSource, ui_workbench::WebEngine), _, _| {
+                None::<super::web_views::MadePage>
+            };
             self.web_views.sync(pages, (covered, Instant::now()), none);
             let told = self.web_views.take_events();
             if told.is_empty() {

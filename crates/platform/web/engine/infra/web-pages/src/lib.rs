@@ -78,6 +78,13 @@ pub fn allows_navigation(url: &str) -> bool {
     is_own_url(url) || url == "about:blank" || url == "about:srcdoc"
 }
 
+/// Whether a user's page (a project's file previewed) may go to `url`, as a browser would:
+/// its own files, an empty frame, or the web (`http`, `https`: an embed, a link followed in
+/// place). No other scheme (`file:`, a program's): those never open from a page.
+pub fn page_allows_navigation(url: &str) -> bool {
+    allows_navigation(url) || has_scheme(url, "https") || has_scheme(url, "http")
+}
+
 /// Whether a page may load a resource at `url`: its own scheme's, or made in the page
 /// (`data:`, `blob:`); never the network (a response's HTML pointing at a tracker, say).
 pub fn allows_load(url: &str) -> bool {
@@ -204,12 +211,21 @@ impl Served {
 pub struct Root {
     path: PathBuf,
     real: OnceLock<PathBuf>,
+    /// Its HTML is sent with the apps' content policy ([`CSP`]: no network); a user's own page
+    /// ([`Root::page`]) isn't: it loads what it links to (a CDN, a font), as in a browser.
+    restricted: bool,
 }
 
 impl Root {
     /// The folder at `path` (nothing read yet).
     pub fn new(path: impl Into<PathBuf>) -> Self {
-        Self { path: path.into(), real: OnceLock::new() }
+        Self { path: path.into(), real: OnceLock::new(), restricted: true }
+    }
+
+    /// A user's page's folder at `path` (a file of the project previewed): its files served the
+    /// same way, strictly inside it, but its HTML without the apps' policy.
+    pub fn page(path: impl Into<PathBuf>) -> Self {
+        Self { restricted: false, ..Self::new(path) }
     }
 
     /// Its path as given.
@@ -258,7 +274,7 @@ impl Root {
             return Served::status(404);
         }
         let mime = mime(&real);
-        let policy = mime.starts_with("text/html");
+        let policy = self.restricted && mime.starts_with("text/html");
         if head {
             return Served { status: 200, mime, body: Vec::new(), policy };
         }

@@ -136,6 +136,8 @@ pub enum MenuSection {
     Compare,
     /// What shows the file or the selection another way (as a chart): "Open As ›".
     OpenAs,
+    /// Another program the file opens in (a page in a browser): "Open In ›".
+    OpenIn,
     /// How the entry counts for the index ("Mark As").
     Marks,
     /// What can't be taken back lightly (Delete): last of the rows the sections hold.
@@ -152,6 +154,7 @@ impl MenuSection {
             Self::New => Some(("menu.new", "plus")),
             Self::Compare => Some(("menu.compare_with", "compare")),
             Self::OpenAs => Some(("menu.open_as", "arrow-up-right")),
+            Self::OpenIn => Some(("menu.open_in", "globe")),
             Self::Marks => Some(("menu.mark_as", "folder")),
             _ => None,
         }
@@ -266,15 +269,19 @@ impl ListedMenuItems {
     }
 }
 
-/// A listed row: its label and what it runs with.
+/// A listed row: its label, what it runs with, its own icon (`None`: its list's).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ListedRow {
     pub label: String,
     pub argument: String,
+    pub icon: Option<&'static str>,
 }
 
 /// What a module lists in a menu, and what a row does.
 pub trait MenuList: Send + Sync {
+    /// Asked of the host before the rows, where the menu opens on a click (a corner button's):
+    /// what the rows will show (the browsers found, the engines here). Nothing by default.
+    fn prepare(&self, _host: &mut dyn WorkbenchHost) {}
     /// The rows of a menu opened on `context` (its place, what it acts on).
     fn rows(&self, host: &dyn WorkbenchHost, context: &ActionContext) -> Vec<ListedRow>;
     /// A row was clicked. `true` if something opened (the layout changes).

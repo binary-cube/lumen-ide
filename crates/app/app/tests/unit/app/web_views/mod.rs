@@ -32,6 +32,7 @@ pub(super) fn page(id: u128, html: &Arc<str>, x: f32) -> WebPage {
         source: WebSource::Html(Arc::clone(html)),
         area: kernel::Rect::new((x, 0.0), (100.0, 100.0)),
         freeze: false,
+        engine: ui_workbench::WebEngine::Any,
     }
 }
 
@@ -44,11 +45,17 @@ pub(super) fn app(id: u128, entry: &str) -> WebPage {
         },
         area: kernel::Rect::new((0.0, 0.0), (100.0, 100.0)),
         freeze: false,
+        engine: ui_workbench::WebEngine::Any,
     }
 }
 
-type Make =
-    Box<dyn FnMut(&WebSource, kernel::Rect, platform_api::WebInbox) -> Option<Box<dyn WebView>>>;
+type Make = Box<
+    dyn FnMut(
+        (&WebSource, ui_workbench::WebEngine),
+        kernel::Rect,
+        platform_api::WebInbox,
+    ) -> Option<Box<dyn WebView>>,
+>;
 
 impl WebViews {
     /// [`WebViews::sync`] at a fixed moment.
@@ -56,7 +63,11 @@ impl WebViews {
         &mut self,
         pages: Vec<(WebPage, bool)>,
         covered: bool,
-        make: impl FnMut(&WebSource, kernel::Rect, platform_api::WebInbox) -> Option<M>,
+        make: impl FnMut(
+            (&WebSource, ui_workbench::WebEngine),
+            kernel::Rect,
+            platform_api::WebInbox,
+        ) -> Option<M>,
     ) {
         self.sync(pages, (covered, start()), make);
     }
@@ -74,7 +85,9 @@ fn a_page_is_made_seen_moved_hidden_and_let_go() {
     let mut views = WebViews::default();
     let make = |calls: &Arc<Calls>, made: &Arc<Mutex<i32>>| {
         let (calls, made) = (Arc::clone(calls), Arc::clone(made));
-        move |_: &WebSource, _: kernel::Rect, _: platform_api::WebInbox| {
+        move |_: (&WebSource, ui_workbench::WebEngine),
+              _: kernel::Rect,
+              _: platform_api::WebInbox| {
             *made.lock().unwrap() += 1;
             Some(Box::new(Fake(Arc::clone(&calls))) as Box<dyn WebView>)
         }
@@ -120,7 +133,9 @@ fn a_page_that_can_t_be_shown_isn_t_tried_again_and_a_hidden_one_lets_its_engine
     let calls = Arc::new(Calls::default());
     let fake = |calls: &Arc<Calls>| {
         let calls = Arc::clone(calls);
-        move |_: &WebSource, _: kernel::Rect, _: platform_api::WebInbox| {
+        move |_: (&WebSource, ui_workbench::WebEngine),
+              _: kernel::Rect,
+              _: platform_api::WebInbox| {
             Some(Box::new(Fake(Arc::clone(&calls))) as Box<dyn WebView>)
         }
     };
@@ -153,7 +168,9 @@ fn a_hidden_page_says_when_it_goes() {
     let calls = Arc::new(Calls::default());
     let fake = |calls: &Arc<Calls>| {
         let calls = Arc::clone(calls);
-        move |_: &WebSource, _: kernel::Rect, _: platform_api::WebInbox| {
+        move |_: (&WebSource, ui_workbench::WebEngine),
+              _: kernel::Rect,
+              _: platform_api::WebInbox| {
             Some(Box::new(Fake(Arc::clone(&calls))) as Box<dyn WebView>)
         }
     };
@@ -202,7 +219,9 @@ fn a_page_something_opens_over_leaves_its_picture() {
     let pending: Pending = Rc::default();
     let make = |calls: &Arc<Calls>, pending: &Pending| {
         let (calls, pending) = (Arc::clone(calls), Rc::clone(pending));
-        move |_: &WebSource, _: kernel::Rect, _: platform_api::WebInbox| {
+        move |_: (&WebSource, ui_workbench::WebEngine),
+              _: kernel::Rect,
+              _: platform_api::WebInbox| {
             Some(Box::new(Pictured(Arc::clone(&calls), PendingDebug(Rc::clone(&pending))))
                 as Box<dyn WebView>)
         }
@@ -278,7 +297,9 @@ fn a_page_the_app_draws_stays_under_what_opens_and_is_made_again_when_gone() {
     let make = || {
         let (calls, gone, image, made) =
             (Arc::clone(&calls), Arc::clone(&gone), image.clone(), Arc::clone(&made));
-        move |_: &WebSource, _: kernel::Rect, _: platform_api::WebInbox| {
+        move |_: (&WebSource, ui_workbench::WebEngine),
+              _: kernel::Rect,
+              _: platform_api::WebInbox| {
             *made.lock().unwrap() += 1;
             let view = Box::new(Going(Arc::clone(&calls), Arc::clone(&gone)));
             Some(MadePage { view, drawn: Some(image.clone()), popup: None })
@@ -370,7 +391,9 @@ fn a_pages_popup_is_drawn_over_it_once_it_has_a_frame() {
     let (image, popup) = (page_image.clone(), popup_image.clone());
     let mut views = WebViews::default();
     let html: Arc<str> = "<p>a</p>".into();
-    let make = move |_: &WebSource, _: kernel::Rect, _: platform_api::WebInbox| {
+    let make = move |_: (&WebSource, ui_workbench::WebEngine),
+                     _: kernel::Rect,
+                     _: platform_api::WebInbox| {
         let view: Box<dyn WebView> = Box::new(WithPopup);
         Some(MadePage { view, drawn: Some(image.clone()), popup: Some(popup.clone()) })
     };
@@ -411,7 +434,9 @@ fn a_popups_new_frame_is_only_drawn_again_its_opening_and_closing_told() {
     let shared = Rc::clone(&open);
     let mut views = WebViews::default();
     let html: Arc<str> = "<p>a</p>".into();
-    let make = move |_: &WebSource, _: kernel::Rect, _: platform_api::WebInbox| {
+    let make = move |_: (&WebSource, ui_workbench::WebEngine),
+                     _: kernel::Rect,
+                     _: platform_api::WebInbox| {
         let view: Box<dyn WebView> = Box::new(Toggled(Rc::clone(&shared)));
         Some(MadePage { view, drawn: Some(image.clone()), popup: Some(popup.clone()) })
     };
@@ -463,7 +488,7 @@ fn pages_tell_their_trees_only_while_a_screen_reader_runs() {
     let html: Arc<str> = "<p>a</p>".into();
     let make = |calls: &Arc<Calls>, generation: &Arc<std::sync::atomic::AtomicU64>| {
         let (calls, generation) = (Arc::clone(calls), Arc::clone(generation));
-        move |_: &WebSource, _, _| {
+        move |_: (&WebSource, ui_workbench::WebEngine), _, _| {
             let view: Box<dyn WebView> =
                 Box::new(Reading(Arc::clone(&calls), Arc::clone(&generation)));
             Some(MadePage { view, drawn: Some(render_api::ImageData::live()), popup: None })
@@ -531,10 +556,14 @@ fn asking(views: &mut WebViews) -> Rc<Asking> {
     let page = Rc::new(Asking::default());
     let html: Arc<str> = "<p>a</p>".into();
     let kept = Rc::clone(&page);
-    views.sync_at(vec![(self::page(1, &html, 10.0), true)], false, move |_: &WebSource, _, _| {
-        let view: Box<dyn WebView> = Box::new(Shared(Rc::clone(&kept)));
-        Some(MadePage { view, drawn: Some(render_api::ImageData::live()), popup: None })
-    });
+    views.sync_at(
+        vec![(self::page(1, &html, 10.0), true)],
+        false,
+        move |_: (&WebSource, ui_workbench::WebEngine), _, _| {
+            let view: Box<dyn WebView> = Box::new(Shared(Rc::clone(&kept)));
+            Some(MadePage { view, drawn: Some(render_api::ImageData::live()), popup: None })
+        },
+    );
     page
 }
 
@@ -582,7 +611,7 @@ pub(super) fn taking_at(views: &mut WebViews, calls: &Arc<Calls>, pages: &[(u128
     let html: Arc<str> = "<p>a</p>".into();
     let made = Arc::clone(calls);
     let pages = pages.iter().map(|(id, x)| (page(*id, &html, *x), true)).collect();
-    views.sync_at(pages, false, move |_: &WebSource, _, _| {
+    views.sync_at(pages, false, move |_: (&WebSource, ui_workbench::WebEngine), _, _| {
         let view: Box<dyn WebView> = Box::new(Taking(Arc::clone(&made)));
         Some(MadePage { view, drawn: Some(render_api::ImageData::live()), popup: None })
     });
@@ -596,7 +625,9 @@ fn a_page_falling_asleep_is_given_its_picture_once() {
     let image = render_api::ImageData::live();
     let make = {
         let image = image.clone();
-        move |_: &WebSource, _: kernel::Rect, _: platform_api::WebInbox| {
+        move |_: (&WebSource, ui_workbench::WebEngine),
+              _: kernel::Rect,
+              _: platform_api::WebInbox| {
             let view: Box<dyn WebView> = Box::new(WithPopup);
             Some(MadePage { view, drawn: Some(image.clone()), popup: None })
         }
@@ -633,4 +664,35 @@ fn a_page_falling_asleep_is_given_its_picture_once() {
     // A page never made (or let go): none.
     views.sync_at(vec![(freezing(2, true), false)], false, make);
     assert_eq!(views.take_events(), [(2, WebEvent::Picture(None))]);
+}
+
+/// A page is made with the engine it asked for (the maker told it); the engine installed lets
+/// go the system's pages to make them again by it, but not one that asked for the system's.
+#[test]
+fn a_page_keeps_the_engine_it_asked_for() {
+    let calls = Arc::new(Calls::default());
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let make = |asked: &Arc<Mutex<Vec<ui_workbench::WebEngine>>>| {
+        let (calls, asked) = (Arc::clone(&calls), Arc::clone(asked));
+        move |(_, engine): (&WebSource, ui_workbench::WebEngine),
+              _: kernel::Rect,
+              _: platform_api::WebInbox| {
+            asked.lock().unwrap().push(engine);
+            Some(Box::new(Fake(Arc::clone(&calls))) as Box<dyn WebView>)
+        }
+    };
+    let html: Arc<str> = "<p>a</p>".into();
+    let system = WebPage { engine: ui_workbench::WebEngine::System, ..page(1, &html, 0.0) };
+    let any = page(2, &html, 200.0);
+    let mut views = WebViews::default();
+    views.sync_at(vec![(system.clone(), true), (any.clone(), true)], false, make(&asked));
+    assert_eq!(
+        *asked.lock().unwrap(),
+        [ui_workbench::WebEngine::System, ui_workbench::WebEngine::Any],
+        "each made with its engine"
+    );
+    views.let_go_system_pages();
+    assert_eq!(views.len(), 1, "the one that asked for the system's kept");
+    views.sync_at(vec![(system, true), (any, true)], false, make(&asked));
+    assert_eq!(asked.lock().unwrap().len(), 3, "only the other made again");
 }

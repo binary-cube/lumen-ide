@@ -23,6 +23,18 @@ fn commands() -> Vec<Command> {
             pixels: None,
         }),
         Command::Open(Open {
+            page: PageId(9),
+            source: Source::Page {
+                root: "/site".into(),
+                entry: "my%20page.html".into(),
+                scripts: false,
+            },
+            size,
+            hidden: false,
+            background: [255; 4],
+            pixels: None,
+        }),
+        Command::Open(Open {
             page: PageId(8),
             source: Source::Html("<p>ă</p>".into()),
             size,

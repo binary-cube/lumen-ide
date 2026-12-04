@@ -125,6 +125,11 @@ impl EnginePage {
             WebSource::App { root, entry } => {
                 Source::App { root: root.to_path_buf(), entry: (*entry).to_owned() }
             }
+            WebSource::File { root, entry, scripts } => Source::Page {
+                root: root.to_path_buf(),
+                entry: (*entry).to_owned(),
+                scripts: *scripts,
+            },
         };
         let pixels = pixels_wanted(made.importer.as_ref()).then(|| {
             web_engine::channel().dir.join(web_engine::protocol::pixels_name(uuid::Uuid::new_v4()))
@@ -185,10 +190,10 @@ impl EnginePage {
         let adapter = self.pixels.is_none().then(|| adapter_of(self.importer.as_ref())).flatten();
         let Some(connection) = connection(&self.wake, adapter) else { return };
         let source = self.source.borrow().clone();
-        // A response's HTML on white, as the system's engine shows one without a background
-        // of its own; an app paints its own (transparent until it does).
+        // A response's HTML and a user's page on white, as a browser shows a page without a
+        // background of its own; an app paints its own (transparent until it does).
         let background = match source {
-            Source::Html(_) => OPAQUE_WHITE,
+            Source::Html(_) | Source::Page { .. } => OPAQUE_WHITE,
             Source::App { .. } => TRANSPARENT,
         };
         let pixels = self.pixels.clone();

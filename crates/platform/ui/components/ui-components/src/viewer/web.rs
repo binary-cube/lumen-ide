@@ -15,6 +15,20 @@ pub struct WebPage {
     /// Its picture as it is now is wanted (its view falls asleep): told once, by
     /// [`WebEvent::Picture`].
     pub freeze: bool,
+    /// Which engine shows it. Another engine for the same view is another page (a new id).
+    pub engine: WebEngine,
+}
+
+/// The engine a page asks for.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub enum WebEngine {
+    /// The app's own while it's there, else the system's (every page that doesn't choose).
+    #[default]
+    Any,
+    /// The app's own only: without it the page isn't made ([`WebEvent::Failed`]).
+    Own,
+    /// The system's only (even while the app's own is there): without one, not made.
+    System,
 }
 
 /// What a [`WebPage`] shows.
@@ -28,6 +42,11 @@ pub enum WebSource {
     /// ([`WebView::web_event`], [`WebView::take_web_sends`]); another root or entry is another
     /// page.
     App { root: std::sync::Arc<std::path::Path>, entry: std::sync::Arc<str> },
+    /// A user's page on this computer (a project's file previewed): the files of `root` (none
+    /// outside it), what it links to on the network loaded as a browser would, its scripts
+    /// running while `scripts`. A link leaving the folder isn't followed: told by
+    /// [`WebEvent::OpenLink`]. Another root, entry or `scripts` is another page.
+    File { root: std::sync::Arc<std::path::Path>, entry: std::sync::Arc<str>, scripts: bool },
 }
 
 /// What an app's page tells its view ([`WebView::web_event`]).

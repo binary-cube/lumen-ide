@@ -226,9 +226,43 @@ impl Workbench {
         if let Some(result) = self.press_preview_split(p, clicks) {
             return result;
         }
+        // A module's corner button for the file (a page's Preview): its command, or its menu
+        // under it (its list prepared first: what its rows show asked of the host).
+        if let Some(corner) = self.corner_at(p) {
+            let Some(list) = corner.menu.clone() else {
+                return MouseResult::Command(corner.command.0);
+            };
+            let under =
+                self.tabs[self.active].corner.iter().find(|(r, _)| r.contains(p)).map(|(r, _)| *r);
+            list.prepare(self);
+            if let Some(under) = under {
+                self.open_corner_menu(&corner, under);
+            }
+            return MouseResult::Redraw;
+        }
         let Some(tab) = self.tabs.get_mut(self.active) else { return MouseResult::None };
         // The viewer: the Editor / Split / Preview switcher, then its clicks (links).
         if let Some(v) = &mut tab.viewer {
+            // One of the view's own corner buttons: its command first (a view may ask the host
+            // for what its menu lists), what it asks done; then, for one with a menu, its rows
+            // under it.
+            if let Some((rect, item)) = v.corner.iter().find(|(r, _)| r.contains(p)).cloned() {
+                v.viewer.command(item.id);
+                self.take_viewer_action(text);
+                if item.button.menu {
+                    let entries = self
+                        .tabs
+                        .get(self.active)
+                        .and_then(|t| t.viewer.as_ref())
+                        .and_then(|v| v.viewer.in_tab())
+                        .map(|t| t.corner_menu(item.id))
+                        .unwrap_or_default();
+                    let entries = super::super::viewers::view_menu_entries(entries);
+                    let at = super::super::viewers::menu_under(rect, self.scale);
+                    self.open_context_menu(entries, at);
+                }
+                return MouseResult::Redraw;
+            }
             if let Some(&(_, mode)) = v.toggles.iter().find(|(r, _)| r.contains(p)) {
                 v.mode = mode;
                 tab.sync_bounds(self.editor_area, self.scale);

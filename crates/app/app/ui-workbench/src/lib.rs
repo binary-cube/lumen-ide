@@ -10,6 +10,7 @@ pub use ui_components::backdrop::{self, BackdropStyle};
 pub use ui_components::card_preview::{self, CardPreview};
 pub use ui_components::charts;
 pub use ui_components::control;
+pub use ui_components::corner_bar;
 pub use ui_components::data_grid;
 pub use ui_components::decorations;
 pub use ui_components::ds;
@@ -112,5 +113,5 @@ pub use viewer::{
     AppRequest, FileView, InTab, KeyPress, Lockable, ModalButton, ModalStatus, ModalView, Placed,
     Pointing, PressMods, PressedKey, Restored, RowLook, Selecting, TextEditing, Upkeep, ViewMemory,
     ViewMenuEntry, Viewer, ViewerAction, ViewerCursor, ViewerKey, ViewerKind, ViewerPaint,
-    ViewerPriority, ViewerProvider, WebEvent, WebPage, WebSource, WebView, Zoomable,
+    ViewerPriority, ViewerProvider, WebEngine, WebEvent, WebPage, WebSource, WebView, Zoomable,
 };

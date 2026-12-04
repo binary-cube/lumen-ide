@@ -118,6 +118,10 @@ package = "viewer-image"
 entry = "viewer_image::ImageViewerModule"
 
 [[module]]
+package = "html-preview"
+entry = "html_preview::HtmlPreviewModule"
+
+[[module]]
 package = "viewer-charts"
 entry = "viewer_charts::ChartsModule"
 
@@ -232,6 +236,10 @@ entry = "path_marks::PathMarksModule"
 [[module]]
 package = "keep-awake"
 entry = "keep_awake::KeepAwakeModule"
+
+[[module]]
+package = "web-browsers"
+entry = "web_browsers::WebBrowsersModule"
 
 [[module]]
 package = "profiler"

@@ -21,10 +21,14 @@ fn a_page_the_app_draws_gets_the_mouse_and_the_keys() {
     let mut views = WebViews::default();
     let html: Arc<str> = "<p>a</p>".into();
     let made = Arc::clone(&calls);
-    views.sync_at(vec![(page(1, &html, 10.0), true)], false, move |_: &WebSource, _, _| {
-        let view: Box<dyn WebView> = Box::new(Taking(Arc::clone(&made)));
-        Some(MadePage { view, drawn: Some(render_api::ImageData::live()), popup: None })
-    });
+    views.sync_at(
+        vec![(page(1, &html, 10.0), true)],
+        false,
+        move |_: (&WebSource, ui_workbench::WebEngine), _, _| {
+            let view: Box<dyn WebView> = Box::new(Taking(Arc::clone(&made)));
+            Some(MadePage { view, drawn: Some(render_api::ImageData::live()), popup: None })
+        },
+    );
     let at = |x: f32, y: f32| kernel::Point::new(x, y);
     let taken = || std::mem::take(&mut *calls.0.lock().unwrap());
     assert_eq!(
@@ -78,10 +82,14 @@ fn a_page_holds_the_mouse_until_every_button_is_let_go() {
     let mut views = WebViews::default();
     let html: Arc<str> = "<p>a</p>".into();
     let made = Arc::clone(&calls);
-    views.sync_at(vec![(page(1, &html, 10.0), true)], false, move |_: &WebSource, _, _| {
-        let view: Box<dyn WebView> = Box::new(Taking(Arc::clone(&made)));
-        Some(MadePage { view, drawn: Some(render_api::ImageData::live()), popup: None })
-    });
+    views.sync_at(
+        vec![(page(1, &html, 10.0), true)],
+        false,
+        move |_: (&WebSource, ui_workbench::WebEngine), _, _| {
+            let view: Box<dyn WebView> = Box::new(Taking(Arc::clone(&made)));
+            Some(MadePage { view, drawn: Some(render_api::ImageData::live()), popup: None })
+        },
+    );
     let at = |x: f32| kernel::Point::new(x, 5.0);
     let (left, right) = (platform_api::MouseButton::Left, platform_api::MouseButton::Right);
     assert!(views.pointer_down(left, at(30.0), (true, false)));
@@ -175,10 +183,14 @@ fn a_screen_readers_value_replaces_a_pages_field() {
     let mut views = WebViews::default();
     let html: Arc<str> = "<p>a</p>".into();
     let made = Arc::clone(&calls);
-    views.sync_at(vec![(page(1, &html, 10.0), true)], false, move |_: &WebSource, _, _| {
-        let view: Box<dyn WebView> = Box::new(Taking(Arc::clone(&made)));
-        Some(MadePage { view, drawn: Some(render_api::ImageData::live()), popup: None })
-    });
+    views.sync_at(
+        vec![(page(1, &html, 10.0), true)],
+        false,
+        move |_: (&WebSource, ui_workbench::WebEngine), _, _| {
+            let view: Box<dyn WebView> = Box::new(Taking(Arc::clone(&made)));
+            Some(MadePage { view, drawn: Some(render_api::ImageData::live()), popup: None })
+        },
+    );
     assert!(!views.set_value("new", true), "no page has the keyboard");
     let at = kernel::Point::new(30.0, 5.0);
     let left = platform_api::MouseButton::Left;

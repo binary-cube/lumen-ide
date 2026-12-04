@@ -154,6 +154,19 @@ pub(super) fn usable() -> bool {
     there && !failed_lately()
 }
 
+/// Whether the engine is there and working (installed, not failed lately), asked without
+/// offering it ([`usable`] offers its download to a page that wants it): read from memory.
+pub(crate) fn installed() -> bool {
+    on_disk() && !failed_lately()
+}
+
+/// Whether the engine is on this computer (installed or built here), working or not.
+pub(crate) fn on_disk() -> bool {
+    cfg!(any(target_os = "macos", windows, target_os = "linux"))
+        && (built_here().is_some()
+            || matches!(install::service::status(), install::service::Status::Installed { .. }))
+}
+
 /// The engine's install as a window last saw it (each window moves its own pages).
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub(super) struct EngineSeen {

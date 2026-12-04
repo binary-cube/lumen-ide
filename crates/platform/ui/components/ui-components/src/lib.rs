@@ -16,6 +16,7 @@ pub mod code_tokens;
 pub mod color_picker;
 pub mod columns;
 pub mod control;
+pub mod corner_bar;
 pub mod data_grid;
 pub mod date_range;
 pub mod decorations;
@@ -107,8 +108,8 @@ pub use viewer::{
     AppRequest, Asked, BesideText, FileView, InTab, KeyPress, Lockable, ModalButton, ModalStatus,
     ModalView, OpenView, Placed, Pointing, PressMods, PressedKey, Restored, RowLook, Selecting,
     TextEditing, Upkeep, ViewMemory, ViewMenuEntry, Viewer, ViewerAction, ViewerCursor, ViewerKey,
-    ViewerKind, ViewerPaint, ViewerPriority, ViewerProvider, WebEvent, WebPage, WebSource, WebView,
-    WithHost, Zoomable,
+    ViewerKind, ViewerPaint, ViewerPriority, ViewerProvider, WebEngine, WebEvent, WebPage,
+    WebSource, WebView, WithHost, Zoomable,
 };
 
 /// The tests' counting allocator (a frame drawn again must allocate nothing).

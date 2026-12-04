@@ -25,6 +25,8 @@ pub(super) struct TabViewer {
     pub(super) bounds: Rect,
     /// The Editor / Split / Preview buttons (from the last paint).
     pub(super) toggles: Vec<(Rect, ViewMode)>,
+    /// The view's own buttons after them (`InTab::corner`), from the last paint.
+    pub(super) corner: Vec<(Rect, ui_workbench::corner_bar::CornerItem)>,
     /// Opened below the editor (`open_view_below`): the code it opens goes to the group above.
     pub(super) below: bool,
     /// Split: the view's half was clicked last, so it has the keys (when it takes them
@@ -66,6 +68,7 @@ impl TabViewer {
             source_version: None,
             bounds: Rect::default(),
             toggles: Vec::new(),
+            corner: Vec::new(),
             below: false,
             keys: false,
             shown: false,
@@ -145,6 +148,9 @@ pub(super) struct Tab {
     pub(super) viewer: Option<TabViewer>,
     /// A module's bar above its text (a query console's).
     pub(super) toolbar: Option<editor::toolbars::TabToolbar>,
+    /// The corner buttons drawn over its text last (the modules' for its file: a page's
+    /// Preview), where each is and what it runs.
+    pub(super) corner: Vec<(Rect, workbench_model::FileCornerContribution)>,
     pub(super) doc: Document,
     pub(super) view: EditorView,
     pub(super) find: FindState,

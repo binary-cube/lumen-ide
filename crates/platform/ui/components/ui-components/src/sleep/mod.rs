@@ -15,7 +15,9 @@
 //! move data, announcements and wakes happen with them let go.
 
 mod card;
+mod page;
 mod part;
+mod settings;
 
 use kernel::sync::Locked;
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
@@ -24,7 +26,9 @@ use std::time::{Duration, Instant};
 pub use ::sleep::{CanSleep, ORDER_FRESH, SleepFacts, SleepKind, SleepTexts, SleepWhy, Veto};
 pub use card::{AsleepCard, SCRIM_ALPHA, paint_card, paint_picture};
 pub use contracts::sleep::{SleepState, SleepStateChanged};
+pub use page::{PageSleep, SleepCommand, Slumber, Taken};
 pub use part::SleepPart;
+pub use settings::{DEFAULT_SLEEP_AFTER, SLEEP_AFTERS, SleepSettings, SleepSettingsTexts};
 
 /// A view's action putting it to sleep by hand (its tab's menu, the command).
 pub const SLEEP_ACTION: &str = "sleep-now";

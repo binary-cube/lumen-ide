@@ -182,6 +182,7 @@ fn with_page_image(
         source: ui_workbench::WebSource::Html(html),
         area,
         freeze: false,
+        engine: ui_workbench::WebEngine::Any,
     };
     let image = render_api::ImageData::live();
     let drawn = image.clone();
@@ -293,6 +294,7 @@ fn a_pages_new_frame_alone_draws_only_the_pages() {
         source: ui_workbench::WebSource::Html(Arc::clone(&html)),
         area,
         freeze: false,
+        engine: ui_workbench::WebEngine::Any,
     };
     // Its first frame shows it: a whole frame.
     image.frame_copied(copied());

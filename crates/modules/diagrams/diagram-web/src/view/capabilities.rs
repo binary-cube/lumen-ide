@@ -50,7 +50,7 @@ impl ui_components::Placed for DiagramWebView {
 impl ui_components::Upkeep for DiagramWebView {
     /// An order to sleep or to wake waits (given while it's unseen): polled.
     fn wants_poll(&self) -> bool {
-        self.sleep.as_ref().is_some_and(ui_components::sleep::SleepPart::order_waits)
+        self.sleep.as_ref().is_some_and(|s| s.part().order_waits())
     }
 
     fn is_loading(&self) -> bool {
@@ -122,7 +122,7 @@ impl ui_components::FileView for DiagramWebView {
 impl ui_components::TextEditing for DiagramWebView {
     /// Asleep, the keys are its own (any wakes it); else its page's.
     fn takes_keyboard(&self) -> bool {
-        matches!(self.slumber, Slumber::Asleep { .. })
+        self.asleep()
     }
 
     fn key_press(&mut self, _key: ui_components::KeyPress) -> bool {

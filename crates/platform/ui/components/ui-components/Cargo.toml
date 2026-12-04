@@ -22,6 +22,7 @@ refactor.workspace = true
 code-intelligence.workspace = true
 i18n.workspace = true
 workbench-model.workspace = true
+settings-model.workspace = true
 command-model.workspace = true
 # Views that can sleep (plan 101): the rule, the states, the requests' data.
 sleep.workspace = true

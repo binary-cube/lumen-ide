@@ -93,6 +93,10 @@ pub(crate) fn register(registry: &mut ModuleRegistry) {
     add(registry, Box::new(viewer_image::ImageViewerModule), ("viewer_image", "viewers"));
     #[cfg(feature = "viewer-image")]
     std::hint::black_box(viewer_image::module_texts());
+    #[cfg(feature = "html-preview")]
+    add(registry, Box::new(html_preview::HtmlPreviewModule), ("html_preview", "viewers"));
+    #[cfg(feature = "html-preview")]
+    std::hint::black_box(html_preview::module_texts());
     #[cfg(feature = "viewer-charts")]
     add(registry, Box::new(viewer_charts::ChartsModule), ("viewer_charts", "viewers"));
     #[cfg(feature = "viewer-charts")]
@@ -193,6 +197,10 @@ pub(crate) fn register(registry: &mut ModuleRegistry) {
     add(registry, Box::new(keep_awake::KeepAwakeModule), ("keep_awake", "system"));
     #[cfg(feature = "keep-awake")]
     std::hint::black_box(keep_awake::module_texts());
+    #[cfg(feature = "web-browsers")]
+    add(registry, Box::new(web_browsers::WebBrowsersModule), ("web_browsers", "system"));
+    #[cfg(feature = "web-browsers")]
+    std::hint::black_box(web_browsers::module_texts());
     #[cfg(feature = "profiler")]
     add(registry, Box::new(profiler::ProfilerModule), ("profiler", "system"));
     #[cfg(feature = "profiler")]

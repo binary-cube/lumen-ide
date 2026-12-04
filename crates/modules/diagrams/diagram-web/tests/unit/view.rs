@@ -3,6 +3,7 @@ use ui_components::TextEditing;
 use ui_components::WebView;
 
 use super::*;
+use ui_components::sleep::Slumber;
 
 /// The conversation changed as a page would change it (what it asks not followed).
 fn converse(view: &mut DiagramWebView, change: impl FnOnce(&mut Session) + Send + 'static) {
@@ -291,7 +292,7 @@ fn a_diagram_falls_asleep_on_its_picture_and_wakes_as_a_new_page() {
     let mut view = drawn_tab("sleepy");
     assert_eq!(view.can_sleep(), ui_components::sleep::CanSleep::Yes);
     assert!(view.command(SLEEP_ACTION));
-    assert!(matches!(view.slumber, Slumber::Freezing(SleepWhy::ByHand)));
+    assert!(matches!(view.slumber(), Some(Slumber::Freezing(SleepWhy::ByHand))));
     assert!(view.web_page().is_some_and(|p| p.freeze), "its picture asked for");
     let page = view.page_id;
     // A copy of its frame (made at the renderer's next frame): its page kept till then.
@@ -319,9 +320,12 @@ fn a_diagram_falls_asleep_on_its_picture_and_wakes_as_a_new_page() {
     assert!(view.key_press(key));
     assert_ne!(view.page_id, page, "a page made anew");
     assert!(view.web_page().is_some_and(|p| !p.freeze));
-    assert!(matches!(view.slumber, Slumber::Waking(Some(_))), "its picture till it's drawn");
+    assert!(
+        matches!(view.slumber(), Some(Slumber::Waking(Some(_)))),
+        "its picture till it's drawn"
+    );
     view.web_event(view.page_id, WebEvent::Shown);
-    assert!(matches!(view.slumber, Slumber::Awake));
+    assert!(matches!(view.slumber(), Some(Slumber::Awake)));
     assert!(shot.released(), "its picture let go");
     assert!(!view.takes_keyboard(), "the keys its page's again");
 }
@@ -346,7 +350,7 @@ fn a_diagram_sleeps_only_when_nothing_would_be_lost() {
     assert_eq!(view.can_sleep(), CanSleep::NotNow(asleep::UNSAVED));
     assert!(view.command(SLEEP_ACTION));
     assert_eq!(view.take_notifications().len(), 1, "told why");
-    assert!(matches!(view.slumber, Slumber::Awake));
+    assert!(matches!(view.slumber(), Some(Slumber::Awake)));
     converse(&mut view, move |s| {
         s.written(&Arc::from("<b/>"), true);
     });
@@ -372,7 +376,7 @@ fn a_diagram_sleeps_only_when_nothing_would_be_lost() {
     let mut view = drawn_tab("themed");
     view.command(SLEEP_ACTION);
     view.new_page();
-    assert!(matches!(view.slumber, Slumber::Awake));
+    assert!(matches!(view.slumber(), Some(Slumber::Awake)));
 }
 
 /// Used in its page (a press, a key, the wheel: told by our page), or its tab chosen, it's
@@ -380,7 +384,7 @@ fn a_diagram_sleeps_only_when_nothing_would_be_lost() {
 #[test]
 fn using_a_diagram_touches_it() {
     let mut view = drawn_tab("used");
-    let slot = Arc::clone(view.sleep.as_ref().unwrap().slot());
+    let slot = Arc::clone(view.sleep.as_ref().unwrap().part().slot());
     slot.lock().touched = None;
     say(&mut view, r#"{"event":"hostTouched"}"#);
     assert!(slot.lock().touched.is_some(), "used in its page");
@@ -402,7 +406,7 @@ fn a_diagram_chosen_before_its_page_shows_can_sleep_and_again_after_waking() {
     view.area = Rect::new((0.0, 0.0), (800.0, 600.0));
     view.set_active(true);
     view.web_event(view.page_id, WebEvent::Shown);
-    let slot = Arc::clone(view.sleep.as_ref().unwrap().slot());
+    let slot = Arc::clone(view.sleep.as_ref().unwrap().part().slot());
     assert!(slot.lock().quiet.is_some(), "how quiet it is, known");
     assert!(slot.lock().running);
     view.tell_veto();
@@ -439,7 +443,7 @@ fn a_diagram_drawn_is_woken_for_its_orders() {
         focused: true,
         waker: Some(waker),
     });
-    let slot = Arc::clone(view.sleep.as_ref().unwrap().slot());
+    let slot = Arc::clone(view.sleep.as_ref().unwrap().part().slot());
     // (Painting may wake it for other things: its install followed.)
     let before = woken.load(std::sync::atomic::Ordering::SeqCst);
     assert!(slot.sleep_by_hand().is_ok());

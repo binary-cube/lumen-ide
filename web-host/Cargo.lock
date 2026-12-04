@@ -950,6 +950,7 @@ name = "pinned-downloads"
 version = "0.0.0"
 dependencies = [
  "flate2",
+ "kernel",
  "lzma-rust2",
  "ring",
  "ureq",
@@ -1001,6 +1002,7 @@ dependencies = [
 name = "process-stats"
 version = "0.0.0"
 dependencies = [
+ "kernel",
  "libc",
  "sysinfo",
  "windows-sys 0.59.0",

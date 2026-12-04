@@ -60,3 +60,33 @@ never stretched or shrunk, cut by a smaller area, the background beyond it — t
   `ORDER_FRESH` (20 s).
 - States are published once per change (`SleepStateChanged`, the project's bus) and when the
   view goes (`None`).
+
+## A view showing a web page (`PageSleep`)
+
+What every view whose content is a web page does to sleep (a diagram's page, a page's
+preview) is `PageSleep`, kept by the view in place of a bare `SleepPart`:
+
+| The view | `PageSleep` |
+|---|---|
+| asks for its page (`web_page`) | `page_wanted()`: `Some(true)` while falling asleep (its picture asked for, `WebPage::freeze`), `None` once asleep (no page) |
+| its page drawn / not made | `page_shown(&quiet)` / `page_failed()` |
+| its page's picture came | `got_picture(picture)`: asleep from now on |
+| its poll | `take_orders()`: `Falling`, `Woken` (make the page anew), `Nothing` |
+| a click or a key while asleep | `wake()`: `true` → make the page anew |
+| its page made anew by itself | `page_remade()` (one falling asleep stays awake) |
+| paints | `paint(ctx)`: `true` → the picture and the card drew, nothing else |
+| its tab's menu, icon, the commands | `tab_menu()`, `tab_icon()`, `command(id)` → `Woke` / `Sleeps` / `Refused` |
+| a frame for the picture's copy | `copy_waits()` → `frame_deadline` now |
+
+What keeps it awake (`part().set_veto`), how quiet it is (its `Quiet`) and how its page is made
+again stay the view's.
+
+## Its settings (`SleepSettings`)
+
+A kind's "falls asleep after" block, the same for every kind: a `static SleepSettings` (its
+id, its module's settings page, its kind, a `Setting<bool>` and a `Setting<i64>` declared in
+its crate's `settings.rs`, its words) contributed as `&'static SleepSettings`. Off unless chosen
+(nothing stopped unasked); the time picked among `SLEEP_AFTERS` (15 min … 4 h, an hour at
+first); told to the sleeping at start and at each change. `idle_time(settings)` reads it,
+`enable(settings)` turns it on (a hint's "Turn on").
+

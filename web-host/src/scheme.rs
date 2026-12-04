@@ -62,12 +62,14 @@ fn html_of(token: &str) -> Option<Arc<str>> {
     HTML.lock().unwrap_or_else(PoisonError::into_inner).as_ref()?.get(token).cloned()
 }
 
-/// The folder browser `browser` is served from.
-pub fn set_root(browser: i32, root: Option<PathBuf>) {
+/// The folder browser `browser` is served from (`true` with it: a user's page's, its HTML
+/// without the apps' policy).
+pub fn set_root(browser: i32, root: Option<(PathBuf, bool)>) {
     let mut roots = ROOTS.lock().unwrap_or_else(PoisonError::into_inner);
     let roots = roots.get_or_insert_with(HashMap::new);
     match root {
-        Some(root) => roots.insert(browser, Arc::new(Root::new(root))),
+        Some((root, true)) => roots.insert(browser, Arc::new(Root::page(root))),
+        Some((root, false)) => roots.insert(browser, Arc::new(Root::new(root))),
         None => roots.remove(&browser),
     };
 }

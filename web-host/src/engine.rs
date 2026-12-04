@@ -19,7 +19,7 @@ use crate::transfer::Transfer;
 /// Our build of the engine for one Chromium: raised for every package made again with the
 /// same Chromium (a fix of ours, another configuration), back to 1 with a new Chromium. The
 /// engine's version is Chromium's, then this (`156.0.8078.100-2`).
-pub const BUILD: u32 = 5;
+pub const BUILD: u32 = 6;
 
 /// The engine's version told to the apps and written in its package: Chromium's, then ours.
 pub fn version() -> String {
@@ -167,16 +167,19 @@ impl Engine for CefEngine {
         // An HTML page opens at its own address (found by its token); an app's first on a
         // blank page, its address loaded once its folder is known (its first requests may
         // come while the browser is made, before its identity is).
-        let (url, root, html) = match open.source {
-            Source::App { root, entry } => (web_pages::entry_url(&entry), Some(root), None),
+        let (url, root, html, kind) = match open.source {
+            Source::App { root, entry } => {
+                (web_pages::entry_url(&entry), Some((root, false)), None, Kind::App)
+            }
+            // A user's page: its folder served without the apps' policy.
+            Source::Page { root, entry, scripts } => {
+                (web_pages::entry_url(&entry), Some((root, true)), None, Kind::Page { scripts })
+            }
             Source::Html(html) => {
                 let html = crate::scheme::put_html(html);
-                (html.url.clone(), None, Some(html))
+                let kind = Kind::Html(html.url.clone());
+                (html.url.clone(), None, Some(html), kind)
             }
-        };
-        let kind = match &html {
-            Some(html) => Kind::Html(html.url.clone()),
-            None => Kind::App,
         };
         let parts = PageParts {
             key,
@@ -196,8 +199,8 @@ impl Engine for CefEngine {
             outbox.send(key.client, web_engine_protocol::Event::Crashed { page: key.page });
             return;
         };
-        if let Some(root) = root {
-            crate::scheme::set_root(browser.identifier(), Some(root));
+        if let Some((root, page)) = root {
+            crate::scheme::set_root(browser.identifier(), Some((root, page)));
             if let Some(frame) = browser.main_frame() {
                 frame.load_url(Some(&url.as_str().into()));
             }
@@ -232,8 +235,8 @@ impl Engine for CefEngine {
                 host.was_hidden(i32::from(hidden));
             }
             Command::LoadHtml { html, .. } => {
-                // Only an HTML page takes another HTML (an app keeps its own).
-                if page.state.is_app() {
+                // Only an HTML page takes another HTML (an app, a user's page keep their own).
+                if page.state.keeps_own() {
                     return;
                 }
                 let html = crate::scheme::put_html(html);
@@ -308,8 +311,8 @@ fn make_browser(state: &Rc<PageState>, url: &str, background: [u8; 4]) -> Option
     let settings = BrowserSettings {
         windowless_frame_rate: FRAME_RATE_CEILING,
         background_color: u32::from_be_bytes([a, r, g, b]),
-        // A response's HTML runs no script.
-        javascript: if state.is_app() { State::ENABLED } else { State::DISABLED },
+        // A response's HTML runs no script; a user's page's as it asks.
+        javascript: if state.scripts() { State::ENABLED } else { State::DISABLED },
         ..Default::default()
     };
     let mut client = handlers::client(Rc::clone(state));

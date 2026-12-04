@@ -218,6 +218,22 @@ impl WorkbenchHost for Workbench {
         self.notification_shown(id)
     }
 
+    fn show_preview(&mut self, provider: &str) -> bool {
+        Workbench::show_preview(self, provider)
+    }
+
+    fn web_engines(&self) -> workbench_model::WebEngines {
+        workbench_model::WebEngines {
+            own: crate::app::web_engine_installed(),
+            // Not on this computer (one there that failed a moment ago isn't downloaded again).
+            own_downloadable: !crate::app::web_engine_on_disk()
+                && cfg!(any(target_os = "macos", windows, target_os = "linux")),
+            // The system's pages: macOS's and Windows' (none on Linux: a page opens in the
+            // browser there).
+            system: cfg!(any(target_os = "macos", target_os = "windows")),
+        }
+    }
+
     fn answers(&self) -> Option<Arc<workbench_model::AnswerBook>> {
         Some(Arc::clone(&self.support.answers))
     }

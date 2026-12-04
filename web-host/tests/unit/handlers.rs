@@ -74,3 +74,14 @@ fn the_tree_asked_and_let_go() {
     assert!(!page.set_access(false), "off again: nothing");
     assert!(kept.told().is_empty());
 }
+
+/// A user's page goes where a browser would: its folder's files, the web (an embed); never
+/// another scheme.
+#[test]
+fn a_user_s_page_goes_where_a_browser_would() {
+    let page = Kind::Page { scripts: false };
+    assert!(may_go(&page, "local-app://localhost/other.html"));
+    assert!(may_go(&page, "about:blank"));
+    assert!(may_go(&page, "https://example.org/embed"));
+    assert!(!may_go(&page, "file:///etc/passwd"));
+}

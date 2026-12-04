@@ -53,6 +53,11 @@ pub trait ViewerProvider: Send + Sync + Debug {
     fn priority(&self) -> ViewerPriority {
         ViewerPriority::Normal
     }
+    /// Offered only when asked (a module's command: `WorkbenchHost::show_preview`), never
+    /// when a file opens: what's costly to show and wanted only sometimes (a page rendered).
+    fn on_request(&self) -> bool {
+        false
+    }
     /// The viewer kind for the file, or `None` if it can't show it.
     fn kind(&self, path: &Path) -> Option<ViewerKind>;
     /// The file's viewer. For [`ViewerKind::Preview`], the content comes from the editor

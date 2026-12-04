@@ -12,6 +12,7 @@ impl ui_components::WebView for DiagramWebView {
                 source: WebSource::App { root: Arc::clone(dir), entry: Arc::clone(&self.entry) },
                 area: self.area,
                 freeze,
+                engine: ui_components::WebEngine::Any,
             },
         )
     }
@@ -41,13 +42,8 @@ impl ui_components::WebView for DiagramWebView {
             WebEvent::Failed => {
                 self.page = PageState::Failed;
                 // Coming back and it can't be made: no longer shown as coming back.
-                if let Slumber::Waking(picture) = std::mem::take(&mut self.slumber) {
-                    if let Some(picture) = picture {
-                        picture.release();
-                    }
-                    if let Some(part) = &mut self.sleep {
-                        part.waking(false);
-                    }
+                if let Some(sleep) = &mut self.sleep {
+                    sleep.page_failed();
                 }
             }
             WebEvent::Picture(picture) => self.got_picture(picture),

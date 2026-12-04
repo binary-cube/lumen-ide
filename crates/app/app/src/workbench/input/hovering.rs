@@ -232,9 +232,15 @@ impl Workbench {
                 return (redraw, icon);
             }
         }
+        // A module's corner button (a page's Preview).
+        if self.corner_at(p).is_some() {
+            return (redraw, CursorIcon::Pointer);
+        }
         // The viewer (its switcher and links).
         if let Some(v) = self.tabs.get_mut(self.active).and_then(|t| t.viewer.as_mut()) {
-            if v.toggles.iter().any(|(r, _)| r.contains(p)) {
+            if v.toggles.iter().any(|(r, _)| r.contains(p))
+                || v.corner.iter().any(|(r, _)| r.contains(p))
+            {
                 return (redraw, CursorIcon::Pointer);
             }
             if v.viewer_visible() && v.bounds.contains(p) {

@@ -82,7 +82,7 @@ impl Module for DiagramWebModule {
         });
         // Its tabs left alone, asleep when the user chose it.
         ctx.contribute::<Arc<dyn workbench_model::SettingsContribution>>(Arc::new(
-            settings::SleepSettings,
+            &settings::SLEEP,
         ));
         ctx.contribute(CommandContribution {
             spec: command_model::CommandSpec {

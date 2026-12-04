@@ -62,6 +62,12 @@ impl Workbench {
                 entries: opens,
             });
         }
+        // The modules' listed submenus for the file ("Open In ›"), "Compare with ›" shown above.
+        if let Some(path) = path.as_deref() {
+            let target = workbench_model::Target::new(path.to_path_buf(), false);
+            let context = workbench_model::ActionContext::new(MenuPlace::Tab, vec![target]);
+            extra.extend(self.listed_submenus(&context, &[MenuSection::Compare]));
+        }
         let mut view = self.tab_view_menu(tab);
         // A view about a domain (Git's log): that domain's own actions (Pull, Commit…).
         if let Some(domain) = self.tab_view_domain(tab).filter(|_| !is_file) {

@@ -114,6 +114,7 @@ impl Tab {
             synced_from: None,
             viewer: None,
             toolbar: None,
+            corner: Vec::new(),
             doc,
             view: EditorView::new(font),
             find: FindState::default(),

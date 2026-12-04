@@ -18,10 +18,14 @@ fn files_dragged_go_to_the_page_under_them() {
     let mut views = WebViews::default();
     let html: Arc<str> = "<p>a</p>".into();
     let made = Arc::clone(&calls);
-    views.sync_at(vec![(page(1, &html, 10.0), true)], false, move |_: &WebSource, _, _| {
-        let view: Box<dyn WebView> = Box::new(Taking(Arc::clone(&made)));
-        Some(MadePage { view, drawn: Some(render_api::ImageData::live()), popup: None })
-    });
+    views.sync_at(
+        vec![(page(1, &html, 10.0), true)],
+        false,
+        move |_: (&WebSource, ui_workbench::WebEngine), _, _| {
+            let view: Box<dyn WebView> = Box::new(Taking(Arc::clone(&made)));
+            Some(MadePage { view, drawn: Some(render_api::ImageData::live()), popup: None })
+        },
+    );
     let at = |x: f32, y: f32| kernel::Point::new(x, y);
     let taken = || std::mem::take(&mut *calls.0.lock().unwrap());
     views.files_entered(&[std::path::PathBuf::from("/a.png")]);
@@ -45,13 +49,19 @@ fn files_over_a_page_gone_are_the_windows() {
     let mut views = WebViews::default();
     let html: Arc<str> = "<p>a</p>".into();
     let made = Arc::clone(&calls);
-    views.sync_at(vec![(page(1, &html, 10.0), true)], false, move |_: &WebSource, _, _| {
-        let view: Box<dyn WebView> = Box::new(Taking(Arc::clone(&made)));
-        Some(MadePage { view, drawn: Some(render_api::ImageData::live()), popup: None })
-    });
+    views.sync_at(
+        vec![(page(1, &html, 10.0), true)],
+        false,
+        move |_: (&WebSource, ui_workbench::WebEngine), _, _| {
+            let view: Box<dyn WebView> = Box::new(Taking(Arc::clone(&made)));
+            Some(MadePage { view, drawn: Some(render_api::ImageData::live()), popup: None })
+        },
+    );
     views.files_entered(&[std::path::PathBuf::from("/a.png")]);
     let at = kernel::Point::new(30.0, 5.0);
     assert_eq!(views.files_at(at, true), FilesOver::Page);
-    views.sync_at(Vec::new(), false, |_: &WebSource, _, _| None::<MadePage>);
+    views.sync_at(Vec::new(), false, |_: (&WebSource, ui_workbench::WebEngine), _, _| {
+        None::<MadePage>
+    });
     assert!(!views.files_ended(Some(at)), "the page went: the window's");
 }

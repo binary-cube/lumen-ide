@@ -103,6 +103,10 @@ start-up time and memory of a native app.
 - **Terminal** in tabs or at the bottom, each project with its own command history.
 - **Remote projects** over SFTP / FTP, **local history**, **diagrams** (draw.io files and
   class diagrams), **Markdown**, image and CSV viewers, a compare and merge view.
+- **Page preview**: an `.html` file shown as it renders, beside its code, only when you ask
+  (the eye in the editor's corner): by the app's own engine (Chromium) or the system's, its
+  scripts on or off, reloaded when you save; **Open In** any browser installed on the
+  computer, from the corner or the tree's menu.
 - **Task Manager**: what each part of the app and each program it started costs, live.
 - **Themes and a theme studio**, with seasonal decorations and animated effects.
 

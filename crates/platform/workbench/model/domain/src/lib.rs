@@ -3,6 +3,7 @@
 pub mod answers;
 pub mod app_wide;
 pub mod context;
+pub mod corner;
 pub mod cursor_symbols;
 pub mod decorations;
 pub mod embeddings;
@@ -31,6 +32,7 @@ pub use answers::{AnswerBook, Answers};
 pub use code_intelligence::LanguageFeature;
 pub use concealment::Concealment;
 pub use context::{ActionContext, ContextProvider, Target};
+pub use corner::FileCornerContribution;
 pub use cursor_symbols::{CursorContext, CursorSymbols};
 pub use decorations::{
     DecoratorContext, DocumentDecorations, LineAnnotation, LineDecorator, LineMark, MarkKind,
@@ -55,8 +57,8 @@ pub use host::{
     HierarchyRow, IMPLEMENTED, Job, OPEN_REMOTE_PROJECT, OnChoice, OnYes, PROJECT_PANEL, Progress,
     Question, REFORMAT_FILE, RENAME_SYMBOL, RefactoringHost, Requiring, SEARCH_PROJECT,
     SERVICES_TOOL, SHOW_RESOURCES, ServicesHost, SystemHost, THEME_STUDIO, TOGGLE_PROJECT_PANEL,
-    TOGGLE_SERVICES, TabInfo, ToggleTool, ToolBadge, ViewAction, ViewHost, WorkbenchHost,
-    open_fixed_tabs,
+    TOGGLE_SERVICES, TabInfo, ToggleTool, ToolBadge, ViewAction, ViewHost, WebEngines,
+    WorkbenchHost, open_fixed_tabs,
 };
 pub use idle::{IdleAction, IdleWatch};
 pub use indexing::{IndexContext, IndexProvider, ProjectIndex};

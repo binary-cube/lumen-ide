@@ -377,6 +377,7 @@ impl ui_workbench::WebView for AppView {
             },
             area: Rect::new((0.0, 0.0), (10.0, 10.0)),
             freeze: false,
+            engine: ui_workbench::WebEngine::Any,
         })
     }
 

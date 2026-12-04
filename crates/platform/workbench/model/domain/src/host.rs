@@ -190,6 +190,18 @@ pub trait WorkbenchHost:
     fn user_settings(&self) -> Option<&'static settings_model::SettingsService> {
         None
     }
+    /// The active file shown beside its text by the view of the provider `provider` (one
+    /// offered on request: a page rendered), Split: made now if it isn't there. `false`: no
+    /// such provider, the file isn't one of its, or its view didn't open.
+    fn show_preview(&mut self, provider: &str) -> bool {
+        let _ = provider;
+        false
+    }
+    /// The web engines a page can be shown by here (read from memory: nothing offered,
+    /// downloaded or started by asking).
+    fn web_engines(&self) -> WebEngines {
+        WebEngines::default()
+    }
     /// A file's language (its id), as the languages' modules say.
     fn language_of(&self, path: &std::path::Path) -> Option<String> {
         let _ = path;
@@ -527,4 +539,16 @@ impl CommandHandler for ViewAction {
     fn when(&self) -> command_model::When {
         command_model::When::View(self.view)
     }
+}
+
+/// The web engines a page can be shown by ([`WorkbenchHost::web_engines`]).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct WebEngines {
+    /// The app's own is installed and working.
+    pub own: bool,
+    /// The app's own isn't here yet but can be downloaded for this system (a page asking for
+    /// it offers its download).
+    pub own_downloadable: bool,
+    /// The system has one the app can show a page with.
+    pub system: bool,
 }

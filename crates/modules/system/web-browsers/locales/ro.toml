@@ -1,0 +1,5 @@
+# Textele modulului (vezi i18n::module_texts!).
+
+[web_browsers]
+default = "Browserul implicit"
+is_default = "{name} (implicit)"

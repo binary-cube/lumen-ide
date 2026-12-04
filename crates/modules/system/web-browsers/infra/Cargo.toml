@@ -1,0 +1,25 @@
+[package]
+name = "browsers-system"
+description = "The web browsers installed on this computer, found and started: macOS through Launch Services (the applications that open web links, and the default one), Windows through the registry (StartMenuInternet, the https link's chosen program), Linux through the desktop entries and mimeapps.list."
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+# No doctests (none written); `rustdoc` per crate made `cargo test` 3× slower.
+[lib]
+doctest = false
+
+[dependencies]
+browsers.workspace = true
+kernel.workspace = true
+process.workspace = true
+tracing.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSURL", "NSArray", "NSBundle"] }
+# Links AppKit, whose NSWorkspace answers which applications open a web link.
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSWorkspace"] }
+
+[lints]
+workspace = true

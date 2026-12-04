@@ -51,6 +51,10 @@ every caller has today: a new option never moves a pixel where it isn't asked fo
 | Scrollbars (always this one: thumb drag; a lane of its own: `paint_lane` + `LaneLook`) | `scrollbar::{Scrollbar, EdgeScrollbar}` |
 | Pill tabs (icon, label, × / pin slot, in force and lit / in force / hovered) and their strip's border | `tab_strip` (`PillTab`, `pill_tab`, `strip_border`) |
 | A resizable separator between panels | `splitter::Splitter` |
+| A floating bar of icon buttons in an area's top-right (a preview's Editor / Split / Preview, a view's own buttons, a module's button over a file's text) | `corner_bar` (`CornerButton`, `CornerItem`, `paint`); a view's: `InTab::corner` / `corner_menu`; a module's file button (with a menu or not): `FileCornerContribution` |
+| Rows a module lists in a context menu ("Open In ›", "Compare with ›"), each with its own icon or the list's | `ListedMenuItems` + `MenuList` (`ListedRow::icon`) |
+| A preview offered only when asked (nothing made when its file opens) | `ViewerProvider::on_request` + `WorkbenchHost::show_preview` |
+| A web page asking for an engine (the app's own, the system's, either) | `WebPage::engine` (`WebEngine`); what's here: `WorkbenchHost::web_engines()` |
 | The parts every table shares: header band, a column's name and subtitle, the edges between headers (lit when held), the lines between columns, alternating rows | `table` (`header_band`, `header_cell`, `header_edge`, `header_rule`, `column_lines`, `stripe`, `HEADER_H`) |
 | Every tabular listing (rows from a source, lazy, filter WHERE / ORDER, paging, resizable columns, zebra rows, a cell's icon) | `data_grid` (`GridSource`) |
 | A tree (project tree, a remote's), every fold's chevron | `tree` (`TreeList`, `tree::chevron`, guides) |
@@ -74,6 +78,8 @@ every caller has today: a new option never moves a pixel where it isn't asked fo
 | A settings form inside a panel | `form` |
 | Side panels and their buttons | `tools::{window, panel}` (registered, never hard-coded) |
 | A heavy view put to sleep when left alone (its slot, the orders at its poll, its menu rows, the moon, the asleep card); its module only stops and brings back what it holds | `sleep::SleepPart` + a `SleepKind` (the timer is the `sleep` module's) |
+| A view showing a web page put to sleep (its picture asked, its page let go, the picture and card, woken with a page made anew) | `sleep::PageSleep` (never a copy of its states in a module) |
+| A kind's "falls asleep after" settings block | `sleep::SleepSettings` (a `static`, contributed as `&'static`) |
 
 Menus are the app's (`ViewMenuEntry`), modals and overlays the app's frame
 ([modals](modals.md)), the status bar the app's (below).

@@ -170,7 +170,7 @@ impl EditorApp {
                 let pictured = self.web_views.sync(
                     self.workbench.web_pages(),
                     (self.workbench.overlay_open(), frame_start),
-                    |source, area, inbox| {
+                    |(source, engine), area, inbox| {
                         let source = match source {
                             ui_workbench::WebSource::Html(html) => {
                                 platform_api::WebSource::Html(html)
@@ -178,9 +178,14 @@ impl EditorApp {
                             ui_workbench::WebSource::App { root, entry } => {
                                 platform_api::WebSource::App { root, entry }
                             }
+                            ui_workbench::WebSource::File { root, entry, scripts } => {
+                                platform_api::WebSource::File { root, entry, scripts: *scripts }
+                            }
                         };
-                        // Drawn by the app's own engine when it's there; else the system's.
-                        let importer = web_engine::usable().then(|| drawing.frame_importer());
+                        // Drawn by the app's own engine when it's there and not refused; else
+                        // the system's, unless the page asked for the app's own.
+                        let own = engine != ui_workbench::WebEngine::System && web_engine::usable();
+                        let importer = own.then(|| drawing.frame_importer());
                         if let Some(importer) = importer.flatten() {
                             let made = web_engine::Made {
                                 source: &source,
@@ -195,6 +200,9 @@ impl EditorApp {
                             let popup = Some(page.popup_image().clone());
                             let view = Box::new(page);
                             return Some(web_views::MadePage { view, drawn, popup });
+                        }
+                        if engine == ui_workbench::WebEngine::Own {
+                            return None;
                         }
                         let view =
                             window.web_view((source, area), (&web_views::data_dir(), inbox))?;

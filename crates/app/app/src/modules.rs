@@ -87,6 +87,9 @@ pub struct LanguageSupport {
     pub context_items: Vec<workbench_model::ContextMenuItem>,
     /// Rows modules list in a context menu from what's open (a tab's other tabs).
     pub listed_items: Vec<workbench_model::ListedMenuItems>,
+    /// Buttons modules put in the editor's corner for the files they know (a page's
+    /// Preview).
+    pub file_corners: Vec<workbench_model::FileCornerContribution>,
     /// Modules' services following the open project (the local history…).
     pub project_services: Vec<Arc<dyn workbench_model::ProjectService>>,
     /// Who opens the project's index (the indexing module).
@@ -352,6 +355,7 @@ pub fn load(selection: &ModuleSelection) -> (LanguageSupport, Vec<ModuleReport>)
         }
     });
     let listed_items = contributions.take::<workbench_model::ListedMenuItems>();
+    let file_corners = contributions.take::<workbench_model::FileCornerContribution>();
     crate::commands::set_listed(listed_items.iter().map(|l| (l.id, l.icon)).collect());
     let syntax = Arc::new(syntax);
     crate::commands::set_contributed(commands.iter().map(|c| (c.spec.clone(), c.icon)).collect());
@@ -460,6 +464,7 @@ pub fn load(selection: &ModuleSelection) -> (LanguageSupport, Vec<ModuleReport>)
         hints: contributions.take(),
         context_items,
         listed_items,
+        file_corners,
         file_refactorings: contributions.take(),
         implementations: contributions.take(),
         gutter_actions: contributions.take(),
