@@ -42,36 +42,27 @@ impl FilesTree {
             }
             return Some(None);
         }
+        use crate::row_keys::Step;
         let at = self.selected_row();
-        let last = self.rows.len().checked_sub(1)?;
-        let next = match (key, at) {
-            (ViewerKey::Down, Some(i)) => (i + 1).min(last),
-            (ViewerKey::Up, Some(i)) => i.saturating_sub(1),
-            (ViewerKey::Down | ViewerKey::Up, None) => 0,
-            (ViewerKey::Home, _) => 0,
-            (ViewerKey::End, _) => last,
-            (ViewerKey::Left, Some(i)) => match &self.rows[i].kind {
-                RowKind::Folder { key, expanded: true, .. } => {
+        self.rows.len().checked_sub(1)?;
+        let page = ((self.list.size.height / self.row_h.max(1.0)).floor() as usize).max(1);
+        let step =
+            crate::row_keys::step(key, crate::row_keys::At { current: at, page }, &Listed(self));
+        let Some(step) = step else {
+            // Its keys with nothing to do (the top, the bottom, a file's →): taken all the same;
+            // ↵ with nothing chosen goes on to the view holding it.
+            return crate::row_keys::is_row_key(key).then_some(None);
+        };
+        let next = match step {
+            Step::Select(n) => n,
+            Step::Unfold(n) | Step::Fold(n) => {
+                if let RowKind::Folder { key, .. } = &self.rows[n].kind {
                     let key = key.clone();
                     self.toggle(&key);
-                    return Some(None);
                 }
-                // The folder above.
-                _ => {
-                    let depth = self.rows[i].depth;
-                    (0..i).rev().find(|&j| self.rows[j].depth < depth).unwrap_or(i)
-                }
-            },
-            (ViewerKey::Right, Some(i)) => match &self.rows[i].kind {
-                RowKind::Folder { key, expanded: false, .. } => {
-                    let key = key.clone();
-                    self.toggle(&key);
-                    return Some(None);
-                }
-                RowKind::Folder { .. } => (i + 1).min(last),
-                RowKind::File { .. } => return Some(None),
-            },
-            (ViewerKey::Enter, Some(i)) => match &self.rows[i].kind {
+                return Some(None);
+            }
+            Step::Open(n) => match &self.rows[n].kind {
                 RowKind::Folder { key, .. } => {
                     let key = key.clone();
                     self.toggle(&key);
@@ -79,7 +70,6 @@ impl FilesTree {
                 }
                 RowKind::File { index, .. } => return Some(Some(TreeEvent::Open(*index))),
             },
-            _ => return None,
         };
         self.choose(next, PressMods::default());
         self.reveal(next);
@@ -265,5 +255,32 @@ impl FilesTree {
             _ => return None,
         };
         Some(crate::Tip::new(*r, t(key)))
+    }
+}
+
+/// Its rows, as the keys see them.
+struct Listed<'a>(&'a FilesTree);
+
+impl crate::row_keys::Rows for Listed<'_> {
+    fn len(&self) -> usize {
+        self.0.rows.len()
+    }
+
+    fn depth(&self, i: usize) -> usize {
+        self.0.rows.get(i).map_or(0, |r| r.depth)
+    }
+
+    fn folder(&self, i: usize) -> Option<bool> {
+        match &self.0.rows.get(i)?.kind {
+            RowKind::Folder { expanded, .. } => Some(*expanded),
+            RowKind::File { .. } => None,
+        }
+    }
+
+    fn name(&self, i: usize) -> &str {
+        match self.0.rows.get(i).map(|r| &r.kind) {
+            Some(RowKind::Folder { label, .. }) => label,
+            _ => "",
+        }
     }
 }

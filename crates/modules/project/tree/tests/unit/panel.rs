@@ -54,7 +54,7 @@ impl ProjectQueries for Disk {
 }
 
 /// A scratch project: `src/User.php`, `index.php`; a panel showing it, laid out.
-fn project(name: &str) -> (PathBuf, ProjectPanel) {
+pub(super) fn project(name: &str) -> (PathBuf, ProjectPanel) {
     let root = std::env::temp_dir().join(format!("project-panel-{name}-{}", std::process::id()));
     kernel::scratch::remove_all(&root);
     std::fs::create_dir_all(root.join("src")).unwrap();
@@ -77,7 +77,7 @@ fn project(name: &str) -> (PathBuf, ProjectPanel) {
 /// The visible rows' names, in order.
 /// The folders opened meanwhile put in the tree: they're read on the listing's thread (a
 /// click never reads the disk), so a test waits for them as a frame would.
-fn settled(panel: &mut ProjectPanel) {
+pub(super) fn settled(panel: &mut ProjectPanel) {
     panel.poll();
     kernel::eventually::surely("the folders are read", std::time::Duration::from_secs(10), || {
         if !(panel.in_flight > 0) {
@@ -88,14 +88,14 @@ fn settled(panel: &mut ProjectPanel) {
     });
 }
 
-fn names(panel: &mut ProjectPanel) -> Vec<String> {
+pub(super) fn names(panel: &mut ProjectPanel) -> Vec<String> {
     let tree = panel.tree.as_mut().unwrap();
     let ids: Vec<_> = tree.visible_rows().iter().map(|r| r.id).collect();
     ids.into_iter().map(|id| tree.name(id).to_owned()).collect()
 }
 
 /// Where row `name` is drawn (its middle).
-fn row(panel: &mut ProjectPanel, name: &str) -> Point {
+pub(super) fn row(panel: &mut ProjectPanel, name: &str) -> Point {
     let tree = panel.tree.as_mut().unwrap();
     let ids: Vec<_> = tree.visible_rows().iter().map(|r| r.id).collect();
     let i = ids.iter().position(|&id| tree.name(id) == name).unwrap();

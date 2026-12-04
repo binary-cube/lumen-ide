@@ -1,0 +1,55 @@
+use super::*;
+use crate::window::tests::{folder, paint, settle};
+use ui_components::ToolPanel;
+
+fn chosen(panel: &DiagramsPanel) -> String {
+    let path = panel.cursor.chosen();
+    panel.entries.iter().find(|e| Some(&e.path) == path).map(|e| e.name.clone()).unwrap_or_default()
+}
+
+/// Clicked into, the rows move with the keys: ↓ ↑ End, ← folds a folder, → unfolds it and
+/// goes into it, ← from a diagram goes up to its folder, ↵ opens a diagram (its tab then has
+/// the keyboard); a name being typed takes the keys; the keyboard elsewhere, none are its.
+#[test]
+fn the_diagrams_move_with_the_keys() {
+    let dir = folder();
+    let mut panel = DiagramsPanel::default();
+    panel.show(dir.to_path_buf());
+    paint(&mut panel);
+    settle(&mut panel);
+    paint(&mut panel);
+    assert!(panel.takes_keys());
+    assert!(!panel.edit_key(ViewerKey::Down), "not clicked into");
+    let flows = panel.rows.first().map(|(r, _)| r.center()).unwrap();
+    assert_eq!(panel.click(flows), None, "a folder clicked folds");
+    assert_eq!(chosen(&panel), "Flows");
+    assert!(panel.edit_key(ViewerKey::Right), "unfolded");
+    assert!(panel.edit_key(ViewerKey::Right), "into it");
+    assert_eq!(chosen(&panel), "login.drawio");
+    assert!(panel.edit_key(ViewerKey::Left), "up to its folder");
+    assert_eq!(chosen(&panel), "Flows");
+    assert!(panel.edit_key(ViewerKey::Left), "folded");
+    assert!(panel.edit_key(ViewerKey::Down));
+    assert_eq!(chosen(&panel), "api.DRAWIO", "past the folded folder's diagram");
+    assert!(panel.edit_key(ViewerKey::End));
+    assert_eq!(chosen(&panel), "arch.drawio");
+    assert_eq!(panel.current.as_deref(), Some(dir.as_ref()), "something new goes beside it");
+    assert!(panel.edit_key(ViewerKey::Down), "at the bottom: taken");
+    assert_eq!(chosen(&panel), "arch.drawio", "nothing moves");
+    // Letters jump to a name.
+    assert!(panel.text_on_rows("ap"));
+    assert_eq!(chosen(&panel), "api.DRAWIO");
+    assert!(panel.edit_key(ViewerKey::End));
+    assert!(panel.edit_key(ViewerKey::Enter));
+    assert_eq!(
+        panel.take_action(),
+        Some(ToolPanelAction::Open { path: dir.join("arch.drawio"), line: 0 })
+    );
+    assert!(!panel.keeps_keyboard(), "its tab takes the keys");
+    // A name typed: the keys are its field's, the rows stay.
+    panel.renaming = Some((dir.join("arch.drawio"), ui_kit::TextInput::default()));
+    let _ = panel.edit_key(ViewerKey::Up);
+    assert_eq!(chosen(&panel), "arch.drawio");
+    panel.focus_lost();
+    assert!(!panel.edit_key(ViewerKey::Up), "the keyboard elsewhere");
+}

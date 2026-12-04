@@ -47,13 +47,10 @@ impl ui_components::TextEditing for LogView {
         if self.part_key(key, ui_components::KeyReach::default()) {
             return true;
         }
-        let last = self.rows().len().saturating_sub(1);
+        let rows = ui_components::row_keys::List(self.rows().len());
+        let page = (self.list.size.height / self.row_h.max(1.0)) as usize;
+        let at = ui_components::row_keys::At { current: self.selected, page };
         let next = match (key, self.selected) {
-            (ViewerKey::Down, Some(i)) => (i + 1).min(last),
-            (ViewerKey::Up, Some(i)) => i.saturating_sub(1),
-            (ViewerKey::Down | ViewerKey::Up, None) => 0,
-            (ViewerKey::Home, _) => 0,
-            (ViewerKey::End, _) => last,
             // Enter: the (first shown) file's changes, beside.
             (ViewerKey::Enter, Some(_)) => {
                 let first = self.tree.selected_file().or((!self.files.is_empty()).then_some(0));
@@ -64,7 +61,12 @@ impl ui_components::TextEditing for LogView {
                 self.clear_selection_state();
                 return true;
             }
-            _ => return false,
+            // The rows: the shared keys (↑ ↓ Home End Page Up / Down).
+            // At an end: taken all the same (never the tab's hidden document's).
+            _ => match ui_components::row_keys::step(key, at, &rows) {
+                Some(ui_components::row_keys::Step::Select(i)) => i,
+                _ => return ui_components::row_keys::is_row_key(key),
+            },
         };
         if self.rows().is_empty() {
             return false;

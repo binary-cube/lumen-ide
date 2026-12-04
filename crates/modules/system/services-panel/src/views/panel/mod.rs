@@ -421,11 +421,12 @@ impl ServicesPanel {
         let h = (ROW_HEIGHT * self.scale).round();
         let top = i as f32 * h;
         let view = self.list.size.height - (6.0 * self.scale).round();
-        if top < self.scroll {
-            self.scroll = top;
-        } else if view > 0.0 && top + h > self.scroll + view {
-            self.scroll = top + h - view;
-        }
+        // Not laid out yet (no height): only a row above is scrolled to.
+        self.scroll = if view > 0.0 {
+            ui_components::row_keys::scrolled_to((top, h), (self.scroll, view, f32::MAX))
+        } else {
+            self.scroll.min(top)
+        };
     }
 
     fn selected_index(&self) -> Option<usize> {
@@ -433,51 +434,44 @@ impl ServicesPanel {
         self.rows.iter().position(|r| r.key == key)
     }
 
-    /// A key on the rows.
+    /// A key on the rows (the shared `row_keys`): ↑ ↓ Home End Page Up / Down, → opens (or
+    /// goes in), ← closes (or goes up; filtering, every row shows open: up), ↵ activates; Esc
+    /// empties the filter.
     fn row_key(&mut self, key: ViewerKey) -> bool {
-        self.refresh();
-        let len = self.rows.len();
-        if len == 0 {
-            return false;
+        use ui_components::row_keys::{self, At, Step};
+        if key == ViewerKey::Escape {
+            if self.filter.text().is_empty() {
+                return false;
+            }
+            self.filter.set_text("");
+            self.filtered();
+            return true;
         }
+        self.refresh();
         let at = self.selected_index();
         let page = ((self.list.size.height / (ROW_HEIGHT * self.scale)).floor() as usize).max(1);
-        match key {
-            ViewerKey::Down => self.select_index(at.map_or(0, |i| (i + 1).min(len - 1))),
-            ViewerKey::Up => self.select_index(at.map_or(0, |i| i.saturating_sub(1))),
-            ViewerKey::Home => self.select_index(0),
-            ViewerKey::End => self.select_index(len - 1),
-            ViewerKey::PageDown => self.select_index(at.map_or(0, |i| (i + page).min(len - 1))),
-            ViewerKey::PageUp => self.select_index(at.map_or(0, |i| i.saturating_sub(page))),
-            ViewerKey::Right => {
-                let Some(i) = at else { return false };
-                let row = self.rows[i].clone();
-                if row.expandable && !row.expanded {
-                    self.toggle(row.key);
-                } else if row.expanded && i + 1 < len {
-                    self.select_index(i + 1);
-                }
+        let filtering = !self.filter.text().trim().is_empty();
+        let Some(step) = row_keys::step(key, At { current: at, page }, &Shown(&self.rows)) else {
+            // At an end, on a leaf: taken all the same.
+            return row_keys::is_row_key(key);
+        };
+        match step {
+            Step::Select(i) => self.select_index(i),
+            Step::Fold(i) if filtering => {
+                let depth = self.rows[i].depth;
+                let Some(parent) = (0..i).rev().find(|&j| self.rows[j].depth < depth) else {
+                    return false;
+                };
+                self.select_index(parent);
             }
-            ViewerKey::Left => {
-                let Some(i) = at else { return false };
-                let row = self.rows[i].clone();
-                if row.expanded && self.filter.text().trim().is_empty() {
-                    self.toggle(row.key);
-                } else if let Some(parent) = (0..i).rev().find(|&j| self.rows[j].depth < row.depth)
-                {
-                    self.select_index(parent);
-                }
+            Step::Unfold(i) | Step::Fold(i) => {
+                let key = self.rows[i].key;
+                self.toggle(key);
             }
-            ViewerKey::Enter => {
-                let Some(i) = at else { return false };
+            Step::Open(i) => {
                 let key = self.rows[i].key;
                 self.activate(key);
             }
-            ViewerKey::Escape if !self.filter.text().is_empty() => {
-                self.filter.set_text("");
-                self.filtered();
-            }
-            _ => return false,
         }
         true
     }
@@ -557,6 +551,28 @@ impl ServicesPanel {
     /// The mouse was last over the view (where the wheel goes).
     fn hover_in_view(&self) -> bool {
         self.last_pointer.is_some_and(|p| self.view_area.contains(p))
+    }
+}
+
+/// The rows shown, as the keys see them.
+struct Shown<'a>(&'a [super::tree::Row]);
+
+impl ui_components::row_keys::Rows for Shown<'_> {
+    fn len(&self) -> usize {
+        self.0.len()
+    }
+
+    fn depth(&self, i: usize) -> usize {
+        self.0.get(i).map_or(0, |r| usize::from(r.depth))
+    }
+
+    fn folder(&self, i: usize) -> Option<bool> {
+        let row = self.0.get(i)?;
+        row.expandable.then_some(row.expanded)
+    }
+
+    fn name(&self, i: usize) -> &str {
+        self.0.get(i).map_or("", |r| r.label.as_str())
     }
 }
 

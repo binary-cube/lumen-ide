@@ -39,6 +39,7 @@ pub mod picker;
 pub mod progress_ring;
 pub mod read_text;
 pub mod result_pane;
+pub mod row_keys;
 pub mod screen_widgets;
 pub mod scroll_state;
 pub mod scrollbar;

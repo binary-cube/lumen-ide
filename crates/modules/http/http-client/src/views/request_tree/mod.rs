@@ -20,6 +20,7 @@ use render_api::Quad;
 use text_layout::Font;
 use ui_components::control::{Control, Press};
 use ui_components::ds::{self, ButtonKind, ButtonSpec, Ctx};
+use ui_components::row_keys;
 use ui_components::search_field::SearchField;
 use ui_components::tools::panel::KeyReach;
 use ui_components::tree::{self as tree_row, TreeList};
@@ -301,53 +302,36 @@ impl RequestTree {
         self.slots.iter().position(|s| *s == Slot::Row(row))
     }
 
-    fn select_by(&mut self, by: isize) {
-        let Some(last) = self.rows.len().checked_sub(1) else { return };
-        let next = match self.selected {
-            None if by >= 0 => 0,
-            None => last,
-            Some(i) => i.saturating_add_signed(by).min(last),
-        };
-        self.selected = Some(next);
-        self.reveal(next);
-    }
-
-    fn reveal(&mut self, row: usize) {
-        let Some(slot) = self.slot_of(row) else { return };
-        let h = self.row_h();
-        let top = slot as f32 * h;
-        let room = (self.list.size.height - self.px(12.0)).max(h);
-        if top < self.scroll {
-            self.scroll = top;
-        } else if top + h > self.scroll + room {
-            self.scroll = top + h - room;
-        }
-    }
-
-    /// ← / →: a folder closed (else the keys to what holds it), or opened.
-    fn fold(&mut self, open: bool) {
-        let Some(i) = self.selected else { return };
-        let Some(row) = self.rows.get(i).cloned() else { return };
-        match (&row, open) {
-            (Row::Folder { path, expanded, .. }, _) if *expanded != open => {
-                let path = path.clone();
+    /// A key on the rows (the shared `row_keys`): ↑ ↓ Home End Page Up / Down move, → opens
+    /// a folder (or goes in), ← closes it (or goes up).
+    fn row_key(&mut self, key: ViewerKey) {
+        use ui_components::row_keys::{self, At, Step};
+        let page = (self.list.size.height / self.row_h()).floor().max(1.0) as usize;
+        let at = At { current: self.selected, page };
+        let Some(step) = row_keys::step(key, at, &Shown(&self.rows)) else { return };
+        match step {
+            Step::Select(i) => self.selected = Some(i),
+            Step::Unfold(i) | Step::Fold(i) => {
+                let Some(Row::Folder { path, .. }) = self.rows.get(i).cloned() else { return };
                 self.toggle(&path);
+                // Its rows made again: the folder chosen still.
                 self.selected = self
                     .rows
                     .iter()
                     .position(|r| matches!(r, Row::Folder { path: p, .. } if *p == path));
             }
-            (_, false) => {
-                let depth = row.depth();
-                if let Some(up) = (0..i).rev().find(|j| self.rows[*j].depth() < depth) {
-                    self.selected = Some(up);
-                }
-            }
-            (_, true) => self.select_by(1),
+            Step::Open(i) => self.activate(i, false, false),
         }
         if let Some(i) = self.selected {
             self.reveal(i);
         }
+    }
+
+    fn reveal(&mut self, row: usize) {
+        let Some(slot) = self.slot_of(row) else { return };
+        let h = self.row_h();
+        let room = (self.list.size.height - self.px(12.0)).max(h);
+        self.scroll = row_keys::scrolled_to((slot as f32 * h, h), (self.scroll, room, f32::MAX));
     }
 
     /// Row `i` chosen: a folder opened or closed (a double click: the collection opened), a
@@ -434,6 +418,30 @@ impl RequestTree {
     /// Read again at the next poll (something changed it from outside: an import).
     pub fn refresh(&self) {
         self.work.inbox().send(ListingMessage::Stale);
+    }
+}
+
+/// The rows shown, as the keys see them.
+struct Shown<'a>(&'a [Row]);
+
+impl row_keys::Rows for Shown<'_> {
+    fn len(&self) -> usize {
+        self.0.len()
+    }
+
+    fn depth(&self, i: usize) -> usize {
+        self.0.get(i).map_or(0, |r| usize::from(r.depth()))
+    }
+
+    fn folder(&self, i: usize) -> Option<bool> {
+        match self.0.get(i)? {
+            Row::Folder { expanded, .. } => Some(*expanded),
+            Row::Request { .. } => None,
+        }
+    }
+
+    fn name(&self, _: usize) -> &str {
+        ""
     }
 }
 

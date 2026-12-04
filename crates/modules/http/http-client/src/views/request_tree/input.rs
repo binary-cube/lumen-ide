@@ -239,20 +239,24 @@ impl RequestTree {
             self.filtered();
             return had;
         }
-        // The rows walked with the keys (from the search too: ↑ ↓ and ↵ are the list's).
+        // The rows walked with the keys (from the search too: ↑ ↓ and ↵ are the list's; the
+        // rest is the search's while it's typed in).
+        let moves = matches!(key, ViewerKey::Up | ViewerKey::Down)
+            || (!self.typing
+                && matches!(
+                    key,
+                    ViewerKey::PageUp
+                        | ViewerKey::PageDown
+                        | ViewerKey::Home
+                        | ViewerKey::End
+                        | ViewerKey::Left
+                        | ViewerKey::Right
+                ));
+        if moves {
+            self.row_key(key);
+            return true;
+        }
         match key {
-            ViewerKey::Up => self.select_by(-1),
-            ViewerKey::Down => self.select_by(1),
-            ViewerKey::PageUp | ViewerKey::PageDown if !self.typing => {
-                let page = (self.list.size.height / self.row_h()).floor().max(1.0) as isize;
-                self.select_by(if key == ViewerKey::PageUp { -page } else { page });
-            }
-            ViewerKey::Home | ViewerKey::End if !self.typing => {
-                self.select_by(if key == ViewerKey::Home { isize::MIN } else { isize::MAX });
-            }
-            ViewerKey::Left | ViewerKey::Right if !self.typing => {
-                self.fold(key == ViewerKey::Right);
-            }
             ViewerKey::Enter => {
                 let first = (self.typing && !self.rows.is_empty()).then_some(0);
                 let Some(i) = self.selected.or(first) else { return false };

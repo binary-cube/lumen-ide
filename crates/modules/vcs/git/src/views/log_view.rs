@@ -577,13 +577,9 @@ impl LogView {
         if self.row_h <= 0.0 {
             return;
         }
-        let top = i as f32 * self.row_h;
-        let height = self.list.size.height;
-        if top < self.scroll {
-            self.scroll = top;
-        } else if top + self.row_h > self.scroll + height {
-            self.scroll = top + self.row_h - height;
-        }
+        let row = (i as f32 * self.row_h, self.row_h);
+        let view = (self.scroll, self.list.size.height, f32::MAX);
+        self.scroll = ui_components::row_keys::scrolled_to(row, view);
     }
 
     fn clamp_scroll(&mut self) {

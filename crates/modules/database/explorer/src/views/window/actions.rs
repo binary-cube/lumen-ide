@@ -184,60 +184,81 @@ impl DatabaseWindow {
         let h = (ROW_HEIGHT * self.scale).round();
         let top = i as f32 * h;
         let view = self.list.size.height;
-        if top < self.scroll {
-            self.scroll = top;
-        } else if view > 0.0 && top + h > self.scroll + view {
-            self.scroll = top + h - view;
-        }
+        // Not laid out yet (no height): only a row above is scrolled to.
+        self.scroll = if view > 0.0 {
+            ui_components::row_keys::scrolled_to((top, h), (self.scroll, view, f32::MAX))
+        } else {
+            self.scroll.min(top)
+        };
     }
 
-    /// A key on the rows.
+    /// A key on the rows (the shared `row_keys`): ↑ ↓ Home End Page Up / Down, → opens (or
+    /// goes in), ← closes (or goes up; filtering, every row shows open: up), ↵ activates; Esc
+    /// empties the filter.
     pub(super) fn row_key(&mut self, key: ViewerKey) -> bool {
-        self.refresh_rows();
-        let len = self.rows.len();
-        if len == 0 {
-            return false;
+        use ui_components::row_keys::{self, At, Step};
+        if key == ViewerKey::Escape {
+            if self.filter.text().is_empty() {
+                return false;
+            }
+            self.filter.set_text("");
+            self.stale = true;
+            return true;
         }
+        self.refresh_rows();
         let at = self.selected_index();
         let page = ((self.list.size.height / (ROW_HEIGHT * self.scale)).floor() as usize).max(1);
-        match key {
-            ViewerKey::Down => self.select_index(at.map_or(0, |i| (i + 1).min(len - 1))),
-            ViewerKey::Up => self.select_index(at.map_or(0, |i| i.saturating_sub(1))),
-            ViewerKey::Home => self.select_index(0),
-            ViewerKey::End => self.select_index(len - 1),
-            ViewerKey::PageDown => self.select_index(at.map_or(0, |i| (i + page).min(len - 1))),
-            ViewerKey::PageUp => self.select_index(at.map_or(0, |i| i.saturating_sub(page))),
-            ViewerKey::Right => {
-                let Some(i) = at else { return false };
-                let row = self.rows[i].clone();
-                if row.expandable && !row.expanded {
-                    self.expand(&row.key);
-                } else if row.expanded && i + 1 < len {
-                    self.select_index(i + 1);
-                }
+        let filtering = !self.filter.text().trim().is_empty();
+        let Some(step) = row_keys::step(key, At { current: at, page }, &Shown(&self.rows)) else {
+            // At an end, on a leaf: taken all the same.
+            return row_keys::is_row_key(key);
+        };
+        match step {
+            Step::Select(i) => self.select_index(i),
+            Step::Unfold(i) => {
+                let key = self.rows[i].key.clone();
+                self.expand(&key);
             }
-            ViewerKey::Left => {
-                let Some(i) = at else { return false };
-                let row = self.rows[i].clone();
-                if row.expanded && self.filter.text().trim().is_empty() {
-                    self.tree.collapse(&row.key);
-                    self.stale = true;
-                } else if let Some(parent) = (0..i).rev().find(|&j| self.rows[j].depth < row.depth)
-                {
-                    self.select_index(parent);
-                }
+            // Filtering, every row shows open: ← goes up instead.
+            Step::Fold(i) if filtering => {
+                let depth = self.rows[i].depth;
+                let Some(parent) = (0..i).rev().find(|&j| self.rows[j].depth < depth) else {
+                    return false;
+                };
+                self.select_index(parent);
             }
-            ViewerKey::Enter => {
-                let Some(i) = at else { return false };
+            Step::Fold(i) => {
+                let key = self.rows[i].key.clone();
+                self.tree.collapse(&key);
+                self.stale = true;
+            }
+            Step::Open(i) => {
                 let key = self.rows[i].key.clone();
                 self.activate(&key);
             }
-            ViewerKey::Escape if !self.filter.text().is_empty() => {
-                self.filter.set_text("");
-                self.stale = true;
-            }
-            _ => return false,
         }
         true
+    }
+}
+
+/// The rows shown, as the keys see them.
+struct Shown<'a>(&'a [crate::tree::Row]);
+
+impl ui_components::row_keys::Rows for Shown<'_> {
+    fn len(&self) -> usize {
+        self.0.len()
+    }
+
+    fn depth(&self, i: usize) -> usize {
+        self.0.get(i).map_or(0, |r| usize::from(r.depth))
+    }
+
+    fn folder(&self, i: usize) -> Option<bool> {
+        let row = self.0.get(i)?;
+        row.expandable.then_some(row.expanded)
+    }
+
+    fn name(&self, i: usize) -> &str {
+        self.0.get(i).map_or("", |r| r.label.as_str())
     }
 }

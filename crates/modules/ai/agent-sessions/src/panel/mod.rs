@@ -35,6 +35,7 @@ use reactive::{Seen, Store};
 
 mod filter;
 mod frame;
+mod keys;
 mod menus;
 mod paint;
 mod parts;
@@ -173,6 +174,8 @@ pub struct SessionsPanel {
     controls: Controls,
     row_h: f32,
     hovered: Option<usize>,
+    /// The row chosen (its place in the list) and whether the rows have the keys.
+    cursor: ui_components::row_keys::Cursor<keys::RowId>,
     /// Only the favorites listed (the header's star).
     only_favorites: bool,
     /// Only one agent's sessions listed (the dropdown beside the search; `None`: every one's),
@@ -309,6 +312,7 @@ impl Default for SessionsPanel {
             rename_asked: None,
             retitled: Vec::new(),
             rows: Vec::new(),
+            cursor: Default::default(),
             folders: Vec::new(),
             folder_counts: Vec::new(),
             hovered_folder: None,

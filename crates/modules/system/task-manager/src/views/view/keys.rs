@@ -150,11 +150,14 @@ impl TaskManager {
             .max(1)
     }
 
-    /// A key moving through the rows: `true` if it was one.
-    fn move_key(&mut self, key: ViewerKey) -> bool {
+    /// A key on the table's rows (the shared `row_keys`): ↑ ↓ Page Up / Down Home End move,
+    /// → opens a group or lists a part's programs (or goes in), ← folds them (or goes up to
+    /// the row it's in); from nowhere, ↓ and → go to the first part (the busiest). `true` if
+    /// it was one of its keys.
+    fn table_key(&mut self, key: ViewerKey) -> bool {
+        use ui_components::row_keys::{self, At, Step};
         let model = self.model();
-        let count = model.items.len();
-        if count == 0 {
+        if model.items.is_empty() {
             return matches!(
                 key,
                 ViewerKey::Up
@@ -163,80 +166,30 @@ impl TaskManager {
                     | ViewerKey::PageDown
                     | ViewerKey::Home
                     | ViewerKey::End
+                    | ViewerKey::Left
+                    | ViewerKey::Right
             );
         }
         let at = self.cursor_index(&model);
-        let page = self.rows_per_page();
-        // From nowhere, ↓ goes to the first part (the busiest), ↑ to the last row.
-        let first_part =
-            || model.items.iter().position(|i| matches!(i, Item::Part { .. })).unwrap_or(0);
-        let next = match (key, at) {
-            (ViewerKey::Down, None) => first_part(),
-            (ViewerKey::Down, Some(i)) => (i + 1).min(count - 1),
-            (ViewerKey::Up, None) => count - 1,
-            (ViewerKey::Up, Some(i)) => i.saturating_sub(1),
-            (ViewerKey::PageDown, at) => at.map_or(0, |i| (i + page).min(count - 1)),
-            (ViewerKey::PageUp, at) => at.map_or(0, |i| i.saturating_sub(page)),
-            (ViewerKey::Home, _) => 0,
-            (ViewerKey::End, _) => count - 1,
-            _ => return false,
-        };
-        self.go_to(next);
-        true
-    }
-
-    /// → on the table's row: a folded group opens, a part's programs are listed; already
-    /// open, the first row in it.
-    fn open_key(&mut self) -> bool {
-        let model = self.model();
-        let Some(i) = self.cursor_index(&model) else { return self.move_key(ViewerKey::Down) };
-        match &model.items[i] {
-            Item::Group { key, open: false, .. } => self.toggle_group(*key),
-            Item::Part { index, .. }
-                if !model.frame.lines[*index].processes.is_empty()
-                    && !self.state().expanded.contains(&model.frame.lines[*index].key) =>
-            {
-                let key = model.frame.lines[*index].key.clone();
-                self.toggle_expanded(&key);
-            }
-            Item::Group { .. } | Item::Part { .. }
-                if matches!(
-                    model.items.get(i + 1),
-                    Some(Item::Part { .. } | Item::Process { .. } | Item::Operation(_))
-                ) =>
-            {
-                self.go_to(i + 1);
-            }
-            _ => {}
+        if at.is_none() && matches!(key, ViewerKey::Down | ViewerKey::Right) {
+            let first = model.items.iter().position(|i| matches!(i, Item::Part { .. }));
+            self.go_to(first.unwrap_or(0));
+            return true;
         }
-        true
-    }
-
-    /// ← on the table's row: an open group folds, a part's programs fold; else up to the
-    /// row it's in (a program's part, a part's group).
-    fn close_key(&mut self) -> bool {
-        let model = self.model();
-        let Some(i) = self.cursor_index(&model) else { return true };
-        match &model.items[i] {
-            Item::Group { key, open: true, .. } => self.toggle_group(*key),
-            Item::Part { index, .. }
-                if self.state().expanded.contains(&model.frame.lines[*index].key) =>
-            {
-                let key = model.frame.lines[*index].key.clone();
-                self.toggle_expanded(&key);
-            }
-            Item::Group { .. } => {}
-            Item::Part { .. } | Item::Process { .. } | Item::Operation(_) => {
-                let process = matches!(model.items[i], Item::Process { .. });
-                let up = (0..i).rev().find(|&j| match &model.items[j] {
-                    Item::Part { .. } => process,
-                    Item::Group { .. } => true,
-                    _ => false,
-                });
-                if let Some(j) = up {
-                    self.go_to(j);
+        let rows = Rows { model: &model, expanded: &self.state().expanded };
+        let at = At { current: at, page: self.rows_per_page() };
+        match row_keys::step(key, at, &rows) {
+            Some(Step::Select(i)) => self.go_to(i),
+            Some(Step::Unfold(i) | Step::Fold(i)) => match &model.items[i] {
+                Item::Group { key, .. } => self.toggle_group(*key),
+                Item::Part { index, .. } => {
+                    let key = model.frame.lines[*index].key.clone();
+                    self.toggle_expanded(&key);
                 }
-            }
+                _ => {}
+            },
+            Some(Step::Open(_)) => self.enter_table(),
+            None => {}
         }
         true
     }
@@ -246,7 +199,7 @@ impl TaskManager {
     fn enter_table(&mut self) {
         let model = self.model();
         let Some(i) = self.cursor_index(&model) else {
-            self.move_key(ViewerKey::Down);
+            self.table_key(ViewerKey::Down);
             return;
         };
         match &model.items[i] {
@@ -295,7 +248,7 @@ impl TaskManager {
                 self.filter_open = !self.filter.text().is_empty() && self.filter_open;
                 let model = self.model();
                 if self.cursor_index(&model).is_none() {
-                    self.move_key(ViewerKey::Down);
+                    self.table_key(ViewerKey::Down);
                 }
             }
             Focus::Tool(Tool::Pause) => self.set_paused(!self.paused()),
@@ -475,7 +428,7 @@ impl TaskManager {
                 let right = key == ViewerKey::Right;
                 match self.focus {
                     Focus::Table => {
-                        return if right { self.open_key() } else { self.close_key() };
+                        return self.table_key(key);
                     }
                     Focus::Tool(Tool::Scope) => self.set_all(right),
                     Focus::Tool(Tool::Grouping) => self.step_grouping(right),
@@ -497,7 +450,7 @@ impl TaskManager {
                 if !in_filter {
                     self.focus_on(Focus::Table);
                 }
-                return self.move_key(key);
+                return self.table_key(key);
             }
         }
         true
@@ -549,6 +502,43 @@ impl TaskManager {
                 .or_else(|| self.stops.iter().find(|(_, f)| *f == Focus::Table).map(|(r, _)| *r)),
             focus => self.stops.iter().find(|(_, f)| *f == focus).map(|(r, _)| *r),
         }
+    }
+}
+
+/// The table's rows, as the keys see them: a group at the top, its parts under it, a part's
+/// programs under the part (an operation under its group); a group opens, and so does a part
+/// with programs.
+struct Rows<'a> {
+    model: &'a ViewModel,
+    expanded: &'a std::collections::HashSet<String>,
+}
+
+impl ui_components::row_keys::Rows for Rows<'_> {
+    fn len(&self) -> usize {
+        self.model.items.len()
+    }
+
+    fn depth(&self, i: usize) -> usize {
+        match self.model.items.get(i) {
+            Some(Item::Group { .. }) | None => 0,
+            Some(Item::Part { .. } | Item::Operation(_)) => 1,
+            Some(Item::Process { .. }) => 2,
+        }
+    }
+
+    fn folder(&self, i: usize) -> Option<bool> {
+        match self.model.items.get(i)? {
+            Item::Group { open, .. } => Some(*open),
+            Item::Part { index, .. } => {
+                let line = self.model.frame.lines.get(*index)?;
+                (!line.processes.is_empty()).then(|| self.expanded.contains(&line.key))
+            }
+            Item::Process { .. } | Item::Operation(_) => None,
+        }
+    }
+
+    fn name(&self, _: usize) -> &str {
+        ""
     }
 }
 

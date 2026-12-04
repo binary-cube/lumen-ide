@@ -24,21 +24,20 @@ impl ui_components::Upkeep for HistoryView {
 }
 
 impl ui_components::TextEditing for HistoryView {
+    /// The revisions: the shared keys (↑ ↓ Home End Page Up / Down); ↵ compares the one
+    /// chosen.
     fn edit_key(&mut self, key: ViewerKey) -> bool {
-        let last = self.revisions.len().saturating_sub(1);
-        let next = match (key, self.selected) {
-            (ViewerKey::Down, Some(i)) => (i + 1).min(last),
-            (ViewerKey::Up, Some(i)) => i.saturating_sub(1),
-            (ViewerKey::Down | ViewerKey::Up, None) => 0,
-            (ViewerKey::Enter, Some(i)) => {
-                self.pending = self.compare(i);
-                return true;
-            }
-            _ => return false,
-        };
-        if self.revisions.is_empty() {
-            return false;
+        use ui_components::row_keys::{self, At, List, Step};
+        if let (ViewerKey::Enter, Some(i)) = (key, self.selected) {
+            self.pending = self.compare(i);
+            return true;
         }
+        let page = (self.list.size.height / self.row_h.max(1.0)) as usize;
+        let at = At { current: self.selected, page };
+        let Some(Step::Select(next)) = row_keys::step(key, at, &List(self.revisions.len())) else {
+            // At an end: taken all the same (never the tab's hidden document's).
+            return row_keys::is_row_key(key);
+        };
         self.selected = Some(next);
         self.reveal(next);
         true

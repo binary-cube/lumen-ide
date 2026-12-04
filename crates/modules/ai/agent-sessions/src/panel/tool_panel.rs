@@ -117,6 +117,10 @@ impl ToolPanel for SessionsPanel {
         }
         // Renaming: a click elsewhere gives the name.
         self.finish_rename();
+        // A row clicked: chosen, its list having the keys.
+        if let Some(id) = self.row_index(p).and_then(|n| self.row_id(n)) {
+            self.cursor.click(id);
+        }
         // The agents' filter: its list, under it.
         if let Some(anchor) = self.filter_field.filter(|r| r.contains(p)) {
             if anchor.size.width > 0.0 {
@@ -255,7 +259,8 @@ impl ToolPanel for SessionsPanel {
     /// the search.
     fn edit_key_with(&mut self, key: ViewerKey, reach: KeyReach) -> bool {
         let Some(part) = self.with_controls(|c, parts| c.key(parts, key, reach)) else {
-            return false;
+            // No field has them: the rows'.
+            return self.cursor.keyed() && self.row_key(key);
         };
         self.follow(part);
         true
@@ -264,6 +269,17 @@ impl ToolPanel for SessionsPanel {
     fn focus_lost(&mut self) {
         self.with_controls(|c, parts| c.focus(parts, None));
         self.finish_rename();
+        self.cursor.focus_lost();
+    }
+
+    /// Typing on its rows starts the search.
+    fn text_on_rows(&mut self, text: &str) -> bool {
+        self.cursor.keyed() && self.search_from_rows(text)
+    }
+
+    /// A session continued from the keys: its terminal takes the keyboard.
+    fn keeps_keyboard(&mut self) -> bool {
+        self.cursor.keeps_keyboard()
     }
 
     fn clickable(&self, p: Point) -> bool {

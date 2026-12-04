@@ -16,6 +16,7 @@ use workspace::{DirEntry, FileTree, NodeId, NodeKind};
 use crate::{FileSearch, FileSearchStyle, ProjectTreeStyle, ProjectTreeView};
 
 mod entries;
+mod keys;
 mod listing;
 mod search;
 mod tool_panel;

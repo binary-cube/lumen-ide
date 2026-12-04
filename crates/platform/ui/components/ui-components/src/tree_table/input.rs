@@ -180,53 +180,31 @@ impl TreeTable {
         self.scroll != before || self.hscroll != hbefore
     }
 
-    /// The keys of a tree: ↑ ↓, Home / End, PgUp / PgDn move the choice; → opens (or goes
-    /// to the first child), ← folds (or goes to the parent), ↵ opens or folds.
+    /// The keys of a tree (the shared `row_keys`): ↑ ↓, Home / End, PgUp / PgDn move the
+    /// choice; → opens (or goes to the first child), ← folds (or goes to the parent), ↵ opens
+    /// or folds.
     pub fn key(&mut self, key: ViewerKey) -> bool {
         let shown = self.visible();
-        if shown.is_empty() {
-            return false;
-        }
         let at = self.selected.and_then(|s| shown.iter().position(|&r| r == s));
         let page = ((self.body.size.height / self.row_h.max(1.0)).floor() as usize).max(1);
-        let last = shown.len() - 1;
-        let to = |slot: usize| Some(shown[slot.min(last)]);
-        let next = match key {
-            ViewerKey::Down => at.map_or(to(0), |a| to(a + 1)),
-            ViewerKey::Up => at.map_or(to(last), |a| to(a.saturating_sub(1))),
-            ViewerKey::PageDown => at.map_or(to(0), |a| to(a + page)),
-            ViewerKey::PageUp => at.map_or(to(0), |a| to(a.saturating_sub(page))),
-            ViewerKey::Home => to(0),
-            ViewerKey::End => to(last),
-            ViewerKey::Right => {
-                let Some(s) = self.selected else { return false };
-                if self.has_children(s) && !self.is_open(s) {
-                    self.set_open(s, true);
-                    return true;
-                }
-                if self.has_children(s) { Some(s + 1) } else { return false }
-            }
-            ViewerKey::Left => {
-                let Some(s) = self.selected else { return false };
-                if self.has_children(s) && self.is_open(s) {
-                    self.set_open(s, false);
-                    return true;
-                }
-                match self.rows[s].parent {
-                    Some(p) => Some(p),
-                    None => return false,
-                }
-            }
-            ViewerKey::Enter => {
-                let Some(s) = self.selected else { return false };
-                return self.toggle(s);
-            }
-            _ => return false,
+        let step = {
+            let rows = Shown { table: self, shown: &shown };
+            crate::row_keys::step(key, crate::row_keys::At { current: at, page }, &rows)
         };
-        let changed = next != self.selected;
-        self.selected = next;
-        self.reveal = true;
-        changed
+        let Some(step) = step else { return false };
+        use crate::row_keys::Step;
+        match step {
+            Step::Select(n) => {
+                let next = shown.get(n).copied();
+                let changed = next != self.selected;
+                self.selected = next;
+                self.reveal = true;
+                changed
+            }
+            Step::Unfold(n) => shown.get(n).is_some_and(|&r| self.set_open(r, true)),
+            Step::Fold(n) => shown.get(n).is_some_and(|&r| self.set_open(r, false)),
+            Step::Open(n) => shown.get(n).is_some_and(|&r| self.toggle(r)),
+        }
     }
 
     /// A typed key: `*` opens everything under the chosen row (everything, when none is).
@@ -300,5 +278,30 @@ impl TreeTable {
             }
             Hit::Edge(_) => None,
         }
+    }
+}
+
+/// The rows shown (their indexes), as the keys see them.
+struct Shown<'a> {
+    table: &'a TreeTable,
+    shown: &'a [usize],
+}
+
+impl crate::row_keys::Rows for Shown<'_> {
+    fn len(&self) -> usize {
+        self.shown.len()
+    }
+
+    fn depth(&self, n: usize) -> usize {
+        self.shown.get(n).map_or(0, |&r| self.table.depth(r))
+    }
+
+    fn folder(&self, n: usize) -> Option<bool> {
+        let r = *self.shown.get(n)?;
+        self.table.has_children(r).then(|| self.table.is_open(r))
+    }
+
+    fn name(&self, _: usize) -> &str {
+        ""
     }
 }

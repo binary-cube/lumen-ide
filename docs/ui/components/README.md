@@ -27,6 +27,7 @@ interaction, accessibility, cost, example, don't). Start from [the guide](../REA
 - [data-grid](data-grid.md)
 - [columns](columns.md)
 - [read-text](read-text.md)
+- [row-keys](row-keys.md)
 - [log-view](log-view.md)
 
 ## Charts and figures

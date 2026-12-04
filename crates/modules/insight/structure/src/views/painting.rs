@@ -32,19 +32,24 @@ impl StructurePanel {
         let mut targets = Vec::new();
         self.labels.follow(self.outline_key, code);
         self.notes.follow(self.outline_key, &s.small);
+        // The row lit: the one chosen while the panel has the keys, else the one at the cursor.
+        let lit = self.lit_row();
+        self.row_h = row_h;
         for (row, node) in self.nodes.iter().enumerate() {
             let r = Rect::new((x0 - px(4.0), y), (s.width + px(8.0), row_h));
             y += row_h + px(1.0);
             if r.max_y() < b.min_y() || r.min_y() > b.max_y() {
-                if node.active {
+                if lit == Some(row) {
                     active = Some(r);
                 }
                 continue;
             }
             let hovered = self.hover == Some(self.targets.len() + targets.len());
             targets.push((r, ToolPanelAction::Reveal(node.offset)));
-            ds::RowHighlight::new(node.active, hovered).radius(ds::radius::SM).paint(layer, ctx, r);
-            if node.active {
+            ds::RowHighlight::new(lit == Some(row), hovered)
+                .radius(ds::radius::SM)
+                .paint(layer, ctx, r);
+            if lit == Some(row) {
                 active = Some(r);
             }
             let x = r.min_x() + px(10.0) + node.depth as f32 * px(16.0);

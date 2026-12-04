@@ -22,7 +22,7 @@ fn header_wraps_after_a_space_keeping_colors() {
 }
 
 /// A panel of `rows` outline rows painted `w` × `h` at scale 1.
-fn painted(panel: &mut StructurePanel, rows: usize, w: f32, h: f32) {
+pub(crate) fn painted(panel: &mut StructurePanel, rows: usize, w: f32, h: f32) {
     panel.nodes = (0..rows)
         .map(|i| Node {
             label: format!("item{i}"),

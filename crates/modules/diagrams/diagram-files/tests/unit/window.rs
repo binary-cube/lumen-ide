@@ -3,7 +3,7 @@ use diagram_files_infra::list;
 use render_api::Scene;
 use text_layout::TextSystem;
 
-fn folder() -> kernel::Scratch {
+pub(super) fn folder() -> kernel::Scratch {
     let dir = std::env::temp_dir()
         .join(format!("diagrams-window-{}", kernel::id::uuid_text(kernel::id::new_uuid())));
     for (path, text) in [
@@ -20,7 +20,7 @@ fn folder() -> kernel::Scratch {
     kernel::Scratch::adopt(dir)
 }
 
-fn paint(panel: &mut DiagramsPanel) {
+pub(super) fn paint(panel: &mut DiagramsPanel) {
     let (palette, icons) = (ui_components::Palette::dark(), icons::Icons::builtin());
     let mut scene = Scene::default();
     panel.paint(ViewerPaint {
@@ -37,7 +37,7 @@ fn paint(panel: &mut DiagramsPanel) {
 
 /// What the panel was doing done: polled until its list (read on a worker) is in, at most
 /// a few seconds — a busy machine takes longer than one poll.
-fn settle(panel: &mut DiagramsPanel) {
+pub(super) fn settle(panel: &mut DiagramsPanel) {
     settle_until(panel, |_| true);
 }
 

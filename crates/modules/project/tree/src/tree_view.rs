@@ -303,6 +303,13 @@ impl ProjectTreeView {
         Some((index + 1, rows[index].depth + 1))
     }
 
+    /// How many rows a page holds (Page Up / Down), at least one.
+    pub fn page_rows(&self) -> usize {
+        // The height `reveal` scrolls by: the panel's, less the padding above.
+        let view = self.bounds.size.height - self.top_padding();
+        ((view / self.row_height()).floor() as usize).max(1)
+    }
+
     pub fn selected(&self) -> Option<NodeId> {
         self.selected
     }

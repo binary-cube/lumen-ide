@@ -302,7 +302,7 @@ impl ToolPanel for ProjectPanel {
             Keys::Tree if matches!(key, ViewerKey::Delete | ViewerKey::Backspace) => {
                 self.command("delete")
             }
-            Keys::Tree => false,
+            Keys::Tree => self.row_key(key),
         }
     }
 

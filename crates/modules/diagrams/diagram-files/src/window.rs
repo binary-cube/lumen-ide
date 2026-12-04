@@ -19,6 +19,8 @@ use ui_components::{
 use ui_kit::draw_text;
 use workbench_model::ProjectView;
 
+mod keys;
+
 use crate::application::diagram_files::{DiagramFiles, FilesMessage};
 use reactive::{Seen, Store};
 
@@ -73,6 +75,11 @@ pub struct DiagramsPanel {
     bar: EdgeScrollbar,
     bounds: Rect,
     content_scale: f32,
+    /// The row chosen (its entry's path: a listing again keeps it), and whether the rows have
+    /// the keys.
+    cursor: ui_components::row_keys::Cursor<PathBuf>,
+    /// The letters typed on the rows a moment ago (they jump to a name).
+    ahead: ui_components::row_keys::TypeAhead,
 }
 
 /// An entry being dragged (see [`DiagramsPanel::drag_to`]).
@@ -246,12 +253,33 @@ impl ToolPanel for DiagramsPanel {
         true
     }
 
+    /// A name being typed takes the keys; otherwise its rows do.
     fn edit_key(&mut self, key: ui_components::ViewerKey) -> bool {
-        self.rename_key(key)
+        if self.renaming.is_some() {
+            return self.rename_key(key);
+        }
+        self.row_key(key)
     }
 
     fn focus_lost(&mut self) {
         self.renaming = None;
+        self.cursor.focus_lost();
+        self.ahead.reset();
+    }
+
+    /// Clicked into, it takes the keys (its rows move with the arrows).
+    fn takes_keys(&self) -> bool {
+        true
+    }
+
+    /// Letters typed on the rows: the next entry whose name starts with them.
+    fn text_on_rows(&mut self, text: &str) -> bool {
+        self.renaming.is_none() && self.type_ahead(text)
+    }
+
+    /// A diagram opened from the keys: its tab takes the keyboard.
+    fn keeps_keyboard(&mut self) -> bool {
+        self.cursor.keeps_keyboard()
     }
 
     fn paint(&mut self, ctx: ViewerPaint<'_>) {
@@ -312,7 +340,12 @@ impl ToolPanel for DiagramsPanel {
                 .selected_alpha(TARGET_FILL)
                 .hover(ds::HoverFill::Tree);
             let lit = if target { lit.outline(p.accent.with_alpha(TARGET_EDGE)) } else { lit };
-            lit.paint(layer, &ds, layout.pill(ctx.bounds, top));
+            let pill = layout.pill(ctx.bounds, top);
+            // The row chosen: the accent while the window has the keys, grey otherwise.
+            if let Some(chosen) = self.cursor.highlight(&e.path) {
+                chosen.radius(layout.pill_radius() / ctx.scale).paint(layer, &ds, pill);
+            }
+            lit.paint(layer, &ds, pill);
             let x = layout.x(ctx.bounds.min_x(), e.depth);
             let entry = if e.is_dir {
                 EntryIcon::Folder {
@@ -379,6 +412,7 @@ impl ToolPanel for DiagramsPanel {
     fn click(&mut self, p: Point) -> Option<ToolPanelAction> {
         let e = self.entries.get(self.entry_at(p)?)?.clone();
         self.renaming = None;
+        self.cursor.click(e.path.clone());
         let parent = e.path.parent().map(Path::to_path_buf).unwrap_or_default();
         self.current = Some(if e.is_dir { e.path.clone() } else { parent });
         if e.is_dir {

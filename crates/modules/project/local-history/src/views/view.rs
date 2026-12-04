@@ -268,12 +268,9 @@ impl HistoryView {
     }
 
     fn reveal(&mut self, i: usize) {
-        let top = i as f32 * self.row_h;
-        if top < self.scroll {
-            self.scroll = top;
-        } else if top + self.row_h > self.scroll + self.list.size.height {
-            self.scroll = top + self.row_h - self.list.size.height;
-        }
+        let row = (i as f32 * self.row_h, self.row_h);
+        let view = (self.scroll, self.list.size.height, f32::MAX);
+        self.scroll = ui_components::row_keys::scrolled_to(row, view);
     }
 }
 

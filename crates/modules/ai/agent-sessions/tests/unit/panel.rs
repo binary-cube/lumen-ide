@@ -30,7 +30,7 @@ impl AgentProvider for Fake {
     }
 }
 
-fn session(id: &str, active: i64) -> AgentSession {
+pub(super) fn session(id: &str, active: i64) -> AgentSession {
     AgentSession {
         agent: "fake",
         id: id.into(),
@@ -254,7 +254,7 @@ fn a_row_s_star_and_the_favorites_filter() {
 }
 
 /// A panel over `sessions` of the fake agent, listed.
-fn listed(sessions: Vec<AgentSession>) -> SessionsPanel {
+pub(super) fn listed(sessions: Vec<AgentSession>) -> SessionsPanel {
     let fake: Arc<dyn AgentProvider> = Arc::new(Fake(sessions.clone()));
     let mut panel = SessionsPanel::with_agents(vec![fake]);
     panel.chats = Some(false);

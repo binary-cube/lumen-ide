@@ -84,6 +84,11 @@ impl SessionsPanel {
             self.rows.iter().copied().enumerate().skip(first).take(visible).collect();
         for (n, row) in rows {
             let top = self.list.min_y() + n as f32 * self.row_h - scroll;
+            // The row chosen: the accent while the list has the keys, grey otherwise.
+            let id = self.cursor.chosen().is_some().then(|| self.row_id(n)).flatten();
+            if let Some(lit) = id.and_then(|id| self.cursor.highlight(&id)) {
+                lit.paint(pen.layer, ds, self.row_rect(ds, top));
+            }
             match row {
                 Row::Missing(m) => self.paint_missing(&mut pen, m, top),
                 Row::Folder(f) => self.paint_folder(&mut pen, f, top),

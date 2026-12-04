@@ -546,13 +546,14 @@ impl LogView {
         };
         self.selection = Some((anchor, line));
         if let Some(i) = self.layout.rows.iter().position(|r| r.line == line) {
-            let top = i as f32 * self.row_height;
+            let row = (i as f32 * self.row_height, self.row_height);
             let view = self.text_area.size.height - (TOP * self.scale).round();
-            if top < self.scroll {
-                self.scroll = top;
-            } else if view > 0.0 && top + self.row_height > self.scroll + view {
-                self.scroll = top + self.row_height - view;
-            }
+            // Not laid out yet (no height): only a row above is scrolled to.
+            self.scroll = if view > 0.0 {
+                crate::row_keys::scrolled_to(row, (self.scroll, view, f32::MAX))
+            } else {
+                self.scroll.min(row.0)
+            };
             self.follow = false;
         }
     }

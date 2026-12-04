@@ -68,6 +68,14 @@ pub struct StructurePanel {
     /// The usages of the declaration at the cursor, searched in the background.
     pub(crate) finder: usages::Usages,
     pub(crate) waker: Option<Arc<dyn Fn() + Send + Sync>>,
+    /// The outline row chosen with the keys or a click (lit while the panel has the keys).
+    pub(crate) cursor: ui_components::row_keys::Cursor<usize>,
+    /// An outline row's height, as last drawn (a page's rows from it).
+    pub(crate) row_h: f32,
+    /// What a key asked for (taken by the app).
+    pub(crate) action: Option<ToolPanelAction>,
+    /// The letters typed on the outline a moment ago (they jump to a declaration's name).
+    pub(crate) ahead: ui_components::row_keys::TypeAhead,
 }
 
 /// A header line: its colored pieces (`None` = the text color).
@@ -352,7 +360,43 @@ impl ToolPanel for StructurePanel {
         if self.with_controls(|c, parts| c.press(parts, p, 1)).is_some() {
             return None;
         }
-        self.targets.iter().find(|(r, _)| r.contains(p)).map(|(_, a)| a.clone())
+        let action = self.targets.iter().find(|(r, _)| r.contains(p)).map(|(_, a)| a.clone());
+        if let Some(action) = &action {
+            self.choose_at(action);
+        }
+        action
+    }
+
+    /// Clicked into, it takes the keys (its rows move with the arrows).
+    fn takes_keys(&self) -> bool {
+        true
+    }
+
+    fn edit_key_with(
+        &mut self,
+        key: ui_components::ViewerKey,
+        _reach: ui_components::KeyReach,
+    ) -> bool {
+        self.row_key(key)
+    }
+
+    fn focus_lost(&mut self) {
+        self.cursor.focus_lost();
+        self.ahead.reset();
+    }
+
+    /// Letters typed on the outline: the next declaration whose name starts with them.
+    fn text_on_rows(&mut self, text: &str) -> bool {
+        self.type_ahead(text)
+    }
+
+    fn take_action(&mut self) -> Option<ToolPanelAction> {
+        self.action.take()
+    }
+
+    /// A row revealed from the keys: the editor takes the keyboard.
+    fn keeps_keyboard(&mut self) -> bool {
+        self.cursor.keeps_keyboard()
     }
 
     fn hover(&mut self, p: Point) -> bool {
