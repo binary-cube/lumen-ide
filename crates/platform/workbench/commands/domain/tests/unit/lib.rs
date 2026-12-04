@@ -67,3 +67,24 @@ fn every_command_on_the_same_keys() {
     assert_eq!(keymap.lookup_all_in(&j, &[When::Editor]), [CommandId("a"), CommandId("b")]);
     assert_eq!(keymap.lookup_all_in(&j, &[When::View("canvas")]), [CommandId("c")]);
 }
+
+/// A place's own keys: only what's bound for one of the places, never what works everywhere.
+#[test]
+fn a_place_s_own_keys() {
+    use crate::bindings::{Binding, Origin};
+    let b = |id: &'static str, keys: &str, when| Binding {
+        command: CommandId(id),
+        shortcuts: vec![keys.into()],
+        when,
+        origin: Origin::User,
+    };
+    let keymap = Keymap::from_bindings(
+        &[b("paste", "Ctrl+V", When::Everywhere), b("shell.paste", "Ctrl+V", When::View("shell"))],
+        false,
+    )
+    .unwrap();
+    let v = KeyChord::parse("Ctrl+V").unwrap().for_platform(false);
+    assert_eq!(keymap.lookup_here(&v, &[When::View("shell")]), Some(CommandId("shell.paste")));
+    assert_eq!(keymap.lookup_here(&v, &[When::Editor]), None, "only everywhere: none of its own");
+    assert_eq!(keymap.lookup_in(&v, &[When::Editor]), Some(CommandId("paste")));
+}

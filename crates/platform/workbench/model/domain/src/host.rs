@@ -413,6 +413,10 @@ pub const GOTO_DECLARATION: command_model::CommandId =
 /// its module.
 pub const REFORMAT_FILE: command_model::CommandId = command_model::CommandId("quality.format_file");
 
+/// The app's Copy (⌘C / Ctrl+C): a view's menu row copying shows its keys
+/// (`RowLook::keys_of`).
+pub const COPY: command_model::CommandId = command_model::CommandId("edit.copy");
+
 /// Renaming in the editor: the symbol at the cursor (the refactoring module's command; a
 /// tab's Rename runs it when the editor has the keys).
 pub const RENAME_SYMBOL: command_model::CommandId = command_model::CommandId("refactor.rename");

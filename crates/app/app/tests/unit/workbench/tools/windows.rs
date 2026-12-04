@@ -161,13 +161,13 @@ fn a_view_taking_the_keyboard_has_its_own_keys_first() {
     for command in wb.support.commands.iter().filter(of_view) {
         for mac in [true, false] {
             let keymap = crate::keymaps::keymap(mac).unwrap();
+            // Every key it has here, the view's own: run whatever its modifiers.
             let shortcuts = command.spec.shortcuts.iter();
-            let Some(keys) = shortcuts.filter_map(|s| command_model::shortcut_on(s, mac)).next()
-            else {
-                continue;
-            };
-            let chord = command_model::KeyChord::parse(keys).unwrap().for_platform(mac);
-            assert_eq!(keymap.lookup_in(&chord, &places), Some(command.spec.id), "{keys}");
+            for keys in shortcuts.filter_map(|s| command_model::shortcut_on(s, mac)) {
+                let chord = command_model::KeyChord::parse(keys).unwrap().for_platform(mac);
+                assert_eq!(keymap.lookup_in(&chord, &places), Some(command.spec.id), "{keys}");
+                assert_eq!(keymap.lookup_here(&chord, &places), Some(command.spec.id), "{keys}");
+            }
         }
     }
 }
@@ -1416,4 +1416,77 @@ fn a_bottom_dock_slides_in_and_out() {
     clock.advance(kernel::anim::look::SLIDE.time);
     wb.paint(&mut text, &mut render_api::Scene::default());
     assert!((wb.card.size.height - whole).abs() < 1.0, "all the room back");
+}
+
+/// A view taking the keyboard whole (a shell's): what it was pasted.
+#[derive(Default)]
+struct Shell {
+    pasted: Arc<std::sync::Mutex<Vec<String>>>,
+    /// What its "paste" command asks of the app, till taken.
+    asked: Option<ui_workbench::ViewerAction>,
+}
+
+impl ui_workbench::Viewer for Shell {
+    fn command(&mut self, id: &str) -> bool {
+        let paste = id == "paste";
+        if paste {
+            self.asked = Some(ui_workbench::ViewerAction::Request(ui_workbench::AppRequest::Paste));
+        }
+        paste
+    }
+
+    fn take_action(&mut self) -> Option<ui_workbench::ViewerAction> {
+        self.asked.take()
+    }
+
+    fn text_editing(&self) -> Option<&dyn ui_workbench::TextEditing> {
+        Some(self)
+    }
+
+    fn text_editing_mut(&mut self) -> Option<&mut dyn ui_workbench::TextEditing> {
+        Some(self)
+    }
+
+    fn paint(&mut self, _: ui_workbench::ViewerPaint<'_>) {}
+}
+
+impl ui_workbench::TextEditing for Shell {
+    fn takes_keyboard(&self) -> bool {
+        true
+    }
+
+    fn wants_text(&self) -> bool {
+        true
+    }
+
+    fn paste(&mut self, text: &str) -> bool {
+        self.pasted.lock().unwrap().push(text.to_owned());
+        true
+    }
+}
+
+/// Paste reaches a view taking the keyboard whole (a shell's), all its lines: its keys
+/// (⌘V, Ctrl+Shift+V) find Paste where that view has them, and Paste applies there.
+#[test]
+fn paste_reaches_a_view_taking_the_keyboard() {
+    let (mut wb, mut text) = git_tabs(&["Log"]);
+    let pasted = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let shell = Shell { pasted: Arc::clone(&pasted), asked: None };
+    wb.tools.window_mut().unwrap().groups[0].views[0].viewer = Box::new(shell);
+    wb.focus = Focus::Panel;
+    assert!(wb.view_takes_keyboard());
+    assert!(wb.command_applies(crate::commands::PASTE), "Paste applies in it");
+    let places = wb.key_places();
+    let keymap = crate::keymaps::keymap(true).unwrap();
+    let chord = command_model::KeyChord::parse("CmdOrCtrl+V").unwrap().for_platform(true);
+    assert_eq!(keymap.lookup_in(&chord, &places), Some(crate::commands::PASTE), "⌘V in {places:?}");
+    assert!(wb.paste(&mut text, "echo one\necho two"));
+    assert_eq!(*pasted.lock().unwrap(), ["echo one\necho two"], "every line, as it was");
+    // Its own Paste command (its keys): what it asks of the app is there at once, not at
+    // its window's next poll.
+    assert!(workbench_model::WorkbenchHost::view_command(&mut wb, "paste"));
+    assert!(matches!(
+        wb.take_request(),
+        Some(MouseResult::ViewerRequest(ui_workbench::AppRequest::Paste))
+    ));
 }

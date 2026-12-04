@@ -576,7 +576,7 @@ impl EditorApp {
                 self.window_state.menu_context = None;
                 self.window_state.recent_menu = None;
                 // Alt held while switching windows (Alt + Tab) isn't the menu's key.
-                self.alt_tap.focus_changed();
+                self.alt_tap.focus_changed(*focused);
                 // Back from elsewhere: `settings.toml` may have been edited by hand (read
                 // again in the background; the UI answers from the cache meanwhile).
                 if *focused && let Some(window) = &self.window {

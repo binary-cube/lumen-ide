@@ -255,6 +255,18 @@ impl Workbench {
     /// (needing the text system) at the next action's turn.
     pub(in crate::workbench) fn take_command_action(&mut self) {
         use ui_workbench::ViewerAction;
+        // The bottom view having the keys took it: what it asks of the app is done now; the
+        // rest at its window's next poll, as its other actions.
+        if self.focus == Focus::Panel {
+            match self.tools.panel_viewer().and_then(|v| v.take_action()) {
+                Some(ViewerAction::Request(request)) => {
+                    self.request = Some(MouseResult::ViewerRequest(request));
+                }
+                Some(other) => self.panel_actions.push(other),
+                None => {}
+            }
+            return;
+        }
         self.open_asked_view_menu();
         let action = self
             .tabs

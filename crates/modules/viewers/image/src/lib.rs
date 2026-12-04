@@ -19,9 +19,7 @@ use image_decode::Transform;
 use kernel::{Point, Rect, Rgba};
 use languages::IconSvg;
 use render_api::{ImageData, Quad};
-use text_layout::Font;
-use ui_components::{Painter, Viewer, ViewerAction, ViewerKind, ViewerPaint, ViewerProvider};
-use ui_kit::{centered_baseline, draw_text};
+use ui_components::{Painter, Viewer, ViewerAction, ViewerKind, ViewerPaint, ViewerProvider, ds};
 use workbench_model::{CommandContribution, ViewAction};
 
 use crate::toolbar::{Tool, Toolbar};

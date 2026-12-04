@@ -51,7 +51,7 @@ pub use hints::{
     HintOutcome, HintStep, HintTour,
 };
 pub use host::{
-    ActiveFile, BadgeKind, CHOOSE_ENGINE, CLOSE_TAB, COMMENT_LINE, ChoiceItem, ChoiceList,
+    ActiveFile, BadgeKind, CHOOSE_ENGINE, CLOSE_TAB, COMMENT_LINE, COPY, ChoiceItem, ChoiceList,
     CommandContribution, CommandHandler, CommandImplementation, Completion, EditorHost,
     FIND_USAGES, FileRefactoring, FileText, FixedTab, GOTO_DECLARATION, GutterAction, GutterMark,
     HierarchyRow, IMPLEMENTED, Job, OPEN_REMOTE_PROJECT, OnChoice, OnYes, PROJECT_PANEL, Progress,

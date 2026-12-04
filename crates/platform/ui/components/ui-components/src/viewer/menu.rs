@@ -28,13 +28,16 @@ pub enum ViewMenuEntry {
 /// How a menu's row stands, beside what it says: greyed out (shown, never run: what isn't
 /// offered here yet), checked (a ✓ at its end: the choice made), a color drawn as a dot in
 /// its icon's place (`0xRRGGBB`: a label's color), in the danger color (what can't be
-/// undone: a removal).
+/// undone: a removal), the keys of a command shown at its end (the user's, as they are now).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct RowLook {
     pub disabled: bool,
     pub checked: bool,
     pub swatch: Option<u32>,
     pub danger: bool,
+    /// The command whose keys it shows (its id): the app fills them from the keymap as the
+    /// menu opens, so a row doing what a command does shows the keys it really has.
+    pub keys_of: Option<&'static str>,
 }
 
 impl ViewMenuEntry {
@@ -90,6 +93,15 @@ impl ViewMenuEntry {
         match &mut self {
             Self::Item { icon, .. } | Self::Submenu { icon, .. } => *icon = Some(name),
             Self::Separator => {}
+        }
+        self
+    }
+
+    /// The same row showing the keys `command` has now (the app reads them from the keymap):
+    /// never a key written here that the user may have changed.
+    pub fn with_keys_of(mut self, command: &'static str) -> Self {
+        if let Self::Item { look, .. } = &mut self {
+            look.keys_of = Some(command);
         }
         self
     }

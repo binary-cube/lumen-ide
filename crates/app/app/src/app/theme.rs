@@ -288,6 +288,11 @@ impl EditorApp {
                 }
                 return;
             }
+            // A view's Paste from its own menu: the clipboard as ⌘V gives it.
+            AppRequest::Paste => {
+                self.command(crate::commands::PASTE);
+                return;
+            }
             AppRequest::CopyImage { width, height, rgba } => {
                 if let Some(window) = &self.window {
                     window.set_clipboard_image(width, height, &rgba);

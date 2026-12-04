@@ -42,6 +42,7 @@ interaction, accessibility, cost, example, don't). Start from [the guide](../REA
 ## Feedback and text
 
 - [feedback](feedback.md)
+- [info-pill](info-pill.md)
 - [toast](toast.md)
 - [hint-card](hint-card.md)
 - [sleep](sleep.md)

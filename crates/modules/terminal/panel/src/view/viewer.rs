@@ -4,6 +4,13 @@
 
 use super::*;
 use kernel::sync::Locked;
+
+/// Its menu's rows: Copy what's selected, Paste the clipboard.
+pub(super) const COPY_ROW: &str = "copy";
+pub(super) const PASTE_ROW: &str = crate::PASTE_ACTION;
+/// The command whose keys its Copy row shows: the app's Copy (⌘C; elsewhere Ctrl+C copies
+/// what's selected).
+const COPY_KEYS: &str = workbench_model::COPY.0;
 mod capabilities;
 mod paint;
 
@@ -157,6 +164,25 @@ impl Viewer for TerminalView {
         self.action.take()
     }
 
+    /// A right click: Copy (what's selected), Paste, Clear Terminal — as the keys do.
+    fn context_menu(&mut self, _p: Point) -> Option<Vec<ui_components::ViewMenuEntry>> {
+        use ui_components::ViewMenuEntry;
+        let selected = self.selection.is_some_and(|s| !s.is_empty());
+        Some(vec![
+            ViewMenuEntry::item(COPY_ROW, i18n::t("terminal.copy"))
+                .with_icon("copy")
+                .with_keys_of(COPY_KEYS)
+                .disabled_if(!selected),
+            ViewMenuEntry::item(PASTE_ROW, i18n::t("terminal.paste"))
+                .with_icon("clipboard")
+                .with_keys_of(crate::PASTE.0),
+            ViewMenuEntry::Separator,
+            ViewMenuEntry::item(crate::CLEAR_ACTION, i18n::t("command.terminal_clear"))
+                .with_icon("trash")
+                .with_keys_of(crate::CLEAR.0),
+        ])
+    }
+
     /// The wheel: the history scrolls by pixels (a trackpad's steps and its momentum
     /// continuous; a wheel's notch its lines): the emulator by whole lines, the grid drawn
     /// shifted by the rest. A program that asked for the mouse, or a full-screen one, gets it
@@ -282,6 +308,16 @@ impl Viewer for TerminalView {
             }
             // Asleep at once (this frame draws it), not at a later poll.
             return self.poll();
+        }
+        // Its menu's Copy and Paste: the clipboard is the app's.
+        if id == COPY_ROW {
+            let Some(text) = ui_components::Selecting::selected_text(self) else { return false };
+            self.action = Some(ViewerAction::Request(ui_components::AppRequest::CopyText(text)));
+            return true;
+        }
+        if id == PASTE_ROW {
+            self.action = Some(ViewerAction::Request(ui_components::AppRequest::Paste));
+            return true;
         }
         if id != crate::CLEAR_ACTION {
             return false;

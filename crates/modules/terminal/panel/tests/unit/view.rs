@@ -1515,3 +1515,40 @@ fn a_copy_while_the_emulator_is_busy_takes_the_whole_selection() {
     paint(&mut view, &mut text);
     assert!(view.ready_copy.is_none(), "too long");
 }
+
+/// A right click offers Copy (only with something selected), Paste and Clear: Copy hands
+/// the selection to the clipboard, Paste asks the app for the clipboard as ⌘V gives it.
+#[test]
+fn its_menu_copies_and_pastes() {
+    use ui_components::{AppRequest, ViewMenuEntry};
+    let (mut view, mut text) = painted(FakeSession::new(200, 80, 24));
+    let rows = |view: &mut TerminalView| {
+        let menu = view.context_menu(Point::new(1.0, 1.0)).unwrap_or_default();
+        menu.into_iter()
+            .filter_map(|e| match e {
+                ViewMenuEntry::Item { id, look, .. } => Some((id, look.disabled)),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    let paste = (viewer::PASTE_ROW.to_owned(), false);
+    let clear = (crate::CLEAR_ACTION.to_owned(), false);
+    assert_eq!(
+        rows(&mut view),
+        [(viewer::COPY_ROW.to_owned(), true), paste.clone(), clear.clone()]
+    );
+    view.selection = Some(TermSelection {
+        anchor: TermPoint { line: 1, col: 0 },
+        head: TermPoint { line: 1, col: 5 },
+    });
+    paint(&mut view, &mut text);
+    assert_eq!(rows(&mut view), [(viewer::COPY_ROW.to_owned(), false), paste, clear]);
+    assert!(view.command(viewer::COPY_ROW));
+    let copied = view.take_action();
+    assert!(
+        matches!(&copied, Some(ViewerAction::Request(AppRequest::CopyText(t))) if !t.is_empty()),
+        "{copied:?}"
+    );
+    assert!(view.command(viewer::PASTE_ROW));
+    assert!(matches!(view.take_action(), Some(ViewerAction::Request(AppRequest::Paste))));
+}

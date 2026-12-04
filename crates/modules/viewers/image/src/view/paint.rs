@@ -53,45 +53,25 @@ impl ImageViewer {
             Quad::filled(rect, Rgba::TRANSPARENT).bordered(s.round().max(1.0), palette.border),
         );
 
-        // Bottom badge: dimensions, format, file size (or a message).
+        // Bottom pill: dimensions, format, file size (or the note over it).
         let (w, h) = self.size();
         let dirty = if self.is_dirty() {
             format!("  ·  {}", i18n::t("image.modified"))
         } else {
             String::new()
         };
-        let info = self.message.clone().unwrap_or_else(|| {
-            format!(
-                "{} × {}  ·  {}  ·  {}{dirty}",
-                w as u32,
-                h as u32,
-                self.format,
-                i18n::bytes(self.bytes)
-            )
-        });
-        let font = Font::new(palette.ui_font.clone(), px(palette.ui_font_size - 1.0));
-        let metrics = ctx.text.metrics(&font);
-        let shaped = ctx.text.shape_line(&info, &font);
-        let (pw, ph) = (shaped.width + px(24.0), px(28.0));
-        let b = ctx.bounds;
-        let pill = Rect::new(
-            ((b.min_x() + (b.size.width - pw) / 2.0).round(), b.max_y() - ph - px(14.0)),
-            (pw.round(), ph),
+        let info = format!(
+            "{} × {}  ·  {}  ·  {}{dirty}",
+            w as u32,
+            h as u32,
+            self.format,
+            i18n::bytes(self.bytes)
         );
+        let pill = ds::InfoPill::new(&info).noted(&self.note, kernel::time::now());
         let layer = ctx.scene.push_layer(Some(ctx.bounds));
-        layer.quad(
-            Quad::filled(pill, palette.popup_background.with_alpha(0.92))
-                .rounded(ph / 2.0)
-                .bordered(s.round().max(1.0), palette.popup_border),
-        );
-        draw_text(
-            layer,
-            (
-                &shaped,
-                (pill.min_x() + px(12.0), centered_baseline(pill.min_y(), ph, &metrics)),
-                palette.text_muted,
-            ),
-        );
+        let look = ds::Ctx::new(palette, s);
+        let mut pen = ds::Pen { layer, text: ctx.text, icons: ctx.icons, ds: &look };
+        ds::info_pill_moving(&mut pen, (ctx.bounds, &pill), &mut self.pill);
 
         let zoom = (self.current_zoom() / s * 100.0).round() as u32;
         let can_save = self.is_dirty() && image_decode::can_save(&self.path);

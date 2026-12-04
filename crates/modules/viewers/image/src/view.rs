@@ -34,7 +34,8 @@ impl ImageViewer {
             scale: 1.0,
             background: Background::Checker,
             toolbar: Toolbar::default(),
-            message: None,
+            note: ui_components::ds::PassingNote::default(),
+            pill: ui_components::ds::PillMotion::default(),
         })
     }
 }
@@ -114,8 +115,10 @@ pub(crate) struct ImageViewer {
     pub(crate) scale: f32,
     pub(crate) background: Background,
     pub(crate) toolbar: Toolbar,
-    /// A short message in the bottom badge (e.g. after saving).
-    pub(crate) message: Option<String>,
+    /// A note over the bottom pill: the save's passes, a failure stays (it should be read).
+    pub(crate) note: ui_components::ds::PassingNote,
+    /// How the bottom pill moves from one text to the next (its width gliding).
+    pub(crate) pill: ui_components::ds::PillMotion,
 }
 
 impl ImageViewer {
@@ -174,7 +177,7 @@ impl ImageViewer {
         // background, at the shown size); the small copy is drawn meanwhile.
         self.transform = transform;
         self.pan = Point::new(0.0, 0.0);
-        self.message = None;
+        self.note.clear();
     }
 
     /// The long side to decode at so that the image is sharp at the current zoom. A raster
@@ -229,7 +232,7 @@ impl ImageViewer {
                 }
                 Err(e) => {
                     self.failed = true;
-                    self.message = Some(i18n::tr!("image.unreadable", error = e));
+                    self.note.stay(i18n::tr!("image.unreadable", error = e));
                 }
             }
             // The decoder's full-size buffers are gone: their pages go back to the system.
@@ -277,13 +280,13 @@ impl ImageViewer {
         self.failed = false;
         self.transform = Transform::default();
         self.bytes = bytes;
-        self.message = Some(i18n::t("image.saved"));
+        self.note.pass(i18n::t("image.saved"), kernel::time::now());
     }
 
     /// A save that failed, said (an animation or an icon of several sizes: in the user's
     /// language); the turn stays, unsaved.
     pub(crate) fn save_failed(&mut self, failure: &SaveFailure) {
-        self.message = Some(if failure.unsupported {
+        self.note.stay(if failure.unsupported {
             i18n::t("image.save_several")
         } else {
             i18n::tr!("image.save_failed", error = failure.error.as_str())

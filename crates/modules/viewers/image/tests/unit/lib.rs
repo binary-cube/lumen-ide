@@ -167,3 +167,30 @@ fn a_turned_image_is_saved_on_a_worker() {
     assert_eq!(viewer.original, (2, 4));
     assert!(viewer.transform.is_identity() && !viewer.is_dirty());
 }
+
+/// The save's message passes: it shows, a frame is asked for when it changes, and once its
+/// time is over the badge tells the image again (no frame asked then); a failure stays.
+#[test]
+fn the_saved_message_passes_and_a_failure_stays() {
+    let dir = kernel::Scratch::new("image-saved-message");
+    let path = dir.path().join("tiny.png");
+    const PNG: &[u8] = &[
+        137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 4, 0, 0, 0, 2, 8, 6,
+        0, 0, 0, 127, 168, 125, 99, 0, 0, 0, 18, 73, 68, 65, 84, 120, 156, 99, 248, 207, 192, 240,
+        31, 25, 51, 160, 11, 0, 0, 15, 33, 15, 241, 4, 55, 198, 159, 0, 0, 0, 0, 73, 69, 78, 68,
+        174, 66, 96, 130,
+    ];
+    std::fs::write(&path, PNG).unwrap();
+    let mut viewer = ImageViewer::open(&path).unwrap();
+    viewer.saved(Transform::default(), 70);
+    let now = kernel::time::now();
+    assert_eq!(viewer.note.at(now).map(|(m, _)| m), Some(i18n::t("image.saved").as_str()));
+    assert!(viewer.frame_deadline().is_some(), "its end is a frame");
+    let later = now + std::time::Duration::from_secs(10);
+    assert!(viewer.note.at(later).is_none(), "gone: the image told again");
+    assert!(viewer.note.next_frame(later).is_none(), "no frame once gone");
+
+    viewer.save_failed(&SaveFailure { unsupported: true, error: String::new() });
+    assert!(viewer.note.at(later).is_some(), "a failure stays");
+    assert!(viewer.frame_deadline().is_none(), "and asks for no frame");
+}

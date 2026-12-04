@@ -885,3 +885,15 @@ fn a_hint_finds_its_tab_in_another_group() {
 /// The tests needing a module of their own (plan 109).
 #[path = "../../integration/workbench/viewers.rs"]
 mod integration;
+
+/// A view's menu row naming a command shows the keys that command has now (the keymap's,
+/// changed by the user or not); keys the row writes itself win.
+#[test]
+fn a_view_row_shows_its_command_s_keys() {
+    let look =
+        ui_workbench::RowLook { keys_of: Some(crate::commands::PASTE.0), ..Default::default() };
+    assert_eq!(row_keys(None, look), crate::commands::shortcut_label(crate::commands::PASTE));
+    assert!(row_keys(None, look).is_some(), "Paste has keys");
+    assert_eq!(row_keys(Some("F5".into()), look).as_deref(), Some("F5"));
+    assert_eq!(row_keys(None, ui_workbench::RowLook::default()), None);
+}

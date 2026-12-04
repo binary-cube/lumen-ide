@@ -509,6 +509,14 @@ fn view_menu(entries: Vec<ui_workbench::ViewMenuEntry>) -> Vec<ui_workbench::Men
 }
 
 /// A view's menu rows as the app's, their ids behind `prefix` (where they go back to).
+/// A view's row's keys: its own, else those its command has now in the keymap
+/// (`RowLook::keys_of`).
+pub(super) fn row_keys(shortcut: Option<String>, look: ui_workbench::RowLook) -> Option<String> {
+    shortcut.or_else(|| {
+        look.keys_of.and_then(|id| crate::commands::shortcut_label(command_model::CommandId(id)))
+    })
+}
+
 pub(super) fn prefixed_menu(
     entries: Vec<ui_workbench::ViewMenuEntry>,
     prefix: &str,
@@ -520,7 +528,7 @@ pub(super) fn prefixed_menu(
             ViewMenuEntry::Item { id, label, shortcut, icon, look } => MenuEntry::Item {
                 id: format!("{prefix}{id}"),
                 label,
-                shortcut,
+                shortcut: row_keys(shortcut, look),
                 icon,
                 on: None,
                 look,

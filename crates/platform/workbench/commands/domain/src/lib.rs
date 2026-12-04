@@ -216,6 +216,18 @@ impl Keymap {
         ids
     }
 
+    /// The command `chord` has in one of the places (`active`, the innermost first), never
+    /// one that works everywhere: what a view taking the whole keyboard binds for itself (a
+    /// terminal's Paste on Ctrl+V) runs whatever its modifiers.
+    pub fn lookup_here(&self, chord: &KeyChord, active: &[When]) -> Option<CommandId> {
+        let bound = || self.bindings.iter().filter(|(c, ..)| c == chord);
+        active
+            .iter()
+            .filter(|w| **w != When::Everywhere)
+            .find_map(|place| bound().find(|(_, _, w)| w == place))
+            .map(|(_, id, _)| *id)
+    }
+
     /// The command of `chord` where the keys are (`active`, the innermost first): a binding
     /// for a place wins over one that works everywhere.
     pub fn lookup_in(&self, chord: &KeyChord, active: &[When]) -> Option<CommandId> {

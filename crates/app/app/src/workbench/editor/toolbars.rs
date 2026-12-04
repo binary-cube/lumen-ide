@@ -313,7 +313,7 @@ fn bar_menu(entries: Vec<ui_workbench::ViewMenuEntry>) -> Vec<ui_workbench::Menu
             ViewMenuEntry::Item { id, label, shortcut, icon, look } => MenuEntry::Item {
                 id: format!("{BAR_MENU}{id}"),
                 label,
-                shortcut,
+                shortcut: crate::workbench::viewers::row_keys(shortcut, look),
                 icon,
                 on: None,
                 look,

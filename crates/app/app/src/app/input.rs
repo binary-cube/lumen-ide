@@ -29,11 +29,17 @@ impl EditorApp {
                 }
                 return Control::Continue;
             }
-            Some(TerminalClip::Paste) => return self.command(cmd::PASTE),
             None => {}
         }
         // The panel's own view (the terminal's) is where its keys are looked up.
         let place: Vec<command_model::When> = self.workbench.key_places();
+        // A key the view binds for itself (its Paste, set in Settings › Shortcuts): its
+        // command, whatever the modifiers.
+        if let Some(chord) = chord(event)
+            && let Some(id) = self.keymap.lookup_here(&chord, &place)
+        {
+            return self.command(id);
+        }
         if let Some(chord) = chord(event)
             && let Some(id) = self.keymap.lookup_in(&chord, &place)
         {

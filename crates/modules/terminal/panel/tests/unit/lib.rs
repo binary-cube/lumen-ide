@@ -19,6 +19,7 @@ fn registers_its_window_its_shells_and_its_command() {
             TOGGLE.0,
             NEW.0,
             CLEAR.0,
+            PASTE.0,
             COPY_ON_SELECT.0,
             HIGHLIGHT_LINKS.0,
             MOUSE_REPORTING.0,

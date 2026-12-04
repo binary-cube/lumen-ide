@@ -204,6 +204,11 @@ impl EditorApp {
         if changed {
             self.relayout();
         }
+        // What the command's view asked of the app (a terminal's Paste): done now, not at
+        // the next event.
+        if let Some(request) = self.workbench.take_request() {
+            self.mouse_result(request);
+        }
         Control::Continue
     }
 

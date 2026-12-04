@@ -46,6 +46,12 @@ pub const NEW: CommandId = CommandId("terminal.new");
 /// Empties the history (and the screen above the prompt), whatever programs may do: ⌘K on
 /// macOS, Ctrl+Shift+K elsewhere (Ctrl+K is the shell's: it cuts to the end of the line).
 pub const CLEAR: CommandId = CommandId("terminal.clear");
+/// Pastes the clipboard into the shell: its keys are the user's (Settings › Shortcuts), by
+/// default ⌘V on macOS, and Ctrl+V, Ctrl+Shift+V and Shift+Insert elsewhere (Ctrl+V taken
+/// back from the shell's "next key as is" by unbinding it).
+pub const PASTE: CommandId = CommandId("terminal.paste");
+/// The view's action for [`PASTE`] (its menu's Paste row too).
+pub(crate) const PASTE_ACTION: &str = "paste";
 /// The view's action for [`CLEAR`].
 pub(crate) const CLEAR_ACTION: &str = "clear-history";
 /// The view's action putting its session to sleep by hand (its tab's menu, the sleeping's
@@ -154,6 +160,16 @@ impl Module for TerminalModule {
             },
             icon: Some("terminal"),
             handler: Arc::new(workbench_model::ViewAction { view: VIEWER, action: CLEAR_ACTION }),
+        });
+        ctx.contribute(CommandContribution {
+            spec: CommandSpec {
+                id: PASTE,
+                label: "Paste in Terminal",
+                menu: None,
+                shortcuts: &["mac:CmdOrCtrl+V", "pc:Ctrl+V", "pc:Ctrl+Shift+V", "pc:Shift+Insert"],
+            },
+            icon: Some("clipboard"),
+            handler: Arc::new(workbench_model::ViewAction { view: VIEWER, action: PASTE_ACTION }),
         });
         ctx.contribute::<Arc<dyn workbench_model::ResourceReporter>>(Arc::new(Shells));
         // A program another module runs in a terminal (an agent's session): a tab of its

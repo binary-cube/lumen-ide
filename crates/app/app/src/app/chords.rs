@@ -76,7 +76,6 @@ fn chord_with(event: &KeyEvent, key: ChordKey) -> KeyChord {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum TerminalClip {
     Copy,
-    Paste,
 }
 
 /// The system the terminal's clipboard keys follow.
@@ -98,11 +97,11 @@ impl KeysOf {
     };
 }
 
-/// The terminal's clipboard keys, as the system's own terminals have them: on macOS none
-/// (⌘C / ⌘V are the app's Copy and Paste); elsewhere Ctrl+Shift+C / V and Shift+Insert,
-/// Ctrl+C when something is selected (else it interrupts the program), and on Windows
-/// Ctrl+V too (elsewhere it stays the program's: a shell's literal next key).
-/// `selected` is asked only for Ctrl+C (it reads the view's selection).
+/// The terminal's copy keys, as the system's own terminals have them: on macOS none (⌘C is
+/// the app's Copy); elsewhere Ctrl+Shift+C, and Ctrl+C when something is selected (else it
+/// interrupts the program). Its paste keys are its Paste command's (Ctrl+V, Ctrl+Shift+V,
+/// Shift+Insert by default), set in Settings › Shortcuts. `selected` is asked only for
+/// Ctrl+C (it reads the view's selection).
 pub(super) fn terminal_clip(
     event: &KeyEvent,
     selected: impl FnOnce() -> bool,
@@ -113,10 +112,5 @@ pub(super) fn terminal_clip(
     }
     let m = event.modifiers;
     let letter = |l: char| matches!(&event.key, Key::Character(c) if c.chars().next().is_some_and(|c| c.eq_ignore_ascii_case(&l)) && c.chars().count() == 1);
-    if m.ctrl && !m.alt && letter('c') && (m.shift || selected()) {
-        return Some(TerminalClip::Copy);
-    }
-    let ctrl_v = m.ctrl && !m.alt && letter('v') && (m.shift || keys == KeysOf::Windows);
-    let insert = m.shift && !m.ctrl && matches!(&event.key, Key::Named(NamedKey::Insert));
-    (ctrl_v || insert).then_some(TerminalClip::Paste)
+    (m.ctrl && !m.alt && letter('c') && (m.shift || selected())).then_some(TerminalClip::Copy)
 }

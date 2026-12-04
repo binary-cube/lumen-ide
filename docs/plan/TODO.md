@@ -5,6 +5,16 @@ făcute se șterg.
 
 ## Următorul (cerut)
 
+- **Serverele MCP „globale” (raportat 2026-12-04, raport neclar; analizat).** Serverul nostru
+  e funcțional și extensibil: ia uneltele din contribuții (`mcp::McpTool`, lista load-ului
+  primită la `Module::joined`, fără să numească vreun modul; azi Git și uneltele lui proprii),
+  transportul HTTP e testat cap-coadă (token, loopback, mai multe cereri pe o conexiune).
+  Claude Code e configurat global (`claude mcp add-json --scope user`). Chatul agenților (ACP)
+  trimite `mcpServers: []`, dar adaptorul (0.114) încarcă singur setările utilizatorului
+  (`settingSources: user, project, local`), deci și serverele globale; mediul e moștenit.
+  **De lămurit cu cine a raportat:** ce agent și unde (terminal sau chat) nu găsea ce servere.
+  Lipsă găsită: Cline nu are `mcp_setup` (serverul nostru nu i se poate configura dintr-un clic).
+
 - **HTML: `script` + Tab nu deschide tagurile (raportat 2026-12-04).** `style` urmat de Tab se
   extinde corect în `<style></style>`, dar `script` + Tab nu face nimic. De văzut abrevierile
   (emmet) și completarea HTML pentru `script`: probabil o regulă care îl tratează altfel (un

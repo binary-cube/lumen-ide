@@ -239,6 +239,9 @@ pub enum AppRequest {
     FullScreenWhileOpen,
     /// Put this text on the system's clipboard (a grid's rows copied as JSON, from its menu).
     CopyText(String),
+    /// The clipboard's text pasted as Paste pastes it (⌘V), into what has the keyboard: the
+    /// view asking, its menu having given it the keys (a terminal's Paste row).
+    Paste,
     /// Put this picture on the system's clipboard (a diagram copied as an image): its
     /// width, height and straight-alpha RGBA pixels.
     CopyImage { width: usize, height: usize, rgba: std::sync::Arc<Vec<u8>> },

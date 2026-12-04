@@ -11,6 +11,10 @@ pub(super) struct AltTap {
     /// The window's focus changed: what's held now began elsewhere (Alt + Tab), ignored
     /// until every modifier is released.
     blocked: bool,
+    /// The window isn't the one in front: nothing it hears of the modifiers counts. Alt + Tab
+    /// into it on Windows may bring Alt's release before the focus does, and that release
+    /// of an Alt pressed elsewhere is no lone Alt.
+    unfocused: bool,
 }
 
 impl AltTap {
@@ -18,6 +22,10 @@ impl AltTap {
     pub fn modifiers(&mut self, m: Modifiers) -> bool {
         let alt_only = m.alt && !m.ctrl && !m.shift && !m.meta;
         let none = !m.alt && !m.ctrl && !m.shift && !m.meta;
+        if self.unfocused {
+            self.down = false;
+            return false;
+        }
         if self.blocked {
             self.blocked = !none;
             self.down = false;
@@ -38,10 +46,12 @@ impl AltTap {
         self.down = false;
     }
 
-    /// The window gained or lost the focus: the modifiers held now don't count.
-    pub fn focus_changed(&mut self) {
+    /// The window gained (`true`) or lost the focus: the modifiers held now don't count,
+    /// and none count while it's away.
+    pub fn focus_changed(&mut self, focused: bool) {
         self.down = false;
         self.blocked = true;
+        self.unfocused = !focused;
     }
 }
 

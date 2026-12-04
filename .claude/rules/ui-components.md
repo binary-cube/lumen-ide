@@ -47,6 +47,7 @@ every caller has today: a new option never moves a pixel where it isn't asked fo
 | The ground of a band saying something can't be undone or has gone (rows deleted, a production write, a process ended); one in another tone (a change waiting to be applied) | `ds::danger_band`, `ds::tone_band` |
 | Text that fits (ellipsized, wrapped), a section title | `ds::text` |
 | Loader and spinner (by the clock or the caller's `elapsed`; `loader_spinner` alone), empty state, tooltip pill, keys' footer, modal footer and its buttons | `ds::feedback` |
+| A line of information over an area (centered at its bottom or top, a tone, a margin), and a note passing over it ("Saved": holds, fades) or staying (a failure) | `ds::info_pill` (`InfoPill`, `PassingNote`; `info_pill_moving` + `PillMotion`: its width gliding to a new text) |
 | Progress (a fill's color and alpha, a track's or none, on dark, least fill, corners, whole pixels, split in parts, a sweep gliding at the caller's clock); a meter of small vertical bars | `ds::ProgressBar`, `ds::Meter` |
 | Scrollbars (always this one: thumb drag; a lane of its own: `paint_lane` + `LaneLook`) | `scrollbar::{Scrollbar, EdgeScrollbar}` |
 | Pill tabs (icon, label, × / pin slot, in force and lit / in force / hovered) and their strip's border | `tab_strip` (`PillTab`, `pill_tab`, `strip_border`) |
