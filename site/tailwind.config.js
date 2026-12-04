@@ -1,7 +1,8 @@
 // Tailwind for the site: the classes the page uses (site/*.html), dark mode by a class on
 // <html> (chosen with the page's button, remembered), the colors from styles.css' variables.
 module.exports = {
-  content: ["./site/**/*.html"],
+  // The layout, the pages and what the builder writes into them (its own markup).
+  content: ["./site/**/*.html", "./site/build.py"],
   darkMode: "class",
   theme: {
     extend: {

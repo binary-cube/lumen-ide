@@ -1,0 +1,65 @@
+{
+  "slug": "ai-agents",
+  "title": "AI agents — Lumen, your coding agents' sessions beside the project",
+  "description": "Lumen shows your AI coding agents' sessions beside the project — searched, starred, renamed, continued in a terminal tab — and offers them an MCP server for what's open in the editor.",
+  "eyebrow": "AI agents",
+  "heading": "Your agents, next to your code",
+  "lead": "Every session of your project's coding agents, beside the project — and an MCP server so they can see what you have open.",
+  "image": "agent-sessions",
+  "image_alt": "The project's agent sessions beside the code",
+  "sections": [
+    {
+      "title": "Agent sessions",
+      "lead": "Pick up where an agent left off.",
+      "points": [
+        "Every **session** of the project, the latest first",
+        "**Searched**, starred, renamed, kept in folders",
+        "**Continued** in a terminal tab of the editor"
+      ]
+    },
+    {
+      "title": "An MCP server",
+      "lead": "Off until you turn it on.",
+      "points": [
+        "Agents on your machine reach the **editor**: the files open, the selection, a file's text",
+        "Tools offered by the editor's modules",
+        "Nothing leaves your computer"
+      ]
+    },
+    {
+      "title": "Made with agents too",
+      "lead": "Lumen itself is written with AI coding agents.",
+      "points": [
+        "Guided, reviewed and tested by a human",
+        "Every change through the same gate: formatting, Clippy on two platforms, tests, the architecture's rules"
+      ]
+    }
+  ],
+  "faq": [
+    {
+      "q": "Does Lumen send my code anywhere?",
+      "a": "No. There's no telemetry; the MCP server answers only agents on your own computer, and only once you turn it on."
+    },
+    {
+      "q": "Which agents are supported?",
+      "a": "Agents whose sessions live on your computer, such as Claude Code and Cline; more can be added as modules."
+    }
+  ],
+  "related": [
+    {
+      "slug": "php-ide",
+      "title": "PHP IDE",
+      "text": "Completion with type inference and refactoring."
+    },
+    {
+      "slug": "git",
+      "title": "Git",
+      "text": "Log, branches, diff and blame, built in."
+    },
+    {
+      "slug": "download",
+      "title": "Download",
+      "text": "For macOS, Windows and Linux."
+    }
+  ]
+}

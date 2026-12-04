@@ -1,0 +1,68 @@
+{
+  "slug": "download",
+  "title": "Download Lumen — a free, native code editor for macOS, Windows and Linux",
+  "description": "Download Lumen, the fast native code editor written in Rust, for macOS (Apple Silicon), Windows (x64) and Linux (x86_64). Free and open source; it updates itself.",
+  "eyebrow": "Download",
+  "heading": "Get Lumen",
+  "lead": "Free and open source, for macOS, Windows and Linux. Download the file for your system from the [latest release](https://github.com/binary-cube/lumen-ide/releases/latest); after that, Lumen tells you when a new version is out and installs it when you choose.",
+  "sections": [
+    {
+      "title": "macOS (Apple Silicon)",
+      "lead": "`lumen-<version>-macos-arm64.zip`",
+      "points": [
+        "Open the `.zip`: **Lumen.app** appears",
+        "Drag it into **Applications**, then open it",
+        "The first time, macOS asks: **System Settings › Privacy & Security › Open Anyway** (the app isn't notarized yet)"
+      ]
+    },
+    {
+      "title": "Windows (x64)",
+      "lead": "`lumen-<version>-windows-x64-setup.exe`, or the `.zip`",
+      "points": [
+        "The **installer** puts Lumen in your programs and the Start menu",
+        "Or the **.zip**: the program alone, run from any folder",
+        "Windows may warn the first time: **More info › Run anyway**"
+      ]
+    },
+    {
+      "title": "Linux (x86_64)",
+      "lead": "`lumen-<version>-linux-x86_64.tar.gz`",
+      "points": [
+        "**Unpack** it anywhere",
+        "Run `lumen` from the folder",
+        "Updates arrive the same way as on the other systems"
+      ]
+    }
+  ],
+  "faq": [
+    {
+      "q": "Is it free?",
+      "a": "Yes: free and open source, under the MIT license."
+    },
+    {
+      "q": "How does it update?",
+      "a": "It checks for a new version, shows what's in it, and installs it when you choose. The check can be turned off."
+    },
+    {
+      "q": "Does it collect data?",
+      "a": "No. There's no telemetry; nothing about how you use it leaves your computer."
+    }
+  ],
+  "related": [
+    {
+      "slug": "php-ide",
+      "title": "PHP IDE",
+      "text": "Completion with type inference and refactoring."
+    },
+    {
+      "slug": "database-client",
+      "title": "SQL client",
+      "text": "SQLite, PostgreSQL and MySQL beside your code."
+    },
+    {
+      "slug": "changelog",
+      "title": "Changelog",
+      "text": "What changed in each release."
+    }
+  ]
+}

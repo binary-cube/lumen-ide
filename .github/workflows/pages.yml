@@ -1,6 +1,7 @@
-# The project's site (site/), published to GitHub Pages: the page, its styles compiled by
-# Tailwind's standalone program, its sitemap and the pictures it shows (the README's
-# screenshots and the app's icon, copied, not duplicated in the repository).
+# The project's site (site/), published to GitHub Pages: its pages built by `site/build.py`
+# (the layout around each page's content, the changelog from CHANGELOG.md, the sitemap of every
+# page), its styles compiled by Tailwind's standalone program, the README's screenshots and the
+# app's icon copied beside them (not duplicated in the repository).
 name: Site
 
 on:
@@ -8,6 +9,7 @@ on:
     branches: [main]
     paths:
       - "site/**"
+      - "CHANGELOG.md"
       - "docs/screenshots/**"
       - "assets/app-icon-256.png"
       - ".github/workflows/pages.yml"
@@ -27,14 +29,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: The site, with its pictures
-        run: |
-          mkdir -p _site/screenshots
-          cp -R site/. _site/
-          rm _site/styles.css _site/tailwind.config.js
-          cp docs/screenshots/*.png _site/screenshots/
-          cp assets/app-icon-256.png _site/
-      # Only the classes the page uses, minified: one small file, no script to build them.
+      # Every page (the layout around each one's content), the changelog's, the sitemap, the
+      # pictures and the icon beside them.
+      - name: The site, built
+        run: python3 site/build.py _site
+      # Only the classes the pages use, minified: one small file, no script to build them.
       - name: The styles, compiled
         run: |
           curl -sSLf -o tailwindcss "https://github.com/tailwindlabs/tailwindcss/releases/download/v${TAILWIND}/tailwindcss-linux-x64"

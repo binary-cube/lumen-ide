@@ -1,0 +1,64 @@
+{
+  "slug": "http-client",
+  "title": "HTTP client — Lumen, requests in .http files run from the editor",
+  "description": "Lumen's HTTP client runs requests from .http files: environments, variables, scripts, a visual editor and the responses shown beside them, all in the editor.",
+  "eyebrow": "HTTP client",
+  "heading": "Requests, run from your files",
+  "lead": "Write requests in `.http` files — the common request-file format — and run them from the editor, with environments, scripts and the responses beside them.",
+  "sections": [
+    {
+      "title": ".http files",
+      "lead": "Requests that live with the code, in Git.",
+      "points": [
+        "The common **request-file format**, readable by other tools",
+        "**Environments** and variables, private ones kept apart",
+        "https by default"
+      ]
+    },
+    {
+      "title": "Scripts and a visual editor",
+      "lead": "From a single call to a chain of them.",
+      "points": [
+        "**Scripts** before and after a request, their results kept",
+        "A **visual editor** that writes the same file",
+        "Requests chained, their graph drawn"
+      ]
+    },
+    {
+      "title": "Responses you can read",
+      "lead": "What came back, made readable.",
+      "points": [
+        "JSON, XML and HTML **formatted**",
+        "An HTML response **previewed**",
+        "Responses kept, compared, their memory bounded"
+      ]
+    }
+  ],
+  "faq": [
+    {
+      "q": "Is the .http format its own?",
+      "a": "No. It's the common request-file format; what the visual editor does is written into the same file."
+    },
+    {
+      "q": "Where are secrets kept?",
+      "a": "In private environment files, kept out of version control."
+    }
+  ],
+  "related": [
+    {
+      "slug": "php-ide",
+      "title": "PHP IDE",
+      "text": "Completion with type inference and refactoring."
+    },
+    {
+      "slug": "database-client",
+      "title": "SQL client",
+      "text": "SQLite, PostgreSQL and MySQL beside your code."
+    },
+    {
+      "slug": "html-preview",
+      "title": "HTML preview",
+      "text": "A page rendered beside its code."
+    }
+  ]
+}

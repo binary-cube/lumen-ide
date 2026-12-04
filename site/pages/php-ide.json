@@ -1,0 +1,87 @@
+{
+  "slug": "php-ide",
+  "title": "PHP IDE — Lumen, a fast native editor for PHP, Laravel and Symfony",
+  "description": "Lumen is a fast, native PHP IDE written in Rust: completion with type inference, go to definition, usages, refactoring, inlay hints and diagnostics, with Laravel, Symfony and Yii support. Free and open source.",
+  "eyebrow": "PHP IDE",
+  "heading": "A PHP IDE that starts in a moment",
+  "lead": "Deep PHP tooling — completion that infers types, navigation, refactoring, diagnostics — in a native, GPU-rendered editor that opens instantly and stays light on memory.",
+  "image": "php-completion",
+  "image_alt": "PHP completion inferred from an expression's type",
+  "sections": [
+    {
+      "title": "Intelligence of its own",
+      "lead": "An engine written for PHP, not a plugin around another program.",
+      "points": [
+        "Completion with **type inference**: what an expression returns, what a variable holds",
+        "**Go to definition**, usages, implementations and the class hierarchy",
+        "Signatures as you type, **inlay hints** for parameters and types",
+        "Diagnostics as you write, from data generated for **every PHP version** (by reflection, the extensions named)"
+      ]
+    },
+    {
+      "title": "Refactoring you can see first",
+      "lead": "Every change previewed before it's applied.",
+      "points": [
+        "**Rename** a class, a method, a variable across the project",
+        "**Move** a class to another namespace, its uses following",
+        "**Change a signature**: its parameters, its calls updated",
+        "Each change listed, file by file, before anything is written"
+      ]
+    },
+    {
+      "title": "Frameworks",
+      "lead": "What a framework adds, known by the editor.",
+      "points": [
+        "**Laravel** and **Symfony**: their conventions, routes and services",
+        "**Yii**, and templates in **Blade** and **Twig**",
+        "Language servers (Intelephense, Phpactor) when you want them, downloaded on first use"
+      ]
+    },
+    {
+      "title": "And everything around PHP",
+      "lead": "The rest of the stack in the same window.",
+      "points": [
+        "JavaScript, TypeScript, HTML, CSS, SCSS with completion and docs",
+        "A SQL console beside your code",
+        "Git, an HTTP client, a terminal, remote projects over SFTP / FTP"
+      ],
+      "image": "sql-console",
+      "image_alt": "An SQL console beside the code"
+    }
+  ],
+  "faq": [
+    {
+      "q": "Is Lumen free?",
+      "a": "Yes. Lumen is free and open source, under the MIT license."
+    },
+    {
+      "q": "Does it need PHP installed?",
+      "a": "No. Its PHP data is built into the app, generated from every PHP version; PHP itself is needed only to run your code."
+    },
+    {
+      "q": "Which systems does it run on?",
+      "a": "macOS (Apple Silicon), Windows (x64) and Linux (x86_64)."
+    },
+    {
+      "q": "Can I use Intelephense or Phpactor?",
+      "a": "Yes. Lumen has its own PHP engine, and can run a language server beside it, downloaded the first time you choose one."
+    }
+  ],
+  "related": [
+    {
+      "slug": "database-client",
+      "title": "SQL client",
+      "text": "SQLite, PostgreSQL and MySQL beside your code."
+    },
+    {
+      "slug": "git",
+      "title": "Git",
+      "text": "Log, branches, diff and blame, built in."
+    },
+    {
+      "slug": "http-client",
+      "title": "HTTP client",
+      "text": "Requests in .http files, run from the editor."
+    }
+  ]
+}

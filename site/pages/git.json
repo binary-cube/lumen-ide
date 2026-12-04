@@ -1,0 +1,66 @@
+{
+  "slug": "git",
+  "title": "Git client — Lumen, a native editor with Git built in",
+  "description": "Git in Lumen: the log and branches, commit, diff and merge, blame and a file's history, built into a fast native editor.",
+  "eyebrow": "Git",
+  "heading": "Git, built in",
+  "lead": "The log, branches, commits, diffs, merges and blame — in the editor, fast on big repositories.",
+  "image": "git-log",
+  "image_alt": "The Git log",
+  "sections": [
+    {
+      "title": "Log and branches",
+      "lead": "The history, readable.",
+      "points": [
+        "The **log** as a graph, filtered by author, path or date",
+        "**Branches** and tags: create, switch, merge",
+        "A commit's changes, file by file"
+      ]
+    },
+    {
+      "title": "Commit, diff and merge",
+      "lead": "From a change to a commit.",
+      "points": [
+        "**Stage** files or hunks, write the message, commit",
+        "**Diffs** side by side, wrapped when you want",
+        "**Merge** conflicts resolved in a three-way view"
+      ]
+    },
+    {
+      "title": "Blame and history",
+      "lead": "Who changed a line, and why.",
+      "points": [
+        "**Blame** beside the code",
+        "A **file's history**, each version compared",
+        "Local history too, for what was never committed"
+      ]
+    }
+  ],
+  "faq": [
+    {
+      "q": "Does it need Git installed?",
+      "a": "It uses the Git on your system for the operations that change a repository."
+    },
+    {
+      "q": "Is it fast on large repositories?",
+      "a": "Git's work runs in the background; the window never waits for it."
+    }
+  ],
+  "related": [
+    {
+      "slug": "php-ide",
+      "title": "PHP IDE",
+      "text": "Completion with type inference and refactoring."
+    },
+    {
+      "slug": "ai-agents",
+      "title": "AI agents",
+      "text": "Your agents' sessions beside the project."
+    },
+    {
+      "slug": "download",
+      "title": "Download",
+      "text": "For macOS, Windows and Linux."
+    }
+  ]
+}

@@ -1,0 +1,87 @@
+{
+  "slug": "database-client",
+  "title": "SQL client — Lumen, a database IDE for PostgreSQL, MySQL and SQLite",
+  "description": "Lumen's SQL consoles for SQLite, PostgreSQL and MySQL / MariaDB: completion from the schema, an editable result grid, query plans as a tree, a diagram or a flame graph, and table relations as a diagram.",
+  "eyebrow": "SQL client",
+  "heading": "Your database beside your code",
+  "lead": "SQL consoles for SQLite, PostgreSQL and MySQL / MariaDB, in the editor you write the code in — with completion from your schema and plans you can read.",
+  "image": "sql-console",
+  "image_alt": "An SQL console and its result grid",
+  "sections": [
+    {
+      "title": "Consoles that know your schema",
+      "lead": "Write a query, see its rows.",
+      "points": [
+        "Completion of tables, columns and functions **from the schema**",
+        "Parameters, transactions and a **history** of what you ran",
+        "Several statements in a file, each run on its own"
+      ]
+    },
+    {
+      "title": "A grid you can work in",
+      "lead": "Results to read, edit and take elsewhere.",
+      "points": [
+        "**Edit** cells, add and delete rows, then apply",
+        "**Filter** and sort without writing SQL",
+        "**Export** to CSV, JSON or SQL; chart a selection"
+      ]
+    },
+    {
+      "title": "Plans you can read",
+      "lead": "Why a query is slow, and what would help.",
+      "points": [
+        "The plan as a **tree**, a **diagram** or a **flame graph**",
+        "What can be optimized, said plainly",
+        "The **index** that would help, ready to create"
+      ],
+      "image": "query-profile",
+      "image_alt": "A query's profile as a diagram"
+    },
+    {
+      "title": "Relations as a diagram",
+      "lead": "The tables and how they connect.",
+      "points": [
+        "Tables and their **keys** drawn as a diagram",
+        "Foreign keys **inferred** where they're missing",
+        "Laid out for you, rearranged by dragging"
+      ],
+      "image": "database-relations",
+      "image_alt": "A database's tables and their relations"
+    }
+  ],
+  "faq": [
+    {
+      "q": "Which databases does it support?",
+      "a": "SQLite, PostgreSQL and MySQL / MariaDB."
+    },
+    {
+      "q": "Where are passwords kept?",
+      "a": "In your system's keychain, never in a file of the project."
+    },
+    {
+      "q": "Is it a separate app?",
+      "a": "No. The SQL consoles are part of the editor, beside your code and your terminal."
+    },
+    {
+      "q": "Can I edit data in the grid?",
+      "a": "Yes: edit cells, add and delete rows, then apply the changes."
+    }
+  ],
+  "related": [
+    {
+      "slug": "php-ide",
+      "title": "PHP IDE",
+      "text": "Completion with type inference and refactoring."
+    },
+    {
+      "slug": "http-client",
+      "title": "HTTP client",
+      "text": "Requests in .http files, run from the editor."
+    },
+    {
+      "slug": "ai-agents",
+      "title": "AI agents",
+      "text": "Your agents' sessions beside the project."
+    }
+  ]
+}

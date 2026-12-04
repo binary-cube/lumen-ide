@@ -1,0 +1,64 @@
+{
+  "slug": "html-preview",
+  "title": "HTML preview — Lumen, a page rendered beside its code, or in any browser",
+  "description": "Preview an HTML file beside its code in Lumen, by the app's own Chromium engine or the system's, scripts on or off, reloaded when you save — or open it in any browser installed on your computer.",
+  "eyebrow": "HTML preview",
+  "heading": "A page, rendered beside its code",
+  "lead": "Open an `.html` file and your browsers are in its corner. Or preview it right beside the code — by the app's own Chromium engine or the system's — reloaded each time you save.",
+  "sections": [
+    {
+      "title": "Your browsers, one click away",
+      "lead": "In the corner of every page you open.",
+      "points": [
+        "Each **browser installed** on your computer, with its mark",
+        "One click opens the page in it",
+        "Also in the tab's and the tree's **Open In ›** menu"
+      ]
+    },
+    {
+      "title": "Preview beside the code",
+      "lead": "Only when you ask: nothing runs before.",
+      "points": [
+        "The app's own **Chromium** engine, or the **system's**",
+        "**Scripts** on or off, per page",
+        "**Reloaded** when you save; a reload button for the rest"
+      ]
+    },
+    {
+      "title": "As a browser would show it",
+      "lead": "Its files, and the web it links to.",
+      "points": [
+        "Its **stylesheets, scripts and images** from the project",
+        "**CDNs and fonts** from the web load as in a browser",
+        "A link opening a new window goes to your browser"
+      ]
+    }
+  ],
+  "faq": [
+    {
+      "q": "Does the preview need a browser installed?",
+      "a": "No. It uses the app's own engine (downloaded once, on demand) or the system's; your browsers are there to open the page in."
+    },
+    {
+      "q": "Can I turn scripts off?",
+      "a": "Yes, per page, from the preview's corner: the page reloads without them."
+    }
+  ],
+  "related": [
+    {
+      "slug": "http-client",
+      "title": "HTTP client",
+      "text": "Requests in .http files, run from the editor."
+    },
+    {
+      "slug": "php-ide",
+      "title": "PHP IDE",
+      "text": "Completion with type inference and refactoring."
+    },
+    {
+      "slug": "download",
+      "title": "Download",
+      "text": "For macOS, Windows and Linux."
+    }
+  ]
+}
