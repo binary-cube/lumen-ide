@@ -5,6 +5,29 @@ făcute se șterg.
 
 ## Următorul (cerut)
 
+- **HTML: `script` + Tab nu deschide tagurile (raportat 2026-12-04).** `style` urmat de Tab se
+  extinde corect în `<style></style>`, dar `script` + Tab nu face nimic. De văzut abrevierile
+  (emmet) și completarea HTML pentru `script`: probabil o regulă care îl tratează altfel (un
+  tag cu atribute așteptate, `src`) sau o completare care ia Tab-ul înaintea abrevierii.
+  Cu un test pentru `script`, `style` și alte taguri cu conținut brut.
+
+- **Navigarea din tastatură în zonele cu rânduri (cerut 2026-12-04, prioritate mare).** Arborele
+  proiectului pare să nu reacționeze la taste după un clic pe un rând. Regula, ca în orice
+  aplicație:
+  - un clic pe un rând dintr-o zonă (arbore, liste, panouri, tabele) îi dă focusul acelei
+    zone, iar tastele lucrează acolo: ↑ ↓ mută selecția, ← → închid și deschid folderele (← pe
+    un rând închis urcă la părinte), ↵ deschide, Home/End, Page Up/Down, scrisul caută după
+    nume, Esc iese;
+  - **cât e deschis un câmp** (un fișier sau folder nou, o redenumire, căutarea din panou),
+    focusul e al câmpului: ← → mută cursorul în text, ↵ confirmă, Esc renunță, iar arborele de
+    sub el nu primește nicio tastă;
+  - focusul se vede (inelul de focus al componentelor) și se mută cu Tab între părți.
+
+  **De făcut:** verificat în toate zonele (arborele proiectului, Git, baze de date, căutarea,
+  agenții, Task Manager, celelalte panouri și vederi cu rânduri), lipsurile puse prin
+  componentele comune (`tree`, `TreeList`, `Controls`, `data_grid`), nu reparate zonă cu
+  zonă, cu câte un test pe tastele fiecărei componente.
+
 - **Redimensionarea cu un fișier mare deschis, cu împachetarea pornită (raportat 2026-12-04,
   cu un profil): făcut, de verificat de utilizator.** Un JSON de 3 MB (58.000 de rânduri, 626
   mai late de 200 de caractere, cel mai lung 43.000), *Wrap* pornit: la o redimensionare rapidă
