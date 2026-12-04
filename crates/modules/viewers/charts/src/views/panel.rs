@@ -212,9 +212,8 @@ pub(crate) fn paint_panel(
     let side = px(KIND);
     let close =
         Rect::new((rect.max_x() - px(PAD) / 2.0 - side, y + (row - side) / 2.0), (side, side));
-    let spec_close = ButtonSpec::new(ButtonKind::Ghost)
-        .icon("close")
-        .hovered(pen.hover == Some(PanelHit::Close));
+    let spec_close =
+        ButtonSpec::new(ButtonKind::Ghost).icon("x").hovered(pen.hover == Some(PanelHit::Close));
     ds::button(
         &mut ui_components::ds::Pen { layer: pen.layer, text: pen.text, icons: pen.icons, ds: ctx },
         close,
