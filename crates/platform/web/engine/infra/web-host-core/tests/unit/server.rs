@@ -336,6 +336,8 @@ fn a_running_server_keeps_its_channel() {
     let mut app = App::connect(&channel);
     app.hello(PROTOCOL);
     drop(server);
+    // Its app gone too: on Windows a pipe's name lives while either end is open.
+    drop(app);
     assert!(channel.claim().unwrap().is_some(), "free again");
     let _ = std::fs::remove_dir_all(&channel.dir);
 }
@@ -448,6 +450,8 @@ fn an_ending_host_lets_its_apps_go_and_closes_new_connections() {
     assert!(since.elapsed() < Duration::from_secs(2), "at once");
     assert!(channel.claim().unwrap().is_none(), "still the ending host's");
     drop(server);
+    // Its app gone too: on Windows a pipe's name lives while either end is open.
+    drop(connected);
     assert!(channel.claim().unwrap().is_some(), "free once it's gone");
     let _ = std::fs::remove_dir_all(&channel.dir);
 }

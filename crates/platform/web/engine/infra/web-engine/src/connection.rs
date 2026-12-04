@@ -417,8 +417,9 @@ impl Connection {
 }
 
 /// A greeting given up on: its reader made to stop now rather than when (if) the host
-/// answers, so nothing of the connection stays (Unix: the socket shut; Windows: its blocked
-/// read cancelled until it ended, on a thread of its own).
+/// answers, so nothing of the connection stays (Unix: the socket shut; Windows: what waits
+/// on its pipe cancelled — opened overlapped, a thread's cancel can't reach it — and its
+/// reader's call too, until it ended, on a thread of its own).
 fn give_up(stream: &Stream, reader: std::thread::JoinHandle<()>) {
     #[cfg(unix)]
     {
@@ -428,7 +429,7 @@ fn give_up(stream: &Stream, reader: std::thread::JoinHandle<()>) {
     }
     #[cfg(windows)]
     {
-        let _ = stream;
+        crate::peer_windows::cancel_pipe(stream);
         cancel_later(vec![reader]);
     }
 }
