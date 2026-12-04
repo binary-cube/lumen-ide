@@ -128,6 +128,9 @@ pub enum Updated {
     Newer(String),
     /// The one installed is the newest there is for it.
     UpToDate,
+    /// The one installed is the newest for this app; a newer one waits for a newer app (it
+    /// speaks a newer protocol).
+    UpToDateForThisApp,
     /// None could be looked for or had: why.
     Failed(Failure),
 }
@@ -330,6 +333,9 @@ pub fn start() -> bool {
     kernel::work::run(THREAD, move || {
         let update = before.is_some();
         let done = run(Run { fetch: &*fetch, root: &root, stop: &stop, update });
+        // A newer engine only a newer app can use: said with "up to date".
+        let app_behind = done.as_ref().is_ok_and(|(_, behind)| *behind);
+        let done = done.map(|(status, _)| status);
         if let Err(e) = &done {
             tracing::info!(error = %e, update, "the web engine wasn't installed");
         }
@@ -340,7 +346,9 @@ pub fn start() -> bool {
             match (done, before) {
                 (Ok(status), Some(before)) => {
                     let newer = status.version().filter(|now| *now != before).map(str::to_owned);
-                    s.updated = Some(newer.map_or(Updated::UpToDate, Updated::Newer));
+                    let same =
+                        if app_behind { Updated::UpToDateForThisApp } else { Updated::UpToDate };
+                    s.updated = Some(newer.map_or(same, Updated::Newer));
                     s.status = status;
                 }
                 (Ok(status), None) => s.status = status,
@@ -378,8 +386,9 @@ struct Run<'a> {
     update: bool,
 }
 
-/// The newest package found and installed. What it is now.
-fn run(Run { fetch, root, stop, update }: Run<'_>) -> Result<Status, InstallError> {
+/// The newest package found and installed. What it is now, and whether a newer one waits for
+/// a newer app.
+fn run(Run { fetch, root, stop, update }: Run<'_>) -> Result<(Status, bool), InstallError> {
     let public = public_key();
     let ask = Ask {
         repository: kernel::brand::REPOSITORY,
@@ -390,13 +399,13 @@ fn run(Run { fetch, root, stop, update }: Run<'_>) -> Result<Status, InstallErro
     };
     let package = match super::newest(fetch, ask)? {
         Newest::Install(package) => package,
-        Newest::UpToDate { below_minimum } => {
+        Newest::UpToDate { below_minimum, app_behind } => {
             if below_minimum {
                 tracing::warn!(
                     "the web engine installed is older than the safe minimum, and nothing replaces it yet"
                 );
             }
-            return installed(root).ok_or(InstallError::NoPackage);
+            return installed(root).map(|s| (s, app_behind)).ok_or(InstallError::NoPackage);
         }
     };
     // Told at most every 1% (each tell wakes every follower).
@@ -420,7 +429,7 @@ fn run(Run { fetch, root, stop, update }: Run<'_>) -> Result<Status, InstallErro
     warm(&layout::program(&dir), stop);
     // What the new one replaced goes once nothing runs from it.
     layout::clean(root);
-    installed(root).ok_or(InstallError::NoPackage)
+    installed(root).map(|s| (s, false)).ok_or(InstallError::NoPackage)
 }
 
 /// The engine just installed started once, only to load its files and end (`--warm`): the

@@ -256,6 +256,12 @@ fn a_check_says_how_it_ended() {
     assert!(!told.checking && told.notification.is_none(), "told once");
     assert_eq!(told.tell(ended(Updated::UpToDate)), Telling::Nothing);
     told.checking = true;
+    // Up to date for this app only: a newer engine waits for a newer app, said so.
+    let for_app = shown(told.tell(ended(Updated::UpToDateForThisApp)));
+    assert_eq!(for_app.title, t("web_engine.up_to_date_title"));
+    let wanted = i18n::tr!("web_engine.up_to_date_for_app_detail", version = "1.2.3");
+    assert_eq!(for_app.detail.as_deref(), Some(wanted.as_str()));
+    told.checking = true;
     let newer = shown(told.tell(ended(Updated::Newer("1.2.4".into()))));
     assert_eq!(newer.title, t("web_engine.updated_title"));
     assert!(newer.detail.is_some_and(|d| d.contains("1.2.4")));

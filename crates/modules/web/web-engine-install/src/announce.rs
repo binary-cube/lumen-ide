@@ -188,11 +188,18 @@ pub(crate) fn checked(updated: Updated, status: &Status) -> Notification {
     match updated {
         Updated::Newer(version) => Notification::success(t("web_engine.updated_title"))
             .with_detail(tr!("web_engine.updated_detail", version = version.as_str())),
-        Updated::UpToDate => {
+        Updated::UpToDate | Updated::UpToDateForThisApp => {
             let up_to_date = Notification::info(t("web_engine.up_to_date_title"));
+            // A newer engine waits for a newer app: said, never "the newest there is".
+            let detail = if updated == Updated::UpToDateForThisApp {
+                "web_engine.up_to_date_for_app_detail"
+            } else {
+                "web_engine.up_to_date_detail"
+            };
             match status {
-                Status::Installed { version, .. } => up_to_date
-                    .with_detail(tr!("web_engine.up_to_date_detail", version = version.as_str())),
+                Status::Installed { version, .. } => {
+                    up_to_date.with_detail(tr!(detail, version = version.as_str()))
+                }
                 _ => up_to_date,
             }
         }

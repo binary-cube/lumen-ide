@@ -95,3 +95,14 @@ fn the_minimum_is_enforced_and_nothing_goes_back() {
     let kept = manifest.pick(wanted(&none_safe, Some("156.0.8078.100-1")));
     assert_eq!(kept, Pick::Current { below_minimum: true }, "kept, said unsafe");
 }
+
+/// A package for the same system speaking a newer protocol: an engine only a newer app can
+/// use (the up-to-date notice says so); another system's, or the same protocol's, isn't.
+#[test]
+fn a_newer_protocol_is_told() {
+    let (bytes, signature, public) = signed(&list());
+    let manifest = Manifest::read(&bytes, &signature, &public).unwrap();
+    assert!(manifest.newer_protocol("macos-arm64", 1), "157 speaks 2");
+    assert!(!manifest.newer_protocol("macos-arm64", 2), "none newer than 2");
+    assert!(!manifest.newer_protocol("linux-x64", 1), "linux has only protocol 1");
+}

@@ -74,6 +74,12 @@ impl Manifest {
 
     /// What to do for `wanted` (the system, the protocol, the versions refused here, the
     /// one installed).
+    /// It lists a package for `platform` speaking a newer protocol than `protocol`: an engine
+    /// only a newer app can use.
+    pub fn newer_protocol(&self, platform: &str, protocol: u32) -> bool {
+        self.packages.iter().any(|p| p.platform == platform && p.protocol > protocol)
+    }
+
     pub fn pick(&self, wanted: Wanted<'_>) -> Pick<'_> {
         let offers: Vec<Offer<'_>> = self
             .packages

@@ -113,8 +113,9 @@ pub enum Newest {
     /// This package is newer than the one installed (or none is).
     Install(Package),
     /// The one installed is the newest that fits (an update never goes back); `below_minimum`:
-    /// it's older than the list's safe minimum and nothing replaces it.
-    UpToDate { below_minimum: bool },
+    /// it's older than the list's safe minimum and nothing replaces it; `app_behind`: the list
+    /// has a newer one for this system, for a newer protocol — it needs a newer app.
+    UpToDate { below_minimum: bool, app_behind: bool },
 }
 
 /// What the signed list says for this system, speaking `ask.protocol`: the newest package
@@ -136,7 +137,10 @@ pub fn newest(fetch: &dyn Fetch, ask: Ask<'_>) -> Result<Newest, InstallError> {
     };
     match manifest.pick(wanted) {
         Pick::Install(package) => Ok(Newest::Install(package.clone())),
-        Pick::Current { below_minimum } => Ok(Newest::UpToDate { below_minimum }),
+        Pick::Current { below_minimum } => {
+            let app_behind = manifest.newer_protocol(platform, ask.protocol);
+            Ok(Newest::UpToDate { below_minimum, app_behind })
+        }
         Pick::Nothing => Err(InstallError::NoPackage),
     }
 }
