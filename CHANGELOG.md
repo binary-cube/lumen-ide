@@ -3,6 +3,29 @@
 What changed in each release of Lumen. The full notes of every release, with its downloads,
 are on the [releases page](https://github.com/binary-cube/lumen-ide/releases).
 
+## 1.0.0-beta.39 — 2026-12-05
+
+### New
+
+- **Keyboard navigation in every list and tree.** Click a row and the keys take over: ↑ ↓,
+  Home / End and Page Up / Down move; → opens a folder (or goes into it), ← closes it (or goes
+  up to its parent); ↵ opens the row (a folder opens or closes); letters search, or jump to a
+  name. In the project tree, the agents' sessions, Structure, the diagrams, the database
+  tree, Services, the Git log, the local history, the HTTP requests and the Task Manager.
+  While you type a new file's name or a rename, the keys stay in the field.
+- **You can see where the keys go.** The panel that has the keyboard is outlined finely in
+  your theme's accent.
+- **Tab** moves between a panel's search and its rows.
+- **PHP 8.6** in the PHP data; the web data (CSS, HTML, JavaScript) and SQLite's functions
+  brought up to date.
+
+### Fixed
+
+- In HTML, `script` + Tab now expands to `<script></script>`, like `style`; the other
+  standard elements that were missing expand too.
+- The web engine's "up to date" no longer says "the newest there is" to an older app when a
+  newer engine needs the app updated first.
+
 ## 1.0.0-beta.38 — 2026-12-04
 
 ### New
