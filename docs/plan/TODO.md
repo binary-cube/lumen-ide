@@ -15,12 +15,6 @@ făcute se șterg.
   **De lămurit cu cine a raportat:** ce agent și unde (terminal sau chat) nu găsea ce servere.
   Lipsă găsită: Cline nu are `mcp_setup` (serverul nostru nu i se poate configura dintr-un clic).
 
-- **HTML: `script` + Tab nu deschide tagurile (raportat 2026-12-04).** `style` urmat de Tab se
-  extinde corect în `<style></style>`, dar `script` + Tab nu face nimic. De văzut abrevierile
-  (emmet) și completarea HTML pentru `script`: probabil o regulă care îl tratează altfel (un
-  tag cu atribute așteptate, `src`) sau o completare care ia Tab-ul înaintea abrevierii.
-  Cu un test pentru `script`, `style` și alte taguri cu conținut brut.
-
 - **Navigarea din tastatură în zonele cu rânduri (cerut 2026-12-04, prioritate mare).** Arborele
   proiectului pare să nu reacționeze la taste după un clic pe un rând. Regula, ca în orice
   aplicație:

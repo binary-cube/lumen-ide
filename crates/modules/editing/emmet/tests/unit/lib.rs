@@ -52,3 +52,25 @@ fn an_expansion_past_the_limits_is_refused() {
     assert!(expand("ul>li*100", "", "  ").is_some_and(|t| t.matches("<li>").count() == 100));
     assert!(expand("lorem5", "", "  ").is_some());
 }
+
+/// An element expands from its name with Tab, those holding raw text too: `script` and
+/// `style` as their tag pair, a void one alone; one that is also a plain word (`var`,
+/// `data`) only inside an abbreviation; text-level ones stay on their parent's line.
+#[test]
+fn every_element_expands_by_its_name() {
+    assert_eq!(x("script"), "<script></script>");
+    assert_eq!(x("style"), "<style></style>");
+    assert_eq!(x("script:src"), r#"<script src=""></script>"#);
+    assert_eq!(x("wbr"), "<wbr>");
+    for tag in ["del", "ins", "kbd", "samp", "cite", "datalist", "ruby"] {
+        assert_eq!(x(tag), format!("<{tag}></{tag}>"), "{tag}");
+    }
+    let e = Emmet;
+    let r = e.expand("script", "", "  ").unwrap();
+    assert_eq!(&r.text[..r.cursor], "<script>", "the cursor between its tags");
+    for word in ["var", "data", "map", "menu", "search", "s", "q"] {
+        assert!(e.expand(&format!("let {word}"), "", "  ").is_none(), "{word}: a plain word stays");
+    }
+    assert_eq!(x("p>var"), "<p><var></var></p>");
+    assert_eq!(x("p>kbd{Ctrl}"), "<p><kbd>Ctrl</kbd></p>", "on its parent's line");
+}

@@ -78,6 +78,10 @@ pub(crate) fn extract(line: &str) -> Option<&str> {
     Some(abbreviation)
 }
 
+/// The elements a bare word expands to with Tab. Those that are also plain words of text or
+/// code (`data`, `var`, `map`, `menu`, `search`, `s`, `q`, `slot`, `track`, `meter`) are left
+/// out: they expand only in an abbreviation (`p>var`, `data[value]`), never a word at a line's
+/// end.
 pub(crate) const TAGS: &[&str] = &[
     "a",
     "abbr",
@@ -88,17 +92,23 @@ pub(crate) const TAGS: &[&str] = &[
     "audio",
     "b",
     "base",
+    "bdi",
+    "bdo",
     "blockquote",
     "body",
     "br",
     "button",
     "canvas",
     "caption",
+    "cite",
     "code",
     "col",
     "colgroup",
+    "datalist",
     "dd",
+    "del",
     "details",
+    "dfn",
     "dialog",
     "div",
     "dl",
@@ -118,12 +128,15 @@ pub(crate) const TAGS: &[&str] = &[
     "h6",
     "head",
     "header",
+    "hgroup",
     "hr",
     "html",
     "i",
     "iframe",
     "img",
     "input",
+    "ins",
+    "kbd",
     "label",
     "legend",
     "li",
@@ -142,6 +155,11 @@ pub(crate) const TAGS: &[&str] = &[
     "picture",
     "pre",
     "progress",
+    "rp",
+    "rt",
+    "ruby",
+    "samp",
+    "script",
     "section",
     "select",
     "small",
@@ -167,6 +185,7 @@ pub(crate) const TAGS: &[&str] = &[
     "u",
     "ul",
     "video",
+    "wbr",
 ];
 
 // Tags without a closing tag: HTML's one list.
@@ -176,7 +195,8 @@ use markup::VOID;
 pub(crate) const INLINE: &[&str] = &[
     "a", "abbr", "b", "br", "button", "code", "em", "i", "img", "input", "label", "mark", "small",
     "span", "strong", "sub", "sup", "u", "option", "td", "th", "li", "h1", "h2", "h3", "h4", "h5",
-    "h6", "p", "title", "dt", "dd",
+    "h6", "p", "title", "dt", "dd", "kbd", "cite", "q", "var", "samp", "del", "ins", "s", "dfn",
+    "bdi", "bdo", "data", "rp", "rt", "wbr",
 ];
 
 /// Aliases: (abbreviation, what it means).
