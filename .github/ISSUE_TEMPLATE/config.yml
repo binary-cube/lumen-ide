@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Questions and ideas
+    url: https://github.com/binary-cube/lumen-ide/discussions
+    about: Ask, share an idea, or show what you made.
+  - name: A security problem
+    url: https://github.com/binary-cube/lumen-ide/security/advisories/new
+    about: Report it privately, please.

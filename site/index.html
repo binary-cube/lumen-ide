@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lumen IDE — a fast, native code editor in Rust</title>
+<meta name="description" content="Lumen is a fast, native, GPU-rendered code editor and IDE written in Rust. PHP, JavaScript, TypeScript, HTML, CSS, SCSS, SQL, C/C++, Zig, Lua, Bash, YAML, Markdown; Laravel, Symfony, Yii, Vue, React, htmx; Git, SQL consoles, an HTTP client, a terminal and AI agents built in. Free and open source for macOS, Windows and Linux.">
+<meta name="keywords" content="code editor, IDE, PHP IDE, Rust editor, native editor, GPU editor, Laravel IDE, Symfony IDE, SQL client, HTTP client, open source IDE, lightweight IDE">
+<link rel="canonical" href="https://binary-cube.github.io/lumen-ide/">
+<link rel="icon" type="image/png" href="app-icon-256.png">
+<meta name="theme-color" content="#15131c">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Lumen IDE">
+<meta property="og:title" content="Lumen IDE — a fast, native code editor in Rust">
+<meta property="og:description" content="GPU-rendered, built from small modules, light on memory. PHP, the web and many more languages, with Git, databases, HTTP and AI agents built in.">
+<meta property="og:url" content="https://binary-cube.github.io/lumen-ide/">
+<meta property="og:image" content="https://binary-cube.github.io/lumen-ide/og.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Lumen IDE — a fast, native code editor in Rust">
+<meta name="twitter:description" content="GPU-rendered, modular, light on memory. PHP, the web and many more languages; Git, databases, HTTP and AI agents built in.">
+<meta name="twitter:image" content="https://binary-cube.github.io/lumen-ide/og.png">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  "name": "Lumen",
+  "alternateName": "Lumen IDE",
+  "applicationCategory": "DeveloperApplication",
+  "operatingSystem": "macOS, Windows, Linux",
+  "description": "A fast, native, GPU-rendered code editor and IDE written in Rust, built from modules: PHP, JavaScript, TypeScript, HTML, CSS, SQL and more, with Git, SQL consoles, an HTTP client, a terminal and AI agents built in.",
+  "url": "https://binary-cube.github.io/lumen-ide/",
+  "downloadUrl": "https://github.com/binary-cube/lumen-ide/releases/latest",
+  "softwareVersion": "1.0.0-beta.36",
+  "license": "https://opensource.org/licenses/MIT",
+  "image": "https://binary-cube.github.io/lumen-ide/og.png",
+  "screenshot": "https://binary-cube.github.io/lumen-ide/screenshots/editor-dark.png",
+  "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+  "author": { "@type": "Organization", "name": "Binary Cube", "url": "https://github.com/binary-cube" }
+}
+</script>
+<style>
+:root {
+  --bg: #fbfaff; --surface: #ffffff; --text: #1d1a26; --muted: #5d5870; --line: #e6e2f0;
+  --accent: #c2410c; --accent-soft: #fde7dc; --code: #f3f0fa;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #121019; --surface: #1b1824; --text: #ece9f5; --muted: #a39db6; --line: #2c2838;
+    --accent: #ff8a5c; --accent-soft: #3a2119; --code: #221e2d;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #121019; --surface: #1b1824; --text: #ece9f5; --muted: #a39db6; --line: #2c2838;
+  --accent: #ff8a5c; --accent-soft: #3a2119; --code: #221e2d;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0; background: var(--bg); color: var(--text);
+  font: 17px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Ubuntu, sans-serif;
+}
+a { color: var(--accent); text-decoration: none; }
+a:hover { text-decoration: underline; }
+.wrap { max-width: 1120px; margin: 0 auto; padding: 0 16px; }
+header.top { display: flex; align-items: center; justify-content: space-between; padding: 18px 0; }
+.brand { display: flex; align-items: center; gap: 10px; font-weight: 700; color: var(--text); }
+.brand img { width: 32px; height: 32px; border-radius: 8px; }
+nav a { color: var(--muted); margin-left: 20px; font-size: 15px; }
+.hero { text-align: center; padding: 56px 0 32px; }
+.hero img.icon { width: 112px; height: 112px; border-radius: 26px; }
+h1 { font-size: clamp(34px, 6vw, 56px); line-height: 1.1; margin: 20px 0 14px; letter-spacing: -0.02em; }
+.lead { font-size: clamp(18px, 2.4vw, 21px); color: var(--muted); max-width: 720px; margin: 0 auto 28px; }
+.buttons { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
+.btn { display: inline-block; padding: 12px 22px; border-radius: 10px; font-weight: 600; }
+.btn.primary { background: var(--accent); color: #fff; }
+.btn.secondary { border: 1px solid var(--line); color: var(--text); background: var(--surface); }
+.btn:hover { text-decoration: none; filter: brightness(1.06); }
+.note { color: var(--muted); font-size: 14px; margin-top: 14px; }
+.shot { margin: 40px auto 0; border-radius: 14px; overflow: hidden; border: 1px solid var(--line);
+  box-shadow: 0 24px 60px rgba(20, 10, 40, 0.25); }
+.shot img { display: block; width: 100%; height: auto; }
+section { padding: 56px 0 8px; }
+h2 { font-size: clamp(26px, 4vw, 34px); letter-spacing: -0.01em; margin: 0 0 8px; }
+.sub { color: var(--muted); margin: 0 0 28px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 20px; }
+.card h3 { margin: 0 0 6px; font-size: 18px; }
+.card p { margin: 0; color: var(--muted); font-size: 15.5px; }
+.pills { display: flex; flex-wrap: wrap; gap: 8px; }
+.pill { background: var(--code); border: 1px solid var(--line); border-radius: 999px; padding: 4px 12px; font-size: 14.5px; }
+.pill.fw { background: var(--accent-soft); }
+.feature { display: grid; grid-template-columns: 1fr 1.4fr; gap: 28px; align-items: center; margin: 36px 0; }
+.feature img { width: 100%; height: auto; border-radius: 10px; border: 1px solid var(--line); }
+.feature ul { margin: 0; padding-left: 20px; color: var(--muted); }
+.feature li { margin: 6px 0; }
+.feature li b { color: var(--text); font-weight: 600; }
+@media (max-width: 760px) { .feature { grid-template-columns: 1fr; } nav a.hide { display: none; } }
+code { background: var(--code); padding: 2px 6px; border-radius: 6px; font-size: 0.92em; }
+footer { border-top: 1px solid var(--line); margin-top: 64px; padding: 28px 0 40px; color: var(--muted); font-size: 14.5px; }
+footer .wrap { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <a class="brand" href="./"><img src="app-icon-256.png" alt="">Lumen</a>
+    <nav>
+      <a class="hide" href="#features">Features</a>
+      <a class="hide" href="#languages">Languages</a>
+      <a href="https://github.com/binary-cube/lumen-ide">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <div class="hero">
+      <img class="icon" src="app-icon-256.png" alt="Lumen's icon: a samurai cat before a red moon">
+      <h1>A fast, native code editor,<br>written in Rust</h1>
+      <p class="lead">Lumen is a GPU-rendered IDE built from small modules. It brings deep tooling for PHP, the web and many more languages, with Git, databases, an HTTP client, a terminal and AI agents built in, and it starts fast and stays light on memory.</p>
+      <div class="buttons">
+        <a class="btn primary" href="https://github.com/binary-cube/lumen-ide/releases/latest">Download</a>
+        <a class="btn secondary" href="https://github.com/binary-cube/lumen-ide">Source on GitHub</a>
+      </div>
+      <p class="note">Free and open source (MIT) · macOS (Apple Silicon), Windows, Linux · in beta, updates itself</p>
+      <div class="shot">
+        <picture>
+          <source media="(prefers-color-scheme: light)" srcset="screenshots/editor-light.png">
+          <img src="screenshots/editor-dark.png" width="3200" height="2000" alt="Lumen with a PHP file open, the project's tree on the left">
+        </picture>
+      </div>
+    </div>
+
+    <section id="why">
+      <h2>Why Lumen</h2>
+      <p class="sub">The depth of a full IDE, with the start-up time and memory use of a native app.</p>
+      <div class="grid">
+        <div class="card"><h3>Native and GPU-rendered</h3><p>Rust and wgpu (Metal, DirectX 12, Vulkan), with its own text layout and UI. No web view for the interface and no runtime to start.</p></div>
+        <div class="card"><h3>Never blocks the window</h3><p>Disk, Git, network, processes and parsing run on background workers. A frame is drawn only when something changes.</p></div>
+        <div class="card"><h3>Built from modules</h3><p>Every feature is a module, loaded the first time it's needed and released when it's not. You can turn modules on and off without restarting.</p></div>
+        <div class="card"><h3>Measured</h3><p>Memory, CPU and GPU have budgets, and the built-in Task Manager shows what each part of the app costs, live.</p></div>
+        <div class="card"><h3>Private by design</h3><p>No telemetry. Nothing about how you use it leaves your machine, and secrets stay in the system's keychain.</p></div>
+        <div class="card"><h3>Made by people, with the power of AI</h3><p>Written with AI coding agents, guided, reviewed and tested by a human. Every change passes the same gate: formatting, Clippy on two platforms, the tests and the architecture's rules.</p></div>
+        <div class="card"><h3>Big files, smooth</h3><p>Multi-megabyte files open, wrap and scroll smoothly; resizing re-wraps only what's on screen.</p></div>
+      </div>
+    </section>
+
+    <section id="languages">
+      <h2>Languages and frameworks</h2>
+      <p class="sub">Each one is highlighted and folded, and most have a language server behind them, downloaded the first time you need it.</p>
+      <div class="pills">
+        <span class="pill">PHP</span><span class="pill">JavaScript</span><span class="pill">TypeScript</span><span class="pill">HTML</span><span class="pill">CSS</span><span class="pill">SCSS</span><span class="pill">SQL</span><span class="pill">C / C++</span><span class="pill">Zig</span><span class="pill">Lua</span><span class="pill">Bash</span><span class="pill">JSON</span><span class="pill">YAML</span><span class="pill">TOML</span><span class="pill">Markdown</span><span class="pill">Dockerfile</span><span class="pill">Blade</span><span class="pill">Twig</span><span class="pill">.env</span><span class="pill">.http</span>
+        <span class="pill fw">Laravel</span><span class="pill fw">Symfony</span><span class="pill fw">Yii</span><span class="pill fw">Vue</span><span class="pill fw">React</span><span class="pill fw">htmx</span>
+      </div>
+    </section>
+
+    <section id="features">
+      <h2>Everything around the code</h2>
+      <div class="feature">
+        <div><h3>Code intelligence</h3><ul>
+          <li><b>Its own PHP engine:</b> completion with type inference, go to definition, usages, hierarchy, signatures, inlay hints and diagnostics. Its data is generated from every PHP version.</li>
+          <li><b>Web data</b> for CSS, HTML and JavaScript completion and docs.</li>
+          <li><b>Refactoring:</b> rename, move and change signature, with a preview of every change.</li>
+        </ul></div>
+        <img src="screenshots/php-completion.png" width="3200" height="2000" loading="lazy" alt="PHP completion inferred from an expression's type">
+      </div>
+      <div class="feature">
+        <div><h3>Databases</h3><ul>
+          <li><b>SQL consoles</b> for SQLite, PostgreSQL and MySQL / MariaDB, with schema-aware completion and a grid you can edit, filter and export.</li>
+          <li><b>Query profiles:</b> the plan as a tree, a diagram or a flame graph, with the index that would help.</li>
+          <li><b>Relations:</b> tables and keys as a diagram.</li>
+        </ul></div>
+        <img src="screenshots/sql-console.png" width="3200" height="2000" loading="lazy" alt="An SQL console and its result grid">
+      </div>
+      <div class="feature">
+        <div><h3>Git, HTTP, terminal</h3><ul>
+          <li><b>Git:</b> log and branches, commit, diff and merge, blame, and a file's history.</li>
+          <li><b>HTTP client:</b> <code>.http</code> files with environments, scripts and a visual editor.</li>
+          <li><b>Terminal</b> in tabs or at the bottom; <b>remote projects</b> over SFTP / FTP; <b>local history</b>; compare and merge.</li>
+        </ul></div>
+        <img src="screenshots/git-log.png" width="3200" height="2000" loading="lazy" alt="The Git log">
+      </div>
+      <div class="feature">
+        <div><h3>AI agents</h3><ul>
+          <li><b>Agent sessions</b> beside the project: search, star, rename, and continue them in a terminal tab.</li>
+          <li><b>An MCP server</b> (off until you turn it on): your agents can see the open files and the selection.</li>
+        </ul></div>
+        <img src="screenshots/agent-sessions.png" width="3200" height="2000" loading="lazy" alt="The project's agent sessions beside the code">
+      </div>
+      <div class="feature">
+        <div><h3>Made to be seen</h3><ul>
+          <li><b>Themes and a theme studio</b>, with seasonal decorations and effects.</li>
+          <li><b>Diagrams</b> (draw.io files and class diagrams), Markdown, and image and CSV viewers.</li>
+          <li><b>Task Manager:</b> what each part of the app and each program it started costs.</li>
+        </ul></div>
+        <img src="screenshots/theme-studio.png" width="3200" height="2000" loading="lazy" alt="The theme studio">
+      </div>
+    </section>
+
+    <section id="download">
+      <h2>Get Lumen</h2>
+      <p class="sub">Download the file for your system from the <a href="https://github.com/binary-cube/lumen-ide/releases/latest">latest release</a>. After that, Lumen tells you when a new version is out and installs it when you choose.</p>
+      <div class="grid">
+        <div class="card"><h3>macOS</h3><p>Apple Silicon: <code>*-macos-arm64.zip</code>. Drag the app into Applications.</p></div>
+        <div class="card"><h3>Windows</h3><p>x64: the installer <code>*-windows-x64-setup.exe</code>, or the <code>.zip</code> with just the program.</p></div>
+        <div class="card"><h3>Linux</h3><p>x86_64: <code>*-linux-x86_64.tar.gz</code>.</p></div>
+      </div>
+    </section>
+  </main>
+</div>
+<footer>
+  <div class="wrap">
+    <span>Lumen · MIT license · made by people at Binary Cube, with the power of AI</span>
+    <span><a href="https://github.com/binary-cube/lumen-ide">GitHub</a> · <a href="https://github.com/binary-cube/lumen-ide/blob/main/CHANGELOG.md">Changelog</a> · <a href="https://github.com/binary-cube/lumen-ide/discussions">Discussions</a> · <a href="https://github.com/binary-cube/lumen-ide/issues">Issues</a></span>
+  </div>
+</footer>
+</body>
+</html>

@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://binary-cube.github.io/lumen-ide/sitemap.xml

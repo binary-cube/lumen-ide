@@ -1,0 +1,49 @@
+# The project's site (site/), published to GitHub Pages: the page, its sitemap and the
+# pictures it shows (the README's screenshots and the app's icon, copied, not duplicated in
+# the repository).
+name: Site
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "site/**"
+      - "docs/screenshots/**"
+      - "assets/app-icon-256.png"
+      - ".github/workflows/pages.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: The site, with its pictures
+        run: |
+          mkdir -p _site/screenshots
+          cp -R site/. _site/
+          cp docs/screenshots/*.png _site/screenshots/
+          cp assets/app-icon-256.png _site/
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

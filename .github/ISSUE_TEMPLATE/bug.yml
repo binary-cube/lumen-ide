@@ -1,0 +1,40 @@
+name: Bug report
+description: Something doesn't work as it should
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How to make it happen again
+      placeholder: |
+        1. Open a project with …
+        2. …
+  - type: input
+    id: version
+    attributes:
+      label: Lumen's version
+      description: From the About window.
+      placeholder: 1.0.0-beta.36
+    validations:
+      required: true
+  - type: dropdown
+    id: system
+    attributes:
+      label: System
+      options: [macOS, Windows, Linux]
+    validations:
+      required: true
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else
+      description: >
+        A screenshot, the log's lines (Help › Reveal Log Folder), or for speed and memory a
+        profile (Record a Profile, above the Task Manager: anonymous figures only).
