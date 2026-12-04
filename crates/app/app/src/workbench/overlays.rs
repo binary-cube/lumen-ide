@@ -367,14 +367,14 @@ impl Workbench {
         {
             return Some(Tip::new(*rect, item.tooltip.clone()));
         }
-        // A module's corner button over the file's text: its tooltip, its command's shortcut.
-        if let Some((rect, corner)) =
-            self.tabs.get(self.active).and_then(|t| t.corner.iter().find(|(r, _)| r.contains(p)))
-        {
-            return Some(
-                Tip::new(*rect, i18n::t(corner.tooltip_key))
-                    .with_shortcut(crate::commands::shortcut_label(corner.command)),
-            );
+        // A module's corner button over the file's text: its row's label (a browser), or its
+        // tooltip and its command's shortcut.
+        if let Some(hit) = self.corner_at(p) {
+            return Some(match &hit.row {
+                Some(row) => Tip::new(hit.rect, row.label.clone()),
+                None => Tip::new(hit.rect, i18n::t(hit.corner.tooltip_key))
+                    .with_shortcut(crate::commands::shortcut_label(hit.corner.command)),
+            });
         }
         // A side panel's header button: its tooltip.
         if let Some((rect, tooltip)) = self.side_button_at(p) {

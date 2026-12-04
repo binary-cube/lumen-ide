@@ -27,6 +27,10 @@ pub const PAGES: [&str; 3] = ["html", "htm", "xhtml"];
 /// The menu rows' id.
 const LISTED: &str = "web_browsers.open_in";
 
+/// The corner's command when it shows no browser of its own (never run: its rows are).
+const OPEN_DEFAULT: command_model::CommandId =
+    command_model::CommandId("web_browsers.open_default");
+
 static MANIFEST: ModuleManifest = ModuleManifest {
     id: ModuleId::new_static("system.web-browsers"),
     name: "Web Browsers",
@@ -58,6 +62,16 @@ impl Module for WebBrowsersModule {
         for (name, svg) in icons::MARKS {
             ctx.contribute(languages::IconSvg { name, svg });
         }
+        // In a page's corner: each browser, its mark, a click opening the page in it.
+        ctx.contribute(workbench_model::FileCornerContribution {
+            id: "web_browsers.corner",
+            extensions: &PAGES,
+            icon: "globe",
+            tooltip_key: "web_browsers.default",
+            command: OPEN_DEFAULT,
+            menu: None,
+            rows: Some(Arc::new(menu::OpenIn(Arc::clone(&known)))),
+        });
         ctx.contribute(ListedMenuItems {
             id: LISTED,
             icon: Some("globe"),

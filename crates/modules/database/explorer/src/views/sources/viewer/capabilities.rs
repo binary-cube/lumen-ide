@@ -49,6 +49,11 @@ impl ui_components::Upkeep for SourcesView {
     fn is_loading(&self) -> bool {
         self.editor.is_none() || self.tester.probe() == Probe::Running
     }
+
+    /// A list appearing (its dropdown's).
+    fn is_animating(&self) -> bool {
+        self.picker.is_animating()
+    }
 }
 
 impl ui_components::TextEditing for SourcesView {

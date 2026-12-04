@@ -53,7 +53,7 @@ impl ui_components::Upkeep for ChartFileView {
     }
 
     fn is_animating(&self) -> bool {
-        self.pane.animating()
+        self.pane.animating() || self.picker.is_animating()
     }
 }
 

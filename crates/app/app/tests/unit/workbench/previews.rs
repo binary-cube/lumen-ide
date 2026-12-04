@@ -110,3 +110,63 @@ fn a_view_s_corner_buttons_run_its_commands_and_menus() {
     assert_eq!(*commands.lock().unwrap(), ["sample.toggle", "sample.choose"], "told first");
     assert!(wb.context_menu.is_open(), "then its menu under it");
 }
+
+/// A file's corner rows (a module's: the browsers), kept as run.
+#[derive(Default)]
+struct Browsers(std::sync::Mutex<Vec<String>>);
+
+impl workbench_model::MenuList for Browsers {
+    fn rows(
+        &self,
+        _: &dyn workbench_model::WorkbenchHost,
+        _: &workbench_model::ActionContext,
+    ) -> Vec<workbench_model::ListedRow> {
+        vec![workbench_model::ListedRow {
+            label: "One".into(),
+            argument: "one".into(),
+            icon: Some("globe"),
+        }]
+    }
+
+    fn run(&self, _: &mut dyn workbench_model::WorkbenchHost, argument: &str) -> bool {
+        self.0.lock().unwrap().push(argument.to_owned());
+        false
+    }
+}
+
+/// A preview's bar shows the file's corner buttons too, after its own: a click runs their row.
+#[test]
+fn a_preview_s_bar_shows_the_file_s_corner_too() {
+    let scratch = kernel::Scratch::new("previews-file-corner");
+    let file = scratch.path().join("a.page");
+    std::fs::write(&file, "<p>hi</p>").expect("written");
+    let (mut support, _) = crate::modules::load(&extensions::ModuleSelection::default());
+    support.viewers.push(Arc::new(OnRequest::default()));
+    let browsers = Arc::new(Browsers::default());
+    support.file_corners = vec![workbench_model::FileCornerContribution {
+        id: "sample.browsers",
+        extensions: &["page"],
+        icon: "globe",
+        tooltip_key: "sample.tip",
+        command: command_model::CommandId("sample.none"),
+        menu: None,
+        rows: Some(browsers.clone()),
+    }];
+    let mut wb = Workbench::new(Arc::new(support), Ports::local());
+    wb.forget_projects();
+    wb.resize(PhysicalSize::new(1200, 800), 1.0);
+    wb.open_file(&file).expect("opened");
+    assert!(wb.show_preview("sample-preview"));
+    let mut text = TextSystem::new();
+    wb.paint(&mut text, &mut render_api::Scene::default());
+    let viewer_buttons = wb.tabs[wb.active].viewer.as_ref().expect("the view").corner.len();
+    let hit = wb.tabs[wb.active].corner.first().cloned().expect("the file's button in the bar");
+    let last_own =
+        wb.tabs[wb.active].viewer.as_ref().and_then(|v| v.corner.last()).map(|(r, _)| *r);
+    assert!(
+        last_own.is_none_or(|r| r.max_x() <= hit.rect.min_x() + 0.5),
+        "after the view's own ({viewer_buttons})"
+    );
+    wb.mouse_down(&mut text, (hit.rect.center(), 1), (false, false, false));
+    assert_eq!(*browsers.0.lock().unwrap(), ["one"]);
+}

@@ -157,6 +157,10 @@ impl ConsentView {
 }
 
 impl Viewer for ConsentView {
+    fn upkeep(&self) -> Option<&dyn ui_components::Upkeep> {
+        Some(self)
+    }
+
     fn text_editing(&self) -> Option<&dyn ui_components::TextEditing> {
         Some(self)
     }
@@ -254,3 +258,10 @@ mod paint;
 #[cfg(test)]
 #[path = "../../tests/unit/views/consent.rs"]
 mod tests;
+
+impl ui_components::Upkeep for ConsentView {
+    /// Its length's list appearing.
+    fn is_animating(&self) -> bool {
+        self.picker.is_animating()
+    }
+}

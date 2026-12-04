@@ -334,6 +334,19 @@ Zece găsite, nouă reparate:
 termină căutarea (~0,7 s) și nu se reface singur cât e deschis. Căutarea pornește deja la
 clicul pe ochi, iar lista e ținută 5 minute.
 
+## Afișarea, schimbată la cerere (2026-12-04)
+
+Nimic șters, doar ce se vede:
+- **Colțul unui `.html`:** browserele, ca iconițe (ca în model), fără ochi. Le pune modulul de
+  browsere (`FileCornerContribution::rows`: rândurile unei liste arătate ca butoane, fiecare cu
+  iconița și numele în tooltip; un clic deschide pagina în el).
+- **Bara unei previzualizări:** Editor · Split · Preview, ↻, scripturile, apoi aceleași
+  browsere (butoanele colțului fișierului, puse de aplicație după ale vederii). Dropdown-urile
+  motorului și „Deschide în ▾” nu mai apar, dar codul lor rămâne.
+- **Previzualizarea internă:** „Deschide în › Previzualizează aici · motorul aplicației /
+  sistemului” (meniul tabului și al editorului) și „Previzualizează pagina” din paletă. O
+  alegere de motor din meniu e urmată și de o previzualizare deja deschisă.
+
 ## Lăsat (după 112g)
 
 - **Reîncărcarea la schimbarea altor fișiere din folder:** hotărât să nu fie automată (cerut):

@@ -180,6 +180,12 @@ impl Picker {
         self.scroll != before
     }
 
+    /// It moves now (open, appearing): its host asks for frames while it does (else it stays
+    /// half drawn until something else draws).
+    pub fn is_animating(&self) -> bool {
+        self.open && self.appear.animating()
+    }
+
     /// A frame when its scrollbar next fades.
     pub fn next_frame(&self) -> Option<std::time::Instant> {
         let appearing = (self.open && self.appear.animating()).then(kernel::time::now);

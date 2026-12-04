@@ -30,11 +30,14 @@ button never show at the same time (the file's buttons show only while the tab h
   (`InTab::corner` → `CornerItem { id, button, tooltip }`). A click is the view's command
   (`Viewer::command(id)`), what it asks done first (a question to the host for what its menu
   will list); a button with `menu` then opens its rows under it (`InTab::corner_menu(id)`).
+- **After a preview's own, the file's** (the app): the same buttons a text file's tab shows
+  (below), so a page's browsers stay in reach while it's previewed.
 - **A text file's tab without a view** (the app, for a module): the buttons of every
   `FileCornerContribution` whose extensions the file has: its icon, its tooltip (with its
   command's shortcut), its command on a click; with `menu` (a `MenuList`), the command first,
-  then its rows for the active file under it, a row run by the list. Nothing of the module is
-  made for it.
+  then its rows for the active file under it, a row run by the list; with `rows`, its list's
+  rows shown as buttons of their own (each its icon, its label as its tooltip: a page's
+  browsers). Nothing of the module is made for it.
 
 ## Where it stands
 

@@ -58,16 +58,16 @@ fn a_failed_page_and_a_link_out() {
     assert_eq!(view.preview.state(), PageState::Shown, "the engine came: shown");
 }
 
-/// Its corner: the engine ▾, the scripts (lit while on), "Open In ▾"; a menu's button asks the
-/// host first. The engine's rows: one missing here greyed out, the one shown checked. "Open
+/// Its corner: ↻ and the scripts (lit while on); the engine's and "Open In"'s menus, kept for
+/// a button showing them, ask the host first. The engine's rows: one missing here greyed out, the one shown checked. "Open
 /// In": the default marked, no row doubling it; while they're looked for, a greyed row.
 #[test]
 fn its_corner_and_menus() {
     let mut view = view("/a.html");
     let corner = view.corner();
     let ids: Vec<&str> = corner.iter().map(|c| c.id).collect();
-    assert_eq!(ids, [RELOAD, ENGINE, SCRIPTS, OPEN_IN]);
-    assert!(corner[1].button.menu && corner[2].button.on && corner[3].button.menu);
+    assert_eq!(ids, [RELOAD, SCRIPTS], "its own: the browsers follow, the file's corner's");
+    assert!(corner[1].button.on);
     let before = view.web_page().expect("a page").id;
     assert!(view.command(RELOAD));
     assert_ne!(view.web_page().expect("a page").id, before, "reloaded: made again");
@@ -172,4 +172,22 @@ fn a_save_while_falling_asleep_keeps_it_awake() {
     ui_components::FileView::set_unsaved(&mut view, true);
     ui_components::FileView::set_unsaved(&mut view, false);
     assert!(matches!(view.sleep.slumber(), Slumber::Awake), "made again: awake");
+}
+
+/// An engine chosen for its page elsewhere (the tab's "Open In ›") is followed at its poll:
+/// its page made again by it.
+#[test]
+fn an_engine_chosen_elsewhere_is_followed() {
+    let chosen = Chosen::default();
+    let mut view = HtmlPreview::new(std::path::Path::new("/a.html"), Arc::clone(&chosen));
+    view.area = Rect::new((0.0, 0.0), (400.0, 300.0));
+    let id = view.web_page().expect("a page").id;
+    kernel::sync::Locked::locked(&*chosen)
+        .entry(std::path::PathBuf::from("/a.html"))
+        .or_default()
+        .engine = EngineChoice::System;
+    view.poll();
+    let page = view.web_page().expect("a page");
+    assert_eq!(page.engine, WebEngine::System);
+    assert_ne!(page.id, id);
 }

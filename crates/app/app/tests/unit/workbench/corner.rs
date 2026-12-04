@@ -8,6 +8,7 @@ const SAMPLE: workbench_model::FileCornerContribution = workbench_model::FileCor
     tooltip_key: "sample.corner_tip",
     command: command_model::CommandId("sample.corner_open"),
     menu: None,
+    rows: None,
 };
 
 fn workbench() -> Workbench {
@@ -35,8 +36,9 @@ fn a_file_s_corner_button_runs_its_module_s_command() {
     let mut text = TextSystem::new();
     open(&mut wb, "page.html");
     wb.paint(&mut text, &mut render_api::Scene::default());
-    let (rect, corner) = wb.tabs[wb.active].corner.first().cloned().expect("the button drawn");
-    assert_eq!(corner.id, SAMPLE.id);
+    let hit = wb.tabs[wb.active].corner.first().cloned().expect("the button drawn");
+    let rect = hit.rect;
+    assert_eq!(hit.corner.id, SAMPLE.id);
     let tip = wb.tooltip_at(rect.center()).expect("its tooltip");
     assert_eq!(tip.label, i18n::t(SAMPLE.tooltip_key));
     let clicked = wb.mouse_down(&mut text, (rect.center(), 1), (false, false, false));
@@ -90,10 +92,31 @@ fn a_corner_button_s_menu_opens_and_runs_its_rows() {
     let mut text = TextSystem::new();
     open(&mut wb, "page.html");
     wb.paint(&mut text, &mut render_api::Scene::default());
-    let (rect, _) = wb.tabs[wb.active].corner.first().cloned().expect("the button drawn");
+    let rect = wb.tabs[wb.active].corner.first().map(|h| h.rect).expect("the button drawn");
     let clicked = wb.mouse_down(&mut text, (rect.center(), 1), (false, false, false));
     assert!(matches!(clicked, MouseResult::Redraw), "{clicked:?}");
     assert!(wb.context_menu.is_open(), "its menu under it");
     assert_eq!(wb.run_listed(&corner.row_id("page.html")), Some(false));
     assert_eq!(*rows.0.lock().unwrap(), ["page.html"]);
+}
+
+/// A corner showing its list's rows as buttons: one per row, each its row's icon and label;
+/// a click runs that row.
+#[test]
+fn a_corner_s_rows_are_buttons_of_their_own() {
+    let rows = Arc::new(Rows::default());
+    let corner = workbench_model::FileCornerContribution { rows: Some(rows.clone()), ..SAMPLE };
+    let (mut support, _) = crate::modules::load(&extensions::ModuleSelection::default());
+    support.file_corners = vec![corner];
+    let mut wb = Workbench::new(Arc::new(support), Ports::local());
+    wb.forget_projects();
+    wb.resize(PhysicalSize::new(1200, 800), 1.0);
+    let mut text = TextSystem::new();
+    open(&mut wb, "page.html");
+    wb.paint(&mut text, &mut render_api::Scene::default());
+    let hit = wb.tabs[wb.active].corner.first().cloned().expect("its row's button");
+    assert_eq!(hit.row.as_ref().map(|r| r.label.as_str()), Some("Show"));
+    assert_eq!(wb.tooltip_at(hit.rect.center()).map(|t| t.label).as_deref(), Some("Show"));
+    wb.mouse_down(&mut text, (hit.rect.center(), 1), (false, false, false));
+    assert_eq!(*rows.0.lock().unwrap(), ["page.html"], "its row run");
 }

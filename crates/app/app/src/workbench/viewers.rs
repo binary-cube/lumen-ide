@@ -566,10 +566,10 @@ fn is_view_of(t: &Tab, extension: &str) -> bool {
 /// The tab's viewer (image, preview) and, for previews, the Editor / Split / Preview
 /// switcher in the top-right corner.
 pub(super) fn paint_viewer(
-    (v, doc): (&mut TabViewer, &Document),
+    (v, doc, extra): (&mut TabViewer, &Document, &[ui_workbench::corner_bar::CornerButton]),
     ((area, text_area), scale): ((Rect, Rect), f32),
     (painter, waker): (ui_workbench::Painter<'_>, Option<Arc<dyn Fn() + Send + Sync>>),
-) {
+) -> Vec<Rect> {
     let ui_workbench::Painter { text, scene, palette, icons } = painter;
     let px = |x: f32| (x * scale).round();
     if v.viewer_visible() {
@@ -622,7 +622,7 @@ pub(super) fn paint_viewer(
     v.toggles.clear();
     v.corner.clear();
     if v.kind != ui_workbench::ViewerKind::Preview {
-        return;
+        return Vec::new();
     }
     let modes = [
         (ViewMode::Editor, "view-editor"),
@@ -640,6 +640,8 @@ pub(super) fn paint_viewer(
         })
         .collect();
     buttons.extend(items.iter().map(|item| item.button));
+    // Then the file's own corner buttons (the browsers): the caller keeps where they went.
+    buttons.extend_from_slice(extra);
     // Split: in the text's half's corner (a page the system draws goes over anything the app
     // draws in its own half).
     // Split: in the text's own area's corner (a page the system draws goes over anything the
@@ -648,7 +650,8 @@ pub(super) fn paint_viewer(
     let painter = ui_workbench::Painter { text, scene, palette, icons };
     let mut rects = ui_workbench::corner_bar::paint((corner, scale), &buttons, painter).into_iter();
     v.toggles = rects.by_ref().zip(modes.map(|(mode, _)| mode)).collect();
-    v.corner = rects.zip(items).collect();
+    v.corner = rects.by_ref().zip(items).collect();
+    rects.collect()
 }
 
 #[cfg(test)]

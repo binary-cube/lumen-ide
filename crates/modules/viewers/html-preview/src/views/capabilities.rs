@@ -20,17 +20,15 @@ impl ui_components::InTab for HtmlPreview {
         id == ui_components::sleep::WAKE_ACTION
     }
 
+    /// Its own buttons: ↻ and the scripts. The browsers follow them (the file's corner, shown
+    /// by the app after a view's own); the engine is chosen from the tab's "Open In ›". The
+    /// engine's and "Open In"'s menus stay ready for a button showing them.
     fn corner(&self) -> Vec<CornerItem> {
         vec![
             CornerItem {
                 id: RELOAD,
                 button: CornerButton { icon: "refresh", ..Default::default() },
                 tooltip: i18n::t("html_preview.reload"),
-            },
-            CornerItem {
-                id: ENGINE,
-                button: CornerButton { icon: "cpu", menu: true, ..Default::default() },
-                tooltip: i18n::t("html_preview.engine"),
             },
             CornerItem {
                 id: SCRIPTS,
@@ -44,11 +42,6 @@ impl ui_components::InTab for HtmlPreview {
                 } else {
                     "html_preview.scripts_off"
                 }),
-            },
-            CornerItem {
-                id: OPEN_IN,
-                button: CornerButton { icon: "arrow-up-right", menu: true, ..Default::default() },
-                tooltip: i18n::t("html_preview.open_in"),
             },
         ]
     }

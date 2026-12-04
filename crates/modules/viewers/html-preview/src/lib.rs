@@ -1,7 +1,7 @@
-//! A page shown as it renders (plan 112g), only when asked: an `.html` file opens as its code,
-//! with a button in the editor's corner (`FileCornerContribution`, nothing of this module made
-//! for it); its click shows the page beside the code (`WorkbenchHost::show_preview`: this
-//! module's provider is offered only on request). The page is served from its folder by the
+//! A page shown as it renders (plan 112g), only when asked: an `.html` file opens as its code
+//! (its corner shows the browsers, another module's); "Preview here" by an engine there is, in
+//! its "Open In ›", or "Preview Page" from the palette shows the page beside the code
+//! (`WorkbenchHost::show_preview`: this module's provider is offered only on request). The page is served from its folder by the
 //! host's engine (the app's own while it's there, or the system's, as chosen), its scripts on
 //! or off, made again when the file is saved; its corner offers the engine, the scripts and
 //! "Open In" any browser installed (`contracts::browsers`: whoever finds them answers; nobody,
@@ -17,9 +17,9 @@ use std::path::Path;
 use std::sync::Arc;
 
 use extensions::{Module, ModuleContext, ModuleError, ModuleId, ModuleManifest};
-use html_preview_domain::{PAGES, is_page};
+use html_preview_domain::is_page;
 use ui_components::{Viewer, ViewerKind, ViewerProvider};
-use workbench_model::{CommandContribution, CommandHandler, FileCornerContribution, WorkbenchHost};
+use workbench_model::{CommandContribution, CommandHandler, WorkbenchHost};
 
 use views::{Chosen, HtmlPreview};
 
@@ -47,15 +47,15 @@ impl Module for HtmlPreviewModule {
 
     fn activate(&self, ctx: &mut ModuleContext<'_>) -> Result<(), ModuleError> {
         let chosen = Chosen::default();
-        let told = corner::Told::default();
         ctx.contribute::<Arc<dyn ViewerProvider>>(Arc::new(Provider(Arc::clone(&chosen))));
-        ctx.contribute(FileCornerContribution {
-            id: "html_preview.corner",
-            extensions: &PAGES,
-            icon: "eye",
-            tooltip_key: "html_preview.show_tip",
-            command: SHOW,
-            menu: Some(Arc::new(corner::HowToShow { chosen, told })),
+        // "Preview here" by an engine there is, in the page's "Open In ›" (the tab's, the
+        // editor's menus), beside the browsers the corner shows.
+        ctx.contribute(workbench_model::ListedMenuItems {
+            id: "html_preview.here",
+            icon: Some("eye"),
+            places: &[workbench_model::MenuPlace::Tab, workbench_model::MenuPlace::Editor],
+            section: workbench_model::MenuSection::OpenIn,
+            list: Arc::new(corner::HowToShow { chosen }),
         });
         ctx.contribute(CommandContribution {
             spec: command_model::CommandSpec {

@@ -11825,6 +11825,7 @@ version = "0.0.0"
 dependencies = [
  "browsers",
  "browsers-system",
+ "command-model",
  "contracts",
  "extensions",
  "i18n",

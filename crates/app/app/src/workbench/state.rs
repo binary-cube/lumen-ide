@@ -150,7 +150,7 @@ pub(super) struct Tab {
     pub(super) toolbar: Option<editor::toolbars::TabToolbar>,
     /// The corner buttons drawn over its text last (the modules' for its file: a page's
     /// Preview), where each is and what it runs.
-    pub(super) corner: Vec<(Rect, workbench_model::FileCornerContribution)>,
+    pub(super) corner: Vec<super::corner::FileCornerHit>,
     pub(super) doc: Document,
     pub(super) view: EditorView,
     pub(super) find: FindState,

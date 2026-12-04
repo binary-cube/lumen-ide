@@ -169,6 +169,14 @@ impl Viewer for HtmlPreview {
     }
 
     fn poll(&mut self) -> bool {
+        // An engine chosen for its page elsewhere (the tab's "Open In ›"): followed.
+        let wanted =
+            kernel::sync::Locked::locked(&*self.chosen).get(self.preview.path()).map(|c| c.engine);
+        if let Some(engine) = wanted
+            && self.preview.choose_engine(engine)
+        {
+            self.remade();
+        }
         let changed = match self.sleep.take_orders() {
             Taken::Nothing => false,
             Taken::Falling => true,

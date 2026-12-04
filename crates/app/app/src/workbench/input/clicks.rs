@@ -226,18 +226,18 @@ impl Workbench {
         if let Some(result) = self.press_preview_split(p, clicks) {
             return result;
         }
-        // A module's corner button for the file (a page's Preview): its command, or its menu
-        // under it (its list prepared first: what its rows show asked of the host).
-        if let Some(corner) = self.corner_at(p) {
-            let Some(list) = corner.menu.clone() else {
-                return MouseResult::Command(corner.command.0);
-            };
-            let under =
-                self.tabs[self.active].corner.iter().find(|(r, _)| r.contains(p)).map(|(r, _)| *r);
-            list.prepare(self);
-            if let Some(under) = under {
-                self.open_corner_menu(&corner, under);
+        // A module's corner button for the file: its row run (a browser), its menu under it
+        // (its list prepared first: what its rows show asked of the host), or its command.
+        if let Some(hit) = self.corner_at(p) {
+            if let (Some(row), Some(list)) = (&hit.row, &hit.corner.rows) {
+                list.run(self, &row.argument);
+                return MouseResult::Redraw;
             }
+            let Some(list) = hit.corner.menu.clone() else {
+                return MouseResult::Command(hit.corner.command.0);
+            };
+            list.prepare(self);
+            self.open_corner_menu(&hit.corner, hit.rect);
             return MouseResult::Redraw;
         }
         let Some(tab) = self.tabs.get_mut(self.active) else { return MouseResult::None };

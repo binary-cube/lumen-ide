@@ -10,6 +10,7 @@ fn it_shows_on_its_extensions_only() {
         tooltip_key: "sample.tip",
         command: CommandId("sample.open"),
         menu: None,
+        rows: None,
     };
     assert!(corner.shows_on("html") && corner.shows_on("HTM"));
     assert!(!corner.shows_on("md"));

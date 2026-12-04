@@ -375,3 +375,15 @@ fn a_path_is_cut_in_the_middle() {
     let last = layer.glyphs.last().unwrap().origin.x;
     assert!(last > w * 0.8, "its end kept at the end");
 }
+
+/// Opened, it moves while it appears (its host asks for frames: never left half drawn), as a
+/// part of a view too; appeared, it doesn't.
+#[test]
+fn it_moves_while_it_appears() {
+    let clock = kernel::time::TestClock::stopped();
+    let p = picker(None);
+    assert!(p.is_animating());
+    assert!(crate::control::Control::animating(&p), "as a part of a view");
+    clock.advance(crate::anim::look::POPOVER.time);
+    assert!(!p.is_animating());
+}

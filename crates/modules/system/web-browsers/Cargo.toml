@@ -11,6 +11,7 @@ doctest = false
 [dependencies]
 browsers.workspace = true
 browsers-system.workspace = true
+command-model.workspace = true
 contracts.workspace = true
 extensions.workspace = true
 i18n.workspace = true
