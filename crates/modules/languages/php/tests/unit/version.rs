@@ -7,7 +7,8 @@ fn constraints() {
     assert_eq!(floor("~7.4||^8.0").as_deref(), Some("7.4"));
     assert_eq!(floor("^8.1.3").as_deref(), Some("8.1"));
     assert_eq!(floor("8.3.*").as_deref(), Some("8.3"));
-    assert_eq!(floor(">=9.0").as_deref(), Some("8.5"));
+    // Past every version known: the newest one.
+    assert_eq!(floor(">=9.0").as_deref(), levels().last().copied());
     assert_eq!(floor("*"), None);
 }
 

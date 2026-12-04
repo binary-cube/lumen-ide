@@ -66,3 +66,8 @@ services:
     volumes:
       - ../../tools/php-stubs:/stubs:ro
     command: ["php", "-n", "/stubs/dump.php"]
+  php86:
+    image: php:8.6-cli-alpine
+    volumes:
+      - ../../tools/php-stubs:/stubs:ro
+    command: ["php", "-n", "/stubs/dump.php"]

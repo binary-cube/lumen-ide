@@ -22,9 +22,10 @@ fn classes_know_their_members_and_ancestors() {
     let date = stubs.class("DateTimeImmutable").copied().expect("a class");
     assert!(date.ancestors().any(|a| a == "DateTimeInterface"));
     let format = stubs.methods("DateTimeImmutable").iter().find(|m| m.name == "modify").copied();
+    // Its own class, or `static` (as PHP 8.6 declares it).
     assert!(format.is_some_and(|m| !m.is_static()
         && m.is_public()
-        && m.returns.contains("DateTimeImmutable")));
+        && (m.returns.contains("DateTimeImmutable") || m.returns == "static")));
     let create =
         stubs.methods("\\datetimeimmutable").iter().find(|m| m.name == "createFromFormat").copied();
     assert!(create.is_some_and(|m| m.is_static()), "case and a leading \\ don't matter");
