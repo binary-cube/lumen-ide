@@ -51,6 +51,22 @@ fn channel() -> Channel {
     Channel { name: format!("web-host-test-{id}"), dir }
 }
 
+/// The channel claimed again once its server is let go: its accepting thread (holding the
+/// listener) ends at its next connection, given here — on Windows the pipe's name lives while
+/// any of its instances is open, the one that thread waits on included. `true` once claimed.
+fn claimed_once_gone(channel: &Channel) -> bool {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while Instant::now() < deadline {
+        if let Ok(Some(_)) = channel.claim() {
+            return true;
+        }
+        // The accepting thread woken: it sees the server gone and lets the listener go.
+        let _ = channel.connect();
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    false
+}
+
 /// An app's end of the channel: sends commands, reads events.
 struct App {
     stream: Stream,
@@ -338,7 +354,7 @@ fn a_running_server_keeps_its_channel() {
     drop(server);
     // Its app gone too: on Windows a pipe's name lives while either end is open.
     drop(app);
-    assert!(channel.claim().unwrap().is_some(), "free again");
+    assert!(claimed_once_gone(&channel), "free again");
     let _ = std::fs::remove_dir_all(&channel.dir);
 }
 
@@ -452,7 +468,7 @@ fn an_ending_host_lets_its_apps_go_and_closes_new_connections() {
     drop(server);
     // Its app gone too: on Windows a pipe's name lives while either end is open.
     drop(connected);
-    assert!(channel.claim().unwrap().is_some(), "free once it's gone");
+    assert!(claimed_once_gone(&channel), "free once it's gone");
     let _ = std::fs::remove_dir_all(&channel.dir);
 }
 
