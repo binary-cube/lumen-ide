@@ -43,10 +43,12 @@ impl Engine for Fake {
 
 /// A channel of its own for a test, in a fresh folder (short: a socket's path is bounded).
 fn channel() -> Channel {
-    let dir: PathBuf = std::env::temp_dir()
-        .join(format!("wh-{}", &uuid::Uuid::new_v4().simple().to_string()[..12]));
+    let id = uuid::Uuid::new_v4().simple().to_string()[..12].to_owned();
+    let dir: PathBuf = std::env::temp_dir().join(format!("wh-{id}"));
     let _ = std::fs::create_dir_all(&dir);
-    Channel { name: "web-host-test".into(), dir }
+    // Its own name too: on Windows a channel's name is the machine's (a named pipe, made
+    // only as the first of its name), and the tests run side by side.
+    Channel { name: format!("web-host-test-{id}"), dir }
 }
 
 /// An app's end of the channel: sends commands, reads events.

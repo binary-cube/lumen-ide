@@ -70,9 +70,12 @@ pub(crate) enum Refused {
     TooFewPixels,
     /// Its handle opened nothing (not of this platform's kind, or gone).
     NoSurface,
-    /// What it opened isn't of the size and format its engine said.
+    /// What it opened isn't of the size and format its engine said (only where a surface is
+    /// opened: macOS, Windows).
+    #[cfg(any(target_os = "macos", windows))]
     NotAsTold,
-    /// What it opened couldn't be made a texture here.
+    /// What it opened couldn't be made a texture here (only where a surface is opened).
+    #[cfg(any(target_os = "macos", windows))]
     NoTexture,
     /// The GPU didn't finish its copy within [`COPY_LIMIT`] (how long it was waited for).
     CopyTimedOut(Duration),
@@ -97,7 +100,9 @@ impl std::fmt::Display for Refused {
             Self::TooLarge => f.write_str("no size, or too large"),
             Self::TooFewPixels => f.write_str("too few pixels"),
             Self::NoSurface => f.write_str("its handle opened nothing"),
+            #[cfg(any(target_os = "macos", windows))]
             Self::NotAsTold => f.write_str("not of the size and format told"),
+            #[cfg(any(target_os = "macos", windows))]
             Self::NoTexture => f.write_str("not a texture here"),
             Self::CopyTimedOut(waited) => write!(f, "its copy not done after {waited:?}"),
             Self::Gpu(e) => write!(f, "the GPU: {e}"),

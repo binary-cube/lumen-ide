@@ -19,6 +19,10 @@ fn until(name: &str, done: impl Fn(&PoolStats) -> bool) -> PoolStats {
         .found(|| listed(name).filter(|s| done(s)))
 }
 
+/// How long the counted job works: past Windows' clock tick (about 15.6 ms), the step a
+/// thread's CPU time is counted by there — a shorter one reads as none.
+const BUSY: Duration = Duration::from_millis(40);
+
 /// A pool is listed while it lives and leaves when dropped; its jobs are counted with their
 /// time, and one cancelled before it started counts as dropped.
 #[test]
@@ -28,7 +32,7 @@ fn a_pool_is_listed_while_it_lives_with_what_its_jobs_did() {
     let stats = listed(name).expect("listed once made");
     assert_eq!((stats.limit, stats.jobs, stats.dropped), (2, 0, 0));
     pool.spawn(Priority::Soon, None, || {
-        let until = Instant::now() + Duration::from_millis(5);
+        let until = Instant::now() + BUSY;
         while Instant::now() < until {
             std::hint::black_box(0u64);
         }
@@ -37,7 +41,7 @@ fn a_pool_is_listed_while_it_lives_with_what_its_jobs_did() {
     cancel.cancel();
     pool.spawn(Priority::Background, Some(&cancel), || panic!("cancelled: never runs"));
     let stats = until(name, |s| s.jobs == 1 && s.dropped == 1);
-    assert!(stats.longest >= Duration::from_millis(5), "{stats:?}");
+    assert!(stats.longest >= BUSY, "{stats:?}");
     assert!(stats.cpu > Duration::ZERO || crate::cpu::thread_time().is_none(), "{stats:?}");
     drop(pool);
     let started = Instant::now();

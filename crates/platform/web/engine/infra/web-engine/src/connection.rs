@@ -160,13 +160,14 @@ impl Cause {
 
 /// How a connection ends (its host gone, its stream broken, its host not reading): it's said
 /// gone (and logged, once), the ports' thread woken to see it, and its stream stopped both
-/// ways (Unix: shut; Windows: its threads' blocked calls cancelled), so the reader ends and
-/// tells every page. The stream is held only by the reader and the writer: once they ended
+/// ways (Unix: shut; Windows: every call waiting on its pipe cancelled — the pipe is opened
+/// overlapped, which a thread's cancel can't reach — and its threads' too), so the reader
+/// ends and tells every page. The stream is held only by the reader and the writer: once they ended
 /// it's closed, whoever still holds the ending (a queue's clone, a dead connection).
 struct Ending {
     alive: Arc<AtomicBool>,
-    /// Unix: the stream, shut when it ends (Windows cancels its threads' calls instead).
-    #[cfg(unix)]
+    /// The stream, stopped when it ends (Unix: shut; Windows: what waits on its pipe
+    /// cancelled).
     stream: std::sync::Weak<Stream>,
     /// Wakes the thread receiving the frames' ports (macOS; nothing elsewhere).
     wake: Arc<dyn Fn() + Send + Sync>,
@@ -196,7 +197,12 @@ impl Ending {
             let _ = socket.inner().shutdown(std::net::Shutdown::Both);
         }
         #[cfg(windows)]
-        cancel_later(std::mem::take(&mut *self.threads.locked()));
+        {
+            if let Some(stream) = self.stream.upgrade() {
+                crate::peer_windows::cancel_pipe(&stream);
+            }
+            cancel_later(std::mem::take(&mut *self.threads.locked()));
+        }
     }
 
     fn alive(&self) -> bool {

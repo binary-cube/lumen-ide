@@ -147,10 +147,12 @@ fn painted(spec: &HintCardSpec<'_>) -> (HintCard, render_api::Scene) {
 /// taller only by their own room.
 #[test]
 fn a_usual_footer_is_one_row_of_compact_buttons() {
+    // Short labels, so they fit on one row with any system's interface font (the tests use
+    // the system's: Windows' is wider, and longer labels wrap there — as they should).
     let buttons = [
-        CardButton { label: "Don't show again", main: false, aside: true },
-        CardButton { label: "Settings…", main: false, aside: false },
-        CardButton { label: "Turn on", main: true, aside: false },
+        CardButton { label: "Hide", main: false, aside: true },
+        CardButton { label: "Settings", main: false, aside: false },
+        CardButton { label: "On", main: true, aside: false },
     ];
     let spec = |place, icon| HintCardSpec {
         icon,

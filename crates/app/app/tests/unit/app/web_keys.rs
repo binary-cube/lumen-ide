@@ -29,13 +29,18 @@ fn a_letter_goes_down_types_and_comes_up() {
     assert_eq!((sent.len(), sent[0].action), (1, KeyAction::Up));
 }
 
-/// A shortcut (⌘ held) types nothing; its key still goes, with its modifiers.
+/// A shortcut (⌘ on macOS, Ctrl elsewhere) types nothing; its key still goes, with its
+/// modifiers.
 #[test]
 fn a_shortcut_types_nothing() {
-    let meta = Modifiers { meta: true, ..Modifiers::default() };
-    let sent: Vec<_> = key_events(&press(Key::Character("z".into()), Some("z"), meta)).collect();
+    let (held, flag) = if cfg!(target_os = "macos") {
+        (Modifiers { meta: true, ..Modifiers::default() }, PageModifiers::META)
+    } else {
+        (Modifiers { ctrl: true, ..Modifiers::default() }, PageModifiers::CONTROL)
+    };
+    let sent: Vec<_> = key_events(&press(Key::Character("z".into()), Some("z"), held)).collect();
     assert_eq!(sent.len(), 1);
-    assert_eq!((sent[0].windows_code, sent[0].modifiers.0), (0x5A, PageModifiers::META));
+    assert_eq!((sent[0].windows_code, sent[0].modifiers.0), (0x5A, flag));
 }
 
 /// A function key without text: its Windows code everywhere; on macOS AppKit's key code

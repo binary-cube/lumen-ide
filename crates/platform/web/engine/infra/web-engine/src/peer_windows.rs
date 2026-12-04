@@ -106,6 +106,22 @@ pub struct Cancel {
 
 /// `threads`' blocked reads or writes cancelled (`CancelSynchronousIo`), tried as `cancel`
 /// says until every one ended (all of them at each try: one that stays doesn't hold back
+/// Every call waiting on `stream`'s pipe cancelled, from any thread: the pipe is opened
+/// overlapped (its blocking reads and writes wait on an event), which a thread's cancel
+/// (`CancelSynchronousIo`) can't reach — `CancelIoEx` on the handle does.
+pub fn cancel_pipe(stream: &interprocess::local_socket::Stream) {
+    use std::os::windows::io::{AsHandle as _, AsRawHandle as _};
+    let interprocess::local_socket::Stream::NamedPipe(pipe) = stream;
+    // SAFETY: the pipe's own handle, alive while `stream` is borrowed; no OVERLAPPED given:
+    // every call waiting on it is cancelled.
+    unsafe {
+        windows_sys::Win32::System::IO::CancelIoEx(
+            pipe.as_handle().as_raw_handle() as _,
+            std::ptr::null(),
+        )
+    };
+}
+
 /// the others).
 pub fn cancel_blocked(threads: &[std::thread::JoinHandle<()>], cancel: Cancel) {
     use std::os::windows::io::AsRawHandle as _;

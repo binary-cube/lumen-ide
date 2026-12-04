@@ -8,12 +8,15 @@ use std::sync::mpsc;
 const PATIENCE: Duration = Duration::from_secs(30);
 
 /// Deadlines come in their order, whatever the order they were set in; each job runs on its
-/// pool's thread (named after it), never on the clock's.
+/// pool's thread (named after it), never on the clock's. The pool runs one job at a time, so
+/// the jobs run in the order the clock hands them over, even when a slow machine makes them
+/// all due at once.
 #[test]
 fn deadlines_come_in_order_on_their_pools() {
+    crate::work::limit("test-timers-order", 1);
     let (tx, rx) = mpsc::channel();
     let mut kept = Vec::new();
-    for (delay, label) in [(60, "third"), (20, "first"), (40, "second")] {
+    for (delay, label) in [(300, "third"), (100, "first"), (200, "second")] {
         let tx = tx.clone();
         kept.push(after(Duration::from_millis(delay), Work::on("test-timers-order"), move || {
             let thread = std::thread::current().name().map(str::to_owned);

@@ -96,3 +96,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          # The project's toolchain (rust-toolchain.toml): the action's container has another
+          # one, and asked for 1.99 without it, it stopped before checking anything.
+          rust-version: "1.99"

@@ -109,7 +109,6 @@ impl Connection {
         let wake: Arc<dyn Fn() + Send + Sync> = Arc::new(|| {});
         let ending = Arc::new(Ending {
             alive: Arc::clone(&alive),
-            #[cfg(unix)]
             stream: Arc::downgrade(&stream),
             wake: Arc::clone(&wake),
             #[cfg(windows)]
