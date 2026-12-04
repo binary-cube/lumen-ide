@@ -201,18 +201,50 @@ pub fn surface_with(
 }
 
 /// The keyboard's focus ring around `rect` (corner radius `r`, physical pixels): a 2 px
-/// accent outline just outside it, the same on every control that takes the keys.
+/// accent outline just outside it, the same on every control that takes the keys
+/// ([`FocusRing::CONTROL`]).
 pub fn focus_ring((layer, ctx): (&mut Layer, &Ctx<'_>), rect: Rect, r: f32) {
-    let ring = ctx.px(2.0);
-    let outer = Rect::new(
-        (rect.min_x() - ring, rect.min_y() - ring),
-        (rect.size.width + 2.0 * ring, rect.size.height + 2.0 * ring),
-    );
-    layer.quad(
-        Quad::filled(outer, Rgba::TRANSPARENT)
-            .rounded(r + ring)
-            .bordered(ring, ctx.fade(ctx.palette.accent.with_alpha(0.6))),
-    );
+    FocusRing::CONTROL.paint((layer, ctx), rect, r);
+}
+
+/// Where the keyboard is, outlined in the theme's accent: how wide, how strong, and on which
+/// side of the edge. [`Self::CONTROL`] for a control taking the keys, [`Self::AREA`] for a
+/// whole area having them (a panel clicked into).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct FocusRing {
+    /// Its width (logical pixels; at least a physical one).
+    pub width: f32,
+    /// The accent's alpha.
+    pub alpha: f32,
+    /// Drawn within the edge (an area touching its neighbours), else just outside it.
+    pub inside: bool,
+}
+
+impl FocusRing {
+    /// A control's: 2 px just outside it, the accent at 60 %.
+    pub const CONTROL: Self = Self { width: 2.0, alpha: 0.6, inside: false };
+    /// A whole area's (a panel having the keyboard): fine and quiet, one pixel within its
+    /// edge, the accent at 45 % — seen, never in the way, in any theme.
+    pub const AREA: Self = Self { width: 1.0, alpha: 0.45, inside: true };
+
+    /// Drawn around `rect` (corner radius `r`, physical pixels).
+    pub fn paint(&self, (layer, ctx): (&mut Layer, &Ctx<'_>), rect: Rect, r: f32) {
+        let ring = (self.width * ctx.scale).round().max(1.0);
+        let (outline, radius) = if self.inside {
+            (rect, r)
+        } else {
+            let outer = Rect::new(
+                (rect.min_x() - ring, rect.min_y() - ring),
+                (rect.size.width + 2.0 * ring, rect.size.height + 2.0 * ring),
+            );
+            (outer, r + ring)
+        };
+        layer.quad(
+            Quad::filled(outline, Rgba::TRANSPARENT)
+                .rounded(radius)
+                .bordered(ring, ctx.fade(ctx.palette.accent.with_alpha(self.alpha))),
+        );
+    }
 }
 
 /// The backdrop under a modal or a dialog (the palette's style), over `viewport`, fading

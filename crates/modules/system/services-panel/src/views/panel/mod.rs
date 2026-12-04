@@ -459,8 +459,9 @@ impl ServicesPanel {
             Step::Select(i) => self.select_index(i),
             Step::Fold(i) if filtering => {
                 let depth = self.rows[i].depth;
+                // At the top level: taken all the same.
                 let Some(parent) = (0..i).rev().find(|&j| self.rows[j].depth < depth) else {
-                    return false;
+                    return true;
                 };
                 self.select_index(parent);
             }

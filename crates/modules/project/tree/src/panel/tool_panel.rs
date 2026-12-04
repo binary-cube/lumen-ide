@@ -294,6 +294,16 @@ impl ToolPanel for ProjectPanel {
     }
 
     fn edit_key_with(&mut self, key: ViewerKey, reach: KeyReach) -> bool {
+        // Tab: from the search to the rows and back (a new entry's name keeps the keys; the
+        // search's results shown, the tree is under them: Tab isn't the panel's).
+        if self.keys != Keys::NewEntry
+            && !self.search.is_active()
+            && let Some(to_search) =
+                ui_components::row_keys::tab_between(key, self.keys == Keys::Search)
+        {
+            self.keys = if to_search { Keys::Search } else { Keys::Tree };
+            return true;
+        }
         match self.keys {
             Keys::Search => self.search_key(key, reach),
             Keys::NewEntry => self.entry_key(key, reach),

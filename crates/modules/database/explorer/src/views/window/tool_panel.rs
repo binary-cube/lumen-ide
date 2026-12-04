@@ -180,6 +180,11 @@ impl ToolPanel for DatabaseWindow {
     }
 
     fn edit_key_with(&mut self, key: ViewerKey, reach: KeyReach) -> bool {
+        // Tab: from the filter to the rows and back.
+        if let Some(to_filter) = ui_components::row_keys::tab_between(key, self.typing()) {
+            self.set_typing(to_filter);
+            return true;
+        }
         if !self.typing() {
             return self.row_key(key);
         }

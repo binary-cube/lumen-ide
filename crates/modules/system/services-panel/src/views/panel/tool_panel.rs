@@ -352,6 +352,11 @@ impl ToolPanel for ServicesPanel {
             }
             return used;
         }
+        // Tab: from the filter to the rows and back.
+        if let Some(to_filter) = ui_components::row_keys::tab_between(key, self.typing) {
+            self.typing = to_filter;
+            return true;
+        }
         if self.typing {
             let used = match key {
                 // The field's editing keys (what erases filters again).

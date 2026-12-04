@@ -186,6 +186,12 @@ impl TreeTable {
     pub fn key(&mut self, key: ViewerKey) -> bool {
         let shown = self.visible();
         let at = self.selected.and_then(|s| shown.iter().position(|&r| r == s));
+        // From nowhere, ↑ goes to the last row (a tree table's own way, kept).
+        if at.is_none() && key == ViewerKey::Up && !shown.is_empty() {
+            self.selected = shown.last().copied();
+            self.reveal = true;
+            return true;
+        }
         let page = ((self.body.size.height / self.row_h.max(1.0)).floor() as usize).max(1);
         let step = {
             let rows = Shown { table: self, shown: &shown };

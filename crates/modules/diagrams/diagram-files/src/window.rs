@@ -283,6 +283,8 @@ impl ToolPanel for DiagramsPanel {
     }
 
     fn paint(&mut self, ctx: ViewerPaint<'_>) {
+        // Whether it has the keyboard: the app's word (the chosen row's accent).
+        self.cursor.follow_focus(ctx.focused);
         // Listed before the waker was known (its first paint): now it can wake.
         self.waker.set(ctx.waker.as_ref());
         if std::mem::take(&mut self.unlisted) {

@@ -19,7 +19,6 @@ fn the_diagrams_move_with_the_keys() {
     settle(&mut panel);
     paint(&mut panel);
     assert!(panel.takes_keys());
-    assert!(!panel.edit_key(ViewerKey::Down), "not clicked into");
     let flows = panel.rows.first().map(|(r, _)| r.center()).unwrap();
     assert_eq!(panel.click(flows), None, "a folder clicked folds");
     assert_eq!(chosen(&panel), "Flows");
@@ -50,6 +49,8 @@ fn the_diagrams_move_with_the_keys() {
     panel.renaming = Some((dir.join("arch.drawio"), ui_kit::TextInput::default()));
     let _ = panel.edit_key(ViewerKey::Up);
     assert_eq!(chosen(&panel), "arch.drawio");
-    panel.focus_lost();
-    assert!(!panel.edit_key(ViewerKey::Up), "the keyboard elsewhere");
+    // The keyboard elsewhere (the app says so at its paint): the row chosen in grey.
+    panel.cursor.follow_focus(false);
+    let path = panel.cursor.chosen().cloned().expect("a row chosen");
+    assert!(panel.cursor.highlight(&path).is_some_and(|h| h.inactive));
 }

@@ -1,5 +1,6 @@
 use super::*;
 use crate::tests::painted;
+use crate::views::panel::Node;
 use ui_components::{KeyReach, ToolPanel};
 
 fn key(panel: &mut StructurePanel, key: ViewerKey) -> bool {
@@ -15,7 +16,6 @@ fn the_outline_moves_with_the_keys() {
     let mut panel = StructurePanel::default();
     painted(&mut panel, 40, 300.0, 400.0);
     assert!(panel.takes_keys());
-    assert!(!key(&mut panel, ViewerKey::Down), "not clicked into");
     let (rect, _) = panel
         .targets
         .iter()
@@ -43,7 +43,37 @@ fn the_outline_moves_with_the_keys() {
     let elsewhere = ToolPanelAction::Reveal(usize::MAX);
     panel.choose_at(&elsewhere);
     assert_eq!(panel.lit_row(), Some(39), "kept");
-    panel.focus_lost();
+    // The keyboard elsewhere (the app says so at its paint): the row at the cursor lit.
+    panel.cursor.follow_focus(false);
     assert_eq!(panel.lit_row(), None, "none at the cursor");
-    assert!(!key(&mut panel, ViewerKey::Up));
+}
+
+/// The row chosen is a declaration: the outline made anew with one more above it, the same
+/// declaration stays chosen; gone, none is.
+#[test]
+fn the_row_chosen_follows_its_declaration() {
+    let mut panel = StructurePanel::default();
+    painted(&mut panel, 10, 300.0, 400.0);
+    panel.cursor.click(4);
+    let chosen = panel.chosen_declaration();
+    assert_eq!(chosen, Some(("item4".to_owned(), 0)));
+    // Made anew, one declaration more above it.
+    let added = Node {
+        label: "added".into(),
+        glyph: "m",
+        depth: 0,
+        offset: 0,
+        symbol: 0,
+        active: false,
+        private: false,
+        note: None,
+    };
+    panel.nodes.insert(0, added);
+    panel.choose_again(chosen);
+    assert_eq!(panel.lit_row(), Some(5), "item4, one row down");
+    // Made anew without it: none chosen.
+    let chosen = panel.chosen_declaration();
+    panel.nodes.remove(5);
+    panel.choose_again(chosen);
+    assert_eq!(panel.cursor.chosen(), None);
 }

@@ -82,11 +82,14 @@ impl SessionsPanel {
         self.more_button = None;
         let rows: Vec<(usize, Row)> =
             self.rows.iter().copied().enumerate().skip(first).take(visible).collect();
+        // The row chosen, found once (its identity, not every row's made each frame).
+        let chosen = self.chosen_row();
         for (n, row) in rows {
             let top = self.list.min_y() + n as f32 * self.row_h - scroll;
             // The row chosen: the accent while the list has the keys, grey otherwise.
-            let id = self.cursor.chosen().is_some().then(|| self.row_id(n)).flatten();
-            if let Some(lit) = id.and_then(|id| self.cursor.highlight(&id)) {
+            if chosen == Some(n)
+                && let Some(lit) = self.cursor.chosen().and_then(|id| self.cursor.highlight(id))
+            {
                 lit.paint(pen.layer, ds, self.row_rect(ds, top));
             }
             match row {

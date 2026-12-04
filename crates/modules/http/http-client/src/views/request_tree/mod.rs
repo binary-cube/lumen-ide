@@ -308,6 +308,23 @@ impl RequestTree {
         use ui_components::row_keys::{self, At, Step};
         let page = (self.list.size.height / self.row_h()).floor().max(1.0) as usize;
         let at = At { current: self.selected, page };
+        let last = self.rows.len().checked_sub(1);
+        let own = match (key, self.selected) {
+            // From nowhere, ↑ goes to the last row; → on a request, to the row below (its own
+            // ways, kept).
+            (ViewerKey::Up, None) => last,
+            (ViewerKey::Right, Some(i))
+                if matches!(self.rows.get(i), Some(Row::Request { .. })) =>
+            {
+                last.map(|l| (i + 1).min(l))
+            }
+            _ => None,
+        };
+        if let Some(i) = own {
+            self.selected = Some(i);
+            self.reveal(i);
+            return;
+        }
         let Some(step) = row_keys::step(key, at, &Shown(&self.rows)) else { return };
         match step {
             Step::Select(i) => self.selected = Some(i),

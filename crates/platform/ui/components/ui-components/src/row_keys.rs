@@ -98,7 +98,7 @@ pub fn step(key: ViewerKey, at: At, rows: &dyn Rows) -> Option<Step> {
         ViewerKey::Home => to(0),
         ViewerKey::End => to(last),
         ViewerKey::PageUp => to(i.saturating_sub(page)),
-        ViewerKey::PageDown => to((i + page).min(last)),
+        ViewerKey::PageDown => to(i.saturating_add(page).min(last)),
         ViewerKey::Right => match rows.folder(i) {
             Some(false) => Some(Step::Unfold(i)),
             // Open: into its first child, if it has one shown.
@@ -114,6 +114,12 @@ pub fn step(key: ViewerKey, at: At, rows: &dyn Rows) -> Option<Step> {
         ViewerKey::Enter => Some(Step::Open(i)),
         _ => None,
     }
+}
+
+/// Tab (or ⇧Tab) in an area with a field above its rows: the keys go from one to the other.
+/// `Some(to_field)` — whether the field takes them now; `None`: not Tab.
+pub fn tab_between(key: ViewerKey, field_has_keys: bool) -> Option<bool> {
+    (key == ViewerKey::Tab).then_some(!field_has_keys)
 }
 
 /// `key` is one that moves through rows (not ↵): an area with the keys takes it even where it
@@ -225,9 +231,27 @@ impl<K: PartialEq> Cursor<K> {
         self.keyed = true;
     }
 
+    /// No row chosen any more (the one it was is gone).
+    pub fn forget(&mut self) {
+        self.chosen = None;
+    }
+
     /// A row chosen by the keys.
     pub fn choose(&mut self, row: K) {
         self.chosen = Some(row);
+    }
+
+    /// The keys given to its rows without a click (Tab from its field, a key reaching them:
+    /// the app sends keys only to what has the keyboard).
+    pub fn take_keys(&mut self) {
+        self.keyed = true;
+    }
+
+    /// Whether its area has the keyboard, as the app says it at each paint
+    /// (`ViewerPaint::focused`): the one word that's always right, however the keyboard came
+    /// or went (a click on its header, a tab opened and the keyboard back).
+    pub fn follow_focus(&mut self, focused: bool) {
+        self.keyed = focused;
     }
 
     /// Its rows have the keyboard.

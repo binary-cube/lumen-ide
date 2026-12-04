@@ -46,9 +46,8 @@ impl StructurePanel {
 
     /// A key on the outline: `true` if it moved or revealed something.
     pub(crate) fn row_key(&mut self, key: ViewerKey) -> bool {
-        if !self.cursor.keyed() {
-            return false;
-        }
+        // A key reaching the panel: it has the keyboard.
+        self.cursor.take_keys();
         let page =
             if self.row_h > 0.0 { (self.bounds.size.height / self.row_h) as usize } else { PAGE };
         let at = At { current: self.lit_row(), page };
@@ -72,9 +71,8 @@ impl StructurePanel {
     /// Letters typed while the panel has the keys: the next declaration starting with them
     /// chosen (`false`: not its keys, or none matches).
     pub(crate) fn type_ahead(&mut self, text: &str) -> bool {
-        if !self.cursor.keyed() {
-            return false;
-        }
+        // A key reaching the panel: it has the keyboard.
+        self.cursor.take_keys();
         let now = (self.lit_row(), kernel::time::now());
         let mut ahead = std::mem::take(&mut self.ahead);
         let found = ahead.typed(text, now, &Outline(self));
@@ -83,6 +81,21 @@ impl StructurePanel {
         self.cursor.choose(i);
         self.scroll_to_active = true;
         true
+    }
+
+    /// The declaration chosen (its name and level), to be found again in an outline made anew.
+    pub(crate) fn chosen_declaration(&self) -> Option<(String, usize)> {
+        let node = self.cursor.chosen().and_then(|i| self.nodes.get(*i))?;
+        Some((node.label.clone(), node.depth))
+    }
+
+    /// `chosen` found again in the outline made anew (gone: none chosen).
+    pub(crate) fn choose_again(&mut self, chosen: Option<(String, usize)>) {
+        let Some((label, depth)) = chosen else { return };
+        match self.nodes.iter().position(|n| n.label == label && n.depth == depth) {
+            Some(i) => self.cursor.choose(i),
+            None => self.cursor.forget(),
+        }
     }
 
     /// A click on an outline row: chosen, the panel having the keys.

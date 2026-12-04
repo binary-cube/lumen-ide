@@ -23,7 +23,7 @@ every caller has today: a new option never moves a pixel where it isn't asked fo
 
 | Need | Component |
 |---|---|
-| Tokens, surfaces, focus ring | `ds` (`ds::surface`, `ds::focus_ring`, `space`, `radius`) |
+| Tokens, surfaces, focus ring (a control's; an area having the keyboard: `FocusRing::AREA`, drawn by the app around a panel) | `ds` (`ds::surface`, `ds::focus_ring`, `ds::FocusRing`, `space`, `radius`) |
 | Dividers (the border, the cards' border `divider_card`, a color of the caller's `divider_in` / `divider_vertical_in`, faded) | `ds::divider*` |
 | A row's highlight (chosen, hovered, chosen in a list without the keys; its corners, its hover token: faint, `hover_background`, `tree_hover`; its alpha) | `ds::row_highlight` / `ds::RowHighlight` |
 | Buttons (primary, secondary, danger, with a key, busy), choices (pills), segmented, stepper, radio card, search field | `ds::controls` |
@@ -59,7 +59,7 @@ every caller has today: a new option never moves a pixel where it isn't asked fo
 | The parts every table shares: header band, a column's name and subtitle, the edges between headers (lit when held), the lines between columns, alternating rows | `table` (`header_band`, `header_cell`, `header_edge`, `header_rule`, `column_lines`, `stripe`, `HEADER_H`) |
 | Every tabular listing (rows from a source, lazy, filter WHERE / ORDER, paging, resizable columns, zebra rows, a cell's icon) | `data_grid` (`GridSource`) |
 | A tree (project tree, a remote's), every fold's chevron | `tree` (`TreeList`, `tree::chevron`, guides) |
-| Moving through rows with the keys (↑ ↓, Home / End, Page Up / Down, → / ← on folders, ↵, letters jumping to a name); the row chosen, the keys had, handed on after ↵, its highlight; a row scrolled to | `row_keys` (`Rows`, `step`, `Cursor`, `scrolled_to`, `TypeAhead`) |
+| Moving through rows with the keys (↑ ↓, Home / End, Page Up / Down, → / ← on folders, ↵, letters jumping to a name); the row chosen, the keys had, handed on after ↵, its highlight; a row scrolled to | `row_keys` (`Rows`, `step`, `Cursor`, `scrolled_to`, `List`, `TypeAhead`, `is_row_key`, `tab_between`) |
 | A tree on columns (rows with depth, folded / opened) | `tree_table::TreeTable` |
 | Columns fitted to a width by priority | `columns` |
 | Every chart (bars, lines, areas, points, bubbles, a pie, a histogram; hover, legend, zoom; theme colors): data prepared by `charts-model`, drawn by `charts::Chart` + `ChartLook` (`ChartParts::bare()` for a widget) | `charts` (`charts::spark::sparkline` for a cell's, a card's, a widget's: quads, no state) |

@@ -123,3 +123,31 @@ fn left_takes_back_an_opening_on_its_way() {
     assert_eq!(shown(&mut panel), ["src", "index.php"], "taken back: closed");
     drop(scratch);
 }
+
+/// Tab goes from the rows to the search and back; a new entry's name keeps it.
+#[test]
+fn tab_goes_between_the_search_and_the_rows() {
+    let (root, mut panel) = project("keys-tab");
+    let scratch = kernel::Scratch::adopt(root);
+    assert_eq!(panel.keys, Keys::Tree);
+    assert!(key(&mut panel, ViewerKey::Tab));
+    assert_eq!(panel.keys, Keys::Search, "to the search");
+    assert!(key(&mut panel, ViewerKey::Tab));
+    assert_eq!(panel.keys, Keys::Tree, "back to the rows");
+    // Something searched: its results over the tree, Tab stays the search's.
+    assert!(panel.text_on_rows("u"));
+    assert!(panel.search.is_active());
+    let _ = key(&mut panel, ViewerKey::Tab);
+    assert_eq!(panel.keys, Keys::Search, "never to the tree under the results");
+    panel.search.field.set_text("");
+    panel.refresh_search();
+    panel.keys = Keys::Tree;
+    settled(&mut panel);
+    let tree = panel.tree.as_mut().unwrap();
+    let src = tree.visible_rows()[1].id;
+    panel.view.begin_new(src, false, tree);
+    panel.keys = Keys::NewEntry;
+    let _ = key(&mut panel, ViewerKey::Tab);
+    assert_eq!(panel.keys, Keys::NewEntry, "a name typed keeps the keys");
+    drop(scratch);
+}

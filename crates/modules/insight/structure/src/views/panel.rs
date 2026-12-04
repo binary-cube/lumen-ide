@@ -260,6 +260,9 @@ impl ToolPanel for StructurePanel {
         let key = outline_key(ctx.path, file);
         if self.outline_key != Some(key) {
             self.outline_key = Some(key);
+            // The row chosen is a declaration, not a place: found again once the outline is
+            // made anew.
+            let chosen = self.chosen_declaration();
             self.nodes.clear();
             for item in code_intelligence::outline(file) {
                 let s = &file.symbols[item.index];
@@ -274,6 +277,7 @@ impl ToolPanel for StructurePanel {
                     note: s.note.clone().map(String::from),
                 });
             }
+            self.choose_again(chosen);
         }
         // The cursor only moves the active row.
         for (row, node) in self.nodes.iter_mut().enumerate() {
@@ -303,6 +307,8 @@ impl ToolPanel for StructurePanel {
     }
 
     fn paint(&mut self, ctx: ViewerPaint<'_>) {
+        // Whether it has the keyboard: the app's word (the row lit).
+        self.cursor.follow_focus(ctx.focused);
         if ctx.waker.is_some() {
             self.waker.clone_from(&ctx.waker);
         }

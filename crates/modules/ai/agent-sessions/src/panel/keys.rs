@@ -73,6 +73,8 @@ impl SessionsPanel {
 
     /// A key on the rows: `true` if it moved or opened something.
     pub(super) fn row_key(&mut self, key: ViewerKey) -> bool {
+        // A key reaching the rows: they have the keyboard.
+        self.cursor.take_keys();
         let page = if self.row_h > 0.0 { (self.list.size.height / self.row_h) as usize } else { 1 };
         let at = At { current: self.chosen_row(), page };
         let Some(step) = row_keys::step(key, at, &Listed(self)) else {

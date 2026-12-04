@@ -38,9 +38,8 @@ impl DiagramsPanel {
     /// Letters typed while the window has the keys: the next entry starting with them chosen
     /// (`false`: not its keys, or none matches).
     pub(super) fn type_ahead(&mut self, text: &str) -> bool {
-        if !self.cursor.keyed() {
-            return false;
-        }
+        // A key reaching the window: it has the keyboard.
+        self.cursor.take_keys();
         let mut ahead = std::mem::take(&mut self.ahead);
         let shown = Shown { panel: self, rows: self.visible() };
         let current = self.cursor.chosen().and_then(|path| {
@@ -57,9 +56,8 @@ impl DiagramsPanel {
 
     /// A key on the rows: `true` if it moved or opened something.
     pub(super) fn row_key(&mut self, key: ViewerKey) -> bool {
-        if !self.cursor.keyed() {
-            return false;
-        }
+        // A key reaching the window: it has the keyboard.
+        self.cursor.take_keys();
         let shown = Shown { panel: self, rows: self.visible() };
         let row_h = (ROW_H * self.content_scale).round();
         let page = if row_h > 0.0 { (self.bounds.size.height / row_h) as usize } else { 1 };

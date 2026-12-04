@@ -2274,3 +2274,32 @@ fn a_tooltip_tells_where_its_arrow_went() {
     let plain = tooltip(&mut Pen { layer, text: &mut text, icons, ds: &ctx }, &below);
     assert!((plain.pill.min_y() - (anchor.max_y() + 7.0)).abs() < 1.0);
 }
+
+/// A control's ring is the one it always was (2 px just outside, the accent at 60 %); an
+/// area's is one pixel within its edge, quieter — both in the theme's accent.
+#[test]
+fn a_focus_ring_for_a_control_and_for_an_area() {
+    let palette = Palette::dark();
+    let ctx = Ctx::new(&palette, 2.0);
+    let rect = Rect::new((10.0, 10.0), (100.0, 40.0));
+    let drawn = |ring: FocusRing| {
+        let mut scene = render_api::Scene::default();
+        let layer = scene.push_layer(None);
+        ring.paint((layer, &ctx), rect, 6.0);
+        layer.quads[0]
+    };
+    let control = drawn(FocusRing::CONTROL);
+    assert_eq!(control.bounds, Rect::new((6.0, 6.0), (108.0, 48.0)), "just outside");
+    assert_eq!((control.border_width, control.corner_radius), (4.0, 10.0));
+    assert_eq!(control.border_color, palette.accent.with_alpha(0.6));
+    let area = drawn(FocusRing::AREA);
+    assert_eq!(area.bounds, rect, "within its edge");
+    assert_eq!((area.border_width, area.corner_radius), (2.0, 6.0), "one logical pixel");
+    assert_eq!(area.border_color, palette.accent.with_alpha(0.45));
+    assert!(area.color.a == 0.0, "an outline, nothing filled");
+    // The old function draws the control's.
+    let mut scene = render_api::Scene::default();
+    let layer = scene.push_layer(None);
+    focus_ring((layer, &ctx), rect, 6.0);
+    assert_eq!(layer.quads[0], control);
+}

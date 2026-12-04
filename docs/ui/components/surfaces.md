@@ -8,7 +8,8 @@ separators.
 **Where it's used:** everywhere. `surface` / `surface_with` by every popover, menu, card
 and dialog; `RowHighlight` by about forty lists (pickers, trees, menus, the Task Manager);
 `divider_card` under panel headers; `focus_ring` by the views that move the keys between
-their parts; `backdrop*` by the overlay stack.
+their parts, `FocusRing::AREA` by the app around the panel that has the keyboard;
+`backdrop*` by the overlay stack.
 
 ## Anatomy
 
@@ -17,6 +18,7 @@ their parts; `backdrop*` by the overlay stack.
                ░░│ popup_background│░   border: popup_border, a line wide
                ░░└───────────────┘░░
  focus_ring    ┏━━━━━━━━━━━━━━━━━━┓     2 px accent (60%) just outside the rect
+ area ring     ┌──────────────────┐     1 px accent (45%) within the edge (a panel)
  row highlight │▓▓ chosen ▓▓▓▓▓▓▓▓│     accent 10% · hovered: text 4.5% · inactive: text 7%
  dividers      ───────  │  ╌╌─╌╌  ──╌╌·    plain, vertical, faded both ends, faded right
 ```
@@ -42,7 +44,8 @@ height. Tokens: `space::*`, `radius::*`, `POPOVER_GAP`, `Elevation`, `Tone` (see
 |---|---|
 | `surface(layer, ctx, rect, Elevation, r)` | the popup background with its shadow and border |
 | `surface_with(…, background)` | the same on a background of the caller's (the hover card's) |
-| `focus_ring(layer, ctx, rect, r)` | the keys' ring around a control (`r` physical) |
+| `focus_ring(layer, ctx, rect, r)` | the keys' ring around a control (`r` physical): `FocusRing::CONTROL` |
+| `FocusRing { width, alpha, inside }` + `.paint(…)` | the ring as configured; `FocusRing::AREA`: a whole area having the keyboard (a panel's card), fine and quiet, in the theme's accent |
 | `backdrop(layer, ctx, viewport)` | a dialog's backdrop, fading with `ctx.opacity` |
 | `backdrop_faded(layer, ctx, area, BackdropRole, shown, hole)` | a window's backdrop (glass blur when the theme asks), `shown` of it, leaving `hole` clear |
 | `around(area, hole)` | the parts of `area` around a hole, at most four |

@@ -64,6 +64,8 @@ impl ToolPanel for SessionsPanel {
     }
 
     fn paint(&mut self, mut ctx: ViewerPaint<'_>) {
+        // Whether its rows have the keyboard: the app's word (the chosen row's accent).
+        self.cursor.follow_focus(ctx.focused);
         self.paint_panel(&mut ctx);
         // What the scrollbar wants of the frames (its fade), for the questions before the next.
         self.with_controls(|c, parts| c.settle(parts));
@@ -258,9 +260,22 @@ impl ToolPanel for SessionsPanel {
     /// To the part with the keys: the agents' list open, else the renamed row's field or
     /// the search.
     fn edit_key_with(&mut self, key: ViewerKey, reach: KeyReach) -> bool {
+        // Tab: from the search to the rows and back (a name typed, the agents' list open:
+        // theirs).
+        if self.renaming.is_none()
+            && !self.filter_list.is_open()
+            && let Some(to_search) = ui_components::row_keys::tab_between(key, self.typing())
+        {
+            self.keys_to_search(to_search);
+            // To the rows: theirs now, as a click on one gives them.
+            if !to_search {
+                self.cursor.take_keys();
+            }
+            return true;
+        }
         let Some(part) = self.with_controls(|c, parts| c.key(parts, key, reach)) else {
             // No field has them: the rows'.
-            return self.cursor.keyed() && self.row_key(key);
+            return self.row_key(key);
         };
         self.follow(part);
         true
@@ -274,7 +289,7 @@ impl ToolPanel for SessionsPanel {
 
     /// Typing on its rows starts the search.
     fn text_on_rows(&mut self, text: &str) -> bool {
-        self.cursor.keyed() && self.search_from_rows(text)
+        self.search_from_rows(text)
     }
 
     /// A session continued from the keys: its terminal takes the keyboard.

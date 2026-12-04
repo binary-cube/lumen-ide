@@ -25,14 +25,21 @@ with rows follow (plan 113: `docs/plan/113-navigare-din-tastatura.md`).
 - **`step(key, At { current, page }, &rows) -> Option<Step>`** — the step a key takes:
   `Select(i)`, `Unfold(i)`, `Fold(i)`, `Open(i)`; `None` leaves the key to others (at an end,
   a key it doesn't know). Nothing chosen yet: ↓ / Home choose the first row, ↑ / End the last.
-- **`Cursor<K>`** — what an area keeps for its keys, by a key of its own (a row's place, a
-  path): `click(row)` (chosen, the keys its), `choose(row)` (from a key), `chosen()`,
-  `keyed()`, `focus_lost()` (the keys gone: the row stays, in grey), `hand_over()` after ↵
-  opened something and `keeps_keyboard()` (its panel's: `false` once after it),
-  `highlight(&row)` (the chosen row's `RowHighlight`: the accent with the keys, grey without;
-  `None` for the others).
+- **`Cursor<K>`** — what an area keeps for its keys, by a key of its own (a row's identity: a
+  path, a session's id, a declaration's place found again when its outline is made anew):
+  `click(row)` (chosen, the keys its), `choose(row)` (from a key), `forget()`, `chosen()`;
+  whether it has the keyboard — `follow_focus(ctx.focused)` at each paint (the app's word,
+  always right however the keyboard came or went), `take_keys()` when a key reaches it,
+  `keyed()`; `hand_over()` after ↵ opened something and `keeps_keyboard()` (its panel's:
+  `false` once after it); `highlight(&row)` (the chosen row's `RowHighlight`: the accent with
+  the keys, grey without; `None` for the others). The keys themselves are never refused by
+  it: the app sends keys only to the area that has the keyboard.
 - **`scrolled_to((top, height), (scroll, view, max))`** — the least scroll that shows a row
   whole.
+- **`is_row_key(key)`** — a key that moves through rows: an area with the keys takes it even
+  where it does nothing (↓ on the last row), so it never reaches what's behind the area.
+- **`tab_between(key, field_has_keys)`** — Tab (⇧Tab) in an area with a field above its rows:
+  the keys go from one to the other (`Some(to_field)`).
 - **`TypeAhead`** — `typed(text, (current, now), &rows) -> Option<usize>`: letters typed
   together make a name (case aside) matched from the current row; the same letter again goes
   on to the next row with it; a pause (`TYPE_AHEAD_PAUSE`, 0.9 s) starts a new name; `reset()`
@@ -44,6 +51,11 @@ with rows follow (plan 113: `docs/plan/113-navigare-din-tastatura.md`).
 The keys reach the rows only while their area has the keyboard (a click on a row gives it)
 and no field of theirs is open: while a new entry's name or a rename is typed, the keys are
 the field's (← → move in the text, ↵ confirms, Esc gives up), the rows don't move.
+
+## Where the keyboard is
+
+The panel having the keyboard is outlined by the app, finely, in the theme's accent
+(`ds::FocusRing::AREA` around its card): no area draws it itself.
 
 ## Accessibility
 

@@ -41,7 +41,7 @@ are deja taste făcute de mână trece pe componentă, comportamentul păstrat.
 | Task Manager, Services, istoricul local, HTTP (arborele cererilor) | taste de mână: pe componentă | done (113c) |
 | `tree_table`, `changed_files` (componentele) | ale componentelor: pe `row_keys` | done (113c) |
 | `data_grid`, `picker` | tabel pe celule / câmp + listă: altă regulă | lăsat (vezi 113c) |
-| Focusul vizibil (inelul) în zona care are tastatura | lipsă în panourile laterale | 113d |
+| Focusul vizibil (inelul) în zona care are tastatura; Tab între câmp și rânduri | lipsă în panourile laterale | done (113d) |
 
 ## Pași
 
@@ -159,3 +159,39 @@ are deja taste făcute de mână trece pe componentă, comportamentul păstrat.
 Lăsat, cu motiv: după un clic pe un rând în Structure sau în Diagrame, tastatura rămâne la panou
 (ca în arborele proiectului și în panourile din stânga), cum cere regula planului; ↵ o predă
 editorului sau tab-ului deschis.
+
+## 113d — Făcut
+
+- **Conturul zonei care are tastatura:** `ds::FocusRing` (lățime, cât de tare, pe ce parte a
+  marginii), cu `CONTROL` — inelul de azi al controalelor, neschimbat (`focus_ring` îl
+  desenează) — și `AREA`: un pixel în accentul temei la 45 %, pe interiorul marginii (zonele se
+  ating de vecine). Aplicația îl desenează peste cardul panoului lateral sau al ferestrei de jos
+  cât acesta are tastatura (niciodată sub o fereastră deschisă peste editor); niciun modul nu-l
+  desenează. Urmează tema aleasă (accentul ei), în lumină și în întuneric.
+- **Tab între câmp și rânduri:** `row_keys::tab_between`, în arborele proiectului, sesiuni,
+  Database, Services și HTTP (Tab sau ⇧Tab: din câmp la rânduri și înapoi); un nume scris (un
+  fișier nou, o redenumire) sau o listă deschisă își păstrează Tab-ul. Celelalte părți ale unei
+  zone se parcurg deja cu Tab prin `Controls`.
+- Teste: inelul celor două feluri (al controlului, desenat exact ca înainte), cardul conturat
+  doar cât are tastatura, Tab în componentă, în arbore și în sesiuni.
+
+## 113d — Review-ul și ce s-a găsit încercând (2026-12-05): făcut
+
+- **Săgețile și ↵ nu mergeau mereu în sesiuni** (raportat cu o captură): panoul ținea un semn
+  al lui „am tastatura”, aprins doar de un clic pe un rând — dat cu tastatura prin alt clic (pe
+  antet, pe locul gol) sau după ce ea plecase și venise înapoi, ignora tastele. Acum semnul vine
+  de la aplicație la fiecare desen (`Cursor::follow_focus(ctx.focused)`) și o tastă care ajunge
+  la rânduri le dă tastatura (`take_keys`): tastele nu mai sunt refuzate de panou (aplicația le
+  trimite doar zonei care are tastatura). La fel în Structure și în diagrame.
+- **Arborele proiectului:** cât lista rezultatelor căutării e pe ecran, Tab nu mai dă tastele
+  arborelui ascuns de sub ea.
+- **Sesiunile:** Tab din căutare dă rândurilor tastele; rândul ales e găsit o dată pe desen, nu
+  făcut pentru fiecare rând.
+- **Structure:** rândul ales e o declarație — găsit din nou după nume și nivel când schița se
+  face din nou (o declarație nouă deasupra nu-l mai mută pe alta; dispărută: niciunul).
+- **Database / Services:** ← pe un rând de sus cât e activ filtrul e luat, ca orice tastă de
+  rânduri fără efect.
+- **Componenta:** Page Down adună fără depășire (`saturating_add`).
+- **Obiceiuri păstrate:** în Task Manager, în planul unei interogări (`tree_table`) și în arborele
+  HTTP, ↑ fără nimic ales merge la ultimul rând (cum era acolo); în HTTP, → pe o cerere coboară
+  la rândul următor.

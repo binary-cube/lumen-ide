@@ -47,6 +47,8 @@ fn the_arrows_and_the_ends_move_the_choice() {
     assert_eq!(step(ViewerKey::PageDown, at(1), &t), Some(Step::Select(4)));
     assert_eq!(step(ViewerKey::PageDown, at(5), &t), Some(Step::Select(6)));
     assert_eq!(step(ViewerKey::PageUp, at(2), &t), Some(Step::Select(0)));
+    let huge = At { current: Some(3), page: usize::MAX };
+    assert_eq!(step(ViewerKey::PageDown, huge, &t), Some(Step::Select(6)), "no overflow");
     // Nothing chosen yet: a key that moves chooses the first row, End the last.
     let none = At { current: None, page: 3 };
     assert_eq!(step(ViewerKey::Down, none, &t), Some(Step::Select(0)));
@@ -125,6 +127,9 @@ fn a_cursor_keeps_the_row_and_the_keys() {
     assert!(cursor.highlight(&2).is_none());
     cursor.focus_lost();
     assert!(!cursor.keyed());
+    cursor.take_keys();
+    assert!(cursor.keyed(), "given by Tab");
+    cursor.focus_lost();
     assert!(cursor.highlight(&4).is_some_and(|h| h.inactive), "grey without the keys");
     assert!(cursor.keeps_keyboard());
     cursor.hand_over();
@@ -141,4 +146,12 @@ fn a_row_is_scrolled_to() {
     assert_eq!(scrolled_to((150.0, 20.0), (100.0, 200.0, 1000.0)), 100.0, "in view");
     assert_eq!(scrolled_to((990.0, 20.0), (0.0, 200.0, 500.0)), 500.0, "at most the end");
     assert_eq!(scrolled_to((0.0, 20.0), (10.0, 200.0, -5.0)), 0.0);
+}
+
+/// Tab in an area with a field above its rows: to the field from the rows, back from it.
+#[test]
+fn tab_goes_between_the_field_and_the_rows() {
+    assert_eq!(tab_between(ViewerKey::Tab, false), Some(true), "rows: to the field");
+    assert_eq!(tab_between(ViewerKey::Tab, true), Some(false), "field: to the rows");
+    assert_eq!(tab_between(ViewerKey::Down, true), None, "not Tab");
 }

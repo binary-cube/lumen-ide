@@ -232,6 +232,11 @@ impl RequestTree {
             }
             return true;
         }
+        // Tab: from the search to the rows and back.
+        if let Some(to_search) = ui_components::row_keys::tab_between(key, self.typing) {
+            self.typing = to_search;
+            return true;
+        }
         if key == ViewerKey::Escape {
             let had = !self.filter.text().is_empty();
             self.filter.set_text("");

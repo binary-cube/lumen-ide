@@ -176,6 +176,11 @@ impl TaskManager {
             self.go_to(first.unwrap_or(0));
             return true;
         }
+        // From nowhere, ↑ goes to the last row (its own way, kept).
+        if at.is_none() && key == ViewerKey::Up {
+            self.go_to(model.items.len() - 1);
+            return true;
+        }
         let rows = Rows { model: &model, expanded: &self.state().expanded };
         let at = At { current: at, page: self.rows_per_page() };
         match row_keys::step(key, at, &rows) {
