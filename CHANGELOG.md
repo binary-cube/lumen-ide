@@ -3,6 +3,28 @@
 What changed in each release of Lumen. The full notes of every release, with its downloads,
 are on the [releases page](https://github.com/binary-cube/lumen-ide/releases).
 
+## 1.0.0-beta.37 — 2026-12-04
+
+### New
+
+- **HTML preview.** An `.html` file shows your installed browsers in its corner, each with
+  its mark: one click opens the page in it. **Open In › Preview here** shows the page beside
+  its code, by the app's own Chromium engine or the system's. Scripts can be turned on or
+  off, the page reloads when you save, and a ↻ button reloads it by hand. CDNs and fonts
+  load as they would in a browser.
+- **Open In ›** on any page, in the tree's, the tab's and the editor's menus: the default
+  browser, then each browser found on the computer (macOS, Windows, Linux).
+- **Page previews can sleep** when left alone, as draw.io tabs do (Settings › Tools › Page
+  Preview, off by default): the page lets go of its memory, its picture stays, and a click
+  brings it back.
+
+### Fixed
+
+- Dropdown lists (in Settings and elsewhere) no longer show half transparent for a second
+  or two when they open.
+- In Split, the Editor / Split / Preview bar no longer covers the find bar.
+- The series settings of a chart show their × again.
+
 ## 1.0.0-beta.36 — 2026-12-04
 
 A release that rebuilds how the editor is made, without changing what it does.
