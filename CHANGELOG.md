@@ -3,6 +3,24 @@
 What changed in each release of Lumen. The full notes of every release, with its downloads,
 are on the [releases page](https://github.com/binary-cube/lumen-ide/releases).
 
+## 1.0.0-beta.38 — 2026-12-04
+
+### New
+
+- **Paste in the terminal with Ctrl+V** on Windows and Linux too (and Ctrl+Shift+V,
+  Shift+Insert; ⌘V on macOS). The keys are yours to change in Settings › Shortcuts (Paste in
+  Terminal): remove Ctrl+V to give it back to the shell.
+- **A right-click menu in the terminal**: Copy, Paste and Clear Terminal, each with the keys
+  it really has.
+
+### Fixed
+
+- "Image saved" no longer stays on the image: it shows a moment, fades, and the image's size
+  and format come back, the pill gliding to its new width.
+- Switching back to the editor with Alt+Tab no longer opens the menu (Windows).
+- Pasting from the keys in the terminal at the bottom happens at once, before what you type
+  next.
+
 ## 1.0.0-beta.37 — 2026-12-04
 
 ### New
