@@ -1,5 +1,71 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Not found · Lumen</title><meta http-equiv="refresh" content="3; url=/lumen-ide/">
-<style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#121019;color:#ece9f5;font:17px -apple-system,"Segoe UI",Roboto,sans-serif}a{color:#ff8a5c}</style>
-</head><body><p>This page doesn't exist. <a href="/lumen-ide/">Back to Lumen</a></p></body></html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Page not found · Lumen IDE</title>
+<meta name="robots" content="noindex">
+<link rel="icon" type="image/png" href="/lumen-ide/app-icon-256.png">
+<!-- The theme chosen on the site (light / dark, or the system's when none). -->
+<script>
+  (function () {
+    var chosen = null;
+    try { chosen = localStorage.getItem("theme"); } catch (e) {}
+    var dark = chosen ? chosen === "dark" : window.matchMedia("(prefers-color-scheme: dark)").matches;
+    document.documentElement.classList.toggle("dark", dark);
+  })();
+</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Serif:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/lumen-ide/site.css">
+</head>
+<body class="flex min-h-screen flex-col font-sans antialiased">
+
+<header class="border-b border-line">
+  <div class="mx-auto flex h-14 max-w-frame items-center justify-between border-x border-line px-4 sm:px-6">
+    <a href="/lumen-ide/" class="flex items-center gap-2.5 font-sans text-[15px] font-semibold text-ink">
+      <img src="/lumen-ide/app-icon-256.png" alt="" class="h-7 w-7 rounded-md">Lumen
+    </a>
+    <a href="https://github.com/binary-cube/lumen-ide" class="rounded px-3 py-1.5 text-sm text-muted hover:text-ink">GitHub</a>
+  </div>
+</header>
+
+<main class="flex flex-1 flex-col">
+  <div class="mx-auto flex w-full max-w-frame flex-1 border-x border-line">
+    <div class="relative grid w-full items-center gap-10 overflow-hidden px-4 py-16 sm:px-10 lg:grid-cols-[1.1fr_1fr]">
+      <div class="glow pointer-events-none absolute inset-0 lg:left-1/2"></div>
+      <div class="relative text-center lg:text-left">
+        <p class="font-mono text-xs uppercase tracking-[0.14em] text-faint"><span class="text-accent">404</span> / Not found</p>
+        <h1 class="mt-4 font-serif text-4xl font-normal leading-[1.1] tracking-tight sm:text-5xl">This path leads nowhere</h1>
+        <p class="mt-5 max-w-md text-base leading-7 text-muted max-lg:mx-auto">The page you were looking for isn't here. It may have moved, or the address has a typo.</p>
+        <div class="mt-8 flex flex-wrap items-center justify-center gap-3 text-[15px] lg:justify-start">
+          <a href="/lumen-ide/" class="inline-flex items-center gap-3 rounded-md bg-ink px-4 py-2.5 font-medium text-page hover:opacity-90">Back to Lumen <span class="key !border-page/30 !text-page/70">H</span></a>
+          <a href="https://github.com/binary-cube/lumen-ide/releases/latest" class="inline-flex items-center gap-3 rounded-md border border-line bg-raised px-4 py-2.5 text-ink hover:border-faint">Download <span class="key">D</span></a>
+        </div>
+      </div>
+      <div class="relative mx-auto w-full max-w-[240px] sm:max-w-[320px]">
+        <div class="absolute inset-[8%] rounded-full bg-accent/30 blur-3xl"></div>
+        <img src="/lumen-ide/banner.webp" width="880" height="880" class="relative w-full opacity-90 drop-shadow-2xl" alt="Lumen's samurai cat, looking away">
+      </div>
+    </div>
+  </div>
+</main>
+
+<footer class="border-t border-line">
+  <div class="marks mx-auto flex max-w-frame flex-wrap items-center justify-between gap-4 border-x border-line px-4 py-6 text-[13px] text-faint sm:px-10">
+    <span>Lumen · made by people at Binary Cube, with the power of AI</span>
+    <a class="hover:text-ink" href="/lumen-ide/">binary-cube.github.io/lumen-ide</a>
+  </div>
+</footer>
+
+<script>
+  // H: home, D: download.
+  document.addEventListener("keydown", function (e) {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    var to = { h: "/lumen-ide/", d: "https://github.com/binary-cube/lumen-ide/releases/latest" }[e.key.toLowerCase()];
+    if (to) window.location.href = to;
+  });
+</script>
+</body>
+</html>

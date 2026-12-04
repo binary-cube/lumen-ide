@@ -1,6 +1,6 @@
-# The project's site (site/), published to GitHub Pages: the page, its sitemap and the
-# pictures it shows (the README's screenshots and the app's icon, copied, not duplicated in
-# the repository).
+# The project's site (site/), published to GitHub Pages: the page, its styles compiled by
+# Tailwind's standalone program, its sitemap and the pictures it shows (the README's
+# screenshots and the app's icon, copied, not duplicated in the repository).
 name: Site
 
 on:
@@ -31,8 +31,17 @@ jobs:
         run: |
           mkdir -p _site/screenshots
           cp -R site/. _site/
+          rm _site/styles.css _site/tailwind.config.js
           cp docs/screenshots/*.png _site/screenshots/
           cp assets/app-icon-256.png _site/
+      # Only the classes the page uses, minified: one small file, no script to build them.
+      - name: The styles, compiled
+        run: |
+          curl -sSLf -o tailwindcss "https://github.com/tailwindlabs/tailwindcss/releases/download/v${TAILWIND}/tailwindcss-linux-x64"
+          chmod +x tailwindcss
+          ./tailwindcss -c site/tailwind.config.js -i site/styles.css -o _site/site.css --minify
+        env:
+          TAILWIND: "3.4.16"
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

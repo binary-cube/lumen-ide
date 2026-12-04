@@ -1,0 +1,37 @@
+/* The site's styles: Tailwind's layers, then the page's own parts (its colors as variables
+   for light and dark, the frame's marks, the bands between parts, the keys on buttons).
+   Compiled into site.css by .github/workflows/pages.yml; the page links only that. */
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --page: 251 250 248; --raised: 255 255 255; --line: 228 225 219;
+  --ink: 24 22 28; --muted: 98 94 106; --faint: 150 146 156; --accent: 214 72 48;
+}
+:root.dark {
+  --page: 14 14 17; --raised: 21 21 25; --line: 40 40 46;
+  --ink: 236 234 240; --muted: 160 157 170; --faint: 108 105 118; --accent: 255 120 88;
+}
+body { background: rgb(var(--page)); color: rgb(var(--ink)); }
+/* A band of dots between parts of the page. */
+.hatch {
+  background-image: radial-gradient(rgb(var(--faint) / 0.45) 1px, transparent 1.3px);
+  background-size: 10px 10px; background-position: 5px 5px;
+}
+/* The small diamonds where the frame's lines meet a row's line. */
+.marks { position: relative; }
+.marks::before, .marks::after {
+  content: ""; position: absolute; top: -4px; width: 7px; height: 7px;
+  background: rgb(var(--page)); border: 1px solid rgb(var(--faint));
+  transform: rotate(45deg); z-index: 1;
+}
+.marks::before { left: -4px; }
+.marks::after { right: -4px; }
+.key {
+  display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 5px;
+  border: 1px solid rgb(var(--line)); border-radius: 4px; font: 500 11px/1 "IBM Plex Mono", monospace;
+  color: rgb(var(--muted));
+}
+.glow { background: radial-gradient(60% 60% at 50% 40%, rgb(var(--accent) / 0.16), transparent 70%); }

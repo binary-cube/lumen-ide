@@ -8,7 +8,8 @@
 <meta name="keywords" content="code editor, IDE, PHP IDE, Rust editor, native editor, GPU editor, Laravel IDE, Symfony IDE, SQL client, HTTP client, open source IDE, lightweight IDE">
 <link rel="canonical" href="https://binary-cube.github.io/lumen-ide/">
 <link rel="icon" type="image/png" href="app-icon-256.png">
-<meta name="theme-color" content="#15131c">
+<meta name="theme-color" content="#0e0e11" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#fbfaf8" media="(prefers-color-scheme: light)">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Lumen IDE">
 <meta property="og:title" content="Lumen IDE — a fast, native code editor in Rust">
@@ -40,179 +41,265 @@
   "author": { "@type": "Organization", "name": "Binary Cube", "url": "https://github.com/binary-cube" }
 }
 </script>
-<style>
-:root {
-  --bg: #fbfaff; --surface: #ffffff; --text: #1d1a26; --muted: #5d5870; --line: #e6e2f0;
-  --accent: #c2410c; --accent-soft: #fde7dc; --code: #f3f0fa;
-}
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    --bg: #121019; --surface: #1b1824; --text: #ece9f5; --muted: #a39db6; --line: #2c2838;
-    --accent: #ff8a5c; --accent-soft: #3a2119; --code: #221e2d;
-  }
-}
-:root[data-theme="dark"] {
-  --bg: #121019; --surface: #1b1824; --text: #ece9f5; --muted: #a39db6; --line: #2c2838;
-  --accent: #ff8a5c; --accent-soft: #3a2119; --code: #221e2d;
-}
-* { box-sizing: border-box; }
-html { -webkit-text-size-adjust: 100%; }
-body {
-  margin: 0; background: var(--bg); color: var(--text);
-  font: 17px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Ubuntu, sans-serif;
-}
-a { color: var(--accent); text-decoration: none; }
-a:hover { text-decoration: underline; }
-.wrap { max-width: 1120px; margin: 0 auto; padding: 0 16px; }
-header.top { display: flex; align-items: center; justify-content: space-between; padding: 18px 0; }
-.brand { display: flex; align-items: center; gap: 10px; font-weight: 700; color: var(--text); }
-.brand img { width: 32px; height: 32px; border-radius: 8px; }
-nav a { color: var(--muted); margin-left: 20px; font-size: 15px; }
-.hero { text-align: center; padding: 56px 0 32px; }
-.hero img.icon { width: 112px; height: 112px; border-radius: 26px; }
-h1 { font-size: clamp(34px, 6vw, 56px); line-height: 1.1; margin: 20px 0 14px; letter-spacing: -0.02em; }
-.lead { font-size: clamp(18px, 2.4vw, 21px); color: var(--muted); max-width: 720px; margin: 0 auto 28px; }
-.buttons { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
-.btn { display: inline-block; padding: 12px 22px; border-radius: 10px; font-weight: 600; }
-.btn.primary { background: var(--accent); color: #fff; }
-.btn.secondary { border: 1px solid var(--line); color: var(--text); background: var(--surface); }
-.btn:hover { text-decoration: none; filter: brightness(1.06); }
-.note { color: var(--muted); font-size: 14px; margin-top: 14px; }
-.shot { margin: 40px auto 0; border-radius: 14px; overflow: hidden; border: 1px solid var(--line);
-  box-shadow: 0 24px 60px rgba(20, 10, 40, 0.25); }
-.shot img { display: block; width: 100%; height: auto; }
-section { padding: 56px 0 8px; }
-h2 { font-size: clamp(26px, 4vw, 34px); letter-spacing: -0.01em; margin: 0 0 8px; }
-.sub { color: var(--muted); margin: 0 0 28px; }
-.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; }
-.card { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 20px; }
-.card h3 { margin: 0 0 6px; font-size: 18px; }
-.card p { margin: 0; color: var(--muted); font-size: 15.5px; }
-.pills { display: flex; flex-wrap: wrap; gap: 8px; }
-.pill { background: var(--code); border: 1px solid var(--line); border-radius: 999px; padding: 4px 12px; font-size: 14.5px; }
-.pill.fw { background: var(--accent-soft); }
-.feature { display: grid; grid-template-columns: 1fr 1.4fr; gap: 28px; align-items: center; margin: 36px 0; }
-.feature img { width: 100%; height: auto; border-radius: 10px; border: 1px solid var(--line); }
-.feature ul { margin: 0; padding-left: 20px; color: var(--muted); }
-.feature li { margin: 6px 0; }
-.feature li b { color: var(--text); font-weight: 600; }
-@media (max-width: 760px) { .feature { grid-template-columns: 1fr; } nav a.hide { display: none; } }
-code { background: var(--code); padding: 2px 6px; border-radius: 6px; font-size: 0.92em; }
-footer { border-top: 1px solid var(--line); margin-top: 64px; padding: 28px 0 40px; color: var(--muted); font-size: 14.5px; }
-footer .wrap { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
-</style>
+<!-- The theme chosen (light / dark, or the system's when none), applied before the page draws. -->
+<script>
+  (function () {
+    var chosen = null;
+    try { chosen = localStorage.getItem("theme"); } catch (e) {}
+    var dark = chosen ? chosen === "dark" : window.matchMedia("(prefers-color-scheme: dark)").matches;
+    document.documentElement.classList.toggle("dark", dark);
+  })();
+</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Serif:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="site.css">
 </head>
-<body>
-<div class="wrap">
-  <header class="top">
-    <a class="brand" href="./"><img src="app-icon-256.png" alt="">Lumen</a>
-    <nav>
-      <a class="hide" href="#features">Features</a>
-      <a class="hide" href="#languages">Languages</a>
-      <a href="https://github.com/binary-cube/lumen-ide">GitHub</a>
-    </nav>
-  </header>
+<body class="font-sans antialiased">
 
-  <main>
-    <div class="hero">
-      <img class="icon" src="app-icon-256.png" alt="Lumen's icon: a samurai cat before a red moon">
-      <h1>A fast, native code editor,<br>written in Rust</h1>
-      <p class="lead">Lumen is a GPU-rendered IDE built from small modules. It brings deep tooling for PHP, the web and many more languages, with Git, databases, an HTTP client, a terminal and AI agents built in, and it starts fast and stays light on memory.</p>
-      <div class="buttons">
-        <a class="btn primary" href="https://github.com/binary-cube/lumen-ide/releases/latest">Download</a>
-        <a class="btn secondary" href="https://github.com/binary-cube/lumen-ide">Source on GitHub</a>
+<!-- Header -->
+<header class="sticky top-0 z-30 border-b border-line bg-page/85 backdrop-blur">
+  <div class="mx-auto flex h-14 max-w-frame items-center justify-between border-x border-line px-4 sm:px-6">
+    <a href="./" class="flex items-center gap-2.5 font-sans text-[15px] font-semibold text-ink">
+      <img src="app-icon-256.png" alt="" class="h-7 w-7 rounded-md">Lumen
+    </a>
+    <nav class="flex items-center gap-1 font-sans text-sm text-muted">
+      <a href="#features" class="hidden rounded px-3 py-1.5 hover:text-ink sm:block">Features</a>
+      <a href="#languages" class="hidden rounded px-3 py-1.5 hover:text-ink sm:block">Languages</a>
+      <a href="https://github.com/binary-cube/lumen-ide/blob/main/CHANGELOG.md" class="hidden rounded px-3 py-1.5 hover:text-ink md:block">Changelog</a>
+      <a href="https://github.com/binary-cube/lumen-ide" class="rounded px-3 py-1.5 hover:text-ink">GitHub</a>
+      <button id="theme" type="button" class="ml-1 grid h-8 w-8 place-items-center rounded border border-line text-muted hover:text-ink" aria-label="Switch between light and dark">
+        <svg class="h-4 w-4 dark:hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+        <svg class="hidden h-4 w-4 dark:block" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+      </button>
+    </nav>
+  </div>
+</header>
+
+<main>
+  <!-- Hero: the words on the left, the artwork large on the right -->
+  <div class="mx-auto max-w-frame border-x border-line">
+    <div class="relative grid items-center gap-10 overflow-hidden px-4 pb-14 pt-12 sm:px-10 sm:pt-16 lg:grid-cols-[1.05fr_1fr] lg:gap-6 lg:pb-16">
+      <div class="glow pointer-events-none absolute inset-0 lg:left-1/2"></div>
+      <div class="relative text-center lg:order-1 lg:text-left">
+        <p class="inline-flex items-center gap-2 rounded-full border border-line bg-raised px-3 py-1 font-mono text-xs text-muted"><span class="h-1.5 w-1.5 rounded-full bg-accent"></span>v1.0.0-beta.36 · open source</p>
+        <h1 class="mt-6 font-serif text-4xl font-normal leading-[1.1] tracking-tight sm:text-6xl">A fast, native code editor, written in Rust</h1>
+        <p class="mt-6 max-w-xl text-base leading-7 text-muted max-lg:mx-auto sm:text-lg">GPU-rendered and built from small modules. The depth of a full IDE for PHP, the web and many more languages, with the start-up and memory of a native app.</p>
+        <div class="mt-9 flex flex-wrap items-center justify-center gap-3 font-sans text-[15px] lg:justify-start">
+          <a href="https://github.com/binary-cube/lumen-ide/releases/latest" class="inline-flex items-center gap-3 rounded-md bg-ink px-4 py-2.5 font-medium text-page hover:opacity-90">Download Lumen <span class="key !border-page/30 !text-page/70">D</span></a>
+          <a href="https://github.com/binary-cube/lumen-ide" class="inline-flex items-center gap-3 rounded-md border border-line bg-raised px-4 py-2.5 text-ink hover:border-faint">Source on GitHub <span class="key">G</span></a>
+        </div>
+        <p class="mt-5 font-sans text-[13px] text-faint">macOS (Apple Silicon) · Windows · Linux — free, MIT licensed, updates itself</p>
       </div>
-      <p class="note">Free and open source (MIT) · macOS (Apple Silicon), Windows, Linux · in beta, updates itself</p>
-      <div class="shot">
-        <picture>
-          <source media="(prefers-color-scheme: light)" srcset="screenshots/editor-light.png">
-          <img src="screenshots/editor-dark.png" width="3200" height="2000" alt="Lumen with a PHP file open, the project's tree on the left">
-        </picture>
+      <div class="relative mx-auto w-full max-w-[300px] sm:max-w-[400px] lg:order-2 lg:max-w-[460px]">
+        <div class="absolute inset-[8%] rounded-full bg-accent/30 blur-3xl"></div>
+        <img src="banner.webp" width="880" height="880" fetchpriority="high" class="relative w-full drop-shadow-2xl" alt="Lumen's artwork: a samurai cat before a red moon, cherry blossoms and a mountain temple">
       </div>
     </div>
+  </div>
 
-    <section id="why">
-      <h2>Why Lumen</h2>
-      <p class="sub">The depth of a full IDE, with the start-up time and memory use of a native app.</p>
-      <div class="grid">
-        <div class="card"><h3>Native and GPU-rendered</h3><p>Rust and wgpu (Metal, DirectX 12, Vulkan), with its own text layout and UI. No web view for the interface and no runtime to start.</p></div>
-        <div class="card"><h3>Never blocks the window</h3><p>Disk, Git, network, processes and parsing run on background workers. A frame is drawn only when something changes.</p></div>
-        <div class="card"><h3>Built from modules</h3><p>Every feature is a module, loaded the first time it's needed and released when it's not. You can turn modules on and off without restarting.</p></div>
-        <div class="card"><h3>Measured</h3><p>Memory, CPU and GPU have budgets, and the built-in Task Manager shows what each part of the app costs, live.</p></div>
-        <div class="card"><h3>Private by design</h3><p>No telemetry. Nothing about how you use it leaves your machine, and secrets stay in the system's keychain.</p></div>
-        <div class="card"><h3>Made by people, with the power of AI</h3><p>Written with AI coding agents, guided, reviewed and tested by a human. Every change passes the same gate: formatting, Clippy on two platforms, the tests and the architecture's rules.</p></div>
-        <div class="card"><h3>Big files, smooth</h3><p>Multi-megabyte files open, wrap and scroll smoothly; resizing re-wraps only what's on screen.</p></div>
+  <!-- The editor -->
+  <div class="border-t border-line">
+    <div class="marks mx-auto max-w-frame border-x border-line p-3 sm:p-6">
+      <div class="overflow-hidden rounded-lg border border-line bg-raised shadow-2xl shadow-black/20">
+        <img src="screenshots/editor-dark.png" width="3200" height="2000" class="hidden w-full dark:block" alt="Lumen with a PHP file open, the project's tree on the left">
+        <img src="screenshots/editor-light.png" width="3200" height="2000" class="w-full dark:hidden" alt="Lumen with a PHP file open, the project's tree on the left">
       </div>
-    </section>
+    </div>
+  </div>
 
-    <section id="languages">
-      <h2>Languages and frameworks</h2>
-      <p class="sub">Each one is highlighted and folded, and most have a language server behind them, downloaded the first time you need it.</p>
-      <div class="pills">
-        <span class="pill">PHP</span><span class="pill">JavaScript</span><span class="pill">TypeScript</span><span class="pill">HTML</span><span class="pill">CSS</span><span class="pill">SCSS</span><span class="pill">SQL</span><span class="pill">C / C++</span><span class="pill">Zig</span><span class="pill">Lua</span><span class="pill">Bash</span><span class="pill">JSON</span><span class="pill">YAML</span><span class="pill">TOML</span><span class="pill">Markdown</span><span class="pill">Dockerfile</span><span class="pill">Blade</span><span class="pill">Twig</span><span class="pill">.env</span><span class="pill">.http</span>
-        <span class="pill fw">Laravel</span><span class="pill fw">Symfony</span><span class="pill fw">Yii</span><span class="pill fw">Vue</span><span class="pill fw">React</span><span class="pill fw">htmx</span>
-      </div>
-    </section>
+  <div class="hatch h-6 border-t border-line"></div>
 
-    <section id="features">
-      <h2>Everything around the code</h2>
-      <div class="feature">
-        <div><h3>Code intelligence</h3><ul>
-          <li><b>Its own PHP engine:</b> completion with type inference, go to definition, usages, hierarchy, signatures, inlay hints and diagnostics. Its data is generated from every PHP version.</li>
-          <li><b>Web data</b> for CSS, HTML and JavaScript completion and docs.</li>
-          <li><b>Refactoring:</b> rename, move and change signature, with a preview of every change.</li>
-        </ul></div>
-        <img src="screenshots/php-completion.png" width="3200" height="2000" loading="lazy" alt="PHP completion inferred from an expression's type">
+  <!-- Why -->
+  <div class="border-t border-line">
+    <div class="marks mx-auto max-w-frame border-x border-line">
+      <div class="px-4 pb-10 pt-14 sm:px-10">
+        <p class="font-mono text-xs uppercase tracking-[0.14em] text-faint"><span class="text-accent">01</span> / Why Lumen</p>
+        <h2 class="mt-3 font-serif text-3xl tracking-tight sm:text-4xl">Light as an editor, deep as an IDE</h2>
       </div>
-      <div class="feature">
-        <div><h3>Databases</h3><ul>
-          <li><b>SQL consoles</b> for SQLite, PostgreSQL and MySQL / MariaDB, with schema-aware completion and a grid you can edit, filter and export.</li>
-          <li><b>Query profiles:</b> the plan as a tree, a diagram or a flame graph, with the index that would help.</li>
-          <li><b>Relations:</b> tables and keys as a diagram.</li>
-        </ul></div>
-        <img src="screenshots/sql-console.png" width="3200" height="2000" loading="lazy" alt="An SQL console and its result grid">
+      <div class="grid border-t border-line sm:grid-cols-2 lg:grid-cols-3 [&>*]:border-line [&>*]:border-b sm:[&>*:nth-child(odd)]:border-r lg:[&>*]:border-r lg:[&>*:nth-child(3n)]:border-r-0 lg:[&>*:nth-last-child(-n+3)]:border-b-0">
+        <div class="p-6 sm:p-10"><h3 class="font-serif text-xl">Native, GPU-rendered</h3><p class="mt-3 text-[15px] leading-7 text-muted">Rust and wgpu: Metal, DirectX 12, Vulkan. Its own text layout and UI, no web view, no runtime to start.</p></div>
+        <div class="p-6 sm:p-10"><h3 class="font-serif text-xl">Never blocks the window</h3><p class="mt-3 text-[15px] leading-7 text-muted">Disk, Git, network and parsing run on workers. A frame is drawn only when something changed.</p></div>
+        <div class="p-6 sm:p-10"><h3 class="font-serif text-xl">Built from modules</h3><p class="mt-3 text-[15px] leading-7 text-muted">Every feature is a module, loaded when first needed and let go when not. Turn them on and off without a restart.</p></div>
+        <div class="p-6 sm:p-10"><h3 class="font-serif text-xl">Big files, smooth</h3><p class="mt-3 text-[15px] leading-7 text-muted">Multi-megabyte files open, scroll and wrap smoothly. A resize re-wraps only what's on screen.</p></div>
+        <div class="p-6 sm:p-10"><h3 class="font-serif text-xl">Measured</h3><p class="mt-3 text-[15px] leading-7 text-muted">Memory, CPU and GPU have budgets. A built-in Task Manager shows what every part costs, live.</p></div>
+        <div class="p-6 sm:p-10"><h3 class="font-serif text-xl">Private by design</h3><p class="mt-3 text-[15px] leading-7 text-muted">No telemetry. Nothing about how you use it leaves your machine; secrets stay in the system's keychain.</p></div>
       </div>
-      <div class="feature">
-        <div><h3>Git, HTTP, terminal</h3><ul>
-          <li><b>Git:</b> log and branches, commit, diff and merge, blame, and a file's history.</li>
-          <li><b>HTTP client:</b> <code>.http</code> files with environments, scripts and a visual editor.</li>
-          <li><b>Terminal</b> in tabs or at the bottom; <b>remote projects</b> over SFTP / FTP; <b>local history</b>; compare and merge.</li>
-        </ul></div>
-        <img src="screenshots/git-log.png" width="3200" height="2000" loading="lazy" alt="The Git log">
-      </div>
-      <div class="feature">
-        <div><h3>AI agents</h3><ul>
-          <li><b>Agent sessions</b> beside the project: search, star, rename, and continue them in a terminal tab.</li>
-          <li><b>An MCP server</b> (off until you turn it on): your agents can see the open files and the selection.</li>
-        </ul></div>
-        <img src="screenshots/agent-sessions.png" width="3200" height="2000" loading="lazy" alt="The project's agent sessions beside the code">
-      </div>
-      <div class="feature">
-        <div><h3>Made to be seen</h3><ul>
-          <li><b>Themes and a theme studio</b>, with seasonal decorations and effects.</li>
-          <li><b>Diagrams</b> (draw.io files and class diagrams), Markdown, and image and CSV viewers.</li>
-          <li><b>Task Manager:</b> what each part of the app and each program it started costs.</li>
-        </ul></div>
-        <img src="screenshots/theme-studio.png" width="3200" height="2000" loading="lazy" alt="The theme studio">
-      </div>
-    </section>
+    </div>
+  </div>
 
-    <section id="download">
-      <h2>Get Lumen</h2>
-      <p class="sub">Download the file for your system from the <a href="https://github.com/binary-cube/lumen-ide/releases/latest">latest release</a>. After that, Lumen tells you when a new version is out and installs it when you choose.</p>
-      <div class="grid">
-        <div class="card"><h3>macOS</h3><p>Apple Silicon: <code>*-macos-arm64.zip</code>. Drag the app into Applications.</p></div>
-        <div class="card"><h3>Windows</h3><p>x64: the installer <code>*-windows-x64-setup.exe</code>, or the <code>.zip</code> with just the program.</p></div>
-        <div class="card"><h3>Linux</h3><p>x86_64: <code>*-linux-x86_64.tar.gz</code>.</p></div>
+  <div class="hatch h-6 border-t border-line"></div>
+
+  <!-- Features: a list on the left, its picture on the right -->
+  <div id="features" class="border-t border-line">
+    <div class="marks mx-auto max-w-frame border-x border-line">
+      <div class="px-4 pb-10 pt-14 sm:px-10">
+        <p class="font-mono text-xs uppercase tracking-[0.14em] text-faint"><span class="text-accent">02</span> / Features</p>
+        <h2 class="mt-3 font-serif text-3xl tracking-tight sm:text-4xl">Everything around the code</h2>
+        <p class="mt-3 max-w-xl text-[15px] leading-7 text-muted">One window for the code, its database, its requests, its history and the agents working on it.</p>
       </div>
-    </section>
-  </main>
-</div>
-<footer>
-  <div class="wrap">
+      <div class="grid items-center border-t border-line lg:grid-cols-[1fr_1.5fr]">
+        <div class="p-6 sm:p-10 lg:py-14">
+          <p class="font-mono text-xs text-faint">01</p>
+          <h3 class="mt-2 font-serif text-2xl tracking-tight">Code intelligence</h3>
+          <p class="mt-3 text-[15px] leading-7 text-ink/90">Its own engine for PHP, and language servers for the rest.</p>
+          <ul class="mt-4 space-y-2 text-[15px] leading-7 text-muted"><li class="flex gap-3"><span class="mt-[11px] h-px w-3 shrink-0 bg-accent"></span><span>Completion with type inference, definitions, usages and hierarchy</span></li><li class="flex gap-3"><span class="mt-[11px] h-px w-3 shrink-0 bg-accent"></span><span>Signatures, inlay hints and diagnostics, from data for every PHP version</span></li><li class="flex gap-3"><span class="mt-[11px] h-px w-3 shrink-0 bg-accent"></span><span>Web data for CSS, HTML and JavaScript</span></li><li class="flex gap-3"><span class="mt-[11px] h-px w-3 shrink-0 bg-accent"></span><span>Rename, move and change signature, every change previewed</span></li></ul>
+        </div>
+        <div class="relative overflow-hidden border-line p-3 max-lg:border-t sm:p-6 lg:border-l">
+          <div class="glow pointer-events-none absolute inset-0"></div>
+          <div class="relative overflow-hidden rounded-lg border border-line bg-raised shadow-2xl shadow-black/20">
+            <img src="screenshots/php-completion.png" width="3200" height="2000" loading="lazy" class="w-full" alt="PHP completion inferred from an expression's type">
+          </div>
+        </div>
+      </div>
+      <div class="grid items-center border-t border-line lg:grid-cols-[1fr_1.5fr]">
+        <div class="p-6 sm:p-10 lg:py-14 lg:order-2">
+          <p class="font-mono text-xs text-faint">02</p>
+          <h3 class="mt-2 font-serif text-2xl tracking-tight">Databases</h3>
+          <p class="mt-3 text-[15px] leading-7 text-ink/90">Your database beside your code, not in another app.</p>
+          <ul class="mt-4 space-y-2 text-[15px] leading-7 text-muted"><li class="flex gap-3"><span class="mt-[11px] h-px w-3 shrink-0 bg-accent"></span><span>SQL consoles for SQLite, PostgreSQL and MySQL / MariaDB</span></li><li class="flex gap-3"><span class="mt-[11px] h-px w-3 shrink-0 bg-accent"></span><span>Completion from the schema; a grid you can edit, filter and export</span></li><li class="flex gap-3"><span class="mt-[11px] h-px w-3 shrink-0 bg-accent"></span><span>Query plans as a tree, a diagram or a flame graph</span></li><li class="flex gap-3"><span class="mt-[11px] h-px w-3 shrink-0 bg-accent"></span><span>Tables and their keys as a diagram</span></li></ul>
+        </div>
+        <div class="relative overflow-hidden border-line p-3 max-lg:border-t sm:p-6 lg:border-r">
+          <div class="glow pointer-events-none absolute inset-0"></div>
+          <div class="relative overflow-hidden rounded-lg border border-line bg-raised shadow-2xl shadow-black/20">
+            <img src="screenshots/sql-console.png" width="3200" height="2000" loading="lazy" class="w-full" alt="An SQL console and its result grid">
+          </div>
+        </div>
+      </div>
+      <div class="grid items-center border-t border-line lg:grid-cols-[1fr_1.5fr]">
+        <div class="p-6 sm:p-10 lg:py-14">
+          <p class="font-mono text-xs text-faint">03</p>
+          <h3 class="mt-2 font-serif text-2xl tracking-tight">Git, HTTP and the terminal</h3>
+          <p class="mt-3 text-[15px] leading-7 text-ink/90">The tools around the code, in the same window.</p>
+          <ul class="mt-4 space-y-2 text-[15px] leading-7 text-muted"><li class="flex gap-3"><span class="mt-[11px] h-px w-3 shrink-0 bg-accent"></span><span>Log and branches, commit, diff and merge, blame, a file's history</span></li><li class="flex gap-3"><span class="mt-[11px] h-px w-3 shrink-0 bg-accent"></span><span><code class="font-mono text-[13px] text-ink">.http</code> files with environments, scripts and a visual editor</span></li><li class="flex gap-3"><span class="mt-[11px] h-px w-3 shrink-0 bg-accent"></span><span>A terminal in tabs or at the bottom</span></li><li class="flex gap-3"><span class="mt-[11px] h-px w-3 shrink-0 bg-accent"></span><span>Remote projects over SFTP / FTP, and local history</span></li></ul>
+        </div>
+        <div class="relative overflow-hidden border-line p-3 max-lg:border-t sm:p-6 lg:border-l">
+          <div class="glow pointer-events-none absolute inset-0"></div>
+          <div class="relative overflow-hidden rounded-lg border border-line bg-raised shadow-2xl shadow-black/20">
+            <img src="screenshots/git-log.png" width="3200" height="2000" loading="lazy" class="w-full" alt="The Git log">
+          </div>
+        </div>
+      </div>
+      <div class="grid items-center border-t border-line lg:grid-cols-[1fr_1.5fr]">
+        <div class="p-6 sm:p-10 lg:py-14 lg:order-2">
+          <p class="font-mono text-xs text-faint">04</p>
+          <h3 class="mt-2 font-serif text-2xl tracking-tight">AI agents</h3>
+          <p class="mt-3 text-[15px] leading-7 text-ink/90">Your agents' work, next to the project it touches.</p>
+          <ul class="mt-4 space-y-2 text-[15px] leading-7 text-muted"><li class="flex gap-3"><span class="mt-[11px] h-px w-3 shrink-0 bg-accent"></span><span>Every session of the project, the latest first</span></li><li class="flex gap-3"><span class="mt-[11px] h-px w-3 shrink-0 bg-accent"></span><span>Searched, starred, renamed, continued in a terminal tab</span></li><li class="flex gap-3"><span class="mt-[11px] h-px w-3 shrink-0 bg-accent"></span><span>An MCP server, off until you turn it on, shows agents what's open</span></li></ul>
+        </div>
+        <div class="relative overflow-hidden border-line p-3 max-lg:border-t sm:p-6 lg:border-r">
+          <div class="glow pointer-events-none absolute inset-0"></div>
+          <div class="relative overflow-hidden rounded-lg border border-line bg-raised shadow-2xl shadow-black/20">
+            <img src="screenshots/agent-sessions.png" width="3200" height="2000" loading="lazy" class="w-full" alt="The project's agent sessions beside the code">
+          </div>
+        </div>
+      </div>
+      <div class="grid items-center border-t border-line lg:grid-cols-[1fr_1.5fr]">
+        <div class="p-6 sm:p-10 lg:py-14">
+          <p class="font-mono text-xs text-faint">05</p>
+          <h3 class="mt-2 font-serif text-2xl tracking-tight">Task Manager</h3>
+          <p class="mt-3 text-[15px] leading-7 text-ink/90">See what everything costs, as it happens.</p>
+          <ul class="mt-4 space-y-2 text-[15px] leading-7 text-muted"><li class="flex gap-3"><span class="mt-[11px] h-px w-3 shrink-0 bg-accent"></span><span>Memory and CPU of every part of the app, live</span></li><li class="flex gap-3"><span class="mt-[11px] h-px w-3 shrink-0 bg-accent"></span><span>Every program it started, per open project</span></li><li class="flex gap-3"><span class="mt-[11px] h-px w-3 shrink-0 bg-accent"></span><span>Budgets kept for memory, CPU and GPU</span></li></ul>
+        </div>
+        <div class="relative overflow-hidden border-line p-3 max-lg:border-t sm:p-6 lg:border-l">
+          <div class="glow pointer-events-none absolute inset-0"></div>
+          <div class="relative overflow-hidden rounded-lg border border-line bg-raised shadow-2xl shadow-black/20">
+            <img src="screenshots/task-manager.png" width="3200" height="2000" loading="lazy" class="w-full" alt="The Task Manager">
+          </div>
+        </div>
+      </div>
+      <div class="grid items-center border-t border-line lg:grid-cols-[1fr_1.5fr]">
+        <div class="p-6 sm:p-10 lg:py-14 lg:order-2">
+          <p class="font-mono text-xs text-faint">06</p>
+          <h3 class="mt-2 font-serif text-2xl tracking-tight">Themes and a theme studio</h3>
+          <p class="mt-3 text-[15px] leading-7 text-ink/90">Make the editor yours.</p>
+          <ul class="mt-4 space-y-2 text-[15px] leading-7 text-muted"><li class="flex gap-3"><span class="mt-[11px] h-px w-3 shrink-0 bg-accent"></span><span>Light and dark themes, and a studio to build your own</span></li><li class="flex gap-3"><span class="mt-[11px] h-px w-3 shrink-0 bg-accent"></span><span>Seasonal decorations and effects</span></li><li class="flex gap-3"><span class="mt-[11px] h-px w-3 shrink-0 bg-accent"></span><span>Diagrams, Markdown, image and CSV viewers</span></li></ul>
+        </div>
+        <div class="relative overflow-hidden border-line p-3 max-lg:border-t sm:p-6 lg:border-r">
+          <div class="glow pointer-events-none absolute inset-0"></div>
+          <div class="relative overflow-hidden rounded-lg border border-line bg-raised shadow-2xl shadow-black/20">
+            <img src="screenshots/theme-studio.png" width="3200" height="2000" loading="lazy" class="w-full" alt="The theme studio">
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="hatch h-6 border-t border-line"></div>
+
+  <!-- Languages -->
+  <div id="languages" class="border-t border-line">
+    <div class="marks mx-auto max-w-frame border-x border-line">
+      <div class="px-4 pb-10 pt-14 sm:px-10">
+        <p class="font-mono text-xs uppercase tracking-[0.14em] text-faint"><span class="text-accent">03</span> / Languages and frameworks</p>
+        <h2 class="mt-3 font-serif text-3xl tracking-tight sm:text-4xl">Twenty languages, six frameworks</h2>
+        <p class="mt-3 max-w-xl text-[15px] leading-7 text-muted">Each one highlighted and folded, most with a language server behind it, downloaded the first time you need it.</p>
+      </div>
+      <div class="grid grid-cols-2 border-t border-line text-sm sm:grid-cols-4 lg:grid-cols-6 [&>*]:border-b [&>*]:border-r [&>*]:border-line [&>*]:px-4 [&>*]:py-3.5 sm:[&>*]:px-6">
+        <span>PHP</span><span>JavaScript</span><span>TypeScript</span><span>HTML</span><span>CSS</span><span>SCSS</span>
+        <span>SQL</span><span>C / C++</span><span>Zig</span><span>Lua</span><span>Bash</span><span>JSON</span>
+        <span>YAML</span><span>TOML</span><span>Markdown</span><span>Dockerfile</span><span>Blade</span><span>Twig</span>
+        <span>.env</span><span>.http</span>
+        <span class="text-accent">Laravel</span><span class="text-accent">Symfony</span><span class="text-accent">Yii</span><span class="text-accent">Vue</span><span class="text-accent">React</span><span class="text-accent">htmx</span>
+      </div>
+      <div class="h-10"></div>
+    </div>
+  </div>
+
+  <div class="hatch h-6 border-t border-line"></div>
+
+  <!-- Made by people -->
+  <div class="border-t border-line">
+    <div class="marks mx-auto max-w-frame border-x border-line px-4 py-16 text-center sm:px-10">
+      <p class="font-mono text-xs uppercase tracking-[0.14em] text-faint"><span class="text-accent">04</span> / How it's made</p>
+      <h2 class="mx-auto mt-3 max-w-2xl font-serif text-3xl tracking-tight sm:text-4xl">Made by people, with the power of AI</h2>
+      <p class="mx-auto mt-4 max-w-2xl text-[15px] leading-7 text-muted">Lumen is written with AI coding agents, guided, reviewed and tested by a human. Every change passes the same gate: formatting, Clippy on two platforms, the tests and the architecture's own rules.</p>
+    </div>
+  </div>
+
+  <!-- Download -->
+  <div id="download" class="border-t border-line">
+    <div class="marks mx-auto max-w-frame border-x border-line">
+      <div class="px-4 pb-10 pt-14 sm:px-10">
+        <p class="font-mono text-xs uppercase tracking-[0.14em] text-faint"><span class="text-accent">05</span> / Download</p>
+        <h2 class="mt-3 font-serif text-3xl tracking-tight sm:text-4xl">Get Lumen</h2>
+        <p class="mt-3 max-w-xl text-[15px] leading-7 text-muted">From the <a class="text-ink underline decoration-line underline-offset-4 hover:decoration-ink" href="https://github.com/binary-cube/lumen-ide/releases/latest">latest release</a>. After that, Lumen tells you when a new version is out and installs it when you choose.</p>
+      </div>
+      <div class="grid border-t border-line sm:grid-cols-3 [&>*]:border-line max-sm:[&>*]:border-b sm:[&>*:not(:last-child)]:border-r">
+        <a href="https://github.com/binary-cube/lumen-ide/releases/latest" class="block p-6 hover:bg-raised sm:p-10"><h3 class="font-serif text-xl">macOS</h3><p class="mt-3 text-[15px] leading-7 text-muted">Apple Silicon · <span class="text-ink">.zip</span>, then into Applications</p></a>
+        <a href="https://github.com/binary-cube/lumen-ide/releases/latest" class="block p-6 hover:bg-raised sm:p-10"><h3 class="font-serif text-xl">Windows</h3><p class="mt-3 text-[15px] leading-7 text-muted">x64 · <span class="text-ink">setup.exe</span>, or a <span class="text-ink">.zip</span> with the program alone</p></a>
+        <a href="https://github.com/binary-cube/lumen-ide/releases/latest" class="block p-6 hover:bg-raised sm:p-10"><h3 class="font-serif text-xl">Linux</h3><p class="mt-3 text-[15px] leading-7 text-muted">x86_64 · <span class="text-ink">.tar.gz</span></p></a>
+      </div>
+    </div>
+  </div>
+</main>
+
+<footer class="border-t border-line">
+  <div class="marks mx-auto flex max-w-frame flex-wrap items-center justify-between gap-4 border-x border-line px-4 py-8 font-sans text-[13px] text-faint sm:px-10">
     <span>Lumen · MIT license · made by people at Binary Cube, with the power of AI</span>
-    <span><a href="https://github.com/binary-cube/lumen-ide">GitHub</a> · <a href="https://github.com/binary-cube/lumen-ide/blob/main/CHANGELOG.md">Changelog</a> · <a href="https://github.com/binary-cube/lumen-ide/discussions">Discussions</a> · <a href="https://github.com/binary-cube/lumen-ide/issues">Issues</a></span>
+    <span class="flex gap-5">
+      <a class="hover:text-ink" href="https://github.com/binary-cube/lumen-ide">GitHub</a>
+      <a class="hover:text-ink" href="https://github.com/binary-cube/lumen-ide/blob/main/CHANGELOG.md">Changelog</a>
+      <a class="hover:text-ink" href="https://github.com/binary-cube/lumen-ide/discussions">Discussions</a>
+      <a class="hover:text-ink" href="https://github.com/binary-cube/lumen-ide/issues">Issues</a>
+    </span>
   </div>
 </footer>
+
+<script>
+  // The theme switched and remembered (in this browser only; none chosen: the system's).
+  document.getElementById("theme").addEventListener("click", function () {
+    var dark = !document.documentElement.classList.contains("dark");
+    document.documentElement.classList.toggle("dark", dark);
+    try { localStorage.setItem("theme", dark ? "dark" : "light"); } catch (e) {}
+  });
+
+  // D: download, G: the source (not while typing anywhere).
+  document.addEventListener("keydown", function (e) {
+    if (e.metaKey || e.ctrlKey || e.altKey || /input|textarea|select/i.test(e.target.tagName)) return;
+    var to = { d: "https://github.com/binary-cube/lumen-ide/releases/latest", g: "https://github.com/binary-cube/lumen-ide" }[e.key.toLowerCase()];
+    if (to) window.location.href = to;
+  });
+</script>
 </body>
 </html>
