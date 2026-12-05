@@ -3,6 +3,27 @@
 What changed in each release of Lumen. The full notes of every release, with its downloads,
 are on the [releases page](https://github.com/binary-cube/lumen-ide/releases).
 
+## 1.0.0-beta.40 — 2026-12-05
+
+### New
+
+- **Files of hundreds of megabytes open, and are edited and saved.** A file past 64 MB (up to
+  4 GB: a log, a dump, an export) opens in a fraction of a second without being loaded into
+  memory, in any encoding (UTF-8, with or without its mark, UTF-16, Latin-1) and with any line
+  ending. Its first lines show at once while the rest is counted. You can edit it and save it
+  (Save As too); while it's written, its tab is locked, a note over it says so, and the file
+  can't be deleted or moved.
+- **A log that grows is followed**: its new lines show as they're written, the cursor at its
+  end following them.
+- **A line of hundreds of megabytes** (a minified JSON) no longer slows the editor: it shows
+  its first 256 KB with `…` after them, and the rest stays in the file (found, selected,
+  copied, saved).
+- **Every file opens without the window waiting**, also when you jump straight to a place in
+  it (a definition, a search result, a `file:line:column` link): it's read in the background
+  and the cursor goes there when it's ready.
+- **Git › Show History on a folder or several entries**: the Git log opens filtered on what you
+  chose in the project tree; every Git file command acts on what you right-clicked.
+
 ## 1.0.0-beta.39 — 2026-12-05
 
 ### New
