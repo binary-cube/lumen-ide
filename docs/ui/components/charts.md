@@ -61,7 +61,9 @@ An image named by its title, its value a summary (`bar, 12 × 2, max 4 210`).
 ## Cost
 
 - Layout: only when its fingerprint changes (data generation, area, scale, hidden,
-  zoom, options, parts, axis); tick labels formatted and cut then.
+  zoom, options, parts, axis); tick labels formatted and cut then. A short values' axis
+  keeps only the ticks whose labels fit (one in so many, from the lowest: still round
+  values), never labels over each other.
 - Lines: at most two points per pixel column (`geometry::thin`); masks per layout and
   theme, made on a worker.
 - An identical repaint allocates nothing (the Task Manager's test holds it).

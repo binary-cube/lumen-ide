@@ -77,6 +77,8 @@ impl TaskManager {
         // The table has the keys after its header's "⋯"; its keys' row gets the ring.
         self.stops.push((rows, Focus::Table));
         let cursor = self.cursor_index(model);
+        self.ringed_row =
+            cursor.filter(|_| self.shows_ring() && matches!(self.focus, Focus::Table));
         let history = self.history.clone();
         let history = history.as_deref();
         let layer = scene.push_layer(Some(rows));
@@ -111,6 +113,14 @@ impl TaskManager {
                         r,
                         (p.text.with_alpha(if lit { 0.07 } else { 0.035 }), px(radius::SM)),
                     );
+                    // The keys on it: their edge, as every row's (one line, no ring around).
+                    if self.takes_keys(i) {
+                        ds::RowHighlight::new(false, false).radius(radius::SM).keyed(true).paint(
+                            layer,
+                            ds,
+                            inset(area.rect, px(1.0)),
+                        );
+                    }
                     let s = px(12.0);
                     let x = area.rect.min_x() + px(8.0);
                     let at = Rect::new((x, top + (row_h - s) / 2.0), (s, s));

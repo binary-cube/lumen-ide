@@ -319,7 +319,7 @@ impl TaskManager {
         let ds = &ds;
         let p = ds.palette;
         let px = |v: f32| ds.px(v);
-        let reported = |m: Metric| self.texts.detail.stats.iter().any(|s| s.metric == Some(m));
+        let reported = |m: Metric| self.reports(m);
         let mut charts: [Option<(Metric, Option<Metric>)>; 4] = [None; 4];
         let mut count = 0;
         for chart in [
@@ -357,30 +357,33 @@ impl TaskManager {
                 pen.layer,
                 (&pen.text.shape_line(label, &title_font), (r.min_x(), base), p.text_muted),
             );
+            // What it draws: the metrics the part reports (I/O: network, disk or both).
+            let drawn = self.drawn((first, second));
+            let drawn = drawn.metrics();
+            let lead = drawn.first().copied().unwrap_or(first);
             let now = self
                 .texts
                 .detail
                 .stats
                 .iter()
-                .find(|s| s.metric == Some(first))
+                .find(|s| s.metric == Some(lead))
                 .map_or("", |s| s.now.as_str());
             right_text((pen.layer, pen.text), (now, &ds.ui_font(-1.5), p.text), (r.max_x(), base));
             let scale = |m: Metric| self.texts.detail.scales[m as usize];
-            let max = match second {
-                Some(m) if scale(m) > scale(first) => scale(m),
-                _ => scale(first),
-            };
+            let max = drawn.iter().map(|m| scale(*m)).fold(scale(lead), f32::max);
             let area =
                 Rect::new((r.min_x(), r.min_y() + title_h), (r.size.width, layout.chart_height));
-            let colors =
-                [summary::color(p, first), second.map_or(p.accent, |m| summary::color(p, m))];
+            let mut colors = [p.accent; 2];
+            for (color, m) in colors.iter_mut().zip(drawn) {
+                *color = summary::color(p, *m);
+            }
             let look = ChartLook::new(ds, p.editor_background)
-                .colors(&colors[..1 + usize::from(second.is_some())])
+                .colors(&colors[..drawn.len()])
                 .parts(ChartParts {
                     x_axis: false,
                     y_axis: true,
                     grid: true,
-                    legend: second.is_some(),
+                    legend: drawn.len() > 1,
                     hover: true,
                     zoom: false,
                 })
@@ -409,6 +412,22 @@ impl TaskManager {
         y + rows as f32 * (h + gap) + px(4.0)
     }
 
+    /// The selected part reports `metric` (its figure is in the detail).
+    fn reports(&self, metric: Metric) -> bool {
+        self.texts.detail.stats.iter().any(|s| s.metric == Some(metric))
+    }
+
+    /// What a chart draws, in order: its metric and its second (I/O: network and disk), only
+    /// those the part reports — one place for its series, colors, legend and scale.
+    fn drawn(&self, (first, second): (Metric, Option<Metric>)) -> Drawn {
+        let mut drawn = Drawn { metrics: [first; 2], len: 0 };
+        for m in [Some(first), second].into_iter().flatten().filter(|m| self.reports(*m)) {
+            drawn.metrics[drawn.len] = m;
+            drawn.len += 1;
+        }
+        drawn
+    }
+
     /// The detail's charts' data (the selected part's history), made again only for a new
     /// history or another part (their layout follows their size on their own).
     fn update_detail_plots(&mut self) {
@@ -427,8 +446,20 @@ impl TaskManager {
                 trace
                     .map_or_else(Vec::new, |t| t.get(m).iter().map(f64::from).collect::<Vec<f64>>())
             };
-            let firsts = values(first);
-            let n = firsts.len();
+            // Each series named as the detail's figures name its metric.
+            let name = |m: Metric| {
+                self.texts
+                    .detail
+                    .stats
+                    .iter()
+                    .find(|s| s.metric == Some(m))
+                    .map_or_else(String::new, |s| s.label.clone())
+            };
+            // Only what the part reports: a metric it doesn't would be a nameless line of zeros.
+            let drawn = self.drawn((first, second));
+            let series: Vec<_> = drawn.metrics().iter().map(|&m| (name(m), values(m))).collect();
+            // Its moments: as many as its first drawn series holds.
+            let n = series.first().map_or(0, |(_, v)| v.len());
             // The newest at the right: its moments counted back from now.
             let times: Vec<f64> = (0..n).map(|i| (i as f64 - (n as f64 - 1.0)) * step).collect();
             let labels = times
@@ -441,26 +472,13 @@ impl TaskManager {
                     }
                 })
                 .collect();
-            // Each series named as the detail's figures name its metric.
-            let name = |m: Metric| {
-                self.texts
-                    .detail
-                    .stats
-                    .iter()
-                    .find(|s| s.metric == Some(m))
-                    .map_or_else(String::new, |s| s.label.clone())
-            };
-            let mut series = vec![(name(first), firsts)];
-            if let Some(m) = second {
-                series.push((name(m), values(m)));
-            }
             let data = charts_model::Prepared::over_time(
                 (charts_model::ChartKind::Area, labels),
                 (times, series),
             );
             let chart = &mut self.plots.detail_charts[first as usize];
             chart.set_format(Some(ValueFormat(Arc::new(move |s, v| {
-                let metric = if s == 0 { first } else { second.unwrap_or(first) };
+                let metric = drawn.metrics().get(s).copied().unwrap_or(first);
                 super::texts::value(metric, v as f32)
             }))));
             chart.set_data(Some(Arc::new(data)), generation);
@@ -694,3 +712,21 @@ impl TaskManager {
         changed
     }
 }
+
+/// What a chart draws (see `TaskManager::drawn`): at most two metrics, in order, held
+/// without allocating (it's asked at every paint).
+#[derive(Debug, Clone, Copy)]
+struct Drawn {
+    metrics: [Metric; 2],
+    len: usize,
+}
+
+impl Drawn {
+    fn metrics(&self) -> &[Metric] {
+        &self.metrics[..self.len]
+    }
+}
+
+#[cfg(test)]
+#[path = "../../../tests/unit/views/view/detail.rs"]
+mod tests;

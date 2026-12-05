@@ -196,3 +196,46 @@ fn lanes_put_each_series_in_its_band() {
     assert!(g.y_ticks.is_empty());
     assert_eq!(g.hit(Point::new(g.slots[1], b.center().y)), Some(Hit::Slot(1)));
 }
+
+/// A small chart says fewer values on its Y axis, never values over each other: its labels
+/// stand at least a label and a bit apart, the lowest kept (still round values); a tall one
+/// keeps them all.
+#[test]
+fn a_short_axis_keeps_only_the_labels_that_fit() {
+    let spec = ChartSpec {
+        kind: ChartKind::Line,
+        series: vec![SeriesSpec {
+            x: Some("k".into()),
+            y: vec!["a".into()],
+            ..SeriesSpec::default()
+        }],
+        options: Options::default(),
+    };
+    let p = prepare(&spec, &rows()).expect("prepared");
+    let at = |height: f32| {
+        let view = View {
+            area: Rect::new((0.0, 0.0), (400.0, height)),
+            options: Options::default(),
+            metrics: Metrics::at(1.0),
+            hidden: &[],
+            zoom: None,
+            axes: true,
+            legend: false,
+            y_range: Some((0.0, 5000.0)),
+            lanes: false,
+            y_label: None,
+        };
+        lay_out(&p, &view, &mut |s: &str| s.len() as f32 * 7.0)
+    };
+    let tall = at(400.0);
+    let all = tall.y_ticks.len();
+    assert!(all >= 5, "{all}");
+    let short = at(90.0);
+    let m = Metrics::at(1.0);
+    assert!(short.y_ticks.len() < all, "fewer: {}", short.y_ticks.len());
+    assert!(short.y_ticks.len() >= 2, "the lowest and another");
+    assert_eq!(short.y_ticks[0].value, 0.0, "the lowest kept");
+    for pair in short.y_ticks.windows(2) {
+        assert!((pair[0].at - pair[1].at).abs() >= m.label_h * LABEL_ROOM - 0.5, "{pair:?}");
+    }
+}

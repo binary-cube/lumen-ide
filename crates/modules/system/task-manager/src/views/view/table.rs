@@ -125,7 +125,8 @@ impl TaskManager {
         }
     }
 
-    /// A row lit: selected (the accent, its edge) or under the mouse.
+    /// A row lit: selected (the accent, its edge), under the mouse, or the keys' (its edge
+    /// their ring: one outline).
     fn row_background(&self, (layer, ds): (&mut Layer, &Ctx<'_>), area: &RowArea, selected: bool) {
         let p = ds.palette;
         let r = inset(area.rect, ds.px(1.0));
@@ -135,7 +136,19 @@ impl TaskManager {
             .selected_alpha(ROW_SELECTED)
             .hover(ds::HoverFill::Faint(ROW_HOVER));
         let lit = if selected { lit.outline(p.accent.with_alpha(ROW_EDGE)) } else { lit };
+        let lit = lit.keyed(self.takes_keys(area.item));
         lit.paint(layer, ds, r);
+    }
+
+    /// The keys are on row `item` this frame: it draws their ring as its own edge (a line, as
+    /// a row's: `RowHighlight::keyed`), told so no ring is drawn around it too. Every kind of
+    /// row asks here — a part's, a program's, an operation's, a group's header.
+    pub(super) fn takes_keys(&self, item: usize) -> bool {
+        let keyed = self.ringed_row == Some(item);
+        if keyed {
+            self.keys_ring.shown();
+        }
+        keyed
     }
 }
 

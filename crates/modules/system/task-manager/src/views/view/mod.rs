@@ -293,6 +293,12 @@ pub struct TaskManager {
     cursor_cache: Option<(CursorStamp, Option<usize>)>,
     /// The cursor's row as drawn last (its ring).
     cursor_rect: Option<Rect>,
+    /// The row the keys are on this frame, to be drawn with their ring as its edge (no ring
+    /// drawn over it: one outline, not two).
+    ringed_row: Option<usize>,
+    /// The keys' ring: drawn only around a part that shows nothing of its own (a button, a
+    /// card); a row (its edge) and the filter (its border) show it themselves.
+    keys_ring: ds::KeysRing,
     /// What Tab goes through, in the order drawn (reused).
     stops: Vec<(Rect, Focus)>,
     /// The open popover's row the keys are on.
@@ -396,6 +402,8 @@ impl Default for TaskManager {
             cursor_epoch: 0,
             cursor_cache: None,
             cursor_rect: None,
+            ringed_row: None,
+            keys_ring: ds::KeysRing::default(),
             stops: Vec::new(),
             menu_at: None,
             asking: None,

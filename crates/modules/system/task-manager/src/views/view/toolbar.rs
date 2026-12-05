@@ -161,6 +161,10 @@ impl TaskManager {
         let px = |v: f32| ds.px(v);
         let typed = !self.filter.text().is_empty();
         let focused = self.focused && self.filter_has_keys();
+        // Focused, the field shows it (its lit border, its caret): no ring around it too.
+        if focused {
+            self.keys_ring.shown();
+        }
         self.filter.paint(
             &mut Pen { layer: pen.layer, text: pen.text, icons: pen.icons, ds },
             (field, focused),

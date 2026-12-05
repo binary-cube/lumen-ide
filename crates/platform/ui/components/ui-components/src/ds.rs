@@ -247,6 +247,42 @@ impl FocusRing {
     }
 }
 
+/// Where the keys are, outlined once: a view moving them between its parts (Tab) draws the
+/// keys' ring only around a part that shows nothing of its own (a button, a card) — a part
+/// that shows it itself (a row by its edge, `RowHighlight::keyed`; a field by its lit border
+/// and its caret) says so while it paints, and gets no ring around it (two edges look
+/// doubled). At the paint's start [`Self::begin`], each part that shows it [`Self::shown`],
+/// at the end [`Self::paint`].
+#[derive(Debug, Default)]
+pub struct KeysRing {
+    shown: std::cell::Cell<bool>,
+}
+
+impl KeysRing {
+    /// A new paint: nothing has shown the keys yet.
+    pub fn begin(&self) {
+        self.shown.set(false);
+    }
+
+    /// A part showed where the keys are itself (its edge, its border): no ring around it.
+    pub fn shown(&self) {
+        self.shown.set(true);
+    }
+
+    /// A part showed it this paint.
+    pub fn is_shown(&self) -> bool {
+        self.shown.get()
+    }
+
+    /// The ring around `rect` (corner radius `r`, physical pixels), unless a part showed the
+    /// keys itself.
+    pub fn paint(&self, (layer, ctx): (&mut Layer, &Ctx<'_>), rect: Rect, r: f32) {
+        if !self.is_shown() {
+            FocusRing::CONTROL.paint((layer, ctx), rect, r);
+        }
+    }
+}
+
 /// The backdrop under a modal or a dialog (the palette's style), over `viewport`, fading
 /// with the context's opacity.
 pub fn backdrop(layer: &mut Layer, ctx: &Ctx<'_>, viewport: Rect) {
@@ -336,6 +372,11 @@ pub struct RowHighlight {
     pub outline: Option<Rgba>,
     /// The outline's width (logical pixels); `None`: a line.
     pub outline_width: Option<f32>,
+    /// The keys are on it (moved there by them): its edge is the keys' ring — a line wide,
+    /// as a row's edge is (never thicker: two edges looked doubled), in the accent as strong
+    /// as [`FocusRing::CONTROL`]'s, over any outline of its own; one outline, never a ring
+    /// drawn over the row; drawn on a row with no fill too (a group's).
+    pub keyed: bool,
 }
 
 impl RowHighlight {
@@ -350,7 +391,14 @@ impl RowHighlight {
             selected_fill: None,
             outline: None,
             outline_width: None,
+            keyed: false,
         }
+    }
+
+    /// The keys are on it (see [`Self::keyed`]'s field).
+    pub fn keyed(mut self, keyed: bool) -> Self {
+        self.keyed = keyed;
+        self
     }
 
     /// Its list doesn't have the keys.
@@ -413,8 +461,17 @@ impl RowHighlight {
 
     /// Drawn over `r` (nothing when neither chosen nor hovered).
     pub fn paint(&self, layer: &mut Layer, ctx: &Ctx<'_>, r: Rect) {
-        let Some(fill) = self.fill(ctx.palette) else { return };
-        let quad = Quad::filled(r, ctx.fade(fill)).rounded(ctx.px(self.radius));
+        let fill = self.fill(ctx.palette);
+        if fill.is_none() && !self.keyed {
+            return;
+        }
+        let fill = fill.map_or(Rgba::TRANSPARENT, |f| ctx.fade(f));
+        let quad = Quad::filled(r, fill).rounded(ctx.px(self.radius));
+        if self.keyed {
+            let color = ctx.fade(ctx.palette.accent.with_alpha(FocusRing::CONTROL.alpha));
+            layer.quad(quad.bordered(ctx.line(), color));
+            return;
+        }
         let width = self.outline_width.map_or(ctx.line(), |w| ctx.px(w).round().max(ctx.line()));
         layer.quad(match self.outline {
             Some(outline) => quad.bordered(width, ctx.fade(outline)),

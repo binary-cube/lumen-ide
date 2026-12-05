@@ -207,11 +207,11 @@ impl SourcesView {
         }
         match key {
             ViewerKey::Tab => self.focus_step(!reach.extend),
-            ViewerKey::Down if self.focus.is_none() || self.focus == Some(Field::Filter) => {
-                self.step_row(true)
-            }
-            ViewerKey::Up if self.focus.is_none() || self.focus == Some(Field::Filter) => {
-                self.step_row(false)
+            // The list's keys while it has them, or the filter does (← → only while the filter
+            // is empty: typed, they move its caret); at the list's end they move nothing, and
+            // stay the list's (never on to the form's fields).
+            key if self.list_has_keys(key) => {
+                self.tree_key(key);
             }
             ViewerKey::Down => self.focus_step(true),
             ViewerKey::Up => self.focus_step(false),

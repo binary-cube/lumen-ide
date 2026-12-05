@@ -23,9 +23,9 @@ every caller has today: a new option never moves a pixel where it isn't asked fo
 
 | Need | Component |
 |---|---|
-| Tokens, surfaces, focus ring (a control's; an area having the keyboard: `FocusRing::AREA`, drawn by the app around a panel) | `ds` (`ds::surface`, `ds::focus_ring`, `ds::FocusRing`, `space`, `radius`) |
+| Tokens, surfaces, focus ring (a control's; an area having the keyboard: `FocusRing::AREA`, drawn by the app around a panel; a view's Tab ring, only around a part that shows nothing of its own — a row's edge, a field's border show it themselves: `KeysRing`) | `ds` (`ds::surface`, `ds::focus_ring`, `ds::FocusRing`, `ds::KeysRing`, `space`, `radius`) |
 | Dividers (the border, the cards' border `divider_card`, a color of the caller's `divider_in` / `divider_vertical_in`, faded) | `ds::divider*` |
-| A row's highlight (chosen, hovered, chosen in a list without the keys; its corners, its hover token: faint, `hover_background`, `tree_hover`; its alpha) | `ds::row_highlight` / `ds::RowHighlight` |
+| A row's highlight (chosen, hovered, chosen in a list without the keys; its corners, its hover token: faint, `hover_background`, `tree_hover`; its alpha; the keys on it: their ring as its edge, `.keyed`, never a ring drawn over a row) | `ds::row_highlight` / `ds::RowHighlight` |
 | Buttons (primary, secondary, danger, with a key, busy), choices (pills), segmented, stepper, radio card, search field | `ds::controls` |
 | A switch (small, off limits: `switch_enabled`), a checkbox (`Checkbox`: sizes, hover), a bare radio (`Radio`, `ds::radio`) | `ds::controls` |
 | A field showing a choice, its list opened by a click | `ds::dropdown` + `picker::Picker` (settings: `SettingsRow::Dropdown`) |

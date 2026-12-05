@@ -65,7 +65,7 @@ pub(super) struct Pen {
     text: TextSystem,
     icons: icons::Icons,
     palette: ui_components::Palette,
-    scene: Scene,
+    pub(super) scene: Scene,
 }
 
 impl Pen {

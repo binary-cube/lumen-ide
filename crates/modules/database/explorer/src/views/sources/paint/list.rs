@@ -88,6 +88,23 @@ impl SourcesView {
             .sum();
         self.list_max = (height - list.size.height).max(0.0);
         self.list_scroll = self.list_scroll.min(self.list_max);
+        // The row the keys chose: scrolled into view, just enough.
+        if std::mem::take(&mut self.reveal_chosen) {
+            let row_h = |r: &ListRow| {
+                if matches!(r, ListRow::Section(_)) { px(SECTION_H) } else { px(ROW_H) }
+            };
+            let mut top = 0.0;
+            for r in &rows {
+                if super::super::keys::chosen(editor, r) {
+                    self.list_scroll = ui_components::row_keys::scrolled_to(
+                        (top, row_h(r)),
+                        (self.list_scroll, list.size.height, self.list_max),
+                    );
+                    break;
+                }
+                top += row_h(r);
+            }
+        }
         let font = ds.ui_font(-0.5);
         let small = ds.ui_font(-1.5).with_weight(Font::SEMIBOLD);
         let detail_font = ds.ui_font(-1.5);

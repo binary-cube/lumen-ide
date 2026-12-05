@@ -50,6 +50,12 @@ height. Tokens: `space::*`, `radius::*`, `POPOVER_GAP`, `Elevation`, `Tone` (see
 | `backdrop_faded(layer, ctx, area, BackdropRole, shown, hole)` | a window's backdrop (glass blur when the theme asks), `shown` of it, leaving `hole` clear |
 | `around(area, hole)` | the parts of `area` around a hole, at most four |
 
+**KeysRing** — a view moving the keys between its parts (Tab) draws their ring once, and
+only around a part that shows nothing of its own (a button, a card): `begin()` at its
+paint's start, `shown()` from a part that shows the keys itself (a row: `RowHighlight::keyed`;
+a field: its lit border and caret), `paint((layer, ctx), rect, r)` at the end. Never a ring
+around a field or a row: two edges look doubled.
+
 **RowHighlight** — `RowHighlight::new(selected, hovered)`, `.paint(layer, ctx, r)`;
 `row_highlight(…)` is its defaults.
 
@@ -61,6 +67,7 @@ height. Tokens: `space::*`, `radius::*`, `POPOVER_GAP`, `Elevation`, `Tone` (see
 | `.selected_alpha(f32)` | `ROW_SELECTED` (0.10) | the chosen one's accent alpha |
 | `.selected_fill(Rgba)` | the accent's | the chosen one in a token (`tree_selection`) |
 | `.outline(Rgba)` / `.outline_width(f32)` | none / a line | an outline wherever it's lit (a drop target) |
+| `.keyed(bool)` | off | the keys are on it: its edge is their ring — a line, in the accent as strong as `FocusRing::CONTROL`, over any outline of its own, drawn without a fill too (a group's header). One outline: never a `focus_ring` drawn over a row |
 | `.fill(palette)` | — | its fill, if any, without drawing |
 
 **Dividers** — all a line thick, faded with `ctx`:

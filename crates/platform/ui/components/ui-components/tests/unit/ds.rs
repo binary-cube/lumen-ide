@@ -2303,3 +2303,53 @@ fn a_focus_ring_for_a_control_and_for_an_area() {
     focus_ring((layer, &ctx), rect, 6.0);
     assert_eq!(layer.quads[0], control);
 }
+
+/// The row the keys are on has one outline, their ring, as its edge: over its own outline,
+/// and on a row with no fill too (a group's header).
+#[test]
+fn a_keyed_row_s_edge_is_the_keys_ring() {
+    let palette = Palette::dark();
+    let ctx = Ctx::new(&palette, 2.0);
+    let r = Rect::new((10.0, 10.0), (200.0, 28.0));
+    let ring = palette.accent.with_alpha(FocusRing::CONTROL.alpha);
+    for (selected, outline) in [(true, true), (false, false)] {
+        let mut scene = render_api::Scene::default();
+        let layer = scene.push_layer(None);
+        let lit = RowHighlight::new(selected, false).keyed(true);
+        let lit = if outline { lit.outline(palette.text) } else { lit };
+        lit.paint(layer, &ctx, r);
+        let bordered: Vec<_> = layer.quads.iter().filter(|q| q.border_width > 0.0).collect();
+        assert_eq!(bordered.len(), 1, "{selected}: one outline");
+        assert_eq!(bordered[0].border_color, ring, "the keys' ring");
+        assert_eq!(bordered[0].border_width, 2.0, "a line wide at scale 2, as a row's edge");
+    }
+    // Not keyed and not lit: nothing drawn.
+    let mut scene = render_api::Scene::default();
+    let layer = scene.push_layer(None);
+    RowHighlight::new(false, false).paint(layer, &ctx, r);
+    assert!(layer.quads.is_empty());
+}
+
+/// The keys' ring is drawn once a paint, and only around a part that showed nothing of its
+/// own: a part that showed it (a row's edge, a field's border) leaves it out; a new paint
+/// starts again.
+#[test]
+fn the_keys_ring_only_around_what_shows_nothing() {
+    let palette = Palette::dark();
+    let ctx = Ctx::new(&palette, 1.0);
+    let r = Rect::new((10.0, 10.0), (100.0, 28.0));
+    let ring = KeysRing::default();
+    let drawn = |ring: &KeysRing| {
+        let mut scene = render_api::Scene::default();
+        let layer = scene.push_layer(None);
+        ring.paint((layer, &ctx), r, 4.0);
+        layer.quads.len()
+    };
+    ring.begin();
+    assert_eq!(drawn(&ring), 1, "a button: its ring");
+    ring.shown();
+    assert!(ring.is_shown());
+    assert_eq!(drawn(&ring), 0, "a field showed it: none around it");
+    ring.begin();
+    assert_eq!(drawn(&ring), 1, "a new paint starts again");
+}

@@ -185,6 +185,7 @@ impl TaskManager {
         self.cut.clear();
         self.stops.clear();
         self.cursor_rect = None;
+        self.keys_ring.begin();
         let layer = scene.push_layer(Some(bounds));
         layer.quad(render_api::Quad::filled(bounds, palette.editor_background));
         self.paint_toolbar(&mut ScenePen { scene, text, icons, ds: &ds }, &page);
@@ -209,12 +210,13 @@ impl TaskManager {
             }
             None => self.splitter.set_bounds(Rect::default(), scale),
         }
-        // The keys' place, after a key (not after a click), while it has them.
+        // The keys' place, after a key (not after a click), while it has them; a part that
+        // showed it itself (a row's edge, a field's border) needs none around it.
         if self.shows_ring()
             && let Some(rect) = self.ring_rect()
         {
             let layer = scene.push_layer(Some(bounds));
-            ds::focus_ring((layer, &ds), rect, ds.px(ui_components::ds::radius::SM));
+            self.keys_ring.paint((layer, &ds), rect, ds.px(ui_components::ds::radius::SM));
         }
         self.paint_popover(&mut ScenePen { scene, text, icons, ds: &ds }, &page);
     }

@@ -22,6 +22,7 @@ use workbench_model::Notification;
 
 pub(super) mod fields;
 mod footer;
+mod keys;
 mod menus;
 mod paint;
 mod viewer;
@@ -142,6 +143,8 @@ pub struct SourcesView {
     pub(super) form_bar: ui_components::EdgeScrollbar,
     pub(super) form_max: f32,
     pub(super) list_scroll: f32,
+    /// The row chosen by the keys is to be scrolled into view at the next paint.
+    pub(super) reveal_chosen: bool,
     pub(super) list_max: f32,
     pub(super) form_area: Rect,
     pub(super) list_area: Rect,
@@ -466,26 +469,6 @@ impl SourcesView {
         };
         self.focus = Some(texts[next].clone());
         self.close_popup();
-        self.sync_focus();
-    }
-
-    /// The selection moved up or down the visible list.
-    fn step_row(&mut self, down: bool) {
-        let Some(editor) = &self.editor else { return };
-        let visible = editor.visible();
-        if visible.is_empty() {
-            return;
-        }
-        let at = editor.selected.and_then(|s| visible.iter().position(|v| *v == s));
-        let next = match (at, down) {
-            (None, _) => 0,
-            (Some(i), true) => (i + 1).min(visible.len() - 1),
-            (Some(i), false) => i.saturating_sub(1),
-        };
-        let row = visible[next];
-        let focus = self.focus.clone();
-        self.select(row);
-        self.focus = focus;
         self.sync_focus();
     }
 }

@@ -457,3 +457,92 @@ fn the_filter_s_clear_button_empties_it_and_filters_again() {
     view.focus_on(Focus::Table);
     assert!(!view.filter_has_keys() && !view.wants_text());
 }
+
+/// The keys' ring on a selected row is its one outline: the row's own edge isn't drawn under
+/// it (two edges looked doubled); clicked (no ring), the row keeps its edge.
+#[test]
+fn a_ringed_row_has_one_outline() {
+    let mut pen = Pen::new();
+    let mut view = demo("plain");
+    view.focused = true;
+    pen.paint(&mut view, 900.0, 1400.0, 1.0);
+    press(&mut view, ViewerKey::Down);
+    pen.paint(&mut view, 900.0, 1400.0, 1.0);
+    assert!(view.shows_ring());
+    let row = at(&mut view).expect("a row");
+    assert_eq!(view.ringed_row, Some(row));
+    let ring = view.cursor_rect.expect("its row drawn");
+    // Outlines around the ringed row: the ring's alone.
+    let outlines = |pen: &Pen| {
+        pen.scene
+            .layers()
+            .iter()
+            .flat_map(|l| l.quads.iter())
+            .filter(|q| q.border_width > 0.0)
+            .filter(|q| (q.bounds.center().y - ring.center().y).abs() < 2.0)
+            .filter(|q| q.bounds.size.height < ring.size.height + 8.0)
+            .count()
+    };
+    assert_eq!(outlines(&pen), 1, "one outline under the keys");
+    // No ring (clicked): the row's own edge.
+    view.ring = false;
+    pen.paint(&mut view, 900.0, 1400.0, 1.0);
+    assert_eq!(view.ringed_row, None);
+    assert_eq!(outlines(&pen), 1, "its own edge");
+    // On a group's header (it draws no ring of its own): the ring around it, once.
+    view.ring = true;
+    press(&mut view, ViewerKey::Home);
+    pen.paint(&mut view, 900.0, 1400.0, 1.0);
+    let group = at(&mut view).expect("a row");
+    assert!(is_group(&mut view, group));
+    let ring = view.cursor_rect.expect("its row drawn");
+    let around = pen
+        .scene
+        .layers()
+        .iter()
+        .flat_map(|l| l.quads.iter())
+        .filter(|q| q.border_width > 0.0)
+        .filter(|q| (q.bounds.center().y - ring.center().y).abs() < 2.0)
+        .filter(|q| q.bounds.size.height < ring.size.height + 8.0)
+        .count();
+    assert_eq!(around, 1, "the group's ring shows: its keys aren't skipped");
+    assert!(view.keys_ring.is_shown(), "drawn by the group's row itself (a line, as every row's)");
+}
+
+/// A field the keys reach by Tab shows it itself (its lit border, its caret): no ring is
+/// drawn around it too (two edges looked doubled); a button reached the same way gets one.
+#[test]
+fn a_focused_field_gets_no_ring_around_it() {
+    let mut pen = Pen::new();
+    let mut view = demo("plain");
+    view.focused = true;
+    view.ring = true;
+    let rings = |pen: &Pen| {
+        let ring = ui_components::Palette::dark()
+            .accent
+            .with_alpha(ui_components::ds::FocusRing::CONTROL.alpha);
+        pen.scene
+            .layers()
+            .iter()
+            .flat_map(|l| l.quads.iter())
+            .filter(|q| q.border_width >= 2.0 && q.border_color == ring)
+            .count()
+    };
+    // Tab through the stops, as the user does, to the filter, then to the next (a button).
+    let tab_to = |view: &mut TaskManager, pen: &mut Pen, stop: Focus| {
+        for _ in 0..20 {
+            pen.paint(view, 1300.0, 1400.0, 1.0);
+            if view.focus == stop {
+                return;
+            }
+            press(view, ViewerKey::Tab);
+        }
+        panic!("{stop:?} not reached by Tab");
+    };
+    tab_to(&mut view, &mut pen, Focus::Tool(crate::views::layout::Tool::Filter));
+    assert!(view.keys_ring.is_shown(), "the field shows it");
+    assert_eq!(rings(&pen), 0, "no ring around the field");
+    tab_to(&mut view, &mut pen, Focus::Tool(crate::views::layout::Tool::Pause));
+    assert!(!view.keys_ring.is_shown());
+    assert_eq!(rings(&pen), 1, "a button: its ring");
+}

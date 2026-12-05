@@ -266,10 +266,12 @@ pub fn lay_out(p: &Prepared, view: &View<'_>, measure: &mut dyn FnMut(&str) -> f
     };
     g.plot = plot;
     let y_of = |v: f64| plot.max_y() - (y_ticks.scale.unit(v) as f32) * plot.size.height;
+    let every = fitting_every(y_ticks.values.len(), (plot.size.height, m.label_h));
     g.y_ticks = y_ticks
         .values
         .iter()
         .zip(&y_ticks.labels)
+        .step_by(every)
         .map(|(&v, l)| Tick { at: y_of(v), value: v, label: l.clone() })
         .collect();
     let zero = y_of(0.0);
@@ -412,6 +414,27 @@ fn x_ticks(values: impl Iterator<Item = f64>, time: bool, zoom: Option<(f64, f64
 fn place(s: &Scale, plot: Rect) -> impl Fn(f64) -> f32 + use<> {
     let (s, x0, w) = (*s, plot.min_x(), plot.size.width);
     move |v| x0 + s.unit(v) as f32 * w
+}
+
+/// How far apart two labels on a vertical axis stand at least (their line's height times
+/// this): closer, they run into each other.
+const LABEL_ROOM: f32 = 1.4;
+
+/// Which of `count` ticks a `height` tall axis keeps, its labels `label_h` tall: every one
+/// when they fit, else one in so many (from the first, the lowest: still round values) —
+/// a small chart says fewer values, never values over each other.
+fn fitting_every(count: usize, (height, label_h): (f32, f32)) -> usize {
+    if count < 2 || label_h <= 0.0 {
+        return 1;
+    }
+    let gaps = (count - 1) as f32;
+    let room = height / (label_h * LABEL_ROOM);
+    if gaps <= room {
+        return 1;
+    }
+    // At least the lowest and one more, a gap each as wide as the room allows.
+    let fit = room.floor().max(1.0);
+    (gaps / fit).ceil() as usize
 }
 
 fn ticks_at(t: &Ticks, x_of: &dyn Fn(f64) -> f32) -> Vec<Tick> {

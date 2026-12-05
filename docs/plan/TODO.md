@@ -5,13 +5,26 @@ făcute se șterg.
 
 ## Următorul (cerut)
 
-- **Teste instabile sub încărcarea gate-ului (văzute 2026-12-05, de trei ori).** Pică uneori
-  doar când rulează odată cu restul gate-ului; singure trec mereu:
-  `workbench::files::tests::a_large_file_*` (start then the whole, edited and saved, saved
-  twice at once, saved as is locked) și `workbench::saving::tests::{an_autosave_is_written_on_the_worker,
-  typing_during_an_autosave_stays_unsaved}`. Toate așteaptă un worker cu un termen
-  (`eventually`): de văzut ce așteaptă exact și făcute să aștepte semnalul (un `Gate`, un
-  `Pending`), nu timpul — fără să le crească doar termenul.
+- **Teste instabile sub încărcarea gate-ului (notate 2026-12-05, cerut: „să vedem mai încolo de
+  ce fac asta”).** Pică doar când rulează odată cu tot gate-ul; singure trec mereu (verificat
+  de 3–5 ori fiecare). Pe 2026-12-05:
+
+  | Test | Crate | De câte ori a picat |
+  |---|---|---|
+  | `workbench::files::tests::a_large_file_saved_twice_at_once_is_unlocked_after_both` | `app` | 4 (de două ori la rând) |
+  | `workbench::files::tests::a_large_file_shows_its_start_then_the_whole` | `app` | 2 |
+  | `workbench::files::tests::a_large_file_saved_as_is_locked_while_its_written` | `app` | 2 |
+  | `workbench::files::tests::a_large_file_is_edited_and_saved` | `app` | 1 |
+  | `workbench::saving::tests::an_autosave_is_written_on_the_worker` | `app` | 2 |
+  | `workbench::saving::tests::typing_during_an_autosave_stays_unsaved` | `app` | 2 |
+  | `bar::tests::the_download_s_progress_and_its_stop` | `language-servers` | 1 |
+  | `workbench::emphasis` / `toasts` / `kernel::cpu` (văzute mai demult) | `app`, `kernel` | rar |
+
+  Ce au în comun: așteaptă un worker (o citire, o scriere, o descărcare) cu un termen
+  (`kernel::eventually`). Sub încărcarea gate-ului (clippy pe două sisteme, toate testele în
+  paralel) workerul nu ajunge la timp. De făcut: pentru fiecare, ce așteaptă exact, și făcut
+  să aștepte semnalul (un `Gate`, un `Pending`, ceasul testelor din planul 110), nu timpul — nu
+  doar termenul mărit. Apoi de rulat gate-ul de mai multe ori la rând, să se vadă că nu mai pică.
 
 - **Săgeata tooltipului e ruptă (raportat 2026-12-05).** La un tooltip cu săgeata în sus (ex.
   „qq”), conturul săgeții nu se unește cu marginea balonului: se vede o întrerupere între
