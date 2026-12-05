@@ -140,7 +140,7 @@ Git › | git-branch
   git.compare_head | Compare with Last Commit |  | git-commit
   git.compare_revision | Compare with Revision… |  | git-commit
   git.compare_branch | Compare with Branch… |  | git-branch
-  git.file_history | Show File History |  | clock
+  git.file_history | Show History |  | clock
 Local History › | clock
   history.show | Show Local History |  | clock
 ---
@@ -203,6 +203,9 @@ Indexing › | folder
   marks.clear | Clear Indexing Choice |  | x
 ---
 tree.delete | Delete… | ⌘Backspace | trash
+---
+Git › | git-branch
+  git.file_history | Show History |  | clock
 ---
 tree.read_again | Reload from Disk |  | refresh
 # repository · project root
@@ -279,7 +282,7 @@ Git › | git-branch
   git.compare_head | Compare with Last Commit |  | git-commit
   git.compare_revision | Compare with Revision… |  | git-commit
   git.compare_branch | Compare with Branch… |  | git-branch
-  git.file_history | Show File History |  | clock
+  git.file_history | Show History |  | clock
 Local History › | clock
   history.show | Show Local History |  | clock
 # repository · editor
@@ -304,7 +307,7 @@ Git › | git-branch
   git.compare_head | Compare with Last Commit |  | git-commit
   git.compare_revision | Compare with Revision… |  | git-commit
   git.compare_branch | Compare with Branch… |  | git-branch
-  git.file_history | Show File History |  | clock
+  git.file_history | Show History |  | clock
 Local History › | clock
   history.show | Show Local History |  | clock
 # repository · editor, text selected
@@ -329,7 +332,7 @@ Git › | git-branch
   git.compare_head | Compare with Last Commit |  | git-commit
   git.compare_revision | Compare with Revision… |  | git-commit
   git.compare_branch | Compare with Branch… |  | git-branch
-  git.file_history | Show File History |  | clock
+  git.file_history | Show History |  | clock
 Local History › | clock
   history.show | Show Local History |  | clock
 # repository · editor, a text file

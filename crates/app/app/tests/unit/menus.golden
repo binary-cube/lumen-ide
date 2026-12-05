@@ -175,7 +175,7 @@
   git.fetch | Fetch | 
   ---
   git.annotate | Annotate with Git Blame | 
-  git.file_history | Show File History | 
+  git.file_history | Show History | 
   Compare With › | compare
     git.compare_head | Last Commit | 
     git.compare_revision | Revision… | 
@@ -399,7 +399,7 @@
   git.fetch | Fetch | 
   ---
   git.annotate | Annotate with Git Blame | 
-  git.file_history | Show File History | 
+  git.file_history | Show History | 
   Compare With › | compare
     git.compare_head | Last Commit | 
     git.compare_revision | Revision… | 
@@ -621,7 +621,7 @@
   git.fetch | Fetch | 
   ---
   git.annotate | Annotate with Git Blame | 
-  git.file_history | Show File History | 
+  git.file_history | Show History | 
   Compare With › | compare
     git.compare_head | Last Commit | 
     git.compare_revision | Revision… | 

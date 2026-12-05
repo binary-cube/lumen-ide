@@ -203,6 +203,8 @@ fn git_menu() -> MenuContribution {
     const A_FILE: Needs = Needs::kinds(&[kinds::FILE]).not(&[facts::UNTRACKED]).one();
     // The editor's file, with a history (a blame, a change rolled back).
     const ITS_TEXT: Needs = A_FILE.places(EDITOR);
+    // Files or folders with a history, one or many (the history of all of them).
+    const PATHS: Needs = Needs::kinds(&[kinds::FILE, kinds::FOLDER]).not(&[facts::UNTRACKED]);
     const REPOSITORY: Needs = Needs::global(DOMAIN);
     MenuContribution {
         id: DOMAIN,
@@ -220,7 +222,7 @@ fn git_menu() -> MenuContribution {
             MenuRow::Needs(COMPARE_HEAD, A_FILE),
             MenuRow::Needs(COMPARE_REVISION, A_FILE),
             MenuRow::Needs(COMPARE_BRANCH, A_FILE),
-            MenuRow::Needs(FILE_HISTORY, A_FILE),
+            MenuRow::Needs(FILE_HISTORY, PATHS),
             MenuRow::Needs(REVERT_CHANGE, ITS_TEXT),
             MenuRow::Needs(ROLLBACK, ITS_TEXT),
             MenuRow::Separator,

@@ -91,6 +91,9 @@ pub struct LogData {
     /// Only this reference's history (its full name: a branch, a tag), as if chosen in the
     /// branches pane.
     pub reference: Option<String>,
+    /// Only the commits touching these paths (relative, with `/`: files or folders), as if
+    /// chosen in the filter bar's Paths (shown there, cleared there).
+    pub paths: Vec<String>,
 }
 
 impl std::fmt::Debug for LogData {

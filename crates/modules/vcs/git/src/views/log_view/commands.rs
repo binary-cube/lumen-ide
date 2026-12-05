@@ -28,6 +28,7 @@ pub(crate) fn add_missing_fixed_tabs(host: &mut dyn WorkbenchHost) {
             commit: None,
             queries: host.queries(),
             reference: None,
+            paths: Vec::new(),
         };
         host.add_to_panel_keyed(TOOL, (LOG_KEY, &t("git.log_tab")), (EXTENSION, &data));
     }
@@ -60,37 +61,80 @@ fn show_log(host: &mut dyn WorkbenchHost) -> bool {
 /// pane), the Git window's other fixed tabs made too.
 pub(crate) fn show_log_of(host: &mut dyn WorkbenchHost, reference: Option<String>) -> bool {
     let Some(repo) = host.repository() else { return false };
-    let data = LogData { repo, path: None, commit: None, queries: host.queries(), reference };
+    let data = LogData {
+        repo,
+        path: None,
+        commit: None,
+        queries: host.queries(),
+        reference,
+        paths: Vec::new(),
+    };
     host.show_in_panel_keyed(TOOL, (LOG_KEY, &t("git.log_tab")), (EXTENSION, &data))
 }
 
 impl CommandHandler for ShowFileHistory {
     fn enabled(&self, host: &dyn WorkbenchHost) -> bool {
-        host.repository().is_some() && crate::handlers::target(host).is_some()
+        host.repository().is_some() && !targets(host).is_empty()
     }
 
-    /// The history of the file the command acts on: the one its menu was opened on (a file
-    /// in the project's tree), else the active one.
+    /// The history of what the command acts on (the menu's targets, else the active file):
+    /// one file's in a tab of its own (its versions compared there); a folder's, or several
+    /// files' and folders', in the log with its Paths filter set (shown, cleared there).
     fn run(&self, host: &mut dyn WorkbenchHost) -> bool {
-        let (Some(repo), Some(file)) = (host.repository(), crate::handlers::target(host)) else {
-            return false;
-        };
-        let Some(path) = version_control::relative_path(repo.root(), &file) else {
+        let Some(repo) = host.repository() else { return false };
+        let chosen = targets(host);
+        let relative: Vec<(String, bool)> = chosen
+            .iter()
+            .filter_map(|(path, dir)| {
+                version_control::relative_path(repo.root(), path).map(|p| (p, *dir))
+            })
+            .collect();
+        if relative.is_empty() {
             host.notify(workbench_model::Notification::info(t("git.not_in_repository")));
             return false;
-        };
-        let name = path.rsplit('/').next().unwrap_or(&path).to_owned();
+        }
         open_fixed_tabs(host);
-        let data = LogData {
-            repo,
-            path: Some(path),
-            commit: None,
-            queries: host.queries(),
-            reference: None,
+        let queries = host.queries();
+        if let [(path, false)] = relative.as_slice() {
+            let name = path.rsplit('/').next().unwrap_or(path).to_owned();
+            let data = LogData {
+                repo,
+                path: Some(path.clone()),
+                commit: None,
+                queries,
+                reference: None,
+                paths: Vec::new(),
+            };
+            let title = tr!("git.file_history_tab", name = name.as_str());
+            return host.show_in_panel((TOOL, &title), (EXTENSION, &data));
+        }
+        let title = match relative.as_slice() {
+            [(path, _)] => {
+                let name = path.rsplit('/').next().unwrap_or(path).to_owned();
+                tr!("git.file_history_tab", name = name.as_str())
+            }
+            many => tr!("git.paths_history_tab", count = many.len()),
         };
-        let title = tr!("git.file_history_tab", name = name.as_str());
+        let paths = relative.into_iter().map(|(p, _)| p).collect();
+        let data = LogData { repo, path: None, commit: None, queries, reference: None, paths };
         host.show_in_panel((TOOL, &title), (EXTENSION, &data))
     }
+}
+
+/// What a history is asked of: the context's files and folders (the menu's, else the
+/// active file), each with whether it's a folder.
+fn targets(host: &dyn WorkbenchHost) -> Vec<(std::path::PathBuf, bool)> {
+    let context = host.context();
+    let listed: Vec<(std::path::PathBuf, bool)> = context
+        .targets
+        .iter()
+        .filter(|t| t.id.is_none())
+        .map(|t| (t.path.clone(), t.is_dir))
+        .collect();
+    if !listed.is_empty() {
+        return listed;
+    }
+    crate::handlers::target(host).map(|p| (p, false)).into_iter().collect()
 }
 
 impl CommandHandler for ShowLog {
@@ -122,6 +166,7 @@ impl CommandHandler for ShowAnnotatedCommit {
             commit: Some(commit),
             queries: host.queries(),
             reference: None,
+            paths: Vec::new(),
         };
         host.show_in_panel_keyed(TOOL, (LOG_KEY, &t("git.log_tab")), (EXTENSION, &data))
     }

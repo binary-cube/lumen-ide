@@ -28,7 +28,14 @@ fn view_with(log: Vec<version_control::LogEntry>) -> LogView {
         ..Default::default()
     });
     let mut view = LogView::default();
-    view.set_data(&LogData { repo, path: None, commit: None, queries: None, reference: None });
+    view.set_data(&LogData {
+        repo,
+        path: None,
+        commit: None,
+        queries: None,
+        reference: None,
+        paths: Vec::new(),
+    });
     // Until nothing is being read any more (up to 15 s with every test running).
     kernel::eventually::until(std::time::Duration::from_secs(15), || !view.poll() && !busy(&view));
     view
@@ -102,7 +109,14 @@ fn a_branch_chosen_shows_only_its_history() {
         ..Default::default()
     });
     let mut view = LogView::default();
-    view.set_data(&LogData { repo, path: None, commit: None, queries: None, reference: None });
+    view.set_data(&LogData {
+        repo,
+        path: None,
+        commit: None,
+        queries: None,
+        reference: None,
+        paths: Vec::new(),
+    });
     settle(&mut view);
     assert_eq!(view.rows().len(), 3);
     // All, HEAD, Local, feature/, x, main.
@@ -175,6 +189,7 @@ fn a_commit_asked_for_is_selected_once_read_past_the_first_page() {
         commit: Some(wanted.clone()),
         queries: None,
         reference: None,
+        paths: Vec::new(),
     });
     settle(&mut view);
     let selected = view.selected.map(|i| view.rows()[i].entry.commit.id.clone());
@@ -191,7 +206,14 @@ fn the_separators_handles_are_drawn_over_the_panels_beside_them() {
         ..Default::default()
     });
     let mut view = LogView::default();
-    view.set_data(&LogData { repo, path: None, commit: None, queries: None, reference: None });
+    view.set_data(&LogData {
+        repo,
+        path: None,
+        commit: None,
+        queries: None,
+        reference: None,
+        paths: Vec::new(),
+    });
     settle(&mut view);
     assert!(view.edit_key(ViewerKey::Down), "a commit selected: its details shown");
     settle(&mut view);
@@ -263,7 +285,14 @@ fn the_details_scroll_to_the_whole_message_and_every_file() {
         ..Default::default()
     });
     let mut view = LogView::default();
-    view.set_data(&LogData { repo, path: None, commit: None, queries: None, reference: None });
+    view.set_data(&LogData {
+        repo,
+        path: None,
+        commit: None,
+        queries: None,
+        reference: None,
+        paths: Vec::new(),
+    });
     settle(&mut view);
     assert!(view.edit_key(ViewerKey::Down));
     settle(&mut view);
@@ -316,8 +345,11 @@ struct PanelHost {
     /// The tabs open, in order; every view shown (its title).
     tabs: Vec<String>,
     shown: Vec<String>,
-    /// The file a menu was opened on in the project's tree (`None`: the editor's).
-    menu_on: Option<std::path::PathBuf>,
+    /// What a menu was opened on in the project's tree, with whether each is a folder
+    /// (empty: the editor's file).
+    menu_on: Vec<(std::path::PathBuf, bool)>,
+    /// Each log shown: its one file's path, and its Paths filter.
+    logged: Vec<(Option<String>, Vec<String>)>,
 }
 
 impl WorkbenchHost for PanelHost {
@@ -328,17 +360,19 @@ impl WorkbenchHost for PanelHost {
         Some(kernel::ProjectId::new())
     }
     fn context(&self) -> workbench_model::ActionContext {
-        let Some(path) = self.menu_on.clone() else {
+        if self.menu_on.is_empty() {
             let active = self.active_file().map(|f| workbench_model::Target::new(f.path, false));
             return workbench_model::ActionContext::new(
                 workbench_model::MenuPlace::Editor,
                 active.into_iter().collect(),
             );
-        };
-        workbench_model::ActionContext::new(
-            workbench_model::MenuPlace::TreeFile,
-            vec![workbench_model::Target::new(path, false)],
-        )
+        }
+        let targets = self
+            .menu_on
+            .iter()
+            .map(|(path, dir)| workbench_model::Target::new(path.clone(), *dir))
+            .collect();
+        workbench_model::ActionContext::new(workbench_model::MenuPlace::TreeFile, targets)
     }
     fn active_file(&self) -> Option<workbench_model::ActiveFile> {
         Some(workbench_model::ActiveFile {
@@ -372,9 +406,12 @@ impl workbench_model::ViewHost for PanelHost {
     fn show_in_panel(
         &mut self,
         (tool, title): (&str, &str),
-        _: (&str, &dyn std::any::Any),
+        (_, data): (&str, &dyn std::any::Any),
     ) -> bool {
         assert_eq!(tool, TOOL);
+        if let Some(log) = data.downcast_ref::<LogData>() {
+            self.logged.push((log.path.clone(), log.paths.clone()));
+        }
         if !self.tabs.iter().any(|t| t == title) {
             self.tabs.push(title.to_owned());
         }
@@ -419,7 +456,8 @@ fn the_git_window_opens_with_its_log_and_commit_first() {
         events: kernel::EventBus::default(),
         tabs: vec![],
         shown: vec![],
-        menu_on: None,
+        menu_on: vec![],
+        logged: vec![],
     };
     let log = LOG_KEY.to_owned();
     let commit = crate::views::commit_view::KEY.to_owned();
@@ -447,6 +485,7 @@ fn the_log_is_fixed_the_changes_closes() {
         commit: None,
         queries: None,
         reference: None,
+        paths: Vec::new(),
     });
     assert!(view.closable());
     let changes = crate::views::changes_view::ChangesList::default();
@@ -482,7 +521,14 @@ fn several_commits_chosen_show_their_files_together() {
         ..Default::default()
     });
     let mut view = LogView::default();
-    view.set_data(&LogData { repo, path: None, commit: None, queries: None, reference: None });
+    view.set_data(&LogData {
+        repo,
+        path: None,
+        commit: None,
+        queries: None,
+        reference: None,
+        paths: Vec::new(),
+    });
     settle(&mut view);
     view.select(0);
     settle(&mut view);
@@ -595,7 +641,8 @@ fn a_session_without_a_fixed_tab_gets_it_back_behind_the_one_shown() {
         events: kernel::EventBus::default(),
         tabs: vec![LOG_KEY.into()],
         shown: vec![],
-        menu_on: None,
+        menu_on: vec![],
+        logged: vec![],
     };
     let mut view = LogView::default();
     let dir = std::env::temp_dir().join(format!("git-fixed-tabs-{}", std::process::id()));
@@ -724,7 +771,14 @@ fn the_details_thumb_is_dragged() {
         ..Default::default()
     });
     let mut view = LogView::default();
-    view.set_data(&LogData { repo, path: None, commit: None, queries: None, reference: None });
+    view.set_data(&LogData {
+        repo,
+        path: None,
+        commit: None,
+        queries: None,
+        reference: None,
+        paths: Vec::new(),
+    });
     settle(&mut view);
     assert!(view.edit_key(ViewerKey::Down));
     settle(&mut view);
@@ -765,7 +819,14 @@ fn view_with_files() -> (LogView, Rect) {
         ..Default::default()
     });
     let mut view = LogView::default();
-    view.set_data(&LogData { repo, path: None, commit: None, queries: None, reference: None });
+    view.set_data(&LogData {
+        repo,
+        path: None,
+        commit: None,
+        queries: None,
+        reference: None,
+        paths: Vec::new(),
+    });
     settle(&mut view);
     assert!(view.edit_key(ViewerKey::Down));
     settle(&mut view);
@@ -948,9 +1009,88 @@ fn a_files_history_from_the_tree_is_that_files() {
         events: kernel::EventBus::default(),
         tabs: vec![],
         shown: vec![],
-        menu_on: Some("/p/src/b.php".into()),
+        menu_on: vec![("/p/src/b.php".into(), false)],
+        logged: vec![],
     };
     assert!(ShowFileHistory.run(&mut host));
     let history = tr!("git.file_history_tab", name = "b.php");
     assert_eq!(host.shown.last(), Some(&history), "the tree's file, not the active a.php");
+}
+
+fn tree_host(menu_on: Vec<(std::path::PathBuf, bool)>) -> PanelHost {
+    PanelHost {
+        events: kernel::EventBus::default(),
+        tabs: vec![],
+        shown: vec![],
+        menu_on,
+        logged: vec![],
+    }
+}
+
+/// From the tree, a history is what was chosen there, never the editor's file (a.php): one
+/// file's in its own tab (its path), a folder's or several's in the log with its Paths filter.
+#[test]
+fn a_history_from_the_tree_is_of_what_was_chosen() {
+    let mut host = tree_host(vec![("/p/src/b.php".into(), false)]);
+    assert!(ShowFileHistory.run(&mut host));
+    assert_eq!(host.logged.last(), Some(&(Some("src/b.php".to_owned()), vec![])));
+    let mut host = tree_host(vec![("/p/src".into(), true)]);
+    assert!(ShowFileHistory.run(&mut host));
+    assert_eq!(host.logged.last(), Some(&(None, vec!["src".to_owned()])), "a folder: filtered");
+    assert_eq!(host.shown.last(), Some(&tr!("git.file_history_tab", name = "src")));
+    let mut host = tree_host(vec![("/p/src/b.php".into(), false), ("/p/docs".into(), true)]);
+    assert!(ShowFileHistory.run(&mut host));
+    let both = vec!["src/b.php".to_owned(), "docs".to_owned()];
+    assert_eq!(host.logged.last(), Some(&(None, both)), "several: all of them");
+    assert_eq!(host.shown.last(), Some(&tr!("git.paths_history_tab", count = 2)));
+}
+
+/// Every file command of the Git menu (Compare with HEAD / Revision / Branch, Show History)
+/// acts on the file its menu was opened on in the tree: the one they share is the tree's, its
+/// name the lists' subject — the editor's only without a menu.
+#[test]
+fn the_file_commands_act_on_the_trees_file() {
+    let host = tree_host(vec![("/p/src/b.php".into(), false)]);
+    assert_eq!(
+        crate::handlers::target(&host).as_deref(),
+        Some(std::path::Path::new("/p/src/b.php"))
+    );
+    assert_eq!(crate::handlers::file_name(&host), "b.php");
+    let host = tree_host(vec![]);
+    assert_eq!(
+        crate::handlers::target(&host).as_deref(),
+        Some(std::path::Path::new("/p/src/a.php"))
+    );
+}
+
+/// However narrow the Git window, the commits' list keeps its room (at least 40 % of it): the
+/// details and the branches give way first, and step aside when it's too narrow.
+#[test]
+fn the_commits_list_keeps_its_room_when_narrow() {
+    let mut view = LogView::default();
+    let repo: Arc<dyn Repository> = Arc::new(FakeRepository::default());
+    view.set_data(&LogData {
+        repo,
+        path: None,
+        commit: None,
+        queries: None,
+        reference: None,
+        paths: Vec::new(),
+    });
+    let mut text = text_layout::TextSystem::new();
+    let palette = ui_components::Palette::dark();
+    let icons = icons::Icons::builtin();
+    for width in [260.0, 480.0, 600.0, 900.0, 1400.0] {
+        view.paint(ViewerPaint {
+            bounds: kernel::Rect::new((0.0, 0.0), (width, 500.0)),
+            scale: 1.0,
+            text: &mut text,
+            scene: &mut render_api::Scene::default(),
+            palette: &palette,
+            icons: &icons,
+            focused: true,
+            waker: None,
+        });
+        assert!(view.list.size.width >= width * 0.4, "{width}: {:?}", view.list);
+    }
 }

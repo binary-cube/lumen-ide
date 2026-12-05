@@ -67,7 +67,9 @@ fn contributes_the_provider_and_the_git_menu() {
             .collect::<Vec<_>>()
     };
     let folder = on(MenuPlace::TreeFolder, workbench_model::Target::new("/p/src".into(), true));
-    assert!(!folder.contains(&PULL) && !folder.contains(&FILE_HISTORY), "{folder:?}");
+    assert!(!folder.contains(&PULL), "{folder:?}");
+    assert!(folder.contains(&FILE_HISTORY), "a folder's history too: {folder:?}");
+    assert!(!folder.contains(&COMPARE_HEAD), "a comparison is a file's: {folder:?}");
     let file = on(MenuPlace::TreeFile, workbench_model::Target::new("/p/a.php".into(), false));
     assert!(file.contains(&FILE_HISTORY) && !file.contains(&PULL) && !file.contains(&COMMIT));
     let root =

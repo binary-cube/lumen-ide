@@ -25,7 +25,14 @@ fn history() -> LogView {
         ..Default::default()
     });
     let mut view = LogView::default();
-    view.set_data(&LogData { repo, path: None, commit: None, queries: None, reference: None });
+    view.set_data(&LogData {
+        repo,
+        path: None,
+        commit: None,
+        queries: None,
+        reference: None,
+        paths: Vec::new(),
+    });
     settle(&mut view);
     view.path = Some("src/b.php".into());
     view.select(0);

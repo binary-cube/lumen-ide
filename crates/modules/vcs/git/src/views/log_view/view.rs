@@ -260,7 +260,8 @@ impl Viewer for LogView {
         let same = self.repo.as_ref().is_some_and(|r| r.root() == data.repo.root())
             && self.path == data.path
             && data.commit.is_none()
-            && data.reference.is_none();
+            && data.reference.is_none()
+            && data.paths.is_empty();
         if same && self.rows().is_empty() && self.reading() {
             return;
         }
@@ -272,6 +273,7 @@ impl Viewer for LogView {
         if let Some(reference) = &data.reference {
             self.filter.references = vec![reference.clone()];
         }
+        self.filter.paths.clone_from(&data.paths);
         self.bar = filters::FilterBar::default();
         self.refs = None;
         self.branch_states.clear();

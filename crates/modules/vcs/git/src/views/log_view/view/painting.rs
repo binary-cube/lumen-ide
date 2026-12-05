@@ -53,7 +53,8 @@ impl LogView {
             } else {
                 0.0
             };
-        let room = b.size.width * 0.6;
+        // The panels' room with the seams beside them: the list's 40 % is whole.
+        let room = (b.size.width * 0.6 - 2.0 * px(super::SEAM)).max(0.0);
         if branches_w + details_w > room {
             branches_w = branches_w.min((room - details_w).max(b.size.width * 0.18));
             details_w = details_w.min(room - branches_w);

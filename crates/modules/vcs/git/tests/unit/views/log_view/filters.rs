@@ -21,7 +21,14 @@ fn view(log: Vec<version_control::LogEntry>) -> LogView {
         ..Default::default()
     });
     let mut view = LogView::default();
-    view.set_data(&LogData { repo, path: None, commit: None, queries: None, reference: None });
+    view.set_data(&LogData {
+        repo,
+        path: None,
+        commit: None,
+        queries: None,
+        reference: None,
+        paths: Vec::new(),
+    });
     settle(&mut view);
     // The references too (read on their own worker): the branches' list is made of them.
     kernel::eventually::until(std::time::Duration::from_secs(15), || {
