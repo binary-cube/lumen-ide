@@ -133,33 +133,9 @@ pub fn encode_chunks<'a>(
 ) -> Vec<u8> {
     let wide = matches!(encoding, Encoding::Utf16Le | Encoding::Utf16Be);
     let mut out = Vec::with_capacity(if wide { len * 2 + 2 } else { len + 3 });
-    match encoding {
-        Encoding::Utf8Bom => out.extend_from_slice(&[0xEF, 0xBB, 0xBF]),
-        Encoding::Utf16Le => out.extend_from_slice(&[0xFF, 0xFE]),
-        Encoding::Utf16Be => out.extend_from_slice(&[0xFE, 0xFF]),
-        Encoding::Utf8 | Encoding::Latin1 => {}
-    }
-    let push = |out: &mut Vec<u8>, text: &str| match encoding {
-        Encoding::Utf8 | Encoding::Utf8Bom => out.extend_from_slice(text.as_bytes()),
-        Encoding::Utf16Le => out.extend(text.encode_utf16().flat_map(u16::to_le_bytes)),
-        Encoding::Utf16Be => out.extend(text.encode_utf16().flat_map(u16::to_be_bytes)),
-        // Characters outside Latin-1 have no representation; we replace them with `?`.
-        Encoding::Latin1 => {
-            out.extend(text.chars().map(|c| u8::try_from(u32::from(c)).unwrap_or(b'?')));
-        }
-    };
+    out.extend_from_slice(super::convert::mark(encoding));
     for chunk in chunks {
-        match line_ending {
-            LineEnding::Lf => push(&mut out, chunk),
-            LineEnding::CrLf => {
-                for (i, line) in chunk.split('\n').enumerate() {
-                    if i > 0 {
-                        push(&mut out, "\r\n");
-                    }
-                    push(&mut out, line);
-                }
-            }
-        }
+        super::convert::encode_into(&mut out, chunk, (encoding, line_ending));
     }
     out
 }
@@ -178,17 +154,23 @@ fn decode_utf16(bytes: &[u8], from_bytes: fn([u8; 2]) -> u16) -> String {
 
 /// How many bytes from a file's start decide whether it's text.
 pub const SNIFF_LEN: usize = 8 * 1024;
-/// Larger files aren't opened as text (a whole log or dump would take gigabytes as a
-/// document: lines, syntax tree, undo).
+/// Larger files aren't read whole into a document (a whole log or dump would take gigabytes:
+/// lines, syntax tree, undo): they're opened over their file ([`TextCheck::Large`]).
 pub const MAX_TEXT_LEN: u64 = 64 * 1024 * 1024;
+/// Larger files aren't opened as text at all: counting their lines when they open takes
+/// about a quarter of a second per gigabyte.
+pub const MAX_LARGE_LEN: u64 = 4 * 1024 * 1024 * 1024;
 
 /// Whether a file can be opened as text, from its size and its first bytes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TextCheck {
     Text,
+    /// Text too large to read whole, opened over its file (never copied whole into memory):
+    /// mapped where it's UTF-8 with `\n` lines, else converted once into a file of its own.
+    Large,
     /// Not text (a video, an archive, an executable…): a NUL byte near its start.
     Binary,
-    /// Text perhaps, but too large to edit.
+    /// Text perhaps, but too large to open (past [`MAX_LARGE_LEN`]).
     TooLarge,
 }
 
@@ -198,10 +180,50 @@ pub fn check_text(len: u64, head: &[u8]) -> TextCheck {
     let utf16 = head.starts_with(&[0xFF, 0xFE]) || head.starts_with(&[0xFE, 0xFF]);
     if !utf16 && head.iter().take(SNIFF_LEN).any(|&b| b == 0) {
         TextCheck::Binary
-    } else if len > MAX_TEXT_LEN {
+    } else if len > MAX_LARGE_LEN {
         TextCheck::TooLarge
+    } else if len > MAX_TEXT_LEN {
+        TextCheck::Large
     } else {
         TextCheck::Text
+    }
+}
+
+/// A large file's encoding and line terminator, as its start shows them (a whole read
+/// decides from all of it: [`decode`]). UTF-8 with `\n` lines is read where it lies.
+pub fn large_format(head: &[u8]) -> (Encoding, LineEnding) {
+    let encoding = if head.starts_with(&[0xEF, 0xBB, 0xBF]) {
+        Encoding::Utf8Bom
+    } else if head.starts_with(&[0xFF, 0xFE]) {
+        Encoding::Utf16Le
+    } else if head.starts_with(&[0xFE, 0xFF]) {
+        Encoding::Utf16Be
+    } else if utf8_start(head) {
+        Encoding::Utf8
+    } else {
+        Encoding::Latin1
+    };
+    let crlf = match encoding {
+        Encoding::Utf16Le => head.windows(4).filter(|w| *w == [b'\r', 0, b'\n', 0]).count(),
+        Encoding::Utf16Be => head.windows(4).filter(|w| *w == [0, b'\r', 0, b'\n']).count(),
+        _ => head.windows(2).filter(|w| *w == b"\r\n").count(),
+    };
+    let lf = match encoding {
+        Encoding::Utf16Le => head.as_chunks::<2>().0.iter().filter(|w| **w == [b'\n', 0]).count(),
+        Encoding::Utf16Be => head.as_chunks::<2>().0.iter().filter(|w| **w == [0, b'\n']).count(),
+        _ => head.iter().filter(|&&b| b == b'\n').count(),
+    };
+    // The terminator most lines have, as a whole read decides.
+    let line_ending =
+        if crlf > lf.saturating_sub(crlf) { LineEnding::CrLf } else { LineEnding::Lf };
+    (encoding, line_ending)
+}
+
+/// `head` is UTF-8 (valid up to a character it may cut at its end).
+fn utf8_start(head: &[u8]) -> bool {
+    match std::str::from_utf8(head) {
+        Ok(_) => true,
+        Err(e) => e.error_len().is_none() && head.len() - e.valid_up_to() < 4,
     }
 }
 

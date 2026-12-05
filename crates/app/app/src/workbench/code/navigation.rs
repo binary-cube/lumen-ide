@@ -12,6 +12,7 @@ use code_intelligence::hierarchy::{self, Place, Subtypes, TypeHierarchy};
 use code_intelligence::servers::{Polled, Reply, ServedLocation};
 
 use super::super::code::servers::DEFINITION_GRACE;
+use super::super::files::place::Place as FilePlace;
 use super::super::*;
 
 /// What a navigation looks for.
@@ -437,15 +438,7 @@ impl Workbench {
         path: &Path,
         offset: usize,
     ) -> bool {
-        let here = self.tabs.get(self.active).map(Self::index_path);
-        if here.as_deref() != Some(path)
-            && let Err(e) = self.open_file(path)
-        {
-            tracing::warn!(path = %path.display(), error = %e, "can't open");
-            return false;
-        }
-        self.move_focus(Focus::Editor);
-        self.jump(text, |doc| commands::click(doc, (offset.min(doc.buffer().len()), false, false)))
+        self.open_at(text, (path, FilePlace::Offset(offset)))
     }
 
     /// A row of a navigation's list chosen: its place opened (the cursor put there at the
@@ -453,19 +446,12 @@ impl Workbench {
     pub(in crate::workbench) fn navigation_picked(&mut self, row: NavRow) {
         match row {
             NavRow::Place(path, offset) => {
-                self.pending_offset = Some((path, offset));
+                self.pending_place = Some((path, FilePlace::Offset(offset)));
             }
             NavRow::Command(id) => {
                 let _ = self.run_command(id);
             }
             NavRow::Nothing => {}
-        }
-    }
-
-    /// The place a list's row asked for: opened, the cursor there (needs the text system).
-    pub(in crate::workbench) fn go_to_pending_offset(&mut self, text: &mut TextSystem) {
-        if let Some((path, offset)) = self.pending_offset.take() {
-            self.jump_to_place(text, &path, offset);
         }
     }
 }
@@ -480,7 +466,7 @@ impl Workbench {
     /// The cursor right after the first occurrence of `needle` (snapshots).
     pub fn cursor_after_first(&mut self, text: &mut TextSystem, needle: &str) -> bool {
         let Some(tab) = self.tabs.get(self.active) else { return false };
-        let Some(start) = tab.doc.buffer().text().find(needle) else { return false };
+        let Some(start) = tab.doc.buffer().find(needle, 0) else { return false };
         let at = start + needle.len();
         self.move_focus(Focus::Editor);
         self.edit(text, |doc| commands::click(doc, (at, false, false)))

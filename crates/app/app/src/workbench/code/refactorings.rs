@@ -493,6 +493,9 @@ impl Workbench {
         from: &Path,
         to: &Path,
     ) -> std::io::Result<()> {
+        if let Some(why) = self.busy_with(from) {
+            return Err(std::io::Error::new(std::io::ErrorKind::ResourceBusy, i18n::t(why)));
+        }
         refactor::applying::rename_entry(&*self.ports.disk, from, to)?;
         if let Some(tree) = &mut self.project {
             for dir in [from.parent(), to.parent()].into_iter().flatten() {

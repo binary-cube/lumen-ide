@@ -155,3 +155,109 @@ fn read_only_files_are_found() {
     assert!(!LocalFileSystem.read_only(&file));
     kernel::scratch::remove_all(&dir);
 }
+
+/// A file written as its bytes are made, over the file a map holds: the map still reads
+/// what it had, the file has the new bytes (Windows too: a mapped file can be replaced).
+#[test]
+fn a_mapped_file_is_replaced_by_a_streamed_write() {
+    let held = kernel::Scratch::new("fs-streamed");
+    let path = held.join("big.log");
+    std::fs::write(&path, b"old text\n").unwrap();
+    let fs = LocalFileSystem;
+    let mapped = DocumentStorage::map(&fs, &path).unwrap().unwrap();
+    let mut fill = |to: &mut dyn io::Write| {
+        to.write_all(b"new ")?;
+        to.write_all(b"text\n")
+    };
+    fs.write_with(&path, &mut fill).unwrap();
+    assert_eq!(std::fs::read(&path).unwrap(), b"new text\n");
+    assert_eq!(mapped.bytes(), b"old text\n");
+    let left: Vec<_> = std::fs::read_dir(&*held).unwrap().collect();
+    assert_eq!(left.len(), 1, "no temporary file left");
+}
+
+/// A mapped file made shorter by another program (a log rotated by truncation) is read only
+/// as far as it goes once its length is looked at again: its gone pages are never touched.
+/// Unix only: Windows refuses to shorten a mapped file.
+#[cfg(unix)]
+#[test]
+fn a_mapped_file_made_shorter_is_read_as_far_as_it_goes() {
+    let held = kernel::Scratch::new("fs-truncated");
+    let path = held.join("rotated.log");
+    std::fs::write(&path, "line\n".repeat(10_000)).unwrap();
+    let mapped = DocumentStorage::map(&LocalFileSystem, &path).unwrap().unwrap();
+    assert_eq!(mapped.bytes().len(), 50_000);
+    std::fs::OpenOptions::new().write(true).open(&path).unwrap().set_len(10).unwrap();
+    kernel::eventually::Wait::up_to(std::time::Duration::from_secs(5))
+        .saying(|| format!("its length looked at again: {}", mapped.bytes().len()))
+        .surely(|| mapped.bytes().len() == 10);
+    assert_eq!(mapped.bytes(), b"line\nline\n");
+}
+
+/// A converted text reads as converted, and its file goes with it.
+#[test]
+fn a_converted_text_is_mapped_and_removed() {
+    let held = kernel::Scratch::new("fs-converted");
+    let path = held.join("crlf.log");
+    std::fs::write(&path, b"a\r\nb\r\n").unwrap();
+    let fs = LocalFileSystem;
+    let mut converter = document::Converter::new(document::Encoding::Utf8);
+    let mut convert =
+        |input: &[u8], last: bool, out: &mut Vec<u8>| converter.feed(input, last, out);
+    let converted = fs.map_converted(&path, &mut convert).unwrap().unwrap();
+    assert_eq!(converted.bytes(), b"a\nb\n");
+    let mine = format!("converted-text-{}-", std::process::id());
+    let ours = || {
+        std::fs::read_dir(std::env::temp_dir())
+            .unwrap()
+            .filter_map(Result::ok)
+            .filter(|e| e.file_name().to_string_lossy().starts_with(&mine))
+            .count()
+    };
+    drop(converted);
+    assert_eq!(ours(), 0, "its file gone with it");
+}
+
+/// What a large file costs here (release: `cargo test -p fs-local --release --lib --
+/// --ignored --nocapture costs`; `EDITOR_LARGE_MB` its size, 500 by default): opened as it
+/// lies and converted (`\r\n` lines), saved a piece at a time, a log written on followed.
+#[test]
+#[ignore = "a measurement, not a check"]
+fn costs_of_a_large_file() {
+    let mb: usize =
+        std::env::var("EDITOR_LARGE_MB").ok().and_then(|v| v.parse().ok()).unwrap_or(500);
+    let held = kernel::Scratch::new("fs-costs");
+    let line = "2026-12-05 12:00:00.123 INFO request served path=/api/items status=200 ms=12";
+    let lines = mb * 1024 * 1024 / (line.len() + 1);
+    let fs = LocalFileSystem;
+    for (name, end) in [("lf.log", "\n"), ("crlf.log", "\r\n")] {
+        let path = held.join(name);
+        std::fs::write(&path, format!("{line}{end}").repeat(lines)).unwrap();
+        let started = kernel::time::now();
+        let mut doc = document::open_document(&path, &fs).unwrap();
+        let opened = kernel::time::since(started);
+        doc.apply(document::Transaction::single(0..0, "x"), None, document::EditKind::Typing);
+        let started = kernel::time::now();
+        document::prepare_save(&mut doc, None).unwrap().write_to(&fs).unwrap();
+        let saved = kernel::time::since(started);
+        println!(
+            "{name} {mb} MB: opened {opened:?}, saved {saved:?}, held {} KB",
+            doc.buffer().held() / 1024
+        );
+    }
+    let path = held.join("lf.log");
+    let doc = document::open_document(&path, &fs).unwrap();
+    {
+        use std::io::Write as _;
+        let mut file = std::fs::OpenOptions::new().append(true).open(&path).unwrap();
+        file.write_all(format!("{line}\n").repeat(1000).as_bytes()).unwrap();
+    }
+    let started = kernel::time::now();
+    let source = DocumentStorage::map(&fs, &path).unwrap().unwrap();
+    let grown = doc.buffer().grown(source).unwrap().unwrap();
+    println!(
+        "grown by 1000 lines: {:?} ({} lines)",
+        kernel::time::since(started),
+        grown.line_count()
+    );
+}

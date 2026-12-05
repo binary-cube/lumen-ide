@@ -18,6 +18,10 @@ impl WorkbenchHost for Workbench {
         self.project.as_ref().map(|p| p.root_path().to_path_buf())
     }
 
+    fn busy(&self, path: &Path) -> bool {
+        self.busy_with(path).is_some()
+    }
+
     fn project_id(&self) -> Option<kernel::ProjectId> {
         self.project.as_ref().map(|_| self.data.id)
     }

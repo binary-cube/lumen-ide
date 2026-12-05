@@ -32,7 +32,7 @@ pub use workbench_model::split_tree::Split;
 use code_intelligence::LanguageIntelligence;
 use document::{
     Document, Encoding, FindState, Indent, LineEnding, Motion, SaveCleanup, SearchQuery, commands,
-    open_document, save_document, visual_width,
+    open_document, save_document,
 };
 use i18n::tr;
 use icons::{IconId, Icons};
@@ -391,9 +391,9 @@ pub struct Workbench {
     /// A search opened a file with a place in its text (`User.php:12:5`): the cursor goes
     /// there once the file is shown (0-based line, column).
     pending_goto: Option<(u32, u32)>,
-    /// A navigation list's row chosen: the file opened and the cursor put at the offset at
-    /// the next frame.
-    pending_offset: Option<(PathBuf, usize)>,
+    /// A place in a file to go to before the next frame (a navigation list's row chosen, a
+    /// file read meanwhile whose opening asked for it).
+    pending_place: Option<(PathBuf, files::place::Place)>,
     /// What a menu's commands act on (what was right-clicked), instead of the keyboard's.
     menu_context: Option<workbench_model::ActionContext>,
     /// The menu's target file's text read from disk (not open): read once while the menu
@@ -540,6 +540,8 @@ pub struct Workbench {
     idle: Vec<workbench_model::IdleWatch>,
     /// Files being brought to disk to be opened (a remote project's).
     fetching: Vec<files::listing::Fetching>,
+    /// Files being read on a worker to be shown (`show_file`).
+    opening: Vec<files::opening::Opening>,
     /// What the Task Manager reads (the app's parts, the modules' reporters).
     task_data: Arc<task_data::AppResources>,
     task_refreshed: Option<std::time::Instant>,

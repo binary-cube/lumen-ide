@@ -39,6 +39,7 @@ use display::*;
 mod display;
 mod rows;
 mod scroll;
+mod widths;
 mod wrap;
 
 pub use rows::RowMove;
@@ -47,6 +48,15 @@ use wrap::WrapRows;
 
 /// The columns a caret's position is shaped in steps of (see `EditorView::x_in_line`).
 const X_STEP: usize = 1024;
+
+/// The most bytes of a line the editor shows (and reads to show it): a longer one (a
+/// minified file's, hundreds of megabytes on one line) is shown up to here, a mark after it.
+/// Its text stays whole in the document (found, selected, copied, saved). About a quarter of
+/// a million columns: a click shapes it in milliseconds.
+pub const SHOWN_LINE: usize = 256 * 1024;
+
+/// What's read of a line only for its start (its indentation).
+const LINE_START_READ: usize = 4 * 1024;
 
 /// A visible line longer than this (bytes) has only its drawn part highlighted
 /// ([`EditorView::long_line_windows`]).
@@ -175,6 +185,8 @@ pub struct EditorView {
     hbar: Scrollbar,
     // Buffers reused across frames (no allocations in steady state).
     line: String,
+    /// The line in `line` goes on past [`SHOWN_LINE`] (not read further).
+    line_cut: bool,
     display: String,
     number: String,
     /// Cursor lines (sorted), computed once per frame for the gutter.
@@ -283,6 +295,7 @@ impl EditorView {
             mark_lines: kernel::Memo::default(),
             hbar: Scrollbar::new(ScrollbarStyle::default(), Orientation::Horizontal),
             line: String::new(),
+            line_cut: false,
             display: String::new(),
             number: String::new(),
             cursor_lines: Vec::new(),
@@ -348,7 +361,7 @@ impl EditorView {
     /// Line `line` of `doc` into `self.line`, its inlays into `self.line_inlays`.
     fn load_line(&mut self, doc: &Document, line: usize) {
         let buffer = doc.buffer();
-        buffer.write_line(line, &mut self.line);
+        self.line_cut = buffer.write_line_upto(line, SHOWN_LINE, &mut self.line);
         self.loaded = Some((doc.id(), doc.version(), line));
         self.line_inlays.clear();
         if self.inlays.is_empty() {
@@ -591,8 +604,13 @@ impl EditorView {
         // cached, so the bar doesn't come and go as a long line scrolls in and out of view.
         // When that width changes (the long line deleted, a region folded), the scroll is
         // brought back within it before anything is placed.
-        let doc_width =
-            if self.wraps() { None } else { self.document_width(doc, folds, layout.advance) };
+        let doc_width = if self.wraps() {
+            None
+        } else if doc.buffer().is_outside() {
+            self.seen_width(doc, (layout.advance, layout.line_height))
+        } else {
+            self.document_width(doc, folds, layout.advance)
+        };
         if let Some(width) = doc_width {
             let max = (width - text_area.size.width + layout.advance * 8.0).max(0.0);
             self.max_scroll_x = max;
@@ -626,51 +644,6 @@ impl EditorView {
             first_row,
             scroll_y: self.scroll_y,
         }
-    }
-
-    /// The document's widest line in pixels (its columns, cached per text, tab width and
-    /// folds, times the font's advance); `Some` only when it changed (the text, the tab width,
-    /// the folds or the font), so the scroll is clamped then, not on every frame.
-    fn document_width(&mut self, doc: &Document, folds: &Folds, advance: f32) -> Option<f32> {
-        let buffer = doc.buffer();
-        let key = (doc.id(), doc.version(), buffer.len(), doc.tab_width(), folds.generation());
-        let same_font = self.width_advance == advance;
-        self.width_advance = advance;
-        let known = self.longest_line.value().and_then(display::Widest::top);
-        let columns = match known {
-            Some((columns, _)) if self.longest_line.key() == Some(&key) => {
-                if same_font {
-                    return None;
-                }
-                columns
-            }
-            _ => {
-                // After edits (the same document, tab width and folds): the changed lines
-                // measured, the rest as it was — typing doesn't count the whole file.
-                let edited = match (self.longest_line.key(), self.longest_line.value()) {
-                    (Some(&(id, version, _, tab, generation)), Some(widest))
-                        if (id, tab, generation)
-                            == (doc.id(), doc.tab_width(), folds.generation()) =>
-                    {
-                        doc.changes_since(version).and_then(|changes| {
-                            widest_after((buffer, &changes), (widest, tab, folds.hidden_ranges()))
-                        })
-                    }
-                    _ => None,
-                };
-                let widest = edited.unwrap_or_else(|| {
-                    #[cfg(test)]
-                    {
-                        self.width_scans += 1;
-                    }
-                    widest_line(buffer.chunks(), doc.tab_width(), folds.hidden_ranges())
-                });
-                let columns = widest.top().map_or(0, |(columns, _)| columns);
-                self.longest_line.set(key, widest);
-                columns
-            }
-        };
-        Some(columns as f32 * advance)
     }
 
     fn font(&self, palette: &Palette) -> Font {

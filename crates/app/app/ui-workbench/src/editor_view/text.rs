@@ -7,6 +7,9 @@ use crate::ds::{Pen, ScenePen};
 /// The mark at a wrapped row's end (its line goes on below) and at the start of the rows
 /// after it, in the gutter.
 pub(super) const WRAP_END: &str = "↩";
+
+/// The mark after a line shown cut (it goes on, too long to show).
+const CUT_MARK: &str = "…";
 pub(super) const WRAP_GOES_ON: &str = "↪";
 
 impl EditorView {
@@ -90,8 +93,9 @@ impl EditorView {
             } else {
                 Box::new((0..line).rev().take(LOOK))
             };
+            let mut text = String::new();
             for l in lines {
-                let text = buffer.slice(buffer.line_start(l)..buffer.line_end(l));
+                buffer.write_line_upto(l, super::LINE_START_READ, &mut text);
                 if let Some(width) = indent_width(&text, tab) {
                     return width;
                 }
@@ -142,6 +146,13 @@ impl EditorView {
                 );
                 continue;
             }
+            if self.line_cut {
+                self.paint_cut_mark(
+                    f,
+                    &mut Pen { layer: content, text, icons: f.icons, ds: &f.ds },
+                    (row, shaped.width),
+                );
+            }
             let end = self.paint_fold_label(
                 f,
                 &mut Pen { layer: content, text, icons: f.icons, ds: &f.ds },
@@ -168,6 +179,16 @@ impl EditorView {
         let palette = pen.ds.palette;
         let Pen { layer: content, text, .. } = pen.lend();
         let mark = text.shape_line(WRAP_END, &f.font);
+        let x = (self.row_x0(f) + width + f.layout.advance * 0.4).round();
+        draw_text(content, (&mark, (x, row.baseline), palette.text_muted.with_alpha(0.6)));
+    }
+
+    /// The mark after a line shown only up to [`super::SHOWN_LINE`] (it goes on): muted, as
+    /// the wrap's mark.
+    fn paint_cut_mark(&self, f: &Frame<'_>, pen: &mut Pen<'_, '_>, (row, width): (Row, f32)) {
+        let palette = pen.ds.palette;
+        let Pen { layer: content, text, .. } = pen.lend();
+        let mark = text.shape_line(CUT_MARK, &f.font);
         let x = (self.row_x0(f) + width + f.layout.advance * 0.4).round();
         draw_text(content, (&mark, (x, row.baseline), palette.text_muted.with_alpha(0.6)));
     }

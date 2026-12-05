@@ -142,6 +142,12 @@ pub trait WorkbenchHost:
 {
     /// The open project's root.
     fn project_root(&self) -> Option<PathBuf>;
+    /// `path` (or something in it, a folder) is under an operation of the app's (a large
+    /// file being read or saved): not to be deleted, moved or renamed until it ends.
+    fn busy(&self, path: &std::path::Path) -> bool {
+        let _ = path;
+        false
+    }
     /// What's selected where the keyboard is (the editor, the terminal, a view, a field).
     fn selected_text(&self) -> Option<String> {
         None

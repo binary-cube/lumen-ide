@@ -153,7 +153,7 @@ impl Workbench {
         if let Some((line, column)) = self.pending_goto.take() {
             self.goto_position(text, line as usize, column as usize);
         }
-        self.go_to_pending_offset(text);
+        self.go_to_pending_place(text);
         self.paint_phases.mark("jump");
         self.poll_insight();
         self.paint_phases.mark("insight");
@@ -267,6 +267,9 @@ impl Workbench {
     // ─── The empty screen ───
 }
 
+/// The longest line looked at for a color (bytes): longer ones are data, not styles.
+const SWATCH_LINE: usize = 2000;
+
 /// The colors written on the tab's visible lines (`visible`): the first literal of each
 /// line (lines over 2000 bytes are skipped), in the language at its first character.
 fn find_swatches(
@@ -280,11 +283,12 @@ fn find_swatches(
     let first = buffer.line_of(visible.start.min(buffer.len()));
     let last = buffer.line_of(visible.end.min(buffer.len()));
     for line in first..=last {
-        let start = buffer.line_start(line);
-        let source = buffer.slice(start..buffer.line_end(line));
-        if source.len() > 2000 {
+        // Its length from the index first: a long line (a minified file's) is never copied.
+        if buffer.line_len(line) > SWATCH_LINE {
             continue;
         }
+        let start = buffer.line_start(line);
+        let source = buffer.slice(start..buffer.line_end(line));
         let indent = source.len() - source.trim_start().len();
         let language = tab.syntax.snapshot().map_or_else(
             || tab.syntax.language().clone(),

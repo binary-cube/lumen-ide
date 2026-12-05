@@ -138,8 +138,9 @@ impl Workbench {
         (doc, at): (DocumentId, usize),
         locations: Vec<ServedLocation>,
     ) {
-        let Some(tab) = self.tabs.get(self.active) else { return };
-        let here = tab.doc.path().map(Path::to_path_buf);
+        if self.tabs.get(self.active).is_none() {
+            return;
+        }
         if self.server_place(at).map(|(_, _, a)| a.doc) != Some(doc) {
             return;
         }
@@ -147,14 +148,7 @@ impl Workbench {
             self.goto_built_in_definition(text, at);
             return;
         };
-        if here.as_deref() != Some(target.path.as_path())
-            && let Err(e) = self.open_file(&target.path)
-        {
-            tracing::warn!(path = %target.path.display(), error = %e, "can't open");
-            return;
-        }
-        let offset = target.range.start;
-        self.move_focus(Focus::Editor);
-        self.jump(text, |doc| commands::click(doc, (offset.min(doc.buffer().len()), false, false)));
+        let place = crate::workbench::files::place::Place::Offset(target.range.start);
+        self.open_at(text, (&target.path, place));
     }
 }

@@ -598,8 +598,8 @@ fn cursor_position(doc: &Document) -> (usize, String) {
     let head = doc.selections().primary().head;
     let buffer = doc.buffer();
     let line = buffer.line_of(head);
-    let prefix = buffer.slice(buffer.line_start(line)..head);
-    let column = visual_width(&prefix, doc.tab_width()) + 1;
+    // Far into a long line (a minified file's): counted without copying it (`visual_column`).
+    let column = document::visual_column(buffer, head, doc.tab_width()) + 1;
     let mut position = format!("{}:{}", line + 1, column);
     let selected: usize = doc.selections().iter().map(|s| s.range().len()).sum();
     if doc.selections().len() > 1 {

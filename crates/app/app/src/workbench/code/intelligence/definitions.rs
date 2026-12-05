@@ -47,17 +47,10 @@ impl Workbench {
             tracing::debug!("no declaration found");
             return false;
         };
-        let path = Self::index_path(&self.tabs[self.active]);
-        let target = &target;
-        if target.path != path
-            && let Err(e) = self.open_file(&target.path)
-        {
-            tracing::warn!(path = %target.path.display(), error = %e, "can't open");
-            return false;
-        }
-        let offset = target.offset;
-        self.move_focus(Focus::Editor);
-        self.jump(text, |doc| commands::click(doc, (offset.min(doc.buffer().len()), false, false)))
+        self.open_at(
+            text,
+            (&target.path, crate::workbench::files::place::Place::Offset(target.offset)),
+        )
     }
 
     /// The declaration of the symbol at `offset` in the active document.

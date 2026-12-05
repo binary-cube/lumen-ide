@@ -368,7 +368,6 @@ impl Workbench {
         self.edit(text, |doc| commands::click(doc, (offset.min(doc.buffer().len()), false, false)))
     }
 
-    /// Moves the cursor to the start of the text on line `line` (after the indentation).
     /// The cursor's line and column (0-based, the column in characters) and the line count.
     pub fn cursor_position(&self) -> Option<(usize, usize, usize)> {
         let tab = self.tabs.get(self.active).filter(|t| t.editor_visible())?;
@@ -381,31 +380,7 @@ impl Workbench {
 
     /// Moves the cursor to `line`, `column` (0-based, clamped) and shows it ("Go to Line").
     pub fn goto_position(&mut self, text: &mut TextSystem, line: usize, column: usize) -> bool {
-        self.move_focus(Focus::Editor);
-        self.jump(text, |doc| {
-            let buffer = doc.buffer();
-            let line = line.min(buffer.line_count().saturating_sub(1));
-            let start = buffer.line_start(line);
-            let content = buffer.slice(start..buffer.line_end(line));
-            let offset = content.char_indices().nth(column).map_or(content.len(), |(i, _)| i);
-            commands::click(doc, (start + offset, false, false));
-        })
-    }
-
-    pub(in crate::workbench) fn reveal_line(&mut self, text: &mut TextSystem, line: usize) -> bool {
-        self.move_focus(Focus::Editor);
-        self.jump(text, |doc| {
-            let buffer = doc.buffer();
-            let line = line.min(buffer.line_count().saturating_sub(1));
-            let start = buffer.line_start(line);
-            let indent = buffer
-                .slice(start..buffer.line_end(line))
-                .chars()
-                .take_while(|c| c.is_whitespace())
-                .map(char::len_utf8)
-                .sum::<usize>();
-            commands::click(doc, (start + indent, false, false));
-        })
+        self.go_to(text, crate::workbench::files::place::Place::Position(line, column))
     }
 
     /// What a click in the side panel requested.
@@ -463,11 +438,8 @@ impl Workbench {
                     return;
                 };
                 let path = root.join(path);
-                if let Err(e) = self.open_file(&path) {
-                    tracing::warn!(path = %path.display(), error = %e, "can't open");
-                    return;
-                }
-                self.reveal_line(text, line as usize);
+                let place = crate::workbench::files::place::Place::Line(line as usize);
+                self.open_at(text, (&path, place));
             }
         }
     }

@@ -1,61 +1,183 @@
-//! The text buffer: a rope (see ADR-0004) hidden behind a byte-offset API.
+//! The text buffer: a rope (see ADR-0004), or a large file's pieces (`pieces`), hidden
+//! behind one byte-offset API.
 //!
 //! Internally, lines are separated only by `\n`; the original terminator (LF / CRLF) is
 //! kept in [`crate::LineEnding`] and reapplied on save.
 
 use std::ops::Range;
+use std::sync::Arc;
 
 use kernel::TextPosition;
 use ropey::Rope;
 
+use super::pieces::{PieceChunks, Pieces, SourceError, TextSource};
+
+/// Where the text is: a rope (every file read whole, the small ones), or a large file's
+/// pieces over its bytes kept outside (mapped: never held whole). The same answers either way.
+#[derive(Debug, Clone)]
+enum Store {
+    Rope(Rope),
+    Pieces(Pieces),
+}
+
+impl Default for Store {
+    fn default() -> Self {
+        Self::Rope(Rope::new())
+    }
+}
+
+/// The chunks of a range, from either store.
+#[derive(Debug, Clone)]
+pub enum Chunks<'a> {
+    Rope(ropey::iter::Chunks<'a>),
+    Pieces(PieceChunks<'a>),
+}
+
+impl<'a> Iterator for Chunks<'a> {
+    type Item = &'a str;
+
+    fn next(&mut self) -> Option<&'a str> {
+        match self {
+            Self::Rope(chunks) => chunks.next(),
+            Self::Pieces(chunks) => chunks.next(),
+        }
+    }
+}
+
+impl Store {
+    fn len(&self) -> usize {
+        match self {
+            Self::Rope(rope) => rope.len_bytes(),
+            Self::Pieces(text) => text.len(),
+        }
+    }
+
+    fn line_count(&self) -> usize {
+        match self {
+            Self::Rope(rope) => rope.len_lines(),
+            Self::Pieces(text) => text.line_count(),
+        }
+    }
+
+    fn line_of(&self, offset: usize) -> usize {
+        match self {
+            Self::Rope(rope) => rope.byte_to_line(offset.min(rope.len_bytes())),
+            Self::Pieces(text) => text.line_of(offset),
+        }
+    }
+
+    fn line_start(&self, line: usize) -> usize {
+        match self {
+            Self::Rope(rope) => rope.line_to_byte(line.min(rope.len_lines())),
+            Self::Pieces(text) => text.line_start(line),
+        }
+    }
+
+    fn line_len(&self, line: usize) -> usize {
+        match self {
+            Self::Rope(rope) => {
+                if line >= rope.len_lines() {
+                    return 0;
+                }
+                let slice = rope.line(line);
+                let len = slice.len_bytes();
+                if len > 0 && slice.byte(len - 1) == b'\n' { len - 1 } else { len }
+            }
+            Self::Pieces(text) => text.line_len(line),
+        }
+    }
+
+    fn write_line(&self, line: usize, out: &mut String) {
+        match self {
+            Self::Rope(rope) => write_line(rope, line, out),
+            Self::Pieces(text) => text.write_line(line, out),
+        }
+    }
+
+    /// The nearest char boundary at or before `offset` (O(log n), no copy).
+    fn floor_char_boundary(&self, offset: usize) -> usize {
+        match self {
+            Self::Rope(rope) => {
+                let offset = offset.min(rope.len_bytes());
+                rope.char_to_byte(rope.byte_to_char(offset))
+            }
+            Self::Pieces(text) => text.floor_char_boundary(offset),
+        }
+    }
+
+    /// The chunks of `range`, its ends moved back to a character's start.
+    fn chunks_in(&self, range: Range<usize>) -> Chunks<'_> {
+        let len = self.len();
+        let end = self.floor_char_boundary(range.end.min(len));
+        let start = self.floor_char_boundary(range.start.min(len)).min(end);
+        match self {
+            Self::Rope(rope) => Chunks::Rope(rope.byte_slice(start..end).chunks()),
+            Self::Pieces(text) => Chunks::Pieces(text.chunks_in(start..end)),
+        }
+    }
+
+    fn chunk_from(&self, offset: usize) -> &[u8] {
+        match self {
+            Self::Rope(rope) => {
+                if offset >= rope.len_bytes() {
+                    return &[];
+                }
+                let (chunk, chunk_start, _, _) = rope.chunk_at_byte(offset);
+                &chunk.as_bytes()[offset - chunk_start..]
+            }
+            Self::Pieces(text) => text.chunk_from(offset),
+        }
+    }
+
+    fn position(&self, offset: usize) -> TextPosition {
+        let offset = offset.min(self.len());
+        let line = self.line_of(offset);
+        TextPosition::new(line as u32, (offset - self.line_start(line)) as u32)
+    }
+}
+
+/// The text of a document: a rope (see ADR-0004), or a large file's pieces, behind one
+/// byte-offset API.
 #[derive(Debug, Clone, Default)]
 pub struct TextBuffer {
-    rope: Rope,
+    store: Store,
 }
 
 /// An immutable, cheap (O(1)) copy of the text, for work on other threads.
 #[derive(Debug, Clone)]
 pub struct TextSnapshot {
-    rope: Rope,
+    store: Store,
 }
 
 impl TextSnapshot {
     pub fn len(&self) -> usize {
-        self.rope.len_bytes()
+        self.store.len()
     }
 
     pub fn is_empty(&self) -> bool {
-        self.rope.len_bytes() == 0
+        self.store.len() == 0
     }
 
     pub fn line_count(&self) -> usize {
-        self.rope.len_lines()
+        self.store.line_count()
     }
 
     pub fn write_line(&self, line: usize, out: &mut String) {
-        write_line(&self.rope, line, out);
+        self.store.write_line(line, out);
     }
 
-    /// The bytes from `offset` to the end of the rope chunk that contains it. Empty past
+    /// The bytes from `offset` to the end of the chunk that contains it. Empty past
     /// the end of the text. For parsers that read incrementally (bytes: an offset inside
     /// a multi-byte character is answered, not a panic).
     pub fn chunk_from(&self, offset: usize) -> &[u8] {
-        if offset >= self.rope.len_bytes() {
-            return &[];
-        }
-        let (chunk, chunk_start, _, _) = self.rope.chunk_at_byte(offset);
-        &chunk.as_bytes()[offset - chunk_start..]
+        self.store.chunk_from(offset)
     }
 
     /// The text chunks covering the range (without copying).
-    pub fn chunks_in(&self, range: std::ops::Range<usize>) -> impl Iterator<Item = &str> {
+    pub fn chunks_in(&self, range: std::ops::Range<usize>) -> Chunks<'_> {
         // The ends are aligned to a character boundary (an offset in the middle of a
         // UTF-8 character, e.g. `start + 256` over a diacritic, must not break anything).
-        let len = self.rope.len_bytes();
-        let floor = |b: usize| self.rope.char_to_byte(self.rope.byte_to_char(b.min(len)));
-        let end = floor(range.end);
-        let start = floor(range.start).min(end);
-        self.rope.byte_slice(start..end).chunks()
+        self.store.chunks_in(range)
     }
 
     pub fn slice(&self, range: std::ops::Range<usize>) -> String {
@@ -63,49 +185,117 @@ impl TextSnapshot {
     }
 
     pub fn line_of(&self, offset: usize) -> usize {
-        self.rope.byte_to_line(offset.min(self.rope.len_bytes()))
+        self.store.line_of(offset)
     }
 
     pub fn line_start(&self, line: usize) -> usize {
-        self.rope.line_to_byte(line.min(self.rope.len_lines()))
+        self.store.line_start(line)
     }
 
     pub fn position(&self, offset: usize) -> TextPosition {
-        let offset = offset.min(self.rope.len_bytes());
-        let line = self.line_of(offset);
-        TextPosition::new(line as u32, (offset - self.line_start(line)) as u32)
+        self.store.position(offset)
     }
 }
 
 impl TextBuffer {
     pub fn new(text: &str) -> Self {
-        Self { rope: Rope::from_str(text) }
+        Self { store: Store::Rope(Rope::from_str(text)) }
+    }
+
+    /// A large file's text over its bytes kept outside (`source`: mapped), never copied
+    /// whole: its lines counted once (one pass), the edits laid over it. `Err`: not UTF-8.
+    pub fn over(source: Arc<dyn TextSource>) -> Result<Self, SourceError> {
+        Ok(Self { store: Store::Pieces(Pieces::new(source)?) })
+    }
+
+    /// The text that may hold what its file's couldn't: all of it, or for a text over a file
+    /// (see [`Self::over`]) only what edits added.
+    pub fn typed(&self) -> Box<dyn Iterator<Item = &str> + '_> {
+        match &self.store {
+            Store::Rope(_) => Box::new(self.chunks()),
+            Store::Pieces(text) => Box::new(text.added()),
+        }
+    }
+
+    /// `source` taken as this text grown (a large file written on since: a log), only its new
+    /// bytes counted. `None`: this isn't its file's text unchanged, or `source` doesn't
+    /// start with it (index it whole: [`Self::over`]).
+    pub fn grown(&self, source: Arc<dyn TextSource>) -> Option<Result<Self, SourceError>> {
+        let Store::Pieces(text) = &self.store else { return None };
+        Some(text.grown(source)?.map(|text| Self { store: Store::Pieces(text) }))
+    }
+
+    /// The text is a large file's, kept outside (see [`Self::over`]).
+    pub fn is_outside(&self) -> bool {
+        matches!(self.store, Store::Pieces(_))
     }
 
     /// The length in UTF-8 bytes.
     pub fn len(&self) -> usize {
-        self.rope.len_bytes()
+        self.store.len()
+    }
+
+    /// The bytes it holds in memory: its length for a rope, its index and edits for a large
+    /// file's text (the file itself stays where it is).
+    pub fn held(&self) -> usize {
+        match &self.store {
+            Store::Rope(rope) => rope.len_bytes(),
+            Store::Pieces(text) => text.held(),
+        }
     }
 
     pub fn is_empty(&self) -> bool {
-        self.rope.len_bytes() == 0
+        self.store.len() == 0
     }
 
     /// The number of lines; a text ending with `\n` has an empty last line.
     pub fn line_count(&self) -> usize {
-        self.rope.len_lines()
+        self.store.line_count()
     }
 
     /// The line containing the offset (clamped at the end).
     pub fn line_of(&self, offset: usize) -> usize {
-        self.rope.byte_to_line(offset.min(self.len()))
+        self.store.line_of(offset)
     }
 
     pub fn line_start(&self, line: usize) -> usize {
-        self.rope.line_to_byte(line.min(self.line_count()))
+        self.store.line_start(line)
     }
 
     /// The end of the line, without `\n`.
+    /// The offset `chars` characters after `from`, at most `limit` (a far column of a long
+    /// line found from the characters' counts: nothing copied).
+    pub fn char_offset(&self, from: usize, (chars, limit): (usize, usize)) -> usize {
+        let limit = self.floor_char_boundary(limit.min(self.len()));
+        let from = self.floor_char_boundary(from.min(limit));
+        // The last byte whose character start has at most `chars` characters before it, from
+        // `from`: a binary search over bytes (the count only grows with them).
+        let (mut low, mut high) = (from, limit);
+        while low < high {
+            let mid = low + (high - low).div_ceil(2);
+            if self.char_count(from..self.floor_char_boundary(mid)) <= chars {
+                low = mid;
+            } else {
+                high = mid - 1;
+            }
+        }
+        self.floor_char_boundary(low)
+    }
+
+    /// Line `line` (without its `\n`) into `out`, at most `max` bytes of it (cut on a
+    /// character's start): a line of hundreds of megabytes (a minified file's) is never
+    /// copied whole to be shown. `true`: cut.
+    pub fn write_line_upto(&self, line: usize, max: usize, out: &mut String) -> bool {
+        out.clear();
+        let (start, end) = (self.line_start(line), self.line_end(line));
+        let cut = end - start > max;
+        let to = if cut { self.floor_char_boundary(start + max) } else { end };
+        for chunk in self.store.chunks_in(start..to) {
+            out.push_str(chunk);
+        }
+        cut
+    }
+
     pub fn line_end(&self, line: usize) -> usize {
         let start = self.line_start(line);
         start + self.line_len(line)
@@ -113,17 +303,12 @@ impl TextBuffer {
 
     /// The line's length in bytes, without `\n`.
     pub fn line_len(&self, line: usize) -> usize {
-        if line >= self.line_count() {
-            return 0;
-        }
-        let slice = self.rope.line(line);
-        let len = slice.len_bytes();
-        if len > 0 && slice.byte(len - 1) == b'\n' { len - 1 } else { len }
+        self.store.line_len(line)
     }
 
     /// Writes the line's content (without `\n`) into `out`, reusing its memory.
     pub fn write_line(&self, line: usize, out: &mut String) {
-        write_line(&self.rope, line, out);
+        self.store.write_line(line, out);
     }
 
     pub fn line_text(&self, line: usize) -> String {
@@ -136,38 +321,52 @@ impl TextBuffer {
     /// from an older version may fall inside one now: never a panic).
     pub fn slice(&self, range: Range<usize>) -> String {
         let range = self.clamp(range);
-        let (start, end) =
-            (self.floor_char_boundary(range.start), self.floor_char_boundary(range.end));
-        self.rope.byte_slice(start..end.max(start)).to_string()
+        match &self.store {
+            Store::Rope(rope) => {
+                let (start, end) =
+                    (self.floor_char_boundary(range.start), self.floor_char_boundary(range.end));
+                rope.byte_slice(start..end.max(start)).to_string()
+            }
+            Store::Pieces(_) => self.store.chunks_in(range).collect(),
+        }
     }
 
     /// The nearest char boundary at or before `offset` (O(log n), no copy).
     pub fn floor_char_boundary(&self, offset: usize) -> usize {
-        let offset = offset.min(self.rope.len_bytes());
-        self.rope.char_to_byte(self.rope.byte_to_char(offset))
+        self.store.floor_char_boundary(offset)
     }
 
-    /// How many characters the range has (O(log n), without copying).
+    /// How many characters the range has (O(log n) either way, without copying).
     pub fn char_count(&self, range: Range<usize>) -> usize {
         let range = self.clamp(range);
-        self.rope.byte_to_char(range.end) - self.rope.byte_to_char(range.start)
+        match &self.store {
+            Store::Rope(rope) => rope.byte_to_char(range.end) - rope.byte_to_char(range.start),
+            Store::Pieces(text) => text.char_count(range),
+        }
     }
 
     pub fn char_before(&self, offset: usize) -> Option<char> {
-        let offset = offset.min(self.len());
-        let idx = self.rope.byte_to_char(offset);
-        (idx > 0).then(|| self.rope.char(idx - 1))
+        match &self.store {
+            Store::Rope(rope) => {
+                let idx = rope.byte_to_char(offset.min(rope.len_bytes()));
+                (idx > 0).then(|| rope.char(idx - 1))
+            }
+            Store::Pieces(text) => text.char_before(offset),
+        }
     }
 
     pub fn char_after(&self, offset: usize) -> Option<char> {
-        let idx = self.rope.byte_to_char(offset.min(self.len()));
-        (idx < self.rope.len_chars()).then(|| self.rope.char(idx))
+        match &self.store {
+            Store::Rope(rope) => {
+                let idx = rope.byte_to_char(offset.min(rope.len_bytes()));
+                (idx < rope.len_chars()).then(|| rope.char(idx))
+            }
+            Store::Pieces(text) => text.char_after(offset),
+        }
     }
 
     pub fn position(&self, offset: usize) -> TextPosition {
-        let offset = offset.min(self.len());
-        let line = self.line_of(offset);
-        TextPosition::new(line as u32, (offset - self.line_start(line)) as u32)
+        self.store.position(offset)
     }
 
     pub fn offset(&self, pos: TextPosition) -> usize {
@@ -178,26 +377,31 @@ impl TextBuffer {
     /// Replaces the byte range with `text`. The ends must be character boundaries.
     pub fn replace(&mut self, range: Range<usize>, text: &str) {
         let range = self.clamp(range);
-        let start = self.rope.byte_to_char(range.start);
-        let end = self.rope.byte_to_char(range.end);
-        if start < end {
-            self.rope.remove(start..end);
-        }
-        if !text.is_empty() {
-            self.rope.insert(start, text);
+        match &mut self.store {
+            Store::Rope(rope) => {
+                let start = rope.byte_to_char(range.start);
+                let end = rope.byte_to_char(range.end);
+                if start < end {
+                    rope.remove(start..end);
+                }
+                if !text.is_empty() {
+                    rope.insert(start, text);
+                }
+            }
+            Store::Pieces(pieces) => pieces.replace(range, text),
         }
     }
 
     pub fn snapshot(&self) -> TextSnapshot {
-        TextSnapshot { rope: self.rope.clone() }
+        TextSnapshot { store: self.store.clone() }
     }
 
-    pub fn chunks(&self) -> impl Iterator<Item = &str> {
-        self.rope.chunks()
+    pub fn chunks(&self) -> Chunks<'_> {
+        self.store.chunks_in(0..self.len())
     }
 
     /// The first `needle` at or after `from` (as `text[from..].find`), searched over the
-    /// rope's chunks: nothing copied but a needle's length around each chunk's end.
+    /// chunks: nothing copied but a needle's length around each chunk's end.
     pub fn find(&self, needle: &str, from: usize) -> Option<usize> {
         self.search(needle, from, 1).first().copied()
     }
@@ -220,7 +424,7 @@ impl TextBuffer {
         // Where the next match may start (after the last one: they don't overlap).
         let mut next = from;
         let keep = needle.len() - 1;
-        for chunk in self.rope.byte_slice(from..len).chunks() {
+        for chunk in self.store.chunks_in(from..len) {
             window.push_str(chunk);
             let at = next - window_start;
             for (i, _) in window[at..].match_indices(needle) {
@@ -248,7 +452,7 @@ impl TextBuffer {
     /// `Display`, growing the string by doubling: about twice the bytes allocated and copied).
     pub fn text(&self) -> String {
         let mut text = String::with_capacity(self.len());
-        for chunk in self.rope.chunks() {
+        for chunk in self.chunks() {
             text.push_str(chunk);
         }
         text
@@ -262,7 +466,7 @@ impl TextBuffer {
 
 impl std::fmt::Display for TextBuffer {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        for chunk in self.rope.chunks() {
+        for chunk in self.chunks() {
             f.write_str(chunk)?;
         }
         Ok(())

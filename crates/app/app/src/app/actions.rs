@@ -223,7 +223,7 @@ impl EditorApp {
                 window.pick_file(self.workbench.dialog_dir().as_deref())
             }) {
                 Some(path) => {
-                    let opened = self.workbench.open_file(&path);
+                    let opened = self.workbench.show_file(&path);
                     self.succeeded(opened, Doing::Opening(&path))
                 }
                 None => false,

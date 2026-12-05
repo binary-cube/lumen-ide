@@ -196,7 +196,7 @@ impl Widest {
 
     /// `line`, `columns` wide, among the widest (if it is among them): a line it pushes out
     /// of the list raises the floor to its width.
-    fn offer(&mut self, (columns, line): (usize, u32)) {
+    pub(super) fn offer(&mut self, (columns, line): (usize, u32)) {
         if self.lines.len() == KEPT && self.lines.last().is_some_and(|(c, _)| *c >= columns) {
             self.floor = self.floor.max(columns);
             return;

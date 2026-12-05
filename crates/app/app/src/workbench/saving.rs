@@ -38,6 +38,25 @@ pub(super) struct Written {
     text: u64,
     /// The file as written (its stamp, its length), or why it wasn't.
     result: io::Result<Option<workspace::Stamp>>,
+    /// Written elsewhere (Save As): the document takes that path.
+    moved: bool,
+    /// A large text's, over the file written now (its bytes are its text): the document is
+    /// put over it, the file it was over let go.
+    reseat: Option<document::TextBuffer>,
+}
+
+/// A large text written as its bytes (UTF-8 with `\n` lines) over the file now on disk,
+/// mapped and its lines counted here, on the worker.
+fn remapped(
+    prepared: &PreparedSave,
+    disk: &dyn document::DocumentStorage,
+) -> Option<document::TextBuffer> {
+    let streamed = matches!(prepared.contents, document::SaveContents::Streamed(_));
+    if !streamed || prepared.format != (Encoding::Utf8, LineEnding::Lf) {
+        return None;
+    }
+    let source = disk.map(&prepared.path).ok().flatten()?;
+    document::TextBuffer::over(source).ok()
 }
 
 /// The saves under way.
@@ -45,11 +64,22 @@ pub(super) struct Written {
 pub(super) struct Saving {
     running: HashSet<PathBuf>,
     done: (Sender<Written>, Receiver<Written>),
+    /// The large texts being written (seconds for gigabytes): their document locked meanwhile
+    /// (whether it was before kept), their file not to be deleted or moved.
+    held: Vec<Held>,
+}
+
+/// A large text locked while it's written.
+#[derive(Debug)]
+struct Held {
+    doc: DocumentId,
+    path: PathBuf,
+    was_locked: bool,
 }
 
 impl Default for Saving {
     fn default() -> Self {
-        Self { running: HashSet::new(), done: channel() }
+        Self { running: HashSet::new(), done: channel(), held: Vec::new() }
     }
 }
 
@@ -57,6 +87,16 @@ impl Saving {
     /// A save of `path` under way (its file being written now).
     pub(super) fn is_running(&self, path: &Path) -> bool {
         self.running.contains(path)
+    }
+
+    /// A large text written to `path`, or into the folder `path`, now.
+    pub(super) fn holds(&self, path: &Path) -> bool {
+        self.held.iter().any(|h| h.path.starts_with(path))
+    }
+
+    /// A large text of document `doc` being written now.
+    pub(super) fn holds_doc(&self, doc: DocumentId) -> bool {
+        self.held.iter().any(|h| h.doc == doc)
     }
 }
 
@@ -79,31 +119,52 @@ impl Workbench {
     /// nothing would take the result), here and now. `false`: not started (a save of its
     /// file under way: the next pause saves what's left).
     pub(super) fn save_in_background(&mut self, i: usize) -> bool {
+        self.save_in_background_to(i, None)
+    }
+
+    /// [`Self::save_in_background`] to `target` (Save As) or, if absent, its own path. A large
+    /// text (over its file) is locked while it's written, its file held (see [`Saving::holds`]).
+    pub(super) fn save_in_background_to(&mut self, i: usize, target: Option<PathBuf>) -> bool {
         let Some(waker) = self.waker.as_ref().map(|w| Arc::clone(&w.0)) else {
-            if let Err(e) = self.save_tab(i, None) {
+            if let Err(e) = self.save_tab(i, target) {
                 tracing::warn!(path = ?self.tabs[i].doc.path(), error = %e, "autosave failed");
             }
             return true;
         };
         let tab = &mut self.tabs[i];
-        if tab.doc.path().is_some_and(|p| self.saving.running.contains(p)) {
+        // A large file's start (its rest being read) is never written.
+        if tab.partial {
+            return false;
+        }
+        let destination = target.as_deref().or(tab.doc.path());
+        if destination.is_some_and(|p| self.saving.running.contains(p)) {
             return false;
         }
         // As the user's own save: the final newline the file's or the setting's.
         let cleanup = tab.doc.save_cleanup();
         tab.doc.set_save_cleanup(cleanup.or_final_newline(crate::final_newline::enabled()));
         let encoding = tab.doc.encoding();
-        let prepared = document::prepare_save(&mut tab.doc, None);
+        let moved = target.is_some();
+        let prepared = document::prepare_save(&mut tab.doc, target);
         tab.doc.set_save_cleanup(cleanup);
-        let PreparedSave { path, bytes, version, format } = match prepared {
+        let prepared = match prepared {
             Ok(prepared) => prepared,
             Err(e) => {
                 tracing::warn!(path = ?tab.doc.path(), error = %e, "autosave failed");
                 return false;
             }
         };
-        let text = text_fingerprint(tab.doc.buffer().chunks());
+        let (path, version, format) = (prepared.path.clone(), prepared.version, prepared.format);
+        // Its fingerprint taken on the worker (a large text's is gigabytes read).
+        let snapshot = tab.doc.buffer().clone();
         let doc = tab.doc.id();
+        if matches!(prepared.contents, document::SaveContents::Streamed(_)) {
+            // Under another save already (a Save As beside its own): the lock it had before both.
+            let before = self.saving.held.iter().find(|h| h.doc == doc).map(|h| h.was_locked);
+            let was_locked = before.unwrap_or_else(|| tab.doc.is_read_only());
+            self.saving.held.push(Held { doc, path: path.clone(), was_locked });
+            self.lock_doc(doc, true);
+        }
         let reencoded_from = (format.0 != encoding).then_some(encoding);
         self.saving.running.insert(path.clone());
         let (disk, events, tx) =
@@ -113,9 +174,11 @@ impl Workbench {
             if disk.kind(&path) == Some(NodeKind::File) {
                 events.publish(&document::events::FileWillSave { path: path.clone() });
             }
-            let result =
-                document::DocumentStorage::write(&*disk, &path, &bytes).map(|()| disk.stamp(&path));
-            let written = Written { doc, path, version, format, reencoded_from, text, result };
+            let result = prepared.write_to(&*disk).map(|()| disk.stamp(&path));
+            let text = text_fingerprint(snapshot.chunks());
+            let reseat = result.is_ok().then(|| remapped(&prepared, &*disk)).flatten();
+            let written =
+                Written { doc, path, version, format, reencoded_from, text, result, moved, reseat };
             if tx.send(written).is_ok() {
                 waker();
             }
@@ -149,8 +212,17 @@ impl Workbench {
     }
 
     fn saved(&mut self, written: Written) {
-        let Written { doc, path, version, format, reencoded_from, text, result } = written;
+        let Written { doc, path, version, format, reencoded_from, text, result, moved, reseat } =
+            written;
         self.saving.running.remove(&path);
+        // A large text written: unlocked (as it was before), its file let go.
+        if let Some(at) = self.saving.held.iter().position(|h| h.doc == doc && h.path == path) {
+            let held = self.saving.held.swap_remove(at);
+            // The last of its saves to end gives it its lock back.
+            if !self.saving.holds_doc(doc) {
+                self.lock_doc(doc, held.was_locked);
+            }
+        }
         let stamp = match result {
             Ok(stamp) => stamp,
             Err(e) => {
@@ -165,8 +237,15 @@ impl Workbench {
         // Its tab (wherever it is now), still on that file: the version written saved.
         let mut title = None;
         for tab in super::tab::all_tabs_mut(&mut self.tabs, &mut self.editors.groups) {
-            if tab.doc.id() == doc && tab.doc.path() == Some(path.as_path()) {
+            if tab.doc.id() == doc && (moved || tab.doc.path() == Some(path.as_path())) {
+                if moved {
+                    tab.doc.set_path(path.clone());
+                }
                 tab.doc.mark_saved_version(version, format);
+                // Typed on meanwhile: kept over the file it was (the next save puts it over).
+                if let Some(buffer) = reseat.as_ref().filter(|_| tab.doc.version() == version) {
+                    tab.doc.reseat(buffer.clone());
+                }
                 tab.disk_changed = false;
                 tab.disk_stamp = stamp;
                 tab.saved_text = Some(text);
@@ -183,6 +262,36 @@ impl Workbench {
                 workbench_model::Notification::info(message),
             );
         }
+    }
+
+    /// Document `doc`'s tabs locked or unlocked (its lock is the document's: every tab of it).
+    fn lock_doc(&mut self, doc: DocumentId, locked: bool) {
+        for tab in super::tab::all_tabs_mut(&mut self.tabs, &mut self.editors.groups) {
+            if tab.doc.id() == doc {
+                tab.set_locked(locked);
+            }
+        }
+    }
+
+    /// What `path` (or something in it) is under now, as the user is told (an i18n key):
+    /// a large file read or saved. `None`: nothing; it can be deleted, moved, renamed.
+    pub(super) fn busy_with(&self, path: &Path) -> Option<&'static str> {
+        if self.saving.holds(path) {
+            return Some("files.busy_saving");
+        }
+        let reading = |p: &Path| p.starts_with(path);
+        let opening = self.opening_paths().any(reading);
+        opening.then_some("files.busy_reading")
+    }
+
+    /// What tab `i` is under now, shown over it (an i18n key): its large text being written,
+    /// or its file's rest being read (its start shown).
+    pub(super) fn tab_busy(&self, i: usize) -> Option<&'static str> {
+        let tab = self.tabs.get(i)?;
+        if self.saving.holds_doc(tab.doc.id()) {
+            return Some("files.busy_saving");
+        }
+        tab.partial.then_some("files.busy_reading")
     }
 
     /// `path` written with text `text` in `format`: the other copies of the file (in other

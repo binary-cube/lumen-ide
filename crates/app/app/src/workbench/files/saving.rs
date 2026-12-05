@@ -20,6 +20,18 @@ impl Workbench {
             }
             return Ok(());
         }
+        // A large file's start, shown while the rest is read, is never written: it would put
+        // its first lines in the file's place.
+        if tab.partial {
+            return Err(io::Error::new(io::ErrorKind::ResourceBusy, i18n::t("files.busy_reading")));
+        }
+        // A large text (over its file) is written on the worker: seconds of writing for
+        // gigabytes, the window never waiting for them. A save of it under way already
+        // writes what it holds (locked meanwhile): nothing waits for it.
+        if tab.doc.buffer().is_outside() && self.waker.is_some() {
+            self.save_in_background_to(i, path);
+            return Ok(());
+        }
         // One save of a file at a time: an automatic one under way finishes first.
         if let Some(target) = path.clone().or_else(|| tab.doc.path().map(Path::to_path_buf)) {
             self.finish_saves_of(&target);

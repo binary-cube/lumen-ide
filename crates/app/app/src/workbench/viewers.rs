@@ -13,32 +13,22 @@ impl Workbench {
         (path, line): (&Path, Option<u32>),
         column: Option<u32>,
     ) -> MouseResult {
-        if let Err(e) = self.open_file(path) {
-            tracing::warn!(path = %path.display(), error = %e, "can't open");
-            return MouseResult::Redraw;
-        }
-        if let Some(line) = line {
-            let line = line.saturating_sub(1) as usize;
-            match column {
-                Some(column) => {
-                    let offset = self.tabs.get(self.active).map(|t| {
-                        let buffer = t.doc.buffer();
-                        let line = line.min(buffer.line_count().saturating_sub(1));
-                        let start = buffer.line_start(line);
-                        let text = buffer.slice(start..buffer.line_end(line));
-                        let skip = column.saturating_sub(1) as usize;
-                        start + text.chars().take(skip).map(char::len_utf8).sum::<usize>()
-                    });
-                    if let Some(offset) = offset {
-                        self.reveal_offset(text, offset);
-                    }
-                }
-                None => {
-                    self.reveal_line(text, line);
-                }
+        use crate::workbench::files::place::Place;
+        // Read on a worker either way: the place (if any) gone to once it's here.
+        let Some(line) = line else {
+            if let Err(e) = self.show_file(path) {
+                tracing::warn!(path = %path.display(), error = %e, "can't open");
+                return MouseResult::Redraw;
             }
-        }
-        self.move_focus(Focus::Editor);
+            self.move_focus(Focus::Editor);
+            return MouseResult::Redraw;
+        };
+        let line = line.saturating_sub(1) as usize;
+        let place = match column {
+            Some(column) => Place::Position(line, column.saturating_sub(1) as usize),
+            None => Place::Line(line),
+        };
+        self.open_at(text, (path, place));
         MouseResult::Redraw
     }
 
@@ -275,6 +265,7 @@ impl Workbench {
             | asked("tool-windows", Cause::Poll, self.poll_tool_windows())
             | asked("modal-view", Cause::Poll, self.poll_modal_view())
             | asked("fetching", Cause::Poll, self.poll_fetching())
+            | asked("opening", Cause::Poll, self.poll_opening())
             | asked("notifications", Cause::Poll, self.poll_notifications())
             | asked("indicators", Cause::Poll, self.poll_indicators())
             | asked("side-panel", Cause::Poll, self.poll_side_panel());

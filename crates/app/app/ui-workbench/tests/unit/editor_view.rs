@@ -775,3 +775,40 @@ fn a_move_into_an_estimated_line_walks_its_real_rows() {
     assert_eq!(visited.len() as u32, real, "every row of it visited: {visited:?}");
     assert!(visited.windows(2).all(|w| w[0] < w[1]), "forward each time");
 }
+
+/// A large file's text over its bytes (a mapped file's stand-in).
+#[derive(Debug)]
+struct Held(Vec<u8>);
+
+impl document::TextSource for Held {
+    fn bytes(&self) -> &[u8] {
+        &self.0
+    }
+}
+
+/// A large file's text is never counted whole for its width: the lines shown are measured,
+/// and the range grows as a wider one scrolls in.
+#[test]
+fn a_large_files_width_grows_with_the_lines_shown() {
+    let mut text = TextSystem::new();
+    let src = format!("{}{}\n{}", "short\n".repeat(400), "w".repeat(500), "short\n".repeat(400));
+    let source = std::sync::Arc::new(Held(src.into_bytes()));
+    let format = (document::Encoding::Utf8, document::LineEnding::Lf);
+    let doc = Document::over("/big.log".into(), source, format).expect("UTF-8");
+    let folds = Folds::default();
+    let mut view = EditorView::new(FontFamily::Monospace);
+    view.set_bounds(Rect::new((0.0, 0.0), (800.0, 600.0)), 1.0);
+    paint_once(&mut view, &doc, &folds, &mut text);
+    assert_eq!(view.width_scans, 0, "never counted whole");
+    assert_eq!(view.max_scroll_x, 0.0, "the lines shown fit");
+    // Scrolled down a screen at a time, as the wheel does: the wide line passes through.
+    for _ in 0..60 {
+        view.scroll_by((0.0, 300.0), &doc, &folds);
+        paint_once(&mut view, &doc, &folds, &mut text);
+    }
+    assert!(view.max_scroll_x > 0.0, "the wide line came into view");
+    view.scroll_by((0.0, -100_000.0), &doc, &folds);
+    paint_once(&mut view, &doc, &folds, &mut text);
+    assert!(view.max_scroll_x > 0.0, "kept once seen");
+    assert_eq!(view.width_scans, 0);
+}

@@ -109,8 +109,9 @@ impl Workbench {
         self.back.clear();
         self.forward.clear();
         self.fetching.clear();
+        self.opening.clear();
         self.pending_goto = None;
-        self.pending_offset = None;
+        self.pending_place = None;
         self.beside_compare = None;
         self.menu_context = None;
         self.progress.clear();

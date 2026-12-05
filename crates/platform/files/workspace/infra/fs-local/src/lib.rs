@@ -2,13 +2,14 @@
 //! entries, watching a project ([`watch`]).
 
 pub mod entries;
+mod large;
 mod own_saves;
 pub mod remote_copy;
 pub mod watch;
 
 pub use watch::LocalWatching;
 
-use std::io::{self, Write as _};
+use std::io;
 use std::path::{Path, PathBuf};
 
 use document::DocumentStorage;
@@ -71,44 +72,77 @@ impl DocumentStorage for LocalFileSystem {
     /// Writes to a temporary file in the same directory, then renames it over the
     /// original: a crash during saving can't leave the file half-written.
     fn write(&self, path: &Path, contents: &[u8]) -> io::Result<()> {
-        // A link: the file it points to is written (the link stays a link).
-        let linked = std::fs::symlink_metadata(path)
-            .is_ok_and(|m| m.file_type().is_symlink())
-            .then(|| std::fs::canonicalize(path).ok())
-            .flatten();
-        let path = linked.as_deref().unwrap_or(path);
-        let dir = path.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(Path::new("."));
-        let name = path.file_name().map(|n| n.to_string_lossy()).unwrap_or_default();
-        // A name of its own: two saves of the same file never share it.
-        // process-wide: ids unique within the process.
-        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-        let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let tmp = dir.join(own_saves::temporary_name(&name, n));
+        write_through(path, (&mut |file| file.write_all(contents), Some(contents)))
+    }
 
-        let original = std::fs::metadata(path).ok();
-        let result = (|| {
-            // Its own from the start: the original's permissions (a private `.env`, an
-            // executable script), never briefly anyone's; new, never a link left there.
-            let mut file = open_new(&tmp, original.as_ref())?;
-            file.write_all(contents)?;
-            file.sync_all()?;
-            drop(file);
-            // Put in its own place: the watcher hears it as written, not as a new entry.
-            if original.is_some() {
-                own_saves::replacing(path, &tmp);
-            }
-            replace((&tmp, path), (contents, original.as_ref()))
-        })();
-        if result.is_err() {
-            let _ = std::fs::remove_file(&tmp);
-        }
-        result
+    /// [`Self::write`] of bytes made as they're written; never written in place (they may be
+    /// made from the file being replaced, mapped).
+    fn write_with(&self, path: &Path, fill: &mut document::Fill<'_>) -> io::Result<()> {
+        write_through(path, (fill, None))
     }
 
     fn read_only(&self, path: &Path) -> bool {
         read_only(path)
     }
+
+    fn map(&self, path: &Path) -> io::Result<Option<std::sync::Arc<dyn document::TextSource>>> {
+        large::map(path).map(Some)
+    }
+
+    fn map_converted(
+        &self,
+        path: &Path,
+        convert: &mut document::Convert<'_>,
+    ) -> io::Result<Option<std::sync::Arc<dyn document::TextSource>>> {
+        large::map_converted(path, convert).map(Some)
+    }
 }
+
+/// `path` written through a temporary file beside it (`fill` writes its bytes), renamed over
+/// it: a crash during saving can't leave the file half-written. `contents`: the bytes, when
+/// they're at hand (Windows may write them in place when the rename is refused).
+fn write_through(
+    path: &Path,
+    (fill, contents): (&mut document::Fill<'_>, Option<&[u8]>),
+) -> io::Result<()> {
+    // A link: the file it points to is written (the link stays a link).
+    let linked = std::fs::symlink_metadata(path)
+        .is_ok_and(|m| m.file_type().is_symlink())
+        .then(|| std::fs::canonicalize(path).ok())
+        .flatten();
+    let path = linked.as_deref().unwrap_or(path);
+    let dir = path.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    let name = path.file_name().map(|n| n.to_string_lossy()).unwrap_or_default();
+    // A name of its own: two saves of the same file never share it.
+    // process-wide: ids unique within the process.
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let tmp = dir.join(own_saves::temporary_name(&name, n));
+
+    let original = std::fs::metadata(path).ok();
+    let result = (|| {
+        // Its own from the start: the original's permissions (a private `.env`, an
+        // executable script), never briefly anyone's; new, never a link left there.
+        let file = open_new(&tmp, original.as_ref())?;
+        let mut writer = io::BufWriter::with_capacity(WRITE_BUFFER, file);
+        fill(&mut writer)?;
+        let file = writer.into_inner().map_err(io::IntoInnerError::into_error)?;
+        file.sync_all()?;
+        drop(file);
+        // Put in its own place: the watcher hears it as written, not as a new entry.
+        if original.is_some() {
+            own_saves::replacing(path, &tmp);
+        }
+        replace((&tmp, path), (contents, original.as_ref()))
+    })();
+    if result.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    result
+}
+
+/// The bytes gathered before a write to the disk (a large text's pieces are small).
+const WRITE_BUFFER: usize = 1024 * 1024;
 
 /// The file can't be written by this process: no write permission for its user, a
 /// read-only volume, an immutable flag (`access(W_OK)`, as the kernel decides).
@@ -153,18 +187,19 @@ fn open_new(path: &Path, _original: Option<&std::fs::Metadata>) -> io::Result<st
 #[cfg(unix)]
 fn replace(
     (tmp, path): (&Path, &Path),
-    (_contents, _original): (&[u8], Option<&std::fs::Metadata>),
+    (_contents, _original): (Option<&[u8]>, Option<&std::fs::Metadata>),
 ) -> io::Result<()> {
     std::fs::rename(tmp, path)
 }
 
 /// Puts the written `tmp` in `path`'s place. On Windows another program holding the file
 /// (an antivirus scan, a sync client, another editor) refuses it for a moment: tried again,
-/// then written in place (not atomic, but saved). A read-only file stays refused.
+/// then written in place when its bytes are at hand (not atomic, but saved). A read-only file
+/// stays refused.
 #[cfg(not(unix))]
 fn replace(
     (tmp, path): (&Path, &Path),
-    (contents, original): (&[u8], Option<&std::fs::Metadata>),
+    (contents, original): (Option<&[u8]>, Option<&std::fs::Metadata>),
 ) -> io::Result<()> {
     if original.is_some_and(|m| m.permissions().readonly()) {
         return Err(io::Error::new(io::ErrorKind::PermissionDenied, "the file is read-only"));
@@ -177,7 +212,9 @@ fn replace(
         }
         std::thread::sleep(std::time::Duration::from_millis(20 * (attempt + 1)));
     }
-    if original.is_some() && std::fs::write(path, contents).is_ok() {
+    if let Some(contents) = contents.filter(|_| original.is_some())
+        && std::fs::write(path, contents).is_ok()
+    {
         let _ = std::fs::remove_file(tmp);
         return Ok(());
     }

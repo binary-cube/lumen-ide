@@ -32,7 +32,15 @@ pub struct SearchError(String);
 #[derive(Debug, Clone)]
 pub struct Matcher {
     regex: Regex,
+    /// The same search over many lines at once (`^` and `$` at each line's ends): a block of
+    /// lines it finds nothing in has no line with a match, so a large file's lines are read
+    /// only in the blocks that have one. `None` for a pattern tied to the text's ends
+    /// (`\A`, `\z`), searched line by line.
+    blocks: Option<Regex>,
 }
+
+/// The bytes of whole lines a large file is searched in at once.
+const SEARCH_BLOCK: usize = 64 * 1024;
 
 impl Matcher {
     /// `Ok(None)` for an empty pattern.
@@ -45,12 +53,17 @@ impl Matcher {
         if query.whole_word {
             pattern = format!(r"\b(?:{pattern})\b");
         }
-        let regex = RegexBuilder::new(&pattern)
-            .case_insensitive(!query.case_sensitive)
-            .size_limit(1 << 22)
-            .build()
-            .map_err(|e| SearchError(e.to_string()))?;
-        Ok(Some(Self { regex }))
+        let build = |multi_line: bool| {
+            RegexBuilder::new(&pattern)
+                .case_insensitive(!query.case_sensitive)
+                .multi_line(multi_line)
+                .size_limit(1 << 22)
+                .build()
+        };
+        let regex = build(false).map_err(|e| SearchError(e.to_string()))?;
+        let tied = query.regex && (pattern.contains("\\A") || pattern.contains("\\z"));
+        let blocks = if tied { None } else { build(true).ok() };
+        Ok(Some(Self { regex, blocks }))
     }
 
     /// All matches on lines `lines` (absolute offsets), appended to `out`.
@@ -105,11 +118,42 @@ impl Matcher {
         out
     }
 
-    /// All matches in the document.
+    /// All matches in the document: a large file's in blocks of lines (those without any
+    /// passed over at once), a rope's line by line.
     pub fn find_all(&self, buffer: &TextBuffer) -> Vec<Range<usize>> {
         let mut out = Vec::new();
-        self.find_in_lines(buffer, 0..buffer.line_count(), &mut out);
+        match &self.blocks {
+            Some(blocks) if buffer.is_outside() => self.find_in_blocks(buffer, blocks, &mut out),
+            _ => self.find_in_lines(buffer, 0..buffer.line_count(), &mut out),
+        }
         out
+    }
+
+    /// The matches over blocks of whole lines (about [`SEARCH_BLOCK`] bytes), each line of a
+    /// block with a match searched on its own as [`Self::find_in_lines`] does.
+    fn find_in_blocks(&self, buffer: &TextBuffer, blocks: &Regex, out: &mut Vec<Range<usize>>) {
+        let lines = buffer.line_count();
+        let mut first = 0;
+        while first < lines {
+            let start = buffer.line_start(first);
+            let next = (buffer.line_of((start + SEARCH_BLOCK).min(buffer.len())) + 1).min(lines);
+            let end = if next < lines { buffer.line_start(next) } else { buffer.len() };
+            let text = buffer.slice(start..end);
+            if blocks.is_match(&text) {
+                let mut at = start;
+                for line in text.split_inclusive('\n') {
+                    let body = line.strip_suffix('\n').unwrap_or(line);
+                    out.extend(
+                        self.regex
+                            .find_iter(body)
+                            .filter(|m| !m.is_empty())
+                            .map(|m| at + m.start()..at + m.end()),
+                    );
+                    at += line.len();
+                }
+            }
+            first = next;
+        }
     }
 
     /// The replacement text for a match (`$1`, `${name}` work in regex mode).

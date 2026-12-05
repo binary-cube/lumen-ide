@@ -30,7 +30,7 @@ impl EditorApp {
                 self.workbench.focus_drop_group(at);
             }
             for file in &open.files {
-                let opened = self.workbench.open_file(file);
+                let opened = self.workbench.show_file(file);
                 self.succeeded(opened, Doing::Opening(file));
             }
         }

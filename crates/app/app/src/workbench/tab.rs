@@ -108,6 +108,7 @@ impl Tab {
             disk_read_only: false,
             text_told: 0,
             disk_changed: false,
+            partial: false,
             // Seen by the caller once it's made (`seen_on_disk`).
             disk_stamp: None,
             saved_text: None,

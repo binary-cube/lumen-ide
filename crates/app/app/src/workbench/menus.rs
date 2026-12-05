@@ -612,7 +612,8 @@ impl Workbench {
             Some((_, text)) => text,
             None => {
                 let check = document::probe_text(path, &*self.ports.disk).ok();
-                let text = check == Some(document::TextCheck::Text);
+                let text =
+                    matches!(check, Some(document::TextCheck::Text | document::TextCheck::Large));
                 *self.menu_probe.borrow_mut() = Some((path.to_path_buf(), text));
                 text
             }

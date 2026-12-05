@@ -3249,6 +3249,7 @@ dependencies = [
  "files",
  "kernel",
  "libc",
+ "memmap2",
  "notify",
  "refactor",
  "remote",

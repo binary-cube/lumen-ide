@@ -36,7 +36,7 @@ impl EditorView {
                 value.push('\n');
             }
             let start = buffer.line_start(line);
-            buffer.write_line(line, &mut line_text);
+            buffer.write_line_upto(line, super::SHOWN_LINE, &mut line_text);
             let end = start + line_text.len();
             let at = |offset: usize| {
                 (start..=end).contains(&offset).then(|| value.len() + offset - start)

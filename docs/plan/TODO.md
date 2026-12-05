@@ -5,6 +5,50 @@ făcute se șterg.
 
 ## Următorul (cerut)
 
+- **Fișierele foarte mari: ce a rămas după planul 115 (notat 2026-12-05; de făcut după update-ul aplicației).**
+  - Un fișier mare **convertit** (CRLF, BOM, UTF-16, Latin-1) care crește e convertit din nou
+    întreg la fiecare schimbare (~1,5 s/GB, pe worker); doar UTF-8 cu `\n` e urmărit
+    incremental (`TextBuffer::grown`). De făcut: conversia continuată de la capătul vechi.
+  - **Windows:** înlocuirea la salvare a unui fișier mapat de noi e acoperită doar de testul din
+    `fs-local` (`a_mapped_file_is_replaced_by_a_streamed_write`), rulat în CI; de verificat pe o
+    mașină reală. Un fișier temporar de conversie (`converted-text-*` în folderul temporar) rămas
+    după o oprire bruscă nu e șters: de curățat la pornire.
+  - **Blocarea față de alte programe:** în aplicație, un fișier mare care se salvează sau se citește
+    e blocat (nu se editează, nu se șterge, nu se mută). Față de alte programe nu e blocat: pe
+    Unix nu există blocare obligatorie, iar pe Windows maparea lasă ștergerea. Pe Windows s-ar
+    putea ține fișierul fără `FILE_SHARE_DELETE` cât durează operația.
+  - **Undo-ul unei ștergeri uriașe** (1 GB selectat și șters) copiază textul în istorie.
+  - **Un rând uriaș** se vede până la 256 KB (`SHOWN_LINE`), cu `…` după. Restul e în document
+    (căutat, selectat, copiat, salvat), dar nu se vede pe ecran. Înainte, un rând de 500 KB se
+    vedea întreg: pentru rândurile între 256 KB și câțiva MB e o schimbare vizibilă. De făcut:
+    o fereastră care urmează derularea orizontală, citită de la coloana din stânga, ca tot
+    rândul să se poată vedea fără să fie citit întreg.
+  - **Coloana departe într-un rând** (după 64 KB, `STEP_READ`): bara de stare și mișcarea
+    sus/jos numără caracterele din index, iar un tab contează ca unul (nu până la oprirea lui).
+    De făcut: tab-urile numărate corect și acolo (de ex. un index al tab-urilor pe bucăți).
+  - **Un fișier mapat tăiat de alt program** (un log rotit prin trunchiere): sursa își verifică
+    lungimea la cel mult 50 ms și citește doar cât mai există. Între două verificări rămâne o
+    fereastră de câteva ms în care citirea paginilor dispărute oprește procesul (SIGBUS pe
+    Unix). De făcut: citirea cozii prin `pread` sau prinderea semnalului.
+  - **Salvarea automată a unui fișier mare** îl blochează cât se scrie (secunde la GB), deci
+    tastele apăsate imediat după o pauză sunt refuzate. De gândit: o pauză mai lungă pentru
+    fișierele mari, sau o scriere care nu blochează editarea (o copie a pieselor).
+  - **Windows:** înlocuirea unui fișier mapat de noi la salvare
+    (`a_mapped_file_is_replaced_by_a_streamed_write`) trebuie văzută trecând în CI pe Windows
+    înainte de release; dacă Windows refuză, scrierea pe loc ca rezervă.
+  - **Restaurarea sesiunii** citește fișierele pe firul interfeței (cele mici întregi, cum era
+    și înainte; la cele mari doar primii 256 KB), ca să păstreze ordinea taburilor. De făcut:
+    taburile puse la loc ca locuri goale, umplute de worker.
+  - **Căutarea într-un fișier cu un rând uriaș** copiază rândul întreg pe worker (memorie cât
+    rândul, nu o blocare).
+  - **Două salturi sosite în același cadru** (două fișiere citite pe worker, fiecare cu un loc
+    cerut, terminate în același poll): se aplică doar ultimul (`pending_place` e un singur loc).
+    Lăsat așa: ultimul clic e cel care contează. De revăzut dacă apare un caz în care nu e așa.
+  - **O legătură `fișier:rând:coloană`** centrează acum cursorul (ca saltul la rând); înainte
+    doar îl aducea în vedere. De verificat dacă așa e mai bine.
+  - **Înlocuirea unor rânduri / textul pus dintr-o comparație / redenumirea unei clase** într-un
+    fișier care nu e deschis îl deschid încă sincron (`open_file`): au nevoie de document pe loc.
+
 - **Serverele MCP „globale” (raportat 2026-12-04, raport neclar; analizat).** Serverul nostru
   e funcțional și extensibil: ia uneltele din contribuții (`mcp::McpTool`, lista load-ului
   primită la `Module::joined`, fără să numească vreun modul; azi Git și uneltele lui proprii),

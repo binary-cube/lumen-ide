@@ -88,7 +88,8 @@ impl EditorView {
         let mut rows = Vec::new();
         let mut code_w: f32 = 0.0;
         for line in first..=last {
-            let source = buffer.line_text(line);
+            let mut source = String::new();
+            buffer.write_line_upto(line, super::LINE_START_READ, &mut source);
             expand_tabs(&source, (200, tab), &mut display);
             let shaped = text.shape_line(&display, &code_font);
             code_w = code_w.max(shaped.width);

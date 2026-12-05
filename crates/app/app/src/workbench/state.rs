@@ -125,6 +125,9 @@ pub(super) struct Tab {
     /// Its identity (UUID v4), for as long as it's open: what's kept about it (a tint, a
     /// hint about it) knows it by this, never by a name two tabs could share.
     pub(super) id: u128,
+    /// It shows a large file's start while the rest is indexed (locked, plain text): its
+    /// whole document takes its place when it's ready.
+    pub(super) partial: bool,
     /// Pinned: stays first and isn't closed as part of the group.
     pub(super) pinned: bool,
     /// The text options' generation its editor was last told (0: never).

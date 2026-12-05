@@ -113,6 +113,74 @@ impl Document {
 
     pub fn from_decoded(path: Option<PathBuf>, decoded: Decoded) -> Self {
         let buffer = TextBuffer::new(&decoded.text);
+        Self::of(path, buffer, (decoded.encoding, decoded.line_ending))
+    }
+
+    /// A large file's document over its text kept outside (`source`: mapped, UTF-8 with `\n`
+    /// lines), never copied whole; `format`: the file's own, written back on a save. `Err`:
+    /// not UTF-8.
+    pub fn over(
+        path: PathBuf,
+        source: std::sync::Arc<dyn crate::TextSource>,
+        format: (Encoding, LineEnding),
+    ) -> Result<Self, crate::SourceError> {
+        let buffer = TextBuffer::over(source)?;
+        Ok(Self::of(Some(path), buffer, format))
+    }
+
+    /// Its text replaced whole by `buffer`, its file's as it is now (a large file read again:
+    /// no difference of gigabytes looked for), in `format`; saved. `grown`: `buffer` is this
+    /// text with more after it (a log written on), told as an insertion at the end, the
+    /// history kept; otherwise as the whole replaced, the history begun anew (its edits were
+    /// of another text). A cursor at the end follows it.
+    pub fn follow(&mut self, buffer: TextBuffer, (format, grown): ((Encoding, LineEnding), bool)) {
+        let old_len = self.buffer.len();
+        let at_end = self.selections.iter().all(|s| s.is_empty() && s.head == old_len);
+        let start = if grown { old_len } else { 0 };
+        let start_point = self.buffer.position(start);
+        let old_end_point = self.buffer.position(old_len);
+        self.buffer = buffer;
+        let new_len = self.buffer.len();
+        let change = TextChange {
+            start,
+            old_end: old_len,
+            new_end: new_len,
+            start_point,
+            old_end_point,
+            new_end_point: self.buffer.position(new_len),
+        };
+        if !grown {
+            self.history = History::default();
+        }
+        self.history.seal();
+        self.selections = if at_end {
+            Selections::single(Selection::cursor(new_len))
+        } else {
+            self.selections.clamp(new_len)
+        };
+        (self.encoding, self.line_ending) = format;
+        self.saved_format = format;
+        self.bump(vec![change]);
+        self.saved_version = self.version;
+    }
+
+    /// Its text put over `buffer`, the same text kept elsewhere (a large file's, mapped again
+    /// once it's saved: what it was over is let go), everything else as it is. `false`: not
+    /// the same length, nothing changed.
+    pub fn reseat(&mut self, buffer: TextBuffer) -> bool {
+        if buffer.len() != self.buffer.len() {
+            return false;
+        }
+        self.buffer = buffer;
+        true
+    }
+
+    fn of(
+        path: Option<PathBuf>,
+        buffer: TextBuffer,
+        (encoding, line_ending): (Encoding, LineEnding),
+    ) -> Self {
+        let decoded = (encoding, line_ending);
         let indent = Indent::detect(&buffer);
         Self {
             id: DocumentId::next(),
@@ -122,9 +190,9 @@ impl Document {
             history: History::default(),
             version: 0,
             saved_version: 0,
-            saved_format: (decoded.encoding, decoded.line_ending),
-            encoding: decoded.encoding,
-            line_ending: decoded.line_ending,
+            saved_format: decoded,
+            encoding: decoded.0,
+            line_ending: decoded.1,
             indent,
             tab_width: 4,
             cleanup: SaveCleanup::default(),
@@ -332,7 +400,7 @@ impl Document {
 
     /// What the document holds in memory: its text and its undo / redo history (bytes).
     pub fn memory(&self) -> (usize, usize) {
-        (self.buffer.len(), self.history.bytes())
+        (self.buffer.held(), self.history.bytes())
     }
 
     pub fn undo(&mut self) -> bool {

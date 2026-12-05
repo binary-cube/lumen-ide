@@ -8,7 +8,55 @@ use super::*;
 const RELOAD_THREAD: &str = "file-reload";
 
 /// A file read again for its tabs: its path, its stamp when asked, what it holds.
-pub(super) type Reloaded = (PathBuf, Option<DiskStamp>, document::Decoded);
+pub(super) type Reloaded = (PathBuf, Option<DiskStamp>, Read);
+
+/// What a file read again holds: the state its tab takes (a small file's text compared and
+/// patched, a large one's put over its file whole or grown).
+#[derive(Debug)]
+pub(super) enum Read {
+    /// Its text, read whole.
+    Text(document::Decoded),
+    /// A large file's, over it (never read whole), in its format; `grown`: the text its tab
+    /// held with more after it (a log written on: only that was counted).
+    Large {
+        text: document::TextBuffer,
+        format: (document::Encoding, document::LineEnding),
+        grown: bool,
+    },
+}
+
+/// What's asked of a file read again: its path, its stamp, the large text its tab holds (a
+/// file written on is taken as it grown) and that text's format.
+type Asked = (
+    PathBuf,
+    Option<DiskStamp>,
+    Option<(document::TextBuffer, (document::Encoding, document::LineEnding))>,
+);
+
+/// `path` read again (on the worker): whole, or past what's read whole (a large file) over
+/// it — a file written on from the large text its tab holds (a small file grown past the
+/// limit is opened over it anew). `None`: not read (gone, unreadable).
+fn read_again(
+    (path, stamp, held): Asked,
+    disk: &dyn document::DocumentStorage,
+) -> Option<Reloaded> {
+    if stamp.is_none_or(|(len, _)| len <= document::MAX_TEXT_LEN) {
+        let bytes = disk.read(&path).ok()?;
+        return Some((path, stamp, Read::Text(document::decode(&bytes))));
+    }
+    // UTF-8 with `\n` lines (mapped where it lies): taken as grown if it starts with it.
+    if let Some((held, format)) = held
+        && format == (document::Encoding::Utf8, document::LineEnding::Lf)
+        && let Some(source) = disk.map(&path).ok().flatten()
+        && let Some(Ok(text)) = held.grown(source)
+    {
+        return Some((path, stamp, Read::Large { text, format, grown: true }));
+    }
+    let doc = document::open_document(&path, disk).ok()?;
+    let format = (doc.encoding(), doc.line_ending());
+    let text = doc.buffer().clone();
+    Some((path, stamp, Read::Large { text, format, grown: false }))
+}
 
 impl Workbench {
     /// Applies the changes on disk to the tree (files created, deleted, renamed).
@@ -86,7 +134,7 @@ impl Workbench {
             }
         }
         // Only the open tabs whose file's stamp moved (our own save, reported now: not read).
-        let mut asked: Vec<(PathBuf, Option<DiskStamp>)> = Vec::new();
+        let mut asked: Vec<Asked> = Vec::new();
         for tab in all_tabs_mut(&mut self.tabs, &mut self.editors.groups) {
             let Some(path) = tab.doc.path().filter(|p| written.contains(p)) else {
                 continue;
@@ -102,22 +150,16 @@ impl Workbench {
             if now.is_some() && now == tab.disk_stamp {
                 continue;
             }
-            if !asked.iter().any(|(p, _)| p == path) {
-                asked.push((path.to_path_buf(), now));
+            if !asked.iter().any(|(p, _, _)| p == path) {
+                asked.push((path.to_path_buf(), now, held_large(tab)));
             }
         }
         if asked.is_empty() {
             return views;
         }
         let disk = Arc::clone(&self.ports.disk);
-        let read = move |asked: Vec<(PathBuf, Option<DiskStamp>)>| -> Vec<Reloaded> {
-            asked
-                .into_iter()
-                .filter_map(|(path, stamp)| {
-                    let bytes = document::DocumentStorage::read(&*disk, &path).ok()?;
-                    Some((path, stamp, document::decode(&bytes)))
-                })
-                .collect()
+        let read = move |asked: Vec<Asked>| -> Vec<Reloaded> {
+            asked.into_iter().filter_map(|asked| read_again(asked, &*disk)).collect()
         };
         let Some(waker) = self.waker.as_ref().map(|w| Arc::clone(&w.0)) else {
             return self.apply_reloaded(read(asked));
@@ -137,13 +179,16 @@ impl Workbench {
     /// (applied as [`Self::reload_written`]'s); one check at a time. Without a waker (tests,
     /// snapshots) here and now. `true`: a redraw.
     pub fn check_open_files(&mut self) -> bool {
-        let mut known: Vec<(PathBuf, Option<DiskStamp>)> = Vec::new();
+        let mut known: Vec<Asked> = Vec::new();
         for tab in all_tabs_mut(&mut self.tabs, &mut self.editors.groups) {
             let Some(path) = tab.doc.path() else { continue };
-            if !tab.holds_text() || tab.untitled.is_some() || known.iter().any(|(p, _)| p == path) {
+            if !tab.holds_text()
+                || tab.untitled.is_some()
+                || known.iter().any(|(p, _, _)| p == path)
+            {
                 continue;
             }
-            known.push((path.to_path_buf(), tab.disk_stamp));
+            known.push((path.to_path_buf(), tab.disk_stamp, held_large(tab)));
         }
         if known.is_empty() || self.files_checking.swap(true, std::sync::atomic::Ordering::AcqRel) {
             return false;
@@ -153,14 +198,13 @@ impl Workbench {
         let check = move || -> Vec<Reloaded> {
             let read = known
                 .into_iter()
-                .filter_map(|(path, before)| {
+                .filter_map(|(path, before, held)| {
                     let now = disk.stamp(&path);
                     // Gone (its tab says so when it's written to), or as it was.
                     if now.is_none() || now == before {
                         return None;
                     }
-                    let bytes = document::DocumentStorage::read(&*disk, &path).ok()?;
-                    Some((path, now, document::decode(&bytes)))
+                    read_again((path, now, held), &*disk)
                 })
                 .collect();
             checking.store(false, std::sync::atomic::Ordering::Release);
@@ -189,13 +233,37 @@ impl Workbench {
     fn apply_reloaded(&mut self, read: Vec<Reloaded>) -> bool {
         let mut reloaded = false;
         let mut kept = Vec::new();
-        for (path, now, decoded) in read {
+        for (path, now, read) in read {
             for tab in all_tabs_mut(&mut self.tabs, &mut self.editors.groups) {
                 if tab.doc.path() != Some(path.as_path()) || !tab.holds_text() {
                     continue;
                 }
                 // As it is now: seen (whatever comes of it below).
                 tab.disk_stamp = now;
+                let decoded = match &read {
+                    Read::Text(decoded) => decoded,
+                    Read::Large { text, format, grown } => {
+                        if tab.doc.is_dirty() {
+                            if !tab.disk_changed {
+                                tab.disk_changed = true;
+                                kept.push(path.clone());
+                            }
+                            continue;
+                        }
+                        // A small file grown past what's read whole: plain text from now on,
+                        // as a large file opens (a language's parse would read it all).
+                        if !tab.doc.buffer().is_outside()
+                            && *tab.syntax.language() != LanguageId::PLAIN_TEXT
+                        {
+                            tab.syntax = DocumentSyntax::new(LanguageId::PLAIN_TEXT);
+                            tab.diagnostics.errors_version = None;
+                            tab.symbols_version = None;
+                        }
+                        tab.doc.follow(text.clone(), (*format, *grown));
+                        reloaded = true;
+                        continue;
+                    }
+                };
                 // Our own last save, reported late (the text may have changed since).
                 if tab.saved_text == Some(text_fingerprint([decoded.text.as_str()].into_iter())) {
                     continue;
@@ -211,6 +279,13 @@ impl Workbench {
                         tab.disk_changed = true;
                         kept.push(path.clone());
                     }
+                    continue;
+                }
+                // A large text now small: taken whole (no difference looked for in it).
+                if tab.doc.buffer().is_outside() {
+                    let format = (decoded.encoding, decoded.line_ending);
+                    tab.doc.follow(document::TextBuffer::new(&decoded.text), (format, false));
+                    reloaded = true;
                     continue;
                 }
                 reloaded |= tab.doc.reload(decoded.clone());
@@ -240,6 +315,14 @@ impl Workbench {
 #[cfg(test)]
 #[path = "../../tests/unit/workbench/tree.rs"]
 mod tests;
+
+/// The large text `tab` holds (over its file) and its format, for its file read again.
+fn held_large(
+    tab: &Tab,
+) -> Option<(document::TextBuffer, (document::Encoding, document::LineEnding))> {
+    let doc = &tab.doc;
+    doc.buffer().is_outside().then(|| (doc.buffer().clone(), (doc.encoding(), doc.line_ending())))
+}
 
 /// Whether `chunks` make up `text` (compared piece by piece: no copy of the document).
 fn same_text<'a>(chunks: impl Iterator<Item = &'a str>, text: &str) -> bool {

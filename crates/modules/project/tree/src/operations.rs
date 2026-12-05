@@ -351,6 +351,12 @@ impl Operations {
         if self.deleting.load(Ordering::Relaxed) {
             return false;
         }
+        // A file the app is reading or saving now (a large one: seconds) stays until it's done.
+        if let Some(busy) = paths.iter().find(|p| host.busy(p)) {
+            let name = kernel::paths::file_name(busy);
+            host.notify(Notification::warning(i18n::tr!("files.busy_entry", name = name)));
+            return false;
+        }
         let name = format!("**{}**", kernel::paths::file_name(first));
         let message = match (paths.len(), first.is_dir()) {
             (1, true) => i18n::tr!("dialog.delete_folder", name = name),

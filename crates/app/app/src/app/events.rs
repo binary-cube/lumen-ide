@@ -664,7 +664,7 @@ impl EditorApp {
         // File › Open Recent: a file of this window's project.
         if let Some(path) = id.strip_prefix(cmd::OPEN_RECENT_FILE) {
             let path = Path::new(path);
-            let opened = self.workbench.open_file(path);
+            let opened = self.workbench.show_file(path);
             if self.succeeded(opened, Doing::Opening(path)) {
                 self.relayout();
             }

@@ -462,13 +462,16 @@ impl Workbench {
                 true
             }
             LinkTarget::File { path, line } => {
-                if let Err(e) = self.open_file(&path) {
-                    tracing::warn!(path = %path.display(), error = %e, "can't open");
-                    return false;
-                }
+                use crate::workbench::files::place::Place;
                 match line {
-                    Some(line) => self.goto_position(text, line as usize, 0),
-                    None => true,
+                    Some(line) => self.open_at(text, (&path, Place::Position(line as usize, 0))),
+                    None => match self.show_file(&path) {
+                        Ok(()) => true,
+                        Err(e) => {
+                            tracing::warn!(path = %path.display(), error = %e, "can't open");
+                            false
+                        }
+                    },
                 }
             }
         }

@@ -104,7 +104,7 @@ impl Workbench {
                 self.relist_dir(dir);
             }
             let result = match outcome {
-                Ok(()) => self.open_file(&path).map_err(|e| e.to_string()),
+                Ok(()) => self.show_file(&path).map_err(|e| e.to_string()),
                 Err(why) => Err(why),
             };
             match result {

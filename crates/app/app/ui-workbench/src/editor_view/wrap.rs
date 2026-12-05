@@ -174,7 +174,7 @@ impl WrapRows {
 
     /// One line's width read again.
     fn measure_line(&mut self, doc: &Document, line: usize) {
-        doc.buffer().write_line(line, &mut self.scratch.line);
+        doc.buffer().write_line_upto(line, super::SHOWN_LINE, &mut self.scratch.line);
         let tab = doc.tab_width().max(1) as usize;
         let mut columns = 0usize;
         for c in self.scratch.line.chars() {
@@ -333,7 +333,7 @@ impl Scratch {
             return 1;
         }
         let tab = doc.tab_width();
-        buffer.write_line(line, &mut self.line);
+        buffer.write_line_upto(line, super::SHOWN_LINE, &mut self.line);
         let hang = super::rows::hang_of(&self.line, tab, columns);
         ui_components::text_options::wrap_rows_with(
             &self.line,

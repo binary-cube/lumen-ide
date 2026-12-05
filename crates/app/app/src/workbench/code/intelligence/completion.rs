@@ -388,7 +388,7 @@ impl Workbench {
     /// Selects the first occurrence of `needle` (diagnostics / snapshots).
     pub fn select_first(&mut self, text: &mut TextSystem, needle: &str) -> bool {
         let Some(tab) = self.tabs.get(self.active) else { return false };
-        let Some(start) = tab.doc.buffer().text().find(needle) else { return false };
+        let Some(start) = tab.doc.buffer().find(needle, 0) else { return false };
         let end = start + needle.len();
         self.edit(text, |doc| {
             commands::click(doc, (start, false, false));

@@ -110,7 +110,7 @@ impl Workbench {
             file_drop: None,
             toast_position: None,
             pending_goto: None,
-            pending_offset: None,
+            pending_place: None,
             menu_context: None,
             menu_text: std::cell::RefCell::default(),
             menu_probe: std::cell::RefCell::default(),
@@ -173,6 +173,7 @@ impl Workbench {
             everywhere: everywhere::Everywhere::default(),
             idle,
             fetching: Vec::new(),
+            opening: Vec::new(),
             task_data: task_data::AppResources::new(task_data::ResourceParts {
                 reporters,
                 modules: Some(modules),

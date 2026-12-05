@@ -7,6 +7,8 @@ pub(super) mod format;
 pub(super) mod listing;
 pub(super) mod locking;
 pub(super) mod moving;
+pub(super) mod opening;
+pub(super) mod place;
 mod project;
 pub(super) mod recent_writes;
 mod saving;
@@ -15,10 +17,12 @@ use super::*;
 impl Workbench {
     /// Opens a folder as a project, or a file if `path` isn't a directory.
     pub fn open_path(&mut self, path: &Path) -> io::Result<()> {
-        if self.is_dir(path) { self.open_project(path) } else { self.open_file(path) }
+        if self.is_dir(path) { self.open_project(path) } else { self.show_file(path) }
     }
 
-    /// Opens the file in a new tab, or activates the tab where it's already open.
+    /// Opens the file in a new tab, or activates the tab where it's already open: read here,
+    /// ready when it returns (what follows acts on its text). An open nothing follows is
+    /// [`Self::show_file`]'s (read on a worker).
     pub fn open_file(&mut self, path: &Path) -> io::Result<()> {
         // The bottom window over all the height: back to its size, the file in view.
         if self.tools.bottom_size == tools::windows::BottomSize::Full {
@@ -35,14 +39,27 @@ impl Workbench {
             return Ok(());
         }
         // Does a module know how to show it (image, Markdown)?
-        // One offered only on request isn't asked here.
-        let provider = self
-            .support
-            .viewers
-            .iter()
-            .filter(|p| !p.on_request())
-            .find_map(|p| Some((Arc::clone(p), p.kind(&path)?)));
-        if let Some((provider, ui_workbench::ViewerKind::Replace)) = &provider {
+        let provider = viewer_for(&self.support.viewers, &path);
+        if let Some((_, ui_workbench::ViewerKind::Replace)) = &provider {
+            return self.finish_open(path, (None, provider), false);
+        }
+        let started = kernel::time::now();
+        let doc = open_document(&path, &*self.ports.disk)?;
+        tracing::info!(path = %path.display(), lines = doc.buffer().line_count(), elapsed = ?kernel::time::since(started), "file opened");
+        self.finish_open(path, (Some(doc), provider), false)
+    }
+
+    /// `path`'s tab made from what was read: its document, or the viewer that shows it in
+    /// its place (`doc` `None`), with the viewer offered beside its text. `plain`: shown as
+    /// plain text whatever its language (a large file's start, shown before the rest).
+    pub(super) fn finish_open(
+        &mut self,
+        path: PathBuf,
+        (doc, provider): (Option<Document>, Option<ViewerChoice>),
+        plain: bool,
+    ) -> io::Result<()> {
+        let Some(mut doc) = doc else {
+            let Some((provider, kind)) = provider else { return Ok(()) };
             let mut viewer = provider.open(&path)?;
             self.give_sizes(viewer.as_mut());
             viewer.set_data(&self.restored());
@@ -50,21 +67,20 @@ impl Workbench {
             doc.mark_saved(path.clone());
             let mut tab = Tab::new((doc, LanguageId::PLAIN_TEXT), (self.code_font.clone(), None));
             tab.seen_on_disk(&*self.ports.disk);
-            tab.viewer = Some(TabViewer::new(
-                viewer,
-                (provider.id(), ui_workbench::ViewerKind::Replace),
-                ViewMode::Preview,
-            ));
+            tab.viewer = Some(TabViewer::new(viewer, (provider.id(), kind), ViewMode::Preview));
             tracing::info!(path = %path.display(), viewer = provider.id(), "file opened in a viewer");
             self.push_tab(tab);
             return Ok(());
-        }
-        let started = kernel::time::now();
-        let mut doc = open_document(&path, &*self.ports.disk)?;
-        tracing::info!(path = %path.display(), lines = doc.buffer().line_count(), elapsed = ?kernel::time::since(started), "file opened");
+        };
         let ruler = apply_editorconfig(&mut doc, &path, &*self.ports.disk);
         let head = doc.buffer().snapshot().slice(0..SNIFF_BYTES.min(doc.buffer().len()));
-        let language = self.support.languages.detect(&path, &head);
+        // A large file's text (kept in its file, not read whole) is shown as plain text: a
+        // language's parse, folds and checks would read it all.
+        let language = if plain || doc.buffer().is_outside() {
+            LanguageId::PLAIN_TEXT
+        } else {
+            self.support.languages.detect(&path, &head)
+        };
         tracing::debug!(%language, path = %path.display(), "language detected");
         // A module's bar above its text (a query console's, a server to download).
         let toolbar = self.toolbar_for(&path, Some(language.as_str()));
@@ -72,24 +88,33 @@ impl Workbench {
         tab.seen_on_disk(&*self.ports.disk);
         tab.view.set_ruler(ruler);
         tab.toolbar = toolbar;
-        if let Some((provider, kind)) = provider {
-            match provider.open(&path) {
-                Ok(mut viewer) => {
-                    self.give_sizes(viewer.as_mut());
-                    viewer.set_data(&self.restored());
-                    // A preview shown first (a CSV's data), the editor a toggle away.
-                    let mode =
-                        if viewer.opens_alone() { ViewMode::Preview } else { ViewMode::Split };
-                    let mut v = TabViewer::new(viewer, (provider.id(), kind), mode);
-                    // Split at the last ratio the user chose for this viewer's tabs.
-                    v.split = self.new_preview_split(provider.id());
-                    tab.viewer = Some(v);
-                }
-                Err(e) => tracing::warn!(path = %path.display(), error = %e, "no preview"),
-            }
-        }
+        tab.partial = plain;
+        tab.viewer = provider.and_then(|provider| self.side_viewer(&path, provider));
         self.push_tab(tab);
         Ok(())
+    }
+
+    /// The viewer offered beside `path`'s text, made (`None`: it couldn't be).
+    pub(super) fn side_viewer(
+        &mut self,
+        path: &Path,
+        (provider, kind): ViewerChoice,
+    ) -> Option<TabViewer> {
+        let mut viewer = match provider.open(path) {
+            Ok(viewer) => viewer,
+            Err(e) => {
+                tracing::warn!(path = %path.display(), error = %e, "no preview");
+                return None;
+            }
+        };
+        self.give_sizes(viewer.as_mut());
+        viewer.set_data(&self.restored());
+        // A preview shown first (a CSV's data), the editor a toggle away.
+        let mode = if viewer.opens_alone() { ViewMode::Preview } else { ViewMode::Split };
+        let mut v = TabViewer::new(viewer, (provider.id(), kind), mode);
+        // Split at the last ratio the user chose for this viewer's tabs.
+        v.split = self.new_preview_split(provider.id());
+        Some(v)
     }
 
     /// The project a file's view is in (given to it when it opens).
@@ -292,7 +317,7 @@ impl Workbench {
     /// Reopens the last closed tab (that still exists on disk).
     pub fn reopen_closed_tab(&mut self) -> bool {
         while let Some(path) = self.data.closed.pop() {
-            if self.exists(&path) && self.open_file(&path).is_ok() {
+            if self.exists(&path) && self.show_file(&path).is_ok() {
                 return true;
             }
         }
@@ -589,6 +614,17 @@ fn file_url(path: &Path) -> String {
         }
     }
     url
+}
+
+/// A viewer offered for a file, and how it shows it.
+pub(super) type ViewerChoice = (Arc<dyn ui_workbench::ViewerProvider>, ui_workbench::ViewerKind);
+
+/// The first viewer that shows `path` (one offered only on request isn't asked).
+pub(super) fn viewer_for(
+    viewers: &[Arc<dyn ui_workbench::ViewerProvider>],
+    path: &Path,
+) -> Option<ViewerChoice> {
+    viewers.iter().filter(|p| !p.on_request()).find_map(|p| Some((Arc::clone(p), p.kind(path)?)))
 }
 
 #[cfg(test)]

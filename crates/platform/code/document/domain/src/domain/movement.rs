@@ -22,6 +22,22 @@ pub enum Motion {
     PageDown(u32),
 }
 
+/// How far into its line a movement reads around its offset (bytes): a step (a character, a
+/// word, a column) never copies a long line whole (a minified file's: hundreds of megabytes).
+pub const STEP_READ: usize = 64 * 1024;
+
+/// How far before its offset a grapheme is looked for (a cluster it's inside), and after.
+const CLUSTER_READ: usize = 1024;
+
+/// The text of `line` between `from` and `to` (clamped to the line, on characters' starts),
+/// and where it starts: what a movement reads of its line.
+fn around(buffer: &TextBuffer, line: usize, (from, to): (usize, usize)) -> (usize, String) {
+    let (start, end) = (buffer.line_start(line), buffer.line_end(line));
+    let from = buffer.floor_char_boundary(from.clamp(start, end));
+    let to = buffer.floor_char_boundary(to.clamp(from, end));
+    (from, buffer.slice(from..to))
+}
+
 /// The grapheme boundary before `offset` (a composed emoji or a letter with a combining
 /// diacritic are traversed in one step).
 pub fn prev_grapheme(buffer: &TextBuffer, offset: usize) -> usize {
@@ -30,28 +46,28 @@ pub fn prev_grapheme(buffer: &TextBuffer, offset: usize) -> usize {
     if offset <= start {
         return offset.saturating_sub(1).max(if line == 0 { 0 } else { start - 1 });
     }
-    let text = buffer.line_text(line);
-    let col = offset - start;
+    let (from, text) = around(buffer, line, (offset.saturating_sub(CLUSTER_READ), offset));
+    let col = offset - from;
     text.grapheme_indices(true)
         .map(|(i, _)| i)
         .take_while(|&i| i < col)
         .last()
-        .map_or(start, |i| start + i)
+        .map_or(from, |i| from + i)
 }
 
 pub fn next_grapheme(buffer: &TextBuffer, offset: usize) -> usize {
     let line = buffer.line_of(offset);
-    let start = buffer.line_start(line);
     let end = buffer.line_end(line);
     if offset >= end {
         return if line + 1 < buffer.line_count() { buffer.line_start(line + 1) } else { end };
     }
-    let text = buffer.line_text(line);
-    let col = offset - start;
+    let window = (offset.saturating_sub(CLUSTER_READ), offset + CLUSTER_READ);
+    let (from, text) = around(buffer, line, window);
+    let col = offset - from;
     text.grapheme_indices(true)
         .map(|(i, g)| i + g.len())
         .find(|&i| i > col)
-        .map_or(end, |i| start + i)
+        .map_or(end, |i| from + i)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -78,8 +94,8 @@ pub fn word_left(buffer: &TextBuffer, offset: usize) -> usize {
     if offset <= start {
         return prev_grapheme(buffer, offset);
     }
-    let text = buffer.line_text(line);
-    let mut col = offset - start;
+    let (from, text) = around(buffer, line, (offset.saturating_sub(STEP_READ), offset));
+    let mut col = offset - from;
     let mut chars = text[..col].char_indices().rev().peekable();
     while let Some(&(i, c)) = chars.peek() {
         if class(c) != CharClass::Space {
@@ -97,19 +113,18 @@ pub fn word_left(buffer: &TextBuffer, offset: usize) -> usize {
             col = i;
         }
     }
-    start + col
+    from + col
 }
 
 /// The end of the word to the right.
 pub fn word_right(buffer: &TextBuffer, offset: usize) -> usize {
     let line = buffer.line_of(offset);
-    let start = buffer.line_start(line);
     let end = buffer.line_end(line);
     if offset >= end {
         return next_grapheme(buffer, offset);
     }
-    let text = buffer.line_text(line);
-    let mut col = offset - start;
+    let (from, text) = around(buffer, line, (offset, offset + STEP_READ));
+    let mut col = 0;
     let base = col;
     let mut chars = text[base..].char_indices().map(|(i, c)| (i + base, c)).peekable();
     while let Some(&(i, c)) = chars.peek() {
@@ -128,15 +143,21 @@ pub fn word_right(buffer: &TextBuffer, offset: usize) -> usize {
             col = i + c.len_utf8();
         }
     }
-    start + col
+    from + col
 }
 
-/// The visual column of an offset (tabs expand to the next multiple of `tab_width`).
+/// The visual column of an offset (tabs expand to the next multiple of `tab_width`). On a line
+/// longer than [`STEP_READ`], its characters counted instead (from the index: a long line is
+/// data, its tabs counted as one), as [`offset_at_column`] finds them back.
 pub fn visual_column(buffer: &TextBuffer, offset: usize, tab_width: u32) -> u32 {
     let line = buffer.line_of(offset);
     let start = buffer.line_start(line);
-    let text = buffer.line_text(line);
-    visual_width(&text[..(offset - start).min(text.len())], tab_width)
+    let end = buffer.line_end(line);
+    let offset = offset.min(end);
+    if end - start > STEP_READ {
+        return u32::try_from(buffer.char_count(start..offset)).unwrap_or(u32::MAX);
+    }
+    visual_width(&buffer.slice(start..offset), tab_width)
 }
 
 pub fn visual_width(text: &str, tab_width: u32) -> u32 {
@@ -150,7 +171,13 @@ pub fn offset_at_column(
     (line, column, tab_width): (usize, u32, u32),
 ) -> usize {
     let start = buffer.line_start(line);
-    let text = buffer.line_text(line);
+    let end = buffer.line_end(line);
+    // A long line: as [`visual_column`] counts it, by characters.
+    if end - start > STEP_READ {
+        return buffer.char_offset(start, (column as usize, end));
+    }
+    // A column is at least a character, a character at most four bytes.
+    let (_, text) = around(buffer, line, (start, start + column as usize * 4 + 4));
     let mut col = 0;
     for (i, c) in text.char_indices() {
         let width = if c == '\t' { tab_width - col % tab_width } else { 1 };
@@ -192,7 +219,7 @@ pub fn move_head(
         Motion::LineStart => {
             let line = buffer.line_of(head);
             let start = buffer.line_start(line);
-            let text = buffer.line_text(line);
+            let (_, text) = around(buffer, line, (start, start + STEP_READ));
             let indent = start + (text.len() - text.trim_start().len());
             (if head == indent { start } else { indent }, None)
         }

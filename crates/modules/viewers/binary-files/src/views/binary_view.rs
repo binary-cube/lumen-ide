@@ -3,7 +3,7 @@
 
 use std::path::PathBuf;
 
-use document::{MAX_TEXT_LEN, TextCheck};
+use document::{MAX_LARGE_LEN, MAX_TEXT_LEN, TextCheck};
 use i18n::{t, tr};
 use kernel::{Point, Rect};
 use render_api::Quad;
@@ -30,10 +30,15 @@ impl BinaryView {
     /// Why it isn't shown (for the user).
     fn reason(&self) -> String {
         match self.check {
+            // Past what's opened at all, or in an encoding read only whole.
             TextCheck::TooLarge => tr!(
                 "binary.too_large",
                 size = i18n::bytes(self.size),
-                limit = i18n::bytes(MAX_TEXT_LEN)
+                limit = i18n::bytes(if self.size > MAX_LARGE_LEN {
+                    MAX_LARGE_LEN
+                } else {
+                    MAX_TEXT_LEN
+                })
             ),
             _ => t("binary.not_text"),
         }

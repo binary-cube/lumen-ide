@@ -20,6 +20,7 @@ refactor.workspace = true
 notify.workspace = true
 tracing.workspace = true
 trash = "5.2"
+memmap2.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

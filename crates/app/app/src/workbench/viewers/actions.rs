@@ -26,11 +26,8 @@ impl Workbench {
             ViewerAction::OpenLink(link) => MouseResult::Open(PathBuf::from(link)),
             ViewerAction::OpenAt { path, line } => {
                 self.focus_code_group();
-                if let Err(e) = self.open_file(&path) {
-                    tracing::warn!(path = %path.display(), error = %e, "can't open");
-                } else {
-                    self.reveal_line(text, line as usize);
-                }
+                let place = crate::workbench::files::place::Place::Line(line as usize);
+                self.open_at(text, (&path, place));
                 MouseResult::Redraw
             }
             ViewerAction::OpenFile { path, line, column } => {

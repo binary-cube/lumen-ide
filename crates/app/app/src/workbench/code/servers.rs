@@ -255,9 +255,14 @@ impl Workbench {
         // A card's grace over: the built-in engine's card is made by this frame's hover
         // (no grace left to schedule frames for).
         over(&mut self.data.served.hover_grace);
+        // The word's start from its line up to the cursor (a word never spans lines): the
+        // whole text never copied for it.
         let here = self.tabs.get(self.active).map(|t| {
             let head = t.doc.selections().primary().head;
-            (t.doc.id(), head, self.word_start(&t.text(), head))
+            let buffer = t.doc.buffer();
+            let line_start = buffer.line_start(buffer.line_of(head));
+            let before = buffer.slice(line_start..head);
+            (t.doc.id(), head, line_start + self.word_start(&before, before.len()))
         });
         let served = &mut self.data.served;
         if served.completion.is_some() && over(&mut served.completion_grace) {

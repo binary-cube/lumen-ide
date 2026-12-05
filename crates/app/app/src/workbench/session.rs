@@ -106,7 +106,7 @@ impl Workbench {
             }
             let mut active = None;
             for tab in group {
-                if let Err(e) = self.open_file(&tab.path) {
+                if let Err(e) = self.reopen_file(&tab.path) {
                     tracing::warn!(path = %tab.path.display(), error = %e, "can't reopen");
                     continue;
                 }

@@ -31,7 +31,23 @@ fn text_binary_and_too_large() {
     assert_eq!(check_text(8, b"\0\0\0\x18ftyp"), TextCheck::Binary);
     // UTF-16 has NUL bytes but is text.
     assert_eq!(check_text(6, &[0xFF, 0xFE, b'a', 0, b'b', 0]), TextCheck::Text);
-    assert_eq!(check_text(MAX_TEXT_LEN + 1, b"a,b,c\n"), TextCheck::TooLarge);
+    // Past what's read whole: opened over its file when it's plain UTF-8 with `\n` lines.
+    assert_eq!(check_text(MAX_TEXT_LEN + 1, b"a,b,c\n"), TextCheck::Large);
+    assert_eq!(check_text(MAX_TEXT_LEN + 1, "ș,ț\n".as_bytes()), TextCheck::Large);
+    // A start cut inside a character is still UTF-8.
+    assert_eq!(check_text(MAX_TEXT_LEN + 1, &"aș".as_bytes()[..2]), TextCheck::Large);
+}
+
+/// A large file only a whole read could convert (CRLF, a mark, another encoding) or past the
+/// largest opened: not opened.
+#[test]
+fn large_files_that_arent_plain_utf8_are_too_large() {
+    let large = MAX_TEXT_LEN + 1;
+    assert_eq!(check_text(large, b"a\r\nb\r\n"), TextCheck::Large);
+    assert_eq!(check_text(large, b"\xEF\xBB\xBFa\n"), TextCheck::Large);
+    assert_eq!(check_text(large, b"caf\xE9 au lait\n"), TextCheck::Large);
+    assert_eq!(check_text(large, b"\xFF\xFEa\0\n\0"), TextCheck::Large);
+    assert_eq!(check_text(MAX_LARGE_LEN + 1, b"a\n"), TextCheck::TooLarge);
 }
 
 /// Encoding a text in pieces gives what encoding it whole gives, line terminators split by
@@ -71,4 +87,26 @@ fn bytes_read_as_the_encoding_chosen() {
     assert_eq!(decode_as(b"x", Encoding::Utf8Bom).encoding, Encoding::Utf8, "no mark to keep");
     assert_eq!(decode_as(&[b'h', 0, b'i'], Encoding::Utf16Le).text, "h\u{FFFD}");
     assert_eq!(decode_as(&[0xFF], Encoding::Utf8).text, "\u{FFFD}");
+}
+
+/// A large file's format, from its start: its mark, UTF-8 or Latin-1, the terminator most
+/// lines have.
+#[test]
+fn a_large_files_format_comes_from_its_start() {
+    use crate::domain::encoding::large_format;
+    assert_eq!(large_format(b"a\nb\n"), (Encoding::Utf8, LineEnding::Lf));
+    assert_eq!(large_format(b"a\r\nb\r\nc\n"), (Encoding::Utf8, LineEnding::CrLf));
+    assert_eq!(large_format(b"\xEF\xBB\xBFa\n"), (Encoding::Utf8Bom, LineEnding::Lf));
+    assert_eq!(large_format(b"caf\xE9\r\n"), (Encoding::Latin1, LineEnding::CrLf));
+    assert_eq!(large_format(&"aș".as_bytes()[..2]), (Encoding::Utf8, LineEnding::Lf));
+    let le: Vec<u8> = [0xFF, 0xFE]
+        .into_iter()
+        .chain("a\r\nb\r\n".encode_utf16().flat_map(u16::to_le_bytes))
+        .collect();
+    assert_eq!(large_format(&le), (Encoding::Utf16Le, LineEnding::CrLf));
+    let be: Vec<u8> = [0xFE, 0xFF]
+        .into_iter()
+        .chain("a\nb\n".encode_utf16().flat_map(u16::to_be_bytes))
+        .collect();
+    assert_eq!(large_format(&be), (Encoding::Utf16Be, LineEnding::Lf));
 }

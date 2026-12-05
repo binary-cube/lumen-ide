@@ -261,7 +261,7 @@ impl EditorApp {
                 self.relayout();
             }
             MouseResult::Open(path) => {
-                let result = self.workbench.open_file(&path);
+                let result = self.workbench.show_file(&path);
                 self.succeeded(result, Doing::Opening(&path));
                 self.relayout();
             }

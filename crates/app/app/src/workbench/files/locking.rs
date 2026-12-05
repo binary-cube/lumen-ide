@@ -13,8 +13,12 @@ use super::super::*;
 const HINT_EVERY: std::time::Duration = workbench_model::notifications::SHORT;
 
 impl Tab {
-    /// It can be locked: its document is a text shown in the editor, or its view edits.
+    /// It can be locked: its document is a text shown in the editor, or its view edits. A
+    /// large file's start shown while the rest is read stays locked (its whole takes its place).
     pub(in crate::workbench) fn lockable(&self) -> bool {
+        if self.partial {
+            return false;
+        }
         match &self.viewer {
             Some(v) if v.kind == ui_workbench::ViewerKind::Replace => {
                 v.viewer.lock().is_some_and(|l| l.lockable())

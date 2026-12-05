@@ -122,7 +122,8 @@ pub fn cleanup_for_save(doc: &mut Document) {
     let cleanup = doc.save_cleanup();
     let buffer = doc.buffer();
     let mut edits = Vec::new();
-    if cleanup.trim_trailing_whitespace {
+    // Over a large file, every line isn't walked on each save.
+    if cleanup.trim_trailing_whitespace && !buffer.is_outside() {
         let cursor_lines: Vec<usize> =
             doc.selections().iter().map(|s| buffer.line_of(s.head)).collect();
         let mut line = String::new();

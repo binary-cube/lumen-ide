@@ -54,6 +54,8 @@ impl Workbench {
         let decorated = self.decorations_of(self.tabs[self.active].doc.id());
         self.paint_phases.mark("editor.decorated");
         let pointer = self.pointer_offset();
+        // A large file being read or saved: said over its text until it's done.
+        let busy = self.tab_busy(self.active).map(i18n::t);
         let palette = &self.palette;
         let tab = &mut self.tabs[self.active];
         // What the modules hide (a `.env` file's secrets), but under the pointer or a caret.
@@ -116,6 +118,12 @@ impl Workbench {
             let ds = ui_workbench::ds::Ctx::new(palette, self.scale);
             let mut pen = ui_workbench::ds::ScenePen { scene, text, icons: &self.icons, ds: &ds };
             tab.view.paint((&tab.doc, decorations, caret), &mut pen);
+            if let Some(busy) = &busy {
+                let pill =
+                    ui_workbench::ds::InfoPill::new(busy).tone(ui_workbench::ds::PillTone::Plain);
+                let area = tab.view.bounds();
+                ui_workbench::ds::info_pill(&mut pen.layer(Some(area)), area, &pill);
+            }
             self.paint_phases.mark("editor.text");
             self.paint_error_preview(text, scene);
             if focused {
