@@ -15,12 +15,8 @@ impl Workbench {
             let first = scene.layers().len();
             self.paint_side_panel(side, keyboard_in_overlay, (text, scene));
             // A dock opening (plan 111d): only the part shown.
-            let dock = match side.dock {
-                ui_workbench::Dock::Left => tools::reveal::Side::Left,
-                ui_workbench::Dock::Bottom => tools::reveal::Side::Bottom,
-                _ => tools::reveal::Side::Right,
-            };
-            if let Some(shown) = self.tools.reveal.clip(dock, side.bounds) {
+            let from = super::keyed::reveal_side(side.dock);
+            if let Some(shown) = from.and_then(|from| self.tools.reveal.clip(from, side.bounds)) {
                 scene.clip_from(first, shown);
             }
         }
@@ -121,18 +117,6 @@ impl Workbench {
             });
         }
         self.round_card_corners(scene, b, side.content.min_y());
-        if self.focus == Focus::Side(side.dock) && !keyboard_in_overlay {
-            self.paint_keyed_card(scene, b);
-        }
-    }
-
-    /// A card whose content has the keyboard: outlined, finely, in the theme's accent (the
-    /// shared area ring), over its border.
-    pub(in crate::workbench) fn paint_keyed_card(&self, scene: &mut Scene, card: Rect) {
-        let ds = ui_workbench::ds::Ctx::new(&self.palette, self.scale);
-        let radius = (CARD_RADIUS * self.scale).round();
-        let layer = scene.push_layer(None);
-        ui_workbench::ds::FocusRing::AREA.paint((layer, &ds), card, radius);
     }
 
     /// What a card's content drew past its rounded corners (a list's background filled to
@@ -239,4 +223,4 @@ impl Workbench {
 
 #[cfg(test)]
 #[path = "../../../tests/unit/workbench/paint/panels.rs"]
-mod tests;
+pub(super) mod tests;

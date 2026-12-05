@@ -356,7 +356,7 @@ impl Modal {
         // scrolls (its scrollbar in a lane of its own, right of the rows).
         if grouped && frame.panel.size.width < px(NAV_TABS_BELOW) {
             self.nav_overflows = false;
-            self.nav_scroll = ui_components::ScrollState::default();
+            self.reset_nav_scroll();
             return self.paint_nav_tabs(
                 (spec, frame),
                 &groups,
@@ -369,9 +369,10 @@ impl Modal {
         self.nav = nav;
         self.nav_overflows = list_h > nav.size.height + 0.5;
         if !self.nav_overflows {
-            self.nav_scroll = ui_components::ScrollState::default();
+            self.reset_nav_scroll();
         }
         self.nav_scroll.set_viewport(nav.size.height);
+        self.reveal_active(spec.active, nav.size.height);
         // Its scrollbar lies on the dividing line (no lane of its own beside the rows).
         let lane = 0.0;
         let layer = scene.push_layer(Some(nav));
@@ -382,8 +383,12 @@ impl Modal {
         let (x, w) = (nav.min_x() + px(10.0), nav_w - px(20.0) - lane);
         let top = self.nav_scroll.origin(nav.min_y());
         let mut y = top + px(8.0) + px(spec.nav_header);
+        self.nav_rows.clear();
         for (i, group) in groups.iter().enumerate() {
             let sections = &spec.sections[group.range.clone()];
+            // Where the group starts (the list's top for the first): its first row brought
+            // into view shows its caption too.
+            let group_top = if i == 0 { 0.0 } else { y - top };
             if !group.caption.is_empty() {
                 // More room above each group but the first.
                 if i > 0 {
@@ -403,6 +408,7 @@ impl Modal {
             let selected = sections.iter().position(|s| Some(s.id) == spec.active);
             let lit = sections.iter().position(|s| Some(s.id) == hovered);
             let mut hits = Vec::new();
+            let rows = &mut self.nav_rows;
             y = ui_components::form::nav_list(
                 &mut ui_components::ds::Pen { layer, text, icons, ds: ctx },
                 (
@@ -414,6 +420,8 @@ impl Modal {
                     if let Some(shown) = r.intersect(&nav) {
                         hits.push((shown, sections[i].id));
                     }
+                    let from = if i == 0 { group_top } else { r.min_y() - top };
+                    rows.push((sections[i].id, from, r.max_y() - top - from));
                 },
             );
             self.sections.extend(hits);
@@ -422,6 +430,9 @@ impl Modal {
         if self.nav_overflows {
             // What was drawn, from its top (the scroll's limit).
             self.nav_scroll.measure(top, y + px(4.0));
+            // Its first paint (the rows not known before): the active one shown from the
+            // next frame on (the window appearing gives it).
+            self.reveal_active(spec.active, nav.size.height);
             let (content, offset) = (self.nav_scroll.content(), self.nav_scroll.offset());
             // On the line between the navigation and the page: one thin line, no gap.
             let line = (nav.max_x() + ctx.line() / 2.0, nav.min_y(), nav.size.height);
@@ -431,6 +442,35 @@ impl Modal {
             (nav.max_x() + ctx.line(), body.min_y()),
             (body.max_x() - nav.max_x() - ctx.line(), body.size.height),
         )
+    }
+
+    /// The navigation back at its top: its active section to be shown again once it scrolls
+    /// (a window shrunk until it overflows, back from the tabs).
+    fn reset_nav_scroll(&mut self) {
+        self.nav_scroll = ui_components::ScrollState::default();
+        self.nav_revealed = None;
+    }
+
+    /// The active section's row brought into the navigation's view (`view` tall) when it
+    /// changed since it was last shown: scrolled just enough (`row_keys::scrolled_to`), from
+    /// where the rows stood at the last paint (or, at its first, as they were just drawn).
+    fn reveal_active(&mut self, active: Option<&'static str>, view: f32) {
+        // A list that fits shows every row, and one not measured yet can't scroll: nothing
+        // brought in, nothing marked shown (once it overflows and is measured, it is).
+        if !self.nav_overflows || self.nav_scroll.max() <= 0.0 || active == self.nav_revealed {
+            return;
+        }
+        let Some((_, top, height)) = self.nav_rows.iter().find(|(id, ..)| Some(*id) == active)
+        else {
+            return;
+        };
+        let scroll = self.nav_scroll.offset();
+        let to = ui_components::row_keys::scrolled_to(
+            (*top, *height),
+            (scroll, view, self.nav_scroll.max()),
+        );
+        self.nav_scroll.scroll_to(to);
+        self.nav_revealed = active;
     }
 
     /// The navigation as tabs over the content: the groups, then the chosen group's

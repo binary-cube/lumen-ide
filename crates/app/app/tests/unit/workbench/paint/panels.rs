@@ -2,7 +2,7 @@ use super::*;
 use std::sync::Arc;
 
 /// A project with a file open, laid out, its project panel shown.
-fn opened() -> (Workbench, kernel::Scratch) {
+pub(in crate::workbench::paint) fn opened() -> (Workbench, kernel::Scratch) {
     let scratch = kernel::Scratch::new("keyed-card");
     std::fs::write(scratch.path().join("a.txt"), "a\n").unwrap();
     let dir = crate::workbench::canonical(scratch.path());
@@ -16,7 +16,7 @@ fn opened() -> (Workbench, kernel::Scratch) {
 }
 
 /// The quads outlining a card in the theme's accent (the area's focus ring).
-fn rings(wb: &mut Workbench) -> Vec<render_api::Quad> {
+pub(in crate::workbench::paint) fn rings(wb: &mut Workbench) -> Vec<render_api::Quad> {
     let mut scene = Scene::default();
     wb.paint(&mut TextSystem::new(), &mut scene);
     let accent = wb.palette.accent;
@@ -30,17 +30,20 @@ fn rings(wb: &mut Workbench) -> Vec<render_api::Quad> {
         .collect()
 }
 
-/// The card whose content has the keyboard is outlined finely in the theme's accent; with
-/// the keyboard in the editor, none is.
+/// The card whose content has the keyboard is outlined finely in the theme's accent: a
+/// panel's, or the editor's own while the editor has the keys (and only that one).
 #[test]
 fn the_card_with_the_keyboard_is_outlined() {
     let (mut wb, _scratch) = opened();
     let side = wb.tools.sides.first().map(|s| (s.dock, s.bounds)).expect("the project panel");
     wb.focus = Focus::Editor;
-    assert!(rings(&mut wb).is_empty(), "the editor's keys: no card outlined");
+    let drawn = rings(&mut wb);
+    assert_eq!(drawn.len(), 1, "one card outlined: {drawn:?}");
+    assert_eq!(drawn[0].bounds, wb.card, "the editor's");
     wb.focus = Focus::Side(side.0);
     let drawn = rings(&mut wb);
     let card = wb.tools.sides.first().map(|s| s.bounds).unwrap_or(side.1);
     assert!(drawn.iter().any(|q| q.bounds == card), "its card outlined: {drawn:?}");
+    assert!(drawn.iter().all(|q| q.bounds != wb.card), "the editor's not, then");
     assert!(drawn.iter().all(|q| q.border_width == 1.0), "fine: one pixel at scale 1");
 }

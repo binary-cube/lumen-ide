@@ -5,6 +5,20 @@ făcute se șterg.
 
 ## Următorul (cerut)
 
+- **Teste instabile sub încărcarea gate-ului (văzute 2026-12-05, de trei ori).** Pică uneori
+  doar când rulează odată cu restul gate-ului; singure trec mereu:
+  `workbench::files::tests::a_large_file_*` (start then the whole, edited and saved, saved
+  twice at once, saved as is locked) și `workbench::saving::tests::{an_autosave_is_written_on_the_worker,
+  typing_during_an_autosave_stays_unsaved}`. Toate așteaptă un worker cu un termen
+  (`eventually`): de văzut ce așteaptă exact și făcute să aștepte semnalul (un `Gate`, un
+  `Pending`), nu timpul — fără să le crească doar termenul.
+
+- **Săgeata tooltipului e ruptă (raportat 2026-12-05).** La un tooltip cu săgeata în sus (ex.
+  „qq”), conturul săgeții nu se unește cu marginea balonului: se vede o întrerupere între
+  laturile săgeții și chenarul de sus. De verificat în `ui-components/src/tooltip.rs` cum se
+  desenează săgeata peste chenar (unirea laturilor, rotunjirea la pixel, ordinea straturilor),
+  pe toate direcțiile și la scările 1× și 2×.
+
 - **Fișierele foarte mari: ce a rămas după planul 115 (notat 2026-12-05; de făcut după update-ul aplicației).**
   - Un fișier mare **convertit** (CRLF, BOM, UTF-16, Latin-1) care crește e convertit din nou
     întreg la fiecare schimbare (~1,5 s/GB, pe worker); doar UTF-8 cu `\n` e urmărit

@@ -234,3 +234,93 @@ impl StepByF32 for std::ops::Range<f32> {
         (0..).map(move |i| start + step * i as f32).take_while(move |x| *x < end)
     }
 }
+
+/// A tall navigation painted `height` high with section `active` chosen.
+fn paint_nav(modal: &mut Modal, (height, active): (f32, &'static str)) {
+    const IDS: [&str; 12] = ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l"];
+    let sections: Vec<ModalSection<'_>> = IDS
+        .iter()
+        .enumerate()
+        .map(|(i, id)| ModalSection {
+            id,
+            label: id,
+            icon: "gear",
+            group: if i < 6 { "One" } else { "Two" },
+            group_icon: "gear",
+        })
+        .collect();
+    modal.set_viewport(Rect::new((0.0, 0.0), (1400.0, height)), 1.0);
+    let spec = ModalSpec {
+        title: "Settings",
+        subtitle: None,
+        icon: None,
+        size: ModalSize::XLarge,
+        sections: &sections,
+        nav_header: 0.0,
+        header_field: 0.0,
+        active: Some(active),
+        hints: &[],
+        buttons: &[],
+        status: None,
+        fit: None,
+        fit_width: None,
+        title_widens: true,
+        closable: true,
+        zoom: None,
+    };
+    let icons = Icons::builtin();
+    let mut text = TextSystem::new();
+    let mut scene = Scene::default();
+    let painter =
+        Painter { text: &mut text, scene: &mut scene, palette: &Palette::dark(), icons: &icons };
+    modal.paint(&spec, painter).expect("open");
+}
+
+/// The section chosen by the keys (or from elsewhere) is brought into the navigation's view,
+/// scrolled just enough, down and back up; the wheel moving the list away from it stays
+/// (it isn't pulled back while the same section stays chosen).
+#[test]
+fn the_chosen_section_is_scrolled_into_view() {
+    let mut modal = Modal::default();
+    modal.open();
+    paint_nav(&mut modal, (360.0, "a"));
+    paint_nav(&mut modal, (360.0, "a"));
+    assert_eq!(modal.nav_scroll(), 0.0);
+    // The last one chosen: the list follows it down.
+    paint_nav(&mut modal, (360.0, "l"));
+    let nav = modal.nav();
+    assert!(modal.nav_scroll() > 0.0, "scrolled to it");
+    let bottom = Point::new(nav.min_x() + 40.0, nav.max_y() - 20.0);
+    assert_eq!(modal.hit(bottom), Some(ModalHit::Section("l")), "shown whole at the bottom");
+    // The wheel moves the list: the same section chosen, it stays where the wheel left it.
+    let inside = Point::new(nav.min_x() + 40.0, nav.min_y() + 20.0);
+    assert!(modal.scroll_nav(inside, -40.0));
+    let wheeled = modal.nav_scroll();
+    paint_nav(&mut modal, (360.0, "l"));
+    assert_eq!(modal.nav_scroll(), wheeled, "not pulled back");
+    // The first chosen again: back up.
+    paint_nav(&mut modal, (360.0, "a"));
+    assert_eq!(modal.nav_scroll(), 0.0);
+}
+
+/// The list fitting at first (nothing to scroll), then shrunk until it overflows: the chosen
+/// section is brought into view then; opened again, it's shown again wherever the list was.
+#[test]
+fn the_chosen_section_shows_once_the_list_overflows() {
+    let mut modal = Modal::default();
+    modal.open();
+    paint_nav(&mut modal, (1400.0, "l"));
+    paint_nav(&mut modal, (1400.0, "l"));
+    assert_eq!(modal.nav_scroll(), 0.0, "it fits");
+    paint_nav(&mut modal, (360.0, "l"));
+    paint_nav(&mut modal, (360.0, "l"));
+    let nav = modal.nav();
+    let bottom = Point::new(nav.min_x() + 40.0, nav.max_y() - 20.0);
+    assert_eq!(modal.hit(bottom), Some(ModalHit::Section("l")), "shrunk: brought into view");
+    // Scrolled away by the wheel, closed and opened again: shown again.
+    let inside = Point::new(nav.min_x() + 40.0, nav.min_y() + 20.0);
+    assert!(modal.scroll_nav(inside, -10_000.0));
+    modal.open();
+    paint_nav(&mut modal, (360.0, "l"));
+    assert_eq!(modal.hit(bottom), Some(ModalHit::Section("l")), "opened again: shown");
+}

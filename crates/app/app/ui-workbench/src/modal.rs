@@ -181,6 +181,13 @@ pub struct Modal {
     nav_scroll: ui_components::ScrollState,
     nav_overflows: bool,
     nav_bar: ui_components::EdgeScrollbar,
+    /// Where each section's row stands in the navigation, from its content's top (its top,
+    /// its height; a group's first row from the group's caption; from the last paint: the
+    /// layout doesn't move with the scroll).
+    nav_rows: Vec<(&'static str, f32, f32)>,
+    /// The active section the navigation was last scrolled to show: another one (↑ ↓, a
+    /// page shown from elsewhere) is brought into view at the next paint.
+    nav_revealed: Option<&'static str>,
     /// The footer's buttons (from the last paint).
     buttons: Vec<Rect>,
     /// The footer's status where it was cut short, and all of it (its tooltip).
@@ -197,6 +204,8 @@ impl Modal {
     pub fn open(&mut self) {
         self.open = true;
         self.hover = None;
+        // Its active section shown again, wherever the list was left.
+        self.nav_revealed = None;
         self.appear.start(kernel::anim::look::APPEAR.time);
     }
 

@@ -210,6 +210,10 @@ struct WinState {
     ime: Arc<Mutex<ime_caret::ImeCaret>>,
     /// Its accessibility adapter (see [`access_bridge`]).
     access: access_bridge::Access,
+    /// Its window buttons watched, put back whenever AppKit moves them (macOS, unified bar).
+    /// Held for its life alone: let go with the window, its observers removed.
+    #[cfg(target_os = "macos")]
+    _buttons: Option<titlebar::Watch>,
 }
 
 struct Handler {
@@ -346,6 +350,10 @@ impl Handler {
                     drag: file_drag::FileDrag::default(),
                     ime: Arc::clone(&ime),
                     access,
+                    #[cfg(target_os = "macos")]
+                    _buttons: self.options.unified_titlebar.and_then(|height| {
+                        titlebar::watch_buttons(&window, f64::from(height), TRAFFIC_LIGHTS_LEFT)
+                    }),
                 });
                 let native_menu = self.native_menu.is_some();
                 #[cfg(target_os = "windows")]

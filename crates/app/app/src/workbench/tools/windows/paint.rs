@@ -42,9 +42,6 @@ impl Workbench {
         }
         // What the views drew past the card's rounded corners cut back.
         self.round_card_corners(scene, b, top.min(b.max_y()));
-        if focused {
-            self.paint_keyed_card(scene, b);
-        }
     }
 
     /// A tab dragged out of its strip: where it would go (an insertion line among another

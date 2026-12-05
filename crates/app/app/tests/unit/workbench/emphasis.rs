@@ -113,7 +113,10 @@ fn overlays_are_never_muted_and_what_is_behind_a_modal_stays() {
     let (mut wb, asking, mut text, mut scene) = window(None);
     asking.set(Some(Follow::Both));
     paint(&mut wb, &mut text, &mut scene);
-    let content = scene.layers().len();
+    // The card having the keys is outlined (a layer of its own); its ring goes while the
+    // modal has them.
+    let ring = usize::from(wb.keyed_card().is_some());
+    let content = scene.layers().len() - ring;
     wb.open_about();
     paint(&mut wb, &mut text, &mut scene);
     let below = scene.emphasis().map(|e| e.below()).unwrap();

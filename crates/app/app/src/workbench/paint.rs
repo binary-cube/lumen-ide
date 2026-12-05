@@ -1,6 +1,7 @@
 //! Painting the screen and the editor groups.
 
 mod groups;
+mod keyed;
 mod marks;
 mod panels;
 use super::*;
@@ -91,6 +92,8 @@ impl Workbench {
             }
         }
         self.paint_phases.mark("tool_window");
+        // The one card having the keyboard outlined, over every area, under what floats.
+        self.paint_keyed_card(scene);
         self.paint_splitters(scene);
         self.paint_status(text, scene);
         self.paint_phases.mark("status");
