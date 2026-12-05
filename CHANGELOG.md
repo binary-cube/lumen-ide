@@ -3,6 +3,18 @@
 What changed in each release of Lumen. The full notes of every release, with its downloads,
 are on the [releases page](https://github.com/binary-cube/lumen-ide/releases).
 
+## 1.0.0-beta.41 — 2026-12-05
+
+### Fixed
+
+- **macOS: the window's buttons stay in place.** After a hover, a change of focus or a window
+  floating by, the close, minimize and zoom buttons could sit a few pixels off until the next
+  resize; they're put back now.
+- **Settings: the list on the left follows the page chosen with ↑ ↓**, down and back up, its
+  group's title with it.
+- **The area with the keyboard is outlined everywhere**, the editor included (its find bar
+  too), and the outline follows a panel as it slides open.
+
 ## 1.0.0-beta.40 — 2026-12-05
 
 ### New
