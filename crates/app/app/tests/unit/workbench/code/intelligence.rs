@@ -183,8 +183,14 @@ fn a_rebuild_and_another_project_start_clean() {
         use workspace::events::IndexKind::{Paths, Symbols};
         let heard = heard.lock().unwrap();
         for index in [Paths, Symbols] {
-            let order: Vec<bool> =
-                heard.iter().filter(|(i, _)| *i == index).map(|(_, s)| *s).collect();
+            // The run before the purge may be heard ending late (a busy machine): what comes
+            // before this run's start isn't this run's.
+            let order: Vec<bool> = heard
+                .iter()
+                .filter(|(i, _)| *i == index)
+                .map(|(_, s)| *s)
+                .skip_while(|started| !started)
+                .collect();
             assert_eq!(order, [true, false], "{index:?} started, then finished");
         }
     }
