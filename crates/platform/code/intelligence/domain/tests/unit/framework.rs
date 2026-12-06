@@ -98,3 +98,15 @@ fn a_framework_watches_its_own_files() {
     assert!(!watched(&patterns, "public/app.css"));
     assert!(watched(&[], "public/app.css"), "none: every file");
 }
+
+/// An offset inside a letter of several bytes (`â`) is taken from the letter's start, never
+/// cutting it.
+#[test]
+fn an_offset_inside_a_letter_is_moved_to_its_start() {
+    let text = "render('pâine')";
+    for offset in 0..=text.len() + 1 {
+        let _ = quoted_at(text, offset);
+    }
+    let inside = text.find('â').map(|i| i + 1).unwrap_or_default();
+    assert_eq!(quoted_at(text, inside), Some(8..14));
+}

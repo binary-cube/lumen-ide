@@ -44,13 +44,17 @@ pub fn enclosing_call_in(
     offset: usize,
     (name_chars, dashes): (&str, bool),
 ) -> Option<Call> {
-    let offset = offset.min(text.len());
-    let mut from = offset.saturating_sub(WINDOW);
+    // Both ends on a character's start: the window's edge may fall inside a letter of
+    // several bytes (`ă`), and an offset given from outside may too.
+    let offset = text.floor_char_boundary(offset);
+    let mut from = text.floor_char_boundary(offset.saturating_sub(WINDOW));
     // Start at a line start (less likely to be inside a string or comment).
     if from > 0 {
         from = text[..from].rfind('\n').map_or(0, |i| i + 1);
     }
-    let bytes = text.as_bytes();
+    // Only what's before the cursor: a comment's second character past it isn't read (the
+    // cursor between `/` and `*` opens nothing).
+    let bytes = &text.as_bytes()[..offset];
     // Open brackets: (byte, position, commas at its level).
     let mut stack: Vec<(u8, usize, usize)> = Vec::new();
     let mut i = from;

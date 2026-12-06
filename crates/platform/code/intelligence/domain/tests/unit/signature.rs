@@ -63,3 +63,35 @@ fn dash_comments_are_skipped_only_when_asked() {
     let js = "f(i--, ";
     assert_eq!(enclosing_call_in(js, js.len(), ("", false)).map(|c| c.argument), Some(1));
 }
+
+/// The look-back window's edge falling inside a letter of several bytes (`ă`, two bytes) never
+/// cuts it: the call is found all the same, at every offset.
+#[test]
+fn a_window_edge_inside_a_letter_is_moved_to_its_start() {
+    for pad in 0..4 {
+        let mut text = "x".repeat(pad);
+        text.push_str(&"ă".repeat(WINDOW / 2 + 8));
+        text.push_str("\nfoo(1, ");
+        let call = enclosing_call(&text, text.len(), "$");
+        assert_eq!(call.map(|c| c.argument), Some(1), "padded by {pad}");
+        for offset in 0..text.len().min(64) {
+            let _ = enclosing_call(&text, offset, "$");
+        }
+    }
+    let text = "ă".repeat(WINDOW);
+    for offset in WINDOW - 8..WINDOW + 8 {
+        assert_eq!(enclosing_call(&text, offset, "$"), None, "at {offset}");
+    }
+}
+
+/// The cursor between a comment's two characters (`/` and `*`, `/` and `/`, `-` and `-`)
+/// opens no comment: what's past the cursor isn't read.
+#[test]
+fn a_cursor_inside_a_comment_s_opening_opens_nothing() {
+    let text = "f(a /* x */";
+    let slash = text.find('/').unwrap_or_default();
+    assert_eq!(enclosing_call(text, slash + 1, "$").map(|c| c.argument), Some(0));
+    assert_eq!(enclosing_call("/*", 1, "$"), None);
+    assert_eq!(enclosing_call("//", 1, "$"), None);
+    assert_eq!(enclosing_call_in("--", 1, ("", true)), None);
+}

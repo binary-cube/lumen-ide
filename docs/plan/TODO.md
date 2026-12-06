@@ -5,6 +5,14 @@ făcute se șterg.
 
 ## Următorul (cerut)
 
+- **Lipirea (⌘V / Ctrl+V) e foarte lentă în toate câmpurile (raportat 2026-12-06).** În
+  orice câmp de text al aplicației (căutări, filtre, formulare, dialoguri), nu doar în editor.
+  De găsit întâi unde se duce timpul (măsurat cu sondele, `kernel::probe`): citirea
+  clipboard-ului sistemului pe firul UI (poate bloca), lipirea caracter cu caracter (fiecare cu
+  istoricul de undo, remăsurarea și redesenarea lui), sau un drum comun pe care îl iau toate
+  câmpurile (`Workbench::field_command`, `ui_kit::EditableText`). Reparat o dată, în locul
+  comun, cu un test care măsoară lipirea unui text mare într-un câmp.
+
 - **Teste instabile sub încărcarea gate-ului (notate 2026-12-05, cerut: „să vedem mai încolo de
   ce fac asta”).** Pică doar când rulează odată cu tot gate-ul; singure trec mereu (verificat
   de 3–5 ori fiecare). Pe 2026-12-05:

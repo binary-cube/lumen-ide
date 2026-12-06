@@ -231,7 +231,8 @@ pub fn active_frameworks(
 /// `offset` — in `href="{{ path('x') }}"`, the `'x'`. A string still being typed runs to
 /// the end of the line.
 pub fn quoted_at(text: &str, offset: usize) -> Option<Range<usize>> {
-    let offset = offset.min(text.len());
+    // On a character's start: an offset given from outside may fall inside a letter (`â`).
+    let offset = text.floor_char_boundary(offset);
     let line_start = text[..offset].rfind('\n').map_or(0, |i| i + 1);
     let line_end = text[offset..].find('\n').map_or(text.len(), |i| offset + i);
     let line = &text[line_start..line_end];
