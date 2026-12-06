@@ -392,6 +392,11 @@ impl OverlaySlot for ProjectsMenuSlot {
         wb.home.projects_menu.is_animating()
     }
 
+    /// Its list's scrollbar fading out.
+    fn frame_deadline(&self, wb: &Workbench) -> Option<std::time::Instant> {
+        wb.home.projects_menu.frame_deadline()
+    }
+
     fn has_input(&self, _wb: &Workbench) -> bool {
         true
     }

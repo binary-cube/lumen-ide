@@ -67,6 +67,11 @@ impl Workbench {
                 ask("toolbar", bar.bar.is_animating(), None)?;
             }
         }
+        // The empty screen's projects list: a fold sliding, a drag at its edge, its bar fading.
+        if self.home_visible() {
+            let picker = &self.home.picker;
+            ask("home", picker.is_animating(), picker.frame_deadline())?;
+        }
         ask("tooltips", self.tooltips.is_animating(), None)?;
         ask("tab-tints", self.tints_moving_in_sight(), None)?;
         // A tab coming or going (plan 111e): the current group's bar, and the others'.

@@ -55,3 +55,24 @@ fn only_what_is_shown_is_asked_whether_it_moves() {
     assert!(wb.animating());
     assert!(wb.moving_parts().contains(&"moving-view"), "in front: asked, by its name");
 }
+
+/// The empty screen's projects list is asked for frames while it shows (its folds slide, a
+/// drag scrolls it, its bar fades), and not once a tab covers it.
+#[test]
+fn the_empty_screen_s_list_is_asked_while_it_shows() {
+    let mut wb = workbench();
+    let asked = |wb: &Workbench| {
+        let mut names = Vec::new();
+        let _ = wb.each_frame_asker(|a| {
+            names.push(a.name);
+            std::ops::ControlFlow::Continue(())
+        });
+        names.contains(&"home")
+    };
+    assert!(wb.home_visible());
+    assert!(asked(&wb), "the empty screen: its list asked");
+    let plain = tab(&wb, "plain", None);
+    wb.push_tab(plain);
+    assert!(!wb.home_visible());
+    assert!(!asked(&wb), "a tab over it: not asked");
+}

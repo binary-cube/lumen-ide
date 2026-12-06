@@ -190,7 +190,7 @@ gate-ul pasului ei și o verificare în aplicație.
 | 12 | Proiecte la distanță: folderele | TreeView (încărcare la cerere) | — |
 | 13 | Rezultatele căutării | TreeView (grupuri, potriviri) | — |
 | 14 | Istoricul local | ListView (rânduri-card, „Revert” ca buton în rând) | trecută (116m), de încercat de utilizator |
-| 15 | Lista proiectelor | TreeView (nouă feluri de rânduri, șase înălțimi: pregătite în 116n) | **următoarea** (amânată 2026-12-06 doar cât se repară închiderea ferestrei la `<` / `.` din `TODO.md`) |
+| 15 | Lista proiectelor | TreeView (nouă feluri de rânduri, șase înălțimi: pregătite în 116n) | trecută (116o), de încercat |
 | 16 | Database: schema / crearea | ListView | — |
 | 17 | Task Manager | rândul și tastele (rămâne tabel) | — |
 | 18 | `tree_table` | rândurile din TreeView | — |
@@ -664,6 +664,43 @@ gate-ul pasului ei și o verificare în aplicație.
   **Tastele în fiecare zonă** (punctul „Navigarea din tastatură în zonele cu rânduri” din
   `TODO.md`): fiecare zonă trecută pe componentă primește tastele ei (↑ ↓ ← → ↵, Home / End,
   Page Up / Down, căutarea după nume, Esc; un câmp deschis ia tastele) și un test al lor.
+
+- **116o — Lista proiectelor pe `TreeView`** (cerut 2026-12-06: „trecem la urmatorul pas
+  mutarea Listei proiectelor pe TreeView”).
+  - **Făcut:** aceeași listă e în fereastra din bara de sus și pe ecranul gol, deci s-au
+    mutat amândouă odată. Rândurile (acțiuni, titluri, grupuri, proiecte, fișiere, sesiuni,
+    ferestrele și fișierele lor) sunt sursa unui `TreeView` (`projects_picker/rows.rs`):
+    textele, iconițele și culorile se fac o dată, când lista se schimbă (titlurile cu
+    majuscule, avatarele), nu la fiecare cadru. Înălțimile vechi rămân (`own_heights`, cu
+    2 px între evidențieri), proiectul are avatarul cu semnul tipului, numele, insigna după el
+    și calea sub el, „open now” în dreapta; grupul are săgeata, folderul și numărul; sesiunea
+    are „Reopen”, „New group” e pe titlul istoricului (`HeaderLook`: titluri alese de taste,
+    strânse de săgeată). Foldurile rămân ale listei (grupurile în modelul proiectelor,
+    sesiunile și secțiunile în listă), iar arborele alunecă la fiecare. Tragerea e a
+    componentei (`drag.rs` spune doar ce se poate pune unde: un proiect în grup sau între două
+    proiecte ale unui grup, un grup în altul, înainte sau după el, sus prin titlu; niciodată
+    în el însuși sau în grupul „recent”). API-ul folosit de aplicație n-a schimbat nimic;
+    ↑ ↓ trec de la un capăt la celălalt, ca înainte. Testele vechi trec pe noua listă, plus
+    unul pentru capete.
+  - **Lăsat:** geometria e a listei comune (marginea de 14, locul săgeții înaintea iconiței,
+    ghidajele ei), nu pozițiile vechi (+10 / +12); butoanele „Reopen” și „New group” sunt
+    butoanele rândului (soft, fără iconiță); semnele de cădere sunt ale listei (rândul
+    luminat, linia dintre rânduri). De văzut de utilizator; ce nu-i place se ajustează prin
+    opțiunile listei.
+  - **După prima încercare** (2026-12-06: „animatiile sunt sacadate, scrollbarul … intra peste
+    elemente, trebuie spre exterior … raspunde cu intariere cand fac collapse / expand”): lista
+    de pe ecranul gol nu era printre părțile care cer cadre (`frame_askers`), deci alunecarea
+    mergea doar la mișcarea mouse-ului — acum e întrebată cât se vede (și fereastra din bara de
+    sus își spune termenul barei); bara stă în banda ei, în dreapta rândurilor (`bar_beside`),
+    ascunsă în repaus ca în lista veche (care n-avea bară), rândurile oprindu-se la marginea
+    câmpului. Teste: lista cerută doar cât se vede; bara lângă rânduri, trasă cu mausul.
+  - **Review** (2026-12-06, toate reparate, fiecare cu testul ei): un proiect lăsat pe marginea
+    unui grup sau a titlului istoricului intră în el (nu mai e refuzat); un grup lăsat pe el
+    însuși (și grupul „recent”) nu se mută; filtrând fișierele unui proiect, fișierele venite
+    după prima listare iau alegerea făcută singură (↵ deschide primul), una aleasă de taste
+    rămâne; rândul proiectului curent e găsit oriunde sunt tastele; fișierul unei sesiuni are
+    cheia după locul lui în fereastră (rândurile de deasupra nu i-o mai schimbă); rândurile
+    se refac și când se schimbă setul de iconițe; numerele așezării listei sunt constante.
 
 - **116a–c se fac pe zona de test** (fereastra de diagrame): componenta crește acolo, pas cu
   pas, încercată de utilizator după fiecare; abia când e bună acolo trece mai departe.

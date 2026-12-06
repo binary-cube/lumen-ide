@@ -12,27 +12,30 @@
 mod tree;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::time::Instant;
 use tree::*;
 use ui_components::ds::Pen;
 
 use workspace::recent::{Group, GroupId, Place, RECENT, RecentProjects};
 
-use icons::Icons;
 use kernel::{Point, Rect, Rgba};
-use render_api::{Layer, Quad};
-use text_layout::{Font, TextSystem};
+use text_layout::Font;
 use ui_components::control::{Control, Press};
 use ui_components::search_field::SearchField;
-use ui_kit::{KeyHint, draw_icon, draw_text};
+use ui_kit::{KeyHint, draw_text};
 
 use crate::Painter;
-use crate::ds::{self, Ctx};
+use crate::ds::Ctx;
 use crate::modal::{Modal, ModalHit, ModalSize, ModalSpec};
 
 mod drag;
+mod listing;
 mod paint;
+mod rows;
 mod sessions;
+
+use rows::Key;
+use ui_components::ViewerKey;
+use ui_components::list_view::{DropInto, ListEvent};
 
 /// A project in the list.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -284,54 +287,21 @@ impl Item {
             _ => None,
         }
     }
-
-    /// It can be dragged into a group.
-    fn draggable(&self) -> bool {
-        matches!(self, Self::Group { .. } | Self::Project { current: false, .. })
-    }
 }
-
-/// A project or a group being dragged: the row, where the mouse is, and where it would
-/// go (`None`: nowhere).
-#[derive(Debug, Clone, PartialEq)]
-struct Drag {
-    item: usize,
-    at: Point,
-    drop: Option<Drop>,
-}
-
-/// Where a drop goes (the move), and how that shows.
-#[derive(Debug, Clone, PartialEq)]
-struct Drop {
-    action: PickerAction,
-    mark: Mark,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-enum Mark {
-    /// Into the group of row `usize` (outlined).
-    Row(usize),
-    /// The history's title (the top).
-    Header,
-    /// Between two rows: a line from `x` at `y`.
-    Line { x: f32, y: f32 },
-}
-
-/// How far each level of the tree is indented (logical pixels): past its group's guide
-/// line (under the group's chevron) with room for the branch to each row, which stops
-/// short of the row, so the guides never touch a row's hover or selection.
-const INDENT: f32 = 28.0;
 
 /// The filter field's height (logical pixels).
 const FIELD_H: f32 = 38.0;
 
-/// How far the mouse moves before a press becomes a drag (logical pixels).
-const DRAG_START: f32 = 5.0;
+/// The list's rows: the shared tree, made with its look (a picker made by `Default` has it
+/// from the start).
+#[derive(Debug)]
+struct PickerTree(ui_components::tree_view::TreeView<Key>);
 
-/// How close to the list's edge a drag scrolls it (logical pixels), and how fast at most
-/// (logical pixels per second).
-const EDGE: f32 = 44.0;
-const EDGE_SPEED: f32 = 900.0;
+impl Default for PickerTree {
+    fn default() -> Self {
+        Self(ui_components::tree_view::TreeView::new(rows::look()))
+    }
+}
 
 #[derive(Debug, Default)]
 pub struct ProjectsPicker {
@@ -339,43 +309,37 @@ pub struct ProjectsPicker {
     pub query: SearchField,
     /// A press in the filter: a drag selects in it.
     selecting: bool,
+    /// The first file found is chosen at the next listing (a filter on a project's files).
+    files_first: bool,
     /// The home screen's field has the keyboard (another field, e.g. the project panel's
     /// file search, may have it instead).
     pub focused: bool,
     modal: Modal,
     items: Vec<Item>,
-    selected: usize,
-    rows: Vec<(Rect, usize)>,
-    hover: Option<usize>,
-    /// The list's scroll (its content's height measured at the last paint bounds it).
-    scroll: ui_components::ScrollState,
+    /// The rows as the tree shows them, and the tree (the row chosen, scrolled, dragged).
+    listed: rows::Listed,
+    tree: PickerTree,
+    /// The list's area, as drawn last.
     list: Rect,
-    scale: f32,
     /// The groups (to refuse a group dropped into its own subgroup).
     groups: Vec<Group>,
-    /// The history's title (a drop target) and its "New group" button.
-    history: Option<Rect>,
-    new_group: Option<Rect>,
-    new_group_hover: bool,
-    /// A press on a row that may become a drag (its item, where).
-    press: Option<(usize, Point)>,
-    drag: Option<Drag>,
-    /// The last step of the scrolling at an edge during a drag.
-    edge_step: Option<Instant>,
+    /// A press on a row held by the tree (a click or a drag, known on release).
+    pressing: bool,
+    /// The choice goes back to the first row at the next listing (a new filter, opened).
+    choose_first: bool,
+    /// The row a listing chose by itself (not the keys nor the mouse): while filtering a
+    /// project's files, it moves to the first file found once the files arrive.
+    auto_chosen: Option<Key>,
+    /// A section's title was chosen by the keys (the choice stays on a title only then: a
+    /// listing never lands it on one).
+    title_keyed: bool,
+    /// The row whose button (a session's "Reopen", "New group") the mouse is on.
+    on_button: Option<Key>,
     /// The past sessions expanded, their windows expanded.
     sessions_open: HashSet<u128>,
     session_windows_open: HashSet<(u128, usize)>,
-    /// The sections folded (under their titles), the titles that fold them as drawn, and
-    /// the one under the mouse.
+    /// The sections folded (under their titles).
     folded: HashSet<Section>,
-    /// The section whose title the keys chose (the selection stays on a title only then:
-    /// rows moving under a kept index never land it on one).
-    title_chosen: Option<Section>,
-    folds: Vec<(Rect, Section)>,
-    fold_hover: Option<Section>,
-    /// Each past session's "Reopen" button, and the one under the mouse.
-    restore_buttons: Vec<(Rect, u128)>,
-    restore_hover: Option<u128>,
 }
 
 fn shortcut(primary: bool, shift: bool, key: &str) -> String {
@@ -400,9 +364,8 @@ impl ProjectsPicker {
 
     pub fn open(&mut self) {
         self.query.set_text("");
-        self.selected = 0;
-        self.title_chosen = None;
-        self.scroll.reset();
+        self.choose_first = true;
+        self.tree.0.list_mut().scroll_to(0.0);
         self.modal.open();
     }
 
@@ -414,168 +377,15 @@ impl ProjectsPicker {
         self.modal.set_viewport(viewport, scale);
     }
 
-    /// The modal appearing, or a drag held at the list's edge (it scrolls each frame).
+    /// The modal appearing, a fold sliding, a drag held at the list's edge (it scrolls each
+    /// frame).
     pub fn is_animating(&self) -> bool {
-        self.modal.is_animating() || self.edge_speed() != 0.0
+        self.modal.is_animating() || self.tree.0.is_animating()
     }
 
-    // ─── The content ───
-
-    /// Rebuilds the list from the projects and the filter.
-    /// The list for an open project: the actions and the files (recent or found).
-    fn rebuild_project(&mut self, files: &[HomeFile], searching: bool) {
-        let filter = ui_kit::ListFilter::new(self.query.text());
-        let matches = |s: &str| filter.matches(s);
-        let mut items = Vec::new();
-        let actions = [
-            (
-                i18n::t("home.search_project"),
-                "search",
-                shortcut(true, true, "F"),
-                PickerAction::SearchProject,
-            ),
-            (i18n::t("home.open_file"), "file", shortcut(true, false, "O"), PickerAction::OpenFile),
-            (i18n::t("home.new_file"), "plus", shortcut(true, false, "N"), PickerAction::NewFile),
-        ];
-        for (label, icon, shortcut, action) in actions {
-            if matches(&label) {
-                items.push(Item::Action { label, icon, shortcut, action });
-            }
-        }
-        if !files.is_empty() {
-            let title = if searching { "home.files" } else { "home.recent_files" };
-            items.push(Item::Header(i18n::t(title)));
-            items.extend(files.iter().cloned().map(Item::File));
-        }
-        self.items = items;
-        // With a filter, the first found file is selected (Enter opens it directly).
-        let first_file = self.items.iter().position(|i| matches!(i, Item::File(_)));
-        if searching
-            && self.selected == 0
-            && let Some(f) = first_file
-        {
-            self.selected = f;
-        }
-        let selectable = self.selectable();
-        if !selectable.contains(&self.selected) {
-            self.selected = selectable.first().copied().unwrap_or(0);
-        }
-    }
-
-    fn rebuild(&mut self, current: Option<&RecentProject>, recent: &RecentList) {
-        let filter = ui_kit::ListFilter::new(self.query.text());
-        let matches = |s: &str| filter.matches(s);
-        let mut items = Vec::new();
-        let mut actions = vec![
-            (
-                i18n::t("home.open_project"),
-                "folder-open",
-                shortcut(true, true, "O"),
-                PickerAction::OpenProject,
-            ),
-            (i18n::t("home.open_remote"), "server", String::new(), PickerAction::OpenRemote),
-            (i18n::t("home.open_file"), "file", shortcut(true, false, "O"), PickerAction::OpenFile),
-            (i18n::t("home.new_file"), "plus", shortcut(true, false, "N"), PickerAction::NewFile),
-        ];
-        if !workbench_model::presence::command(workbench_model::OPEN_REMOTE_PROJECT) {
-            actions.retain(|(_, _, _, action)| !matches!(action, PickerAction::OpenRemote));
-        }
-        // A project open here (the top bar's list): its kind's settings (a remote one's
-        // connection), and it can be closed from it.
-        if let Some(c) = current
-            && let Some(edit) = c.kind.as_ref().and_then(|k| k.edit.as_ref())
-        {
-            let action = PickerAction::EditProject(c.path.clone());
-            actions.push((edit.label.clone(), edit.icon, String::new(), action));
-        }
-        if current.is_some() {
-            let label = i18n::t("home.close_project");
-            actions.push((label, "folder-x", String::new(), PickerAction::CloseProject));
-        }
-        for (label, icon, shortcut, action) in actions {
-            if matches(&label) {
-                items.push(Item::Action { label, icon, shortcut, action });
-            }
-        }
-        if filter.is_empty() {
-            self.push_sessions(&mut items, &recent.sessions);
-        }
-        let model = &recent.model;
-        let place = |p: &RecentProject| {
-            let names = model.path_of(model.group_of(&p.path));
-            let names: Vec<String> = names.iter().map(|n| group_name(n)).collect();
-            Some(names.join(" / "))
-        };
-        if let Some(c) = current.filter(|c| matches(&c.name) || matches(&c.display)) {
-            items.push(Item::Header(i18n::t("home.current")));
-            let place = if filter.is_empty() { None } else { place(c) };
-            items.push(Item::Project {
-                project: c.clone(),
-                current: true,
-                depth: 0,
-                group: None,
-                place,
-            });
-        }
-        let others: HashMap<&Path, &RecentProject> = recent
-            .projects
-            .iter()
-            .filter(|r| Some(&r.path) != current.map(|c| &c.path))
-            .map(|r| (r.path.as_path(), r))
-            .collect();
-        if filter.is_empty() {
-            // The groups' tree (the recent projects in their own).
-            if !others.is_empty() || model.groups.len() > 1 {
-                items.push(Item::HistoryHeader(i18n::t("home.all_projects")));
-                if !self.folded.contains(&Section::Projects) {
-                    push_tree(&mut items, (model, &others), (None, 0));
-                }
-            }
-        } else {
-            let found: Vec<Item> = recent
-                .projects
-                .iter()
-                .filter(|p| others.contains_key(p.path.as_path()))
-                .filter_map(|p| {
-                    let place = place(p);
-                    let hit = matches(&p.name)
-                        || matches(&p.display)
-                        || place.as_deref().is_some_and(matches);
-                    hit.then(|| Item::Project {
-                        project: p.clone(),
-                        current: false,
-                        depth: 0,
-                        group: None,
-                        place,
-                    })
-                })
-                .collect();
-            if !found.is_empty() {
-                items.push(Item::Header(i18n::t("home.recent")));
-                items.extend(found);
-            }
-        }
-        self.groups.clone_from(&model.groups);
-        self.items = items;
-        let selectable = self.selectable();
-        let stray_title = self.items.get(self.selected).and_then(Item::section).is_some()
-            && self.selected_section() != self.title_chosen;
-        if stray_title || !selectable.contains(&self.selected) {
-            // A row first (↵ opens it), a section's title only when there's nothing else.
-            let row = selectable.iter().find(|&&i| self.items[i].section().is_none());
-            self.selected = row.or(selectable.first()).copied().unwrap_or(0);
-        }
-    }
-
-    /// The rows the keys move through: every one but a plain title (a section's title is
-    /// one: ↵, ← and → fold and open it).
-    fn selectable(&self) -> Vec<usize> {
-        self.items
-            .iter()
-            .enumerate()
-            .filter(|(_, i)| !matches!(i, Item::Header(_)))
-            .map(|(i, _)| i)
-            .collect()
+    /// When its list next needs a frame on its own (its scrollbar fading out).
+    pub fn frame_deadline(&self) -> Option<std::time::Instant> {
+        self.tree.0.frame_deadline()
     }
 
     /// Whether section `section` is folded.
@@ -594,20 +404,23 @@ impl ProjectsPicker {
 
     /// The section whose title is selected (← / → fold and open it).
     pub fn selected_section(&self) -> Option<Section> {
-        self.items.get(self.selected)?.section()
+        self.chosen_item()?.section()
+    }
+
+    /// The item of the row chosen.
+    fn chosen_item(&self) -> Option<&Item> {
+        self.items.get(self.listed.index_of(self.tree.0.list().chosen()?)?)
     }
 
     pub fn type_text(&mut self, typed: &str) {
         Control::text(&mut self.query, typed);
-        self.selected = 0;
-        self.title_chosen = None;
-        self.scroll.reset();
+        self.choose_first = true;
+        self.tree.0.list_mut().scroll_to(0.0);
     }
 
     pub fn backspace(&mut self) {
         Control::key(&mut self.query, ui_components::ViewerKey::Backspace, Default::default());
-        self.selected = 0;
-        self.title_chosen = None;
+        self.choose_first = true;
     }
 
     pub fn select_all(&mut self) {
@@ -620,84 +433,162 @@ impl ProjectsPicker {
 
     pub fn clear_query(&mut self) {
         self.query.set_text("");
-        self.selected = 0;
-        self.title_chosen = None;
+        self.choose_first = true;
     }
 
-    /// ↑ / ↓ through the selectable items.
+    /// ↑ / ↓ through the rows (a section's title one of them: ↵, ← and → fold and open it),
+    /// from one end round to the other.
     pub fn step(&mut self, delta: isize) {
-        let selectable = self.selectable();
-        let Some(pos) = selectable.iter().position(|&i| i == self.selected) else {
-            self.selected = selectable.first().copied().unwrap_or(0);
-            return;
+        let (key, round) = match delta < 0 {
+            true => (ViewerKey::Up, ViewerKey::End),
+            false => (ViewerKey::Down, ViewerKey::Home),
         };
-        let next = ui_kit::step_index(pos, delta, selectable.len());
-        self.selected = selectable[next];
-        self.title_chosen = self.selected_section();
-        // The selected row (or section's title) stays visible.
-        let title = self
-            .selected_section()
-            .and_then(|section| self.folds.iter().find(|(_, s)| *s == section).map(|(r, _)| r));
-        let row = self.rows.iter().find(|(_, i)| *i == self.selected).map(|(r, _)| r);
-        if let Some(r) = row.or(title) {
-            self.scroll.keep_visible(*r, self.list);
+        let chosen = self.tree.0.list().chosen().cloned();
+        let source = rows::of(&self.listed, (chosen.as_ref(), self.on_button.as_ref()));
+        self.tree.0.key(key, &source);
+        if self.tree.0.list().chosen() == chosen.as_ref() {
+            self.tree.0.key(round, &source);
         }
+        self.title_keyed = matches!(self.tree.0.list().chosen(), Some(Key::Title(_)));
+    }
+
+    /// The tree's source over the rows (`chosen`: the row chosen, its icon lit).
+    fn rows<'a>(&'a self, chosen: Option<&'a Key>) -> rows::PickerRows<'a> {
+        rows::of(&self.listed, (chosen, self.on_button.as_ref()))
     }
 
     /// Enter: the selected item.
     pub fn confirm(&self) -> Option<PickerAction> {
-        self.items.get(self.selected).and_then(Item::action)
+        self.chosen_item().and_then(Item::action)
     }
 
     /// The selected group and whether it's collapsed (← / → collapse and expand it).
     pub fn selected_group(&self) -> Option<(GroupId, bool)> {
-        match self.items.get(self.selected)? {
+        match self.chosen_item()? {
             Item::Group { id, collapsed, .. } => Some((*id, *collapsed)),
             _ => None,
         }
     }
 
+    /// The choice after a listing: kept while its row is still listed (a section's title
+    /// only when the keys put it there), else the first row (a found file first while
+    /// filtering a project's files; a section's title only when there's nothing else).
+    fn keep_choice(&mut self) {
+        let chosen = self.tree.0.list().chosen().cloned();
+        let listed = chosen.as_ref().is_some_and(|k| self.listed.index_of(k).is_some());
+        let stray_title = matches!(chosen, Some(Key::Title(_))) && !self.title_keyed;
+        // Files found after the first listing: the choice made by itself goes to them.
+        let files_came = self.files_first
+            && chosen.is_some()
+            && chosen == self.auto_chosen
+            && !matches!(chosen, Some(Key::File(_)))
+            && self.items.iter().any(|i| matches!(i, Item::File(_)));
+        if listed && !stray_title && !files_came && !std::mem::take(&mut self.choose_first) {
+            return;
+        }
+        self.choose_first = false;
+        self.title_keyed = false;
+        let choosable = |i: &usize| !matches!(self.items[*i], Item::Header(_));
+        let file = (0..self.items.len()).find(|i| matches!(self.items[*i], Item::File(_)));
+        let row =
+            (0..self.items.len()).find(|i| choosable(i) && self.items[*i].section().is_none());
+        let first = file
+            .filter(|_| self.files_first)
+            .or(row)
+            .or_else(|| (0..self.items.len()).find(choosable));
+        if let Some(key) = first.and_then(|i| self.listed.key(i)).cloned() {
+            self.tree.0.list_mut().choose(key.clone());
+            self.auto_chosen = Some(key);
+        }
+    }
+
+    /// What `event` from the tree does: a fold, a row's action, a move.
+    fn action_of(&mut self, event: ListEvent<Key>) -> Option<PickerAction> {
+        let item = |key: &Key| self.listed.index_of(key).and_then(|i| self.items.get(i));
+        match event {
+            ListEvent::Toggled(key) => fold_of(item(&key)?),
+            ListEvent::Chosen(key) | ListEvent::Opened(key) => {
+                let action = item(&key)?.action()?;
+                // A folder folded by its row (the picker keeps the folds): it slides all the
+                // same.
+                if fold_of(item(&key)?).as_ref() == Some(&action) {
+                    let source = rows::of(&self.listed, (Some(&key), self.on_button.as_ref()));
+                    self.tree.0.folding(key.clone(), &source);
+                }
+                Some(action)
+            }
+            ListEvent::Dropped { from, into } => self.dropping().action(&from, &into),
+            _ => None,
+        }
+    }
+
+    /// What a drop decides from.
+    fn dropping(&self) -> drag::Dropping<'_> {
+        drag::Dropping { items: &self.items, groups: &self.groups, listed: &self.listed }
+    }
+
+    /// The row's button under `p` (a session's "Reopen", the history's "New group").
+    fn button_at(&self, p: Point) -> Option<PickerAction> {
+        if !self.list.contains(p) {
+            return None;
+        }
+        let (n, _, _) = self.tree.0.list().decoration_at(p)?;
+        let key = self.key_shown(n)?;
+        match key {
+            Key::Title(Section::Projects) => Some(PickerAction::NewGroup),
+            Key::Session(id) => Some(PickerAction::RestoreSession(id)),
+            _ => None,
+        }
+    }
+
+    /// The key of the row shown `n`th, as drawn last.
+    fn key_shown(&self, n: usize) -> Option<Key> {
+        let (rect, _) = self.tree.0.list().drawn().iter().find(|(_, m)| *m == n)?;
+        self.tree.0.key_at(rect.center(), &self.rows(None))
+    }
+
+    /// `p` is on the list: its rows or its scrollbar beside them.
+    fn reaches(&self, p: Point) -> bool {
+        self.list.contains(p) || self.tree.0.list().on_bar(p)
+    }
+
+    /// The key of the row under `p`, within the list.
+    fn key_at(&self, p: Point) -> Option<Key> {
+        if !self.list.contains(p) {
+            return None;
+        }
+        self.tree.0.key_at(p, &self.rows(None))
+    }
+
     /// Click: a row, the filter (its × empties it, else the caret put, a drag selecting),
     /// or (in the modal) outside it.
     pub fn hit(&mut self, p: Point) -> Option<PickerAction> {
-        self.press = None;
-        self.drag = None;
+        self.pressing = false;
         self.selecting = false;
         if self.query.hit(p) {
             match Control::press(&mut self.query, p, 1) {
                 Press::Held => self.selecting = true,
-                _ if self.query.take_cleared() => self.selected = 0,
+                _ if self.query.take_cleared() => self.choose_first = true,
                 _ => {}
             }
             return None;
         }
-        if self.new_group.is_some_and(|r| r.contains(p) && self.list.contains(p)) {
-            return Some(PickerAction::NewGroup);
+        if let Some(action) = self.button_at(p) {
+            return Some(action);
         }
-        if let Some(section) = self.fold_at(p) {
-            return Some(PickerAction::ToggleSection(section));
-        }
-        if let Some(id) = self.restore_at(p) {
-            return Some(PickerAction::RestoreSession(id));
-        }
-        if let Some(&(row, i)) =
-            self.rows.iter().find(|(r, _)| r.contains(p) && self.list.contains(p))
-        {
-            // A project or a group: a click or a drag, known on release.
-            if self.items.get(i).is_some_and(Item::draggable) {
-                self.selected = i;
-                self.press = Some((i, p));
+        if self.reaches(p) {
+            let chosen = self.tree.0.list().chosen().cloned();
+            // A project or a group (or the scrollbar): a click or a drag, known on release.
+            let held = self.tree.0.list().on_bar(p)
+                || matches!(self.key_at(p), Some(Key::Group(_) | Key::Project(_)));
+            let source = rows::of(&self.listed, (chosen.as_ref(), self.on_button.as_ref()));
+            if held {
+                self.pressing = self.tree.0.press(p, &source);
                 return None;
             }
-            // A past session's window: its chevron shows or hides its files, the rest of the
-            // row opens its project.
-            if let Some(Item::SessionWindow { session, index, count, .. }) = self.items.get(i)
-                && *count > 0
-                && p.x < row.min_x() + (sessions::CHEVRON_END * self.scale).round()
-            {
-                return Some(PickerAction::ToggleSessionWindow(*session, *index));
+            if let Some(event) = self.tree.0.click(p, &source) {
+                return self.action_of(event);
             }
-            return self.items.get(i).and_then(Item::action);
         }
         if self.modal.is_open() && self.modal.hit(p) == Some(ModalHit::Close) {
             return Some(PickerAction::Close);
@@ -706,47 +597,104 @@ impl ProjectsPicker {
     }
 
     pub fn hover(&mut self, p: Point) -> bool {
-        let hover =
-            self.rows.iter().find(|(r, _)| r.contains(p) && self.list.contains(p)).map(|(_, i)| *i);
+        let rows = self.reaches(p) && self.tree.0.hover(p);
+        let rows = rows || (!self.reaches(p) && self.tree.0.hover_out());
         let clear = Control::hover(&mut self.query, Some(p));
-        let new_group = self.new_group.is_some_and(|r| r.contains(p) && self.list.contains(p));
         let frame = self.modal.is_open() && self.modal.hover(p);
-        let restore = self.restore_at(p);
-        let fold = self.fold_at(p);
-        let changed = hover != self.hover
-            || clear
-            || new_group != self.new_group_hover
-            || restore != self.restore_hover
-            || fold != self.fold_hover;
-        self.restore_hover = restore;
-        self.fold_hover = fold;
-        self.hover = hover;
-        self.new_group_hover = new_group;
-        changed || frame
+        let on_button = self.button_at(p).and_then(|_| {
+            let (n, _, _) = self.tree.0.list().decoration_at(p)?;
+            self.key_shown(n)
+        });
+        let changed = on_button != self.on_button;
+        self.on_button = on_button;
+        rows || clear || changed || frame
     }
 
     pub fn over_clickable(&self, p: Point) -> bool {
         self.query.cursor(p) == Some(ui_components::ViewerCursor::Pointer)
-            || self.new_group.is_some_and(|r| r.contains(p) && self.list.contains(p))
-            || self.restore_at(p).is_some()
-            || self.fold_at(p).is_some()
-            || self.rows.iter().any(|(r, _)| r.contains(p) && self.list.contains(p))
+            || self.button_at(p).is_some()
+            || self.key_at(p).is_some_and(|k| !matches!(k, Key::Heading(_)))
     }
 
-    /// The section whose title is at `p` (the "New group" button on it aside).
-    fn fold_at(&self, p: Point) -> Option<Section> {
-        if !self.list.contains(p) || self.new_group.is_some_and(|r| r.contains(p)) {
+    /// The wheel over the list: never past its end.
+    pub fn scroll_by(&mut self, dy: f32) -> bool {
+        self.tree.0.list_mut().scroll(dy)
+    }
+
+    /// What's under `p`, for its right-click menu.
+    pub fn target_at(&self, p: Point) -> Option<PickerTarget> {
+        let key = self.key_at(p)?;
+        match self.items.get(self.listed.index_of(&key)?)? {
+            Item::HistoryHeader(_) => Some(PickerTarget::History),
+            Item::Project { project, current, .. } => {
+                Some(PickerTarget::Project { path: project.path.clone(), current: *current })
+            }
+            Item::Group { id, .. } => Some(PickerTarget::Group(*id)),
+            _ => None,
+        }
+    }
+
+    /// Where project `path`'s row was painted (snapshots point at it).
+    pub fn project_row(&self, path: &Path) -> Option<Rect> {
+        let source = self.rows(None);
+        let drawn = self.tree.0.list().drawn().iter().map(|(r, _)| *r);
+        drawn.into_iter().find(|r| match self.tree.0.key_at(r.center(), &source) {
+            Some(Key::Project(p)) => p == path,
+            Some(Key::Current) => {
+                let item = self.listed.index_of(&Key::Current).and_then(|i| self.items.get(i));
+                matches!(item, Some(Item::Project { project, .. }) if project.path == path)
+            }
+            _ => false,
+        })
+    }
+
+    /// A press on a project or a group waits to become a click or a drag (or one in the
+    /// filter selects while dragged).
+    pub fn pressed(&self) -> bool {
+        self.pressing || self.selecting
+    }
+
+    /// The mouse moved while pressed: the row is dragged (past a few pixels), over where it
+    /// would go. `true`: redraw.
+    pub fn drag(&mut self, p: Point) -> bool {
+        if self.selecting {
+            return Control::drag(&mut self.query, p);
+        }
+        if !self.pressing {
+            return false;
+        }
+        let Self { tree, listed, items, groups, on_button, .. } = self;
+        let dropping = drag::Dropping { items, groups, listed };
+        let source = rows::of(listed, (None, on_button.as_ref()));
+        tree.0.drag(p, &source, &|from, into| dropping.accepts(from, into))
+    }
+
+    /// The press ends: a click (the row's action) or a drop (a move).
+    pub fn release(&mut self) -> Option<PickerAction> {
+        self.selecting = false;
+        if !std::mem::take(&mut self.pressing) {
             return None;
         }
-        self.folds.iter().find(|(r, _)| r.contains(p)).map(|(_, s)| *s)
+        let chosen = self.tree.0.list().chosen().cloned();
+        let source = rows::of(&self.listed, (chosen.as_ref(), self.on_button.as_ref()));
+        let event = self.tree.0.release(&source).event?;
+        self.action_of(event)
     }
+}
 
-    /// The wheel over the list: never past its end (momentum scrolling doesn't draw a frame
-    /// past it and then snap back: jitter).
-    pub fn scroll_by(&mut self, dy: f32) -> bool {
-        self.scroll.scroll_by(dy)
+/// The fold `item`'s folder makes (a group's, a session's or its window's, a section's).
+fn fold_of(item: &Item) -> Option<PickerAction> {
+    match item {
+        Item::Group { id, .. } => Some(PickerAction::ToggleGroup(*id)),
+        Item::Session { id, .. } => Some(PickerAction::ToggleSession(*id)),
+        Item::SessionWindow { session, index, count, .. } if *count > 0 => {
+            Some(PickerAction::ToggleSessionWindow(*session, *index))
+        }
+        _ => item.section().map(PickerAction::ToggleSection),
     }
+}
 
+impl ProjectsPicker {
     /// The filter field, at the top of `area` (with × when it has text); returns it.
     fn paint_filter(&mut self, area: Rect, pen: &mut ui_components::ds::ScenePen<'_, '_>) -> Rect {
         let ui_components::ds::ScenePen { scene, text, icons, ds: ctx } = pen.lend();

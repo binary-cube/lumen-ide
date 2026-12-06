@@ -1,180 +1,123 @@
-//! Dragging in the list: a project onto a group (or out of one), a group into another; where it
-//! lands, the list scrolled at its edges.
+//! Dragging in the list, as the shared tree drags (a row pressed, moved, dropped into a
+//! folder or between two rows; the list scrolled at its edges): what may go where, and the
+//! move a drop is.
+//!
+//! - a project goes into a group (anywhere on its row; the history's title or a top-level
+//!   row: the recent group), or between two projects of a group (never placed in the recent group:
+//!   it's kept by opening);
+//! - a group goes into another (its middle), before or after it (its top or bottom quarter),
+//!   or the top (the history's title); never onto itself, into its subgroups or the recent
+//!   group.
 
+use super::rows::Key;
 use super::*;
 
-impl ProjectsPicker {
-    /// The scrolling a drag near the list's top (negative) or bottom edge asks for, in
-    /// pixels per second: faster closer to the edge (or past it).
-    pub(super) fn edge_speed(&self) -> f32 {
-        let Some(drag) = &self.drag else { return 0.0 };
-        let scale = self.scale.max(1.0);
-        let zone = EDGE * scale;
-        let above = drag.at.y - self.list.min_y();
-        let below = self.list.max_y() - drag.at.y;
-        let speed = |distance: f32| (1.0 - distance.max(0.0) / zone) * EDGE_SPEED * scale;
-        if above < zone && self.scroll.offset() > 0.0 {
-            -speed(above)
-        } else if below < zone && self.scroll.offset() < self.scroll.max() {
-            speed(below)
-        } else {
-            0.0
-        }
+/// What a drop decides from: the items, the groups and where each row's item is.
+pub(super) struct Dropping<'a> {
+    pub(super) items: &'a [Item],
+    pub(super) groups: &'a [Group],
+    pub(super) listed: &'a rows::Listed,
+}
+
+impl Dropping<'_> {
+    /// The item of the row of `key`.
+    fn item(&self, key: &Key) -> Option<&Item> {
+        self.items.get(self.listed.index_of(key)?)
     }
 
-    /// What's under `p`, for its right-click menu.
-    pub fn target_at(&self, p: Point) -> Option<PickerTarget> {
-        if !self.list.contains(p) {
-            return None;
-        }
-        if self.history.is_some_and(|r| r.contains(p)) {
-            return Some(PickerTarget::History);
-        }
-        let (_, i) = self.rows.iter().find(|(r, _)| r.contains(p))?;
-        match self.items.get(*i)? {
-            Item::Project { project, current, .. } => {
-                Some(PickerTarget::Project { path: project.path.clone(), current: *current })
-            }
-            Item::Group { id, .. } => Some(PickerTarget::Group(*id)),
+    /// `from` dropped `into` is a move.
+    pub(super) fn accepts(&self, from: &Key, into: &DropInto<Key>) -> bool {
+        self.action(from, into).is_some()
+    }
+
+    /// The move `from` dropped `into` is (`None`: it can't go there).
+    pub(super) fn action(&self, from: &Key, into: &DropInto<Key>) -> Option<PickerAction> {
+        match from {
+            Key::Project(path) => self.project_to(path, into),
+            Key::Group(id) => self.group_to(*id, into),
             _ => None,
         }
     }
 
-    /// Where project `path`'s row was painted (snapshots point at it).
-    pub fn project_row(&self, path: &std::path::Path) -> Option<Rect> {
-        let at = self
-            .items
-            .iter()
-            .position(|i| matches!(i, Item::Project { project, .. } if project.path == path))?;
-        self.rows.iter().find(|(_, i)| *i == at).map(|(r, _)| *r)
-    }
-
-    /// A press on a project or a group waits to become a click or a drag (or one in the
-    /// filter selects while dragged).
-    pub fn pressed(&self) -> bool {
-        self.press.is_some() || self.selecting
-    }
-
-    /// The mouse moved while pressed: the row is dragged (past a few pixels), over where it
-    /// would go. `true`: redraw.
-    pub fn drag(&mut self, p: Point) -> bool {
-        if self.selecting {
-            return Control::drag(&mut self.query, p);
-        }
-        let Some((item, start)) = self.press else { return false };
-        let moved = (p.x - start.x).abs().max((p.y - start.y).abs());
-        if self.drag.is_none() && moved < DRAG_START * self.scale.max(1.0) {
-            return false;
-        }
-        let drop = self.drop_target(item, p);
-        self.drag = Some(Drag { item, at: p, drop });
-        true
-    }
-
-    /// The press ends: a click (the row's action) or a drop (a move).
-    pub fn release(&mut self) -> Option<PickerAction> {
-        self.selecting = false;
-        let (item, _) = self.press.take()?;
-        self.edge_step = None;
-        match self.drag.take() {
-            Some(drag) => drag.drop.map(|d| d.action),
-            None => self.items.get(item).and_then(Item::action),
-        }
-    }
-
-    /// Where item `item` dropped at `p` goes:
-    /// - a project: into a group (its row, or the title: the recent group), or between two
-    ///   projects of a group (before the upper half's, after the lower half's), never in
-    ///   the recent group (always by opening);
-    /// - a group: into another (its middle), before or after it (its top or bottom
-    ///   quarter; collapsed, else into), or the top (the title); never into itself, its
-    ///   subgroups or the recent group.
-    pub(super) fn drop_target(&self, item: usize, p: Point) -> Option<Drop> {
-        if !self.list.contains(p) {
-            return None;
-        }
-        let dragged = self.items.get(item)?;
-        if self.history.is_some_and(|r| r.contains(p)) {
-            let action = match dragged {
-                Item::Project { project, .. } => PickerAction::MoveProject {
-                    path: project.path.clone(),
-                    into: RECENT,
-                    place: Place::Anywhere,
-                },
-                Item::Group { id, .. } => {
-                    PickerAction::MoveGroup { id: *id, parent: None, before: None }
-                }
-                _ => return None,
-            };
-            return Some(Drop { action, mark: Mark::Header });
-        }
-        let &(r, i) = self.rows.iter().find(|(r, _)| r.contains(p))?;
-        let rel = (p.y - r.min_y()) / r.size.height.max(1.0);
-        let px = |v: f32| v * self.scale.max(1.0);
-        let line = |y: f32| Mark::Line { x: r.min_x() + px(10.0), y };
-        match (dragged, self.items.get(i)?) {
-            (Item::Project { project, .. }, Item::Group { id, .. }) => Some(Drop {
-                action: PickerAction::MoveProject {
-                    path: project.path.clone(),
-                    into: *id,
-                    place: Place::Anywhere,
-                },
-                mark: Mark::Row(i),
-            }),
-            (
-                Item::Project { project, .. },
-                Item::Project { project: over, group: Some(g), .. },
-            ) => {
-                let path = project.path.clone();
+    /// Where project `path` dropped `into` goes.
+    fn project_to(&self, path: &Path, into: &DropInto<Key>) -> Option<PickerAction> {
+        let moved = |into: GroupId, place: Place| {
+            Some(PickerAction::MoveProject { path: path.to_path_buf(), into, place })
+        };
+        match into {
+            DropInto::Folder(Key::Group(g)) => moved(*g, Place::Anywhere),
+            DropInto::Folder(Key::Title(Section::Projects)) | DropInto::Top => {
+                moved(RECENT, Place::Anywhere)
+            }
+            // A group's or the history title's edge: into it all the same (a project has no
+            // place among groups).
+            DropInto::Before(Key::Group(g)) | DropInto::After(Key::Group(g)) => {
+                moved(*g, Place::Anywhere)
+            }
+            DropInto::Before(Key::Title(Section::Projects))
+            | DropInto::After(Key::Title(Section::Projects)) => moved(RECENT, Place::Anywhere),
+            DropInto::Before(over) | DropInto::After(over) => {
+                let Some(Item::Project { project, group: Some(g), .. }) = self.item(over) else {
+                    return None;
+                };
                 if *g == RECENT {
-                    let row = self.group_row(RECENT)?;
-                    let action =
-                        PickerAction::MoveProject { path, into: RECENT, place: Place::Anywhere };
-                    return Some(Drop { action, mark: Mark::Row(row) });
+                    return moved(RECENT, Place::Anywhere);
                 }
-                if over.path == path {
+                if project.path == path {
                     return None;
                 }
-                let (place, y) = if rel < 0.5 {
-                    (Place::Before(over.path.clone()), r.min_y())
-                } else {
-                    let next = self.next_project(i, &path);
-                    (next.map_or(Place::End, Place::Before), r.max_y())
+                let place = match into {
+                    DropInto::Before(_) => Place::Before(project.path.clone()),
+                    _ => self.next_project(over, path).map_or(Place::End, Place::Before),
                 };
-                let action = PickerAction::MoveProject { path, into: *g, place };
-                Some(Drop { action, mark: line(y) })
+                moved(*g, place)
             }
-            (Item::Group { id, .. }, Item::Group { id: over, collapsed, .. }) => {
-                if self.within(*over, *id) {
-                    return None;
-                }
-                let parent = self.groups.iter().find(|g| g.id == *over).and_then(|g| g.parent);
-                let fixed = *over == RECENT;
-                let (parent, before, mark) = if rel < 0.25 {
-                    (parent, Some(*over), line(r.min_y()))
-                } else if fixed || (rel > 0.75 && *collapsed) {
-                    let y = self.subtree_bottom(i).unwrap_or(r.max_y());
-                    (
-                        parent,
-                        self.next_sibling(*over, *id),
-                        Mark::Line { x: r.min_x() + px(10.0), y },
-                    )
-                } else {
-                    (Some(*over), None, Mark::Row(i))
-                };
-                Some(Drop { action: PickerAction::MoveGroup { id: *id, parent, before }, mark })
+            DropInto::Folder(_) => None,
+        }
+    }
+
+    /// Where group `id` dropped `into` goes.
+    fn group_to(&self, id: GroupId, into: &DropInto<Key>) -> Option<PickerAction> {
+        let moved = |parent: Option<GroupId>, before: Option<GroupId>| {
+            Some(PickerAction::MoveGroup { id, parent, before })
+        };
+        match into {
+            // Never onto itself.
+            DropInto::Folder(Key::Group(over))
+            | DropInto::Before(Key::Group(over))
+            | DropInto::After(Key::Group(over))
+                if *over == id =>
+            {
+                None
+            }
+            DropInto::Folder(Key::Title(Section::Projects))
+            | DropInto::Before(Key::Title(Section::Projects))
+            | DropInto::After(Key::Title(Section::Projects))
+            | DropInto::Top => moved(None, None),
+            // The recent group takes no subgroups: after it.
+            DropInto::Folder(Key::Group(RECENT)) => moved(None, self.next_sibling(RECENT, id)),
+            DropInto::Folder(Key::Group(over)) if !self.within(*over, id) => {
+                moved(Some(*over), None)
+            }
+            DropInto::Before(Key::Group(over)) if !self.within(*over, id) => {
+                moved(self.parent_of(*over), Some(*over))
+            }
+            DropInto::After(Key::Group(over)) if !self.within(*over, id) => {
+                moved(self.parent_of(*over), self.next_sibling(*over, id))
             }
             _ => None,
         }
     }
 
-    /// The row of group `id`'s item.
-    pub(super) fn group_row(&self, id: GroupId) -> Option<usize> {
-        self.items.iter().position(|i| matches!(i, Item::Group { id: g, .. } if *g == id))
+    /// Group `id`'s parent.
+    fn parent_of(&self, id: GroupId) -> Option<GroupId> {
+        self.groups.iter().find(|g| g.id == id).and_then(|g| g.parent)
     }
 
-    /// The project shown after row `i` in its group (`skip`, the one dragged, isn't one).
-    pub(super) fn next_project(&self, i: usize, skip: &Path) -> Option<PathBuf> {
+    /// The project shown after the row of `over` in its group (`skip`, the one dragged,
+    /// isn't one).
+    fn next_project(&self, over: &Key, skip: &Path) -> Option<PathBuf> {
+        let i = self.listed.index_of(over)?;
         let Some(Item::Project { group, .. }) = self.items.get(i) else { return None };
         self.items[i + 1..]
             .iter()
@@ -187,49 +130,22 @@ impl ProjectsPicker {
     }
 
     /// The sibling after group `id` (`skip`, the one dragged, isn't one).
-    pub(super) fn next_sibling(&self, id: GroupId, skip: GroupId) -> Option<GroupId> {
-        let parent = self.groups.iter().find(|g| g.id == id)?.parent;
+    fn next_sibling(&self, id: GroupId, skip: GroupId) -> Option<GroupId> {
+        let parent = self.parent_of(id);
         let at = self.groups.iter().position(|g| g.id == id)?;
         self.groups[at + 1..].iter().find(|g| g.parent == parent && g.id != skip).map(|g| g.id)
     }
 
-    /// The bottom of the last row shown inside group row `i` (expanded).
-    pub(super) fn subtree_bottom(&self, i: usize) -> Option<f32> {
-        let Some(Item::Group { depth, .. }) = self.items.get(i) else { return None };
-        let inside = |item: &Item| match item {
-            Item::Group { depth: d, .. } | Item::Project { depth: d, group: Some(_), .. } => {
-                *d > *depth
-            }
-            _ => false,
-        };
-        let last = i + self.items[i + 1..].iter().take_while(|item| inside(item)).count();
-        (last > i).then(|| self.rows.iter().find(|(_, j)| *j == last).map(|(r, _)| r.max_y()))?
-    }
-
     /// `group` is `ancestor` or inside it.
-    pub(super) fn within(&self, group: GroupId, ancestor: GroupId) -> bool {
+    fn within(&self, group: GroupId, ancestor: GroupId) -> bool {
         let mut at = Some(group);
         for _ in 0..=self.groups.len() {
             match at {
                 Some(g) if g == ancestor => return true,
-                Some(g) => at = self.groups.iter().find(|x| x.id == g).and_then(|x| x.parent),
+                Some(g) => at = self.parent_of(g),
                 None => return false,
             }
         }
         false
-    }
-
-    /// A drag held near the list's edge scrolls it, by the time since the last step.
-    pub(super) fn scroll_at_edge(&mut self) {
-        let speed = self.edge_speed();
-        if speed == 0.0 {
-            self.edge_step = None;
-            return;
-        }
-        let now = kernel::time::now();
-        // At most a frame's worth after a pause (the first step waits for the next frame).
-        let dt = self.edge_step.map_or(0.0, |t| now.duration_since(t).as_secs_f32().min(0.05));
-        self.edge_step = Some(now);
-        self.scroll.scroll_by(speed * dt);
     }
 }

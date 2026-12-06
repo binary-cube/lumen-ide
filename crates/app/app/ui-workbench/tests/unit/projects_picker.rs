@@ -38,13 +38,36 @@ fn paint_in(picker: &mut ProjectsPicker, recent: &RecentList, height: f32) {
     let palette = Palette::dark();
     let ctx = Ctx::new(&palette, 1.0);
     let painter = Painter {
-        text: &mut TextSystem::new(),
+        text: &mut text_layout::TextSystem::new(),
         scene: &mut Scene::default(),
         palette: &palette,
-        icons: &Icons::builtin(),
+        icons: &icons::Icons::builtin(),
     };
     picker.rebuild(None, recent);
     picker.paint_content(Rect::new((0.0, 0.0), (800.0, height)), painter, &ctx);
+}
+
+/// The list painted as made last (the caller listed it), tall enough for every row.
+fn paint_listed(picker: &mut ProjectsPicker) {
+    let palette = Palette::dark();
+    let ctx = Ctx::new(&palette, 1.0);
+    let painter = Painter {
+        text: &mut text_layout::TextSystem::new(),
+        scene: &mut Scene::default(),
+        palette: &palette,
+        icons: &icons::Icons::builtin(),
+    };
+    picker.paint_content(Rect::new((0.0, 0.0), (800.0, 2000.0)), painter, &ctx);
+}
+
+/// The list painted until its rows stop moving (a fold slides), then once more: a slide
+/// may end between a frame and the question, that frame drawn halfway.
+fn settle(picker: &mut ProjectsPicker, recent: &RecentList) {
+    kernel::eventually::surely("the rows settle", std::time::Duration::from_secs(2), || {
+        paint(picker, recent);
+        !picker.is_animating()
+    });
+    paint(picker, recent);
 }
 
 /// A point at `part` of row `r`'s height.
@@ -80,12 +103,42 @@ fn tree(picker: &ProjectsPicker) -> Vec<(usize, String)> {
 
 fn row_of(picker: &ProjectsPicker, name: &str) -> Rect {
     let at = picker.items.iter().position(|i| match i {
-        Item::Group { name: n, .. } => n == name,
+        Item::Group { name: n, .. } => group_name(n) == name,
         Item::Project { project, .. } => project.name == name,
         _ => false,
     });
-    let found = picker.rows.iter().find(|(_, i)| Some(*i) == at).map(|(r, _)| *r);
-    found.unwrap_or_else(|| panic!("no row for {name}"))
+    at.and_then(|i| rect_of(picker, i)).unwrap_or_else(|| panic!("no row for {name}"))
+}
+
+/// Where item `i`'s row was drawn.
+fn rect_of(picker: &ProjectsPicker, i: usize) -> Option<Rect> {
+    let key = picker.listed.key(i)?;
+    let source = picker.rows(None);
+    let drawn = picker.tree.0.list().drawn().iter().map(|(r, _)| *r);
+    drawn.into_iter().find(|r| picker.tree.0.key_at(r.center(), &source).as_ref() == Some(key))
+}
+
+/// The first item `is` says, its row as drawn.
+fn row_where(picker: &ProjectsPicker, is: fn(&Item) -> bool) -> Rect {
+    let i = picker.items.iter().position(is).expect("no such item");
+    rect_of(picker, i).expect("not drawn")
+}
+
+/// The button drawn on the first row whose item `is` says.
+fn button_on(picker: &ProjectsPicker, is: fn(&Item) -> bool) -> Rect {
+    let i = picker.items.iter().position(is).expect("no such item");
+    let key = picker.listed.key(i).cloned();
+    let drawn = picker.tree.0.list().decorations_drawn().iter();
+    let found = drawn.into_iter().find(|(_, n, _)| picker.key_shown(*n) == key);
+    found.map(|(r, ..)| *r).expect("no button")
+}
+
+/// The row of the first item `is` says chosen (not by the keys).
+fn choose(picker: &mut ProjectsPicker, is: fn(&Item) -> bool) {
+    let i = picker.items.iter().position(is).expect("no such item");
+    let key = picker.listed.key(i).cloned().expect("listed");
+    picker.tree.0.list_mut().choose(key);
+    picker.title_keyed = false;
 }
 
 fn center(r: Rect) -> Point {
@@ -142,7 +195,7 @@ fn dragging_a_project_into_a_group_or_between_two() {
     let to = center(row_of(&picker, "Inner"));
     assert_eq!(drop_on(&mut picker, "c", to), moved("/w/c", inner, Place::Anywhere));
     // Onto the history's title: the recent group.
-    let to = center(picker.history.unwrap_or_default());
+    let to = center(row_where(&picker, |i| matches!(i, Item::HistoryHeader(_))));
     assert_eq!(drop_on(&mut picker, "a", to), moved("/w/a", RECENT, Place::Anywhere));
     // The upper half of a project: before it; the lower half: before the next one, or at
     // the end.
@@ -203,7 +256,7 @@ fn a_drag_near_an_edge_scrolls_the_list() {
     paint_in(&mut picker, &recent, 400.0);
     std::thread::sleep(std::time::Duration::from_millis(30));
     paint_in(&mut picker, &recent, 400.0);
-    assert!(picker.scroll.offset() > 0.0);
+    assert!(picker.tree.0.list().offset() > 0.0);
     // Away from the edges, it stops.
     picker.drag(Point::new(200.0, picker.list.min_y() + picker.list.size.height / 2.0));
     assert!(!picker.is_animating());
@@ -241,10 +294,10 @@ fn right_click_targets() {
         picker.target_at(center(row_of(&picker, "b"))),
         Some(PickerTarget::Project { path: PathBuf::from("/w/b"), current: false })
     );
-    let title = picker.history.unwrap_or_default();
-    let corner = Point::new(title.min_x() + 4.0, title.min_y() + 4.0);
+    let title = row_where(&picker, |i| matches!(i, Item::HistoryHeader(_)));
+    let corner = Point::new(title.min_x() + 4.0, title.max_y() - 4.0);
     assert_eq!(picker.target_at(corner), Some(PickerTarget::History));
-    let button = picker.new_group.unwrap_or_default();
+    let button = button_on(&picker, |i| matches!(i, Item::HistoryHeader(_)));
     assert_eq!(picker.hit(center(button)), Some(PickerAction::NewGroup));
 }
 
@@ -334,15 +387,11 @@ fn past_sessions_show_as_a_collapsed_tree_that_expands_and_reopens() {
     };
     assert_eq!(picker.items.iter().filter(|i| sessions()(i)).count(), 2, "collapsed at first");
     // A click on the session's row expands it (its windows below).
-    let (row, _) = *picker
-        .rows
-        .iter()
-        .find(|(_, i)| matches!(picker.items[*i], Item::Session { id: 1, .. }))
-        .unwrap();
+    let row = row_where(&picker, |i| matches!(i, Item::Session { id: 1, .. }));
     let action = picker.hit(center(row)).expect("a session's row");
     assert_eq!(action, PickerAction::ToggleSession(1));
     assert!(action.keeps_open() && picker.toggle_fold(&action));
-    paint(&mut picker, &recent);
+    settle(&mut picker, &recent);
     let windows: Vec<&Item> =
         picker.items.iter().filter(|i| matches!(i, Item::SessionWindow { .. })).collect();
     assert_eq!(windows.len(), 2);
@@ -351,22 +400,18 @@ fn past_sessions_show_as_a_collapsed_tree_that_expands_and_reopens() {
         picker.items.iter().find(|i| matches!(i, Item::SessionWindow { index: 1, .. })).unwrap();
     assert_eq!(alone.action(), None);
     // A project's window: its row opens the project, its chevron shows its files.
-    let (shop, _) = *picker
-        .rows
-        .iter()
-        .find(|(_, i)| matches!(picker.items[*i], Item::SessionWindow { index: 0, .. }))
-        .unwrap();
+    let shop = row_where(&picker, |i| matches!(i, Item::SessionWindow { index: 0, .. }));
     assert_eq!(picker.hit(center(shop)), Some(PickerAction::OpenRecent(PathBuf::from("/w/shop"))));
-    let chevron = Point::new(shop.min_x() + 18.0, center(shop).y);
+    // Its chevron: past the list's padding, one level in.
+    let chevron = Point::new(shop.min_x() + 14.0 + 28.0 + 6.0, center(shop).y);
     let action = picker.hit(chevron).expect("its chevron");
     assert_eq!(action, PickerAction::ToggleSessionWindow(1, 0));
     assert!(picker.toggle_fold(&action));
-    paint(&mut picker, &recent);
+    settle(&mut picker, &recent);
     let file = picker.items.iter().find(|i| matches!(i, Item::SessionFile(_))).unwrap();
     assert_eq!(file.action(), Some(PickerAction::OpenPath(PathBuf::from("/w/shop/a.php"))));
     // Its "Reopen" button.
-    let (button, id) = picker.restore_buttons[0];
-    assert_eq!(id, 1);
+    let button = button_on(&picker, |i| matches!(i, Item::Session { id: 1, .. }));
     assert_eq!(picker.hit(center(button)), Some(PickerAction::RestoreSession(1)));
     assert!(!PickerAction::RestoreSession(1).keeps_open());
 }
@@ -387,28 +432,22 @@ fn arrows_fold_a_past_session_and_its_windows() {
     recent.sessions = sample_sessions();
     let mut picker = ProjectsPicker::default();
     paint(&mut picker, &recent);
-    picker.selected =
-        picker.items.iter().position(|i| matches!(i, Item::Session { id: 1, .. })).unwrap();
+    choose(&mut picker, |i| matches!(i, Item::Session { id: 1, .. }));
     assert!(picker.fold_selected_session(false), "→ expands");
     paint(&mut picker, &recent);
     assert!(picker.items.iter().any(|i| matches!(i, Item::SessionWindow { .. })));
     assert!(picker.fold_selected_session(false), "→ again: stays expanded");
     paint(&mut picker, &recent);
     assert!(picker.items.iter().any(|i| matches!(i, Item::SessionWindow { .. })));
-    picker.selected = picker
-        .items
-        .iter()
-        .position(|i| matches!(i, Item::SessionWindow { index: 0, .. }))
-        .unwrap();
+    choose(&mut picker, |i| matches!(i, Item::SessionWindow { index: 0, .. }));
     assert!(picker.fold_selected_session(false));
     paint(&mut picker, &recent);
     assert!(picker.items.iter().any(|i| matches!(i, Item::SessionFile(_))), "its files");
-    picker.selected =
-        picker.items.iter().position(|i| matches!(i, Item::Session { id: 1, .. })).unwrap();
+    choose(&mut picker, |i| matches!(i, Item::Session { id: 1, .. }));
     assert!(picker.fold_selected_session(true), "← collapses");
     paint(&mut picker, &recent);
     assert!(!picker.items.iter().any(|i| matches!(i, Item::SessionWindow { .. })));
-    picker.selected = picker.items.iter().position(|i| matches!(i, Item::Action { .. })).unwrap();
+    choose(&mut picker, |i| matches!(i, Item::Action { .. }));
     assert!(!picker.fold_selected_session(true), "not a session: the key goes on");
 }
 
@@ -450,7 +489,8 @@ fn a_section_title_folds_and_opens_its_section() {
     let mut picker = ProjectsPicker::default();
     paint(&mut picker, &recent);
     let title = |picker: &ProjectsPicker, section: Section| {
-        picker.folds.iter().find(|(_, s)| *s == section).map(|(r, _)| *r).unwrap()
+        let i = picker.items.iter().position(|i| i.section() == Some(section)).unwrap();
+        rect_of(picker, i).unwrap()
     };
     let count = |picker: &ProjectsPicker, f: fn(&Item) -> bool| {
         picker.items.iter().filter(|i| f(i)).count()
@@ -459,7 +499,7 @@ fn a_section_title_folds_and_opens_its_section() {
     let is_project = |i: &Item| matches!(i, Item::Project { .. } | Item::Group { .. });
     assert_eq!(count(&picker, is_session), 2);
     let sessions = title(&picker, Section::Sessions);
-    let action = picker.hit(Point::new(sessions.min_x() + 40.0, sessions.min_y() + 4.0));
+    let action = picker.hit(Point::new(sessions.min_x() + 40.0, sessions.max_y() - 6.0));
     assert_eq!(action, Some(PickerAction::ToggleSection(Section::Sessions)));
     let action = action.unwrap();
     assert!(action.keeps_open() && picker.toggle_fold(&action));
@@ -467,11 +507,11 @@ fn a_section_title_folds_and_opens_its_section() {
     assert_eq!(count(&picker, is_session), 0, "folded");
     assert!(picker.items.iter().any(|i| matches!(i, Item::FoldHeader(_, Section::Sessions))));
     // The projects' history: folded by its title, "New group" still its own.
-    let new_group = picker.new_group.unwrap();
+    let new_group = button_on(&picker, |i| matches!(i, Item::HistoryHeader(_)));
     let at = Point::new(new_group.min_x() + 4.0, new_group.min_y() + 4.0);
     assert_eq!(picker.hit(at), Some(PickerAction::NewGroup));
     let history = title(&picker, Section::Projects);
-    let action = picker.hit(Point::new(history.min_x() + 40.0, history.min_y() + 4.0)).unwrap();
+    let action = picker.hit(Point::new(history.min_x() + 40.0, history.max_y() - 6.0)).unwrap();
     assert!(picker.toggle_fold(&action));
     paint(&mut picker, &recent);
     assert_eq!(count(&picker, is_project), 0, "folded");
@@ -489,8 +529,7 @@ fn the_keys_reach_a_section_s_title() {
     let mut picker = ProjectsPicker::default();
     paint(&mut picker, &recent);
     assert_eq!(picker.selected_section(), None, "a row first, not a title");
-    let first_session = picker.items.iter().position(|i| matches!(i, Item::Session { .. }));
-    picker.selected = first_session.unwrap();
+    choose(&mut picker, |i| matches!(i, Item::Session { .. }));
     picker.step(-1);
     assert_eq!(picker.selected_section(), Some(Section::Sessions), "↑ from its first row");
     let action = picker.confirm();
@@ -505,12 +544,136 @@ fn the_keys_reach_a_section_s_title() {
     }
     assert_eq!(picker.confirm(), Some(PickerAction::ToggleSection(Section::Projects)));
     // Landed on by rows moving under the kept index (not by the keys): a row instead.
-    let history_title =
-        picker.items.iter().position(|i| matches!(i, Item::HistoryHeader(_))).unwrap();
     picker.step(1);
-    picker.selected = history_title;
+    choose(&mut picker, |i| matches!(i, Item::HistoryHeader(_)));
     paint(&mut picker, &recent);
     assert_eq!(picker.selected_section(), None, "never left on a title by itself");
     // Their keys, as saved.
     assert_eq!(Section::ALL.map(Section::key), ["sessions", "projects"]);
+}
+
+/// ↑ on the first row goes round to the last, ↓ on the last back to the first.
+#[test]
+fn the_arrows_go_round_the_list() {
+    let (recent, ..) = sample();
+    let mut picker = ProjectsPicker::default();
+    paint(&mut picker, &recent);
+    let first = picker.tree.0.list().chosen().cloned();
+    assert_eq!(first, Some(Key::Action(0)), "the first row");
+    picker.step(-1);
+    let last = picker.tree.0.list().chosen().cloned();
+    assert_eq!(last, Some(Key::Project(PathBuf::from("/w/d"))), "↑ from the top: the end");
+    picker.step(1);
+    let top = picker.tree.0.list().chosen().cloned();
+    assert_eq!(top, first, "↓ from the end: the top");
+}
+
+/// A list longer than its room: its scrollbar goes in its lane right of the rows (never over
+/// them), and its thumb dragged scrolls the list.
+#[test]
+fn the_scrollbar_goes_beside_the_rows_and_drags() {
+    let paths: Vec<String> = (0..20).map(|i| format!("/w/p{i}")).collect();
+    let model = RecentProjects::of(paths.iter().map(PathBuf::from).collect());
+    let projects = paths.iter().map(|p| project(p)).collect();
+    let recent = RecentList { model, projects, sessions: Vec::new() };
+    let mut picker = ProjectsPicker::default();
+    paint_in(&mut picker, &recent, 400.0);
+    let rows = picker.list;
+    let on_bar = Point::new(rows.max_x() + 7.0, rows.min_y() + 20.0);
+    assert!(picker.tree.0.list().on_bar(on_bar), "in its lane, right of the rows");
+    assert!(!picker.tree.0.list().on_bar(Point::new(rows.max_x() - 4.0, on_bar.y)));
+    // Hidden at rest, it shows once the list scrolls (the wheel, as a user's).
+    picker.scroll_by(4.0);
+    paint_in(&mut picker, &recent, 400.0);
+    picker.hover(on_bar);
+    assert_eq!(picker.hit(on_bar), None);
+    assert!(picker.pressed(), "its thumb held");
+    let before = picker.tree.0.list().offset();
+    picker.drag(Point::new(on_bar.x, on_bar.y + 120.0));
+    picker.release();
+    assert!(picker.tree.0.list().offset() > before, "dragged: scrolled further");
+}
+
+/// A project dropped on a group's top or bottom edge goes into it (a project has no place
+/// among groups), on the history title's edge into the recent group.
+#[test]
+fn a_project_dropped_on_a_group_s_edge_goes_into_it() {
+    let (recent, clients, _) = sample();
+    let mut picker = ProjectsPicker::default();
+    paint(&mut picker, &recent);
+    let row = row_of(&picker, "Clients");
+    assert_eq!(drop_on(&mut picker, "c", at(row, 0.1)), moved("/w/c", clients, Place::Anywhere));
+    let title = row_where(&picker, |i| matches!(i, Item::HistoryHeader(_)));
+    assert_eq!(drop_on(&mut picker, "a", at(title, 0.9)), moved("/w/a", RECENT, Place::Anywhere));
+}
+
+/// A group dropped on its own row moves nowhere (the recent group too).
+#[test]
+fn a_group_dropped_on_itself_stays() {
+    let (recent, ..) = sample();
+    let mut picker = ProjectsPicker::default();
+    paint(&mut picker, &recent);
+    let name = i18n::t("home.recent_group");
+    let row = row_of(&picker, &name);
+    for part in [0.1, 0.9] {
+        assert_eq!(drop_on(&mut picker, &name, at(row, part)), None, "at {part}");
+    }
+    // Dragged away, then back onto its middle.
+    picker.hit(center(row));
+    picker.drag(at(row_of(&picker, "c"), 0.5));
+    picker.drag(center(row));
+    assert_eq!(picker.release(), None, "back on its middle");
+}
+
+/// Filtering an open project's files: the files found after the first listing take the
+/// choice made by itself, so ↵ opens the first one; a row the keys chose stays.
+#[test]
+fn the_first_file_found_is_chosen_when_the_files_arrive() {
+    let found = HomeFile {
+        name: "file.php".into(),
+        detail: String::new(),
+        path: PathBuf::from("/w/file.php"),
+        icon: None,
+    };
+    let mut picker = ProjectsPicker::default();
+    picker.type_text("file");
+    picker.rebuild_project(&[], true);
+    paint_listed(&mut picker);
+    assert!(matches!(picker.tree.0.list().chosen(), Some(Key::Action(_))), "an action first");
+    picker.rebuild_project(std::slice::from_ref(&found), true);
+    paint_listed(&mut picker);
+    assert_eq!(picker.confirm(), Some(PickerAction::OpenPath(found.path.clone())));
+    // Chosen by the keys: kept.
+    picker.step(-1);
+    let keyed = picker.tree.0.list().chosen().cloned();
+    picker.rebuild_project(std::slice::from_ref(&found), true);
+    paint_listed(&mut picker);
+    assert_eq!(picker.tree.0.list().chosen().cloned(), keyed);
+}
+
+/// The current project's row is found wherever the keys are.
+#[test]
+fn the_current_project_s_row_is_found_wherever_the_keys_are() {
+    let (recent, ..) = sample();
+    let mut picker = ProjectsPicker::default();
+    picker.rebuild(Some(&project("/w/c")), &recent);
+    paint_listed(&mut picker);
+    choose(&mut picker, |i| matches!(i, Item::Action { .. }));
+    assert!(picker.project_row(Path::new("/w/c")).is_some());
+}
+
+/// A past session's file is known by its place in its window: rows listed above it never
+/// change its key.
+#[test]
+fn a_session_s_file_is_keyed_by_its_place_in_its_window() {
+    let (mut recent, ..) = sample();
+    recent.sessions = sample_sessions();
+    let mut picker = ProjectsPicker::default();
+    paint(&mut picker, &recent);
+    assert!(picker.toggle_fold(&PickerAction::ToggleSession(1)));
+    paint(&mut picker, &recent);
+    assert!(picker.toggle_fold(&PickerAction::ToggleSessionWindow(1, 0)));
+    paint(&mut picker, &recent);
+    let i = picker.items.iter().position(|i| matches!(i, Item::SessionFile(_))).unwrap();
+    assert_eq!(picker.listed.key(i), Some(&Key::SessionFile(1, 0, 0)));
 }
