@@ -442,6 +442,13 @@ impl<K: Clone + Eq + Hash> TreeView<K> {
         self.shown.len()
     }
 
+    /// Where node `key` is among the rows shown (`None`: in a closed folder, or no such
+    /// node): an owner placing something by it (the row lit, scrolled to by its own offset).
+    pub fn place<S: TreeSource<Key = K> + ?Sized>(&mut self, key: &K, source: &S) -> Option<usize> {
+        self.follow(source);
+        self.shown.iter().position(|&i| source.is_key(i, key))
+    }
+
     /// Drawn in `bounds`.
     pub fn paint<S: TreeSource<Key = K> + ?Sized>(
         &mut self,

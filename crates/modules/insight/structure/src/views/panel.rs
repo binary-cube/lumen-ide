@@ -72,6 +72,8 @@ pub struct StructurePanel {
     /// The row the keys or a click chose last, kept while the keyboard is elsewhere (the tree
     /// then shows the one at the cursor): the keys come back to it.
     pub(crate) kept: Option<usize>,
+    /// The declarations folded, by name and level (found again when the outline is made anew).
+    pub(crate) folded: std::collections::HashSet<(String, usize)>,
     /// One more each time the outline is made anew (what the tree's work is kept by).
     pub(crate) outline_generation: u64,
     /// Where the outline's rows start, from the content's top (physical pixels), and the
@@ -241,6 +243,7 @@ impl ToolPanel for StructurePanel {
                 });
             }
             self.choose_again(chosen);
+            self.fold_again();
         }
         // The cursor only moves the active row.
         for (row, node) in self.nodes.iter_mut().enumerate() {
@@ -249,7 +252,11 @@ impl ToolPanel for StructurePanel {
                 self.active = Some(row);
             }
         }
-        if self.active != previous && self.active.is_some() {
+        if self.active != previous
+            && let Some(active) = self.active
+        {
+            // The cursor moved into another declaration: shown, its classes opened.
+            self.open_to(active);
             self.scroll_to_active = true;
         }
     }
@@ -341,6 +348,10 @@ impl ToolPanel for StructurePanel {
                 ListEvent::Chosen(i) | ListEvent::Opened(i) => {
                     self.kept = Some(i);
                     self.nodes.get(i).map(|n| ToolPanelAction::Reveal(n.offset))
+                }
+                ListEvent::Toggled(i) => {
+                    self.note_fold(i);
+                    None
                 }
                 _ => None,
             };

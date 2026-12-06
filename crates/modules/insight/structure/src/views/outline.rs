@@ -29,12 +29,14 @@ impl Default for Outline {
 }
 
 /// How the outline's rows look: a little shorter than a files tree's, a hairline apart, no
-/// scrollbar of their own (the panel's covers them with its sections).
+/// scrollbar of their own (the panel's covers them with its sections); a declaration holding
+/// others (a class) folds only by its chevron, a click on its row showing it in the editor.
 pub(crate) fn look() -> ListLook {
     ListLook {
         row_height: ROW_H,
         row_gap: Some(ROW_GAP),
         bar_by_owner: true,
+        fold_by_chevron: true,
         ..ListLook::default()
     }
 }
@@ -80,8 +82,10 @@ impl TreeSource for OutlineRows<'_> {
         self.nodes.get(i).map_or(0, |n| n.depth)
     }
 
-    fn is_folder(&self, _: usize) -> bool {
-        false
+    /// A declaration holding others (a class and its members): the next one is deeper.
+    fn is_folder(&self, i: usize) -> bool {
+        let depth = self.depth(i);
+        self.nodes.get(i + 1).is_some_and(|n| n.depth > depth)
     }
 }
 
@@ -119,9 +123,68 @@ impl StructurePanel {
         let source = OutlineRows { nodes, generation: *outline_generation, colors };
         outline.0.paint(&mut ScenePen { scene, text, icons, ds: ctx }, (*outline_area, &source));
         let pitch = (ROW_H * ctx.scale).round();
+        let lit = lit.and_then(|i| outline.0.place(&i, &source));
         let lit = lit.map(|n| {
             Rect::new((b.min_x(), y + n as f32 * pitch), (b.size.width, pitch - px(ROW_GAP)))
         });
         (y + outline.0.list().content_height(), lit)
     }
+}
+
+impl StructurePanel {
+    /// The outline made anew: the declarations folded before folded again (found by name and
+    /// level, as the row chosen is), the rest open.
+    pub(crate) fn fold_again(&mut self) {
+        self.outline.0.unfold_all();
+        if self.folded.is_empty() {
+            return;
+        }
+        let source = self.rows_for_folds();
+        let folded: Vec<usize> = (0..self.nodes.len())
+            .filter(|&i| source.is_folder(i))
+            .filter(|&i| self.folded.contains(&fold_key(&self.nodes[i])))
+            .collect();
+        for i in folded {
+            self.outline.0.set_folded(i, true);
+        }
+    }
+
+    /// Row `i` folded or opened by the tree (a chevron, → / ←): kept by its name and level.
+    pub(crate) fn note_fold(&mut self, i: usize) {
+        let Some(node) = self.nodes.get(i) else { return };
+        let key = fold_key(node);
+        match self.outline.0.is_folded(&i) {
+            true => self.folded.insert(key),
+            false => self.folded.remove(&key),
+        };
+    }
+
+    /// The declarations holding row `i` opened, so it shows (the one at the cursor).
+    pub(crate) fn open_to(&mut self, i: usize) {
+        let Some(mut depth) = self.nodes.get(i).map(|n| n.depth) else { return };
+        for j in (0..i).rev() {
+            if depth == 0 {
+                break;
+            }
+            if self.nodes[j].depth < depth {
+                depth = self.nodes[j].depth;
+                if self.outline.0.is_folded(&j) {
+                    self.outline.0.set_folded(j, false);
+                    self.folded.remove(&fold_key(&self.nodes[j]));
+                }
+            }
+        }
+    }
+
+    /// The rows as the folds see them (colors aside).
+    fn rows_for_folds(&self) -> OutlineRows<'_> {
+        let none = (Rgba::TRANSPARENT, Rgba::TRANSPARENT);
+        OutlineRows { nodes: &self.nodes, generation: self.outline_generation, colors: none }
+    }
+}
+
+/// What a fold is kept by: the declaration's name and level (its place changes as the file
+/// is edited above it).
+pub(crate) fn fold_key(node: &Node) -> (String, usize) {
+    (node.label.clone(), node.depth)
 }

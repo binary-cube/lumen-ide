@@ -719,14 +719,20 @@ gate-ul pasului ei și o verificare în aplicație.
     bară; panoul derulat ca o pagină (rândurile se mișcă exact cât secțiunile, înainte și
     după ce acestea ies din vedere, ultimul rând jos).
   - **Lăsat:** geometria e a listei comune: eticheta începe după locul săgeții (cu ~16 px mai
-    la dreapta decât înainte, deși declarațiile nu se strâng), rândul ales fără taste e gri
-    (al listei), nu culoarea veche. Strângerea claselor (un arbore cu foldere) n-a fost cerută:
-    se poate adăuga, săgeata având deja locul.
+    la dreapta decât înainte), rândul ales fără taste e gri (al listei), nu culoarea veche.
   - **Review** (2026-12-06, toate reparate): rândul ales de taste rămâne al lor cât tastatura e
     în altă parte (arborele arată între timp pe cel de la cursor) și tastele continuă de la el;
     fără unul, pornesc de la declarația de la cursor, nu de sus; fără fișier, lista se golește
     și pentru taste (generația crește); litera felului nu e citită de cititorul de ecran
     (`access::silent`); câmpul de redenumire al unui rând în fontul de cod e în fontul de cod.
+  - **Clasele se strâng** (cerut 2026-12-06: „ar fi util sa fie ca un arbore”): o declarație
+    care ține altele (o clasă și membrii ei) e un folder, strâns doar de săgeata lui (un clic pe
+    rând o arată în editor, ca înainte), de → / ←; ↵ arată declarația, și o clasă. Strângerile
+    sunt ținute după nume și nivel, deci rămân pe aceeași clasă când lista se reface la scris;
+    cursorul intrat într-o declarație dintr-o clasă strânsă o deschide. Toate deschise la
+    început. Componenta spune unde se vede un rând printre cele arătate (`TreeView::place`:
+    rândul luminat, la care panoul derulează). Test: strânsă de săgeată, de taste, ↵, ținută la
+    refacere, deschisă de cursor.
 
 - **116a–c se fac pe zona de test** (fereastra de diagrame): componenta crește acolo, pas cu
   pas, încercată de utilizator după fiecare; abia când e bună acolo trece mai departe.

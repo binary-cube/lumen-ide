@@ -1,6 +1,7 @@
 //! The outline's rows moved through with the keys once the panel is clicked into: ↑ ↓,
-//! Home / End, Page Up / Down, ← up to the declaration holding it, ↵ revealing the one chosen
-//! in the editor (which then has the keyboard), letters jumping to a name — the shared tree's.
+//! Home / End, Page Up / Down, → / ← opening and folding a class (← on a member: up to the
+//! declaration holding it), ↵ revealing the one chosen in the editor (which then has the
+//! keyboard), letters jumping to a name — the shared tree's.
 //! The row lit is the one chosen while the panel has the keys, the one at the cursor otherwise.
 
 use ui_components::ToolPanelAction;
@@ -55,6 +56,16 @@ impl StructurePanel {
     /// A key on the outline: `true` if it moved or revealed something.
     pub(crate) fn row_key(&mut self, key: ViewerKey) -> bool {
         self.start_keys();
+        // ↵ shows the declaration in the editor, a class too (its chevron, → and ← fold it).
+        if key == ViewerKey::Enter {
+            self.outline.0.list_mut().cursor_mut().take_keys();
+            let Some(i) = self.lit_row() else { return false };
+            let Some(node) = self.nodes.get(i) else { return false };
+            self.action = Some(ToolPanelAction::Reveal(node.offset));
+            self.kept = Some(i);
+            self.outline.0.list_mut().cursor_mut().hand_over();
+            return true;
+        }
         let Self { outline, nodes, outline_generation, .. } = self;
         let source = super::outline::OutlineRows {
             nodes,
@@ -63,6 +74,7 @@ impl StructurePanel {
         };
         match outline.0.key(key, &source) {
             Some(ListEvent::Chosen(_)) => self.keep_chosen(),
+            Some(ListEvent::Toggled(i)) => self.note_fold(i),
             Some(ListEvent::Opened(i)) => {
                 self.kept = Some(i);
                 let Some(node) = self.nodes.get(i) else { return false };

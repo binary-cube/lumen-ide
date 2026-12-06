@@ -1,4 +1,5 @@
 use super::*;
+use crate::Point;
 use crate::tests::painted;
 use crate::views::panel::Node;
 use ui_components::{KeyReach, ToolPanel};
@@ -118,4 +119,86 @@ fn no_file_leaves_no_rows_for_the_keys() {
     key(&mut panel, ViewerKey::End);
     assert_eq!(panel.kept, None, "no row of the file gone chosen");
     assert_eq!(panel.outline.0.list().chosen(), None);
+}
+
+/// Two classes of three members each.
+fn classes() -> Vec<Node> {
+    let node = |label: &str, depth, i| Node {
+        label: label.to_owned(),
+        glyph: if depth == 0 { "C" } else { "ƒ" },
+        depth,
+        offset: i,
+        symbol: i,
+        active: false,
+        private: false,
+        note: None,
+    };
+    let names = ["Car", "start", "stop", "park", "Bike", "ring", "ride", "lock"];
+    names.iter().enumerate().map(|(i, n)| node(n, usize::from(i % 4 != 0), i)).collect()
+}
+
+/// The panel painted with `nodes` (a new outline each time).
+fn painted_with(panel: &mut StructurePanel, nodes: Vec<Node>) {
+    panel.nodes = nodes;
+    panel.outline_generation += 1;
+    let (palette, icons) = (ui_components::Palette::dark(), icons::Icons::builtin());
+    let (mut text, mut scene) = (crate::TextSystem::new(), crate::Scene::default());
+    panel.paint(ui_components::ViewerPaint {
+        bounds: crate::Rect::new((0.0, 0.0), (300.0, 600.0)),
+        scale: 1.0,
+        text: &mut text,
+        scene: &mut scene,
+        palette: &palette,
+        icons: &icons,
+        focused: true,
+        waker: None,
+    });
+}
+
+/// A class folds by its chevron (its members hidden) and a click on its row shows it in the
+/// editor; ← and → fold and open it, ↵ shows it; the fold stays on the class when the outline
+/// is made anew (a declaration added above it), and the cursor moving into one of its members
+/// opens it.
+#[test]
+fn a_class_folds_and_its_fold_follows_it() {
+    let mut panel = StructurePanel::default();
+    painted_with(&mut panel, classes());
+    let shown = |panel: &mut StructurePanel| panel.outline.0.list().drawn().len();
+    assert_eq!(shown(&mut panel), 8);
+    // Its chevron: folded, nothing revealed.
+    let car = row_rect(&panel, 0);
+    let chevron = Point::new(car.min_x() + 14.0 + 6.0, car.center().y);
+    assert_eq!(panel.click(chevron), None);
+    painted_with(&mut panel, classes());
+    assert_eq!(shown(&mut panel), 5, "Car's members hidden");
+    // Its row: shown in the editor.
+    let car = row_rect(&panel, 0);
+    assert_eq!(
+        panel.click(Point::new(car.center().x, car.center().y)),
+        Some(ToolPanelAction::Reveal(0))
+    );
+    // → opens it, ← folds it again, ↵ shows it.
+    assert!(key(&mut panel, ViewerKey::Right));
+    painted_with(&mut panel, classes());
+    assert_eq!(shown(&mut panel), 8, "opened");
+    assert!(key(&mut panel, ViewerKey::Left));
+    painted_with(&mut panel, classes());
+    assert_eq!(shown(&mut panel), 5, "folded");
+    assert!(key(&mut panel, ViewerKey::Enter));
+    assert_eq!(panel.take_action(), Some(ToolPanelAction::Reveal(0)));
+    // Made anew with a declaration above it: Car still folded.
+    let more = || {
+        let mut nodes = classes();
+        nodes.insert(0, Node { label: "helper".into(), depth: 0, ..classes().remove(1) });
+        nodes
+    };
+    panel.nodes = more();
+    panel.outline_generation += 1;
+    panel.fold_again();
+    painted_with(&mut panel, more());
+    assert_eq!(shown(&mut panel), 6, "helper, Car folded, Bike and its three");
+    // The cursor in one of Car's members: Car opened.
+    panel.open_to(2);
+    painted_with(&mut panel, more());
+    assert_eq!(shown(&mut panel), 9);
 }
