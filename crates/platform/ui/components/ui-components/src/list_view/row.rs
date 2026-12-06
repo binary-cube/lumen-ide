@@ -40,6 +40,12 @@ pub enum RowIcon<'a> {
     },
     /// A sign on its badge (`ds::sign_badge`: a changed file's state), in the icon's place.
     Sign(crate::ds::Sign),
+    /// A letter standing for its kind (`ƒ` a function, `C` a class), in the code font,
+    /// centered in the icon's place: a file's declarations.
+    Glyph {
+        text: &'a str,
+        color: Rgba,
+    },
     /// A name's avatar (`ds::Avatar`: its initials, solid), `size` logical pixels, a sign on
     /// its corner: a project's.
     Avatar {
@@ -221,6 +227,8 @@ pub struct Row<'a> {
     /// windows); the label then sits above the row's middle, its detail and tags with it.
     /// A row with one is as high as two lines need (`Row::height`).
     pub subtitle: Option<&'a str>,
+    /// Its label in the code font (a declaration's signature); off, the UI's.
+    pub code: bool,
 }
 
 impl<'a> Row<'a> {
@@ -250,7 +258,15 @@ impl<'a> Row<'a> {
             tags: Decorations::NONE,
             height: None,
             subtitle: None,
+            code: false,
         }
+    }
+
+    /// Its label in the code font.
+    #[must_use]
+    pub fn code(mut self, code: bool) -> Self {
+        self.code = code;
+        self
     }
 
     /// A line saying something (see [`RowKind::Note`]).

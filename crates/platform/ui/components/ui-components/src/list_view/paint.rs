@@ -12,7 +12,6 @@ use std::time::Instant;
 
 use kernel::Rect;
 use render_api::Quad;
-use text_layout::Font;
 
 use super::{
     ActiveGuide, Decoration, DropInto, ListSource, ListView, MOST_INDENT, Row, RowIcon, RowKind,
@@ -234,7 +233,9 @@ impl<K: Clone + Eq + Hash> ListView<K> {
         let lane = self.look.bar_beside.map_or(0.0, |w| ctx.px(w));
         let area =
             Rect::new((rows.min_x(), rows.min_y()), (rows.size.width + lane, rows.size.height));
-        self.bar.paint(pen.scene, (ctx.palette, ctx.scale), (area, content, scroll));
+        if !self.look.bar_by_owner {
+            self.bar.paint(pen.scene, (ctx.palette, ctx.scale), (area, content, scroll));
+        }
         self.paint_dragged(pen, source);
     }
 
@@ -257,7 +258,9 @@ impl<K: Clone + Eq + Hash> ListView<K> {
             }
             RowIcon::Sign(sign) => drag_card::Lead::Icon(sign.icon, sign.fill),
             // The name says it: the avatar's letters aren't repeated.
-            RowIcon::None | RowIcon::Avatar { .. } => drag_card::Lead::Nothing,
+            RowIcon::None | RowIcon::Avatar { .. } | RowIcon::Glyph { .. } => {
+                drag_card::Lead::Nothing
+            }
         };
         let ScenePen { scene, text, icons, ds: ctx } = pen.lend();
         let layer = scene.push_layer(Some(self.bounds));
@@ -498,7 +501,8 @@ impl<K: Clone + Eq + Hash> ListView<K> {
         }
         let room = (end - label_x).max(0.0);
         if self.renaming(which.is) {
-            self.paint_field(pen, ((label_x, room), (top, row_h)));
+            let font = parts::label_font(pen.ds, row);
+            self.paint_field(pen, ((label_x, room), (top, row_h)), font);
             return;
         }
         let column = n.and_then(|n| self.detail_column(n));
@@ -542,8 +546,6 @@ impl<K: Clone + Eq + Hash> ListView<K> {
         if !self.look.aligned_details {
             return;
         }
-        let font = pen.ds.ui_font(0.0);
-        let strong = font.clone().with_weight(Font::SEMIBOLD);
         let columns = &mut self.details.1;
         let mut start = shown.start;
         while start < shown.end {
@@ -553,8 +555,8 @@ impl<K: Clone + Eq + Hash> ListView<K> {
             while stop < shown.end && shape.depth(stop) == depth {
                 let row = source.row(shape.source(stop));
                 if row.detail.is_some() {
-                    let font = if row.strong { &strong } else { &font };
-                    widest = widest.max(pen.text.shape_line(row.label, font).width);
+                    let font = parts::label_font(pen.ds, &row);
+                    widest = widest.max(pen.text.shape_line(row.label, &font).width);
                 }
                 stop += 1;
             }
@@ -572,11 +574,12 @@ impl<K: Clone + Eq + Hash> ListView<K> {
     }
 
     /// The field being edited, in a label's place: from `x`, `room` wide, over the row at
-    /// `top`, `row_h` high (the shared field's look).
+    /// `top`, `row_h` high (the shared field's look), in the label's `font`.
     fn paint_field(
         &mut self,
         pen: &mut Pen<'_, '_>,
         ((x, room), (top, row_h)): ((f32, f32), (f32, f32)),
+        font: text_layout::Font,
     ) {
         let ctx = pen.ds;
         let at = Rect::new(
@@ -585,7 +588,7 @@ impl<K: Clone + Eq + Hash> ListView<K> {
         );
         self.editing_at = Some(at);
         if let Some(field) = &self.field {
-            let style = ds::field_style(ctx, ctx.ui_font(0.0), self.edit_error);
+            let style = ds::field_style(ctx, font, self.edit_error);
             // Fitted to a row: smaller corners, less room before its text.
             let style = match self.look.snug_field {
                 true => ui_kit::TextInputStyle {
@@ -614,7 +617,8 @@ impl<K: Clone + Eq + Hash> ListView<K> {
         let icon = draw_icon(pen, (layout, (x, top)), ((icon, false), folder));
         let label_x = self.label_start(layout, (x, icon));
         let room = (bounds.max_x() - pen.ds.px(RIGHT_PAD) - label_x).max(0.0);
-        self.paint_field(pen, ((label_x, room), (top, self.row_h())));
+        let font = pen.ds.ui_font(0.0);
+        self.paint_field(pen, ((label_x, room), (top, self.row_h())), font);
     }
 
     /// Where the line goes if a row dragged would go just before or after the row `is` says (its
@@ -664,6 +668,19 @@ fn draw_icon(
         RowIcon::Sign(sign) => {
             let at = layout.icon_rect(x, top);
             ds::sign_badge((&mut *pen.layer, pen.icons, pen.ds), at, sign);
+            at
+        }
+        RowIcon::Glyph { text, color } => {
+            let at = layout.icon_rect(x, top);
+            let font = pen.ds.code_font(parts::CODE_FONT);
+            let shaped = pen.text.shape_line(text, &font);
+            let left = (at.min_x() + (at.size.width - shaped.width) / 2.0).round();
+            let base = ds::optical_baseline(top, layout.row_height, &font);
+            // A letter for its kind, not a word of the row's name: never read.
+            let layer = &mut *pen.layer;
+            ui_kit::access::silent(|| {
+                ui_kit::draw_text(layer, (&shaped, (left, base), dim(color)))
+            });
             at
         }
         RowIcon::Avatar { name, color, size, mark } => {

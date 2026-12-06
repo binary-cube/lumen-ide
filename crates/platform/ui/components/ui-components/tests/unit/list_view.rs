@@ -860,3 +860,69 @@ fn a_label_goes_after_its_icon_without_room_kept_for_icons() {
     };
     assert_eq!(over_avatar(false), over_avatar(true));
 }
+
+/// A row standing for a declaration: its kind's letter, its label in the code font.
+struct Declaration(bool);
+
+impl ListSource for Declaration {
+    type Key = usize;
+    fn generation(&self) -> u64 {
+        1
+    }
+    fn len(&self) -> usize {
+        1
+    }
+    fn key(&self, i: usize) -> usize {
+        i
+    }
+    fn row(&self, _: usize) -> Row<'_> {
+        let color = kernel::Rgba::rgb(0x3366cc);
+        Row::new("iiiiWWWW").icon(RowIcon::Glyph { text: "ƒ", color }).code(self.0)
+    }
+}
+
+/// The glyphs a list drew: where each starts.
+fn glyph_xs(list: &mut ListView<usize>, source: &dyn ListSource<Key = usize>) -> Vec<f32> {
+    let palette = Palette::dark();
+    let ctx = crate::ds::Ctx::new(&palette, 1.0);
+    let icons = icons::Icons::builtin();
+    let mut text = TextSystem::new();
+    let mut scene = render_api::Scene::default();
+    let mut pen =
+        crate::ds::ScenePen { scene: &mut scene, text: &mut text, icons: &icons, ds: &ctx };
+    list.paint(&mut pen, (Rect::new((0.0, 0.0), (400.0, 200.0)), source));
+    scene.layers().iter().flat_map(|l| l.glyphs.iter()).map(|g| g.origin.x).collect()
+}
+
+/// A kind's letter sits in the icon's place, found as the row's icon, the label after it; a
+/// label in the code font is laid out by it (its letters all as wide), not the UI's.
+#[test]
+fn a_kind_s_letter_takes_the_icon_s_place_and_code_labels_use_the_code_font() {
+    let mut list = ListView::<usize>::new(ListLook::default());
+    let code = glyph_xs(&mut list, &Declaration(true));
+    let (icon, n) = list.icons_drawn()[0];
+    assert_eq!((n, icon.size.width), (0, 16.0));
+    assert!(code[0] >= icon.min_x() && code[0] < icon.max_x(), "the letter in it: {code:?}");
+    assert!(code[1..].iter().all(|x| *x > icon.max_x()), "the label after it");
+    let ui = glyph_xs(&mut ListView::<usize>::new(ListLook::default()), &Declaration(false));
+    // The widest step between two letters less the narrowest: "i" against "W".
+    let spread = |xs: &[f32]| {
+        let steps = xs.windows(2).map(|w| w[1] - w[0]);
+        let (low, high) = steps.fold((f32::MAX, f32::MIN), |(a, b), s| (a.min(s), b.max(s)));
+        high - low
+    };
+    assert!(spread(&code[1..]) <= 1.5, "monospace: {code:?}");
+    assert!(spread(&ui[1..]) > 3.0, "the UI's font isn't: {ui:?}");
+}
+
+/// Rows whose owner scrolls them with more (`bar_by_owner`) draw no scrollbar of their own.
+#[test]
+fn rows_scrolled_by_their_owner_have_no_bar() {
+    let names = Names((0..40).map(|_| "row").collect());
+    let mut list = ListView::<usize>::new(ListLook { bar_by_owner: true, ..ListLook::default() });
+    paint(&mut list, &names);
+    list.scroll(1.0);
+    paint(&mut list, &names);
+    assert!(!(0..400).any(|x| list.on_bar(Point::new(x as f32, 10.0))), "no bar");
+    assert!(list.content_height() > 400.0, "its rows' height told");
+}

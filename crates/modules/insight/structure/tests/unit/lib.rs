@@ -35,6 +35,7 @@ pub(crate) fn painted(panel: &mut StructurePanel, rows: usize, w: f32, h: f32) {
             note: None,
         })
         .collect();
+    panel.outline_generation += 1;
     let (palette, icons) = (ui_components::Palette::dark(), icons::Icons::builtin());
     let (mut text, mut scene) = (TextSystem::new(), Scene::default());
     panel.paint(ViewerPaint {
@@ -80,4 +81,35 @@ fn the_outline_scrolls_by_its_thumb() {
     if let_go.elapsed() < SHOWN_AFTER / 2 {
         assert!(panel.frame_deadline().is_some(), "it fades out after a while");
     }
+}
+
+/// The panel scrolls as one page: its rows move exactly as much as its sections above them,
+/// before and after those leave the view (the rows' own offset is the panel's past them).
+#[test]
+fn the_outline_scrolls_with_the_sections_above_it() {
+    let mut panel = StructurePanel::default();
+    let (w, h) = (300.0, 400.0);
+    painted(&mut panel, 300, w, h);
+    let row_y = |panel: &StructurePanel| {
+        let drawn = panel.outline.0.list().drawn().iter();
+        let mut found = drawn.into_iter().filter(|(_, n)| *n == 5).map(|(r, _)| r.min_y());
+        found.next().expect("row 5 shown")
+    };
+    let start = row_y(&panel);
+    assert!(panel.outline_at > 0.0, "the sections above the rows");
+    // Within the sections: the rows' area moves.
+    assert!(panel.scroll(30.0));
+    painted(&mut panel, 300, w, h);
+    assert_eq!(row_y(&panel), start - 30.0);
+    // Past them: the rows scroll inside their area, as far.
+    assert!(panel.scroll(200.0));
+    painted(&mut panel, 300, w, h);
+    assert_eq!(row_y(&panel), start - 230.0);
+    assert!(panel.outline.0.list().offset() > 0.0, "the rows' own offset");
+    // To the end: the last row at the bottom, never past it.
+    panel.scroll(1.0e6);
+    painted(&mut panel, 300, w, h);
+    let last = panel.outline.0.list().drawn().iter().find(|(_, n)| *n == 299).map(|(r, _)| *r);
+    let last = last.expect("the last row shown");
+    assert!((last.max_y() - h).abs() <= 1.5, "at the bottom: {last:?}");
 }

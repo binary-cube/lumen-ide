@@ -108,6 +108,10 @@ pub struct ListLook {
     pub own_heights: bool,
     /// How its titles look and answer (`RowKind::Header`).
     pub headers: HeaderLook,
+    /// No scrollbar of its own: its owner scrolls a larger whole the rows are part of (a
+    /// panel's sections above them) and draws one bar for it, giving the rows their offset
+    /// (`scroll_to`).
+    pub bar_by_owner: bool,
 }
 
 /// How a list's titles (`RowKind::Header`) look and answer: by default a small semibold
@@ -170,6 +174,7 @@ impl Default for ListLook {
             bar_beside: None,
             own_heights: false,
             headers: HeaderLook::default(),
+            bar_by_owner: false,
         }
     }
 }

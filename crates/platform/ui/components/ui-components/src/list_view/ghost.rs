@@ -31,6 +31,7 @@ enum Pictured {
     Folder { name: String, color: Rgba },
     Sign(crate::ds::Sign),
     Avatar { name: String, color: Rgba, size: f32, mark: Option<crate::ds::AvatarMark> },
+    Glyph { text: String, color: Rgba },
 }
 
 /// A decoration, owned.
@@ -64,6 +65,7 @@ struct Look {
     after: Option<(IconId, Rgba)>,
     quiet: Option<f32>,
     height: Option<f32>,
+    code: bool,
 }
 
 impl<K> Ghost<K> {
@@ -77,6 +79,7 @@ impl<K> Ghost<K> {
             RowIcon::Avatar { name, color, size, mark } => {
                 Pictured::Avatar { name: name.to_owned(), color, size, mark }
             }
+            RowIcon::Glyph { text, color } => Pictured::Glyph { text: text.to_owned(), color },
         };
         let (decorations, tags) = (kept(&row.decorations), kept(&row.tags));
         let look = Look {
@@ -96,6 +99,7 @@ impl<K> Ghost<K> {
             after: row.after,
             quiet: row.quiet,
             height: row.height,
+            code: row.code,
         };
         Self {
             key,
@@ -131,6 +135,7 @@ impl<K> Ghost<K> {
             Pictured::Avatar { name, color, size, mark } => {
                 RowIcon::Avatar { name, color: *color, size: *size, mark: *mark }
             }
+            Pictured::Glyph { text, color } => RowIcon::Glyph { text, color: *color },
         };
         let look = self.look;
         let mut row = Row::new(&self.label)
@@ -150,6 +155,7 @@ impl<K> Ghost<K> {
             .after(look.after)
             .quiet(look.quiet)
             .height(look.height)
+            .code(look.code)
             .decorations(lent(&self.decorations))
             .tags(lent(&self.tags));
         row.kind = look.kind;

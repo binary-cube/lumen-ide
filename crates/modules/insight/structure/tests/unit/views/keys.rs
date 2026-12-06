@@ -3,6 +3,12 @@ use crate::tests::painted;
 use crate::views::panel::Node;
 use ui_components::{KeyReach, ToolPanel};
 
+/// Where outline row `n` was drawn.
+fn row_rect(panel: &StructurePanel, n: usize) -> crate::Rect {
+    let drawn = panel.outline.0.list().drawn().iter();
+    drawn.into_iter().find(|(_, m)| *m == n).map(|(r, _)| *r).expect("the row shown")
+}
+
 fn key(panel: &mut StructurePanel, key: ViewerKey) -> bool {
     panel.edit_key_with(key, KeyReach::default())
 }
@@ -16,12 +22,7 @@ fn the_outline_moves_with_the_keys() {
     let mut panel = StructurePanel::default();
     painted(&mut panel, 40, 300.0, 400.0);
     assert!(panel.takes_keys());
-    let (rect, _) = panel
-        .targets
-        .iter()
-        .find(|(_, a)| matches!(a, ToolPanelAction::Reveal(3)))
-        .cloned()
-        .expect("row 3 shown");
+    let rect = row_rect(&panel, 3);
     assert!(matches!(panel.click(rect.center()), Some(ToolPanelAction::Reveal(3))));
     assert_eq!(panel.lit_row(), Some(3));
     assert!(key(&mut panel, ViewerKey::Down));
@@ -40,11 +41,10 @@ fn the_outline_moves_with_the_keys() {
     assert_eq!(panel.lit_row(), Some(12), "item12");
     assert!(key(&mut panel, ViewerKey::End));
     // A click on something else than the outline keeps the row chosen.
-    let elsewhere = ToolPanelAction::Reveal(usize::MAX);
-    panel.choose_at(&elsewhere);
+    panel.choose_at();
     assert_eq!(panel.lit_row(), Some(39), "kept");
     // The keyboard elsewhere (the app says so at its paint): the row at the cursor lit.
-    panel.cursor.follow_focus(false);
+    panel.outline.0.list_mut().cursor_mut().follow_focus(false);
     assert_eq!(panel.lit_row(), None, "none at the cursor");
 }
 
@@ -54,7 +54,8 @@ fn the_outline_moves_with_the_keys() {
 fn the_row_chosen_follows_its_declaration() {
     let mut panel = StructurePanel::default();
     painted(&mut panel, 10, 300.0, 400.0);
-    panel.cursor.click(4);
+    panel.kept = Some(4);
+    panel.outline.0.list_mut().cursor_mut().take_keys();
     let chosen = panel.chosen_declaration();
     assert_eq!(chosen, Some(("item4".to_owned(), 0)));
     // Made anew, one declaration more above it.
@@ -75,5 +76,46 @@ fn the_row_chosen_follows_its_declaration() {
     let chosen = panel.chosen_declaration();
     panel.nodes.remove(5);
     panel.choose_again(chosen);
-    assert_eq!(panel.cursor.chosen(), None);
+    assert_eq!(panel.kept, None);
+}
+
+/// The row the keys chose is kept while the keyboard is elsewhere (the one at the cursor lit
+/// meanwhile), and the keys go on from it when they come back; with none chosen, they start
+/// from the declaration at the cursor, never the top.
+#[test]
+fn the_keys_come_back_to_their_row_or_start_at_the_cursor() {
+    let mut panel = StructurePanel::default();
+    painted(&mut panel, 40, 300.0, 600.0);
+    panel.nodes[20].active = true;
+    panel.outline.0.list_mut().cursor_mut().take_keys();
+    assert!(key(&mut panel, ViewerKey::Down), "↓ from the cursor's row");
+    assert_eq!(panel.lit_row(), Some(21));
+    panel.focus_lost();
+    panel.follow_lit();
+    assert_eq!(panel.lit_row(), Some(20), "the cursor's row lit meanwhile");
+    assert_eq!(panel.outline.0.list().chosen(), Some(&20));
+    assert!(key(&mut panel, ViewerKey::Down), "the keys back");
+    assert_eq!(panel.lit_row(), Some(22), "from their own row");
+}
+
+/// No file any more (another kind of tab): the outline empties for the tree too, so a key
+/// finds no row of the file gone.
+#[test]
+fn no_file_leaves_no_rows_for_the_keys() {
+    let mut panel = StructurePanel::default();
+    painted(&mut panel, 40, 300.0, 400.0);
+    let line_of = |_: usize| 0;
+    panel.update(&ui_components::PanelContext {
+        path: None,
+        file: None,
+        sigil: None,
+        cursor: 0,
+        line_of: &line_of,
+        header: None,
+        problems: &[],
+    });
+    panel.outline.0.list_mut().cursor_mut().take_keys();
+    key(&mut panel, ViewerKey::End);
+    assert_eq!(panel.kept, None, "no row of the file gone chosen");
+    assert_eq!(panel.outline.0.list().chosen(), None);
 }

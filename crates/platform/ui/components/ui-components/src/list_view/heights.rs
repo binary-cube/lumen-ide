@@ -108,3 +108,11 @@ impl<K: Clone + Eq + Hash> ListView<K> {
         }
     }
 }
+
+impl<K: Clone + Eq + std::hash::Hash> super::ListView<K> {
+    /// How tall its rows are together, as drawn last (physical pixels): an owner scrolling
+    /// them with more ([`super::ListLook::bar_by_owner`]) sums it with the rest.
+    pub fn content_height(&self) -> f32 {
+        self.content_h
+    }
+}

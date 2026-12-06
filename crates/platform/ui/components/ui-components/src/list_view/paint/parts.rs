@@ -210,8 +210,7 @@ pub(super) fn label(
         Some(alpha) if !chosen => color.with_alpha(color.a * alpha),
         _ => color,
     };
-    let font = ctx.ui_font(0.0);
-    let font = if row.strong { font.with_weight(Font::SEMIBOLD) } else { font };
+    let font = label_font(ctx, row);
     let line = Line::of((row, ctx), (top, row_h));
     let at = (x, line.baseline.unwrap_or_else(|| ds::optical_baseline(top, row_h, &font)));
     let flag = row.flag.map_or(0.0, |_| ctx.px(FLAG_GAP + FLAG_DOT));
@@ -313,3 +312,14 @@ const AFTER_HOVER: f32 = 3.0;
 /// A text decoration's band: its height, said where it is (a tooltip's anchor); its text set
 /// on a line twice as tall, the row's (logical pixels).
 const DECORATION_BAND: f32 = 14.0;
+
+/// A row's label's font: the UI's, or the code font (`Row::code`) a little smaller, as code
+/// reads beside the UI's text; bold when it's strong.
+pub(super) fn label_font(ctx: &ds::Ctx<'_>, row: &Row<'_>) -> Font {
+    let font = if row.code { ctx.code_font(CODE_FONT) } else { ctx.ui_font(0.0) };
+    if row.strong { font.with_weight(Font::SEMIBOLD) } else { font }
+}
+
+/// The code font of a row's label (`Row::code`) and its kind's letter (`RowIcon::Glyph`),
+/// below the code's (points).
+pub(super) const CODE_FONT: f32 = -0.5;

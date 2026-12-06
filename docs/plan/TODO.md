@@ -5,6 +5,17 @@ făcute se șterg.
 
 ## Următorul (cerut)
 
+- **Planul 116, zona 16: schema / crearea unui tabel (amânată 2026-12-06, cerut: „noteaza in
+  todo sa revenim la asta si ca tine de taskul asta cu listview si treeview”).** Ține de
+  mutarea listelor pe `ListView` / `TreeView` (planul 116). E mai mult un formular decât o
+  listă (`database/explorer/src/views/schema/paint/create.rs`): rândurile coloanelor au câte
+  trei câmpuri de scris (nume, tip, default) și patru bife (NN / PK / AI / UQ), cheile străine
+  sunt rânduri de dropdown-uri, iar evidențierea rândului e deja a componentei
+  (`ds::RowHighlight`). Singura listă propriu-zisă sunt coloanele unui index (`paint_index`):
+  bifă, numărul de ordine ca insignă, ASC / DESC segmentat, pe două coloane alăturate. De
+  hotărât la revenire: doar indexul pe `ListView` (un ASC / DESC segmentat adăugat componentei
+  ca decorație; o coloană sau două liste alăturate, ca azi), sau formularul rămâne formular.
+
 - **Lipirea (⌘V / Ctrl+V) e foarte lentă în toate câmpurile (raportat 2026-12-06).** În
   orice câmp de text al aplicației (căutări, filtre, formulare, dialoguri), nu doar în editor.
   De găsit întâi unde se duce timpul (măsurat cu sondele, `kernel::probe`): citirea

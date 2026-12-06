@@ -183,7 +183,7 @@ gate-ul pasului ei și o verificare în aplicație.
 | 6″ | Git: locurile ferestrei de commit (Workspace: File status / History / Search, BRANCHES cu foldere, TAGS; cerut 2026-12-06) | TreeView (secțiuni, foldere, rândul în vigoare aprins) | trecută (116h), de încercat de utilizator |
 | 6′ | Git: listele cu bife ale commit-ului (Staged / Unstaged files) | ListView cu bifă pe rând (`Row::check`, bifa titlului pentru toată lista) | trecută (116k), de încercat de utilizator |
 | 7 | Sesiunile agenților | TreeView | — |
-| 8 | Structure | TreeView | — |
+| 8 | Structure | TreeView (litera felului, eticheta în fontul de cod, derulat cu secțiunile de deasupra) | trecută (116p), de încercat |
 | 9 | HTTP: arborele cererilor | TreeView | — |
 | 10 | Services | TreeView | — |
 | 11 | Mărimea folderelor | TreeView (bare de mărime ca decorator) | — |
@@ -191,7 +191,7 @@ gate-ul pasului ei și o verificare în aplicație.
 | 13 | Rezultatele căutării | TreeView (grupuri, potriviri) | — |
 | 14 | Istoricul local | ListView (rânduri-card, „Revert” ca buton în rând) | trecută (116m), de încercat de utilizator |
 | 15 | Lista proiectelor | TreeView (nouă feluri de rânduri, șase înălțimi: pregătite în 116n) | trecută (116o), de încercat |
-| 16 | Database: schema / crearea | ListView | — |
+| 16 | Database: schema / crearea | ListView (doar coloanele indexului: restul e formular) | amânată, în `TODO.md` |
 | 17 | Task Manager | rândul și tastele (rămâne tabel) | — |
 | 18 | `tree_table` | rândurile din TreeView | — |
 
@@ -701,6 +701,32 @@ gate-ul pasului ei și o verificare în aplicație.
     rămâne; rândul proiectului curent e găsit oriunde sunt tastele; fișierul unei sesiuni are
     cheia după locul lui în fereastră (rândurile de deasupra nu i-o mai schimbă); rândurile
     se refac și când se schimbă setul de iconițe; numerele așezării listei sunt constante.
+
+- **116p — Structure pe `TreeView`** (cerut 2026-12-06: „go”, după zona 16 amânată în
+  `TODO.md`).
+  - **Făcut:** arborele declarațiilor din panoul Structure e un `TreeView` (`views/outline.rs`):
+    litera felului (`ƒ`, `C`, `p`…) în locul iconiței (`RowIcon::Glyph`, nou în componentă),
+    eticheta în fontul de cod (`Row::code`, nou), ce e scris pe declarație (atributele PHP)
+    ca detaliu după ea, cea de la cursor în accent, cele private mai stinse. Panoul derulează
+    ca o singură pagină: secțiunile de sus (la cursor, unde e folosită, probleme) și rândurile
+    au un singur offset și o singură bară, a panoului; rândurile își primesc partea lor din
+    offset la fiecare desen (`ListLook::bar_by_owner`, nou: lista fără bară proprie, și
+    `content_height`). Tastele sunt ale arborelui (↑ ↓, Home / End, pagini, ← la declarația
+    care o ține, ↵ o arată în editor, care ia tastatura; literele sar la un nume); rândul
+    luminat e cel ales cu tastele, altfel cel de la cursor; declarația aleasă e găsită din nou
+    când lista se reface. Etichetele scurtate nu mai sunt ținute de panou (`RowLabels` scos):
+    le scurtează lista. Teste: litera în locul iconiței și eticheta monospațiată; lista fără
+    bară; panoul derulat ca o pagină (rândurile se mișcă exact cât secțiunile, înainte și
+    după ce acestea ies din vedere, ultimul rând jos).
+  - **Lăsat:** geometria e a listei comune: eticheta începe după locul săgeții (cu ~16 px mai
+    la dreapta decât înainte, deși declarațiile nu se strâng), rândul ales fără taste e gri
+    (al listei), nu culoarea veche. Strângerea claselor (un arbore cu foldere) n-a fost cerută:
+    se poate adăuga, săgeata având deja locul.
+  - **Review** (2026-12-06, toate reparate): rândul ales de taste rămâne al lor cât tastatura e
+    în altă parte (arborele arată între timp pe cel de la cursor) și tastele continuă de la el;
+    fără unul, pornesc de la declarația de la cursor, nu de sus; fără fișier, lista se golește
+    și pentru taste (generația crește); litera felului nu e citită de cititorul de ecran
+    (`access::silent`); câmpul de redenumire al unui rând în fontul de cod e în fontul de cod.
 
 - **116a–c se fac pe zona de test** (fereastra de diagrame): componenta crește acolo, pas cu
   pas, încercată de utilizator după fiecare; abia când e bună acolo trece mai departe.

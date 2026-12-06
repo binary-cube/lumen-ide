@@ -17,7 +17,7 @@ use std::sync::Arc;
 use code_intelligence::{Symbol, SymbolKind, Visibility};
 use extensions::{Module, ModuleContext, ModuleError, ModuleId, ModuleManifest};
 use i18n::{t, tr};
-use kernel::cache::{GenerationalCache, Memo};
+use kernel::cache::Memo;
 use kernel::{Point, Rect, Rgba};
 use languages::IconSvg;
 use render_api::{Layer, Quad, Scene};

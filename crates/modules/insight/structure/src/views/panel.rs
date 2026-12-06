@@ -3,6 +3,7 @@
 use crate::*;
 use ui_components::ds::Pen;
 use ui_components::ds::ScenePen;
+use ui_components::list_view::ListEvent;
 
 /// How many usages are shown (the rest: "N more places").
 pub(crate) const MAX_USAGES: usize = 8;
@@ -57,10 +58,6 @@ pub struct StructurePanel {
     pub(crate) header_generation: u64,
     /// The header's lines, for (`header_generation`, how many characters fit on a line).
     pub(crate) header_lines: Memo<(u64, usize), Vec<Line>>,
-    /// The outline rows' shortened labels.
-    pub(crate) labels: RowLabels,
-    /// Their notes, shortened to what's left after the label.
-    pub(crate) notes: RowLabels,
     /// The section titles in capitals, per interface language.
     pub(crate) titles: Memo<String, Titles>,
     /// The project's queries (its files, where a declaration is used).
@@ -68,14 +65,19 @@ pub struct StructurePanel {
     /// The usages of the declaration at the cursor, searched in the background.
     pub(crate) finder: usages::Usages,
     pub(crate) waker: Option<Arc<dyn Fn() + Send + Sync>>,
-    /// The outline row chosen with the keys or a click (lit while the panel has the keys).
-    pub(crate) cursor: ui_components::row_keys::Cursor<usize>,
-    /// An outline row's height, as last drawn (a page's rows from it).
-    pub(crate) row_h: f32,
     /// What a key asked for (taken by the app).
     pub(crate) action: Option<ToolPanelAction>,
-    /// The letters typed on the outline a moment ago (they jump to a declaration's name).
-    pub(crate) ahead: ui_components::row_keys::TypeAhead,
+    /// The outline's rows as the shared tree shows them (chosen, hovered, the keys).
+    pub(crate) outline: crate::views::outline::Outline,
+    /// The row the keys or a click chose last, kept while the keyboard is elsewhere (the tree
+    /// then shows the one at the cursor): the keys come back to it.
+    pub(crate) kept: Option<usize>,
+    /// One more each time the outline is made anew (what the tree's work is kept by).
+    pub(crate) outline_generation: u64,
+    /// Where the outline's rows start, from the content's top (physical pixels), and the
+    /// area they were drawn in last.
+    pub(crate) outline_at: f32,
+    pub(crate) outline_area: Rect,
 }
 
 /// A header line: its colored pieces (`None` = the text color).
@@ -87,47 +89,6 @@ pub(crate) type Titles = [String; 4];
 pub(crate) fn section_titles() -> Titles {
     ["structure.at_cursor", "structure.used_in", "structure.problems", "structure.outline"]
         .map(|key| t(key).to_uppercase())
-}
-
-/// How many shortened labels are kept (a generation; the rows in view, a few times over).
-pub(crate) const LABELS: usize = 512;
-
-/// The outline rows' labels shortened to their room, per (row, room); made only for the
-/// rows drawn, for the outline and the font they were made with.
-#[derive(Debug)]
-pub(crate) struct RowLabels {
-    pub(crate) of: Option<(Option<u64>, Font)>,
-    pub(crate) labels: GenerationalCache<(usize, u32), String>,
-}
-
-impl Default for RowLabels {
-    fn default() -> Self {
-        Self { of: None, labels: GenerationalCache::new(LABELS) }
-    }
-}
-
-impl RowLabels {
-    /// Forgets the labels if the outline or the font changed.
-    pub(crate) fn follow(&mut self, outline: Option<u64>, font: &Font) {
-        if self.of.as_ref().is_none_or(|(o, f)| *o != outline || f != font) {
-            self.labels.clear();
-            self.of = Some((outline, font.clone()));
-        }
-    }
-
-    /// Row `row`'s `label`, shortened to `room` in `font` (the one given to `follow`).
-    pub(crate) fn get(
-        &mut self,
-        text: &mut TextSystem,
-        (row, label): (usize, &str),
-        (font, room): (&Font, f32),
-    ) -> &str {
-        let key = (row, room.to_bits());
-        if self.labels.get(&key).is_none() {
-            self.labels.insert(key, ds::ellipsize(text, (label, font), room));
-        }
-        self.labels.get(&key).map_or("", String::as_str)
-    }
 }
 
 /// What the outline depends on: the file and its symbols (names, kinds, positions).
@@ -233,6 +194,7 @@ impl ToolPanel for StructurePanel {
         self.search_usages(ctx);
         let Some(file) = ctx.file else {
             self.nodes.clear();
+            self.outline_generation = self.outline_generation.wrapping_add(1);
             self.outline_key = None;
             self.problems = ctx.problems.to_vec();
             return;
@@ -264,6 +226,7 @@ impl ToolPanel for StructurePanel {
             // made anew.
             let chosen = self.chosen_declaration();
             self.nodes.clear();
+            self.outline_generation = self.outline_generation.wrapping_add(1);
             for item in code_intelligence::outline(file) {
                 let s = &file.symbols[item.index];
                 self.nodes.push(Node {
@@ -308,7 +271,8 @@ impl ToolPanel for StructurePanel {
 
     fn paint(&mut self, ctx: ViewerPaint<'_>) {
         // Whether it has the keyboard: the app's word (the row lit).
-        self.cursor.follow_focus(ctx.focused);
+        self.outline.0.list_mut().cursor_mut().follow_focus(ctx.focused);
+        self.follow_lit();
         if ctx.waker.is_some() {
             self.waker.clone_from(&ctx.waker);
         }
@@ -366,9 +330,24 @@ impl ToolPanel for StructurePanel {
         if self.with_controls(|c, parts| c.press(parts, p, 1)).is_some() {
             return None;
         }
+        if self.outline_area.contains(p) {
+            let Self { outline, nodes, outline_generation, .. } = self;
+            let source = crate::views::outline::OutlineRows {
+                nodes,
+                generation: *outline_generation,
+                colors: (Rgba::TRANSPARENT, Rgba::TRANSPARENT),
+            };
+            return match outline.0.click(p, &source)? {
+                ListEvent::Chosen(i) | ListEvent::Opened(i) => {
+                    self.kept = Some(i);
+                    self.nodes.get(i).map(|n| ToolPanelAction::Reveal(n.offset))
+                }
+                _ => None,
+            };
+        }
         let action = self.targets.iter().find(|(r, _)| r.contains(p)).map(|(_, a)| a.clone());
-        if let Some(action) = &action {
-            self.choose_at(action);
+        if action.is_some() {
+            self.choose_at();
         }
         action
     }
@@ -387,8 +366,7 @@ impl ToolPanel for StructurePanel {
     }
 
     fn focus_lost(&mut self) {
-        self.cursor.focus_lost();
-        self.ahead.reset();
+        self.outline.0.list_mut().focus_lost();
     }
 
     /// Letters typed on the outline: the next declaration whose name starts with them.
@@ -402,18 +380,24 @@ impl ToolPanel for StructurePanel {
 
     /// A row revealed from the keys: the editor takes the keyboard.
     fn keeps_keyboard(&mut self) -> bool {
-        self.cursor.keeps_keyboard()
+        self.outline.0.list_mut().keeps_keyboard()
     }
 
     fn hover(&mut self, p: Point) -> bool {
         let hover = self.targets.iter().position(|(r, _)| r.contains(p));
         let changed = hover != self.hover;
         self.hover = hover;
-        self.with_controls(|c, parts| c.hover(parts, Some(p))) | changed
+        let rows = match self.outline_area.contains(p) {
+            true => self.outline.0.hover(p),
+            false => self.outline.0.hover_out(),
+        };
+        self.with_controls(|c, parts| c.hover(parts, Some(p))) | changed | rows
     }
 
     fn clickable(&self, p: Point) -> bool {
         self.targets.iter().any(|(r, _)| r.contains(p))
+            || (self.outline_area.contains(p)
+                && self.outline.0.list().drawn().iter().any(|(r, _)| r.contains(p)))
     }
 }
 
@@ -488,9 +472,13 @@ impl StructurePanel {
         if !self.problems.is_empty() {
             y = self.paint_problems(&mut pen, &s, y);
         }
-        let (y, active) = self.paint_outline(&mut pen, &s, y);
+        let (y, active) =
+            self.paint_outline(&mut ScenePen { scene, text, icons, ds: ctx }, (&s, top), y);
         self.titles = titles;
-        self.content_h = y - top + px(16.0);
+        // The rows end the content (the tree's offset must reach their last one exactly); a
+        // panel without them keeps a margin under its last section.
+        let bottom = if self.nodes.is_empty() { px(16.0) } else { 0.0 };
+        self.content_h = y - top + bottom;
         active
     }
 
