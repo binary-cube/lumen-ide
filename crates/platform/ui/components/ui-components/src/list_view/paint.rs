@@ -23,9 +23,11 @@ use crate::ds::{self, Pen, ScenePen};
 use crate::tree::{self, EntryIcon, EntryLayout, Unfold, entry_icon};
 
 mod parts;
+mod titles;
 #[cfg(test)]
 pub(super) use parts::count_text;
-use parts::{Labelled, columns, decorate, label};
+use parts::{Labelled, columns, decorate, label, tags};
+use titles::{TitleAt, header};
 
 /// The most decorations a row shows (columns kept for them).
 const DECORATIONS: usize = super::MOST_DECORATIONS;
@@ -40,10 +42,8 @@ const TARGET_EDGE: f32 = 0.6;
 const DETAIL_MIN: f32 = 40.0;
 /// The digits a count is written with at most (`usize::MAX` has 20).
 const COUNT_DIGITS: usize = 20;
-/// Room left of a title between rows, and its icon's size (logical pixels).
-const HEADER_PAD: f32 = 14.0;
+/// A title's icon size, and its chevron on its right (logical pixels).
 const HEADER_ICON: f32 = 14.0;
-/// A folded title's chevron on its right (logical pixels).
 const HEADER_CHEVRON: f32 = 12.0;
 /// The narrowest a level's indentation gets (logical pixels).
 const LEAST_INDENT: f32 = 4.0;
@@ -229,8 +229,11 @@ impl<K: Clone + Eq + Hash> ListView<K> {
             let layer = pen.scene.push_layer(Some(bounds));
             layer.quad(Quad::filled(line, ctx.palette.accent).rounded(line.size.height / 2.0));
         }
-        // Its scrollbar along the scrolling part's right edge, over the rows.
-        let (content, scroll, area) = (self.content_h, self.scroll, self.scrolled);
+        // Its scrollbar along the scrolling part's right edge, over the rows or beside them.
+        let (content, scroll, rows) = (self.content_h, self.scroll, self.scrolled);
+        let lane = self.look.bar_beside.map_or(0.0, |w| ctx.px(w));
+        let area =
+            Rect::new((rows.min_x(), rows.min_y()), (rows.size.width + lane, rows.size.height));
         self.bar.paint(pen.scene, (ctx.palette, ctx.scale), (area, content, scroll));
         self.paint_dragged(pen, source);
     }
@@ -253,7 +256,8 @@ impl<K: Clone + Eq + Hash> ListView<K> {
                 drag_card::Lead::Icon(pen.icons.folder(name, false).0, color)
             }
             RowIcon::Sign(sign) => drag_card::Lead::Icon(sign.icon, sign.fill),
-            RowIcon::None => drag_card::Lead::Nothing,
+            // The name says it: the avatar's letters aren't repeated.
+            RowIcon::None | RowIcon::Avatar { .. } => drag_card::Lead::Nothing,
         };
         let ScenePen { scene, text, icons, ds: ctx } = pen.lend();
         let layer = scene.push_layer(Some(self.bounds));
@@ -269,6 +273,7 @@ impl<K: Clone + Eq + Hash> ListView<K> {
     ) -> EntryLayout {
         let mut layout = EntryLayout::new(ctx.scale, self.look.row_height, self.look.indent);
         layout.pill_inset = ctx.px(self.look.row_inset);
+        layout.pill_gap = self.look.row_gap.map(|gap| ctx.px(gap));
         let deepest = shown.clone().map(|n| shape.depth(n)).max().unwrap_or(0);
         if deepest > 0 {
             let most = (self.bounds.size.width * MOST_INDENT / deepest as f32).floor();
@@ -286,9 +291,10 @@ impl<K: Clone + Eq + Hash> ListView<K> {
     ) {
         let row_h = self.row_h();
         let bounds = self.bounds;
+        let block = frame.unfold.map_or(0.0, |(unfold, _)| self.block_h(&unfold));
         for n in pass.shown.clone().filter(|n| !pass.skip.contains(n)) {
             let slid = match frame.unfold {
-                Some((unfold, now)) if pass.slides => unfold.shift(n, row_h, now),
+                Some((unfold, now)) if pass.slides => unfold.shift_by(n, block, now),
                 _ => 0.0,
             };
             let below_new = frame.slot.is_some_and(|(at, _)| n >= at);
@@ -303,31 +309,22 @@ impl<K: Clone + Eq + Hash> ListView<K> {
             let i = shape.source(n);
             let row = source.row(i);
             if row.kind != RowKind::Item {
-                if self.drop_target.as_ref().is_some_and(|t| source.is_key(i, t)) {
-                    let mut pill = frame.layout.pill(bounds, top);
-                    pill.size.height = rect.size.height - 2.0 * frame.layout.line;
-                    target(pen.ds)
-                        .radius(frame.layout.pill_radius() / pen.ds.scale)
-                        .paint(pen.layer, pen.ds, pill);
-                }
-                header(&mut pen, &row, (rect, shape.depth(n)));
-                // A title that folds, folded: its chevron on its right.
-                if shape.folder(n) == Some(false) {
-                    let size = pen.ds.px(HEADER_CHEVRON);
-                    let at = Rect::new(
-                        (
-                            rect.max_x() - pen.ds.px(RIGHT_PAD) - size,
-                            (rect.center().y - size / 2.0).round(),
-                        ),
-                        (size, size),
-                    );
-                    tree::chevron((pen.layer, pen.icons), at, (false, pen.ds.palette.text_muted));
-                }
+                let is = |k: &K| source.is_key(i, k);
+                let chosen = self.look.headers.chosen.then(|| self.cursor.highlight_where(is));
+                let at = TitleAt {
+                    n,
+                    rect,
+                    depth: shape.depth(n),
+                    folder: shape.folder(n),
+                    chosen: chosen.flatten(),
+                    target: self.drop_target.as_ref().is_some_and(is),
+                };
+                self.paint_title(&mut pen, (&row, at), frame);
                 continue;
             }
             let place = Place { n: Some(n), depth: shape.depth(n), folder: shape.folder(n) };
             let which = Which { is: &|k| source.is_key(i, k), key: &|| source.key(i) };
-            self.paint_row(&mut pen, (which, &row, place), (frame, top));
+            self.paint_row(&mut pen, (which, &row, place), (frame, (top, rect.size.height)));
         }
     }
 
@@ -338,7 +335,6 @@ impl<K: Clone + Eq + Hash> ListView<K> {
         if self.ghosts.is_empty() {
             return;
         }
-        let row_h = self.row_h();
         let start = (origin + self.top_of(unfold.at())).round();
         let below = Rect::new(
             (self.bounds.min_x(), start),
@@ -347,27 +343,30 @@ impl<K: Clone + Eq + Hash> ListView<K> {
         let Some(clip) = below.intersect(&self.scrolled).filter(|r| r.size.height > 0.0) else {
             return;
         };
-        let gone = unfold.rows() as f32 * row_h;
-        let first = start + unfold.shift(unfold.at(), row_h, now) - gone;
+        let gone = self.block_h(&unfold);
+        let first = start + unfold.shift_by(unfold.at(), gone, now) - gone;
         let ctx = pen.ds;
         let ScenePen { scene, text, icons, .. } = pen.lend();
         let layer = scene.push_layer(Some(clip));
         let mut pen = Pen { layer, text, icons, ds: ctx };
         let ghosts = std::mem::take(&mut self.ghosts);
-        for (k, ghost) in ghosts.iter().enumerate() {
-            let top = (first + k as f32 * row_h).round();
+        let mut at = first;
+        for ghost in &ghosts {
+            let row_h = self.ghost_h(ghost);
+            let top = at.round();
+            at += row_h;
             if top + row_h <= clip.min_y() || top >= clip.max_y() {
                 continue;
             }
             let row = ghost.row();
             if row.kind != RowKind::Item {
                 let rect = Rect::new((self.bounds.min_x(), top), (self.bounds.size.width, row_h));
-                header(&mut pen, &row, (rect, ghost.depth));
+                header(&mut pen, (&row, &self.look.headers), (rect, ghost.depth));
                 continue;
             }
             let place = Place { n: None, depth: ghost.depth, folder: ghost.folder };
             let which = Which { is: &|k| *k == ghost.key, key: &|| ghost.key.clone() };
-            self.paint_row(&mut pen, (which, &row, place), (frame, top));
+            self.paint_row(&mut pen, (which, &row, place), (frame, (top, row_h)));
         }
         self.ghosts = ghosts;
     }
@@ -377,11 +376,13 @@ impl<K: Clone + Eq + Hash> ListView<K> {
         &mut self,
         pen: &mut Pen<'_, '_>,
         (which, row, place): (Which<'_, K>, &Row<'_>, Place),
-        (frame, top): (&Frame, f32),
+        (frame, (top, row_h)): (&Frame, (f32, f32)),
     ) {
         let ctx = pen.ds;
         let p = ctx.palette;
-        let (bounds, row_h, layout) = (self.bounds, self.row_h(), &frame.layout);
+        // Laid out for its own height: its chevron, icon, guides and highlight follow it.
+        let own = EntryLayout { row_height: row_h, ..frame.layout };
+        let (bounds, layout) = (self.bounds, &own);
         let rect = Rect::new((bounds.min_x(), top), (bounds.size.width, row_h));
         let Place { n, depth, folder } = place;
         let chosen = self.cursor.highlight_where(which.is).or_else(|| {
@@ -398,6 +399,10 @@ impl<K: Clone + Eq + Hash> ListView<K> {
         });
         let pill = layout.pill(bounds, top);
         let radius = layout.pill_radius() / ctx.scale;
+        if let Some(rest) = self.look.rest_fill.filter(|_| chosen.is_none()) {
+            let card = ds::RowHighlight::new(false, true).hover(ds::HoverFill::Faint(rest));
+            card.radius(radius).paint(pen.layer, ctx, pill);
+        }
         if let Some(lit) = chosen {
             let keyed = self.edged(which.is);
             lit.radius(radius).keyed(keyed).paint(pen.layer, ctx, pill);
@@ -447,7 +452,7 @@ impl<K: Clone + Eq + Hash> ListView<K> {
             }
             None => x,
         };
-        self.line_at(which.is, (x, top));
+        self.line_at(which.is, (x, top, row_h));
         let icon = draw_icon(pen, (layout, (x, top)), ((row.icon, row.dimmed), folder));
         if let Some(n) = n.filter(|_| icon.size.width > 0.0) {
             self.icons_drawn.push((icon, n));
@@ -466,7 +471,7 @@ impl<K: Clone + Eq + Hash> ListView<K> {
             );
             ds::ringed_dot((&mut *pen.layer, ctx), (center, (ICON_DOT, ICON_RING)), (dot, &behind));
         }
-        let label_x = layout.label_x(icon);
+        let label_x = self.label_start(layout, (x, icon));
         // The decorations, right to left; the label and its detail before them.
         // A column empty on every row takes no room; the label reaches up to its own last
         // decoration (a row with none, to the end). One that would leave the label less than
@@ -493,12 +498,20 @@ impl<K: Clone + Eq + Hash> ListView<K> {
         }
         let room = (end - label_x).max(0.0);
         if self.renaming(which.is) {
-            self.paint_field(pen, (label_x, top, room));
+            self.paint_field(pen, ((label_x, room), (top, row_h)));
             return;
         }
         let column = n.and_then(|n| self.detail_column(n));
         let fit = ((room, column), self.marked.as_str(), chosen.is_some());
-        let Labelled { cut, after } = label(pen, (row, (label_x, top, row_h)), fit);
+        let Labelled { cut, after, end: drawn, mid } =
+            label(pen, (row, (label_x, top, row_h)), fit);
+        let mut tagged = |at: Rect, k: usize| {
+            if let Some(n) = n.filter(|_| at.size.width > 0.0) {
+                let span = Rect::new((at.min_x(), top), (at.size.width, row_h));
+                self.decorations_drawn.push((span, n, super::MOST_DECORATIONS + k));
+            }
+        };
+        tags(pen, &row.tags, (((drawn, end), mid), &mut tagged));
         let Some(n) = n else { return };
         if cut {
             self.cut_drawn.push((Rect::new((label_x, top), (room, row_h)), n));
@@ -545,18 +558,30 @@ impl<K: Clone + Eq + Hash> ListView<K> {
                 }
                 stop += 1;
             }
-            columns.extend(std::iter::repeat_n(widest, stop - start));
+            // Never nearer than asked (the gap after the label counted in it).
+            let least = self.look.detail_from.map_or(0.0, |f| pen.ds.px(f) - pen.ds.px(GAP));
+            columns.extend(std::iter::repeat_n(widest.max(least), stop - start));
             start = stop;
         }
     }
 
-    /// The field being edited, in a label's place: from `x` at `top`, `room` wide (the shared
-    /// field's look).
-    fn paint_field(&mut self, pen: &mut Pen<'_, '_>, (x, top, room): (f32, f32, f32)) {
+    /// Where a row's label starts: after its icon, or where the icon would be when the list
+    /// keeps no room for icons (`ListLook::icon_room`) and the row has none.
+    fn label_start(&self, layout: &EntryLayout, (x, icon): (f32, Rect)) -> f32 {
+        if self.look.icon_room || icon.size.width > 0.0 { layout.label_x(icon) } else { x }
+    }
+
+    /// The field being edited, in a label's place: from `x`, `room` wide, over the row at
+    /// `top`, `row_h` high (the shared field's look).
+    fn paint_field(
+        &mut self,
+        pen: &mut Pen<'_, '_>,
+        ((x, room), (top, row_h)): ((f32, f32), (f32, f32)),
+    ) {
         let ctx = pen.ds;
         let at = Rect::new(
             (x - ctx.px(FIELD_INSET_X), top + ctx.px(FIELD_INSET_Y)),
-            (room + ctx.px(FIELD_INSET_X), self.row_h() - 2.0 * ctx.px(FIELD_INSET_Y)),
+            (room + ctx.px(FIELD_INSET_X), row_h - 2.0 * ctx.px(FIELD_INSET_Y)),
         );
         self.editing_at = Some(at);
         if let Some(field) = &self.field {
@@ -587,15 +612,15 @@ impl<K: Clone + Eq + Hash> ListView<K> {
         let bounds = self.bounds;
         let x = layout.x(bounds.min_x(), depth);
         let icon = draw_icon(pen, (layout, (x, top)), ((icon, false), folder));
-        let label_x = layout.label_x(icon);
+        let label_x = self.label_start(layout, (x, icon));
         let room = (bounds.max_x() - pen.ds.px(RIGHT_PAD) - label_x).max(0.0);
-        self.paint_field(pen, (label_x, top, room));
+        self.paint_field(pen, ((label_x, room), (top, self.row_h())));
     }
 
     /// Where the line goes if a row dragged would go just before or after the row `is` says (its
-    /// content from `x`, at `top`).
-    fn line_at(&mut self, is: &dyn Fn(&K) -> bool, (x, top): (f32, f32)) {
-        let (scale, row_h, right) = (self.scale, self.row_h(), self.bounds.max_x());
+    /// content from `x`, at `top`, `row_h` high).
+    fn line_at(&mut self, is: &dyn Fn(&K) -> bool, (x, top, row_h): (f32, f32, f32)) {
+        let (scale, right) = (self.scale, self.bounds.max_x());
         let Some(drag) = self.dragging.as_mut() else { return };
         let y = match &drag.into {
             Some(DropInto::Before(k)) if is(k) => top,
@@ -613,32 +638,6 @@ fn target(ctx: &ds::Ctx<'_>) -> ds::RowHighlight {
     ds::RowHighlight::new(true, false)
         .selected_alpha(TARGET_FILL)
         .outline(ctx.palette.accent.with_alpha(TARGET_EDGE))
-}
-
-/// A title between rows or a note (`rect`, at `depth`): muted and small — a title strong —,
-/// never lit.
-fn header(pen: &mut Pen<'_, '_>, row: &Row<'_>, (rect, depth): (Rect, usize)) {
-    let ctx = pen.ds;
-    let _told = tree::item(tree::Item {
-        name: row.label,
-        bounds: rect,
-        level: depth,
-        expanded: None,
-        selected: false,
-    });
-    let font = ctx.ui_font(SMALL_FONT);
-    let font = if row.kind == RowKind::Header { font.with_weight(Font::SEMIBOLD) } else { font };
-    let mut x = rect.min_x() + ctx.px(HEADER_PAD);
-    if let RowIcon::Icon { id, color } = row.icon {
-        let size = ctx.px(HEADER_ICON);
-        let at = Rect::new((x, (rect.center().y - size / 2.0).round()), (size, size));
-        ui_kit::draw_icon((pen.layer, pen.icons), (id, at, color));
-        x += size + ctx.px(HEADER_ICON_GAP);
-    }
-    let room = (rect.max_x() - ctx.px(RIGHT_PAD) - x).max(0.0);
-    let at = (x, ds::optical_baseline(rect.min_y(), rect.size.height, &font));
-    let muted = ctx.palette.text_muted;
-    ds::draw_ellipsized((pen.layer, pen.text), (row.label, &font, muted), (at, room));
 }
 
 /// A row's chevron (a folder's) and icon from `x` at `top`; returns where the icon is.
@@ -665,6 +664,15 @@ fn draw_icon(
         RowIcon::Sign(sign) => {
             let at = layout.icon_rect(x, top);
             ds::sign_badge((&mut *pen.layer, pen.icons, pen.ds), at, sign);
+            at
+        }
+        RowIcon::Avatar { name, color, size, mark } => {
+            // In the icon's place, as large as it says, centered on the row.
+            let side = pen.ds.px(size);
+            let from = layout.icon_rect(x, top).min_x();
+            let y = (top + (layout.row_height - side) / 2.0).round();
+            let at = Rect::new((from, y), (side, side));
+            ds::Avatar::new(name, color).solid().mark(mark).paint(pen, at);
             at
         }
         // No icon: the label where the icon would start.

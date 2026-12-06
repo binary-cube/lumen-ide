@@ -82,6 +82,8 @@ impl Shape for Flat {
 pub(crate) struct Keyed<'a, S: ListSource + ?Sized> {
     pub(crate) source: &'a S,
     pub(crate) shape: &'a dyn Shape,
+    /// Titles that fold are chosen too (`HeaderLook::chosen`).
+    pub(crate) titles: bool,
 }
 
 impl<S: ListSource + ?Sized> Rows for Keyed<'_, S> {
@@ -98,7 +100,11 @@ impl<S: ListSource + ?Sized> Rows for Keyed<'_, S> {
         self.source.row(self.shape.source(n)).label
     }
     fn selectable(&self, n: usize) -> bool {
-        self.source.row(self.shape.source(n)).kind == RowKind::Item
+        match self.source.row(self.shape.source(n)).kind {
+            RowKind::Item => true,
+            RowKind::Header => self.titles && self.shape.folder(n).is_some(),
+            RowKind::Note => false,
+        }
     }
 }
 

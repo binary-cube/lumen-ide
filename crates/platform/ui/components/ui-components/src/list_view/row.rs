@@ -40,6 +40,14 @@ pub enum RowIcon<'a> {
     },
     /// A sign on its badge (`ds::sign_badge`: a changed file's state), in the icon's place.
     Sign(crate::ds::Sign),
+    /// A name's avatar (`ds::Avatar`: its initials, solid), `size` logical pixels, a sign on
+    /// its corner: a project's.
+    Avatar {
+        name: &'a str,
+        color: Rgba,
+        size: f32,
+        mark: Option<crate::ds::AvatarMark>,
+    },
 }
 
 /// What a row shows on its right, in a column of its own aligned across the rows.
@@ -55,6 +63,10 @@ pub enum Decoration<'a> {
     Tinted { text: &'a str, color: Rgba },
     /// A sign on its badge (`ds::sign_badge`: a changed file's state).
     Sign(crate::ds::Sign),
+    /// An action on the row, as a soft button (Revert): found by its owner with
+    /// `ListView::decoration_at`, lit while `hovered`. A row shows it while it's chosen or
+    /// under the mouse; the others keep its column `Empty`.
+    Button { text: &'a str, tone: Tone, hovered: bool },
     /// Nothing: its column kept, so the next ones line up with the rows that have one (PROD
     /// in one column, whether a row has a count or not).
     Empty,
@@ -198,6 +210,17 @@ pub struct Row<'a> {
     /// On its right, one column each (the first the rightmost's left neighbour…): see
     /// [`Decoration`].
     pub decorations: Decorations<'a>,
+    /// Badges right after its detail (or its label), left to right: what a row is (a version
+    /// kept on a save, the one matching the file), read with its text rather than lined up.
+    pub tags: Decorations<'a>,
+    /// Its own height (logical pixels; `ListLook::own_heights`): a project on two lines among
+    /// one-line actions. `None`: the list's (`row_height`, a title's `header_height`). The
+    /// same for a row while its source's generation holds (the tops are summed once for it).
+    pub height: Option<f32>,
+    /// A second line under the label, small and muted (a project's path, a session's
+    /// windows); the label then sits above the row's middle, its detail and tags with it.
+    /// A row with one is as high as two lines need (`Row::height`).
+    pub subtitle: Option<&'a str>,
 }
 
 impl<'a> Row<'a> {
@@ -224,6 +247,9 @@ impl<'a> Row<'a> {
             after: None,
             quiet: None,
             decorations: Decorations::NONE,
+            tags: Decorations::NONE,
+            height: None,
+            subtitle: None,
         }
     }
 
@@ -359,6 +385,24 @@ impl<'a> Row<'a> {
     #[must_use]
     pub fn decorations(mut self, decorations: impl Into<Decorations<'a>>) -> Self {
         self.decorations = decorations.into();
+        self
+    }
+
+    /// A second line under its label (see [`Row::subtitle`]).
+    pub fn subtitle(mut self, subtitle: Option<&'a str>) -> Self {
+        self.subtitle = subtitle;
+        self
+    }
+
+    /// Its own height, in logical pixels (see [`Row::height`]).
+    pub fn height(mut self, height: Option<f32>) -> Self {
+        self.height = height;
+        self
+    }
+
+    /// Its badges after the detail, left to right (see [`Row::tags`]).
+    pub fn tags(mut self, tags: impl Into<Decorations<'a>>) -> Self {
+        self.tags = tags.into();
         self
     }
 }

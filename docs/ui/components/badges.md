@@ -49,7 +49,7 @@ is its defaults.
 
 **Avatar** — `Avatar::new(name, color)`, `.solid()` for a rounded square with white bold
 letters (default: a tinted circle); `.paint(layer, text, ctx, square)`. The letters are
-`initials(name)`.
+`initials(name)`. `.mark(Some(AvatarMark { icon, accent }))` puts a sign on its bottom-right corner (what the named thing is: a remote project's kind): a small round in the accent with a white icon, or quiet with a muted one, ringed in the popup's ground.
 
 **Dots**
 

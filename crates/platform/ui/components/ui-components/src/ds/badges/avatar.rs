@@ -20,7 +20,23 @@ pub struct Avatar<'a> {
     pub name: &'a str,
     pub color: Rgba,
     pub look: AvatarLook,
+    /// A sign on its bottom-right corner: what the named thing is (a remote project's kind).
+    pub mark: Option<AvatarMark>,
 }
+
+/// A sign on an avatar's corner: an icon of the set in a small round, in the accent (white
+/// icon: a kind of its own) or quiet (a plain one).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AvatarMark {
+    pub icon: &'static str,
+    pub accent: bool,
+}
+
+/// A corner sign's round, how far it reaches past the avatar's corner, and the room around
+/// its icon (logical pixels).
+const MARK_SIZE: f32 = 15.0;
+const MARK_OUT: f32 = 6.0;
+const MARK_ICON_ROOM: f32 = 5.0;
 
 /// A tinted avatar's fill (its color's alpha), and its letters' font (below the UI's).
 pub(super) const AVATAR_TINT: f32 = 0.16;
@@ -35,7 +51,13 @@ pub(super) const AVATAR_LETTERS: f32 = 0.5;
 impl<'a> Avatar<'a> {
     /// `name`'s avatar in `color`, tinted.
     pub fn new(name: &'a str, color: Rgba) -> Self {
-        Self { name, color, look: AvatarLook::Tinted }
+        Self { name, color, look: AvatarLook::Tinted, mark: None }
+    }
+
+    /// A sign on its corner (see [`AvatarMark`]).
+    pub fn mark(mut self, mark: Option<AvatarMark>) -> Self {
+        self.mark = mark;
+        self
     }
 
     /// A rounded square filled with its color, white bold letters.
@@ -46,7 +68,7 @@ impl<'a> Avatar<'a> {
 
     /// Drawn in `rect` (square).
     pub fn paint(&self, pen: &mut Pen<'_, '_>, rect: Rect) {
-        let Pen { layer, text, ds: ctx, .. } = pen.lend();
+        let Pen { layer, text, icons, ds: ctx } = pen.lend();
         let side = rect.size.height;
         let (font, letters) = match self.look {
             AvatarLook::Tinted => {
@@ -71,5 +93,32 @@ impl<'a> Avatar<'a> {
         let x = (rect.min_x() + (rect.size.width - shaped.width) / 2.0).round();
         // Initials are a picture of the name, not text to read (the name is said beside it).
         ui_kit::access::silent(|| draw_text(layer, (&shaped, (x, baseline), ctx.fade(letters))));
+        if let Some(mark) = self.mark {
+            paint_mark((layer, icons, ctx), rect, mark);
+        }
     }
+}
+
+/// `mark` on `avatar`'s bottom-right corner, ringed in the ground it stands on.
+fn paint_mark(
+    (layer, icons, ctx): (&mut Layer, &icons::Icons, &Ctx<'_>),
+    avatar: Rect,
+    mark: AvatarMark,
+) {
+    let p = ctx.palette;
+    let (size, out) = (ctx.px(MARK_SIZE), ctx.px(MARK_OUT));
+    let corner =
+        Rect::new((avatar.max_x() - size + out, avatar.max_y() - size + out), (size, size));
+    let fill = if mark.accent { p.accent } else { p.popup_background };
+    layer.quad(
+        Quad::filled(corner, ctx.fade(fill))
+            .rounded(size / 2.0)
+            .bordered(ctx.line(), ctx.fade(p.popup_background)),
+    );
+    let Some(id) = icons.id(mark.icon) else { return };
+    let s = size - ctx.px(MARK_ICON_ROOM);
+    let at =
+        Rect::new((corner.min_x() + (size - s) / 2.0, corner.min_y() + (size - s) / 2.0), (s, s));
+    let color = if mark.accent { Rgba::WHITE } else { p.text_muted };
+    ui_kit::draw_icon((layer, icons), (id, at, ctx.fade(color)));
 }

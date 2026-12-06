@@ -179,7 +179,7 @@ impl<K: Clone + Eq + Hash> ListView<K> {
         if !self.look.reorder {
             return None;
         }
-        let row_h = self.row_h();
+        let row_h = self.height_of(n);
         let (seen, _) = self.drawn.iter().find(|(_, m)| *m == n)?;
         // The row's top, also when its part shows only its bottom.
         let top = if seen.size.height < row_h && seen.min_y() <= self.scrolled.min_y() {

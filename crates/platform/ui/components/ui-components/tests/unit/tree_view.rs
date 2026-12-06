@@ -1,5 +1,5 @@
 use super::*;
-use crate::list_view::{Decoration, DropInto, EditKey, NewItem, Row, RowIcon};
+use crate::list_view::{Decoration, Decorations, DropInto, EditKey, NewItem, Row, RowIcon};
 use crate::palette::Palette;
 use crate::tools::panel::KeyReach;
 use text_layout::TextSystem;
@@ -584,4 +584,94 @@ fn the_last_folder_slides_both_ways() {
     source.open = true;
     assert_eq!(tree.shown_len(&source), 7);
     assert!(tree.is_animating(), "opening slides");
+}
+
+/// A section whose title folds it (open while `open`), with an action on the title.
+struct Section {
+    open: bool,
+}
+
+impl Section {
+    fn rows(&self) -> Vec<u32> {
+        if self.open { vec![10, 1, 2] } else { vec![10] }
+    }
+}
+
+impl ListSource for Section {
+    type Key = u32;
+    fn generation(&self) -> u64 {
+        u64::from(self.open)
+    }
+    fn len(&self) -> usize {
+        self.rows().len()
+    }
+    fn key(&self, i: usize) -> u32 {
+        self.rows()[i]
+    }
+    fn row(&self, i: usize) -> Row<'_> {
+        match self.rows()[i] {
+            10 => {
+                let add = Decoration::Button {
+                    text: "New group",
+                    tone: crate::ds::Tone::Neutral,
+                    hovered: false,
+                };
+                Row::new("ALL PROJECTS").header().decorations(Decorations::of(&[add]))
+            }
+            1 => Row::new("one"),
+            _ => Row::new("two"),
+        }
+    }
+}
+
+impl TreeSource for Section {
+    fn depth(&self, _: usize) -> usize {
+        0
+    }
+    fn is_folder(&self, i: usize) -> bool {
+        self.rows()[i] == 10
+    }
+    fn open(&self, i: usize) -> Option<bool> {
+        self.is_folder(i).then_some(self.open)
+    }
+}
+
+/// Titles chosen (`HeaderLook::chosen`): the keys stop on a title that folds and ↵ folds it,
+/// a click folds it; its action is found where it's drawn. By default the keys pass over it.
+#[test]
+fn a_section_s_title_is_chosen_folds_and_holds_an_action() {
+    let paint = |tree: &mut TreeView<u32>, source: &Section| {
+        let palette = Palette::dark();
+        let ctx = crate::ds::Ctx::new(&palette, 1.0);
+        let icons = icons::Icons::builtin();
+        let mut text = TextSystem::new();
+        let mut scene = render_api::Scene::default();
+        let mut pen = ScenePen { scene: &mut scene, text: &mut text, icons: &icons, ds: &ctx };
+        tree.paint(&mut pen, (Rect::new((0.0, 0.0), (300.0, 400.0)), source));
+    };
+    let source = Section { open: true };
+    let mut plain = TreeView::<u32>::default();
+    paint(&mut plain, &source);
+    assert_eq!(plain.key(ViewerKey::Home, &source), Some(ListEvent::Chosen(1)), "passed over");
+    let headers = crate::list_view::HeaderLook {
+        chosen: true,
+        chevron_always: true,
+        text_top: 8.0,
+        ..Default::default()
+    };
+    let mut tree = TreeView::<u32>::new(ListLook { headers, ..ListLook::default() });
+    paint(&mut tree, &source);
+    assert_eq!(tree.key(ViewerKey::Home, &source), Some(ListEvent::Chosen(10)), "the title");
+    assert_eq!(tree.key(ViewerKey::Enter, &source), Some(ListEvent::Toggled(10)), "↵ folds it");
+    let title = Point::new(60.0, 14.0);
+    assert_eq!(tree.click(title, &source), Some(ListEvent::Toggled(10)), "a click folds it");
+    let (button, n, k) = tree.list().decorations_drawn()[0];
+    assert_eq!((n, k), (0, 0), "the title's action");
+    let on = tree.list().decoration_at(button.center()).map(|(n, k, _)| (n, k));
+    assert_eq!(on, Some((0, 0)));
+    // A click on the action is its owner's: the title isn't folded, nor chosen anew.
+    tree.key(ViewerKey::Down, &source);
+    let chosen = tree.list().chosen().copied();
+    assert_eq!(tree.click(button.center(), &source), None, "the action: not folded");
+    assert_eq!(tree.list().chosen().copied(), chosen, "nor chosen");
 }

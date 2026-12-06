@@ -10,24 +10,20 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use ui_components::ds::Pen;
 
-use history::{HistoryStore, Revision, RevisionKind};
+use history::{HistoryStore, Revision};
 
 use crate::application::{ProjectVersions, Versions, VersionsMessage};
 use history::WorkingFiles;
 use i18n::{t, tr};
 use kernel::{Point, Rect};
 use render_api::Quad;
+use rows::{Listed, REVERT, VersionList, VersionRows};
 use text_layout::Font;
-use ui_components::control::{Control, Controls, Thumb};
-use ui_components::ds::{self, ButtonKind, ButtonSpec, Ctx, Tone, button_size, radius};
+use ui_components::control::{Control, Controls, ListBar};
+use ui_components::ds::{self, Ctx, ScenePen, Tone, radius};
+use ui_components::list_view::ListEvent;
 use ui_components::{Viewer, ViewerAction, ViewerCursor, ViewerKey, ViewerPaint};
 use ui_kit::draw_text;
-
-/// A revision's row: the chosen one's accent alpha; the text's alpha under the mouse and at
-/// rest (every row a faint card).
-const ROW_CHOSEN: f32 = 0.14;
-const ROW_HOVER: f32 = 0.05;
-const ROW_REST: f32 = 0.02;
 
 /// The extension of the view's virtual tab.
 pub const EXTENSION: &str = "view-local-history";
@@ -65,29 +61,22 @@ pub struct HistoryData {
     pub file: PathBuf,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Hit {
-    Row(usize),
-    Revert(usize),
-}
-
 #[derive(Debug, Default)]
 pub struct HistoryView {
     data: Option<HistoryData>,
     revisions: Vec<Revision>,
     /// The hash of the file as it is on disk (the version matching it is marked).
     current: Option<u64>,
-    selected: Option<usize>,
-    scroll: f32,
-    list: Rect,
-    row_h: f32,
-    hits: Vec<(Rect, Hit)>,
-    hover: Option<Hit>,
+    /// Their texts, as the list shows them.
+    listed: Listed,
+    /// The versions' list (its rows chosen and scrolled, its scrollbar) and where it's drawn.
+    list: VersionList,
+    area: Rect,
+    /// What's under the mouse, and where "Revert" was drawn.
+    under: Under,
     pending: Option<ViewerAction>,
     /// A click's work being read (a comparison, a version brought back).
     opening: ui_components::deferred::Deferred,
-    /// The versions' scrollbar, hidden at rest (beside them, in the margin).
-    bar: ui_components::EdgeScrollbar,
     /// Its controls' state of use (see [`HistoryView::with_controls`]).
     controls: Controls,
     /// The fixed tab: what it follows, and the change of the active file it last took.
@@ -110,15 +99,28 @@ impl Drop for HistoryView {
 }
 
 impl HistoryView {
-    /// Its controls (the versions' scrollbar with its offset), the topmost first, with
-    /// their state of use.
+    /// Its controls (the versions' scrollbar), the topmost first, with their state of use.
     fn with_controls<R>(
         &mut self,
         f: impl FnOnce(&mut Controls, &mut [&mut dyn Control]) -> R,
     ) -> R {
-        let mut bar = Thumb { bar: &mut self.bar, offset: &mut self.scroll };
+        let mut bar = ListBar { list: &mut self.list };
         let mut parts: [&mut dyn Control; 1] = [&mut bar];
         f(&mut self.controls, &mut parts)
+    }
+
+    /// The versions taken (their texts made once, here).
+    fn set_revisions(&mut self, revisions: Vec<Revision>, current: Option<u64>) {
+        self.listed.take(&revisions, current);
+        self.revisions = revisions;
+        self.current = current;
+    }
+
+    /// What a version's row asked: opened (a click, ↵) compares it.
+    fn listed_event(&mut self, event: Option<ListEvent<u64>>) -> Option<ViewerAction> {
+        let Some(ListEvent::Opened(at)) = event else { return None };
+        let i = self.listed.index_of(at)?;
+        self.compare(i)
     }
 
     /// The versions listed (tests).
@@ -141,9 +143,7 @@ impl HistoryView {
             self.seen.changed(watched.listed.stamp()).then(|| watched.listed.get().clone())
         });
         let Some(listed) = listed else { return false };
-        self.revisions = listed.revisions;
-        self.current = listed.current;
-        self.selected = self.selected.filter(|i| *i < self.revisions.len());
+        self.set_revisions(listed.revisions, listed.current);
         true
     }
 
@@ -210,18 +210,18 @@ impl HistoryView {
         self.versions = Some(versions);
         self.seen = reactive::Seen::new();
         self.data = Some(data);
-        self.revisions.clear();
-        self.current = None;
-        self.selected = None;
-        self.scroll = 0.0;
+        self.set_revisions(Vec::new(), None);
+        self.list = VersionList::default();
+        self.under = Under::default();
     }
 
     /// No list: why (the fixed tab).
     fn clear(&mut self, shown: Shown) {
         self.unwatch();
         self.data = None;
-        self.revisions.clear();
-        self.selected = None;
+        self.set_revisions(Vec::new(), None);
+        self.list = VersionList::default();
+        self.under = Under::default();
         self.shown = Some(shown);
     }
 
@@ -263,15 +263,35 @@ impl HistoryView {
         None
     }
 
-    fn hit(&self, p: Point) -> Option<Hit> {
-        self.hits.iter().rev().find(|(r, _)| r.contains(p)).map(|(_, h)| *h)
+    /// The version whose "Revert" is at `p`, as drawn last: a row that drew its size there
+    /// (chosen or hovered since, not yet drawn again) is never taken for it.
+    fn revert_at(&self, p: Point) -> Option<usize> {
+        let (n, _, _) = self.list.decoration_at(p).filter(|(_, k, _)| *k == REVERT)?;
+        let at = Some(self.listed.at(n)?);
+        let (chosen, hovered) = self.under.drawn;
+        (self.area.contains(p) && (chosen == at || hovered == at)).then_some(n)
     }
 
-    fn reveal(&mut self, i: usize) {
-        let row = (i as f32 * self.row_h, self.row_h);
-        let view = (self.scroll, self.list.size.height, f32::MAX);
-        self.scroll = ui_components::row_keys::scrolled_to(row, view);
+    /// The version whose row is at `p` (within the list's area), as drawn last.
+    fn row_at(&self, p: Point) -> Option<usize> {
+        if !self.area.contains(p) {
+            return None;
+        }
+        self.list.drawn().iter().find(|(r, _)| r.contains(p)).map(|(_, n)| *n)
     }
+}
+
+/// What's under the mouse: where it was last, the version there and the one whose "Revert"
+/// it's on; and the versions whose "Revert" was drawn last (chosen, hovered), as a click
+/// finds it only where it was drawn.
+#[derive(Debug, Default, Clone, Copy)]
+struct Under {
+    at: Option<Point>,
+    hovered: Option<u64>,
+    on_button: Option<u64>,
+    drawn: (Option<u64>, Option<u64>),
+    /// The button under the mouse changed at the last paint: a frame shows it lit.
+    relit: bool,
 }
 
 /// `2026-10-21 14:32` (UTC).
@@ -285,12 +305,6 @@ fn when(at: u64) -> String {
 /// `12 KB`.
 fn size(bytes: u64) -> String {
     if bytes < 1024 { format!("{bytes} B") } else { format!("{} KB", bytes.div_ceil(1024)) }
-}
-
-fn now_seconds() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs() as i64)
 }
 
 impl Viewer for HistoryView {
@@ -331,26 +345,26 @@ impl Viewer for HistoryView {
         if self.with_controls(|c, parts| c.press(parts, p, 1)).is_some() {
             return None;
         }
-        match self.hit(p)? {
-            Hit::Row(i) => {
-                self.selected = Some(i);
-                self.compare(i)
-            }
-            Hit::Revert(i) => self.revert(i),
+        if let Some(i) = self.revert_at(p) {
+            return self.revert(i);
         }
+        if !self.area.contains(p) {
+            return None;
+        }
+        let source = VersionRows::of(&self.listed, self.list.chosen().copied(), &self.under);
+        let event = self.list.click(p, &source);
+        self.listed_event(event)
     }
 
     fn scroll(&mut self, _dx: f32, dy: f32) -> bool {
-        let before = self.scroll;
-        let content = self.revisions.len() as f32 * self.row_h;
-        self.scroll = (self.scroll + dy).clamp(0.0, (content - self.list.size.height).max(0.0));
-        self.scroll != before
+        self.list.scroll(dy)
     }
 
     fn hover(&mut self, p: Point) -> bool {
-        let hover = self.hit(p);
-        let changed = hover != self.hover;
-        self.hover = hover;
+        let hovered = self.row_at(p).and_then(|n| self.listed.at(n));
+        let on_button = self.revert_at(p).and_then(|n| self.listed.at(n));
+        let changed = (hovered, on_button) != (self.under.hovered, self.under.on_button);
+        self.under = Under { at: Some(p), hovered, on_button, ..self.under };
         self.with_controls(|c, parts| c.hover(parts, Some(p))) | changed
     }
 
@@ -409,7 +423,6 @@ impl HistoryView {
         // Drawn: it shows — the fixed tab follows the active file (only while it does).
         self.follow_active();
         self.take_read();
-        self.hits.clear();
         let ds = Ctx::new(ctx.palette, ctx.scale);
         let p = ctx.palette;
         let px = |v: f32| ds.px(v);
@@ -443,7 +456,7 @@ impl HistoryView {
         draw_text(layer, (&summary, (x0, ds::optical_baseline(y, px(20.0), &small)), p.text_muted));
         y += px(34.0);
 
-        self.list = Rect::new((x0, y), (width, (b.max_y() - y - px(16.0)).max(0.0)));
+        self.area = Rect::new((x0, y), (width, (b.max_y() - y - px(16.0)).max(0.0)));
         if self.revisions.is_empty() {
             let (title, detail) = match self.shown {
                 Some(Shown::NoFile) => (t("history.no_file"), Some(t("history.no_file_detail"))),
@@ -454,101 +467,28 @@ impl HistoryView {
             };
             ds::empty_state(
                 &mut Pen { layer, text: ctx.text, icons: ctx.icons, ds: &ds },
-                self.list,
+                self.area,
                 (&title, detail.as_deref()),
             );
             return;
         }
-        let font = ds.ui_font(-0.5);
-        self.row_h = px(40.0);
-        let rows = ctx.scene.push_layer(Some(self.list));
-        let now = now_seconds();
-        let first = (self.scroll / self.row_h).floor() as usize;
-        let visible = (self.list.size.height / self.row_h).ceil() as usize + 2;
-        for i in first..(first + visible).min(self.revisions.len()) {
-            let revision = &self.revisions[i];
-            let top = (self.list.min_y() + i as f32 * self.row_h - self.scroll).round();
-            let row = Rect::new((x0, top), (width, self.row_h - px(4.0)));
-            let hovered = matches!(self.hover, Some(Hit::Row(h) | Hit::Revert(h)) if h == i);
-            let selected = self.selected == Some(i);
-            // Every row a faint card, brighter under the mouse.
-            let rest = if hovered { ROW_HOVER } else { ROW_REST };
-            ds::RowHighlight::new(selected, true)
-                .selected_alpha(ROW_CHOSEN)
-                .hover(ds::HoverFill::Faint(rest))
-                .paint(rows, &ds, row);
-            // Only the visible part: a row under the header must not take its clicks.
-            if let Some(hit) = row.intersect(&self.list) {
-                self.hits.push((hit, Hit::Row(i)));
-            }
-            let mid = row.min_y() + row.size.height / 2.0;
-            let base = ds::optical_baseline(row.min_y(), row.size.height, &font);
-            // Age (prominent), then the date and why it was kept.
-            let age = i18n::ago(now - (revision.at / 1000) as i64);
-            let shaped = ctx.text.shape_line(&age, &font);
-            let mut x = row.min_x() + px(14.0);
-            draw_text(rows, (&shaped, (x, base), p.text));
-            x += px(150.0).max(shaped.width + px(12.0));
-            let date = ctx.text.shape_line(&when(revision.at), &small);
-            let small_base = ds::optical_baseline(row.min_y(), row.size.height, &small);
-            draw_text(rows, (&date, (x, small_base), p.text_muted));
-            x += date.width + px(14.0);
-            let kind = match revision.kind {
-                RevisionKind::Saved => t("history.saved"),
-                RevisionKind::BeforeSave => t("history.before_save"),
-            };
-            let chip = ds::badge(
-                &mut Pen { layer: rows, text: ctx.text, icons: ctx.icons, ds: &ds },
-                ds::BadgeSpec { label: &kind, x, mid, align_right: false, tone: Tone::Neutral },
-            );
-            x = chip.max_x() + px(8.0);
-            if self.current == Some(revision.hash) {
-                ds::badge(
-                    &mut Pen { layer: rows, text: ctx.text, icons: ctx.icons, ds: &ds },
-                    ds::BadgeSpec {
-                        label: &t("history.current"),
-                        x,
-                        mid,
-                        align_right: false,
-                        tone: Tone::Accent,
-                    },
-                );
-            }
-            // Size, and "Revert" on the right (on hover / selection).
-            let mut right = row.max_x() - px(10.0);
-            if hovered || selected {
-                let label = t("history.revert");
-                let shaped = ctx.text.shape_line(&label, &small);
-                let w = shaped.width + px(22.0);
-                let h = px(button_size::MEDIUM);
-                let r = Rect::new(((right - w).round(), (mid - h / 2.0).round()), (w.round(), h));
-                let spec = ButtonSpec::new(ButtonKind::Soft)
-                    .label(&label)
-                    .tone(Tone::Accent)
-                    .hovered(self.hover == Some(Hit::Revert(i)));
-                ds::button(
-                    &mut Pen { layer: rows, text: ctx.text, icons: ctx.icons, ds: &ds },
-                    r,
-                    spec,
-                );
-                if let Some(hit) = r.intersect(&self.list) {
-                    self.hits.push((hit, Hit::Revert(i)));
-                }
-                right = r.min_x() - px(12.0);
-            }
-            let shaped = ctx.text.shape_line(&size(revision.size), &small);
-            draw_text(rows, (&shaped, ((right - shaped.width).round(), small_base), p.text_muted));
-        }
-        // The scrollbar just right of the rows (in the margin around them).
-        let l = self.list;
-        let lane = Rect::new((l.min_x(), l.min_y()), (l.size.width + px(14.0), l.size.height));
-        let content = self.revisions.len() as f32 * self.row_h;
-        self.bar.set_auto_hiding(true);
-        self.bar.paint(ctx.scene, (p, ctx.scale), (lane, content, self.scroll));
+        // The ages follow the clock (a minute at a time); the rows, the list's.
+        self.listed.age();
+        self.list.cursor_mut().follow_focus(ctx.focused);
+        let source = VersionRows::of(&self.listed, self.list.chosen().copied(), &self.under);
+        let drawn = source.with_button;
+        let mut pen = ScenePen { scene: ctx.scene, text: ctx.text, icons: ctx.icons, ds: &ds };
+        self.list.paint(&mut pen, (self.area, &source));
+        self.under.drawn = drawn;
+        // A button just drawn under a mouse that hasn't moved since: lit at the next frame.
+        let on = self.under.at.and_then(|p| self.revert_at(p)).and_then(|n| self.listed.at(n));
+        self.under.relit = on != self.under.on_button;
+        self.under.on_button = on;
     }
 }
 
 mod capabilities;
+mod rows;
 #[cfg(test)]
 #[path = "../../tests/unit/views/view.rs"]
 mod tests;

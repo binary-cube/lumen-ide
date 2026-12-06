@@ -189,8 +189,8 @@ gate-ul pasului ei și o verificare în aplicație.
 | 11 | Mărimea folderelor | TreeView (bare de mărime ca decorator) | — |
 | 12 | Proiecte la distanță: folderele | TreeView (încărcare la cerere) | — |
 | 13 | Rezultatele căutării | TreeView (grupuri, potriviri) | — |
-| 14 | Istoricul local | ListView | — |
-| 15 | Lista proiectelor | ListView | — |
+| 14 | Istoricul local | ListView (rânduri-card, „Revert” ca buton în rând) | trecută (116m), de încercat de utilizator |
+| 15 | Lista proiectelor | TreeView (nouă feluri de rânduri, șase înălțimi: pregătite în 116n) | **următoarea** (amânată 2026-12-06 doar cât se repară închiderea ferestrei la `<` / `.` din `TODO.md`) |
 | 16 | Database: schema / crearea | ListView | — |
 | 17 | Task Manager | rândul și tastele (rămâne tabel) | — |
 | 18 | `tree_table` | rândurile din TreeView | — |
@@ -606,6 +606,64 @@ gate-ul pasului ei și o verificare în aplicație.
     în locul unui contor mutat de mână, care ar putea scăpa o schimbare.
   - **Lăsat:** `Ghost` (rândurile unui folder care se închide) nu e numit memento: nu se
     restaurează nimic din el, doar se desenează până se termină alunecarea.
+
+- **116m — Istoricul local** pe `ListView` (făcut 2026-12-06, necomis; cerut 2026-12-06:
+  „hai cu propunerea oferita, deci incepem cu 14”):
+  - **Făcut:** rândurile desenate de mână (rândurile vizibile, lovirile, derularea și bara ei,
+    tastele) sunt acum ale listei comune: sursa `VersionRows` peste textele versiunilor
+    (`views/view/rows.rs`), făcute o dată când lista e luată — vârsta refăcută doar când se
+    schimbă minutul, nu la fiecare cadru ca înainte. Vârsta e eticheta, data e detaliul aliniat
+    într-o coloană (`aligned_details`); la dreapta, ca decorații: de ce a fost păstrată
+    versiunea, „current”, mărimea și „Revert”. Componentei i s-au adăugat trei opțiuni, cu
+    valorile implicite neschimbate: `Decoration::Button` (o acțiune pe rând, buton soft,
+    găsit cu `decoration_at`), `ListLook::rest_fill` (fiecare rând un card slab în
+    repaus) și `ListLook::row_gap` (spațiul dintre cardurile rândurilor: 4 px, ca înainte).
+    După prima încercare (cerut 2026-12-06: „acuma zici ca e un soi de glitch vizual”, „la
+    refer la cum apare acel revert button”): rândul arată din nou ca înainte — eticheta de la
+    marginea rândului (`ListLook::icon_room` oprit: niciun loc de iconiță), data într-o
+    coloană la 150 px de vârstă (`ListLook::detail_from`), insignele imediat după dată
+    (`Row::tags`, noi), iar „Revert” nu mai ține o coloană pe toate rândurile: pe celelalte
+    mărimea stă la margine, numai rândul cu butonul își mută mărimea lângă el (înainte, cu
+    o coloană goală, toate mărimile săreau când apărea butonul pe un rând).
+    Clicul pe rând compară, pe „Revert” aduce versiunea înapoi, ↵ compară cea aleasă; bara
+    de derulare e a listei (`control::ListBar`). Teste: butonul găsit și coloana păstrată,
+    cardurile cu spațiul dintre ele (componenta); „Revert” pe rândul de sub mouse și pe cel
+    ales, clicul pe el și lângă el (istoricul); cele vechi mutate pe listă.
+    Bara de derulare stă iar în afara rândurilor, în marginea paginii (cerut 2026-12-06:
+    „scrollbarul il prefer iesit … dar sa fie ca si optiune”): `ListLook::bar_beside`, o
+    bandă de 14 px la dreapta rândurilor; fără ea, ca în celelalte liste, peste marginea lor.
+  - **Lăsat:** culorile rândului ales și ale celui de sub mouse sunt ale listei
+    comune (aceleași ca în celelalte liste), nu tonurile proprii de dinainte.
+
+- **116n — Rândul comun, flexibil pentru orice fel de rând** (cerut 2026-12-06: „mai bine
+  upgradam componenta noastra sa poata fi ajustata / configurata cat mai flexibil ca sa
+  suportam n variante … si sa arate si bine si sa fie si optima treaba”). Nu se refac
+  `ListView` / `TreeView`: sursa, rândurile arătate, tastele, derularea, drag & drop-ul,
+  ghidajele și foldurile rămân; rândului i se adaugă mecanisme generale, fiecare cu valorile
+  implicite neschimbate, un test și pagina lui în `docs/ui`. Prima care le folosește e Lista
+  proiectelor (zona 15: nouă feluri de rânduri, șase înălțimi), apoi celelalte zone.
+
+  | Parte | Ce aduce | Stare |
+  |---|---|---|
+  | Înălțimea pe rând | `Row::height` + `ListLook::own_heights`: pozițiile adunate o dată pe generație, găsite prin înjumătățire; fără opțiune, înmulțirea de acum; folderul care se deschide / închide alunecă cu înălțimea blocului (`Unfold::shift_by`) | făcut |
+  | A doua linie | `Row::subtitle`: mic și estompat sub etichetă; eticheta urcă deasupra mijlocului, detaliul și insignele rămân pe linia ei (numele la 22, calea la 40 într-un rând de 50, ca în lista veche) | făcut |
+  | Avatar ca iconiță | `RowIcon::Avatar` (inițialele pe `ds::Avatar` plin, cât cere rândul) și semnul din colț ca opțiune a avatarului comun (`ds::AvatarMark`), nu desenat în listă | făcut |
+  | Tastele ca decorație | nu e nevoie: lista veche scrie scurtătura ca text mic, estompat, la dreapta — exact `Decoration::Text`; o tastă desenată ar schimba ce se vede | nu e cazul |
+  | Titluri cu acțiuni | `ListLook::headers` (`HeaderLook`): fontul, marginea, locul de deasupra textului, săgeata arătată mereu, titlurile alese de taste și de clic (↵ / ← → / clicul le strâng); decorațiile titlului înaintea săgeții („New group”), găsite cu `decoration_at`; textul cu majuscule îl dă sursa (făcut o dată, nu la fiecare cadru) | făcut |
+
+  **Recenzia** (cerută 2026-12-06, pe ce era în stage), reparate toate, fiecare cu testul ei:
+  clicul pe acțiunea unui titlu nu-l mai strânge; „Revert” e găsit doar unde a fost desenat
+  (o dimensiune sub un rând ales între timp nu-l mai pornește) și se aprinde din prima mișcare;
+  golirea istoricului uită mouse-ul; rândurile ascunse ale unui titlu alunecă cu înălțimea
+  titlului (fără o listă făcută la fiecare cadru); cu înălțimi pe rând, câmpul de redenumire
+  are înălțimea rândului și Page Up / Down sare cât încape; fără loc pentru iconițe, un rând cu
+  iconiță își pune eticheta după ea; insignele de după etichetă sunt găsite la clic
+  (`MOST_DECORATIONS` + a câta). Punctul de culoare acoperit de insigne nu era o problemă:
+  lățimea etichetei îl cuprinde.
+
+  **Tastele în fiecare zonă** (punctul „Navigarea din tastatură în zonele cu rânduri” din
+  `TODO.md`): fiecare zonă trecută pe componentă primește tastele ei (↑ ↓ ← → ↵, Home / End,
+  Page Up / Down, căutarea după nume, Esc; un câmp deschis ia tastele) și un test al lor.
 
 - **116a–c se fac pe zona de test** (fereastra de diagrame): componenta crește acolo, pas cu
   pas, încercată de utilizator după fiecare; abia când e bună acolo trece mai departe.

@@ -149,10 +149,16 @@ impl Unfold {
     /// How far row `index` (of the rows now) is moved at `now` (physical pixels: up while a
     /// folder opens, down while one closes).
     pub fn shift(&self, index: usize, row_height: f32, now: std::time::Instant) -> f32 {
+        self.shift_by(index, self.rows as f32 * row_height, now)
+    }
+
+    /// How far row `index` is moved at `now` when the block that came or went is `block`
+    /// high (physical pixels: rows of several heights).
+    pub fn shift_by(&self, index: usize, block: f32, now: std::time::Instant) -> f32 {
         if index < self.at {
             return 0.0;
         }
-        let left = (1.0 - self.motion.value(now)) * self.rows as f32 * row_height;
+        let left = (1.0 - self.motion.value(now)) * block;
         if self.opening { -left } else { left }
     }
 
@@ -215,6 +221,9 @@ pub struct EntryLayout {
     pub line: f32,
     /// The room on each side of a row's highlight.
     pub pill_inset: f32,
+    /// The room between two rows' highlights (physical pixels); `None`: a hairline above and
+    /// below each.
+    pub pill_gap: Option<f32>,
 }
 
 impl EntryLayout {
@@ -228,6 +237,7 @@ impl EntryLayout {
             padding: px(ROW_PADDING),
             line: scale.round().max(1.0),
             pill_inset: px(ROW_INSET),
+            pill_gap: None,
         }
     }
 
@@ -283,9 +293,10 @@ impl EntryLayout {
     /// A row's highlight (chosen, under the mouse) across `bounds`, at `top`.
     pub fn pill(&self, bounds: Rect, top: f32) -> Rect {
         let inset = self.pill_inset;
+        let edge = self.pill_gap.map_or(self.line, |gap| gap / 2.0);
         Rect::new(
-            (bounds.min_x() + inset, top + self.line),
-            (bounds.size.width - 2.0 * inset, self.row_height - 2.0 * self.line),
+            (bounds.min_x() + inset, top + edge),
+            (bounds.size.width - 2.0 * inset, self.row_height - 2.0 * edge),
         )
     }
 

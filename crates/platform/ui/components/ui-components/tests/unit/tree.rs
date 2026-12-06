@@ -123,3 +123,13 @@ fn a_row_s_highlight_keeps_its_list_s_room() {
     let pill = layout.pill(bounds, 0.0);
     assert_eq!((pill.min_x(), pill.max_x()), (8.0, 192.0));
 }
+
+/// A block of rows of several heights slides by its own height, not by rows of one.
+#[test]
+fn a_block_of_rows_slides_by_its_height() {
+    let now = std::time::Instant::now();
+    let opened = Unfold::between(&[1, 2], &[1, 7, 8, 2], now).expect("a block came");
+    assert_eq!(opened.shift_by(3, 88.0, now), -88.0, "its height up at first");
+    assert_eq!(opened.shift_by(0, 88.0, now), 0.0, "above it: still");
+    assert_eq!(opened.shift(3, 10.0, now), opened.shift_by(3, 20.0, now), "rows of one height");
+}

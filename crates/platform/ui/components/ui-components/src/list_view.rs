@@ -86,6 +86,62 @@ pub struct ListLook {
     /// `ROW_INSET` in every list, less where the rows reach their card's edges (the commit's
     /// files).
     pub row_inset: f32,
+    /// Every row a faint card at rest, its fill the text's at this alpha (a list of separate
+    /// entries: a file's versions); `None`: rows show nothing at rest.
+    pub rest_fill: Option<f32>,
+    /// The room between two rows' highlights (logical pixels: separate cards); `None`: a
+    /// hairline above and below each.
+    pub row_gap: Option<f32>,
+    /// Room kept for a chevron and an icon before each label (a tree's, a list of files);
+    /// off, a list of plain rows starts its labels at the row's padding.
+    pub icon_room: bool,
+    /// The details' column at least this far from the labels' start (logical pixels), with
+    /// `aligned_details`: a list whose labels are short (ages) keeps its details apart.
+    pub detail_from: Option<f32>,
+    /// Its scrollbar beside the rows, in a lane this wide on their right (logical pixels:
+    /// rows as cards, the bar in the margin around them; the owner leaves that room);
+    /// `None`: over the rows' right edge.
+    pub bar_beside: Option<f32>,
+    /// Rows may say their own height (`Row::height`: rows of several kinds, one on two
+    /// lines): their tops are summed once per generation of the rows shown. Off, every row
+    /// is `row_height` (titles `header_height`) and nothing is walked.
+    pub own_heights: bool,
+    /// How its titles look and answer (`RowKind::Header`).
+    pub headers: HeaderLook,
+}
+
+/// How a list's titles (`RowKind::Header`) look and answer: by default a small semibold
+/// label, centered, its chevron shown only while it's folded, never chosen.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct HeaderLook {
+    /// Its font, below the UI's (points).
+    pub font: f32,
+    /// The room before its text (logical pixels).
+    pub pad: f32,
+    /// The room above its text (logical pixels): the text centered below it, its highlight
+    /// starting halfway into it — a title with room above it parting two sections.
+    pub text_top: f32,
+    /// A title that folds shows its chevron open too (down), not only folded (right).
+    pub chevron_always: bool,
+    /// A title that folds is chosen by the keys and a click (↵, ← → and a click fold it),
+    /// lit as a row is.
+    pub chosen: bool,
+}
+
+/// A title's font below the UI's (points), and the room before its text (logical pixels).
+const HEADER_FONT: f32 = -1.5;
+const HEADER_PAD: f32 = 14.0;
+
+impl Default for HeaderLook {
+    fn default() -> Self {
+        Self {
+            font: HEADER_FONT,
+            pad: HEADER_PAD,
+            text_top: 0.0,
+            chevron_always: false,
+            chosen: false,
+        }
+    }
 }
 
 impl Default for ListLook {
@@ -107,6 +163,13 @@ impl Default for ListLook {
             bar_hides: false,
             snug_field: false,
             row_inset: crate::tree::ROW_INSET,
+            rest_fill: None,
+            row_gap: None,
+            icon_room: true,
+            detail_from: None,
+            bar_beside: None,
+            own_heights: false,
+            headers: HeaderLook::default(),
         }
     }
 }
@@ -223,7 +286,7 @@ pub struct ListView<K> {
     /// The rows' icons drawn last: where, which row (its place among those shown).
     icons_drawn: Vec<(Rect, usize)>,
     /// The rows' decorations drawn last: where, which row (its place among those shown),
-    /// which of its decorations.
+    /// which of its decorations (its tags after them: `MOST_DECORATIONS` + the tag's).
     decorations_drawn: Vec<(Rect, usize, usize)>,
     /// The column each row's detail starts at, from its label (`ListLook::aligned_details`),
     /// for the rows in view from the first (its place among those shown).
@@ -392,7 +455,8 @@ impl<K: Clone + Eq + Hash> ListView<K> {
     }
 
     /// The decoration under `p` (a count, a badge, a text: its tooltip's anchor), as drawn
-    /// last: its row's place among those shown, which of its decorations, where.
+    /// last: its row's place among those shown, which of its decorations (a tag, `Row::tags`:
+    /// `MOST_DECORATIONS` + which of them), where.
     pub fn decoration_at(&self, p: Point) -> Option<(usize, usize, Rect)> {
         let found = self.decorations_drawn.iter().find(|(r, ..)| r.contains(p));
         found.map(|&(r, n, k)| (n, k, r))
@@ -473,6 +537,9 @@ impl<K: Clone + Eq + Hash> ListView<K> {
 
     /// How many rows a page holds.
     fn page(&self) -> usize {
+        if let Some(rows) = self.rows_within(self.scroll, self.scrolled.size.height) {
+            return rows.max(1);
+        }
         let row_h = self.row_h();
         if row_h > 0.0 { ((self.scrolled.size.height / row_h) as usize).max(1) } else { 1 }
     }
@@ -525,7 +592,7 @@ impl<K: Clone + Eq + Hash> ListView<K> {
     ) -> Option<ListEvent<K>> {
         // A key reaching it: it has the keyboard.
         self.cursor.take_keys();
-        let keyed = Keyed { source, shape };
+        let keyed = Keyed { source, shape, titles: self.look.headers.chosen };
         let at = At { current: self.current((source, shape)), page: self.page() };
         let step = row_keys::step(key, at, &keyed)?;
         let (Step::Select(n) | Step::Unfold(n) | Step::Fold(n) | Step::Open(n)) = step;
@@ -555,7 +622,7 @@ impl<K: Clone + Eq + Hash> ListView<K> {
     ) -> Option<ListEvent<K>> {
         self.cursor.take_keys();
         let current = self.current((source, shape));
-        let keyed = Keyed { source, shape };
+        let keyed = Keyed { source, shape, titles: self.look.headers.chosen };
         let n = self.ahead.typed(text, (current, kernel::time::now()), &keyed)?;
         let row = source.key(shape.source(n));
         self.only(row.clone());

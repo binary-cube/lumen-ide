@@ -16,9 +16,11 @@ pub(crate) struct Ghost<K> {
     pub(crate) folder: Option<bool>,
     label: String,
     detail: Option<String>,
+    subtitle: Option<String>,
     icon: Pictured,
     look: Look,
     decorations: Vec<Decorated>,
+    tags: Vec<Decorated>,
 }
 
 /// A row's icon, owned.
@@ -28,6 +30,7 @@ enum Pictured {
     Icon { id: IconId, color: Rgba },
     Folder { name: String, color: Rgba },
     Sign(crate::ds::Sign),
+    Avatar { name: String, color: Rgba, size: f32, mark: Option<crate::ds::AvatarMark> },
 }
 
 /// A decoration, owned.
@@ -38,6 +41,7 @@ enum Decorated {
     Text(String),
     Tinted { text: String, color: Rgba },
     Sign(crate::ds::Sign),
+    Button { text: String, tone: Tone, hovered: bool },
     Empty,
 }
 
@@ -59,6 +63,7 @@ struct Look {
     detail_color: Option<Rgba>,
     after: Option<(IconId, Rgba)>,
     quiet: Option<f32>,
+    height: Option<f32>,
 }
 
 impl<K> Ghost<K> {
@@ -69,21 +74,11 @@ impl<K> Ghost<K> {
             RowIcon::Icon { id, color } => Pictured::Icon { id, color },
             RowIcon::Folder { name, color } => Pictured::Folder { name: name.to_owned(), color },
             RowIcon::Sign(sign) => Pictured::Sign(sign),
+            RowIcon::Avatar { name, color, size, mark } => {
+                Pictured::Avatar { name: name.to_owned(), color, size, mark }
+            }
         };
-        let decorations = row
-            .decorations
-            .iter()
-            .map(|d| match *d {
-                Decoration::Badge { text, tone } => Decorated::Badge { text: text.into(), tone },
-                Decoration::Count(n) => Decorated::Count(n),
-                Decoration::Text(text) => Decorated::Text(text.into()),
-                Decoration::Tinted { text, color } => {
-                    Decorated::Tinted { text: text.into(), color }
-                }
-                Decoration::Sign(sign) => Decorated::Sign(sign),
-                Decoration::Empty => Decorated::Empty,
-            })
-            .collect();
+        let (decorations, tags) = (kept(&row.decorations), kept(&row.tags));
         let look = Look {
             strong: row.strong,
             muted: row.muted,
@@ -100,6 +95,7 @@ impl<K> Ghost<K> {
             detail_color: row.detail_color,
             after: row.after,
             quiet: row.quiet,
+            height: row.height,
         };
         Self {
             key,
@@ -107,10 +103,22 @@ impl<K> Ghost<K> {
             folder,
             label: row.label.to_owned(),
             detail: row.detail.map(str::to_owned),
+            subtitle: row.subtitle.map(str::to_owned),
             icon,
             look,
             decorations,
+            tags,
         }
+    }
+
+    /// The height its row said (`Row::height`).
+    pub(crate) fn height(&self) -> Option<f32> {
+        self.look.height
+    }
+
+    /// It was a title's (as high as the list's titles).
+    pub(crate) fn is_header(&self) -> bool {
+        self.look.kind == RowKind::Header
     }
 
     /// The row as it was.
@@ -120,19 +128,10 @@ impl<K> Ghost<K> {
             Pictured::Icon { id, color } => RowIcon::Icon { id: *id, color: *color },
             Pictured::Folder { name, color } => RowIcon::Folder { name, color: *color },
             Pictured::Sign(sign) => RowIcon::Sign(*sign),
+            Pictured::Avatar { name, color, size, mark } => {
+                RowIcon::Avatar { name, color: *color, size: *size, mark: *mark }
+            }
         };
-        let mut held = [Decoration::Count(0); MOST_DECORATIONS];
-        for (slot, d) in held.iter_mut().zip(&self.decorations) {
-            *slot = match d {
-                Decorated::Badge { text, tone } => Decoration::Badge { text, tone: *tone },
-                Decorated::Count(n) => Decoration::Count(*n),
-                Decorated::Text(text) => Decoration::Text(text),
-                Decorated::Tinted { text, color } => Decoration::Tinted { text, color: *color },
-                Decorated::Sign(sign) => Decoration::Sign(*sign),
-                Decorated::Empty => Decoration::Empty,
-            };
-        }
-        let count = self.decorations.len().min(MOST_DECORATIONS);
         let look = self.look;
         let mut row = Row::new(&self.label)
             .icon(icon)
@@ -150,9 +149,49 @@ impl<K> Ghost<K> {
             .detail_color(look.detail_color)
             .after(look.after)
             .quiet(look.quiet)
-            .decorations(Decorations::of(&held[..count]));
+            .height(look.height)
+            .decorations(lent(&self.decorations))
+            .tags(lent(&self.tags));
         row.kind = look.kind;
         row.detail = self.detail.as_deref();
+        row.subtitle = self.subtitle.as_deref();
         row
     }
+}
+
+/// A row's decorations kept, owning their texts.
+fn kept(decorations: &Decorations<'_>) -> Vec<Decorated> {
+    decorations
+        .iter()
+        .map(|d| match *d {
+            Decoration::Badge { text, tone } => Decorated::Badge { text: text.into(), tone },
+            Decoration::Count(n) => Decorated::Count(n),
+            Decoration::Text(text) => Decorated::Text(text.into()),
+            Decoration::Tinted { text, color } => Decorated::Tinted { text: text.into(), color },
+            Decoration::Sign(sign) => Decorated::Sign(sign),
+            Decoration::Button { text, tone, hovered } => {
+                Decorated::Button { text: text.into(), tone, hovered }
+            }
+            Decoration::Empty => Decorated::Empty,
+        })
+        .collect()
+}
+
+/// Kept decorations lent to a row as it was.
+fn lent(kept: &[Decorated]) -> Decorations<'_> {
+    let mut held = [Decoration::Empty; MOST_DECORATIONS];
+    for (slot, d) in held.iter_mut().zip(kept) {
+        *slot = match d {
+            Decorated::Badge { text, tone } => Decoration::Badge { text, tone: *tone },
+            Decorated::Count(n) => Decoration::Count(*n),
+            Decorated::Text(text) => Decoration::Text(text),
+            Decorated::Tinted { text, color } => Decoration::Tinted { text, color: *color },
+            Decorated::Sign(sign) => Decoration::Sign(*sign),
+            Decorated::Button { text, tone, hovered } => {
+                Decoration::Button { text, tone: *tone, hovered: *hovered }
+            }
+            Decorated::Empty => Decoration::Empty,
+        };
+    }
+    Decorations::of(&held[..kept.len().min(MOST_DECORATIONS)])
 }

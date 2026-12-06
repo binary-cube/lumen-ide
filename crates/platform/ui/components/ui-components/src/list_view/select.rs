@@ -38,10 +38,22 @@ impl<K: Clone + Eq + Hash> ListView<K> {
         // A press elsewhere gives up an edit.
         self.cancel_edit();
         let n = self.shown_at(p)?;
-        if source.row(shape.source(n)).kind != RowKind::Item {
+        let kind = source.row(shape.source(n)).kind;
+        let key = source.key(shape.source(n));
+        // A title's action (a section's "New group") is its owner's, found with
+        // `decoration_at`: the click neither folds nor chooses the title.
+        if kind == RowKind::Header && self.decoration_at(p).is_some_and(|(at, ..)| at == n) {
             return None;
         }
-        let key = source.key(shape.source(n));
+        // A title that folds, chosen as a row is (`HeaderLook::chosen`): a click folds it.
+        if kind == RowKind::Header && self.look.headers.chosen && shape.folder(n).is_some() {
+            self.only(key.clone());
+            self.cursor.click(key.clone());
+            return Some(ListEvent::Toggled(key));
+        }
+        if kind != RowKind::Item {
+            return None;
+        }
         // Its checkbox: ticked by its owner, nothing chosen.
         if self.check_at(p).is_some_and(|(at, _)| at == n) {
             return Some(ListEvent::Checked(key));

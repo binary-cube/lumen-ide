@@ -489,3 +489,374 @@ fn a_refused_name_shows_until_the_edit_ends() {
     assert!(!list.set_drop_target(Some(0)), "the same: nothing changed");
     assert_eq!(list.drop_target(), Some(&0));
 }
+
+/// A row with an action ("Revert") and one without, each with a size after it.
+struct Actions;
+
+impl ListSource for Actions {
+    type Key = usize;
+    fn generation(&self) -> u64 {
+        1
+    }
+    fn len(&self) -> usize {
+        2
+    }
+    fn key(&self, i: usize) -> usize {
+        i
+    }
+    fn row(&self, i: usize) -> Row<'_> {
+        let button = if i == 0 {
+            Decoration::Button { text: "Revert", tone: crate::ds::Tone::Accent, hovered: false }
+        } else {
+            Decoration::Empty
+        };
+        Row::new("version").decorations(Decorations::of(&[button, Decoration::Text("12 KB")]))
+    }
+}
+
+/// A row's button is found where it's drawn (its owner's click), and the rows without it keep
+/// its column: the sizes line up.
+#[test]
+fn a_row_s_button_is_found_and_keeps_its_column() {
+    let mut list = ListView::<usize>::default();
+    paint(&mut list, &Actions);
+    let drawn = list.decorations_drawn();
+    let (button, _, _) = *drawn.iter().find(|(_, n, k)| (*n, *k) == (0, 0)).expect("the button");
+    assert!(button.size.width > 30.0, "a button's width: {button:?}");
+    assert_eq!(list.decoration_at(button.center()).map(|(n, k, _)| (n, k)), Some((0, 0)));
+    assert!(!drawn.iter().any(|(_, n, k)| (*n, *k) == (1, 0)), "nothing drawn for an empty one");
+    let size = |row: usize| drawn.iter().find(|(_, n, k)| (*n, *k) == (row, 1)).map(|d| d.0);
+    let (with, without) = (size(0).expect("first size"), size(1).expect("second size"));
+    assert_eq!(with.max_x(), without.max_x(), "the sizes in one column");
+    assert!(with.max_x() <= button.min_x(), "the size left of the button");
+}
+
+/// Rows as cards: each filled at rest, the whole width when inset by nothing, the gap asked
+/// between two; by default nothing is drawn under a row at rest.
+#[test]
+fn rows_rest_as_cards_with_a_gap_between() {
+    let fills = |look: ListLook| {
+        let palette = Palette::dark();
+        let ctx = crate::ds::Ctx::new(&palette, 1.0);
+        let icons = icons::Icons::builtin();
+        let mut text = TextSystem::new();
+        let mut scene = render_api::Scene::default();
+        let mut list = ListView::<usize>::new(look);
+        let mut pen =
+            crate::ds::ScenePen { scene: &mut scene, text: &mut text, icons: &icons, ds: &ctx };
+        list.paint(&mut pen, (Rect::new((0.0, 0.0), (300.0, 120.0)), &Names(vec!["a", "b"])));
+        let quads = scene.layers().iter().flat_map(|l| l.quads.iter());
+        quads.filter(|q| q.bounds.size.width >= 290.0).map(|q| q.bounds).collect::<Vec<_>>()
+    };
+    assert!(fills(ListLook::default()).is_empty(), "nothing under a row at rest");
+    let look = ListLook {
+        row_height: 40.0,
+        row_inset: 0.0,
+        row_gap: Some(4.0),
+        rest_fill: Some(0.02),
+        ..ListLook::default()
+    };
+    let cards = fills(look);
+    assert_eq!(cards.len(), 2, "a card per row: {cards:?}");
+    assert_eq!((cards[0].min_x(), cards[0].size.width), (0.0, 300.0), "the whole width");
+    assert_eq!(cards[0].size.height, 36.0);
+    assert_eq!(cards[1].min_y() - cards[0].max_y(), 4.0, "the gap between");
+}
+
+/// Plain rows (no icons): a short label, its detail in a column kept apart, its tags right
+/// after the detail.
+struct Plain;
+
+impl ListSource for Plain {
+    type Key = usize;
+    fn generation(&self) -> u64 {
+        1
+    }
+    fn len(&self) -> usize {
+        1
+    }
+    fn key(&self, i: usize) -> usize {
+        i
+    }
+    fn row(&self, _: usize) -> Row<'_> {
+        let saved = Decoration::Badge { text: "saved", tone: crate::ds::Tone::Neutral };
+        Row::new("now").detail("2026-01-01 10:00").tags(Decorations::of(&[saved]))
+    }
+}
+
+/// Without room for icons a label starts at the row's padding; `detail_from` keeps the
+/// detail's column that far from it; a tag follows the detail, not the row's right.
+#[test]
+fn plain_rows_keep_their_detail_apart_and_tags_follow_it() {
+    let look = ListLook {
+        icon_room: false,
+        aligned_details: true,
+        detail_from: Some(150.0),
+        row_inset: 0.0,
+        ..ListLook::default()
+    };
+    let palette = Palette::dark();
+    let ctx = crate::ds::Ctx::new(&palette, 1.0);
+    let icons = icons::Icons::builtin();
+    let mut text = TextSystem::new();
+    let mut scene = render_api::Scene::default();
+    let mut list = ListView::<usize>::new(look);
+    let mut pen =
+        crate::ds::ScenePen { scene: &mut scene, text: &mut text, icons: &icons, ds: &ctx };
+    list.paint(&mut pen, (Rect::new((0.0, 0.0), (600.0, 84.0)), &Plain));
+    assert_eq!(list.detail_column(0), Some(150.0 - 8.0), "the column, the gap counted in it");
+    let glyphs = scene.layers().iter().flat_map(|l| l.glyphs.iter()).map(|g| g.origin.x);
+    let first = glyphs.fold(f32::MAX, f32::min);
+    assert!(first < crate::tree::ROW_PADDING + 2.0, "the label at the padding: {first}");
+    // The tag's pill: after the detail (150 + its text), far from the right edge.
+    let mut pills = scene.layers().iter().flat_map(|l| l.quads.iter());
+    let pill = pills.find(|q| q.bounds.size.width > 20.0 && q.bounds.size.width < 100.0);
+    let pill = pill.expect("the tag drawn").bounds;
+    assert!(pill.min_x() > 150.0 + 60.0 && pill.max_x() < 400.0, "after the detail: {pill:?}");
+}
+
+/// The scrollbar over the rows' right edge by default; with `bar_beside`, in its lane right
+/// of them.
+#[test]
+fn the_bar_goes_beside_the_rows_when_asked() {
+    let names = Names((0..40).map(|_| "row").collect());
+    let bar_x = |look: ListLook| {
+        let mut list = ListView::<usize>::new(look);
+        paint(&mut list, &names);
+        list.scroll(1.0);
+        paint(&mut list, &names);
+        (0..80).map(|d| 320.0 - d as f32).find(|x| list.on_bar(Point::new(*x, 10.0)))
+    };
+    let over = bar_x(ListLook::default()).expect("a bar");
+    assert!(over <= 300.0, "over the rows: {over}");
+    let beside = bar_x(ListLook { bar_beside: Some(14.0), ..ListLook::default() });
+    assert!(beside.is_some_and(|x| x > 300.0), "in its lane: {beside:?}");
+}
+
+/// Rows of several heights: an action, a project on two lines, a title between them.
+struct Kinds;
+
+impl ListSource for Kinds {
+    type Key = usize;
+    fn generation(&self) -> u64 {
+        1
+    }
+    fn len(&self) -> usize {
+        4
+    }
+    fn key(&self, i: usize) -> usize {
+        i
+    }
+    fn row(&self, i: usize) -> Row<'_> {
+        match i {
+            0 => Row::new("action").height(Some(38.0)),
+            1 => Row::new("Recent").header(),
+            _ => Row::new("project").height(Some(50.0)),
+        }
+    }
+}
+
+/// With `own_heights` each row is as high as it says (a title the list's title height), drawn
+/// there and found there by the mouse; without it, the heights asked are ignored.
+#[test]
+fn rows_take_their_own_heights_when_asked() {
+    let tall = |list: &mut ListView<usize>| {
+        let palette = Palette::dark();
+        let ctx = crate::ds::Ctx::new(&palette, 1.0);
+        let icons = icons::Icons::builtin();
+        let mut text = TextSystem::new();
+        let mut scene = render_api::Scene::default();
+        let mut pen =
+            crate::ds::ScenePen { scene: &mut scene, text: &mut text, icons: &icons, ds: &ctx };
+        list.paint(&mut pen, (Rect::new((0.0, 0.0), (300.0, 300.0)), &Kinds));
+    };
+    let look = ListLook { own_heights: true, ..ListLook::default() };
+    let mut list = ListView::<usize>::new(look);
+    tall(&mut list);
+    let heights: Vec<f32> = list.drawn().iter().map(|(r, _)| r.size.height).collect();
+    let title = ListLook::default().header_height;
+    assert_eq!(heights[..3], [38.0, title, 50.0], "as each says: {heights:?}");
+    let tops: Vec<f32> = list.drawn().iter().map(|(r, _)| r.min_y()).collect();
+    assert_eq!(tops[..3], [0.0, 38.0, 38.0 + title]);
+    assert_eq!(list.key_at(Point::new(40.0, 38.0 + title + 45.0), &Kinds), Some(2));
+    let mut plain = ListView::<usize>::default();
+    tall(&mut plain);
+    let row = ListLook::default().row_height;
+    assert_eq!(plain.drawn()[0].0.size.height, row, "not asked: the list's height");
+}
+
+/// A project on two lines: its name, a tag after it, its path under it.
+struct TwoLines;
+
+impl ListSource for TwoLines {
+    type Key = usize;
+    fn generation(&self) -> u64 {
+        1
+    }
+    fn len(&self) -> usize {
+        1
+    }
+    fn key(&self, i: usize) -> usize {
+        i
+    }
+    fn row(&self, _: usize) -> Row<'_> {
+        let local = Decoration::Badge { text: "local", tone: crate::ds::Tone::Neutral };
+        Row::new("project")
+            .height(Some(50.0))
+            .subtitle(Some("~/work/project"))
+            .tags(Decorations::of(&[local]))
+    }
+}
+
+/// With a subtitle the label sits above the row's middle, the subtitle below it, and the tags
+/// on the label's line.
+#[test]
+fn a_subtitle_goes_under_the_label_and_tags_stay_on_its_line() {
+    let palette = Palette::dark();
+    let ctx = crate::ds::Ctx::new(&palette, 1.0);
+    let icons = icons::Icons::builtin();
+    let mut text = TextSystem::new();
+    let mut scene = render_api::Scene::default();
+    let look = ListLook { own_heights: true, icon_room: false, ..ListLook::default() };
+    let mut list = ListView::<usize>::new(look);
+    let mut pen =
+        crate::ds::ScenePen { scene: &mut scene, text: &mut text, icons: &icons, ds: &ctx };
+    list.paint(&mut pen, (Rect::new((0.0, 0.0), (400.0, 200.0)), &TwoLines));
+    let glyphs: Vec<f32> =
+        scene.layers().iter().flat_map(|l| l.glyphs.iter()).map(|g| g.origin.y).collect();
+    let (high, low) = glyphs.iter().fold((f32::MAX, f32::MIN), |(a, b), y| (a.min(*y), b.max(*y)));
+    assert!(high < 25.0 && low > 25.0, "two lines around the middle: {high} {low}");
+    let mut pills = scene.layers().iter().flat_map(|l| l.quads.iter());
+    let tag = pills.find(|q| q.bounds.size.width > 20.0 && q.bounds.size.width < 100.0);
+    let tag = tag.map(|q| q.bounds).expect("the tag drawn");
+    assert!(tag.center().y < 25.0, "the tag on the label's line: {tag:?}");
+}
+
+/// A project's row: its avatar in the icon's place, a sign on its corner.
+struct Projects;
+
+impl ListSource for Projects {
+    type Key = usize;
+    fn generation(&self) -> u64 {
+        1
+    }
+    fn len(&self) -> usize {
+        1
+    }
+    fn key(&self, i: usize) -> usize {
+        i
+    }
+    fn row(&self, _: usize) -> Row<'_> {
+        let mark = Some(crate::ds::AvatarMark { icon: "server", accent: true });
+        let color = kernel::Rgba::rgb(0x3366cc);
+        Row::new("project").height(Some(50.0)).icon(RowIcon::Avatar {
+            name: "project",
+            color,
+            size: 26.0,
+            mark,
+        })
+    }
+}
+
+/// An avatar as large as asked, centered on its row, found as the row's icon; its label
+/// after it.
+#[test]
+fn an_avatar_takes_the_icon_s_place() {
+    let look = ListLook { own_heights: true, ..ListLook::default() };
+    let mut list = ListView::<usize>::new(look);
+    let palette = Palette::dark();
+    let ctx = crate::ds::Ctx::new(&palette, 1.0);
+    let icons = icons::Icons::builtin();
+    let mut text = TextSystem::new();
+    let mut scene = render_api::Scene::default();
+    let mut pen =
+        crate::ds::ScenePen { scene: &mut scene, text: &mut text, icons: &icons, ds: &ctx };
+    list.paint(&mut pen, (Rect::new((0.0, 0.0), (400.0, 200.0)), &Projects));
+    let (avatar, n) = list.icons_drawn()[0];
+    assert_eq!((n, avatar.size.width, avatar.size.height), (0, 26.0, 26.0));
+    assert_eq!(avatar.center().y, 25.0, "centered on its row");
+    let quads: Vec<Rect> =
+        scene.layers().iter().flat_map(|l| l.quads.iter()).map(|q| q.bounds).collect();
+    assert!(quads.iter().any(|q| q.size.width == 15.0 && q.max_x() > avatar.max_x()), "its sign");
+    let letters = scene.layers().iter().flat_map(|l| l.glyphs.iter()).map(|g| g.origin.x);
+    assert!(letters.clone().any(|x| x > avatar.max_x()), "the label after it");
+}
+
+/// Six rows of 50, in pages of 300.
+struct Tall;
+
+impl ListSource for Tall {
+    type Key = usize;
+    fn generation(&self) -> u64 {
+        1
+    }
+    fn len(&self) -> usize {
+        20
+    }
+    fn key(&self, i: usize) -> usize {
+        i
+    }
+    fn row(&self, _: usize) -> Row<'_> {
+        Row::new("tall").height(Some(50.0))
+    }
+}
+
+fn paint_at(list: &mut ListView<usize>, source: &dyn ListSource<Key = usize>, size: (f32, f32)) {
+    let palette = Palette::dark();
+    let ctx = crate::ds::Ctx::new(&palette, 1.0);
+    let icons = icons::Icons::builtin();
+    let mut text = TextSystem::new();
+    let mut scene = render_api::Scene::default();
+    let mut pen =
+        crate::ds::ScenePen { scene: &mut scene, text: &mut text, icons: &icons, ds: &ctx };
+    list.paint(&mut pen, (Rect::new((0.0, 0.0), size), source));
+}
+
+/// Rows of their own heights: a page is the rows that fit, a row renamed gets a field as
+/// high as it is.
+#[test]
+fn rows_of_their_own_heights_page_and_rename_by_their_height() {
+    let mut list = ListView::<usize>::new(ListLook { own_heights: true, ..ListLook::default() });
+    paint_at(&mut list, &Tall, (300.0, 300.0));
+    assert_eq!(list.page(), 6, "300 over rows of 50");
+    list.begin_edit(1, "tall");
+    paint_at(&mut list, &Tall, (300.0, 300.0));
+    let field = list.editing_at().map(|r| r.size.height);
+    assert!(field.is_some_and(|h| h > 40.0), "as high as its row: {field:?}");
+}
+
+/// A row's tags are found where they're drawn (`MOST_DECORATIONS` + which), so a button
+/// among them answers.
+#[test]
+fn a_row_s_tags_are_found_where_drawn() {
+    let mut list = ListView::<usize>::new(ListLook { own_heights: true, ..ListLook::default() });
+    paint_at(&mut list, &TwoLines, (400.0, 200.0));
+    let tag = list.decorations_drawn().iter().find(|(_, n, k)| *n == 0 && *k == MOST_DECORATIONS);
+    let Some(&(at, ..)) = tag else { panic!("the tag isn't recorded") };
+    assert_eq!(
+        list.decoration_at(at.center()).map(|(n, k, _)| (n, k)),
+        Some((0, MOST_DECORATIONS))
+    );
+}
+
+/// Without room kept for icons, a row that has one still puts its label after it: the
+/// letters over its avatar are only its initials, as with the room kept.
+#[test]
+fn a_label_goes_after_its_icon_without_room_kept_for_icons() {
+    let over_avatar = |icon_room: bool| {
+        let look = ListLook { own_heights: true, icon_room, ..ListLook::default() };
+        let mut list = ListView::<usize>::new(look);
+        let palette = Palette::dark();
+        let ctx = crate::ds::Ctx::new(&palette, 1.0);
+        let icons = icons::Icons::builtin();
+        let mut text = TextSystem::new();
+        let mut scene = render_api::Scene::default();
+        let mut pen =
+            crate::ds::ScenePen { scene: &mut scene, text: &mut text, icons: &icons, ds: &ctx };
+        list.paint(&mut pen, (Rect::new((0.0, 0.0), (400.0, 200.0)), &Projects));
+        let (avatar, _) = list.icons_drawn()[0];
+        let glyphs = scene.layers().iter().flat_map(|l| l.glyphs.iter()).map(|g| g.origin.x);
+        glyphs.filter(|x| *x >= avatar.min_x() && *x < avatar.max_x()).count()
+    };
+    assert_eq!(over_avatar(false), over_avatar(true));
+}

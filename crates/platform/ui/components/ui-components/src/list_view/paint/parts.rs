@@ -3,7 +3,7 @@
 //! filter matched in the accent, its flag, the icon after it) with its detail.
 
 use kernel::Rect;
-use text_layout::Font;
+use text_layout::{Font, TextSystem};
 use ui_kit::draw_text;
 
 use super::super::matched::{MOST_MARKED, char_starts, matched};
@@ -24,7 +24,7 @@ pub(super) fn columns<S: ListSource + ?Sized>(
     for n in passes.into_iter().flat_map(Clone::clone) {
         let row = source.row(shape.source(n));
         for (k, d) in row.decorations.iter().enumerate() {
-            columns[k] = columns[k].max(width(pen, d));
+            columns[k] = columns[k].max(width((pen.text, pen.ds), d));
         }
     }
     columns
@@ -51,21 +51,25 @@ fn decoration_text<'a>(d: &Decoration<'a>, digits: &'a mut [u8; COUNT_DIGITS]) -
         Decoration::Count(n) => count_text(*n, digits),
         Decoration::Text(t)
         | Decoration::Tinted { text: t, .. }
-        | Decoration::Badge { text: t, .. } => t,
+        | Decoration::Badge { text: t, .. }
+        | Decoration::Button { text: t, .. } => t,
         Decoration::Empty | Decoration::Sign(_) => "",
     }
 }
 
 /// A decoration's width (physical pixels).
-fn width(pen: &mut ScenePen<'_, '_>, d: &Decoration<'_>) -> f32 {
-    let ctx = pen.ds;
+fn width((text, ctx): (&mut TextSystem, &ds::Ctx<'_>), d: &Decoration<'_>) -> f32 {
     match d {
-        Decoration::Badge { text, tone } => ds::Badge::new(text).tone(*tone).width(pen.text, ctx),
+        Decoration::Badge { text: t, tone } => ds::Badge::new(t).tone(*tone).width(text, ctx),
         Decoration::Empty => 0.0,
         Decoration::Sign(_) => ctx.px(ds::CHANGE_BADGE),
+        Decoration::Button { text: label, tone, .. } => {
+            let spec = row_button(label, *tone, false);
+            ds::button_width((text, ctx), &spec, ctx.px(ds::button_size::MEDIUM))
+        }
         Decoration::Count(_) | Decoration::Text(_) | Decoration::Tinted { .. } => {
             let mut digits = [0; COUNT_DIGITS];
-            pen.text.shape_line(decoration_text(d, &mut digits), &ctx.ui_font(SMALL_FONT)).width
+            text.shape_line(decoration_text(d, &mut digits), &ctx.ui_font(SMALL_FONT)).width
         }
     }
 }
@@ -83,6 +87,14 @@ pub(super) fn decorate(
     }
     if let Decoration::Badge { text, tone } = d {
         return ds::Badge::new(text).tone(*tone).paint_right(pen, right, mid);
+    }
+    if let Decoration::Button { text, tone, hovered } = d {
+        let h = ctx.px(ds::button_size::MEDIUM);
+        let spec = row_button(text, *tone, *hovered);
+        let w = ds::button_width((pen.text, ctx), &spec, h);
+        let at = Rect::new(((right - w).round(), (mid - h / 2.0).round()), (w.round(), h));
+        ds::button(pen, at, spec);
+        return at;
     }
     if let Decoration::Sign(sign) = d {
         let side = ctx.px(ds::CHANGE_BADGE);
@@ -104,11 +116,72 @@ pub(super) fn decorate(
     Rect::new((at.0, mid - half), (shaped.width, 2.0 * half))
 }
 
+/// A row's tags (`Row::tags`) drawn left to right from `from` (past its text), centered on
+/// `mid`; those that would reach `till` (its decorations) aren't.
+pub(super) fn tags(
+    pen: &mut Pen<'_, '_>,
+    tags: &super::super::Decorations<'_>,
+    (((from, till), mid), drawn): TagsAt<'_>,
+) {
+    let mut x = from + pen.ds.px(TAG_GAP);
+    for (k, d) in tags.iter().enumerate().filter(|(_, d)| **d != Decoration::Empty) {
+        let w = width((pen.text, pen.ds), d);
+        if x + w > till {
+            return;
+        }
+        drawn(decorate(pen, d, (x + w, mid)), k);
+        x += w + pen.ds.px(GAP);
+    }
+}
+
+/// Where a row's tags go — after its text's end, before the decorations' start, on the line
+/// at its middle — and what's told of each one drawn (where, which).
+pub(super) type TagsAt<'f> = (((f32, f32), f32), &'f mut dyn FnMut(Rect, usize));
+
+/// The room between a row's text and its first tag (logical pixels).
+const TAG_GAP: f32 = 14.0;
+
+/// A row's action as a button: soft, in its tone, lit under the mouse.
+fn row_button(text: &str, tone: ds::Tone, hovered: bool) -> ds::ButtonSpec<'_> {
+    ds::ButtonSpec::new(ds::ButtonKind::Soft).label(text).tone(tone).hovered(hovered)
+}
+
 /// What a label's drawing left behind: whether it was cut short, where the icon after it is (`Row::after`; with a little room around it, the row's height).
 pub(super) struct Labelled {
     pub(super) cut: bool,
     pub(super) after: Option<Rect>,
+    /// Where its text ends (the label's, the detail's when it's drawn).
+    pub(super) end: f32,
+    /// The middle of the label's line (its tags centered on it).
+    pub(super) mid: f32,
 }
+
+/// Where a row's label line sits: the row's middle, or above it when a subtitle is under it.
+struct Line {
+    /// The label's baseline with a subtitle (`None`: centered in the row, by its font).
+    baseline: Option<f32>,
+    mid: f32,
+}
+
+impl Line {
+    fn of((row, ctx): (&Row<'_>, &ds::Ctx<'_>), (top, row_h): (f32, f32)) -> Self {
+        let middle = top + row_h / 2.0;
+        match row.subtitle {
+            Some(_) => {
+                let baseline = middle - ctx.px(LABEL_LIFT);
+                Self { baseline: Some(baseline), mid: baseline - ctx.px(LINE_RISE) }
+            }
+            None => Self { baseline: None, mid: middle },
+        }
+    }
+}
+
+/// With a subtitle: the label's baseline above the row's middle, the subtitle's below it, and
+/// the label line's middle above its baseline (logical pixels: a project's name and its path
+/// in a row of 50).
+const LABEL_LIFT: f32 = 3.0;
+const SUBTITLE_DROP: f32 = 15.0;
+const LINE_RISE: f32 = 5.0;
 
 /// A label's place and what it's drawn by: its row, from `x` at `top`, `row_h` high.
 pub(super) type LabelAt<'a, 'b> = (&'a Row<'b>, (f32, f32, f32));
@@ -139,7 +212,8 @@ pub(super) fn label(
     };
     let font = ctx.ui_font(0.0);
     let font = if row.strong { font.with_weight(Font::SEMIBOLD) } else { font };
-    let at = (x, ds::optical_baseline(top, row_h, &font));
+    let line = Line::of((row, ctx), (top, row_h));
+    let at = (x, line.baseline.unwrap_or_else(|| ds::optical_baseline(top, row_h, &font)));
     let flag = row.flag.map_or(0.0, |_| ctx.px(FLAG_GAP + FLAG_DOT));
     let after = row.after.map_or(0.0, |_| ctx.px(AFTER_GAP + AFTER_ICON));
     let fits = (room - flag - after).max(0.0);
@@ -207,7 +281,12 @@ pub(super) fn label(
         Rect::new((at.min_x() - room, top), (size + 2.0 * room, row_h))
     });
     let width = width + if after.is_some() { ctx.px(AFTER_GAP + AFTER_ICON) } else { 0.0 };
-    let labelled = Labelled { cut, after };
+    if let Some(subtitle) = row.subtitle {
+        let small = ctx.ui_font(SMALL_FONT);
+        let under = (x, top + row_h / 2.0 + ctx.px(SUBTITLE_DROP));
+        ds::draw_ellipsized((pen.layer, pen.text), (subtitle, &small, p.text_muted), (under, room));
+    }
+    let labelled = Labelled { cut, after, end: x + width, mid: line.mid };
     let Some(detail) = row.detail.filter(|_| !cut) else { return labelled };
     let gap = ctx.px(GAP);
     // In its siblings' column, unless that leaves it too little room (then after its label).
@@ -219,10 +298,11 @@ pub(super) fn label(
         return labelled;
     }
     let small = ctx.ui_font(SMALL_FONT);
-    let at = (x + from + gap, ds::optical_baseline(top, row_h, &small));
+    let base = line.baseline.unwrap_or_else(|| ds::optical_baseline(top, row_h, &small));
+    let at = (x + from + gap, base);
     let tint = row.detail_color.unwrap_or(p.text_muted);
-    ds::draw_ellipsized((pen.layer, pen.text), (detail, &small, tint), (at, left));
-    labelled
+    let (drawn, _) = ds::draw_ellipsized((pen.layer, pen.text), (detail, &small, tint), (at, left));
+    Labelled { end: at.0 + drawn, ..labelled }
 }
 
 /// The icon after a label (`Row::after`): its size, the room before it, the room around it

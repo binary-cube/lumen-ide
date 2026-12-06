@@ -3,8 +3,8 @@ use history_fs::DiskHistory;
 use ui_components::TextEditing;
 use ui_components::Upkeep;
 
-use history::Retention;
 use history::application::keep;
+use history::{Retention, RevisionKind};
 
 fn view_with(name: &str) -> (HistoryView, PathBuf) {
     let base = std::env::temp_dir().join(format!("history-view-{name}-{}", std::process::id()));
@@ -129,14 +129,19 @@ fn a_row_scrolled_under_the_header_takes_no_clicks_there() {
             waker: None,
         })
     };
+    let revision = view.revisions[0].clone();
+    let many = (0..40).map(|at| Revision { at, ..revision.clone() }).collect();
+    view.set_revisions(many, None);
     paint(&mut view, &mut text);
     // The first row, scrolled half out of the list.
-    view.scroll = 20.0;
+    view.list.scroll_to(20.0);
     paint(&mut view, &mut text);
-    let list = view.list;
+    let list = view.area;
     let above = Point::new(list.min_x() + 40.0, list.min_y() - 4.0);
-    assert_eq!(view.hit(above), None);
-    assert_eq!(view.hit(Point::new(above.x, list.min_y() + 4.0)), Some(Hit::Row(0)));
+    assert_eq!(view.row_at(above), None);
+    assert!(view.click(above).is_none());
+    assert_eq!(view.list.chosen(), None, "a click above the list chooses nothing");
+    assert_eq!(view.row_at(Point::new(above.x, list.min_y() + 4.0)), Some(0));
     kernel::scratch::remove_all(&base);
 }
 
@@ -163,7 +168,7 @@ fn compared(view: &mut HistoryView, i: usize) -> Option<ViewerAction> {
 fn the_versions_scroll_by_their_thumb() {
     let (mut view, base) = view_with("thumb");
     let revision = view.revisions[0].clone();
-    view.revisions = vec![revision; 80];
+    view.set_revisions((0..80).map(|at| Revision { at, ..revision.clone() }).collect(), None);
     let mut text = text_layout::TextSystem::new();
     let palette = ui_components::Palette::dark();
     let icons = icons::Icons::builtin();
@@ -183,19 +188,98 @@ fn the_versions_scroll_by_their_thumb() {
     // A scroll shows the bar (it hides at rest).
     assert!(view.scroll(0.0, 1.0));
     paint(&mut view);
-    let list = view.list;
-    let edge = list.max_x() + 10.0;
+    let list = view.area;
+    // In the margin right of the rows (as the page leaves it), not over them.
+    let edge = (0..40)
+        .map(|d| list.max_x() + 20.0 - d as f32)
+        .find(|x| view.list.on_bar(Point::new(*x, list.min_y() + 6.0)))
+        .expect("the bar beside the rows");
+    assert!(edge > list.max_x(), "beside the rows: {edge} past {}", list.max_x());
     let thumb = Point::new(edge, list.min_y() + 6.0);
     view.hover(thumb);
     assert!(view.click(thumb).is_none(), "the thumb takes the press");
-    let before = view.scroll;
+    let before = view.list.offset();
     assert!(view.drag(Point::new(edge, list.min_y() + 120.0)), "the list follows");
-    assert!(view.scroll > before);
+    assert!(view.list.offset() > before);
     view.release();
     assert!(!view.drag(Point::new(edge, list.min_y() + 200.0)), "let go: not held");
     // Shown after the scroll, the bar fades at its own pace: the frame it wants is told
     // through the controls, as the paint left them.
     paint(&mut view);
     assert!(view.frame_deadline().is_some(), "the bar's fade asks for a frame");
+    kernel::scratch::remove_all(&base);
+}
+
+/// "Revert" shows on the row under the mouse (and the one chosen), its column kept on the
+/// others; a click on it brings that version back, a click beside it compares.
+#[test]
+fn revert_shows_on_the_row_under_the_mouse_and_brings_it_back() {
+    let (mut view, base) = view_with("revert");
+    let mut text = text_layout::TextSystem::new();
+    let palette = ui_components::Palette::dark();
+    let icons = icons::Icons::builtin();
+    let mut paint = |view: &mut HistoryView| {
+        view.paint(ViewerPaint {
+            bounds: Rect::new((0.0, 0.0), (900.0, 600.0)),
+            scale: 1.0,
+            text: &mut text,
+            scene: &mut render_api::Scene::default(),
+            palette: &palette,
+            icons: &icons,
+            focused: true,
+            waker: None,
+        })
+    };
+    paint(&mut view);
+    let buttons = |view: &HistoryView| {
+        let drawn = view.list.decorations_drawn();
+        drawn.iter().filter(|(at, ..)| view.revert_at(at.center()).is_some()).count()
+    };
+    assert_eq!(buttons(&view), 0, "none at rest");
+    // The older version's row under the mouse: its button shows.
+    let (row, n) = view.list.drawn()[1];
+    assert_eq!(n, 1);
+    assert!(view.hover(Point::new(row.min_x() + 20.0, row.center().y)));
+    paint(&mut view);
+    assert_eq!(buttons(&view), 1);
+    let drawn = view.list.decorations_drawn();
+    let revert = drawn.iter().find(|(at, ..)| view.revert_at(at.center()).is_some());
+    let (at, _, _) = *revert.unwrap();
+    assert_eq!(view.revert_at(at.center()), Some(1));
+    // Its size beside it; on the row without it, the size at the edge.
+    let size = |row: usize| drawn.iter().find(|(r, n, _)| *n == row && r.max_x() < at.min_x());
+    assert!(size(1).is_some(), "the size left of Revert");
+    let edge = view.list.decorations_drawn().iter().find(|(_, n, _)| *n == 0).map(|d| d.0);
+    assert!(edge.is_some_and(|e| e.max_x() >= at.max_x() - 1.0), "the other's at the edge");
+    view.hover(at.center());
+    assert_eq!(view.under.on_button, view.listed.at(1), "lit under the mouse");
+    assert!(view.click(at.center()).is_none());
+    let Some(ViewerAction::SetText { text, .. }) = prepared(&mut view) else { panic!("no revert") };
+    assert_eq!(text, "v1");
+    // Beside it: the row compared, and chosen (its button stays while it is).
+    assert!(view.click(Point::new(row.min_x() + 20.0, row.center().y)).is_none());
+    assert!(matches!(prepared(&mut view), Some(ViewerAction::CompareBeside(..))));
+    view.hover(Point::new(-10.0, -10.0));
+    paint(&mut view);
+    assert_eq!(buttons(&view), 1, "the chosen row keeps it");
+    // Another row chosen by the keys, not drawn since: a click where its size was drawn
+    // compares it, never reverts it.
+    let (other, _) = view.list.drawn()[0];
+    let size = view.list.decorations_drawn().iter().find(|(_, n, k)| *n == 0 && *k == REVERT);
+    let size = size.map(|d| d.0.center());
+    view.edit_key(ViewerKey::Up);
+    assert_eq!(size.and_then(|p| view.revert_at(p)), None, "its size, not a Revert");
+    assert!(other.contains(size.unwrap_or_default()));
+    // The mouse straight onto where the older one's button comes: lit at the paint that
+    // draws it, a frame asked to show it.
+    paint(&mut view);
+    view.hover(at.center());
+    assert_eq!(view.under.on_button, None, "not drawn yet");
+    paint(&mut view);
+    assert_eq!(view.under.on_button, view.listed.at(1), "lit once drawn");
+    assert!(view.frame_deadline().is_some());
+    // Cleared (the fixed tab without a file): nothing kept of the mouse.
+    view.clear(Shown::NoFile);
+    assert_eq!((view.under.hovered, view.under.on_button), (None, None));
     kernel::scratch::remove_all(&base);
 }
