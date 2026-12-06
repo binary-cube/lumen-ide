@@ -270,3 +270,34 @@ impl Control for Divider<'_> {
         self.splitter.is_animating()
     }
 }
+
+/// A list's own scrollbar (`ListView`'s) as a control, for a view routing its presses by its
+/// parts: its thumb held and dragged. The rows' hover stays the view's (`ListView::hover`).
+#[derive(Debug)]
+pub struct ListBar<'a, K> {
+    pub list: &'a mut crate::list_view::ListView<K>,
+}
+
+impl<K: Clone + Eq + std::hash::Hash> Control for ListBar<'_, K> {
+    fn hit(&self, p: Point) -> bool {
+        self.list.on_bar(p)
+    }
+
+    fn press(&mut self, p: Point, _clicks: u32) -> Press {
+        if self.list.press_bar(p) { Press::Held } else { Press::Ignored }
+    }
+
+    fn drag(&mut self, p: Point) -> bool {
+        self.list.drag_bar(p).unwrap_or(false)
+    }
+
+    fn release(&mut self) -> bool {
+        self.list.release_bar()
+    }
+
+    fn hover(&mut self, p: Option<Point>) -> bool {
+        self.list.hover(p.unwrap_or(NOWHERE))
+    }
+
+    crate::bar_cursor!();
+}

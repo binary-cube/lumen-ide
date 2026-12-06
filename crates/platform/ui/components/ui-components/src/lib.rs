@@ -29,6 +29,7 @@ pub mod form;
 pub mod hint_card;
 pub mod icicle;
 pub mod level_picker;
+pub mod list_view;
 pub mod log_view;
 pub mod metric_card;
 pub mod multiline;
@@ -60,6 +61,7 @@ pub mod tools;
 pub mod tooltip;
 pub mod tree;
 pub mod tree_table;
+pub mod tree_view;
 pub mod viewer;
 pub mod wrapped;
 

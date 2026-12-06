@@ -61,6 +61,9 @@ pub fn sorted(mut rows: Vec<Row>, id: &str) -> Vec<Row> {
   `crates/app/app/src/workbench/ports.rs`) with an adapter.
 - `RendererFactory` in `crates/platform/ui/render/render-api/src/renderer.rs`: the
   rendering driver is chosen once, from the factories that succeed.
+- `Shape` in `crates/platform/ui/components/ui-components/src/list_view/source.rs`: which rows are shown and in what order — every
+  row (`Flat`) or the open folders' (a tree's) — so the list's keys, paint and mouse walk
+  either alike.
 
 ## Related patterns
 

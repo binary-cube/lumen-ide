@@ -33,9 +33,11 @@ use self::diff::*;
 use self::paint::*;
 
 mod diff;
+mod file_rows;
 mod menu;
 mod paint;
 mod parts;
+mod place_rows;
 mod places;
 mod selection;
 mod text_selection;
@@ -122,6 +124,8 @@ enum Keys {
     Lists,
     /// It types the places' filter (it was clicked).
     Places,
+    /// It moves through the places' rows (one was clicked).
+    PlaceRows,
 }
 
 /// The Git window's log shown (`reference`: only its history).
@@ -152,6 +156,10 @@ pub struct CommitView {
     /// What's chosen on that list (the shown file among it), where a ⇧ run starts, and the
     /// modifiers of the press being handled.
     marked: std::collections::BTreeSet<String>,
+    /// Changes whenever `marked` does ([`CommitView::marked_mut`]).
+    marked_version: u64,
+    /// The staged and unstaged lists as the shared list shows them.
+    file_lists: file_rows::FileLists,
     /// The files its last right-click menu acts on (repository paths: the one under it, or
     /// all those marked with it), the other modules' menus for them following (plan 108).
     menu_on: Vec<String>,
@@ -167,7 +175,7 @@ pub struct CommitView {
     hover: Option<Hit>,
     /// What the files' lists were asked with the keys; the places' filter asked to leave
     /// ([`parts`]).
-    lists_asked: Option<parts::ListsAsked>,
+    lists_asked: Option<ui_components::control::RowsAsked>,
     leave_places: bool,
     /// The shown file's row is brought into view at the next paint (it was moved to by key).
     reveal: bool,
@@ -210,7 +218,13 @@ pub struct CommitView {
     /// field, one of the screen's controls.
     places_filter: ui_components::search_field::SearchField,
     places_area: Rect,
-    places_scroll: f32,
+    /// The places shown by the shared tree, the texts their rows share, their rows'
+    /// generation (one more each time they're made again).
+    place_tree: place_rows::PlaceTree,
+    place_texts: place_rows::PlaceTexts,
+    place_generation: u64,
+    /// What the places' rows were asked while they had the keys.
+    place_asked: Option<ui_components::control::RowsAsked>,
     /// Its parts' state of use (see [`CommitView::with_controls`]).
     controls: Controls,
 }
@@ -345,15 +359,43 @@ impl CommitView {
     fn lay_places(&mut self) {
         let query = self.places_filter.text();
         let branch = self.staging.model().branch.get().as_deref();
-        self.place_rows = places::rows(&self.places, branch, (&self.folded, query));
+        let rows = places::rows(&self.places, branch, (&self.folded, query));
+        if rows != self.place_rows {
+            self.place_texts = place_rows::PlaceTexts::of(&rows);
+            self.place_rows = rows;
+            self.place_generation += 1;
+        }
+    }
+
+    /// `f` with the places' tree and their rows (no icons: those are drawn only by the paint).
+    fn with_places<R>(
+        &mut self,
+        f: impl FnOnce(
+            &mut ui_components::tree_view::TreeView<place_rows::PlaceKey>,
+            &place_rows::PlaceNodes<'_>,
+        ) -> R,
+    ) -> R {
+        let nodes = place_rows::PlaceNodes {
+            rows: &self.place_rows,
+            texts: &self.place_texts,
+            look: None,
+            generation: self.place_generation,
+        };
+        f(&mut self.place_tree, &nodes)
     }
 
     /// Place `i` clicked: a section or a folder folds or opens; the history, a search, a
     /// reference shows the log (that reference's history only); a submodule shows its folder.
     fn pick_place(&mut self, i: usize) -> Option<ViewerAction> {
         use places::{Place, Work};
+        use ui_components::list_view::ListSource;
         let place = self.place_rows.get(i)?.place.clone();
         let fold = |view: &mut Self, key: String| {
+            // The rows it holds slide in or out once they're made again.
+            view.with_places(|tree, nodes| {
+                let shown = ListSource::key(nodes, i);
+                tree.folding(shown, nodes);
+            });
             if !view.folded.remove(&key) {
                 view.folded.insert(key);
             }
@@ -370,6 +412,30 @@ impl CommitView {
                 let root = self.repo.as_ref()?.root().to_path_buf();
                 Some(ViewerAction::Request(AppRequest::ShowFolder(root.join(path))))
             }
+        }
+    }
+
+    /// Place row `i`'s key in the tree.
+    fn place_key_of(&mut self, i: usize) -> Option<place_rows::PlaceKey> {
+        use ui_components::list_view::ListSource;
+        (i < self.place_rows.len()).then(|| self.with_places(|_, nodes| nodes.key(i)))
+    }
+
+    /// What the places' rows were asked with the keys, done: ↑ ↓ (pages, ends) and letters
+    /// move the choice, → ← open or close a folder (or go in, up), ↵ acts on the row as a
+    /// click does (a folder folds, a branch shows its history).
+    fn place_asked_now(&mut self) {
+        use ui_components::control::RowsAsked;
+        use ui_components::list_view::{ListEvent, ListSource};
+        let Some(asked) = self.place_asked.take() else { return };
+        let event = self.with_places(|tree, nodes| match &asked {
+            RowsAsked::Key(key, _) => tree.key(*key, nodes),
+            RowsAsked::Text(typed) => tree.typed(typed, nodes),
+        });
+        let (Some(ListEvent::Toggled(key)) | Some(ListEvent::Opened(key))) = event else { return };
+        let at = self.with_places(|_, nodes| (0..nodes.len()).find(|&i| nodes.key(i) == key));
+        if let Some(i) = at {
+            self.pending = self.pick_place(i);
         }
     }
 
@@ -452,7 +518,7 @@ impl CommitView {
     /// File `i` shown, from that list.
     fn select(&mut self, i: usize, staged: bool) {
         let Some(path) = self.files().get(i).map(|f| f.path.clone()) else { return };
-        self.marked = std::iter::once(path.clone()).collect();
+        *self.marked_mut() = std::iter::once(path.clone()).collect();
         self.anchor = Some(path.clone());
         self.scrolls[DIFF] = 0.0;
         self.diff_x = 0.0;
@@ -465,7 +531,7 @@ impl CommitView {
         let shown = self.selected().as_ref().map(|(path, _)| path.clone());
         if self.anchor.is_none() || !self.marked.iter().any(|m| Some(m) == shown.as_ref()) {
             self.anchor.clone_from(&shown);
-            self.marked = shown.into_iter().collect();
+            *self.marked_mut() = shown.into_iter().collect();
         }
         self.keep_marked();
     }

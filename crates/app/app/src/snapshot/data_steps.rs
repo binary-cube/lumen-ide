@@ -381,7 +381,7 @@ impl Steps<'_> {
                 if let Some((content, scale)) = self.wb.side_content(TOOL) {
                     // The `orders` row: the source, `tables`, `customers`, then it.
                     let y = content.min_y()
-                        + ((LIST_TOP + 6.0) * scale).round()
+                        + (LIST_TOP * scale).round()
                         + (ROW_HEIGHT * scale).round() * 3.5;
                     let at = Point::new(content.min_x() + 100.0 * scale, y);
                     if let Some(entries) = self.wb.side_menu_at(at) {

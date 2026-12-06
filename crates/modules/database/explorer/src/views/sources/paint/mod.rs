@@ -5,7 +5,7 @@
 
 use database::{FieldKind, FieldSpec, FieldTab, Scope, SourceColor};
 use i18n::{t, tr};
-use kernel::{Rect, Rgba};
+use kernel::Rect;
 use text_layout::Font;
 use ui_components::ViewerPaint;
 use ui_components::ds::ScenePen;
@@ -13,7 +13,7 @@ use ui_components::ds::{self, ButtonKind, ButtonSpec, Check, Ctx, button_size, r
 use ui_kit::{TextInputStyle, draw_text};
 
 use super::{Choice, Hit, SourcesView, Tool, field_error_text, url_error_text};
-use crate::sources::form::{Field, Item, ListRow, Place, Tab, policy_key};
+use crate::sources::form::{Field, Tab, policy_key};
 
 mod general;
 mod list;
@@ -24,17 +24,12 @@ use ui_components::ds::Pen;
 
 const PAD: f32 = 24.0;
 const LIST_W: f32 = 268.0;
-const ROW_H: f32 = 30.0;
-const SECTION_H: f32 = 28.0;
 const FIELD_H: f32 = 34.0;
 /// A labeled field: its label, the field, the gap after it.
 const GROUP_H: f32 = 68.0;
 const TOOLBAR_H: f32 = 40.0;
-/// The list's rows: the chosen one's accent alpha; a drop target's fill and outline (alphas
-/// of the accent).
+/// A list's chosen row: its accent's alpha.
 const ROW_CHOSEN: f32 = 0.14;
-const DROP_FILL: f32 = 0.10;
-const DROP_OUTLINE: f32 = 0.6;
 
 /// A row of the list (a source, a folder, a choice): the chosen one in the accent, the one
 /// under the mouse in the hover's background.
@@ -42,14 +37,6 @@ fn list_row(selected: bool, hovered: bool) -> ds::RowHighlight {
     ds::RowHighlight::new(selected, hovered)
         .selected_alpha(ROW_CHOSEN)
         .hover(ds::HoverFill::Background)
-        .radius(radius::SM)
-}
-
-/// Where a dragged row would land: in the accent, outlined.
-fn drop_target(p: &ui_components::Palette) -> ds::RowHighlight {
-    ds::RowHighlight::new(true, false)
-        .selected_alpha(DROP_FILL)
-        .outline(p.accent.with_alpha(DROP_OUTLINE))
         .radius(radius::SM)
 }
 
@@ -112,11 +99,7 @@ impl SourcesView {
             let mut pen = Pen { layer, text, icons, ds: &ds };
             self.paint_list(&mut pen, left)
         };
-        {
-            let layer = scene.push_layer(Some(list));
-            let mut pen = Pen { layer, text, icons, ds: &ds };
-            self.paint_rows(&mut pen, list);
-        }
+        self.paint_rows(&mut ScenePen { scene, text, icons, ds: &ds }, list);
         {
             let layer = scene.push_layer(Some(b));
             let x = left.max_x() + px(PAD) - px(1.0);
@@ -189,47 +172,5 @@ impl SourcesView {
             let search = t("datasources.find_option");
             self.picker.paint(&mut ScenePen { scene, text, icons, ds: &ds }, (anchor, b), &search);
         }
-        // What's dragged follows the mouse, over everything.
-        if let Some((icon, color, name)) = self.dragged_card(p) {
-            let layer = scene.push_layer(Some(b));
-            let lead = ui_components::drag_card::Lead::Icon(icons.id_or_file(icon), color);
-            ui_components::drag_card::paint(
-                &mut Pen { layer, text, icons, ds: &ds },
-                (lead, &name),
-                self.drag_at,
-            );
-        }
-    }
-
-    /// The card of what's dragged: its icon, the icon's color and its name.
-    pub(super) fn dragged_card(
-        &self,
-        p: &ui_components::Palette,
-    ) -> Option<(&'static str, Rgba, String)> {
-        let editor = self.editor.as_ref()?;
-        let named = |name: &str| {
-            if name.is_empty() { t("datasources.unnamed") } else { name.to_owned() }
-        };
-        match self.dragging? {
-            Item::Source(id) => {
-                let e = editor.entries.iter().find(|e| e.source.id == id)?;
-                let (icon, tone) = editor
-                    .driver(&e.source.driver)
-                    .map_or(("database", database::IconTone::Neutral), |d| (d.icon, d.tone));
-                let color = crate::engine_icon::color((icon, tone), (p, p.accent));
-                Some((icon, color, named(&e.source.name)))
-            }
-            Item::Folder(id) => {
-                let folder = editor.folder(id)?;
-                let color = folder
-                    .color
-                    .and_then(|c| ui_components::tag_colors::named(&c.name(), p))
-                    .unwrap_or(p.folder_icon);
-                Some(("folder", color, named(&folder.name)))
-            }
-        }
     }
 }
-
-/// The dot after a source's name while its changes aren't applied (logical pixels).
-const CHANGED_DOT: f32 = 6.0;

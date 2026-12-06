@@ -1,17 +1,19 @@
 //! The screen as a view: what it reacts to, and how its parts are laid out.
 
-use super::parts::{ListsAsked, ListsLane, MessagePart, PlacesLane};
+use super::parts::{MessagePart, PlacesLane};
 use super::text_selection::CodeText;
 use super::*;
+use ui_components::control::{LaneLook, RowsAsked, RowsLane};
 mod capabilities;
 mod paint;
 
-/// The places of its parts in [`CommitView::with_controls`]: the dividers and the panes'
-/// scrollbars come before the message.
-const MESSAGE: usize = 7;
-const CODE: usize = 8;
-const PLACES: usize = 9;
-const LISTS: usize = 10;
+/// The places of its parts in [`CommitView::with_controls`]: the dividers, the panes' and the
+/// places' scrollbars come before the message.
+const MESSAGE: usize = 8;
+const CODE: usize = 9;
+const PLACES: usize = 10;
+const LISTS: usize = 11;
+const PLACE_ROWS: usize = 12;
 
 impl CommitView {
     /// Its parts used as controls, the topmost first, with their state of use: the
@@ -26,12 +28,12 @@ impl CommitView {
     ) -> R {
         let sizes = self.sizes.as_ref();
         let [d0, d1, d2, d3] = &mut self.dividers.0;
-        let [b0, b1, b2] = &mut self.bars;
-        let [s0, s1, s2] = &mut self.scrolls;
+        let (b2, s2) = (&mut self.bars[DIFF], &mut self.scrolls[DIFF]);
+        let [l0, l1] = &mut self.file_lists.views;
         let (mut g0, mut g1) = (Grip { divider: d0, sizes }, Grip { divider: d1, sizes });
         let (mut g2, mut g3) = (Grip { divider: d2, sizes }, Grip { divider: d3, sizes });
-        let mut t0 = Thumb { bar: b0, offset: s0 };
-        let mut t1 = Thumb { bar: b1, offset: s1 };
+        let mut t0 = ui_components::control::ListBar { list: l0 };
+        let mut t1 = ui_components::control::ListBar { list: l1 };
         let mut t2 = Thumb { bar: b2, offset: s2 };
         let draft = self.repo.as_ref().map(|repo| repo.root());
         let mut message = MessagePart { field: &mut self.message, draft };
@@ -40,8 +42,12 @@ impl CommitView {
         let mut edited = false;
         let filter = &mut self.places_filter;
         let mut places = PlacesLane { filter, edited: &mut edited, leave: &mut self.leave_places };
-        let mut lists = ListsLane { asked: &mut self.lists_asked };
-        let mut parts: [&mut dyn Control; 11] = [
+        // Flat lists the screen moves across: Tab and every text its own (a space stages).
+        let look = LaneLook { keeps_tab: true, flat: true, any_text: true };
+        let mut lists = RowsLane { asked: &mut self.lists_asked, look };
+        let mut places_bar = ui_components::control::ListBar { list: self.place_tree.list_mut() };
+        let mut rows = RowsLane::new(&mut self.place_asked);
+        let mut parts: [&mut dyn Control; 13] = [
             &mut g0,
             &mut g1,
             &mut g2,
@@ -49,17 +55,19 @@ impl CommitView {
             &mut t0,
             &mut t1,
             &mut t2,
+            &mut places_bar,
             &mut message,
             &mut code,
             &mut places,
             &mut lists,
+            &mut rows,
         ];
         if self.controls.focused().is_none() {
             self.controls.focus(&mut parts, Some(MESSAGE));
         }
         let answer = f(&mut self.controls, &mut parts);
         if edited {
-            self.places_scroll = 0.0;
+            self.place_tree.list_mut().scroll_to(0.0);
             self.lay_places();
         }
         answer
@@ -70,6 +78,7 @@ impl CommitView {
         match self.controls.focused() {
             Some(PLACES) => Keys::Places,
             Some(LISTS) => Keys::Lists,
+            Some(PLACE_ROWS) => Keys::PlaceRows,
             _ => Keys::Message,
         }
     }
@@ -80,7 +89,14 @@ impl CommitView {
             Keys::Message => MESSAGE,
             Keys::Lists => LISTS,
             Keys::Places => PLACES,
+            Keys::PlaceRows => PLACE_ROWS,
         };
+        // The places' rows show whether they have the keys (their chosen row's fill).
+        if keys == Keys::PlaceRows {
+            self.place_tree.list_mut().cursor_mut().take_keys();
+        } else {
+            self.place_tree.list_mut().focus_lost();
+        }
         self.with_controls(|c, parts| c.focus(parts, Some(lane)));
     }
 
@@ -112,8 +128,12 @@ impl CommitView {
             if pasted { c.paste(parts, text) } else { c.text(parts, text) }
         };
         let answered = self.with_controls(|c, parts| give(c, parts, text));
+        if answered == Some(PLACE_ROWS) {
+            self.place_asked_now();
+            return true;
+        }
         if answered == Some(LISTS)
-            && let Some(ListsAsked::Text(typed)) = self.lists_asked.take()
+            && let Some(RowsAsked::Text(typed)) = self.lists_asked.take()
         {
             if typed == " " {
                 self.toggle_shown();
@@ -358,7 +378,13 @@ impl Viewer for CommitView {
         // (a control: its presses are its own) keeps it only until something else is clicked.
         if matches!(hit, Hit::Check(..) | Hit::Row(..) | Hit::All(_)) {
             self.set_keys(Keys::Lists);
-        } else if self.keys() == Keys::Places {
+        } else if let Hit::Place(i) = hit {
+            // The row clicked chosen: the keys move on from it.
+            if let Some(key) = self.place_key_of(i) {
+                self.place_tree.list_mut().choose(key);
+            }
+            self.set_keys(Keys::PlaceRows);
+        } else if matches!(self.keys(), Keys::Places | Keys::PlaceRows) {
             self.set_keys(Keys::Message);
         }
         match hit {
@@ -394,15 +420,14 @@ impl Viewer for CommitView {
         let hover = self.hits.iter().rev().find(|(r, _)| r.contains(p)).map(|(_, h)| *h);
         let changed = hover != self.hover;
         self.hover = hover;
-        self.with_controls(|c, parts| c.hover(parts, Some(p))) | changed
+        let places = self.docked && self.place_tree.hover(p);
+        self.with_controls(|c, parts| c.hover(parts, Some(p))) | changed | places
     }
 
     fn scroll(&mut self, dx: f32, dy: f32) -> bool {
         // Over the places: they scroll.
         if self.docked && self.places_area.contains(self.pointer) {
-            let before = self.places_scroll;
-            self.places_scroll = (before + dy).max(0.0);
-            return self.places_scroll != before;
+            return self.place_tree.list_mut().scroll(dy);
         }
         // Over the message: its own lines scroll.
         let pointer = self.pointer;
@@ -412,6 +437,10 @@ impl Viewer for CommitView {
         let Some(pane) = self.panes.iter().position(|r| r.contains(self.pointer)) else {
             return false;
         };
+        // The lists scroll themselves.
+        if let Some(view) = self.file_lists.views.get_mut(pane) {
+            return view.scroll(dy);
+        }
         let (before, sideways) = (self.scrolls[pane], self.diff_x);
         self.scrolls[pane] = (before + dy).max(0.0);
         if pane == DIFF {

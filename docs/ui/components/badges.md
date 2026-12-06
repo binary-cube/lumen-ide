@@ -63,8 +63,13 @@ letters (default: a tinted circle); `.paint(layer, text, ctx, square)`. The lett
 | `tone_band(layer, ctx, rect, tone, corner)` | the faint ground of a band in a tone (a change waiting to be applied, in the accent); its words drawn over it |
 | `danger_band(layer, ctx, rect, corner)` | the faint danger ground of a band that says what can't be undone or has gone; its words drawn over it |
 
-**Changed files** — `change_badge(layer, icons, ctx, rect, state)` (its colors and sign:
-`change_badge_look`, the sign's color: `sign_on`); `file_row(…, FileRow { path, mark,
+**Signs** — `sign_badge((layer, icons, ctx), rect, Sign { icon, fill })`: an icon in a
+rounded square of its color, the icon in `sign_on(fill)` (white, or dark on a light fill);
+what any list row shows as its icon or a decoration (`RowIcon::Sign`, `Decoration::Sign`),
+knowing nothing of what it means.
+
+**Changed files** — `change_badge((layer, icons, ctx), rect, state)`: a file's change as a
+sign (`Sign::of_change(state, (icons, palette))`; its colors and sign: `change_badge_look`); `file_row(…, FileRow { path, mark,
 color, tag })`: the mark, the name, the folder cut in the middle, a tag badge on the right.
 
 **Key caps** — `Keycap::new(key)`, `.hovered(bool)`, `.size(KeycapSize::Regular | Small)`

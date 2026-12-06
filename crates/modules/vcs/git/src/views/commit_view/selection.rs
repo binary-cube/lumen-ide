@@ -28,13 +28,13 @@ impl CommitView {
         let from = self.anchor.as_deref().and_then(at).or(to);
         let (Some(from), Some(to)) = (from, to) else { return };
         let run = list[from.min(to)..=from.max(to)].iter().map(|p| (*p).to_owned()).collect();
-        self.marked = run;
+        *self.marked_mut() = run;
     }
 
     /// `path` added to what's chosen, or taken out (the last one stays).
     fn mark_toggled(&mut self, path: String, staged: bool) {
-        if !self.marked.remove(&path) {
-            self.marked.insert(path.clone());
+        if !self.marked_mut().remove(&path) {
+            self.marked_mut().insert(path.clone());
             self.anchor = Some(path.clone());
             self.show(path, staged);
             return;
@@ -50,7 +50,7 @@ impl CommitView {
                 }
             }
             None => {
-                self.marked.insert(path);
+                self.marked_mut().insert(path);
             }
         }
     }
@@ -153,7 +153,7 @@ impl CommitView {
     pub(super) fn mark_all(&mut self) {
         let Some((_, staged)) = self.selected().clone() else { return };
         let list = self.list(staged);
-        self.marked = list.into_iter().map(|i| self.files()[i].path.clone()).collect();
+        *self.marked_mut() = list.into_iter().map(|i| self.files()[i].path.clone()).collect();
     }
 
     /// Where the shown file's row is in `staged`'s list (its place), if it's there.
@@ -168,16 +168,16 @@ impl CommitView {
     /// After the lists were read again: only what's still on the shown list stays chosen.
     pub(super) fn keep_marked(&mut self) {
         let Some((shown, staged)) = self.selected().clone() else {
-            self.marked.clear();
+            self.marked_mut().clear();
             return;
         };
         let on_list: std::collections::BTreeSet<String> =
             self.list(staged).into_iter().map(|i| self.files()[i].path.clone()).collect();
-        self.marked.retain(|path| on_list.contains(path));
+        self.marked_mut().retain(|path| on_list.contains(path));
         // A run starting from a file gone from the list starts from the shown one.
         if !self.anchor.as_ref().is_some_and(|a| on_list.contains(a)) {
             self.anchor = Some(shown.clone());
         }
-        self.marked.insert(shown);
+        self.marked_mut().insert(shown);
     }
 }

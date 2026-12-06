@@ -86,10 +86,12 @@ fn a_diagram_opens_and_a_folder_folds() {
     paint(&mut panel);
     settle(&mut panel);
     paint(&mut panel);
-    assert_eq!(panel.rows.len(), 4);
+    assert_eq!(panel.drawn_rows().len(), 4);
+    let source = panel.source(None);
+    assert_eq!(ui_components::list_view::keys_disagree(&source), None, "keys compared in place");
     let row = |panel: &DiagramsPanel, name: &str| {
         let i = panel.entries.iter().position(|e| e.name == name).unwrap();
-        panel.rows.iter().find(|(_, at)| *at == i).map(|(r, _)| r.center())
+        panel.drawn_rows().iter().find(|(_, at)| *at == i).map(|(r, _)| r.center())
     };
     let arch = row(&panel, "arch.drawio").unwrap();
     assert_eq!(
@@ -99,11 +101,18 @@ fn a_diagram_opens_and_a_folder_folds() {
     let flows = row(&panel, "Flows").unwrap();
     assert_eq!(panel.click(flows), None);
     paint(&mut panel);
-    assert_eq!(panel.rows.len(), 3, "its diagram hidden");
+    assert_eq!(panel.drawn_rows().len(), 3, "its diagram hidden");
     assert!(row(&panel, "login.drawio").is_none());
     panel.click(row(&panel, "Flows").unwrap());
-    paint(&mut panel);
-    assert_eq!(panel.rows.len(), 4);
+    // Its diagram comes out from under it.
+    assert!(panel.is_animating(), "opening slides");
+    kernel::eventually::Wait::up_to(std::time::Duration::from_secs(2))
+        .saying(|| "the folder never finished opening".into())
+        .surely(|| {
+            paint(&mut panel);
+            !panel.is_animating()
+        });
+    assert_eq!(panel.drawn_rows().len(), 4);
     std::fs::write(dir.join("new.drawio"), "<mxfile/>").unwrap();
     panel.stale.store(true, Ordering::Release);
     settle(&mut panel);
@@ -119,7 +128,7 @@ fn no_diagrams_says_where_they_go() {
     paint(&mut panel);
     settle(&mut panel);
     paint(&mut panel);
-    assert!(panel.rows.is_empty() && panel.dir.is_some() && !panel.listing());
+    assert!(panel.drawn_rows().is_empty() && panel.dir.is_some() && !panel.listing());
 }
 
 /// A panel on a project in a scratch folder (its diagrams folder made, empty).
@@ -166,7 +175,7 @@ fn an_entry_is_renamed_and_moved() {
     paint(&mut panel);
     let row = |panel: &DiagramsPanel, name: &str| {
         let i = panel.entries.iter().position(|e| e.name == name).unwrap();
-        panel.rows.iter().find(|(_, at)| *at == i).map(|(r, _)| r.center()).unwrap()
+        panel.drawn_rows().iter().find(|(_, at)| *at == i).map(|(r, _)| r.center()).unwrap()
     };
     let at = row(&panel, "Untitled.drawio");
     let menu = panel.menu_at(at).unwrap();
@@ -201,7 +210,7 @@ fn a_row_s_menu_follows_its_entry() {
     let _ = panel.take_action();
     paint(&mut panel);
     let i = panel.entries.iter().position(|e| e.name == "Untitled.drawio").unwrap();
-    let at = panel.rows.iter().find(|(_, r)| *r == i).map(|(r, _)| r.center()).unwrap();
+    let at = panel.drawn_rows().iter().find(|(_, r)| *r == i).map(|(r, _)| r.center()).unwrap();
     panel.menu_at(at);
     let dir = panel.dir.clone().unwrap();
     std::fs::write(dir.join("A first.drawio"), "").unwrap();
@@ -229,7 +238,7 @@ fn a_diagram_is_dragged_into_a_folder() {
     paint(&mut panel);
     let row = |panel: &DiagramsPanel, name: &str| {
         let i = panel.entries.iter().position(|e| e.name == name).unwrap();
-        panel.rows.iter().find(|(_, at)| *at == i).map(|(r, _)| r.center()).unwrap()
+        panel.drawn_rows().iter().find(|(_, at)| *at == i).map(|(r, _)| r.center()).unwrap()
     };
     let arch = row(&panel, "arch.drawio");
     assert_eq!(panel.press(arch, 1), None, "nothing on the press");
@@ -243,10 +252,10 @@ fn a_diagram_is_dragged_into_a_folder() {
     assert!(!panel.drag(Point::new(arch.x + 2.0, arch.y)), "a few pixels aren't a drag");
     let api = row(&panel, "api.DRAWIO");
     assert!(panel.drag(api));
-    assert_eq!(panel.dragging.as_ref().unwrap().into, None, "where it is already");
+    assert_eq!(panel.tree.list().drop_target(), None, "where it is already");
     let flows = row(&panel, "Flows");
     assert!(panel.drag(flows));
-    assert_eq!(panel.dragging.as_ref().unwrap().into, Some(dir.join("Flows")));
+    assert_eq!(panel.tree.list().drop_target(), Some(&dir.join("Flows")));
     paint(&mut panel);
     assert!(panel.release());
     assert_eq!(
@@ -256,7 +265,7 @@ fn a_diagram_is_dragged_into_a_folder() {
     // A folder isn't dropped into itself; a diagram of a folder goes up below the rows.
     panel.press(flows, 1);
     panel.drag(row(&panel, "login.drawio"));
-    assert_eq!(panel.dragging.as_ref().unwrap().into, None);
+    assert_eq!(panel.tree.list().drop_target(), None);
     panel.release();
     assert_eq!(panel.take_action(), None);
     panel.press(row(&panel, "login.drawio"), 1);
@@ -286,12 +295,41 @@ fn a_long_list_scrolls_by_its_thumb() {
     let mut panel = DiagramsPanel { entries, ..DiagramsPanel::default() };
     paint(&mut panel);
     assert!(panel.scroll(40.0), "the wheel");
-    panel.scroll = 0.0;
+    panel.tree.list_mut().scroll_to(0.0);
     paint(&mut panel);
-    let thumb = Point::new(297.0, 10.0);
+    // The bar's top, below the filter field.
+    let top = panel.tree.list().drawn().first().map_or(0.0, |(r, _)| r.min_y());
+    let thumb = Point::new(297.0, top + 10.0);
     assert_eq!(panel.press(thumb, 1), None);
-    assert!(panel.drag(Point::new(297.0, 110.0)));
-    assert!(panel.scroll > 0.0, "dragged down: scrolled");
+    assert!(panel.drag(Point::new(297.0, top + 110.0)));
+    assert!(panel.tree.list().offset() > 0.0, "dragged down: scrolled");
     assert!(panel.release());
     assert!(panel.take_action().is_none(), "no row clicked");
+}
+
+/// The filter above the rows: Tab to it, what's typed keeps the diagrams whose names hold it
+/// and their folders; Esc empties it and gives the keys back to the rows; letters typed on
+/// the rows still jump to a name.
+#[test]
+fn the_diagrams_are_filtered() {
+    let dir = folder();
+    let mut panel = DiagramsPanel::default();
+    panel.show(dir.to_path_buf());
+    paint(&mut panel);
+    settle(&mut panel);
+    paint(&mut panel);
+    assert!(panel.edit_key(ui_components::ViewerKey::Tab), "to the filter");
+    assert!(panel.wants_text());
+    assert!(panel.text_input("LOG"));
+    paint(&mut panel);
+    let names: Vec<&str> =
+        panel.drawn_rows().iter().map(|(_, i)| panel.entries[*i].name.as_str()).collect();
+    assert_eq!(names, ["Flows", "login.drawio"]);
+    assert!(panel.edit_key(ui_components::ViewerKey::Escape));
+    assert!(!panel.wants_text(), "the rows have the keys");
+    paint(&mut panel);
+    assert_eq!(panel.drawn_rows().len(), 4);
+    assert!(panel.text_on_rows("ar"));
+    let chosen = panel.tree.list().chosen().cloned();
+    assert_eq!(chosen, Some(dir.join("arch.drawio")), "letters jump");
 }

@@ -122,7 +122,7 @@ impl ToolPanel for ProjectPanel {
         // In the new entry's name: the cursor where it was clicked; a double click selects
         // it all.
         let input = match self.keys {
-            Keys::NewEntry => self.view.pending_mut().map(|p| &mut p.input),
+            Keys::NewEntry => self.view.input_mut(),
             Keys::Search | Keys::Tree => None,
         };
         if let Some(input) = input.filter(|i| i.contains(p)) {
@@ -211,7 +211,7 @@ impl ToolPanel for ProjectPanel {
             return None;
         }
         // A mark: what it means.
-        if let Some((rect, id)) = self.view.mark_at(p) {
+        if let Some((rect, id)) = self.view.mark_at(p, tree) {
             let key = match tree.mark(id) {
                 _ if tree.is_absent(id) => "absent",
                 Mark::None => "absent",
@@ -223,13 +223,13 @@ impl ToolPanel for ProjectPanel {
             return Some(Tip::new(rect, i18n::t(&format!("files.mark_{key}"))));
         }
         // A note: all of it.
-        if let Some((rect, id)) = self.view.note_at(p)
+        if let Some((rect, id)) = self.view.note_at(p, tree)
             && let Some(note) = tree.note(id)
         {
             return Some(Tip::new(rect, note.text.to_string()));
         }
         // A name cut short: the whole of it.
-        let (rect, id) = self.view.cut_name_at(p)?;
+        let (rect, id) = self.view.cut_name_at(p, tree)?;
         Some(Tip::new(rect, tree.name(id)))
     }
 
@@ -259,8 +259,8 @@ impl ToolPanel for ProjectPanel {
                 }
             }
             Keys::NewEntry => {
-                let Some(pending) = self.view.pending_mut() else { return false };
-                pending.input.insert(text);
+                let Some(input) = self.view.input_mut() else { return false };
+                input.insert(text);
                 self.validate_entry();
             }
             Keys::Tree => return false,
@@ -283,7 +283,7 @@ impl ToolPanel for ProjectPanel {
     fn selected_text(&self) -> Option<String> {
         let input = match self.keys {
             Keys::Search => return self.search.selected_text(),
-            Keys::NewEntry => &self.view.pending()?.input,
+            Keys::NewEntry => self.view.input()?,
             Keys::Tree => return None,
         };
         Some(input.selected_text().to_owned()).filter(|s| !s.is_empty())
@@ -325,8 +325,8 @@ impl ToolPanel for ProjectPanel {
                 }
                 return used;
             }
-            Keys::NewEntry => match self.view.pending_mut() {
-                Some(pending) => &mut pending.input,
+            Keys::NewEntry => match self.view.input_mut() {
+                Some(input) => input,
                 None => return false,
             },
             // The tree's entries: the module's commands, on its selection.

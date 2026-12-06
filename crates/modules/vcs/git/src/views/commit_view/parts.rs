@@ -1,6 +1,6 @@
 //! The commit screen's keyboard lanes as a form's controls: the message (a field of several
-//! lines kept as the repository's draft at every edit), the places' filter, the files'
-//! lists. Which one has the keys is the screen's [`Controls`]' focus; Tab and Esc hand it
+//! lines kept as the repository's draft at every edit), the places' filter (the files' lists
+//! are a shared `RowsLane`). Which one has the keys is the screen's [`Controls`]' focus; Tab and Esc hand it
 //! on as the screen says ([`super::CommitView`]), so each keeps them.
 
 use std::path::Path;
@@ -178,54 +178,6 @@ impl Control for PlacesLane<'_> {
 
     fn command(&mut self, id: &str) -> bool {
         self.edit(|filter| Control::command(filter, id))
-    }
-}
-
-/// What the files' lists were asked with the keys, for the screen to do (moving through
-/// both lists, opening the shown file, staging it, reads the screen's whole state).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) enum ListsAsked {
-    Key(ViewerKey, KeyReach),
-    Text(String),
-}
-
-/// The files' lists with the keys (a file was clicked, or Tab from the message): ↑ ↓ (⇧
-/// choosing a run), the pages, the ends, ↵, Tab; whatever is typed. What they're asked is
-/// written to `asked`.
-pub(super) struct ListsLane<'a> {
-    pub(super) asked: &'a mut Option<ListsAsked>,
-}
-
-impl Control for ListsLane<'_> {
-    fn focusable(&self) -> bool {
-        true
-    }
-
-    fn keeps_tab(&self) -> bool {
-        true
-    }
-
-    fn key(&mut self, key: ViewerKey, reach: KeyReach) -> bool {
-        let used = matches!(
-            key,
-            ViewerKey::Up
-                | ViewerKey::Down
-                | ViewerKey::PageUp
-                | ViewerKey::PageDown
-                | ViewerKey::Home
-                | ViewerKey::End
-                | ViewerKey::Enter
-                | ViewerKey::Tab
-        );
-        if used {
-            *self.asked = Some(ListsAsked::Key(key, reach));
-        }
-        used
-    }
-
-    fn text(&mut self, typed: &str) -> bool {
-        *self.asked = Some(ListsAsked::Text(typed.to_owned()));
-        true
     }
 }
 

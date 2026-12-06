@@ -1,0 +1,364 @@
+//! What a row shows, as its source gives it (a DTO borrowed from the source, asked only for
+//! the rows in view): its label, icon, detail, tone, kind, a color mark, a flag, an icon after
+//! its label, and the decorations on its right — held in the row itself, so a source makes them as it's asked
+//! and keeps nothing for them.
+
+use kernel::Rgba;
+
+use super::IconId;
+use crate::ds::Tone;
+
+/// What a row is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum RowKind {
+    /// A row to choose and open (a folder is one too: a section that folds is a strong one).
+    #[default]
+    Item,
+    /// A title between rows (REMOTES): never chosen, passed over by the keys, no highlight;
+    /// it holds the top-level rows under it, up to the next (a row dropped on it or beside
+    /// them goes into it: `DropInto::Folder` with its key).
+    Header,
+    /// A line saying something about the rows around it (nothing in a section): muted, never
+    /// chosen, passed over by the keys.
+    Note,
+}
+
+/// A row's icon.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum RowIcon<'a> {
+    None,
+    /// An icon of the set, in its color.
+    Icon {
+        id: IconId,
+        color: Rgba,
+    },
+    /// A folder's: the icon set's for `name` (open or closed as the tree says), in `color`
+    /// unless the set draws its own.
+    Folder {
+        name: &'a str,
+        color: Rgba,
+    },
+    /// A sign on its badge (`ds::sign_badge`: a changed file's state), in the icon's place.
+    Sign(crate::ds::Sign),
+}
+
+/// What a row shows on its right, in a column of its own aligned across the rows.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Decoration<'a> {
+    /// A pill in a tone (PROD in the danger color).
+    Badge { text: &'a str, tone: Tone },
+    /// A number, muted (what a folder holds).
+    Count(usize),
+    /// A short text, muted.
+    Text(&'a str),
+    /// A short text in a color of its own (`↗1` to push in the accent).
+    Tinted { text: &'a str, color: Rgba },
+    /// A sign on its badge (`ds::sign_badge`: a changed file's state).
+    Sign(crate::ds::Sign),
+    /// Nothing: its column kept, so the next ones line up with the rows that have one (PROD
+    /// in one column, whether a row has a count or not).
+    Empty,
+}
+
+/// Where a label too long for its room is cut.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum LabelCut {
+    /// At its end (`A long tit…`).
+    #[default]
+    End,
+    /// A file's name, in its middle, its extension kept (`long_na…me.php`).
+    FileName,
+    /// A path: its folders first, its file's name kept (`src/…/Shop.php`).
+    Path,
+    /// At its start, its end kept (`…/Service/Chat`: folders folded onto one row).
+    Start,
+}
+
+/// What a source draws its rows' icons and colors with, known only while the list paints
+/// (elsewhere — the keys, the mouse — a row needs none): the icon set and the palette.
+#[derive(Clone, Copy)]
+pub struct RowLook<'a> {
+    pub icons: &'a icons::Icons,
+    pub palette: &'a crate::Palette,
+}
+
+impl std::fmt::Debug for RowLook<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RowLook").finish_non_exhaustive()
+    }
+}
+
+impl RowLook<'_> {
+    /// Icon `name` of the set (the plain file's if it lacks it) in `color`.
+    pub fn icon(&self, name: &str, color: Rgba) -> RowIcon<'static> {
+        RowIcon::Icon { id: self.icons.id_or_file(name), color }
+    }
+
+    /// Icon `name` in the accent (`accent`: the current item's) or muted.
+    pub fn icon_toned(&self, name: &str, accent: bool) -> RowIcon<'static> {
+        let p = self.palette;
+        self.icon(name, if accent { p.accent } else { p.text_muted })
+    }
+
+    /// A changed file's state's sign (`None`: the icon set lacks it).
+    pub fn change(&self, state: crate::changed_files::ChangeState) -> Option<crate::ds::Sign> {
+        crate::ds::Sign::of_change(state, (self.icons, self.palette))
+    }
+}
+
+/// The most decorations a row shows (a column kept for each).
+pub const MOST_DECORATIONS: usize = 4;
+
+/// A row's decorations, held in the row itself (a source makes them as it's asked for a row,
+/// nothing kept for them): the first the rightmost.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Decorations<'a> {
+    held: [Option<Decoration<'a>>; MOST_DECORATIONS],
+}
+
+impl<'a> Decorations<'a> {
+    pub const NONE: Self = Self { held: [None; MOST_DECORATIONS] };
+
+    /// The first [`MOST_DECORATIONS`] of `all`.
+    pub fn of(all: &[Decoration<'a>]) -> Self {
+        let mut held = [None; MOST_DECORATIONS];
+        for (slot, d) in held.iter_mut().zip(all) {
+            *slot = Some(*d);
+        }
+        Self { held }
+    }
+
+    /// Each, the rightmost first.
+    pub fn iter(&self) -> impl Iterator<Item = &Decoration<'a>> {
+        self.held.iter().flatten()
+    }
+}
+
+impl<'a> From<&[Decoration<'a>]> for Decorations<'a> {
+    fn from(all: &[Decoration<'a>]) -> Self {
+        Self::of(all)
+    }
+}
+
+impl<'a, const N: usize> From<&[Decoration<'a>; N]> for Decorations<'a> {
+    fn from(all: &[Decoration<'a>; N]) -> Self {
+        Self::of(all)
+    }
+}
+
+/// What a row shows (asked only for the rows in view).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Row<'a> {
+    pub label: &'a str,
+    pub icon: RowIcon<'a>,
+    /// A muted text after the label, on its line (`PostgreSQL · every project`).
+    pub detail: Option<&'a str>,
+    /// Its label bold.
+    pub strong: bool,
+    /// Its label muted.
+    pub muted: bool,
+    /// The current item (the branch checked out, the file open): its label in the accent,
+    /// apart from the row chosen.
+    pub current: bool,
+    pub kind: RowKind,
+    /// A colored mark down its start (the color it was given).
+    pub mark: Option<Rgba>,
+    /// A dot after its label in this color (changes not saved yet).
+    pub flag: Option<Rgba>,
+    /// Its label in this color (an error's, a row less important than its folder's), over
+    /// `current` and `muted`.
+    pub color: Option<Rgba>,
+    /// What's in force now besides the row chosen (the branches a log shows): its fill
+    /// the accent's, faint.
+    pub lit: bool,
+    /// A dot on its icon's bottom right corner in this color (a state: a link open, one
+    /// that failed), ringed in what's under it.
+    pub icon_dot: Option<Rgba>,
+    /// A checkbox before its icon, ticked or not (a file to commit); a click on it is
+    /// `ListEvent::Checked`, never a choice.
+    pub check: Option<bool>,
+    /// Its icon at half its alpha (what isn't there yet: a remote file not brought).
+    pub dimmed: bool,
+    /// Where its label is cut when it doesn't fit (see [`LabelCut`]).
+    pub cut: LabelCut,
+    /// The bytes of its label where each character found by a search starts (a fuzzy search's
+    /// letters), drawn in the accent while the label isn't cut; empty: what the tree's own
+    /// filter matched, if any.
+    pub found: &'a [usize],
+    /// Its label struck through (a file deleted).
+    pub struck: bool,
+    /// Its detail in this color (a failure's note in the warning's), muted otherwise.
+    pub detail_color: Option<Rgba>,
+    /// A small icon right after its label, in its color (where a copy stands: a cloud, a
+    /// conflict); its place is told for a tooltip (`ListView::after_at`).
+    pub after: Option<(IconId, Rgba)>,
+    /// Its label's alpha while it isn't chosen (a row quieter than its folder's); chosen, it's
+    /// whole.
+    pub quiet: Option<f32>,
+    /// On its right, one column each (the first the rightmost's left neighbour…): see
+    /// [`Decoration`].
+    pub decorations: Decorations<'a>,
+}
+
+impl<'a> Row<'a> {
+    pub fn new(label: &'a str) -> Self {
+        Self {
+            label,
+            icon: RowIcon::None,
+            detail: None,
+            strong: false,
+            muted: false,
+            current: false,
+            kind: RowKind::Item,
+            mark: None,
+            flag: None,
+            color: None,
+            icon_dot: None,
+            lit: false,
+            check: None,
+            dimmed: false,
+            cut: LabelCut::End,
+            found: &[],
+            struck: false,
+            detail_color: None,
+            after: None,
+            quiet: None,
+            decorations: Decorations::NONE,
+        }
+    }
+
+    /// A line saying something (see [`RowKind::Note`]).
+    #[must_use]
+    pub fn note(mut self) -> Self {
+        self.kind = RowKind::Note;
+        self
+    }
+
+    #[must_use]
+    pub fn mark(mut self, mark: Option<Rgba>) -> Self {
+        self.mark = mark;
+        self
+    }
+
+    #[must_use]
+    pub fn flag(mut self, flag: Option<Rgba>) -> Self {
+        self.flag = flag;
+        self
+    }
+
+    #[must_use]
+    pub fn color(mut self, color: Option<Rgba>) -> Self {
+        self.color = color;
+        self
+    }
+
+    #[must_use]
+    pub fn lit(mut self, lit: bool) -> Self {
+        self.lit = lit;
+        self
+    }
+
+    #[must_use]
+    pub fn icon_dot(mut self, dot: Option<Rgba>) -> Self {
+        self.icon_dot = dot;
+        self
+    }
+
+    #[must_use]
+    pub fn check(mut self, check: Option<bool>) -> Self {
+        self.check = check;
+        self
+    }
+
+    #[must_use]
+    pub fn dimmed(mut self, dimmed: bool) -> Self {
+        self.dimmed = dimmed;
+        self
+    }
+
+    /// Its label a file's name: cut in its middle ([`LabelCut::FileName`]).
+    #[must_use]
+    pub fn file_name(mut self, file_name: bool) -> Self {
+        self.cut = if file_name { LabelCut::FileName } else { LabelCut::End };
+        self
+    }
+
+    #[must_use]
+    pub fn cut(mut self, cut: LabelCut) -> Self {
+        self.cut = cut;
+        self
+    }
+
+    #[must_use]
+    pub fn found(mut self, found: &'a [usize]) -> Self {
+        self.found = found;
+        self
+    }
+
+    #[must_use]
+    pub fn struck(mut self, struck: bool) -> Self {
+        self.struck = struck;
+        self
+    }
+
+    #[must_use]
+    pub fn detail_color(mut self, color: Option<Rgba>) -> Self {
+        self.detail_color = color;
+        self
+    }
+
+    #[must_use]
+    pub fn after(mut self, after: Option<(IconId, Rgba)>) -> Self {
+        self.after = after;
+        self
+    }
+
+    #[must_use]
+    pub fn quiet(mut self, alpha: Option<f32>) -> Self {
+        self.quiet = alpha;
+        self
+    }
+
+    /// A title between rows (see [`RowKind::Header`]).
+    #[must_use]
+    pub fn header(mut self) -> Self {
+        self.kind = RowKind::Header;
+        self
+    }
+
+    #[must_use]
+    pub fn current(mut self, current: bool) -> Self {
+        self.current = current;
+        self
+    }
+
+    #[must_use]
+    pub fn icon(mut self, icon: RowIcon<'a>) -> Self {
+        self.icon = icon;
+        self
+    }
+
+    #[must_use]
+    pub fn detail(mut self, detail: &'a str) -> Self {
+        self.detail = Some(detail);
+        self
+    }
+
+    #[must_use]
+    pub fn strong(mut self, strong: bool) -> Self {
+        self.strong = strong;
+        self
+    }
+
+    #[must_use]
+    pub fn muted(mut self, muted: bool) -> Self {
+        self.muted = muted;
+        self
+    }
+
+    #[must_use]
+    pub fn decorations(mut self, decorations: impl Into<Decorations<'a>>) -> Self {
+        self.decorations = decorations.into();
+        self
+    }
+}

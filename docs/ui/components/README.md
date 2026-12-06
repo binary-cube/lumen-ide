@@ -20,6 +20,8 @@ interaction, accessibility, cost, example, don't). Start from [the guide](../REA
 ## Lists, trees and tables
 
 - [picker](picker.md)
+- [list-view](list-view.md)
+- [tree-view](tree-view.md)
 - [tree](tree.md)
 - [tree-table](tree-table.md)
 - [changed-files](changed-files.md)

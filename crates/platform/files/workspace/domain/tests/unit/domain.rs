@@ -87,3 +87,19 @@ fn the_folders_read_are_listed() {
     t.set_children(app, vec![DirEntry::new("Models", NodeKind::Directory)]);
     assert_eq!(t.loaded_dirs(), [PathBuf::from("/work/shop"), PathBuf::from("/work/shop/app")]);
 }
+
+/// The rows' version moves only when they're worked out again: a folder opened, an entry
+/// read; asking again for unchanged rows keeps it.
+#[test]
+fn the_rows_version_moves_only_with_the_rows() {
+    let mut t = tree();
+    t.refresh_visible();
+    let first = t.rows_version();
+    t.refresh_visible();
+    assert_eq!(t.rows_version(), first, "nothing changed");
+    let app = t.visible_rows()[1].id;
+    t.set_children(app, vec![DirEntry::new("User.php", NodeKind::File)]);
+    t.set_expanded(app, true);
+    t.refresh_visible();
+    assert!(t.rows_version() > first, "a folder read and opened");
+}

@@ -112,3 +112,14 @@ fn an_unfold_is_found_and_slides() {
     assert!(Unfold::between(&[1, 2, 3], &[1, 2, 3], now).is_none());
     assert!(Unfold::between(&[1, 2, 3], &[9, 1, 2, 3, 8], now).is_none(), "two changes");
 }
+
+/// A row's highlight keeps the room its list asks for on each side.
+#[test]
+fn a_row_s_highlight_keeps_its_list_s_room() {
+    let bounds = kernel::Rect::new((0.0, 0.0), (200.0, 400.0));
+    let mut layout = EntryLayout::new(2.0, 28.0, 16.0);
+    assert_eq!(layout.pill(bounds, 0.0).min_x(), 2.0 * ROW_INSET);
+    layout.pill_inset = 8.0;
+    let pill = layout.pill(bounds, 0.0);
+    assert_eq!((pill.min_x(), pill.max_x()), (8.0, 192.0));
+}

@@ -67,8 +67,7 @@ fn the_files_scrollbar_shows_while_scrolled() {
     assert!(view.scroll(0.0, 200.0));
     paint(&mut view);
     assert!(view.frame_deadline().is_some(), "shown while scrolled");
-    let later = std::time::Instant::now() + std::time::Duration::from_secs(5);
-    assert_eq!(view.bars[STAGED].opacity_at(later), 0.0);
+    assert!(view.file_lists.views[STAGED].offset() > 0.0, "the list scrolled");
 }
 
 /// The files' scrollbar shown: its thumb pressed and dragged down scrolls the list, and a
@@ -110,17 +109,16 @@ fn the_files_thumb_and_a_divider_are_dragged() {
         (0..16).find_map(|dx| {
             let at =
                 Point::new(pane.max_x() - 1.0 - dx as f32, pane.min_y() + 4.0 + dy as f32 * 4.0);
-            view.press(at, 1);
-            if view.bars[STAGED].is_dragging() {
-                return Some(at);
+            if !view.file_lists.views[STAGED].on_bar(at) {
+                return None;
             }
-            view.release();
-            None
+            view.press(at, 1);
+            Some(at)
         })
     });
     let at = held.expect("the thumb found");
     assert!(view.drag(Point::new(at.x, at.y + 80.0)));
-    assert!(view.scrolls[STAGED] > 0.0, "the files scrolled");
+    assert!(view.file_lists.views[STAGED].offset() > 0.0, "the files scrolled");
     // Held over the message: the bar's cursor, never the text's.
     let over = view
         .hits
@@ -131,7 +129,9 @@ fn the_files_thumb_and_a_divider_are_dragged() {
     view.hover(over);
     assert_eq!(view.cursor_at(over), Some(ui_components::scrollbar::CURSOR), "held: the bar's");
     assert!(view.release());
-    assert!(!view.bars[STAGED].is_dragging());
+    let offset = view.file_lists.views[STAGED].offset();
+    assert!(!view.drag(Point::new(at.x, at.y + 160.0)), "let go: nothing follows the mouse");
+    assert_eq!(view.file_lists.views[STAGED].offset(), offset);
     // The divider between the lists and the changes: dragged to the right.
     let before = view.panes[DIFF].min_x();
     let y = pane.min_y() + pane.size.height / 2.0;
@@ -687,7 +687,7 @@ fn the_places_filter_takes_the_keyboard_while_it_s_clicked() {
     let field = view.places_filter.area();
     assert!(field.size.width > 0.0, "the filter drawn");
     let inside = Point::new(field.min_x() + 40.0, field.min_y() + field.size.height / 2.0);
-    view.places_scroll = 50.0;
+    view.place_tree.list_mut().scroll_to(50.0);
     view.press(inside, 1);
     view.release();
     assert_eq!(view.keys(), Keys::Places, "the filter has the keys, the message not");
@@ -695,7 +695,7 @@ fn the_places_filter_takes_the_keyboard_while_it_s_clicked() {
     let shown: Vec<_> = view.place_rows.iter().map(|r| r.place.clone()).collect();
     assert_eq!(shown.last(), Some(&places::Place::Submodule("vendor/y".into())));
     assert!(!shown.contains(&places::Place::Submodule("libs/x".into())));
-    assert_eq!(view.places_scroll, 0.0, "filtered: from the top");
+    assert_eq!(view.place_tree.list().offset(), 0.0, "filtered: from the top");
     assert!(!view.message.text().contains("vend"), "typed in the filter, not the message");
     view.edit_key(ViewerKey::Backspace);
     assert_eq!(view.places_filter.text(), "ven");
@@ -886,4 +886,149 @@ fn a_files_menu_is_on_its_files_and_a_branchs_on_none() {
     view.hits = vec![(r, Hit::Place(place))];
     let _ = view.context_menu(Point::new(5.0, 5.0));
     assert!(view.menu_targets().is_empty(), "a branch's menu: no file");
+}
+
+/// The places are the shared tree's rows: those drawn are the screen's hits, the files'
+/// status lit; a section clicked folds (its rows slide out, frames asked while they move);
+/// folded, what's left fits.
+#[test]
+fn the_places_are_the_shared_tree_and_a_section_folds_sliding() {
+    let repo = Arc::new(crate::fake::FakeRepository::default());
+    let mut view = CommitView::default();
+    view.set_data(&CommitData { repo, project: None, docked: true });
+    view.places = places::Places {
+        submodules: (0..30).map(|i| format!("libs/m{i}")).collect(),
+        ..places::Places::default()
+    };
+    view.lay_places();
+    let disagree = view.with_places(|_, nodes| ui_components::list_view::keys_disagree(nodes));
+    assert_eq!(disagree, None, "the places' keys compared in place");
+    let mut text = text_layout::TextSystem::new();
+    let palette = ui_components::Palette::dark();
+    let icons = icons::Icons::builtin();
+    let mut paint = |view: &mut CommitView| {
+        let mut scene = render_api::Scene::default();
+        view.paint(ViewerPaint {
+            bounds: Rect::new((0.0, 0.0), (1200.0, 700.0)),
+            scale: 1.0,
+            text: &mut text,
+            scene: &mut scene,
+            palette: &palette,
+            icons: &icons,
+            focused: true,
+            waker: None,
+        });
+        scene
+    };
+    paint(&mut view);
+    let drawn = view.place_tree.list().drawn().len();
+    assert!(drawn > 3, "rows drawn: {drawn}");
+    let places = view.hits.iter().filter(|(_, h)| matches!(h, Hit::Place(_))).count();
+    assert_eq!(places, drawn, "every row drawn is a hit");
+    let section = |view: &CommitView, key: &str| {
+        let wanted =
+            |p: &places::Place| matches!(p, places::Place::Section { key: k, .. } if *k == key);
+        view.place_rows.iter().position(|r| wanted(&r.place)).expect("its section")
+    };
+    let rows = view.place_rows.len();
+    assert!(view.pick_place(section(&view, "submodules")).is_none());
+    assert!(view.place_rows.len() < rows, "folded");
+    paint(&mut view);
+    assert!(view.is_animating(), "its rows slide out");
+    assert!(!view.place_tree.list_mut().scroll(40.0), "all of them fit: nothing to scroll");
+}
+
+/// A place clicked gives the places' rows the keys: ↓ moves their choice (never the message's
+/// caret nor the files' lists), letters jump to a name, a click elsewhere takes the keys back.
+#[test]
+fn a_place_clicked_takes_the_arrows() {
+    let repo = Arc::new(crate::fake::FakeRepository::default());
+    let mut view = CommitView::default();
+    view.set_data(&CommitData { repo, project: None, docked: true });
+    view.places = places::Places {
+        stashes: Vec::new(),
+        submodules: vec!["libs/a".into(), "libs/b".into(), "vendor/c".into()],
+        ..places::Places::default()
+    };
+    view.lay_places();
+    let mut text = text_layout::TextSystem::new();
+    let palette = ui_components::Palette::dark();
+    let icons = icons::Icons::builtin();
+    let mut paint = |view: &mut CommitView| {
+        view.paint(ViewerPaint {
+            bounds: Rect::new((0.0, 0.0), (1200.0, 700.0)),
+            scale: 1.0,
+            text: &mut text,
+            scene: &mut render_api::Scene::default(),
+            palette: &palette,
+            icons: &icons,
+            focused: true,
+            waker: None,
+        });
+    };
+    paint(&mut view);
+    let first = view
+        .place_rows
+        .iter()
+        .position(|r| r.place == places::Place::Submodule("libs/a".into()))
+        .expect("its row");
+    let (rect, _) = *view.hits.iter().find(|(_, h)| *h == Hit::Place(first)).expect("drawn");
+    let _ = view.click(rect.center());
+    assert_eq!(view.keys(), Keys::PlaceRows);
+    let chosen = |view: &CommitView| view.place_tree.list().chosen().cloned();
+    assert_eq!(chosen(&view), Some(place_rows::PlaceKey::Submodule("libs/a".into())));
+    let message = view.message.text().to_owned();
+    assert!(view.edit_key(ViewerKey::Down));
+    assert_eq!(chosen(&view), Some(place_rows::PlaceKey::Submodule("libs/b".into())));
+    assert_eq!(view.message.text(), message, "the message untouched");
+    assert!(view.text_input("v"));
+    assert_eq!(chosen(&view), Some(place_rows::PlaceKey::Submodule("vendor/c".into())));
+    assert_eq!(view.message.text(), message, "letters jump, not typed");
+    view.set_keys(Keys::Message);
+    assert_eq!(view.keys(), Keys::Message);
+}
+
+/// The lists are the shared list: a row clicked is chosen there (its fill), its checkbox
+/// moves the file to the other list, its state's badge tells the state in a tooltip.
+#[test]
+fn the_files_are_the_shared_list_with_their_checkboxes() {
+    let (_, mut view) = with_a_staged_change();
+    let mut text = text_layout::TextSystem::new();
+    let palette = ui_components::Palette::dark();
+    let icons = icons::Icons::builtin();
+    let mut paint = |view: &mut CommitView| {
+        view.paint(ViewerPaint {
+            bounds: Rect::new((0.0, 0.0), (900.0, 600.0)),
+            scale: 1.0,
+            text: &mut text,
+            scene: &mut render_api::Scene::default(),
+            palette: &palette,
+            icons: &icons,
+            focused: true,
+            waker: None,
+        });
+    };
+    paint(&mut view);
+    let i = view.list(true)[0];
+    let (row, _) = view.file_lists.views[STAGED].drawn()[0];
+    let label = Point::new(row.center().x, row.center().y);
+    view.click(label);
+    settle(&mut view);
+    paint(&mut view);
+    assert_eq!(view.file_lists.views[STAGED].chosen(), Some(&i), "chosen on its list");
+    assert_eq!(view.keys(), Keys::Lists);
+    let (badge, _) = view.file_lists.views[STAGED].icons_drawn()[0];
+    assert!(view.tooltip_at(badge.center()).is_some(), "the state in words");
+    let (check, _) = view.file_lists.views[STAGED].checks_drawn()[0];
+    // The first row a little under the card's head.
+    let (first, _) = view.file_lists.views[STAGED].drawn()[0];
+    let below = first.min_y() - view.panes[STAGED].min_y();
+    assert!((below - file_rows::ROWS_TOP).abs() < 1.0, "room under the head");
+    // The head's checkbox in the rows' boxes' column.
+    let head = view.hits.iter().find(|(_, h)| *h == Hit::All(true)).map(|(r, _)| *r);
+    let head = head.expect("the staged list's head checkbox");
+    assert!((head.center().x - check.center().x).abs() < 1.0, "lined up with the rows' boxes");
+    view.click(check.center());
+    settle(&mut view);
+    assert!(view.staging.model().staged_paths().is_empty(), "moved off the staged list");
 }

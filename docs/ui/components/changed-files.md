@@ -18,7 +18,16 @@ pending uploads.
 ```
 
 - `FilesTree`: the files, the rows (rebuilt when the files, the search, what's open or the
-  mode change), the chosen files, its `SearchField`, the scroll and its bar.
+  mode change, with their keys and the texts after their names), its `SearchField`, its
+  head's buttons; the rows themselves are the shared tree's (`TreeView`, through
+  `changed_files/rows.rs`): what's chosen, the keys, the scroll and its bar (hidden at rest),
+  hover, a fold sliding.
+- A row's key is its path's hash (`RowKey`): what's chosen stays chosen when the files change.
+- A row: a folder's label cut at its start (`LabelCut::Start`), its count as its detail; a
+  file's name cut in its middle (a list's path: `LabelCut::Path`), colored by its state,
+  struck through and its icon dimmed once deleted, the search's letters in the accent
+  (`Row::found`), its old name and note as its detail (a failure's in the warning's color),
+  its state's badge on the right (`Decoration::Sign`, from `RowLook::change`).
 - `ChangedFile { path, old_path, state, note }`, `ChangeState` (added, modified, deleted,
   renamed, untracked, conflicted, failed).
 - `TreePart { tree, event }`: the tree as a form's control.
@@ -49,13 +58,14 @@ pending uploads.
 
 ## Accessibility
 
-Each row is a `TreeItem` (`tree::item`) with its level, open / folded and selected; the
+Each row is told by the shared list (its level, open / folded, selected, "3 of 10"); the
 header's buttons are `ds::button`s; the search is the shared field.
 
 ## Cost
 
-Rows worked out on a change, never per frame; a frame draws only the rows in view; file
-icons from `tree::FileIcons`.
+Rows, keys and texts worked out on a change, never per frame; a frame draws only the rows
+in view; file icons from `tree::FileIcons`, kept by name; what's chosen mapped to files
+through a table made when the files change (`chosen` never walks the rows).
 
 ## Example
 
@@ -72,4 +82,4 @@ self.tree.paint(ctx.scene, ctx.text, ctx.icons, &ds, (list, ctx.focused), querie
 
 - Draw a list of changed files of your own: this, with `count_key` / `head_row` for what
   differs.
-- Find a row by its title: rows are known by a file's index or a folder's path.
+- Find a row by its title: rows are known by their path (`RowKey`).

@@ -50,7 +50,8 @@ impl ProjectPanel {
     /// entry's own name, or change only its case.
     pub(super) fn validate_entry(&mut self) {
         let (Some(tree), Some(pending)) = (&self.tree, self.view.pending()) else { return };
-        let name = pending.input.text().trim();
+        let Some(input) = self.view.input() else { return };
+        let name = input.text().trim();
         let error = match pending.renaming {
             Some(id) => {
                 let own = tree.name(id);
@@ -74,8 +75,9 @@ impl ProjectPanel {
         self.validate_entry();
         let (Some(tree), Some(queries)) = (&mut self.tree, &self.queries) else { return };
         let Some(pending) = self.view.pending().filter(|p| !p.error) else { return };
+        let typed = self.view.input().map(|i| i.text().to_owned()).unwrap_or_default();
         if let Some(id) = pending.renaming {
-            let (from, name) = (tree.path(id), pending.input.text().trim().to_owned());
+            let (from, name) = (tree.path(id), typed.trim().to_owned());
             self.view.cancel_new();
             self.keys = Keys::Tree;
             if tree.name(id) != name {
@@ -85,8 +87,7 @@ impl ProjectPanel {
             }
             return;
         }
-        let (parent, name, is_dir) =
-            (tree.path(pending.parent), pending.input.text(), pending.is_dir);
+        let (parent, name, is_dir) = (tree.path(pending.parent), typed.as_str(), pending.is_dir);
         let store = fs_local::entries::LocalEntries;
         let path = match workspace::entries::create(&store, (&parent, name, is_dir)) {
             Ok(path) => path,
@@ -119,8 +120,10 @@ impl ProjectPanel {
     /// The new entry's (or the rename's) name left by a click elsewhere or the keyboard going
     /// away: kept when it can be (as ↵ does), else — empty, unusable, taken — given up.
     pub(super) fn settle_entry(&mut self) {
-        let Some(pending) = self.view.pending() else { return };
-        if !pending.input.text().trim().is_empty() {
+        if self.view.pending().is_none() {
+            return;
+        }
+        if self.view.input().is_some_and(|i| !i.text().trim().is_empty()) {
             self.commit_entry();
         }
         if self.view.pending().is_some() {
@@ -130,7 +133,7 @@ impl ProjectPanel {
 
     /// A key for the new entry's name.
     pub(super) fn entry_key(&mut self, key: ViewerKey, reach: KeyReach) -> bool {
-        let Some(pending) = self.view.pending_mut() else {
+        let Some(input) = self.view.input_mut() else {
             self.keys = Keys::Tree;
             return false;
         };
@@ -143,7 +146,7 @@ impl ProjectPanel {
             | ViewerKey::PageUp
             | ViewerKey::PageDown => {}
             _ => {
-                reach.edit(&mut pending.input, key);
+                reach.edit(input, key);
                 self.validate_entry();
             }
         }

@@ -9,6 +9,8 @@ cant_create = "Diagrama nu poate fi făcută: {reason}"
 delete = "Șterge"
 window = "Diagrame"
 none = "Nicio diagramă încă: stau în"
+filter = "Filtrează diagramele"
+nothing_found = "Nicio diagramă nu se potrivește"
 
 [command]
 diagram_new = "Diagramă nouă"

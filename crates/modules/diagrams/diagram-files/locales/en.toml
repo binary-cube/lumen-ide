@@ -9,6 +9,8 @@ cant_create = "The diagram can't be made: {reason}"
 delete = "Delete"
 window = "Diagrams"
 none = "No diagrams yet: they're kept in"
+filter = "Filter diagrams"
+nothing_found = "No diagram matches"
 
 [command]
 diagram_new = "New Diagram"

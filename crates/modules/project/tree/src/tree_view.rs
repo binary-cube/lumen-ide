@@ -1,29 +1,32 @@
-//! The project tree panel (left).
+//! The project tree panel's rows (left): the shared tree (`ui_components::tree_view`) over the
+//! file tree's visible rows ([`rows::FileRows`]), only those in view drawn.
 //!
-//! Draws only the visible rows; clicking a directory expands or
-//! collapses it, clicking a file opens it.
+//! The panel routes the mouse itself (its search, its own drag of entries): a click chooses a
+//! row and opens it — a folder folds or opens, sliding —, ⌘ / Ctrl or ⇧ chooses more, a new
+//! entry's or a rename's name is typed in the shared field, in its row. What it shows (cut
+//! names, the icons after names, notes) is found under the mouse for the panel's tooltips.
 
 mod paint;
-use icons::{IconId, Icons};
-use kernel::{Rect, Rgba};
-use render_api::{Layer, Point, Quad, Scene};
-use text_layout::{Font, FontFamily, FontMetrics, TextSystem};
-use ui_kit::{TextInput, TextInputStyle, centered_baseline, draw_icon, draw_text};
-use workspace::marks::{PathMark, PathMarks};
-use workspace::{FileTree, Mark, NodeId, NodeKind, VisibleRow};
+mod rows;
 
-use ui_components::Palette;
-use ui_components::ds;
-use ui_components::tree::{self as tree_row, TreeList};
+use icons::IconId;
+use kernel::{Point, Rect, Rgba};
+use text_layout::FontFamily;
+use ui_kit::TextInput;
+use workspace::marks::PathMarks;
+use workspace::{FileTree, NodeId, NodeKind};
 
-/// A folder a drag would drop into: its highlight's corners and its outline's width
-/// (logical pixels).
-const DROP_RADIUS: f32 = 6.0;
-const DROP_OUTLINE: f32 = 1.5;
-/// The name field of a new entry, in its row: its corners and the room before its text
-/// (logical pixels).
-const FIELD_RADIUS: f32 = 5.0;
-const FIELD_PADDING: f32 = 6.0;
+use ui_components::list_view::{ListEvent, ListLook, NewItem, RowIcon};
+use ui_components::tree_view::TreeView;
+use ui_components::{Palette, PressMods};
+
+pub use rows::{FileIconOf, FolderColor};
+use rows::{FileRows, MarkTexts, Marking};
+
+/// The room above the first row and below the last (logical pixels).
+const PADDING: f32 = 6.0;
+/// The label's room a row's marks and note leave at least (logical pixels).
+const LABEL_ROOM: f32 = 90.0;
 
 /// The panel's appearance.
 #[derive(Debug, Clone, PartialEq)]
@@ -95,171 +98,125 @@ pub enum TreeAction {
     Open(NodeId),
 }
 
-/// The rows' marks kept at most: more (a huge tree scrolled through) starts again.
-const MARKED_MOST: usize = 4096;
-
-/// A row's mark, its own, found by the modules ([`ProjectTreeView::path_mark`]).
-type RowMark = Option<(PathMark, bool, bool)>;
-
-/// The rows' marks worked out, and what they were worked out from: the tree's root and the
-/// dependencies' generation (the user's marks changing empties it).
-#[derive(Debug, Default)]
-struct MarkedRows {
-    root: Option<std::path::PathBuf>,
-    generation: u64,
-    rows: std::collections::HashMap<NodeId, RowMark>,
-}
-
 #[derive(Debug)]
 pub struct ProjectTreeView {
-    /// What the user marked in the project.
-    path_marks: std::cell::RefCell<Option<std::sync::Arc<PathMarks>>>,
-    /// Each row's mark as worked out ([`Self::path_mark`]): a node's path never changes (an
-    /// id is never reused for another entry), so it's kept while the tree, the user's marks
-    /// and the dependencies stay.
-    marked: std::cell::RefCell<MarkedRows>,
+    /// What the user marked in the project, each row's mark as worked out.
+    marking: Marking,
+    texts: MarkTexts,
     style: ProjectTreeStyle,
     bounds: Rect,
     scale: f32,
-    scroll_y: f32,
-    /// Horizontal scroll, for long names in deep directories.
-    scroll_x: f32,
-    /// The content width of the visible rows (from the last paint), for limiting
-    /// the horizontal scroll.
-    content_width: std::cell::Cell<f32>,
-    selected: Option<NodeId>,
-    /// The rows selected besides `selected` (⌘ / Ctrl-click, ⇧-click), and where a ⇧-click's
-    /// range starts from.
-    also: Vec<NodeId>,
-    anchor: Option<NodeId>,
-    hovered: Option<NodeId>,
-    /// The folder a dragged entry would be dropped into (highlighted).
-    drop_target: Option<NodeId>,
-    /// The names cut short to fit (`…`), with where they're drawn: the whole name shows on
-    /// hover (from the last paint).
-    cut: std::cell::RefCell<Vec<(Rect, NodeId)>>,
-    /// The marks drawn beside names (a cloud, a mark), for their tooltips (from the last
-    /// paint).
-    marks: std::cell::RefCell<Vec<(Rect, NodeId)>>,
-    /// The rows' notes on their right (their whole text in a tooltip).
-    notes: std::cell::RefCell<Vec<(Rect, NodeId)>>,
-    /// The new file / directory whose name is typed directly in the tree.
+    /// The rows: their choice, scroll, fold slides, the field naming an entry.
+    nodes: TreeView<NodeId>,
+    /// The new file / directory whose name is typed directly in the tree, or the entry
+    /// renamed.
     pending: Option<PendingEntry>,
-    /// Its scrollbar, hidden at rest (shown while scrolled or hovered).
-    bar: std::cell::RefCell<ui_components::EdgeScrollbar>,
-    /// The theme's colors (the scrollbar's).
+    /// The icon a new file's row shows (found at the last paint).
+    file_icon: Option<IconId>,
+    /// The theme's colors.
     palette: Palette,
-    /// A folder opening or closing (plan 111e), found against the rows of the last paint.
-    unfold: std::cell::Cell<Option<ui_components::tree::Unfold>>,
-    seen_rows: std::cell::RefCell<Vec<NodeId>>,
 }
 
-/// An input row in the tree: the name of a new file or directory,
-/// under the `parent` directory — or an entry's new name, edited in its own row.
+/// An input row in the tree: the name of a new file or directory, under the `parent`
+/// directory — or an entry's new name, edited in its own row. Its text is the tree's field
+/// ([`ProjectTreeView::input`]).
 #[derive(Debug)]
 pub struct PendingEntry {
     pub parent: NodeId,
     pub is_dir: bool,
-    pub input: TextInput,
     /// The name is invalid (or already exists): the border is red.
     pub error: bool,
     /// The entry renamed (its row holds the field); `None`: a new entry.
     pub renaming: Option<NodeId>,
 }
 
+/// The shared tree, laid out as `style` says: several rows chosen, a scrollbar shown only
+/// while used, marks yielding to the names, a name's field fitted to its row.
+fn nodes(style: &ProjectTreeStyle) -> TreeView<NodeId> {
+    TreeView::new(ListLook {
+        row_height: style.row_height,
+        indent: style.indent,
+        multi: true,
+        label_room: Some(LABEL_ROOM),
+        bar_hides: true,
+        snug_field: true,
+        ..ListLook::default()
+    })
+}
+
 impl ProjectTreeView {
     pub fn new(style: ProjectTreeStyle) -> Self {
         Self {
-            path_marks: std::cell::RefCell::default(),
-            marked: std::cell::RefCell::default(),
+            marking: Marking::default(),
+            texts: MarkTexts::default(),
+            nodes: nodes(&style),
             style,
             bounds: Rect::default(),
             scale: 1.0,
-            scroll_y: 0.0,
-            scroll_x: 0.0,
-            content_width: std::cell::Cell::new(0.0),
-            selected: None,
-            also: Vec::new(),
-            anchor: None,
-            hovered: None,
-            drop_target: None,
-            cut: std::cell::RefCell::new(Vec::new()),
-            marks: std::cell::RefCell::new(Vec::new()),
-            notes: std::cell::RefCell::new(Vec::new()),
             pending: None,
-            bar: std::cell::RefCell::new(ui_components::EdgeScrollbar::auto_hiding()),
+            file_icon: None,
             palette: Palette::dark(),
-            unfold: std::cell::Cell::new(None),
-            seen_rows: std::cell::RefCell::new(Vec::new()),
         }
     }
 
-    /// The theme's colors (its scrollbar's).
+    /// `f` with the shared tree and the rows (no icons: those are drawn only by the paint).
+    fn with_rows<R>(
+        &mut self,
+        tree: &mut FileTree,
+        f: impl FnOnce(&mut TreeView<NodeId>, &FileRows<'_>) -> R,
+    ) -> R {
+        tree.refresh_visible();
+        let rows = FileRows {
+            tree,
+            marking: &self.marking,
+            texts: &self.texts,
+            style: &self.style,
+            look: None,
+        };
+        f(&mut self.nodes, &rows)
+    }
+
+    /// The theme's colors.
     pub fn set_palette(&mut self, palette: &Palette) {
-        self.palette = palette.clone();
+        if self.palette != *palette {
+            self.palette = palette.clone();
+        }
     }
 
     /// A press on its scrollbar (when shown): the rows scrolled there. `true` if it was.
     pub fn bar_press(&mut self, p: Point) -> bool {
-        match self.bar.get_mut().press(p) {
-            Some(offset) => {
-                self.scroll_y = offset.round();
-                true
-            }
-            None => false,
-        }
+        self.nodes.list_mut().press_bar(p)
     }
 
     /// Its scrollbar's thumb dragged. `true` if it is.
     pub fn bar_drag(&mut self, p: Point) -> bool {
-        match self.bar.get_mut().drag(p) {
-            Some(offset) => {
-                self.scroll_y = offset.round();
-                true
-            }
-            None => false,
-        }
+        self.nodes.list_mut().drag_bar(p).is_some()
     }
 
     pub fn bar_release(&mut self) -> bool {
-        self.bar.get_mut().release()
+        self.nodes.list_mut().release_bar()
     }
 
-    /// The pointer over its scrollbar's lane (it shows). `true` if it changed.
-    pub fn bar_hover(&mut self, p: Point) -> bool {
-        self.bar.get_mut().hover(p)
+    /// The pointer over its scrollbar's lane: drawn with the rows' hover ([`Self::hover`]).
+    pub fn bar_hover(&mut self, _p: Point) -> bool {
+        false
     }
 
-    /// When its scrollbar next needs a frame (fading).
+    /// When it next needs a frame: a folder sliding (now), its scrollbar fading.
     pub fn next_frame(&self) -> Option<std::time::Instant> {
-        let now = kernel::time::now();
-        let unfolding = self.unfold.get().is_some_and(|u| u.animating(now)).then_some(now);
-        [unfolding, self.bar.borrow().next_frame()].into_iter().flatten().min()
-    }
-
-    /// The rows painted now against those of the last paint: a folder that opened or closed
-    /// between them slides (only when their count changed; never at the first paint).
-    pub(crate) fn follow_unfold(&self, rows: &[VisibleRow], now: std::time::Instant) {
-        let mut seen = self.seen_rows.borrow_mut();
-        if seen.len() == rows.len() {
-            return;
-        }
-        let ids: Vec<NodeId> = rows.iter().map(|r| r.id).collect();
-        if !seen.is_empty() {
-            self.unfold.set(ui_components::tree::Unfold::between(&seen, &ids, now));
-        }
-        *seen = ids;
+        self.nodes.frame_deadline()
     }
 
     /// Starts creating a file / directory in `parent` (which must be expanded).
     pub fn begin_new(&mut self, parent: NodeId, is_dir: bool, tree: &mut FileTree) {
-        self.pending = Some(PendingEntry {
-            parent,
-            is_dir,
-            input: TextInput::default(),
-            error: false,
-            renaming: None,
-        });
+        self.pending = Some(PendingEntry { parent, is_dir, error: false, renaming: None });
+        let icon = match (is_dir, self.file_icon) {
+            (true, _) => RowIcon::Folder { name: "", color: self.style.folder },
+            (false, Some(id)) => RowIcon::Icon { id, color: self.style.muted },
+            (false, None) => RowIcon::None,
+        };
+        let hint = i18n::t(if is_dir { "files.new_folder" } else { "files.new_file" });
+        self.nodes.begin_new(NewItem { under: Some(parent), folder: is_dir, icon, hint });
         self.reveal(parent, tree);
     }
 
@@ -276,9 +233,9 @@ impl ProjectTreeView {
         };
         let mut input = TextInput::new(name);
         input.select(0..stem);
-        self.pending =
-            Some(PendingEntry { parent, is_dir, input, error: false, renaming: Some(id) });
+        self.pending = Some(PendingEntry { parent, is_dir, error: false, renaming: Some(id) });
         self.reveal(id, tree);
+        self.nodes.list_mut().begin_edit_with(id, input);
         true
     }
 
@@ -290,31 +247,46 @@ impl ProjectTreeView {
         self.pending.as_mut()
     }
 
-    pub fn cancel_new(&mut self) -> Option<PendingEntry> {
-        self.pending.take()
+    /// The name typed for the new entry or the rename.
+    pub fn input(&self) -> Option<&TextInput> {
+        self.pending.as_ref().and(self.nodes.list().field())
     }
 
-    /// The input row's position (display index and depth), if any: a new entry's, inserted
-    /// below its folder (a rename's field is in the entry's own row).
-    fn pending_slot(&self, tree: &FileTree) -> Option<(usize, u16)> {
-        let pending = self.pending.as_ref().filter(|p| p.renaming.is_none())?;
-        let rows = tree.rows();
-        let index = rows.iter().position(|r| r.id == pending.parent)?;
-        Some((index + 1, rows[index].depth + 1))
+    pub fn input_mut(&mut self) -> Option<&mut TextInput> {
+        self.pending.as_ref()?;
+        self.nodes.list_mut().field_mut()
+    }
+
+    pub fn cancel_new(&mut self) -> Option<PendingEntry> {
+        self.nodes.list_mut().cancel_edit();
+        self.pending.take()
     }
 
     /// How many rows a page holds (Page Up / Down), at least one.
     pub fn page_rows(&self) -> usize {
-        // The height `reveal` scrolls by: the panel's, less the padding above.
-        let view = self.bounds.size.height - self.top_padding();
-        ((view / self.row_height()).floor() as usize).max(1)
+        let row_h = self.row_height();
+        if row_h <= 0.0 {
+            return 1;
+        }
+        ((self.rows_area().size.height / row_h).floor() as usize).max(1)
     }
 
     pub fn selected(&self) -> Option<NodeId> {
-        self.selected
+        self.nodes.list().chosen().copied()
     }
 
     pub fn set_style(&mut self, style: ProjectTreeStyle) {
+        if style == self.style {
+            return;
+        }
+        // Another row height or indentation: the tree laid out anew (rare: a theme's).
+        if (style.row_height, style.indent) != (self.style.row_height, self.style.indent) {
+            let chosen = self.selected();
+            self.nodes = nodes(&style);
+            if let Some(id) = chosen {
+                self.nodes.list_mut().choose(id);
+            }
+        }
         self.style = style;
     }
 
@@ -333,260 +305,150 @@ impl ProjectTreeView {
 
     /// Only `id` selected (the others let go).
     pub fn select(&mut self, id: Option<NodeId>) {
-        self.selected = id;
-        self.also.clear();
-        self.anchor = id;
+        let list = self.nodes.list_mut();
+        match id {
+            Some(id) => list.choose(id),
+            None => {
+                list.cursor_mut().forget();
+                list.clear_selection();
+            }
+        }
     }
 
-    /// Selects the node and scrolls until it is visible (the row must be displayed).
+    /// Selects the node and scrolls it into view at the next paint (the row must be shown).
     pub fn reveal(&mut self, id: NodeId, tree: &mut FileTree) {
         self.select(Some(id));
-        let row_h = self.row_height();
-        let Some(index) = tree.visible_rows().iter().position(|r| r.id == id) else { return };
-        let top = index as f32 * row_h;
-        let view = (self.bounds.size.height - self.top_padding()).max(row_h);
-        if top < self.scroll_y {
-            self.scroll_y = top.round();
-        } else if top + row_h > self.scroll_y + view {
-            // Centered, so the surrounding context is visible too.
-            self.scroll_y = (top - view / 2.0).max(0.0).round();
-        }
+        self.with_rows(tree, |nodes, rows| nodes.reveal(id, rows));
     }
 
     pub fn scroll_by_pixels(&mut self, dy: f32, tree: &mut FileTree) -> bool {
         self.scroll_by(0.0, dy, tree)
     }
 
-    /// Scroll on both axes (physical pixels). `true` if it moved.
-    pub fn scroll_by(&mut self, dx: f32, dy: f32, tree: &mut FileTree) -> bool {
-        let before = (self.scroll_x, self.scroll_y);
-        // The rows (with a new entry's input row) between the padding above and as much
-        // below: at the end, the last row shows whole, clear of the panel's edge.
-        let rows = tree.visible_rows().len() + usize::from(self.pending_slot(tree).is_some());
-        let content = rows as f32 * self.row_height() + 2.0 * self.top_padding();
-        let max_y = (content - self.bounds.size.height).max(0.0);
-        self.scroll_y = (self.scroll_y + dy).clamp(0.0, max_y).round();
-        // Long names are cut short (`…`), never scrolled to.
-        let _ = dx;
-        self.scroll_x = 0.0;
-        (self.scroll_x, self.scroll_y) != before
+    /// Scrolls by `dy` (physical pixels; long names are cut short, never scrolled to
+    /// sideways). `true` if it moved.
+    pub fn scroll_by(&mut self, _dx: f32, dy: f32, _tree: &mut FileTree) -> bool {
+        self.nodes.list_mut().scroll(dy)
     }
 
-    /// The row under point `p` (physical pixels) and the corresponding action.
+    /// The row under point `p` (physical pixels, as drawn last), chosen, and what the app
+    /// does with it: a folder folds or opens (sliding), a file opens.
     pub fn click(&mut self, p: Point, tree: &mut FileTree) -> Option<TreeAction> {
-        let id = self.row_at(p, tree)?;
+        let id = self.node_at(p, tree)?;
         self.select(Some(id));
         Some(match tree.kind(id) {
-            NodeKind::Directory => TreeAction::Toggle(id),
+            NodeKind::Directory => {
+                self.with_rows(tree, |nodes, rows| nodes.folding(id, rows));
+                TreeAction::Toggle(id)
+            }
             NodeKind::File => TreeAction::Open(id),
         })
     }
 
     /// Whether row `id` is selected (alone or among others).
     pub fn is_selected(&self, id: NodeId) -> bool {
-        self.selected == Some(id) || self.also.contains(&id)
+        self.nodes.list().is_selected(&id)
     }
 
     /// The rows selected that are shown, top to bottom (one hidden since — its folder
     /// collapsed, its entry gone — isn't).
     pub fn selection(&self, tree: &FileTree) -> Vec<NodeId> {
-        if self.also.is_empty() {
+        let list = self.nodes.list();
+        if list.selection().nth(1).is_none() {
             let shown = |id: &NodeId| tree.rows().iter().any(|r| r.id == *id);
-            return self.selected.filter(shown).into_iter().collect();
+            return self.selected().filter(shown).into_iter().collect();
         }
-        tree.rows().iter().map(|r| r.id).filter(|id| self.is_selected(*id)).collect()
+        tree.rows().iter().map(|r| r.id).filter(|id| list.is_selected(id)).collect()
     }
 
     /// A press with ⌘ / Ctrl (`toggle`): the row under `p` added to the selection or taken
-    /// out of it; with ⇧ (`range`): the rows from the last one clicked to it selected. Nothing
-    /// opens. `false`: no row there.
+    /// out of it; with ⇧: the rows from the last one clicked to it selected. Nothing opens.
+    /// `false`: no row there.
     pub fn select_more(&mut self, p: Point, tree: &mut FileTree, toggle: bool) -> bool {
-        let Some(id) = self.row_at(p, tree) else { return false };
-        if toggle {
-            if !self.is_selected(id) {
-                self.also.extend(self.selected.replace(id));
-            } else if self.selected == Some(id) {
-                // The lead taken out: the last other one leads.
-                self.selected = self.also.pop();
-            } else {
-                self.also.retain(|a| *a != id);
-            }
-            self.anchor = Some(id);
-            return true;
+        if self.node_at(p, tree).is_none() {
+            return false;
         }
-        let rows = tree.visible_rows();
-        let at = |id: Option<NodeId>| id.and_then(|id| rows.iter().position(|r| r.id == id));
-        let Some(to) = at(Some(id)) else { return false };
-        let from = at(self.anchor.or(self.selected)).unwrap_or(to);
-        let (a, b) = (from.min(to), from.max(to));
-        self.also = rows[a..=b].iter().map(|r| r.id).filter(|r| *r != id).collect();
-        self.selected = Some(id);
-        true
+        let mods = PressMods { primary: toggle, shift: !toggle, ..PressMods::default() };
+        let event = self.with_rows(tree, |nodes, rows| nodes.click_with((p, mods), rows));
+        matches!(event, Some(ListEvent::Chosen(_)))
     }
 
-    /// Updates the row under the cursor. Returns `true` if a redraw is needed.
-    pub fn hover(&mut self, p: Point, tree: &mut FileTree) -> bool {
-        let hovered = self.row_at(p, tree);
-        let changed = hovered != self.hovered;
-        self.hovered = hovered;
-        changed
+    /// Updates the row under the cursor (and its scrollbar). Returns `true` if a redraw is
+    /// needed.
+    pub fn hover(&mut self, p: Point, _tree: &mut FileTree) -> bool {
+        self.nodes.hover(p)
+    }
+
+    /// The entry at row `n` shown, with where something of it is.
+    fn shown(tree: &FileTree, (n, rect): (usize, Rect)) -> Option<(Rect, NodeId)> {
+        tree.rows().get(n).map(|r| (rect, r.id))
     }
 
     /// The name under `p` if it was cut short to fit (its whole name is shown then).
-    pub fn cut_name_at(&self, p: Point) -> Option<(Rect, NodeId)> {
-        self.cut.borrow().iter().find(|(r, _)| r.contains(p)).copied()
+    pub fn cut_name_at(&self, p: Point, tree: &FileTree) -> Option<(Rect, NodeId)> {
+        Self::shown(tree, self.nodes.list().cut_at(p)?)
     }
 
     /// The entry whose note (on its row's right) is under `p`.
-    pub fn note_at(&self, p: Point) -> Option<(Rect, NodeId)> {
-        self.notes.borrow().iter().find(|(r, _)| r.contains(p)).copied()
+    pub fn note_at(&self, p: Point, tree: &FileTree) -> Option<(Rect, NodeId)> {
+        let (n, k, rect) = self.nodes.list().decoration_at(p)?;
+        if k != rows::NOTE {
+            return None;
+        }
+        Self::shown(tree, (n, rect))
     }
 
     /// The entry whose mark (beside its name) is under `p`.
-    pub fn mark_at(&self, p: Point) -> Option<(Rect, NodeId)> {
-        self.marks.borrow().iter().find(|(r, _)| r.contains(p)).copied()
+    pub fn mark_at(&self, p: Point, tree: &FileTree) -> Option<(Rect, NodeId)> {
+        Self::shown(tree, self.nodes.list().after_at(p)?)
     }
 
     /// Highlights the folder a dragged entry would go into. `true` if it changed.
     pub fn set_drop_target(&mut self, id: Option<NodeId>) -> bool {
-        std::mem::replace(&mut self.drop_target, id) != id
+        self.nodes.list_mut().set_drop_target(id)
     }
 
-    /// The row under point `p` (nothing selected).
+    /// The row under point `p` (nothing selected), as drawn last; the row renamed is its
+    /// field's (a click there edits the name).
     pub fn node_at(&self, p: Point, tree: &mut FileTree) -> Option<NodeId> {
-        self.row_at(p, tree)
-    }
-
-    fn row_at(&self, p: Point, tree: &mut FileTree) -> Option<NodeId> {
-        if !self.bounds.contains(p) {
+        if !self.rows_area().contains(p) {
             return None;
         }
-        let y = p.y - self.bounds.min_y() - self.top_padding() + self.scroll_y;
         tree.refresh_visible();
-        let list = TreeList::new(self.row_height(), tree.rows().len());
-        let mut slot = list.slot_at(y)?;
-        if let Some((at, _)) = self.pending_slot(tree) {
-            if slot == at {
-                return None;
-            }
-            if slot > at {
-                slot -= 1;
-            }
-        }
-        // The row renamed is its field's (a click there edits the name).
-        let id = tree.rows().get(slot)?.id;
-        (self.pending.as_ref().and_then(|p| p.renaming) != Some(id)).then_some(id)
+        let rows = FileRows {
+            tree,
+            marking: &self.marking,
+            texts: &self.texts,
+            style: &self.style,
+            look: None,
+        };
+        let id = self.nodes.key_at(p, &rows)?;
+        (self.nodes.list().edited() != Some(&id)).then_some(id)
     }
 
-    /// A row of the tree at `top`: its indentation guides, its chevron and icon, its name
-    /// (cut short to fit) and its mark; returns how wide the content is up to its name's
-    /// end (for the horizontal scroll).
     /// What the user marked the project as (`None`: nothing).
     pub fn set_path_marks(&self, marks: Option<std::sync::Arc<PathMarks>>) {
-        let mut current = self.path_marks.borrow_mut();
-        let same = match (current.as_ref(), marks.as_ref()) {
-            (Some(was), Some(now)) => std::sync::Arc::ptr_eq(was, now),
-            (was, now) => was.is_none() && now.is_none(),
-        };
-        if !same {
-            *current = marks;
-            self.marked.borrow_mut().rows.clear();
-        }
+        self.marking.set(marks);
     }
 
-    /// `id`'s mark, and whether it's its own (not a parent's): the user's, else a dependency
-    /// folder's (`vendor`, `node_modules`, Composer's `vendor-dir`: a library, found by the
-    /// modules, plan 74g) — the third says it's that one.
-    fn path_mark(&self, tree: &FileTree, id: NodeId) -> Option<(PathMark, bool, bool)> {
-        // The user's marks changing empties it (`set_path_marks`).
-        let generation = kernel::paths::generation();
-        let mut marked = self.marked.borrow_mut();
-        let same =
-            marked.root.as_deref() == Some(tree.root_path()) && marked.generation == generation;
-        if !same || marked.rows.len() >= MARKED_MOST {
-            marked.rows.clear();
-            if marked.root.as_deref() != Some(tree.root_path()) {
-                marked.root = Some(tree.root_path().to_path_buf());
-            }
-            marked.generation = generation;
-        }
-        *marked.rows.entry(id).or_insert_with(|| self.work_out_mark(tree, id))
+    /// `id`'s mark (see [`Marking::path_mark`]).
+    #[cfg(test)]
+    fn path_mark(&self, tree: &FileTree, id: NodeId) -> rows::RowMark {
+        self.marking.path_mark(tree, id)
     }
 
-    /// [`Self::path_mark`] worked out (the path built, the marks and dependencies asked).
-    fn work_out_mark(&self, tree: &FileTree, id: NodeId) -> Option<(PathMark, bool, bool)> {
-        let path = tree.path(id);
-        let relative =
-            path.strip_prefix(tree.root_path()).ok()?.to_string_lossy().replace('\\', "/");
-        let marks = self.path_marks.borrow();
-        if let Some(marks) = marks.as_ref()
-            && let Some(mark) = marks.of(&relative)
-        {
-            return Some((mark, marks.own(&relative).is_some(), false));
-        }
-        let own = kernel::paths::dependency_at(tree.root_path(), std::path::Path::new(&relative))?;
-        Some((PathMark::Library, own, true))
-    }
-
-    fn top_padding(&self) -> f32 {
-        (6.0 * self.scale).round()
+    /// Where the rows are: the panel less its padding above and below.
+    fn rows_area(&self) -> Rect {
+        let pad = (PADDING * self.scale).round();
+        let b = self.bounds;
+        Rect::new(
+            (b.min_x(), b.min_y() + pad),
+            (b.size.width, (b.size.height - 2.0 * pad).max(0.0)),
+        )
     }
 
     fn row_height(&self) -> f32 {
         (self.style.row_height * self.scale).round()
-    }
-}
-
-/// The tree's geometry, font and icons for one paint, shared by its parts.
-struct Frame<'a> {
-    scale: f32,
-    /// Where a row's parts go (the files' trees share it).
-    layout: tree_row::EntryLayout,
-    font: Font,
-    metrics: FontMetrics,
-    /// The content's clip: before the pills' edge.
-    content_clip: Rect,
-    icons: &'a Icons,
-    file_icon: &'a dyn Fn(&str) -> (IconId, Rgba),
-    folder_color: &'a dyn Fn(&str) -> Option<Rgba>,
-}
-
-impl Frame<'_> {
-    /// Logical pixels to whole physical ones.
-    fn px(&self, v: f32) -> f32 {
-        (v * self.scale).round()
-    }
-}
-
-/// The folder's color for a mark (`None`: as any other).
-fn mark_tint(s: &ProjectTreeStyle, mark: PathMark) -> Option<Rgba> {
-    match mark {
-        PathMark::Excluded => Some(s.warning),
-        PathMark::Library => Some(s.folder.with_alpha(s.folder.a * 0.55)),
-        PathMark::Generated => Some(s.muted),
-        PathMark::Normal => None,
-    }
-}
-
-/// The key of the words at the end of a marked entry's row.
-fn mark_tag(mark: PathMark) -> Option<&'static str> {
-    match mark {
-        PathMark::Excluded => Some("marks.tag_excluded"),
-        PathMark::Library => Some("marks.tag_library"),
-        PathMark::Generated => Some("marks.tag_generated"),
-        PathMark::Normal => None,
-    }
-}
-
-/// Where a remote project's copy stands: the icon after the name and its tint.
-fn mark_icon(s: &ProjectTreeStyle, mark: Mark, absent: bool) -> Option<(&'static str, Rgba)> {
-    match mark {
-        _ if absent => Some(("cloud", s.muted.with_alpha(0.7))),
-        Mark::None => None,
-        Mark::Local => Some(("plus", s.local)),
-        Mark::Changed => Some(("arrow-up", s.changed)),
-        Mark::Behind => Some(("arrow-down", s.behind)),
-        Mark::Conflict => Some(("alert", s.error)),
     }
 }
 

@@ -58,6 +58,9 @@ pub fn dispatch(layers: &mut [&mut dyn Layer], key: &Key) -> bool {
   the view that has the keys, and the editor last.
 - `EditableText::edit_command` in `crates/platform/ui/components/ui-kit/src/editable.rs`
   returns `None` for an id it doesn't know, so the field's own commands go on.
+- `RowsLane` in `crates/platform/ui/components/ui-components/src/control/lanes.rs`: a view's rows routed by the view itself take
+  their keys as one of its `Controls`; what they don't take (Tab on a tree, → / ← on flat
+  lists, a space) goes on to the next part.
 
 ## Related patterns
 

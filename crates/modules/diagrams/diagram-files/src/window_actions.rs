@@ -1,14 +1,13 @@
 //! What the Diagrams window does to its entries: a diagram or a folder made (on a worker, in
 //! the folder last clicked; a diagram opened once it's there), an entry renamed in its row
-//! (the app renames it: its tab follows), moved to another folder (the app moves it), or put
+//! (the list's field; the app renames it: its tab follows), moved to another folder (the app moves it), or put
 //! in the system's trash (on a worker; its deletion told on the project's events).
 
 use std::path::{Path, PathBuf};
 
 use i18n::t;
 use kernel::Point;
-use ui_components::{ToolPanelAction, ViewMenuEntry, ViewerKey};
-use ui_kit::TextInput;
+use ui_components::{ToolPanelAction, ViewMenuEntry};
 
 use crate::window::DiagramsPanel;
 
@@ -16,30 +15,6 @@ pub use diagram_files_domain::Done;
 use diagram_files_domain::Job;
 
 use crate::application::diagram_files::FilesMessage;
-
-/// The field of a row being renamed.
-pub fn field_style(
-    p: &ui_components::Palette,
-    ds: &ui_components::ds::Ctx<'_>,
-    font: text_layout::Font,
-) -> ui_kit::TextInputStyle {
-    ui_kit::TextInputStyle {
-        font,
-        background: p.input_background,
-        border: p.input_border,
-        border_focused: p.search_field_border_focused,
-        text: p.text,
-        placeholder: p.text_muted,
-        selection: p.selection,
-        caret: p.caret,
-        radius: ds.px(4.0),
-        border_width: ds.line(),
-        padding: ds.px(4.0),
-        caret_width: ds.line().max(1.0),
-        lead: 0.0,
-        trail: 0.0,
-    }
-}
 
 /// A diagram's name without its `.drawio` (any case).
 pub fn stem(name: &str) -> &str {
@@ -134,9 +109,7 @@ impl DiagramsPanel {
         let Some(e) = self.entries.iter().find(|e| e.path == target).cloned() else { return false };
         if id == "rename" {
             let name = if e.is_dir { e.name.as_str() } else { stem(&e.name) };
-            let mut input = TextInput::new(name);
-            input.select_all();
-            self.renaming = Some((e.path, input));
+            self.tree.list_mut().begin_edit(e.path, name);
             return true;
         }
         if id == "delete" {
@@ -154,36 +127,19 @@ impl DiagramsPanel {
         false
     }
 
-    /// A key while renaming: the field's; ↩ renames (a name that's a name), Esc doesn't.
-    pub(crate) fn rename_key(&mut self, key: ViewerKey) -> bool {
-        let Some((path, input)) = self.renaming.as_mut() else { return false };
-        match key {
-            ViewerKey::Escape => self.renaming = None,
-            ViewerKey::Enter => {
-                let (path, name) = (path.clone(), input.text().trim().to_owned());
-                self.renaming = None;
-                let Some(e) = self.entries.iter().find(|e| e.path == path) else { return true };
-                let bad = name.is_empty() || name.starts_with('.') || name.contains(['/', '\\']);
-                if !bad {
-                    let file = if e.is_dir || stem(&name) != name {
-                        name
-                    } else {
-                        format!("{name}{EXTENSION}")
-                    };
-                    let to = e.path.parent().unwrap_or(Path::new("")).join(file);
-                    if to != e.path {
-                        self.action = Some(ToolPanelAction::Rename { from: e.path.clone(), to });
-                    }
-                }
-            }
-            ViewerKey::Backspace => input.backspace(false),
-            ViewerKey::Delete => input.delete(),
-            ViewerKey::Left => input.move_left(false, false),
-            ViewerKey::Right => input.move_right(false, false),
-            ViewerKey::Home => input.home(false),
-            ViewerKey::End => input.end(false),
-            _ => return false,
+    /// A name typed for `path` (↵): a name that's a name (not empty, no folder in it, not
+    /// hidden) renames it; a diagram's keeps its `.drawio`.
+    pub(crate) fn renamed(&mut self, path: &Path, name: &str) -> Option<ToolPanelAction> {
+        let e = self.entries.iter().find(|e| e.path == path)?;
+        if name.is_empty() || name.starts_with('.') || name.contains(['/', '\\']) {
+            return None;
         }
-        true
+        let file = if e.is_dir || stem(name) != name {
+            name.to_owned()
+        } else {
+            format!("{name}{EXTENSION}")
+        };
+        let to = e.path.parent().unwrap_or(Path::new("")).join(file);
+        (to != e.path).then(|| ToolPanelAction::Rename { from: e.path.clone(), to })
     }
 }

@@ -113,6 +113,9 @@ pub struct FileTree {
     free: Vec<u32>,
     visible: Vec<VisibleRow>,
     visible_dirty: bool,
+    /// One more each time the visible rows are worked out again (an entry read, renamed,
+    /// marked, a folder opened or closed): what's made from them is kept until it changes.
+    rows_version: u64,
 }
 
 impl FileTree {
@@ -139,6 +142,7 @@ impl FileTree {
             free: Vec::new(),
             visible: Vec::new(),
             visible_dirty: true,
+            rows_version: 0,
         }
     }
 
@@ -399,6 +403,13 @@ impl FileTree {
             }
         }
         self.visible_dirty = false;
+        self.rows_version += 1;
+    }
+
+    /// The visible rows' version (see [`FileTree::refresh_visible`]): it changes whenever
+    /// they, or what they show, do.
+    pub fn rows_version(&self) -> u64 {
+        self.rows_version
     }
 
     /// The rows computed at the last [`FileTree::refresh_visible`]; allows reading them

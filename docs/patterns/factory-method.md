@@ -65,6 +65,9 @@ fn report(providers: &[Box<dyn ReportProvider>], kind: &str) -> Option<Box<dyn R
 - `RendererFactory::create` in `crates/platform/ui/render/render-api/src/renderer.rs`
   (implemented by `WgpuRendererFactory` in `crates/platform/ui/render/render-wgpu/src/lib.rs`):
   the app tries the factories in order and gets a `Box<dyn Renderer>`.
+- `TreePreset::made` in `crates/platform/ui/components/ui-components/src/tree_view/preset.rs`: a view whose tree has a look of its
+  own (its rows' height, its indentation, a filter field) names a preset; its field is a
+  `Preset<K, P>`, made by `P` as `Default` and read as the tree it is.
 
 ## Related patterns
 

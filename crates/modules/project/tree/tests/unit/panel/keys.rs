@@ -22,7 +22,7 @@ fn chosen(panel: &mut ProjectPanel) -> String {
 /// entry) keeps the keys, the rows under it don't move.
 #[test]
 fn the_rows_move_with_the_keys() {
-    let (root, mut panel) = project("keys");
+    let (root, mut panel) = project("row-keys");
     let scratch = kernel::Scratch::adopt(root);
     settled(&mut panel);
     assert_eq!(shown(&mut panel), ["src", "index.php"]);

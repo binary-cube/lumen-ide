@@ -94,8 +94,18 @@ pub(super) fn names(panel: &mut ProjectPanel) -> Vec<String> {
     ids.into_iter().map(|id| tree.name(id).to_owned()).collect()
 }
 
-/// Where row `name` is drawn (its middle).
+/// The panel's rows drawn, as a frame would (what's under the mouse is found as drawn).
+pub(super) fn drawn(panel: &mut ProjectPanel) {
+    let Some(tree) = panel.tree.as_mut() else { return };
+    let icons = icons::Icons::builtin();
+    let file = |_: &str| (icons.id_or_file("file"), kernel::Rgba::WHITE);
+    let (mut text, mut scene) = (text_layout::TextSystem::new(), render_api::Scene::default());
+    panel.view.paint(tree, (&mut text, &mut scene), ((&icons, &file), &|_| None));
+}
+
+/// Where row `name` is drawn (its middle), the rows drawn first.
 pub(super) fn row(panel: &mut ProjectPanel, name: &str) -> Point {
+    drawn(panel);
     let tree = panel.tree.as_mut().unwrap();
     let ids: Vec<_> = tree.visible_rows().iter().map(|r| r.id).collect();
     let i = ids.iter().position(|&id| tree.name(id) == name).unwrap();
@@ -193,7 +203,7 @@ fn a_new_entry_is_checked_made_and_opened() {
     for _ in 0..4 {
         panel.edit_key_with(ViewerKey::Backspace, KeyReach { word: true, extend: false });
     }
-    assert!(panel.view.pending().is_some_and(|p| p.input.text().is_empty()));
+    assert!(panel.view.input().is_some_and(|i| i.text().is_empty()));
     panel.text_input("new.php");
     assert!(panel.view.pending().is_some_and(|p| !p.error));
     panel.edit_key(ViewerKey::Enter);

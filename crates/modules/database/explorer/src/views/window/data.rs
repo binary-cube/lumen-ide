@@ -85,7 +85,12 @@ impl DatabaseWindow {
             return;
         }
         self.stale = false;
-        self.rows = self.tree.rows(&ListFilter::new(self.filter.text()), &words());
+        let rows = self.tree.rows(&ListFilter::new(self.filter.text()), &words());
+        // The same rows again (a change elsewhere): the tree keeps what it worked out.
+        if rows != self.rows {
+            self.rows = rows;
+            self.generation = self.generation.wrapping_add(1);
+        }
     }
 
     /// Reads what the tree needs, each through its source's worker (made if needed; one

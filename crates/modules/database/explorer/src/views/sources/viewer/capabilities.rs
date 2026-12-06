@@ -50,9 +50,9 @@ impl ui_components::Upkeep for SourcesView {
         self.editor.is_none() || self.tester.probe() == Probe::Running
     }
 
-    /// A list appearing (its dropdown's).
+    /// A list appearing (its dropdown's), the sources' rows scrolling under a drag.
     fn is_animating(&self) -> bool {
-        self.picker.is_animating()
+        self.picker.is_animating() || self.tree.is_animating()
     }
 }
 

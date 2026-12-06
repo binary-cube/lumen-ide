@@ -170,14 +170,6 @@ impl LogView {
                 icons: ctx.icons,
                 ds: &ds,
             });
-            let content = self.branches_content();
-            let area = self.branch_list();
-            self.branches_bar.set_auto_hiding(true);
-            self.branches_bar.paint(
-                ctx.scene,
-                (p, ctx.scale),
-                (area, content, self.branches_scroll),
-            );
         }
         if details_w <= 0.0 {
             self.details_panel = Rect::default();

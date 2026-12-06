@@ -3,7 +3,7 @@ use crate::window::tests::{folder, paint, settle};
 use ui_components::ToolPanel;
 
 fn chosen(panel: &DiagramsPanel) -> String {
-    let path = panel.cursor.chosen();
+    let path = panel.tree.list().chosen();
     panel.entries.iter().find(|e| Some(&e.path) == path).map(|e| e.name.clone()).unwrap_or_default()
 }
 
@@ -19,7 +19,7 @@ fn the_diagrams_move_with_the_keys() {
     settle(&mut panel);
     paint(&mut panel);
     assert!(panel.takes_keys());
-    let flows = panel.rows.first().map(|(r, _)| r.center()).unwrap();
+    let flows = panel.drawn_rows().first().map(|(r, _)| r.center()).unwrap();
     assert_eq!(panel.click(flows), None, "a folder clicked folds");
     assert_eq!(chosen(&panel), "Flows");
     assert!(panel.edit_key(ViewerKey::Right), "unfolded");
@@ -46,11 +46,11 @@ fn the_diagrams_move_with_the_keys() {
     );
     assert!(!panel.keeps_keyboard(), "its tab takes the keys");
     // A name typed: the keys are its field's, the rows stay.
-    panel.renaming = Some((dir.join("arch.drawio"), ui_kit::TextInput::default()));
+    panel.tree.list_mut().begin_edit(dir.join("arch.drawio"), "");
     let _ = panel.edit_key(ViewerKey::Up);
     assert_eq!(chosen(&panel), "arch.drawio");
     // The keyboard elsewhere (the app says so at its paint): the row chosen in grey.
-    panel.cursor.follow_focus(false);
-    let path = panel.cursor.chosen().cloned().expect("a row chosen");
-    assert!(panel.cursor.highlight(&path).is_some_and(|h| h.inactive));
+    panel.tree.list_mut().cursor_mut().follow_focus(false);
+    let path = panel.tree.list().chosen().cloned().expect("a row chosen");
+    assert!(panel.tree.list().cursor().highlight(&path).is_some_and(|h| h.inactive));
 }

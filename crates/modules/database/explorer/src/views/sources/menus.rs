@@ -28,39 +28,6 @@ impl SourcesView {
         moved
     }
 
-    /// Where a drop at `p` puts what's dragged: a folder's row into it, a source's row
-    /// beside it (its folder), a list's title or what's empty of it at its top.
-    pub(super) fn place_at(&self, p: Point) -> Option<Place> {
-        let editor = self.editor.as_ref()?;
-        if !self.list_area.contains(p) {
-            return None;
-        }
-        Some(match self.hit(p) {
-            Some(Hit::Folder(id, _)) => Place::Folder(id),
-            Some(Hit::Section(scope)) => Place::Top(scope),
-            Some(Hit::Row(i)) => {
-                let source = &editor.entries.get(i)?.source;
-                match source.folder.and_then(|f| editor.folder(f)) {
-                    Some(f) if f.scope == source.scope => Place::Folder(f.id),
-                    _ => Place::Top(source.scope),
-                }
-            }
-            _ => Place::Top(self.last_scope_above(p)),
-        })
-    }
-
-    /// The list whose rows end above `p` (an empty space below the global list's is its).
-    pub(super) fn last_scope_above(&self, p: Point) -> Scope {
-        self.hits
-            .iter()
-            .filter_map(|(r, h)| match h {
-                Hit::Section(scope) if r.min_y() <= p.y => Some((r.min_y(), *scope)),
-                _ => None,
-            })
-            .max_by(|a, b| a.0.total_cmp(&b.0))
-            .map_or(Scope::Project, |(_, s)| s)
-    }
-
     /// A place's name in the "Move To" menu: a list's top, or a folder's path.
     pub(super) fn place_label(&self, place: Place) -> String {
         match place {

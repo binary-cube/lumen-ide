@@ -569,8 +569,50 @@ pub fn glass_badge(pen: &mut Pen<'_, '_>, area: Rect, badge: &GlassBadge<'_>) ->
     pane
 }
 
-/// A changed file's badge's side, logical pixels.
+/// A sign badge's side (a changed file's state), logical pixels.
 pub const CHANGE_BADGE: f32 = 16.0;
+
+/// A sign on a small rounded square: its icon over its fill (a changed file's state, any
+/// short state told by a picture), drawn by [`sign_badge`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Sign {
+    pub icon: icons::IconId,
+    pub fill: Rgba,
+}
+
+impl Sign {
+    /// A changed file's state's sign (`None`: the icon set lacks it).
+    pub fn of_change(
+        state: crate::changed_files::ChangeState,
+        (icons, p): (&icons::Icons, &Palette),
+    ) -> Option<Self> {
+        let (fill, icon) = change_badge_look(state, p);
+        Some(Self { icon: icons.id(icon)?, fill })
+    }
+}
+
+/// `sign` as a small rounded square in its fill with its icon over it, in `rect` (a square,
+/// on whole pixels); its ink dark or light as the fill asks ([`sign_on`]).
+pub fn sign_badge(
+    (layer, icons, ctx): (&mut Layer, &icons::Icons, &Ctx<'_>),
+    rect: Rect,
+    sign: Sign,
+) {
+    let r = ctx.px(radius::SM).min(rect.size.height / 2.0);
+    layer.quad(Quad::filled(rect, ctx.fade(sign.fill)).rounded(r));
+    let s = (rect.size.height * SIGN_SHARE).round();
+    let at = Rect::new(
+        (
+            (rect.min_x() + (rect.size.width - s) / 2.0).round(),
+            (rect.min_y() + (rect.size.height - s) / 2.0).round(),
+        ),
+        (s, s),
+    );
+    ui_kit::draw_icon((layer, icons), (sign.icon, at, ctx.fade(sign_on(sign.fill))));
+}
+
+/// A sign's icon's share of its badge's side.
+const SIGN_SHARE: f32 = 0.72;
 
 /// A changed file's state as a small rounded square in its color (the theme's
 /// `vcs.badge.*`) with its sign over it (`…` modified, `+` added, `−` deleted, `→` renamed,
@@ -580,19 +622,8 @@ pub fn change_badge(
     rect: Rect,
     state: crate::changed_files::ChangeState,
 ) {
-    let (fill, icon) = change_badge_look(state, ctx.palette);
-    let r = ctx.px(radius::SM).min(rect.size.height / 2.0);
-    layer.quad(Quad::filled(rect, ctx.fade(fill)).rounded(r));
-    if let Some(id) = icons.id(icon) {
-        let s = (rect.size.height * 0.72).round();
-        let at = Rect::new(
-            (
-                (rect.min_x() + (rect.size.width - s) / 2.0).round(),
-                (rect.min_y() + (rect.size.height - s) / 2.0).round(),
-            ),
-            (s, s),
-        );
-        ui_kit::draw_icon((layer, icons), (id, at, ctx.fade(sign_on(fill))));
+    if let Some(sign) = Sign::of_change(state, (icons, ctx.palette)) {
+        sign_badge((layer, icons, ctx), rect, sign);
     }
 }
 

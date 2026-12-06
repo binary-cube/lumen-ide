@@ -35,6 +35,7 @@ use crate::branches::{BranchItem, BranchRow};
 use reactive::Store;
 use workbench_model::{CommandHandler, WorkbenchHost};
 
+mod branch_rows;
 mod branches;
 mod commands;
 mod details;
@@ -229,7 +230,13 @@ pub struct LogView {
     branch_rows: Vec<BranchRow>,
     branch_selected: Option<usize>,
     collapsed: HashSet<String>,
-    branches_scroll: f32,
+    /// The rows as the shared tree shows them (hovered, scrolled, sliding), the texts they
+    /// share, and their generation (one more each time they're made again).
+    branch_tree: branch_rows::BranchTree,
+    branch_texts: branch_rows::BranchTexts,
+    branch_generation: u64,
+    /// What the branches' rows were asked while they had the keys (one was clicked).
+    branch_asked: Option<ui_components::control::RowsAsked>,
     branches: Rect,
     /// A file's history: every file of the selected commit shown (else only that file).
     all_files: bool,
@@ -269,7 +276,6 @@ pub struct LogView {
     detail_bar: ui_components::EdgeScrollbar,
     /// The commits' and the branches' scrollbars (hidden at rest).
     list_bar: ui_components::EdgeScrollbar,
-    branches_bar: ui_components::EdgeScrollbar,
     /// Its parts' state of use (see [`LogView::with_controls`]).
     controls: ui_components::control::Controls,
 }
@@ -333,6 +339,10 @@ impl LogView {
             _ => Vec::new(),
         };
         self.branch_selected = self.branch_selected.filter(|&i| i < self.branch_rows.len());
+        let current = self.sync.as_ref().map(|s| s.branch.as_str());
+        self.branch_texts =
+            branch_rows::BranchTexts::of(&self.branch_rows, &self.branch_states, current);
+        self.branch_generation = self.branch_generation.wrapping_add(1);
     }
 
     /// A row of the branches panel chosen (a double click, ↵): the Branch filter is that
@@ -344,11 +354,47 @@ impl LogView {
             BranchItem::Head => self.filter_branch(Some("HEAD".into())),
             BranchItem::Ref { name, .. } => self.filter_branch(Some(name)),
             BranchItem::Group { key, .. } => {
+                // The panel folds it: its rows slide all the same.
+                let source = branch_rows::BranchNodes {
+                    rows: &self.branch_rows,
+                    texts: &self.branch_texts,
+                    shown: &self.filter.references,
+                    current: None,
+                    look: None,
+                    generation: self.branch_generation,
+                };
+                self.branch_tree.folding(branch_rows::BranchKey::Group(key.clone()), &source);
                 if !self.collapsed.remove(&key) {
                     self.collapsed.insert(key);
                 }
                 self.rebuild_branches();
             }
+        }
+    }
+
+    /// What the branches' rows were asked with the keys, done: ↑ ↓ (pages, ends) and letters
+    /// move the choice, → ← open or close a folder (or go in, up), ↵ shows the branch's log
+    /// (a folder: folds it), as a click does.
+    fn branch_asked_now(&mut self) {
+        use ui_components::control::RowsAsked;
+        use ui_components::list_view::{ListEvent, ListSource};
+        let Some(asked) = self.branch_asked.take() else { return };
+        let source = branch_rows::BranchNodes {
+            rows: &self.branch_rows,
+            texts: &self.branch_texts,
+            shown: &self.filter.references,
+            current: None,
+            look: None,
+            generation: self.branch_generation,
+        };
+        let event = match &asked {
+            RowsAsked::Key(key, _) => self.branch_tree.key(*key, &source),
+            RowsAsked::Text(typed) => self.branch_tree.typed(typed, &source),
+        };
+        let (Some(ListEvent::Toggled(key)) | Some(ListEvent::Opened(key))) = event else { return };
+        if let Some(i) = (0..source.len()).find(|&i| source.key(i) == key) {
+            self.branch_selected = Some(i);
+            self.choose_branch(i);
         }
     }
 
@@ -593,12 +639,6 @@ impl LogView {
     /// The commits' height scrolled through: their rows, and some room after the last.
     fn list_content(&self) -> f32 {
         self.rows().len() as f32 * self.row_h + (LIST_END * self.scale.max(0.1)).round()
-    }
-
-    /// The branches' height scrolled through: their rows, and some room after the last.
-    fn branches_content(&self) -> f32 {
-        self.branch_rows.len() as f32 * self.branch_row_h()
-            + (LIST_END * self.scale.max(0.1)).round()
     }
 
     fn hit(&self, p: Point) -> Option<Hit> {

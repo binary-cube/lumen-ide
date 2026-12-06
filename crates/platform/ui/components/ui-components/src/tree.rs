@@ -167,6 +167,11 @@ impl Unfold {
         self.motion.animating(now)
     }
 
+    /// Rows went (a folder closing).
+    pub fn closing(&self) -> bool {
+        !self.opening
+    }
+
     /// How many rows came or went.
     pub fn rows(&self) -> usize {
         self.rows
@@ -188,6 +193,13 @@ impl Unfold {
     }
 }
 
+/// The room before a top-level row's first part (its checkbox, chevron or icon) in every list
+/// and tree (logical pixels): what's lined up with the rows beside them starts there.
+pub const ROW_PADDING: f32 = 14.0;
+
+/// The room on each side between a list's edge and a row's highlight (logical pixels).
+pub const ROW_INSET: f32 = 8.0;
+
 /// A file tree's rows laid out as the project tree lays them out (physical pixels for one
 /// scale): where a row's chevron, icon and name go at each depth, its indentation guides,
 /// its highlight. Shared by every tree of files (the project's, a commit's changed files),
@@ -201,6 +213,8 @@ pub struct EntryLayout {
     pub padding: f32,
     /// A hairline's width.
     pub line: f32,
+    /// The room on each side of a row's highlight.
+    pub pill_inset: f32,
 }
 
 impl EntryLayout {
@@ -211,8 +225,9 @@ impl EntryLayout {
             scale,
             row_height: px(row_height),
             indent: px(indent),
-            padding: px(14.0),
+            padding: px(ROW_PADDING),
             line: scale.round().max(1.0),
+            pill_inset: px(ROW_INSET),
         }
     }
 
@@ -267,7 +282,7 @@ impl EntryLayout {
 
     /// A row's highlight (chosen, under the mouse) across `bounds`, at `top`.
     pub fn pill(&self, bounds: Rect, top: f32) -> Rect {
-        let inset = self.px(8.0);
+        let inset = self.pill_inset;
         Rect::new(
             (bounds.min_x() + inset, top + self.line),
             (bounds.size.width - 2.0 * inset, self.row_height - 2.0 * self.line),

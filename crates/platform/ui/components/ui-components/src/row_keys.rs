@@ -24,6 +24,22 @@ pub trait Rows {
     fn is_empty(&self) -> bool {
         self.len() == 0
     }
+
+    /// Row `i` can be chosen (`false`: a title between rows, passed over by the keys).
+    fn selectable(&self, _i: usize) -> bool {
+        true
+    }
+}
+
+/// The nearest row that can be chosen from `from` going down (`down`) or up, `from` itself
+/// included; `None`: none that way.
+fn landing(rows: &dyn Rows, from: usize, down: bool) -> Option<usize> {
+    let len = rows.len();
+    if down {
+        (from..len).find(|&j| rows.selectable(j))
+    } else {
+        (0..=from.min(len.checked_sub(1)?)).rev().find(|&j| rows.selectable(j))
+    }
 }
 
 /// A plain list of `n` rows (none deeper, none opening, no names to type): what a list
@@ -80,25 +96,29 @@ pub fn step(key: ViewerKey, at: At, rows: &dyn Rows) -> Option<Step> {
     let Some(i) = at.current.filter(|i| *i < len) else {
         // Nothing chosen: a key that moves chooses the first row (End the last).
         return match key {
-            ViewerKey::End => Some(Step::Select(last)),
+            ViewerKey::End => landing(rows, last, false).map(Step::Select),
             ViewerKey::Up
             | ViewerKey::Down
             | ViewerKey::Home
             | ViewerKey::PageUp
             | ViewerKey::PageDown
-            | ViewerKey::Right => Some(Step::Select(0)),
+            | ViewerKey::Right => landing(rows, 0, true).map(Step::Select),
             _ => None,
         };
     };
     let page = at.page.max(1);
-    let to = |j: usize| (j != i).then_some(Step::Select(j));
+    // The row reached, passing over the titles: on the way first, else back towards `i`.
+    let to = |j: Option<usize>| j.filter(|&j| j != i).map(Step::Select);
+    let paged = |j: usize, down: bool| {
+        landing(rows, j, down).filter(|&k| (k > i) == down).or_else(|| landing(rows, j, !down))
+    };
     match key {
-        ViewerKey::Up => to(i.saturating_sub(1)),
-        ViewerKey::Down => to((i + 1).min(last)),
-        ViewerKey::Home => to(0),
-        ViewerKey::End => to(last),
-        ViewerKey::PageUp => to(i.saturating_sub(page)),
-        ViewerKey::PageDown => to(i.saturating_add(page).min(last)),
+        ViewerKey::Up => to(i.checked_sub(1).and_then(|j| landing(rows, j, false))),
+        ViewerKey::Down => to(landing(rows, (i + 1).min(last), true)),
+        ViewerKey::Home => to(landing(rows, 0, true)),
+        ViewerKey::End => to(landing(rows, last, false)),
+        ViewerKey::PageUp => to(paged(i.saturating_sub(page), false)),
+        ViewerKey::PageDown => to(paged(i.saturating_add(page).min(last), true)),
         ViewerKey::Right => match rows.folder(i) {
             Some(false) => Some(Step::Unfold(i)),
             // Open: into its first child, if it has one shown.
@@ -109,7 +129,7 @@ pub fn step(key: ViewerKey, at: At, rows: &dyn Rows) -> Option<Step> {
         },
         ViewerKey::Left => match rows.folder(i) {
             Some(true) => Some(Step::Fold(i)),
-            _ => parent(rows, i).map(Step::Select),
+            _ => parent(rows, i).filter(|&j| rows.selectable(j)).map(Step::Select),
         },
         ViewerKey::Enter => Some(Step::Open(i)),
         _ => None,
@@ -192,7 +212,7 @@ impl TypeAhead {
         };
         (0..len)
             .map(|k| (from + k) % len)
-            .find(|j| rows.name(*j).to_lowercase().starts_with(&wanted))
+            .find(|j| rows.selectable(*j) && rows.name(*j).to_lowercase().starts_with(&wanted))
     }
 
     /// What was typed is let go (the keyboard went elsewhere, a row clicked).
@@ -278,7 +298,15 @@ impl<K: PartialEq> Cursor<K> {
     /// Row `row`'s highlight when it's the one chosen: the accent while the area has the
     /// keys, grey otherwise; `None` for any other row.
     pub fn highlight(&self, row: &K) -> Option<crate::ds::RowHighlight> {
-        (self.chosen.as_ref() == Some(row))
+        self.highlight_where(|k| k == row)
+    }
+
+    /// The highlight of the row whose key `is` says, if it's the one chosen: compared
+    /// without making the row's key.
+    pub fn highlight_where(&self, is: impl Fn(&K) -> bool) -> Option<crate::ds::RowHighlight> {
+        self.chosen
+            .as_ref()
+            .is_some_and(is)
             .then(|| crate::ds::RowHighlight::new(true, false).inactive(!self.keyed))
     }
 }

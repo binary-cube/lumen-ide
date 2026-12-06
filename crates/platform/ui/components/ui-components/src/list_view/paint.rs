@@ -1,0 +1,676 @@
+//! A list drawn: only the rows in view, each from its parts (see the module's doc) — its
+//! highlights (chosen, under the mouse, a drop target), a tree's guides (its chosen row's
+//! folder's stronger), chevron and icon, its label and detail, its decorations in aligned
+//! columns, a title between rows — told to a screen reader as a tree's items; the rows pinned
+//! at its top over the rest; a new row being named, the rows after it moved down by one; then
+//! the line where a row dragged would go between two, its scrollbar, the row dragged. Nothing
+//! is allocated for a frame drawn again.
+
+use std::hash::Hash;
+use std::ops::Range;
+use std::time::Instant;
+
+use kernel::Rect;
+use render_api::Quad;
+use text_layout::Font;
+
+use super::{
+    ActiveGuide, Decoration, DropInto, ListSource, ListView, MOST_INDENT, Row, RowIcon, RowKind,
+    Shape,
+};
+use crate::drag_card;
+use crate::ds::{self, Pen, ScenePen};
+use crate::tree::{self, EntryIcon, EntryLayout, Unfold, entry_icon};
+
+mod parts;
+#[cfg(test)]
+pub(super) use parts::count_text;
+use parts::{Labelled, columns, decorate, label};
+
+/// The most decorations a row shows (columns kept for them).
+const DECORATIONS: usize = super::MOST_DECORATIONS;
+/// Room between a label and its detail, and between decoration columns (logical pixels).
+const GAP: f32 = 8.0;
+/// Room right of the last column, clear of the scrollbar (logical pixels).
+const RIGHT_PAD: f32 = 12.0;
+/// A drop target's accent fill and edge (alphas).
+const TARGET_FILL: f32 = 0.12;
+const TARGET_EDGE: f32 = 0.6;
+/// The label's room past which a detail isn't shown (logical pixels).
+const DETAIL_MIN: f32 = 40.0;
+/// The digits a count is written with at most (`usize::MAX` has 20).
+const COUNT_DIGITS: usize = 20;
+/// Room left of a title between rows, and its icon's size (logical pixels).
+const HEADER_PAD: f32 = 14.0;
+const HEADER_ICON: f32 = 14.0;
+/// A folded title's chevron on its right (logical pixels).
+const HEADER_CHEVRON: f32 = 12.0;
+/// The narrowest a level's indentation gets (logical pixels).
+const LEAST_INDENT: f32 = 4.0;
+/// The line showing where a row dragged would go between two (logical pixels).
+const DROP_LINE: f32 = 2.0;
+/// A flag's dot after a label, and the room before it (logical pixels).
+const FLAG_DOT: f32 = 6.0;
+const FLAG_GAP: f32 = 6.0;
+/// A row lit for what's in force (`Row::lit`): the accent's alpha.
+const LIT_ALPHA: f32 = 0.16;
+/// The dot on a row's icon, and its ring (logical pixels).
+const ICON_DOT: f32 = 7.0;
+const ICON_RING: f32 = 1.5;
+/// The room a detail needs in its siblings' column, else it follows its own label (logical
+/// pixels).
+const DETAIL_COLUMN_ROOM: f32 = 48.0;
+/// An icon dimmed (`Row::dimmed`): its alpha's share.
+const DIMMED: f32 = 0.5;
+/// The room after a row's checkbox, and around it for a click (logical pixels).
+const CHECK_GAP: f32 = 6.0;
+/// The size of a row's small texts (its detail, a decoration, a title) below the UI's font.
+const SMALL_FONT: f32 = -1.5;
+/// The field naming a row, inset in it: from the label's start and from the row's top and
+/// bottom (logical pixels).
+const FIELD_INSET_X: f32 = 4.0;
+const FIELD_INSET_Y: f32 = 3.0;
+/// The room after a title's icon (logical pixels).
+const HEADER_ICON_GAP: f32 = 6.0;
+/// A field naming a row fitted to it (`ListLook::snug_field`): its corners, the room before
+/// its text (logical pixels).
+const SNUG_RADIUS: f32 = 5.0;
+const SNUG_PADDING: f32 = 6.0;
+/// A row's colored mark: how far from its start, how far from its top and bottom (logical
+/// pixels).
+const MARK: ds::SideMark = ds::SideMark { left: 3.0, inset: 8.0 };
+
+/// The rows drawn by one pass: which (their places among those shown) but those in `skip`,
+/// where (row `n`'s top is `origin` + `n` rows, slid by a folder opening or closing when
+/// `slides`), clipped to `clip`.
+struct Pass {
+    shown: Range<usize>,
+    skip: Range<usize>,
+    origin: f32,
+    slides: bool,
+    clip: Rect,
+}
+
+/// Which row is drawn, as its key is asked: compared in place for every row (chosen, a drop's
+/// target, renamed), made only when other rows are chosen besides the keys' one.
+#[derive(Clone, Copy)]
+struct Which<'a, K> {
+    is: &'a dyn Fn(&K) -> bool,
+    key: &'a dyn Fn() -> K,
+}
+
+/// Where a row is: its place among those shown (`None`: a row gone, drawn while it slides
+/// back under its folder), its depth, its fold.
+#[derive(Debug, Clone, Copy)]
+struct Place {
+    n: Option<usize>,
+    depth: usize,
+    folder: Option<bool>,
+}
+
+/// What every row of a frame is drawn with, found once for it.
+struct Frame {
+    layout: EntryLayout,
+    columns: [f32; DECORATIONS],
+    active: Option<ActiveGuide>,
+    /// A folder sliding open or shut now, and the moment.
+    unfold: Option<(Unfold, Instant)>,
+    /// A new row being named: its place among the rows shown (those from it on drawn a row
+    /// lower) and its depth.
+    slot: Option<(usize, usize)>,
+}
+
+impl<K: Clone + Eq + Hash> ListView<K> {
+    /// Drawn in `bounds`: `source`'s rows as `shape` shows them.
+    pub(crate) fn paint_in<S: ListSource<Key = K> + ?Sized>(
+        &mut self,
+        pen: &mut ScenePen<'_, '_>,
+        (bounds, source, shape): (Rect, &S, &dyn Shape),
+    ) {
+        let ctx = pen.ds;
+        self.bounds = bounds;
+        self.scale = ctx.scale;
+        let row_h = self.row_h();
+        self.measure((source, shape));
+        // The rows pinned at the top (as many as fit), the rest scrolling below them.
+        let wanted = source.pinned().min(shape.len());
+        self.pinned =
+            (0..=wanted).rev().find(|&p| self.top_of(p) <= bounds.size.height).unwrap_or(0);
+        let pinned_h = self.top_of(self.pinned);
+        self.scrolled = Rect::new(
+            (bounds.min_x(), bounds.min_y() + pinned_h),
+            (bounds.size.width, (bounds.size.height - pinned_h).max(0.0)),
+        );
+        let slot = self.new_slot((source, shape));
+        let extra = usize::from(slot.is_some());
+        self.content_h = self.top_of(shape.len()) - pinned_h + extra as f32 * row_h;
+        if let Some((at, _)) = slot.filter(|_| std::mem::take(&mut self.revealing_new)) {
+            self.reveal(at);
+        }
+        let now = kernel::time::now();
+        // A drag held near an edge scrolls the rows under it.
+        self.edge_step(now);
+        self.scroll = self.scroll.clamp(0.0, self.most());
+        self.drawn.clear();
+        self.icons_drawn.clear();
+        self.decorations_drawn.clear();
+        self.cut_drawn.clear();
+        self.afters_drawn.clear();
+        self.checks_drawn.clear();
+        self.editing_at = None;
+        if let Some(drag) = self.dragging.as_mut() {
+            drag.line = None;
+        }
+        // A folder sliding: the rows it moves past the bottom are drawn too.
+        self.unfold = self.unfold.filter(|u| u.animating(now));
+        if self.unfold.is_none() && !self.ghosts.is_empty() {
+            self.ghosts = Vec::new();
+        }
+        let more = self.unfold.map_or(0, |u| u.rows());
+        let first = self.row_at(pinned_h + self.scroll).max(self.pinned);
+        // Under a new row, the row above the first in view is drawn there.
+        let first = first.saturating_sub(extra).max(self.pinned);
+        let last = self.row_at(pinned_h + self.scroll + self.scrolled.size.height) + 1;
+        let origin = self.scrolled.min_y() - pinned_h - self.scroll;
+        let shown = first.min(shape.len())..(last + more).min(shape.len());
+        // The rows coming out from under their folder: shown only below where they start.
+        let emerging = self.unfold.and_then(|u| u.emerging()).unwrap_or(0..0);
+        let from = (origin + self.top_of(emerging.start)).max(self.scrolled.min_y());
+        let block =
+            Rect::new((bounds.min_x(), from), (bounds.size.width, self.scrolled.max_y() - from));
+        let passes = [
+            Pass {
+                shown: shown.clone(),
+                skip: emerging.clone(),
+                origin,
+                slides: true,
+                clip: self.scrolled,
+            },
+            Pass {
+                shown: emerging.start.max(shown.start)..emerging.end.min(shown.end),
+                skip: 0..0,
+                origin,
+                slides: true,
+                clip: block.intersect(&self.scrolled).unwrap_or_default(),
+            },
+            Pass {
+                shown: 0..self.pinned,
+                skip: 0..0,
+                origin: bounds.min_y(),
+                slides: false,
+                clip: Rect::new((bounds.min_x(), bounds.min_y()), (bounds.size.width, pinned_h)),
+            },
+        ];
+        self.align_details(pen, (source, shape), &shown);
+        let frame = Frame {
+            layout: self.layout(ctx, (shape, &shown)),
+            columns: columns(pen, (source, shape), [&passes[2].shown, &shown]),
+            active: self.active_guide((source, shape)),
+            unfold: self.unfold.map(|u| (u, now)),
+            slot,
+        };
+        self.layout = Some(frame.layout);
+        for pass in passes {
+            if pass.shown.is_empty() {
+                continue;
+            }
+            let ScenePen { scene, text, icons, .. } = pen.lend();
+            let layer = scene.push_layer(Some(pass.clip));
+            self.paint_rows(Pen { layer, text, icons, ds: ctx }, (source, shape), (&frame, pass));
+        }
+        self.paint_gone(pen, (&frame, origin));
+        if let Some((at, depth)) = slot {
+            let ScenePen { scene, text, icons, .. } = pen.lend();
+            let layer = scene.push_layer(Some(self.scrolled));
+            let top = (origin + self.top_of(at)).round();
+            self.paint_new(&mut Pen { layer, text, icons, ds: ctx }, &frame.layout, (top, depth));
+        }
+        if let Some(line) = self.dragging.as_ref().and_then(|d| d.line) {
+            let layer = pen.scene.push_layer(Some(bounds));
+            layer.quad(Quad::filled(line, ctx.palette.accent).rounded(line.size.height / 2.0));
+        }
+        // Its scrollbar along the scrolling part's right edge, over the rows.
+        let (content, scroll, area) = (self.content_h, self.scroll, self.scrolled);
+        self.bar.paint(pen.scene, (ctx.palette, ctx.scale), (area, content, scroll));
+        self.paint_dragged(pen, source);
+    }
+
+    /// The row being dragged, by the mouse, over everything.
+    fn paint_dragged<S: ListSource<Key = K> + ?Sized>(
+        &self,
+        pen: &mut ScenePen<'_, '_>,
+        source: &S,
+    ) {
+        let Some(drag) = &self.dragging else { return };
+        let (i, generation) = drag.row;
+        if generation != source.generation() {
+            return;
+        }
+        let row = source.row(i);
+        let lead = match row.icon {
+            RowIcon::Icon { id, color } => drag_card::Lead::Icon(id, color),
+            RowIcon::Folder { name, color } => {
+                drag_card::Lead::Icon(pen.icons.folder(name, false).0, color)
+            }
+            RowIcon::Sign(sign) => drag_card::Lead::Icon(sign.icon, sign.fill),
+            RowIcon::None => drag_card::Lead::Nothing,
+        };
+        let ScenePen { scene, text, icons, ds: ctx } = pen.lend();
+        let layer = scene.push_layer(Some(self.bounds));
+        drag_card::paint(&mut Pen { layer, text, icons, ds: ctx }, (lead, row.label), drag.at);
+    }
+
+    /// The tree's places for this frame: its indentation narrowed when the deepest row in view
+    /// would leave its name too little room ([`MOST_INDENT`]).
+    fn layout(
+        &self,
+        ctx: &ds::Ctx<'_>,
+        (shape, shown): (&dyn Shape, &Range<usize>),
+    ) -> EntryLayout {
+        let mut layout = EntryLayout::new(ctx.scale, self.look.row_height, self.look.indent);
+        layout.pill_inset = ctx.px(self.look.row_inset);
+        let deepest = shown.clone().map(|n| shape.depth(n)).max().unwrap_or(0);
+        if deepest > 0 {
+            let most = (self.bounds.size.width * MOST_INDENT / deepest as f32).floor();
+            layout.indent = layout.indent.min(most.max(ctx.px(LEAST_INDENT)));
+        }
+        layout
+    }
+
+    /// The rows of `pass` drawn on `pen`'s layer.
+    fn paint_rows<S: ListSource<Key = K> + ?Sized>(
+        &mut self,
+        mut pen: Pen<'_, '_>,
+        (source, shape): (&S, &dyn Shape),
+        (frame, pass): (&Frame, Pass),
+    ) {
+        let row_h = self.row_h();
+        let bounds = self.bounds;
+        for n in pass.shown.clone().filter(|n| !pass.skip.contains(n)) {
+            let slid = match frame.unfold {
+                Some((unfold, now)) if pass.slides => unfold.shift(n, row_h, now),
+                _ => 0.0,
+            };
+            let below_new = frame.slot.is_some_and(|(at, _)| n >= at);
+            let below = if below_new { row_h } else { 0.0 };
+            let top = (pass.origin + self.top_of(n) + below + slid).round();
+            let rect = Rect::new((bounds.min_x(), top), (bounds.size.width, self.height_of(n)));
+            // A row wholly outside its part (the one past the bottom when they fit exactly).
+            let Some(seen) = rect.intersect(&pass.clip).filter(|r| r.size.height > 0.0) else {
+                continue;
+            };
+            self.drawn.push((seen, n));
+            let i = shape.source(n);
+            let row = source.row(i);
+            if row.kind != RowKind::Item {
+                if self.drop_target.as_ref().is_some_and(|t| source.is_key(i, t)) {
+                    let mut pill = frame.layout.pill(bounds, top);
+                    pill.size.height = rect.size.height - 2.0 * frame.layout.line;
+                    target(pen.ds)
+                        .radius(frame.layout.pill_radius() / pen.ds.scale)
+                        .paint(pen.layer, pen.ds, pill);
+                }
+                header(&mut pen, &row, (rect, shape.depth(n)));
+                // A title that folds, folded: its chevron on its right.
+                if shape.folder(n) == Some(false) {
+                    let size = pen.ds.px(HEADER_CHEVRON);
+                    let at = Rect::new(
+                        (
+                            rect.max_x() - pen.ds.px(RIGHT_PAD) - size,
+                            (rect.center().y - size / 2.0).round(),
+                        ),
+                        (size, size),
+                    );
+                    tree::chevron((pen.layer, pen.icons), at, (false, pen.ds.palette.text_muted));
+                }
+                continue;
+            }
+            let place = Place { n: Some(n), depth: shape.depth(n), folder: shape.folder(n) };
+            let which = Which { is: &|k| source.is_key(i, k), key: &|| source.key(i) };
+            self.paint_row(&mut pen, (which, &row, place), (frame, top));
+        }
+    }
+
+    /// The rows a closing folder held, sliding back under it (rows `origin` from the
+    /// first's top): below the folder, just above the rows that came after them.
+    fn paint_gone(&mut self, pen: &mut ScenePen<'_, '_>, (frame, origin): (&Frame, f32)) {
+        let Some((unfold, now)) = frame.unfold.filter(|(u, _)| u.closing()) else { return };
+        if self.ghosts.is_empty() {
+            return;
+        }
+        let row_h = self.row_h();
+        let start = (origin + self.top_of(unfold.at())).round();
+        let below = Rect::new(
+            (self.bounds.min_x(), start),
+            (self.bounds.size.width, (self.scrolled.max_y() - start).max(0.0)),
+        );
+        let Some(clip) = below.intersect(&self.scrolled).filter(|r| r.size.height > 0.0) else {
+            return;
+        };
+        let gone = unfold.rows() as f32 * row_h;
+        let first = start + unfold.shift(unfold.at(), row_h, now) - gone;
+        let ctx = pen.ds;
+        let ScenePen { scene, text, icons, .. } = pen.lend();
+        let layer = scene.push_layer(Some(clip));
+        let mut pen = Pen { layer, text, icons, ds: ctx };
+        let ghosts = std::mem::take(&mut self.ghosts);
+        for (k, ghost) in ghosts.iter().enumerate() {
+            let top = (first + k as f32 * row_h).round();
+            if top + row_h <= clip.min_y() || top >= clip.max_y() {
+                continue;
+            }
+            let row = ghost.row();
+            if row.kind != RowKind::Item {
+                let rect = Rect::new((self.bounds.min_x(), top), (self.bounds.size.width, row_h));
+                header(&mut pen, &row, (rect, ghost.depth));
+                continue;
+            }
+            let place = Place { n: None, depth: ghost.depth, folder: ghost.folder };
+            let which = Which { is: &|k| *k == ghost.key, key: &|| ghost.key.clone() };
+            self.paint_row(&mut pen, (which, &row, place), (frame, top));
+        }
+        self.ghosts = ghosts;
+    }
+
+    /// Row `n` (`which`, showing `row`) drawn at `top`.
+    fn paint_row(
+        &mut self,
+        pen: &mut Pen<'_, '_>,
+        (which, row, place): (Which<'_, K>, &Row<'_>, Place),
+        (frame, top): (&Frame, f32),
+    ) {
+        let ctx = pen.ds;
+        let p = ctx.palette;
+        let (bounds, row_h, layout) = (self.bounds, self.row_h(), &frame.layout);
+        let rect = Rect::new((bounds.min_x(), top), (bounds.size.width, row_h));
+        let Place { n, depth, folder } = place;
+        let chosen = self.cursor.highlight_where(which.is).or_else(|| {
+            // The other rows chosen: a key made only when there are some.
+            (!self.select.also.is_empty() && self.select.also.contains(&(which.key)()))
+                .then(|| ds::RowHighlight::new(true, false).inactive(!self.cursor.keyed()))
+        });
+        let _told = tree::item(tree::Item {
+            name: row.label,
+            bounds: rect,
+            level: depth,
+            expanded: folder,
+            selected: chosen.is_some(),
+        });
+        let pill = layout.pill(bounds, top);
+        let radius = layout.pill_radius() / ctx.scale;
+        if let Some(lit) = chosen {
+            let keyed = self.edged(which.is);
+            lit.radius(radius).keyed(keyed).paint(pen.layer, ctx, pill);
+        } else if row.lit {
+            let lit = ds::RowHighlight::new(true, false).selected_alpha(LIT_ALPHA);
+            lit.radius(radius).paint(pen.layer, ctx, pill);
+        }
+        if self.drop_target.as_ref().is_some_and(which.is) {
+            target(ctx).radius(radius).paint(pen.layer, ctx, pill);
+        } else if n.is_some() && self.hovered == n && self.drop_target.is_none() {
+            ds::RowHighlight::new(false, true)
+                .radius(radius)
+                .hover(ds::HoverFill::Tree)
+                .paint(pen.layer, ctx, pill);
+        }
+        layout.guides(pen.layer, (bounds.min_x(), depth), (top, p.indent_guide));
+        // The chosen row's folder's guide, stronger over the rows it holds.
+        if let Some(active) =
+            frame.active.filter(|a| n.is_some_and(|n| a.holds(n)) && a.level < depth)
+        {
+            let x = layout.guide_x(bounds.min_x(), active.level);
+            tree::guides(
+                pen.layer,
+                (active.level..active.level + 1, |_| x),
+                ((top, row_h), layout.line, p.indent_guide_active),
+            );
+        }
+        let x = layout.x(bounds.min_x(), depth);
+        if let Some(mark) = row.mark {
+            let at = Rect::new((x - layout.padding / 2.0, top), (bounds.max_x() - x, row_h));
+            ds::side_mark((&mut *pen.layer, ctx), at, (mark, MARK));
+        }
+        // Its checkbox first: in the chevron's place on a leaf, before it on a folder.
+        let x = match row.check {
+            Some(on) => {
+                let state = if on { ds::Check::On } else { ds::Check::Off };
+                let mid = top + row_h / 2.0;
+                let boxed = ds::Checkbox::new(state).paint(pen, (x, mid));
+                if let Some(n) = n {
+                    // A little room around it, the row's height.
+                    let (from, gap) = (x - ctx.px(CHECK_GAP), ctx.px(CHECK_GAP));
+                    let hit = Rect::new((from, top), (boxed.max_x() + gap - from, row_h));
+                    self.checks_drawn.push((hit, n));
+                }
+                let past = if folder.is_some() { boxed.max_x() - x } else { 0.0 };
+                x + past + ctx.px(CHECK_GAP)
+            }
+            None => x,
+        };
+        self.line_at(which.is, (x, top));
+        let icon = draw_icon(pen, (layout, (x, top)), ((row.icon, row.dimmed), folder));
+        if let Some(n) = n.filter(|_| icon.size.width > 0.0) {
+            self.icons_drawn.push((icon, n));
+        }
+        if let Some(dot) = row.icon_dot {
+            // Ringed in what's under it: the list's ground, the row's fill.
+            let fill = match chosen {
+                Some(lit) => lit.fill(p),
+                None => (n.is_some() && self.hovered == n).then_some(p.tree_hover),
+            };
+            let behind = [p.sidebar_background, fill.unwrap_or(kernel::Rgba::TRANSPARENT)];
+            let half = ctx.px(ICON_DOT) / 2.0;
+            let center = kernel::Point::new(
+                icon.max_x() - half + ctx.px(1.0),
+                icon.max_y() - half + ctx.px(1.0),
+            );
+            ds::ringed_dot((&mut *pen.layer, ctx), (center, (ICON_DOT, ICON_RING)), (dot, &behind));
+        }
+        let label_x = layout.label_x(icon);
+        // The decorations, right to left; the label and its detail before them.
+        // A column empty on every row takes no room; the label reaches up to its own last
+        // decoration (a row with none, to the end). One that would leave the label less than
+        // its least room isn't shown, nor those after it.
+        let least = self.look.label_room.map(|r| ctx.px(r));
+        let mut right = bounds.max_x() - ctx.px(RIGHT_PAD);
+        let mut end = right;
+        for (k, d) in row.decorations.iter().enumerate() {
+            let column = frame.columns[k];
+            if least
+                .is_some_and(|least| *d != Decoration::Empty && right - column - label_x < least)
+            {
+                break;
+            }
+            let drawn = decorate(pen, d, (right, top + row_h / 2.0));
+            if let Some(n) = n.filter(|_| drawn.size.width > 0.0) {
+                let span = Rect::new((drawn.min_x(), top), (drawn.size.width, row_h));
+                self.decorations_drawn.push((span, n, k));
+            }
+            right -= if column > 0.0 { column + ctx.px(GAP) } else { 0.0 };
+            if *d != Decoration::Empty {
+                end = right;
+            }
+        }
+        let room = (end - label_x).max(0.0);
+        if self.renaming(which.is) {
+            self.paint_field(pen, (label_x, top, room));
+            return;
+        }
+        let column = n.and_then(|n| self.detail_column(n));
+        let fit = ((room, column), self.marked.as_str(), chosen.is_some());
+        let Labelled { cut, after } = label(pen, (row, (label_x, top, row_h)), fit);
+        let Some(n) = n else { return };
+        if cut {
+            self.cut_drawn.push((Rect::new((label_x, top), (room, row_h)), n));
+        }
+        if let Some(after) = after {
+            self.afters_drawn.push((after, n));
+        }
+    }
+
+    /// Where row `n`'s detail starts from its label, when details line up (`None`: right
+    /// after it).
+    pub(crate) fn detail_column(&self, n: usize) -> Option<f32> {
+        let (from, columns) = (self.details.0, &self.details.1);
+        n.checked_sub(from).and_then(|k| columns.get(k)).copied().filter(|c| *c > 0.0)
+    }
+
+    /// The details' columns for the rows `shown` (`ListLook::aligned_details`): each run of
+    /// rows next to each other at one level, after the widest label among those with a
+    /// detail. Kept in a list reused from frame to frame.
+    fn align_details<S: ListSource<Key = K> + ?Sized>(
+        &mut self,
+        pen: &mut ScenePen<'_, '_>,
+        (source, shape): (&S, &dyn Shape),
+        shown: &Range<usize>,
+    ) {
+        self.details.0 = shown.start;
+        self.details.1.clear();
+        if !self.look.aligned_details {
+            return;
+        }
+        let font = pen.ds.ui_font(0.0);
+        let strong = font.clone().with_weight(Font::SEMIBOLD);
+        let columns = &mut self.details.1;
+        let mut start = shown.start;
+        while start < shown.end {
+            let depth = shape.depth(start);
+            let mut stop = start;
+            let mut widest = 0.0_f32;
+            while stop < shown.end && shape.depth(stop) == depth {
+                let row = source.row(shape.source(stop));
+                if row.detail.is_some() {
+                    let font = if row.strong { &strong } else { &font };
+                    widest = widest.max(pen.text.shape_line(row.label, font).width);
+                }
+                stop += 1;
+            }
+            columns.extend(std::iter::repeat_n(widest, stop - start));
+            start = stop;
+        }
+    }
+
+    /// The field being edited, in a label's place: from `x` at `top`, `room` wide (the shared
+    /// field's look).
+    fn paint_field(&mut self, pen: &mut Pen<'_, '_>, (x, top, room): (f32, f32, f32)) {
+        let ctx = pen.ds;
+        let at = Rect::new(
+            (x - ctx.px(FIELD_INSET_X), top + ctx.px(FIELD_INSET_Y)),
+            (room + ctx.px(FIELD_INSET_X), self.row_h() - 2.0 * ctx.px(FIELD_INSET_Y)),
+        );
+        self.editing_at = Some(at);
+        if let Some(field) = &self.field {
+            let style = ds::field_style(ctx, ctx.ui_font(0.0), self.edit_error);
+            // Fitted to a row: smaller corners, less room before its text.
+            let style = match self.look.snug_field {
+                true => ui_kit::TextInputStyle {
+                    radius: ctx.px(SNUG_RADIUS),
+                    padding: ctx.px(SNUG_PADDING),
+                    ..style
+                },
+                false => style,
+            };
+            let hint = self.new_item().map_or("", |item| item.hint.as_str());
+            field.paint((pen.layer, pen.text), (at, true), (hint, &style));
+        }
+    }
+
+    /// The new row being named, at `top` and `depth`: its icon, its field.
+    fn paint_new(
+        &mut self,
+        pen: &mut Pen<'_, '_>,
+        layout: &EntryLayout,
+        (top, depth): (f32, usize),
+    ) {
+        let Some(item) = self.new_item() else { return };
+        let (icon, folder) = (item.icon, item.folder.then_some(false));
+        let bounds = self.bounds;
+        let x = layout.x(bounds.min_x(), depth);
+        let icon = draw_icon(pen, (layout, (x, top)), ((icon, false), folder));
+        let label_x = layout.label_x(icon);
+        let room = (bounds.max_x() - pen.ds.px(RIGHT_PAD) - label_x).max(0.0);
+        self.paint_field(pen, (label_x, top, room));
+    }
+
+    /// Where the line goes if a row dragged would go just before or after the row `is` says (its
+    /// content from `x`, at `top`).
+    fn line_at(&mut self, is: &dyn Fn(&K) -> bool, (x, top): (f32, f32)) {
+        let (scale, row_h, right) = (self.scale, self.row_h(), self.bounds.max_x());
+        let Some(drag) = self.dragging.as_mut() else { return };
+        let y = match &drag.into {
+            Some(DropInto::Before(k)) if is(k) => top,
+            Some(DropInto::After(k)) if is(k) => top + row_h,
+            _ => return,
+        };
+        let h = (DROP_LINE * scale).round().max(1.0);
+        let width = (right - RIGHT_PAD * scale - x).max(0.0);
+        drag.line = Some(Rect::new((x, (y - h / 2.0).round()), (width, h)));
+    }
+}
+
+/// Where a row dragged would go: the accent's faint fill, outlined.
+fn target(ctx: &ds::Ctx<'_>) -> ds::RowHighlight {
+    ds::RowHighlight::new(true, false)
+        .selected_alpha(TARGET_FILL)
+        .outline(ctx.palette.accent.with_alpha(TARGET_EDGE))
+}
+
+/// A title between rows or a note (`rect`, at `depth`): muted and small — a title strong —,
+/// never lit.
+fn header(pen: &mut Pen<'_, '_>, row: &Row<'_>, (rect, depth): (Rect, usize)) {
+    let ctx = pen.ds;
+    let _told = tree::item(tree::Item {
+        name: row.label,
+        bounds: rect,
+        level: depth,
+        expanded: None,
+        selected: false,
+    });
+    let font = ctx.ui_font(SMALL_FONT);
+    let font = if row.kind == RowKind::Header { font.with_weight(Font::SEMIBOLD) } else { font };
+    let mut x = rect.min_x() + ctx.px(HEADER_PAD);
+    if let RowIcon::Icon { id, color } = row.icon {
+        let size = ctx.px(HEADER_ICON);
+        let at = Rect::new((x, (rect.center().y - size / 2.0).round()), (size, size));
+        ui_kit::draw_icon((pen.layer, pen.icons), (id, at, color));
+        x += size + ctx.px(HEADER_ICON_GAP);
+    }
+    let room = (rect.max_x() - ctx.px(RIGHT_PAD) - x).max(0.0);
+    let at = (x, ds::optical_baseline(rect.min_y(), rect.size.height, &font));
+    let muted = ctx.palette.text_muted;
+    ds::draw_ellipsized((pen.layer, pen.text), (row.label, &font, muted), (at, room));
+}
+
+/// A row's chevron (a folder's) and icon from `x` at `top`; returns where the icon is.
+fn draw_icon(
+    pen: &mut Pen<'_, '_>,
+    (layout, (x, top)): (&EntryLayout, (f32, f32)),
+    ((icon, dimmed), folder): ((RowIcon<'_>, bool), Option<bool>),
+) -> Rect {
+    let p = pen.ds.palette;
+    let dim = |c: kernel::Rgba| if dimmed { c.with_alpha(c.a * DIMMED) } else { c };
+    let place = (layout, (x, top));
+    if let RowIcon::Folder { name, color } = icon {
+        let entry = EntryIcon::Folder { name, expanded: folder.unwrap_or(false), color };
+        return entry_icon((pen.layer, pen.icons), place, (entry, (p.text_muted, &dim)));
+    }
+    if let Some(open) = folder {
+        tree::chevron((pen.layer, pen.icons), layout.chevron_rect(x, top), (open, p.text_muted));
+    }
+    match icon {
+        RowIcon::Icon { id, color } => {
+            let entry = EntryIcon::File { icon: id, color };
+            entry_icon((pen.layer, pen.icons), place, (entry, (p.text_muted, &dim)))
+        }
+        RowIcon::Sign(sign) => {
+            let at = layout.icon_rect(x, top);
+            ds::sign_badge((&mut *pen.layer, pen.icons, pen.ds), at, sign);
+            at
+        }
+        // No icon: the label where the icon would start.
+        RowIcon::None | RowIcon::Folder { .. } => {
+            let r = layout.icon_rect(x, top);
+            Rect::new((r.min_x(), r.min_y()), (0.0, r.size.height))
+        }
+    }
+}

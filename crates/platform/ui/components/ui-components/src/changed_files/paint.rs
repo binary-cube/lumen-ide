@@ -1,4 +1,5 @@
-//! The tree drawn: its header (the count, the search), its rows (folders, files and their states), what is under the mouse.
+//! The tree drawn: its header (the count, the search, its buttons), then the shared tree
+//! over its rows (their icons and colors given only here).
 
 use super::*;
 use crate::ds::Pen;
@@ -8,7 +9,6 @@ impl FilesTree {
     /// The tree in `area`: the count with the buttons (Tree / List, Expand / Collapse All),
     /// the search, the rows in view. `focused`: it has the keys (the row chosen lit);
     /// `queries`: the project's (the files' icons by language).
-    /// In `area`; `focused`: it has the keyboard.
     pub fn paint(
         &mut self,
         pen: &mut ScenePen<'_, '_>,
@@ -52,176 +52,32 @@ impl FilesTree {
         };
         let list = Rect::new((area.min_x(), top), (area.size.width, (area.max_y() - top).max(0.0)));
         self.list = list;
-        let layout = EntryLayout::new(ds.scale, 28.0, 16.0);
-        self.row_h = layout.row_height;
-        let max = (self.rows.len() as f32 * layout.row_height - list.size.height).max(0.0);
-        self.scroll = self.scroll.clamp(0.0, max);
         if self.rows.is_empty() {
             let message = if self.files.is_empty() {
                 t("changed_files.none")
             } else {
                 t("changed_files.no_match")
             };
-            let shaped = text.shape_line(&message, &ds.ui_font(-0.5));
-            let base = ds::optical_baseline(list.min_y(), layout.row_height, &ds.ui_font(-0.5));
+            let font = ds.ui_font(-0.5);
+            let shaped = text.shape_line(&message, &font);
+            let base = ds::optical_baseline(list.min_y(), px(crate::list_view::ROW_HEIGHT), &font);
             draw_text(layer, (&shaped, (list.min_x() + px(18.0), base), p.text_muted));
             return;
         }
-        let rows_layer = scene.push_layer(Some(list));
-        self.icons.stamp(icons);
-        let font = ds.ui_font(0.0);
-        let small = ds.ui_font(-1.5);
-        let chosen = self.selected_row();
-        let range = TreeList::new(layout.row_height, self.rows.len())
-            .visible(self.scroll, list.size.height);
-        for i in range {
-            let top = (list.min_y() + i as f32 * layout.row_height - self.scroll).round();
-            let pill = layout.pill(list, top);
-            if chosen == Some(i) || (!self.marked.is_empty() && self.is_marked(i)) {
-                let color = if focused {
-                    p.tree_selection
-                } else {
-                    p.tree_selection.with_alpha(p.tree_selection.a * 0.6)
-                };
-                tree::highlight(rows_layer, pill, (color, layout.pill_radius()));
-            } else if self.hover == Some(Hit::Row(i)) {
-                tree::highlight(rows_layer, pill, (p.tree_hover, layout.pill_radius()));
-            }
-            if let Some(hit) = pill.intersect(&list) {
-                self.hits.push((hit, Hit::Row(i)));
-            }
-            let row = self.rows[i].clone();
-            let left = list.min_x();
-            layout.guides(rows_layer, (left, row.depth), (top, p.indent_guide));
-            let x = layout.x(left, row.depth);
-            let baseline = ds::optical_baseline(top, layout.row_height, &font);
-            let right = pill.max_x() - px(8.0);
-            let (name, expanded) = match &row.kind {
-                RowKind::Folder { label, expanded, .. } => (label.as_str(), Some(*expanded)),
-                RowKind::File { index, .. } => {
-                    let path = self.files[*index].path.as_str();
-                    (if self.flat { path } else { path.rsplit('/').next().unwrap_or(path) }, None)
-                }
-            };
-            let _row = tree::item(tree::Item {
-                name,
-                bounds: pill,
-                level: row.depth,
-                expanded,
-                selected: chosen == Some(i),
-            });
-            match &row.kind {
-                RowKind::Folder { key, label, count, expanded } => {
-                    let name = key.rsplit('/').next().unwrap_or(key);
-                    let entry =
-                        EntryIcon::Folder { name, expanded: *expanded, color: p.folder_icon };
-                    let icon = tree::entry_icon(
-                        (rows_layer, icons),
-                        (&layout, (x, top)),
-                        (entry, (p.text_muted, &|c| c)),
-                    );
-                    let lx = layout.label_x(icon);
-                    let files = tr!("changed_files.count", count = *count);
-                    let count_w = text.shape_line(&files, &small).width;
-                    let room = (right - lx - count_w - px(10.0)).max(0.0);
-                    let label = ds::ellipsize_start(text, (label, &font), room);
-                    let shaped = text.shape_line(&label, &font);
-                    draw_text(rows_layer, (&shaped, (lx, baseline), p.text.with_alpha(0.86)));
-                    let shaped_count = text.shape_line(&files, &small);
-                    draw_text(
-                        rows_layer,
-                        (
-                            &shaped_count,
-                            (
-                                lx + shaped.width + px(10.0),
-                                ds::optical_baseline(top, layout.row_height, &small),
-                            ),
-                            p.text_muted,
-                        ),
-                    );
-                }
-                RowKind::File { index, lit } => {
-                    let file = &self.files[*index];
-                    let name = if self.flat {
-                        file.path.as_str()
-                    } else {
-                        file.path.rsplit('/').next().unwrap_or(&file.path)
-                    };
-                    let base_name = file.path.rsplit('/').next().unwrap_or(&file.path);
-                    let (icon_id, icon_color) = self.icons.icon(base_name, (icons, p), queries);
-                    let deleted = file.state == ChangeState::Deleted;
-                    let dim = |c: Rgba| if deleted { c.with_alpha(c.a * 0.5) } else { c };
-                    let entry = EntryIcon::File { icon: icon_id, color: icon_color };
-                    // A file has no chevron: its icon where a folder's would be.
-                    let icon = tree::entry_icon(
-                        (rows_layer, icons),
-                        (&layout, (x, top)),
-                        (entry, (p.text_muted, &dim)),
-                    );
-                    let lx = layout.label_x(icon);
-                    // Its state's badge on the right.
-                    let lw = px(ds::CHANGE_BADGE);
-                    let badge = Rect::new(
-                        ((right - lw).round(), (top + (layout.row_height - lw) / 2.0).round()),
-                        (lw, lw),
-                    );
-                    ds::change_badge((rows_layer, icons, ds), badge, file.state);
-                    let old = file
-                        .old_path
-                        .as_deref()
-                        .map(|o| tr!("changed_files.renamed_from", name = o));
-                    let old_w =
-                        old.as_ref().map_or(0.0, |o| text.shape_line(o, &small).width + px(10.0));
-                    let room = (right - lw - px(10.0) - lx - old_w).max(px(40.0));
-                    // Its name kept (its extension too); a path's folders cut first.
-                    let label = if self.flat {
-                        ds::ellipsize_path(text, (name, &font), room)
-                    } else {
-                        ds::ellipsize_file(text, (name, &font), room)
-                    };
-                    let lit = if label == name { lit.as_slice() } else { &[] };
-                    let name_color = name_color(file.state, p);
-                    let width = draw_lit(
-                        (rows_layer, text),
-                        (&font, &label, (lx, baseline)),
-                        ((name_color, p.accent), lit),
-                    );
-                    if deleted {
-                        // Struck through.
-                        let y = (top + layout.row_height / 2.0).round();
-                        rows_layer.quad(Quad::filled(
-                            Rect::new((lx, y), (width, layout.line)),
-                            name_color,
-                        ));
-                    }
-                    // After the name: where it was, then its note (cut where the letter is).
-                    let mut after = lx + width + px(10.0);
-                    let small_base = ds::optical_baseline(top, layout.row_height, &small);
-                    if let Some(old) = old {
-                        let shaped = text.shape_line(&old, &small);
-                        draw_text(rows_layer, (&shaped, (after, small_base), p.text_muted));
-                        after += shaped.width + px(10.0);
-                    }
-                    if let Some(note) = &file.note {
-                        let room = right - lw - px(10.0) - after;
-                        if room > px(24.0) {
-                            let note = ds::ellipsize(text, (note, &small), room);
-                            let shaped = text.shape_line(&note, &small);
-                            let color = if file.state == ChangeState::Failed {
-                                p.warning
-                            } else {
-                                p.text_muted
-                            };
-                            draw_text(rows_layer, (&shaped, (after, small_base), color));
-                        }
-                    }
-                }
-            }
-        }
-        let content = self.rows.len() as f32 * layout.row_height;
-        // Hidden at rest: shown while scrolled or hovered.
-        self.bar.set_auto_hiding(true);
-        self.bar.paint(scene, (p, ds.scale), (list, content, self.scroll));
+        self.icons.borrow_mut().stamp(icons);
+        // The rows have the keys while the tree does and its search doesn't.
+        self.nodes.list_mut().cursor_mut().follow_focus(focused && !self.searching);
+        let source = ChangedRows {
+            rows: &self.rows,
+            keys: &self.keys,
+            texts: &self.texts,
+            files: &self.files,
+            flat: self.flat,
+            generation: self.generation,
+            look: Some((RowLook { icons, palette: p }, &self.icons, queries)),
+        };
+        let mut pen = ScenePen { scene, text, icons, ds };
+        self.nodes.paint(&mut pen, (list, &source));
     }
 
     /// "64 files changed", then on the right: Expand All, Collapse All, Tree / List. Where

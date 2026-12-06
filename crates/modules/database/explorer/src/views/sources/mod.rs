@@ -22,9 +22,10 @@ use workbench_model::Notification;
 
 pub(super) mod fields;
 mod footer;
-mod keys;
+mod list;
 mod menus;
 mod paint;
+mod rows;
 mod viewer;
 
 /// A list to choose from (a dropdown).
@@ -128,13 +129,14 @@ pub struct SourcesView {
     applying: reactive::Store<crate::application::sources_apply::SourcesApply>,
     /// A file is being picked for this field.
     browsing: Option<String>,
-    /// A row pressed (what it holds, where): a drag starts from it.
-    pressed: Option<(Item, Point)>,
-    /// Being dragged, and where it would go now.
-    pub(super) dragging: Option<Item>,
-    pub(super) drop: Option<Place>,
-    /// Where the mouse is while dragging (what's dragged follows it).
-    pub(super) drag_at: Point,
+    /// The list of folders and sources (the shared tree), the texts its rows share, and
+    /// whether it took the mouse's press (its drag and release are its then).
+    pub(super) tree: rows::SourcesTree,
+    pub(super) texts: rows::RowTexts,
+    /// The editor's rows, for the stamp of what they're made of (made again only when it
+    /// changes: `Editor::rows_stamp`).
+    pub(super) rows: (u64, Vec<crate::sources::form::ListRow>),
+    tree_held: bool,
     pub(super) hits: Vec<(Rect, Hit)>,
     pub(super) hover: Option<Hit>,
     pub(super) anchors: HashMap<Choice, Rect>,
@@ -142,10 +144,6 @@ pub struct SourcesView {
     pub(super) form_scroll: f32,
     pub(super) form_bar: ui_components::EdgeScrollbar,
     pub(super) form_max: f32,
-    pub(super) list_scroll: f32,
-    /// The row chosen by the keys is to be scrolled into view at the next paint.
-    pub(super) reveal_chosen: bool,
-    pub(super) list_max: f32,
     pub(super) form_area: Rect,
     pub(super) list_area: Rect,
     /// Where the window's content was drawn last (the form scrolls under the wheel anywhere

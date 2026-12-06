@@ -1,7 +1,7 @@
 //! Changed files as a tree (git: a commit's in the Log, a file's history's, the working
-//! tree's in Changes; a remote project's files to upload): the project tree's rows (the
-//! files' icons by type, folders with their chevron, the indentation guides, hover and
-//! selection: [`crate::tree`]), and
+//! tree's in Changes; a remote project's files to upload): the shared tree's rows
+//! ([`crate::tree_view`]: the files' icons by type, folders with their chevron sliding open,
+//! the indentation guides, hover, the keys, several chosen, the scrollbar), and
 //! more — folders with a single child folded onto one row (`FrontOffice/AI/Service/Chat`)
 //! with how many files they hold, each file's state (its letter, its name colored: added
 //! green, modified blue, deleted grey and struck through, renamed with its old name), the
@@ -11,24 +11,31 @@
 //! Several files can be chosen (⌘ / Ctrl-click one more, ⇧-click a range, ⌘A all shown):
 //! a folder chosen is the files under it.
 //!
-//! The rows are worked out when the files, the search or what's open change, never per
-//! frame; a frame draws only the rows in view.
+//! The rows, their keys and the texts beside their names are worked out when the files, the
+//! search or what's open change, never per frame; a frame draws only the rows in view. A row
+//! is known by its path (a file's, a folder's), so what's chosen stays chosen when the files
+//! change.
 
 mod input;
 mod paint;
-use std::collections::HashSet;
+mod rows;
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
 
 use i18n::{t, tr};
 use kernel::{FuzzyStyle, Point, Rect, Rgba};
-use render_api::{Layer, Quad};
+use render_api::Layer;
 use text_layout::{Font, TextSystem};
 use ui_kit::draw_text;
 
 use crate::control::{Control, Press};
 use crate::ds::{self};
+use crate::list_view::{ListEvent, ListLook, RowLook};
 use crate::search_field::SearchField;
-use crate::tree::{self, EntryIcon, EntryLayout, FileIcons, TreeList};
-use crate::{EdgeScrollbar, Palette, PressMods, ViewerKey};
+use crate::tree::FileIcons;
+use crate::tree_view::TreeView;
+use crate::{Palette, PressMods, ViewerKey};
+use rows::{ChangedRows, RowKey, Target};
 
 /// Paths: words start after `/ . _ -` (as Go to File).
 const PATHS: FuzzyStyle = FuzzyStyle {
@@ -93,10 +100,9 @@ pub enum TreeEvent {
     Open(usize),
 }
 
-/// The parts that take a click.
+/// The parts of its head that take a click (the rows are the shared tree's).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Hit {
-    Row(usize),
     Search,
     Mode,
     ExpandAll,
@@ -128,9 +134,6 @@ pub struct FilesTree {
     pub head_row: Option<HeadRow>,
     /// At the last paint its head was in one row (there was room for the search in it).
     in_row: bool,
-    /// The files chosen (indexes), and the row a ⇧-click's range starts from.
-    marked: HashSet<usize>,
-    anchor: Option<RowKind>,
     /// The files the search found (all without one): what a folder chosen holds.
     found: Vec<usize>,
     /// A plain list (sorted by path) rather than a tree.
@@ -142,26 +145,35 @@ pub struct FilesTree {
     pub searching: bool,
     selecting: bool,
     rows: Vec<Row>,
-    /// The row chosen, by what it is (it stays itself when rows change).
-    selected: Option<RowKind>,
-    scroll: f32,
-    bar: EdgeScrollbar,
+    /// Each row's key, and the text after its name (a folder's count, a file's old name and
+    /// note), made with the rows.
+    keys: Vec<RowKey>,
+    texts: Vec<String>,
+    /// Every file's key (in the files' order), and what every file's and folder's key stands
+    /// for: made when the files change.
+    file_keys: Vec<RowKey>,
+    targets: HashMap<RowKey, Target>,
+    /// Changes whenever the rows do.
+    generation: u64,
+    /// The rows as the shared tree shows them (chosen, scrolled, moved through).
+    nodes: TreeView<RowKey>,
+    /// Its head's parts drawn last, and the one under the mouse.
     hits: Vec<(Rect, Hit)>,
     hover: Option<Hit>,
+    /// Where the rows were drawn last.
     list: Rect,
-    row_h: f32,
-    icons: FileIcons,
+    icons: RefCell<FileIcons>,
 }
 
 impl Default for FilesTree {
     fn default() -> Self {
+        let look =
+            ListLook { multi: true, fold_by_chevron: true, bar_hides: true, ..ListLook::default() };
         Self {
             files: Vec::new(),
             count_key: "changed_files.changed",
             head_row: None,
             in_row: false,
-            marked: HashSet::new(),
-            anchor: None,
             found: Vec::new(),
             flat: false,
             collapsed: HashSet::new(),
@@ -169,14 +181,16 @@ impl Default for FilesTree {
             searching: false,
             selecting: false,
             rows: Vec::new(),
-            selected: None,
-            scroll: 0.0,
-            bar: EdgeScrollbar::default(),
+            keys: Vec::new(),
+            texts: Vec::new(),
+            file_keys: Vec::new(),
+            targets: HashMap::new(),
+            generation: 0,
+            nodes: TreeView::new(look),
             hits: Vec::new(),
             hover: None,
             list: Rect::default(),
-            row_h: 0.0,
-            icons: FileIcons::default(),
+            icons: RefCell::new(FileIcons::default()),
         }
     }
 }
@@ -201,25 +215,19 @@ impl Folder {
 }
 
 impl FilesTree {
-    /// The files shown (the selection — by path —, what's open and the search kept).
+    /// The files shown (what's chosen — by path —, what's open and the search kept).
     pub fn set_files(&mut self, files: Vec<ChangedFile>) {
         if files == self.files {
             return;
         }
-        let chosen = self.selected_file().map(|i| self.files[i].path.clone());
-        let marked: HashSet<String> =
-            self.marked.iter().filter_map(|&i| self.files.get(i)).map(|f| f.path.clone()).collect();
         self.files = files;
-        self.selected = None;
-        self.anchor = None;
-        self.marked =
-            (0..self.files.len()).filter(|&i| marked.contains(&self.files[i].path)).collect();
-        self.rebuild();
-        if let Some(path) = chosen
-            && let Some(i) = self.files.iter().position(|f| f.path == path)
-        {
-            self.selected = Some(RowKind::File { index: i, lit: Vec::new() });
+        self.file_keys = self.files.iter().map(|f| rows::key_of((false, &f.path))).collect();
+        self.targets =
+            self.file_keys.iter().enumerate().map(|(i, k)| (*k, Target::File(i))).collect();
+        for folder in self.all_folders() {
+            self.targets.insert(rows::key_of((true, &folder)), Target::Folder(folder));
         }
+        self.rebuild();
     }
 
     pub fn files(&self) -> &[ChangedFile] {
@@ -230,101 +238,64 @@ impl FilesTree {
         &self.rows
     }
 
-    /// The files chosen (indexes, in the files' order): the rows marked — a folder's files —
-    /// else the row chosen's.
+    /// The files chosen (indexes, in the files' order): the rows chosen's — a folder's: the
+    /// files found under it.
     pub fn chosen(&self) -> Vec<usize> {
-        let mut out: Vec<usize> = if self.marked.is_empty() {
-            self.selected_row().map(|i| self.files_of(i)).unwrap_or_default()
-        } else {
-            self.marked.iter().copied().collect()
-        };
+        let mut out = Vec::new();
+        for key in self.nodes.list().selection() {
+            match self.targets.get(key) {
+                Some(Target::File(i)) => out.push(*i),
+                Some(Target::Folder(folder)) => out.extend(self.files_under(folder)),
+                None => {}
+            }
+        }
         out.sort_unstable();
+        out.dedup();
         out
     }
 
-    /// Every file shown chosen (⌘A). `false`: none shown.
+    /// Every row and file shown chosen (⌘A). `false`: none shown.
     pub fn choose_all(&mut self) -> bool {
-        self.marked = self.found.iter().copied().collect();
-        !self.marked.is_empty()
+        let found = self.found.iter().filter_map(|&i| self.file_keys.get(i).copied());
+        let keys: Vec<RowKey> = self.keys.iter().copied().chain(found).collect();
+        self.nodes.list_mut().select_also(keys);
+        !self.found.is_empty()
     }
 
-    /// The files row `i` stands for: a file, or the files found under a folder.
-    fn files_of(&self, i: usize) -> Vec<usize> {
-        match self.rows.get(i).map(|r| &r.kind) {
-            Some(RowKind::File { index, .. }) => vec![*index],
-            Some(RowKind::Folder { key, .. }) => {
-                let prefix = format!("{key}/");
-                self.found
-                    .iter()
-                    .copied()
-                    .filter(|&f| self.files[f].path.starts_with(&prefix))
-                    .collect()
-            }
-            None => Vec::new(),
-        }
-    }
-
-    /// Row `i` is chosen: its file is (a folder: all of its).
-    fn is_marked(&self, i: usize) -> bool {
-        let files = self.files_of(i);
-        !files.is_empty() && files.iter().all(|f| self.marked.contains(f))
-    }
-
-    /// Row `i` chosen as a press with `mods` says: alone, one more (⌘ / Ctrl: or one less),
-    /// or the range from the last one chosen (⇧).
-    fn choose(&mut self, i: usize, mods: PressMods) {
-        let Some(kind) = self.rows.get(i).map(|r| r.kind.clone()) else { return };
-        let from =
-            self.anchor.as_ref().and_then(|a| self.rows.iter().position(|r| same(&r.kind, a)));
-        if mods.shift
-            && let Some(from) = from
-        {
-            let (a, b) = if from <= i { (from, i) } else { (i, from) };
-            self.marked = (a..=b).flat_map(|r| self.files_of(r)).collect();
-        } else if mods.primary {
-            let files = self.files_of(i);
-            if self.is_marked(i) {
-                for f in files {
-                    self.marked.remove(&f);
-                }
-            } else {
-                // The one chosen before counts too (it was chosen alone).
-                if self.marked.is_empty()
-                    && let Some(before) = self.selected_row()
-                {
-                    self.marked.extend(self.files_of(before));
-                }
-                self.marked.extend(files);
-            }
-            self.anchor = Some(kind.clone());
-        } else {
-            self.marked = self.files_of(i).into_iter().collect();
-            self.anchor = Some(kind.clone());
-        }
-        self.selected = Some(kind);
+    /// The files found under `folder`.
+    fn files_under<'a>(&'a self, folder: &'a str) -> impl Iterator<Item = usize> + 'a {
+        self.found.iter().copied().filter(move |&f| {
+            self.files[f].path.strip_prefix(folder).is_some_and(|rest| rest.starts_with('/'))
+        })
     }
 
     /// The file chosen (its index).
     pub fn selected_file(&self) -> Option<usize> {
-        match &self.selected {
-            Some(RowKind::File { index, .. }) => Some(*index),
+        match self.targets.get(self.nodes.list().chosen()?) {
+            Some(Target::File(i)) => Some(*i),
             _ => None,
         }
     }
 
-    /// File `i` chosen for a right click: alone, unless it's among those chosen (the menu
-    /// is then theirs).
-    fn select_file(&mut self, i: usize) {
-        self.selected = Some(RowKind::File { index: i, lit: Vec::new() });
-        if !self.marked.contains(&i) {
-            self.marked = HashSet::from([i]);
-            self.anchor = self.selected.clone();
-        }
+    /// The row chosen (its place among the rows).
+    #[cfg(test)]
+    fn selected_row(&self) -> Option<usize> {
+        let chosen = self.nodes.list().chosen()?;
+        self.keys.iter().position(|k| k == chosen)
     }
 
-    fn selected_row(&self) -> Option<usize> {
-        let selected = self.selected.as_ref()?;
-        self.rows.iter().position(|r| same(&r.kind, selected))
+    /// The rows as the shared tree reads them (nothing to draw them with), beside the tree.
+    fn split(&mut self) -> (&mut TreeView<RowKey>, ChangedRows<'_>) {
+        let source = ChangedRows {
+            rows: &self.rows,
+            keys: &self.keys,
+            texts: &self.texts,
+            files: &self.files,
+            flat: self.flat,
+            generation: self.generation,
+            look: None,
+        };
+        (&mut self.nodes, source)
     }
 
     /// Tree or list (the project's choice).
@@ -408,6 +379,37 @@ impl FilesTree {
             flatten((&root, "", 0), (&collapsed, &lits), &mut rows);
             rows
         };
+        self.keys = self.rows.iter().map(|r| self.key_of(&r.kind)).collect();
+        self.texts = self.rows.iter().map(|r| self.text_after(&r.kind)).collect();
+        self.generation = self.generation.wrapping_add(1);
+    }
+
+    /// Row `kind`'s key: its path's (a file's, a folder's).
+    fn key_of(&self, kind: &RowKind) -> RowKey {
+        match kind {
+            RowKind::File { index, .. } => {
+                self.file_keys.get(*index).copied().unwrap_or(RowKey::NONE)
+            }
+            RowKind::Folder { key, .. } => rows::key_of((true, key)),
+        }
+    }
+
+    /// What row `kind` says after its name: a folder's count, a file's old name and note.
+    fn text_after(&self, kind: &RowKind) -> String {
+        match kind {
+            RowKind::Folder { count, .. } => tr!("changed_files.count", count = *count),
+            RowKind::File { index, .. } => {
+                let Some(file) = self.files.get(*index) else { return String::new() };
+                let old =
+                    file.old_path.as_deref().map(|o| tr!("changed_files.renamed_from", name = o));
+                match (old, file.note.as_deref()) {
+                    (Some(old), Some(note)) => format!("{old}  {note}"),
+                    (Some(old), None) => old,
+                    (None, Some(note)) => note.to_owned(),
+                    (None, None) => String::new(),
+                }
+            }
+        }
     }
 
     /// Folder `key` opened or closed.
@@ -418,30 +420,15 @@ impl FilesTree {
         self.rebuild();
     }
 
-    fn reveal(&mut self, i: usize) {
-        if self.row_h <= 0.0 {
-            return;
+    /// The folder row `key` stands for opened or closed (the tree told its fold first).
+    fn toggle_key(&mut self, key: RowKey) {
+        let folder = self.rows.iter().zip(&self.keys).find_map(|(r, k)| match &r.kind {
+            RowKind::Folder { key: path, .. } if *k == key => Some(path.clone()),
+            _ => None,
+        });
+        if let Some(folder) = folder {
+            self.toggle(&folder);
         }
-        let top = i as f32 * self.row_h;
-        let height = self.list.size.height;
-        if top < self.scroll {
-            self.scroll = top;
-        } else if top + self.row_h > self.scroll + height {
-            self.scroll = top + self.row_h - height;
-        }
-    }
-
-    fn scale(&self) -> f32 {
-        (self.row_h / 28.0).max(0.1)
-    }
-}
-
-/// Two rows are the same one (a file by its index, a folder by its path).
-fn same(a: &RowKind, b: &RowKind) -> bool {
-    match (a, b) {
-        (RowKind::File { index: x, .. }, RowKind::File { index: y, .. }) => x == y,
-        (RowKind::Folder { key: x, .. }, RowKind::Folder { key: y, .. }) => x == y,
-        _ => false,
     }
 }
 
@@ -495,7 +482,7 @@ pub fn state_mark(state: ChangeState, p: &Palette) -> (&'static str, Rgba) {
 }
 
 /// A file's name color by its state (added green, modified blue, deleted grey).
-fn name_color(state: ChangeState, p: &Palette) -> Rgba {
+pub(crate) fn name_color(state: ChangeState, p: &Palette) -> Rgba {
     match state {
         ChangeState::Added | ChangeState::Untracked => p.vcs_added,
         ChangeState::Modified | ChangeState::Renamed => p.vcs_modified,

@@ -92,6 +92,8 @@ impl ui_components::Pointing for LogView {
             // switches to it.
             Hit::Branch(i) => {
                 self.branch_selected = Some(i);
+                // The keys move on from it, through the branches.
+                self.focus_branches(i);
                 if clicks >= 2 {
                     let menu = self.menu_ref(i);
                     let wanted = menu
@@ -196,18 +198,19 @@ impl ui_components::Upkeep for LogView {
         self.stale = true;
     }
 
+    /// Its scrollbars fading, a branches' fold sliding.
     fn is_animating(&self) -> bool {
-        self.controls.is_animating()
+        self.controls.is_animating() || self.branch_tree.is_animating()
     }
 
     /// Its scrollbars fading in or out: a frame when they next change; the typed filter's
     /// pause over: one frame then, to apply it (none meanwhile).
     fn frame_deadline(&self) -> Option<std::time::Instant> {
         let typed = self.bar.typed_at.map(|t| t + super::super::filters::TYPING_PAUSE);
-        match (self.controls.next_frame(), typed) {
-            (Some(a), Some(b)) => Some(a.min(b)),
-            (a, b) => a.or(b),
-        }
+        [self.controls.next_frame(), typed, self.branch_tree.next_frame()]
+            .into_iter()
+            .flatten()
+            .min()
     }
 
     fn is_loading(&self) -> bool {

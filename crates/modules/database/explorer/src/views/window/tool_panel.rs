@@ -61,20 +61,24 @@ impl ToolPanel for DatabaseWindow {
         self.stale = true;
     }
 
+    /// A fold sliding.
+    fn is_animating(&self) -> bool {
+        self.nodes.is_animating()
+    }
+
+    fn frame_deadline(&self) -> Option<std::time::Instant> {
+        self.nodes.next_frame()
+    }
+
+    fn focus_lost(&mut self) {
+        self.nodes.list_mut().focus_lost();
+    }
+
     fn scroll(&mut self, dy: f32) -> bool {
-        let before = self.scroll;
-        let h = (ROW_HEIGHT * self.scale).round();
-        let content = self.rows.len() as f32 * h + (12.0 * self.scale).round();
-        let max = (content - self.list.size.height).max(0.0);
-        self.scroll = (self.scroll + dy).clamp(0.0, max);
-        self.scroll != before
+        self.nodes.list_mut().scroll(dy)
     }
 
     fn press(&mut self, p: Point, clicks: u32) -> Option<ToolPanelAction> {
-        if let Some(offset) = self.bar.press(p) {
-            self.scroll = offset;
-            return None;
-        }
         // The filter (its caret put, or emptied by its ×): it has the keys; any other press
         // gives them back to the rows.
         if self.with_controls(|c, parts| c.press(parts, p, clicks)).is_some() {
@@ -83,61 +87,45 @@ impl ToolPanel for DatabaseWindow {
             }
             return self.action.take();
         }
-        match self.hit(p) {
-            Some(Hover::Field) | None => {}
-            Some(Hover::Row(i)) => {
-                let key = self.rows[i].key.clone();
-                self.selected = Some(key.clone());
-                if self.on_chevron(i, p) {
-                    self.toggle(&key);
-                } else if clicks == 2 {
-                    self.activate(&key);
-                }
-            }
-        }
+        self.press_nodes(p, clicks);
         self.action.take()
     }
 
     fn drag(&mut self, p: Point) -> bool {
-        if let Some(offset) = self.bar.drag(p) {
-            let changed = offset != self.scroll;
-            self.scroll = offset;
-            return changed;
+        // The rows' bar (a row isn't dragged anywhere).
+        if self.nodes_held {
+            return self.nodes.list_mut().drag_bar(p).unwrap_or(false);
         }
         self.with_controls(|c, parts| c.drag(parts, p)).is_some_and(|(_, moved)| moved)
     }
 
     fn release(&mut self) -> bool {
+        if let Some(held) = self.release_nodes() {
+            return held;
+        }
         let field = self.with_controls(|c, parts| c.release(parts));
-        self.bar.release() | field.is_some_and(|(_, changed)| changed)
+        field.is_some_and(|(_, changed)| changed)
     }
 
     fn hover(&mut self, p: Point) -> bool {
-        let bar = self.bar.hover(p);
-        let hover = self.hit(p);
-        let changed = hover != self.hover;
-        self.hover = hover;
+        let rows = self.nodes.hover(p);
         let field = self.with_controls(|c, parts| c.hover(parts, Some(p)));
-        changed || bar || field
+        rows || field
     }
 
     fn clickable(&self, p: Point) -> bool {
-        matches!(self.hit(p), Some(Hover::Row(_)))
+        self.nodes.list().drawn().iter().any(|(r, _)| r.contains(p))
             || self.cursor_at(p) == Some(ViewerCursor::Pointer)
     }
 
     fn cursor_at(&self, p: Point) -> Option<ViewerCursor> {
-        (self.hit(p) == Some(Hover::Field)).then(|| Control::cursor(&self.filter, p)).flatten()
+        self.field.contains(p).then(|| Control::cursor(&self.filter, p)).flatten()
     }
 
     /// A row's icon: what it stands for (a key, where a foreign key points, a view…).
     fn tooltip_at(&self, p: Point) -> Option<ui_components::tooltip::Tip> {
-        let i = self.row_at(p)?;
-        let anchor = self.icon_rect(i);
-        if !anchor.contains(p) {
-            return None;
-        }
-        let label = self.icon_tip(&self.rows[i])?;
+        let (n, anchor) = self.nodes.list().icon_at(p)?;
+        let label = self.icon_tip(self.rows.get(n)?)?;
         Some(ui_components::tooltip::Tip::new(anchor, label))
     }
 
@@ -281,7 +269,7 @@ impl ToolPanel for DatabaseWindow {
         if !self.bounds.contains(p) || self.field.contains(p) {
             return None;
         }
-        let key = self.row_at(p).map(|i| self.rows[i].key.clone());
+        let key = self.key_at(p);
         if let Some(key) = &key {
             self.selected = Some(key.clone());
         }

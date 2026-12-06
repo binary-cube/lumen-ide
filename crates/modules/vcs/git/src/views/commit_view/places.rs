@@ -19,7 +19,7 @@ pub(crate) struct Places {
 }
 
 /// The workspace's places.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum Work {
     /// The files' status: this screen.
     FileStatus,

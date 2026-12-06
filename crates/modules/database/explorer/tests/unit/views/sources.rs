@@ -184,27 +184,36 @@ fn a_list_of_the_modal_is_the_shared_picker() {
     kernel::scratch::remove_all(&p.dir);
 }
 
-/// A source dragged in the list: its card follows the mouse (its name on it), gone once let go.
+/// A source dragged in the list (the shared tree) onto a folder: past a few pixels it's a
+/// drag, the folder lit; let go, the source is in it. A press without moving isn't a drag.
 #[test]
-fn a_dragged_source_follows_the_mouse() {
+fn a_dragged_source_goes_into_a_folder() {
     use crate::views::sources::Hit;
+    use crate::views::sources::rows::RowKey;
     use ui_components::Viewer as _;
     let p = project("drag");
     let mut view = SourcesView::open(SourcesRequest::new(Arc::clone(&p.sessions)));
+    assert!(view.command("ds:top-folder:project"));
+    view.type_text("prod");
+    let folder = view.editor().unwrap().selected_folder.unwrap();
     view.editor_mut().unwrap().add("server");
     paint_modal(&mut view);
-    let row = view.hits.iter().find(|(_, h)| matches!(h, Hit::Row(_))).map(|(r, _)| *r).unwrap();
-    let from = kernel::Point::new(row.min_x() + 40.0, row.min_y() + row.size.height / 2.0);
+    let at = |view: &SourcesView, hit: &dyn Fn(&Hit) -> bool| {
+        let r = view.hits.iter().find(|(_, h)| hit(h)).map(|(r, _)| *r).unwrap();
+        kernel::Point::new(r.min_x() + 60.0, r.min_y() + r.size.height / 2.0)
+    };
+    let from = at(&view, &|h| matches!(h, Hit::Row(_)));
+    let into = at(&view, &|h| matches!(h, Hit::Folder(id, _) if *id == folder));
     view.click(from);
-    assert!(view.dragged_card(&ui_components::Palette::dark()).is_none(), "a press isn't a drag");
-    assert!(view.drag(kernel::Point::new(from.x + 30.0, from.y + 40.0)));
-    let (_, _, name) = view.dragged_card(&ui_components::Palette::dark()).expect("its card");
-    let shown = view.editor().unwrap().entries[0].source.name.clone();
-    assert_eq!(name, if shown.is_empty() { i18n::t("datasources.unnamed") } else { shown });
-    assert_eq!(view.drag_at, kernel::Point::new(from.x + 30.0, from.y + 40.0));
+    assert!(!view.tree.list().is_dragging(), "a press isn't a drag");
+    assert!(view.drag(into));
+    assert!(view.tree.list().is_dragging());
+    assert_eq!(view.tree.list().drop_target(), Some(&RowKey::Folder(folder)), "the folder lit");
     paint_modal(&mut view);
     view.release();
-    assert!(view.dragged_card(&ui_components::Palette::dark()).is_none());
+    assert!(!view.tree.list().is_dragging());
+    let source = &view.editor().unwrap().entries.last().unwrap().source;
+    assert_eq!(source.folder, Some(folder), "moved into it");
     kernel::scratch::remove_all(&p.dir);
 }
 
@@ -276,18 +285,18 @@ fn the_wheel_goes_to_the_part_under_the_mouse() {
     let list = view.list_area;
     view.hover(kernel::Point::new(list.min_x() + 20.0, list.min_y() + 20.0));
     assert!(view.scroll(0.0, 30.0));
-    assert!(view.list_scroll > 0.0 && view.form_scroll == 0.0, "the list moved");
+    assert!(view.tree.list().offset() > 0.0 && view.form_scroll == 0.0, "the list moved");
     let form = view.form_area;
     view.hover(kernel::Point::new(form.min_x() + 40.0, form.min_y() + 40.0));
-    let listed = view.list_scroll;
+    let listed = view.tree.list().offset();
     assert!(view.scroll(0.0, 30.0));
-    assert!(view.form_scroll > 0.0 && view.list_scroll == listed, "the form moved");
+    assert!(view.form_scroll > 0.0 && view.tree.list().offset() == listed, "the form moved");
     // A list opened under the mouse (it hasn't moved since): the list's wheel, nothing else.
     view.open_popup(Choice::AddDriver);
     paint_modal(&mut view);
-    let (listed, formed) = (view.list_scroll, view.form_scroll);
+    let (listed, formed) = (view.tree.list().offset(), view.form_scroll);
     view.scroll(0.0, 30.0);
-    assert_eq!((view.list_scroll, view.form_scroll), (listed, formed));
+    assert_eq!((view.tree.list().offset(), view.form_scroll), (listed, formed));
     kernel::scratch::remove_all(&p.dir);
 }
 
@@ -463,5 +472,39 @@ fn a_second_click_on_a_field_selects_no_word() {
     assert_eq!(view.focus(), Some(&Field::Comment));
     assert_eq!(view.editor().unwrap().comment.text(), "x");
     assert_eq!(view.editor().unwrap().name.text(), named, "the name untouched");
+    kernel::scratch::remove_all(&p.dir);
+}
+
+/// A folder folded by its chevron slides, as every tree's: the editor keeps the folds, the
+/// tree slides from the rows it showed before.
+#[test]
+fn a_folder_folded_by_its_chevron_slides() {
+    use crate::views::sources::Hit;
+    use ui_components::{Upkeep as _, Viewer as _};
+    let p = project("slide");
+    let mut view = SourcesView::open(SourcesRequest::new(Arc::clone(&p.sessions)));
+    assert!(view.command("ds:top-folder:project"));
+    view.type_text("prod");
+    let folder = view.editor().unwrap().selected_folder.unwrap();
+    view.editor_mut().unwrap().add("server");
+    let id = view.editor().unwrap().entries.last().unwrap().source.id;
+    assert!(view.command(&format!("ds:source-move:{id}:{folder}")));
+    paint_modal(&mut view);
+    let r = view.hits.iter().find(|(_, h)| matches!(h, Hit::Folder(f, _) if *f == folder));
+    let r = r.map(|(r, _)| *r).unwrap();
+    // Its chevron, at the row's start.
+    let chevron = kernel::Point::new(r.min_x() + 20.0, r.center().y);
+    view.click(chevron);
+    view.release();
+    assert!(view.editor().unwrap().collapsed.contains(&folder), "closed");
+    // The rows listed again (as the next paint does, without its time): they slide.
+    view.fresh_rows();
+    let source = super::rows::SourceRows::new(
+        view.editor.as_ref().unwrap(),
+        ((view.rows.0, &view.rows.1), &view.texts),
+        None,
+    );
+    view.tree.shown_len(&source);
+    assert!(view.is_animating(), "it slides");
     kernel::scratch::remove_all(&p.dir);
 }

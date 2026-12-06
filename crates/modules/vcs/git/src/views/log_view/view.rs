@@ -3,7 +3,7 @@
 use super::*;
 use ui_components::Pointing;
 
-use ui_components::control::{Control, Controls, Divider, ScrollThumb, Shown, Thumb};
+use ui_components::control::{Control, Controls, Divider, ListBar, ScrollThumb, Shown, Thumb};
 use ui_components::date_range::{RangeAnswer, RangePart};
 
 use super::parts::{BarField, DatePart, FilesSeam};
@@ -24,6 +24,8 @@ const SEPARATORS: std::ops::Range<usize> = 6..8;
 const FIELD: usize = 8;
 /// The open filter list's scrollbar.
 const LIST_BAR: usize = 9;
+/// The branches' rows, given the keys when one is clicked.
+const BRANCH_ROWS: usize = 10;
 
 impl LogView {
     /// Its parts used as controls, the topmost first, with their state of use (see the
@@ -81,8 +83,7 @@ impl LogView {
             let mut details = Shown { part: &mut details, shown: listless };
             let mut commits = Thumb { bar: &mut self.list_bar, offset: &mut self.scroll };
             let mut commits = Shown { part: &mut commits, shown: listless };
-            let mut branches =
-                Thumb { bar: &mut self.branches_bar, offset: &mut self.branches_scroll };
+            let mut branches = ListBar { list: self.branch_tree.list_mut() };
             let mut branches = Shown { part: &mut branches, shown: listless };
             let [first, second] = &mut self.splitters;
             let [at_first, at_second] = &mut at;
@@ -107,7 +108,8 @@ impl LogView {
                 text_elsewhere,
                 answer: &mut self.field_answer,
             };
-            let mut parts: [&mut dyn Control; 10] = [
+            let mut rows = ui_components::control::RowsLane::new(&mut self.branch_asked);
+            let mut parts: [&mut dyn Control; 11] = [
                 &mut date,
                 &mut split,
                 &mut tree,
@@ -118,6 +120,7 @@ impl LogView {
                 &mut right,
                 &mut field,
                 &mut list_bar,
+                &mut rows,
             ];
             if let Some(to) = refocus {
                 self.controls.focus(&mut parts, to);
@@ -147,9 +150,37 @@ impl LogView {
 
     /// The keys taken from the details' files (a press elsewhere).
     fn unfocus_files(&mut self) {
-        if self.files_focused() {
+        let focused = self.controls.focused();
+        if focused == Some(BRANCH_ROWS) {
+            self.branch_tree.list_mut().focus_lost();
+        }
+        if self.files_focused() || focused == Some(BRANCH_ROWS) {
             self.with_controls((true, true), |c, parts| c.focus(parts, None));
         }
+    }
+
+    /// The branches' rows have the keys.
+    pub(super) fn branches_focused(&self) -> bool {
+        self.controls.focused() == Some(BRANCH_ROWS)
+    }
+
+    /// The keys given to the branches' rows, from row `i` (one clicked).
+    pub(super) fn focus_branches(&mut self, i: usize) {
+        use ui_components::list_view::ListSource;
+        let source = branch_rows::BranchNodes {
+            rows: &self.branch_rows,
+            texts: &self.branch_texts,
+            shown: &self.filter.references,
+            current: None,
+            look: None,
+            generation: self.branch_generation,
+        };
+        if i < source.len() {
+            let key = source.key(i);
+            self.branch_tree.list_mut().choose(key);
+        }
+        self.branch_tree.list_mut().cursor_mut().take_keys();
+        self.with_controls((true, true), |c, parts| c.focus(parts, Some(BRANCH_ROWS)));
     }
 
     /// What the Date picker answered: a press outside it closes it (on another pill, that
@@ -189,6 +220,9 @@ impl LogView {
             c.paste(parts, text).or_else(|| c.text(parts, text))
         });
         self.take_field_answer();
+        if took == Some(BRANCH_ROWS) {
+            self.branch_asked_now();
+        }
         took.is_some()
     }
 
@@ -214,6 +248,7 @@ impl LogView {
                 }
             }
             FIELD => self.take_field_answer(),
+            BRANCH_ROWS => self.branch_asked_now(),
             _ => {
                 if self.opened.is_some() {
                     self.pending = self.take_opened();
@@ -265,6 +300,7 @@ impl Viewer for LogView {
         if same && self.rows().is_empty() && self.reading() {
             return;
         }
+        let same_repo = self.repo.as_ref().is_some_and(|r| r.root() == data.repo.root());
         self.repo = Some(Arc::clone(&data.repo));
         self.queries.clone_from(&data.queries);
         self.path.clone_from(&data.path);
@@ -275,14 +311,20 @@ impl Viewer for LogView {
         }
         self.filter.paths.clone_from(&data.paths);
         self.bar = filters::FilterBar::default();
-        self.refs = None;
-        self.branch_states.clear();
-        self.remotes.clear();
-        // Another repository's maybe: its own shared references (taken at the next paint).
-        self.shared = None;
-        self.shared_taken = 0;
-        self.branch_rows.clear();
         self.branch_selected = None;
+        if same_repo {
+            // The same repository (another branch's log, a file's): its references kept, so
+            // the branches stay in place while the history is read again.
+            self.rebuild_branches();
+        } else {
+            // Another repository: its own shared references (taken at the next paint).
+            self.refs = None;
+            self.branch_states.clear();
+            self.remotes.clear();
+            self.shared = None;
+            self.shared_taken = 0;
+            self.branch_rows.clear();
+        }
         self.reload();
     }
 
@@ -382,10 +424,7 @@ impl Viewer for LogView {
         }
         // Over the branches: they scroll.
         if self.branches.contains(self.pointer) {
-            let before = self.branches_scroll;
-            let max = (self.branches_content() - self.branch_list().size.height).max(0.0);
-            self.branches_scroll = (self.branches_scroll + dy).clamp(0.0, max);
-            return self.branches_scroll != before;
+            return self.branch_tree.list_mut().scroll(dy);
         }
         let before = self.scroll;
         self.scroll += dy;
@@ -433,7 +472,12 @@ impl Viewer for LogView {
             return parts;
         }
         let fields = self.hover_search_fields(p);
-        let changed = (hover != self.hover) | parts | fields;
+        // The branches' rows lit under the mouse.
+        let rows = match self.branches.contains(p) {
+            true => self.branch_tree.hover(p),
+            false => self.branch_tree.hover_out(),
+        };
+        let changed = (hover != self.hover) | parts | fields | rows;
         self.hover = hover;
         changed
     }

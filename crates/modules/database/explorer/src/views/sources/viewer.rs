@@ -85,14 +85,9 @@ impl Viewer for SourcesView {
     }
 
     fn drag(&mut self, p: Point) -> bool {
-        if let Some((item, from)) = self.pressed {
-            let far = (p.x - from.x).abs().max((p.y - from.y).abs()) > 4.0;
-            if self.dragging.is_some() || far {
-                self.dragging = Some(item);
-                self.drag_at = p;
-                self.drop = self.place_at(p);
-                return true;
-            }
+        // A row dragged, the list's bar held.
+        if let Some(moved) = self.drag_list(p) {
+            return moved;
         }
         // A field holding the pointer is only among all the parts (made for it alone).
         let dragged = self.with_controls(|c, parts| c.drag(parts, p)).or_else(|| {
@@ -114,14 +109,13 @@ impl Viewer for SourcesView {
     }
 
     fn release(&mut self) -> bool {
-        self.pressed = None;
-        let (dragged, drop) = (self.dragging.take(), self.drop.take());
-        if let (Some(item), Some(place)) = (dragged, drop) {
-            self.move_to(item, place);
-            return true;
+        // A click's choice or fold on the list, a row dropped.
+        if let Some(held) = self.release_list() {
+            self.sync_focus();
+            return held;
         }
         let parts = self.with_fields(|c, parts| c.release(parts));
-        dragged.is_some() | parts.is_some_and(|(_, changed)| changed)
+        parts.is_some_and(|(_, changed)| changed)
     }
 
     /// The source its menu was opened on, by its identity (plan 108).
@@ -150,7 +144,9 @@ impl Viewer for SourcesView {
             return parts;
         }
         let hover = self.hit(p);
-        let changed = hover != self.hover;
+        let rows =
+            if self.list_area.contains(p) { self.tree.hover(p) } else { self.tree.hover_out() };
+        let changed = hover != self.hover || rows;
         // The filter's × lit under the mouse.
         let on_filter = matches!(hover, Some(Hit::Field(Field::Filter)));
         let clear = self
@@ -324,28 +320,17 @@ impl SourcesView {
             }
             return self.action.take();
         }
+        // The list's rows and bar: the tree's (a click chooses once released).
+        if self.press_list(p) {
+            return None;
+        }
         let hit = self.hit(p);
         let Some(hit) = hit else {
             self.focus = None;
             return None;
         };
         match hit {
-            Hit::Row(i) => {
-                self.select(i);
-                let id = self.editor.as_ref().and_then(|e| e.entries.get(i)).map(|e| e.source.id);
-                self.pressed = id.map(|id| (Item::Source(id), p));
-            }
-            Hit::Folder(id, chevron) => {
-                if chevron {
-                    if let Some(editor) = &mut self.editor {
-                        editor.toggle_folder(id);
-                    }
-                } else {
-                    self.select_folder(id);
-                    self.pressed = Some((Item::Folder(id), p));
-                }
-            }
-            Hit::Section(_) => {}
+            Hit::Row(_) | Hit::Folder(..) | Hit::Section(_) => {}
             Hit::SourceColor(color) => {
                 if let Some(editor) = &mut self.editor {
                     editor.set_color(color);
@@ -471,14 +456,8 @@ impl SourcesView {
         fields: bool,
         f: impl FnOnce(&mut Controls, &mut [&mut dyn Control]) -> R,
     ) -> R {
-        // The sources' list has no scrollbar: one never drawn is never hit.
-        let mut no_bar = ui_components::EdgeScrollbar::default();
-        let mut list = Scrolled {
-            bar: &mut no_bar,
-            offset: &mut self.list_scroll,
-            area: self.list_area,
-            max: self.list_max,
-        };
+        // The sources' list: the wheel over it scrolls its rows.
+        let mut list = super::rows::RowsPart { tree: &mut self.tree, area: self.list_area };
         let mut form = Scrolled {
             bar: &mut self.form_bar,
             offset: &mut self.form_scroll,

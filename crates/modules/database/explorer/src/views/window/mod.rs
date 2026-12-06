@@ -14,6 +14,7 @@
 
 mod actions;
 mod data;
+mod nodes;
 mod paint;
 
 use database::diagram::FileTable;
@@ -26,8 +27,8 @@ use kernel::{Point, ProjectId, Rect, Subscription};
 use ui_components::control::{Control, Controls};
 use ui_components::search_field::SearchField;
 use ui_components::{
-    AppRequest, EdgeScrollbar, KeyReach, PanelButton, PanelContext, ToolPanel, ToolPanelAction,
-    ViewMenuEntry, ViewerAction, ViewerCursor, ViewerKey, ViewerPaint,
+    AppRequest, KeyReach, PanelButton, PanelContext, ToolPanel, ToolPanelAction, ViewMenuEntry,
+    ViewerAction, ViewerCursor, ViewerKey, ViewerPaint,
 };
 use ui_kit::ListFilter;
 use workbench_model::ProjectView;
@@ -47,9 +48,9 @@ mod tool_panel;
 /// The tool window's id (its button, its menu, its commands' view).
 pub const TOOL: &str = "database";
 
-/// Logical pixels: a row's height, the tree's indentation and inset, the filter field.
+/// A row's height (logical pixels).
 pub const ROW_HEIGHT: f32 = 28.0;
-pub const INDENT: f32 = 16.0;
+/// Logical pixels: the filter field's inset, top and height.
 pub const PADDING: f32 = 14.0;
 pub const FIELD_TOP: f32 = 4.0;
 pub const FIELD_HEIGHT: f32 = 34.0;
@@ -68,13 +69,6 @@ enum Adding {
     Any,
 }
 
-/// Where the mouse is.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Hover {
-    Field,
-    Row(usize),
-}
-
 /// Opens a source's tree where the caller says (the source, its table, its columns), the
 /// table selected: given to the window ([`ToolPanel::set_data`]), e.g. by a snapshot.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -90,16 +84,23 @@ pub struct DatabaseWindow {
     sessions: Option<Arc<Sessions>>,
     tree: SourceTree,
     rows: Vec<Row>,
+    /// The rows' generation: one more each time they're made again.
+    generation: u64,
     /// The rows must be made again (something changed).
     stale: bool,
+    /// The rows as the shared tree shows them (chosen, hovered, scrolled, sliding), and the
+    /// texts every row shares.
+    nodes: ui_components::tree_view::TreeView<NodeKey>,
+    texts: nodes::NodeTexts,
+    /// A press on the rows is held (their release is theirs).
+    nodes_held: bool,
+    /// The choice and the rows' generation last given to the tree.
+    synced: Option<(u64, NodeKey)>,
     /// The filter (the app's search field: ×, ⌘A, ⌘Z).
     filter: SearchField,
     /// Its state of use: the filter has the keys while it has the focus (else the rows).
     controls: Controls,
     selected: Option<NodeKey>,
-    hover: Option<Hover>,
-    scroll: f32,
-    bar: EdgeScrollbar,
     waker: kernel::WakeSlot,
     /// What it hears and reads (its model): the project's changes and its sessions' news,
     /// the sources whose session failed, the reads through their workers.
@@ -157,13 +158,15 @@ impl DatabaseWindow {
             sessions: None,
             tree: SourceTree::default(),
             rows: Vec::new(),
+            generation: 0,
             stale: true,
+            nodes: nodes::tree_view(),
+            texts: nodes::NodeTexts::default(),
+            nodes_held: false,
+            synced: None,
             filter: SearchField::new(),
             controls: Controls::default(),
             selected: None,
-            hover: None,
-            scroll: 0.0,
-            bar: EdgeScrollbar::default(),
             waker: kernel::WakeSlot::default(),
             feed: reactive::Store::default(),
             subscriptions: Vec::new(),
@@ -278,19 +281,12 @@ impl DatabaseWindow {
     pub fn collapse_all(&mut self) {
         self.tree.collapse_all();
         self.stale = true;
-        self.scroll = 0.0;
+        self.nodes.list_mut().scroll_to(0.0);
     }
 
     /// Selects `key`.
     pub fn select(&mut self, key: NodeKey) {
         self.selected = Some(key);
-    }
-
-    /// The selected row's place among the rows.
-    fn selected_index(&mut self) -> Option<usize> {
-        self.refresh_rows();
-        // Its own row, else the nearest shown (a node closed or filtered out over it).
-        crate::tree::nearest(&self.rows, self.selected.as_ref()?)
     }
 
     fn row(&self, key: &NodeKey) -> Option<&Row> {
@@ -318,8 +314,7 @@ impl DatabaseWindow {
         self.with_controls(|c, parts| c.focus(parts, typing.then_some(FILTER)));
     }
 
-    /// Its parts (the filter), with their state of use. The rows and their scrollbar are
-    /// its own drawing.
+    /// Its parts (the filter), with their state of use. The rows are the shared tree's.
     fn with_controls<R>(
         &mut self,
         f: impl FnOnce(&mut Controls, &mut [&mut dyn Control]) -> R,
@@ -331,32 +326,7 @@ impl DatabaseWindow {
     /// The filter changed: the rows made again from the top.
     fn filtered(&mut self) {
         self.stale = true;
-        self.scroll = 0.0;
-    }
-
-    /// The row at `p`, if any.
-    fn row_at(&self, p: Point) -> Option<usize> {
-        if !self.list.contains(p) {
-            return None;
-        }
-        let h = (ROW_HEIGHT * self.scale).round();
-        let list = ui_components::TreeList::new(h, self.rows.len());
-        list.row_at(p.y - self.list.min_y() + self.scroll - (6.0 * self.scale).round())
-    }
-
-    fn hit(&self, p: Point) -> Option<Hover> {
-        if self.field.contains(p) {
-            return Some(Hover::Field);
-        }
-        self.row_at(p).map(Hover::Row)
-    }
-
-    /// Whether `p` is on row `i`'s chevron.
-    fn on_chevron(&self, i: usize, p: Point) -> bool {
-        let Some(row) = self.rows.get(i) else { return false };
-        let x =
-            self.list.min_x() + ((PADDING + f32::from(row.depth) * INDENT) * self.scale).round();
-        row.expandable && p.x >= x - 4.0 * self.scale && p.x <= x + 16.0 * self.scale
+        self.nodes.list_mut().scroll_to(0.0);
     }
 }
 

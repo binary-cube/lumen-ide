@@ -32,21 +32,6 @@ fn the_places_filter_edits_then_asks_to_leave() {
     assert!(edited && leave);
 }
 
-/// The lists take their moving keys (written for the screen to do) and all that's typed;
-/// not the field's keys.
-#[test]
-fn the_lists_answer_their_keys_and_the_text() {
-    let mut asked = None;
-    let mut lane = ListsLane { asked: &mut asked };
-    let shift = KeyReach { extend: true, ..KeyReach::default() };
-    assert!(lane.key(ViewerKey::Down, shift));
-    assert!(!lane.key(ViewerKey::Left, KeyReach::default()));
-    assert_eq!(asked, Some(ListsAsked::Key(ViewerKey::Down, shift)));
-    let mut lane = ListsLane { asked: &mut asked };
-    assert!(lane.text("F"));
-    assert_eq!(asked, Some(ListsAsked::Text("F".into())));
-}
-
 /// Only a change of the places' filter's text is an edit (the field's own `take_edited`):
 /// a caret moved isn't; Esc emptying it is.
 #[test]

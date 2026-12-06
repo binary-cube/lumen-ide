@@ -425,7 +425,7 @@ impl LogView {
                 self.refresh_rows();
             }
             Field::Branches => {
-                self.branches_scroll = 0.0;
+                self.branch_tree.list_mut().scroll_to(0.0);
                 self.rebuild_branches();
             }
         }

@@ -4,7 +4,7 @@
 use super::*;
 
 /// A row of the list on the left.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ListRow {
     /// A list's title (the project's, every project's).
     Section(Scope),
@@ -39,6 +39,31 @@ pub enum Item {
 }
 
 impl Editor {
+    /// What the list's rows are made of, as one number: the filter, the folds, every folder
+    /// (where, its name: they're ordered by it) and every source (where, its name: the filter
+    /// reads it). The rows are made again only when it changes ([`Self::list_rows`] walks the
+    /// folders for each one); this is a walk that allocates nothing, cheaper than the rows by
+    /// far, and it can't miss a change the way a counter bumped by hand could.
+    pub fn rows_stamp(&self) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        self.filter.text().hash(&mut hasher);
+        // The folds in no order: each one's own hash, summed.
+        let folds = self.collapsed.iter().fold(0_u64, |sum, id| {
+            let mut one = std::collections::hash_map::DefaultHasher::new();
+            id.hash(&mut one);
+            sum.wrapping_add(one.finish())
+        });
+        folds.hash(&mut hasher);
+        for f in &self.folders {
+            (f.id, f.parent, f.scope, &f.name).hash(&mut hasher);
+        }
+        for e in &self.entries {
+            (e.source.id, e.source.scope, e.source.folder, &e.source.name).hash(&mut hasher);
+        }
+        hasher.finish()
+    }
+
     /// The list's rows: by list, each folder (by name) before the sources at its level, a
     /// closed folder's insides left out. With a filter: the sources it keeps with the
     /// folders on their way, and every folder named like it with all it holds.

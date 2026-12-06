@@ -1094,3 +1094,149 @@ fn the_commits_list_keeps_its_room_when_narrow() {
         assert!(view.list.size.width >= width * 0.4, "{width}: {:?}", view.list);
     }
 }
+
+/// The branches pane is the shared tree: the branch the log shows lit, a local branch's
+/// arrows a tooltip of their own, a folder folded by the panel sliding.
+#[test]
+fn the_branches_pane_lights_its_branch_and_slides_a_fold() {
+    let repo: Arc<dyn Repository> = Arc::new(FakeRepository {
+        log: vec![entry("m", &["a"]), entry("a", &[])],
+        refs: vec![
+            version_control::RefLabel { name: "main".into(), kind: RefKind::Branch },
+            version_control::RefLabel { name: "feature/x".into(), kind: RefKind::Branch },
+        ],
+        ..Default::default()
+    });
+    let mut view = LogView::default();
+    view.set_data(&LogData {
+        repo,
+        path: None,
+        commit: None,
+        queries: None,
+        reference: None,
+        paths: Vec::new(),
+    });
+    settle(&mut view);
+    view.branch_states = vec![version_control::SyncState {
+        branch: "main".into(),
+        upstream: Some("origin/main".into()),
+        ahead: 2,
+        behind: 1,
+    }];
+    view.rebuild_branches();
+    let main = view
+        .branch_rows
+        .iter()
+        .position(|r| matches!(&r.item, BranchItem::Ref { name, .. } if name == "main"))
+        .unwrap();
+    view.filter.references = vec!["main".into()];
+    painted(&mut view);
+    let source = branch_rows::BranchNodes {
+        rows: &view.branch_rows,
+        texts: &view.branch_texts,
+        shown: &view.filter.references,
+        current: None,
+        look: None,
+        generation: view.branch_generation,
+    };
+    assert!(ui_components::list_view::ListSource::row(&source, main).lit, "the branch shown");
+    assert_eq!(ui_components::list_view::keys_disagree(&source), None, "keys compared in place");
+    assert!(view.hits.iter().any(|(_, h)| *h == Hit::Branch(main)));
+    let arrows = view.hits.iter().find(|(_, h)| *h == Hit::BranchSync(main)).map(|(r, _)| *r);
+    let arrows = arrows.expect("its arrows drawn");
+    assert!(view.tooltip_at(arrows.center()).is_some(), "what the arrows say");
+    // A folder the panel folds: its rows slide once listed again.
+    let folder = view
+        .branch_rows
+        .iter()
+        .position(|r| matches!(r.item, BranchItem::Group { .. }) && r.depth == 1)
+        .unwrap();
+    view.choose_branch(folder);
+    let source = branch_rows::BranchNodes {
+        rows: &view.branch_rows,
+        texts: &view.branch_texts,
+        shown: &view.filter.references,
+        current: None,
+        look: None,
+        generation: view.branch_generation,
+    };
+    view.branch_tree.shown_len(&source);
+    assert!(view.branch_tree.is_animating(), "the fold slides");
+}
+
+/// A branch clicked gives the branches' rows the keys: ↓ moves their choice, never the
+/// log's rows beside them; ↵ shows that branch's log.
+#[test]
+fn a_branch_clicked_takes_the_arrows() {
+    let repo: Arc<dyn Repository> = Arc::new(FakeRepository {
+        log: vec![entry("m", &["a"]), entry("a", &[])],
+        refs: vec![
+            version_control::RefLabel { name: "main".into(), kind: RefKind::Branch },
+            version_control::RefLabel { name: "next".into(), kind: RefKind::Branch },
+        ],
+        ..Default::default()
+    });
+    let mut view = LogView::default();
+    view.set_data(&LogData {
+        repo,
+        path: None,
+        commit: None,
+        queries: None,
+        reference: None,
+        paths: Vec::new(),
+    });
+    settle(&mut view);
+    view.rebuild_branches();
+    painted(&mut view);
+    let at = |view: &LogView, wanted: &str| {
+        view.branch_rows
+            .iter()
+            .position(|r| matches!(&r.item, BranchItem::Ref { name, .. } if name == wanted))
+            .expect("its row")
+    };
+    let main = at(&view, "main");
+    let (rect, _) = *view.hits.iter().find(|(_, h)| *h == Hit::Branch(main)).expect("drawn");
+    view.press(rect.center(), 1);
+    view.release();
+    assert!(view.branches_focused(), "its rows have the keys");
+    let selected = view.selected;
+    assert!(view.edit_key(ViewerKey::Down));
+    let chosen = view.branch_tree.list().chosen().cloned();
+    assert_eq!(chosen, Some(branch_rows::BranchKey::Ref("next".into())));
+    assert_eq!(view.selected, selected, "the log's rows didn't move");
+    assert!(view.edit_key(ViewerKey::Enter));
+    assert_eq!(view.filter.references, vec!["next".to_owned()], "its log shown");
+}
+
+/// A branch's log asked of the log already showing its repository (a branch clicked on the
+/// commit screen): the branches pane stays from the first frame, never a frame without it
+/// while the references are read again.
+#[test]
+fn a_branch_s_log_keeps_the_branches_pane_from_its_first_frame() {
+    let repo: Arc<dyn Repository> = Arc::new(FakeRepository {
+        log: vec![entry("m", &["a"]), entry("a", &[])],
+        refs: vec![
+            version_control::RefLabel { name: "main".into(), kind: RefKind::Branch },
+            version_control::RefLabel { name: "feature/x".into(), kind: RefKind::Branch },
+        ],
+        ..Default::default()
+    });
+    let data = |reference: Option<&str>| LogData {
+        repo: Arc::clone(&repo),
+        path: None,
+        commit: None,
+        queries: None,
+        reference: reference.map(str::to_owned),
+        paths: Vec::new(),
+    };
+    let mut view = LogView::default();
+    view.set_data(&data(None));
+    paint_wide(&mut view);
+    settle(&mut view);
+    paint_wide(&mut view);
+    assert!(view.branches.size.width > 0.0, "the pane shown");
+    view.set_data(&data(Some("feature/x")));
+    paint_wide(&mut view);
+    assert!(view.branches.size.width > 0.0, "still shown at the branch's first frame");
+    assert_eq!(view.filter.references, ["feature/x"]);
+}

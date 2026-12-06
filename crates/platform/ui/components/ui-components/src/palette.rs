@@ -69,6 +69,8 @@ pub struct Palette {
     pub tree_selection: Rgba,
     pub tree_hover: Rgba,
     pub indent_guide: Rgba,
+    /// The guide of the folder holding the row chosen (a tree's), stronger.
+    pub indent_guide_active: Rgba,
     /// The editor's indent guides (the blocks' vertical lines), and the cursor's block's.
     pub editor_indent_guide: Rgba,
     pub editor_indent_guide_active: Rgba,
@@ -269,6 +271,7 @@ impl Palette {
             tree_selection: Rgba::rgb(0x2a2d33),
             tree_hover: Rgba::rgb(0x202227),
             indent_guide: Rgba::rgb(0x2a2c31),
+            indent_guide_active: Rgba::rgb(0x45484f),
             editor_indent_guide: Rgba::rgb(0x2a2c31),
             editor_indent_guide_active: Rgba::rgb(0x45484f),
 
@@ -437,6 +440,7 @@ impl Palette {
             tree_selection: c("tree.selection", base.tree_selection),
             tree_hover: c("tree.hover", base.tree_hover),
             indent_guide: c("tree.indentGuide", base.indent_guide),
+            indent_guide_active: c("tree.indentGuide.active", base.indent_guide_active),
             // From the theme's editor colors (subtle, any theme), unless it sets them.
             editor_indent_guide: c("editor.indentGuide", {
                 let editor = c("editor.background", base.editor_background);
@@ -533,6 +537,7 @@ impl Palette {
             tree_selection: Rgba::rgb(0xe6e6eb),
             tree_hover: Rgba::rgb(0xebebef),
             indent_guide: Rgba::rgb(0xdedee4),
+            indent_guide_active: Rgba::rgb(0xc4c5ce),
             editor_indent_guide: Rgba::rgb(0xe6e6ec),
             editor_indent_guide_active: Rgba::rgb(0xc4c5ce),
             sidebar_background: Rgba::rgb(0xfafafb),

@@ -20,10 +20,12 @@ use crate::tooltip::Tip;
 use crate::{ViewMenuEntry, ViewerCursor, ViewerKey};
 
 mod bars;
+mod lanes;
 mod views;
 mod wrappers;
 
-pub use bars::{BarThumb, Divider, ScrollThumb, Scrolled, Thumb};
+pub use bars::{BarThumb, Divider, ListBar, ScrollThumb, Scrolled, Thumb};
+pub use lanes::{LaneLook, RowsAsked, RowsLane};
 pub use views::{AskedMenu, Embedded, TabView};
 pub use wrappers::{Absent, OneClick, Shown};
 

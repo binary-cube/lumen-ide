@@ -190,6 +190,8 @@ fn sources_follow_the_projects_events_and_open_lazily() {
     );
     assert_eq!(window.rows()[2].detail, (words().rows)(3));
     assert_eq!(window.rows()[2].count, Some(2), "its columns");
+    let disagree = window.with_nodes(|_, rows| ui_components::list_view::keys_disagree(rows));
+    assert_eq!(disagree, None, "the rows' keys compared in place");
     // Removed: gone from the tree, its session closed.
     window.select(NodeKey::Source(source.id));
     assert!(window.run("remove"));
@@ -486,7 +488,7 @@ fn every_row_icon_says_what_it_stands_for() {
     paint_window(&mut window);
     let rows = window.rows().to_vec();
     let tip_of = |window: &DatabaseWindow, i: usize| {
-        let r = window.icon_rect(i);
+        let r = window.icon_rect(i)?;
         let at = Point::new(r.min_x() + r.size.width / 2.0, r.min_y() + r.size.height / 2.0);
         window.tooltip_at(at).map(|t| t.label)
     };
@@ -512,7 +514,7 @@ fn every_row_icon_says_what_it_stands_for() {
     assert_eq!(tip("users"), Some(i18n::t("datasources.tip_table")));
     assert!(tip("users db").is_some_and(|t| t.contains("Fake File")));
     // Beside the icon (its name): no tooltip.
-    let r = window.icon_rect(0);
+    let r = window.icon_rect(0).unwrap();
     assert_eq!(window.tooltip_at(Point::new(r.max_x() + 40.0, r.min_y() + 4.0)), None);
     // The header's buttons (drawn by the app, their tooltips the window's).
     let header = window.header().unwrap();
@@ -860,4 +862,61 @@ fn the_filter_is_the_shared_search_field() {
     let row = Point::new(field.min_x() + 40.0, window.list.min_y() + 14.0);
     window.press(row, 1);
     assert!(!window.wants_text(), "a row's press gave the keys back");
+}
+
+/// The rows are the shared tree's: a source's chevron opens it, its rows sliding in; a click
+/// on a folder's row only chooses it, a double click acts on it (a group opened, a table's
+/// data shown).
+#[test]
+fn a_chevron_slides_a_click_chooses_a_double_click_acts() {
+    let p = project();
+    let mut window = DatabaseWindow::new();
+    window.set_project(Some(p.id));
+    settle(&mut window, &p.manual);
+    let source = file_source("users db");
+    p.sessions.catalog().add(source.clone()).unwrap();
+    settle(&mut window, &p.manual);
+    paint_window(&mut window);
+    // The row's label, right of its icon; its chevron, left of it.
+    let at = |window: &mut DatabaseWindow, key: &NodeKey| {
+        let n = window.rows().iter().position(|r| r.key == *key).unwrap();
+        let icon = window.icon_rect(n).unwrap();
+        (
+            Point::new(icon.max_x() + 30.0, icon.center().y),
+            Point::new(icon.min_x() - 8.0, icon.center().y),
+        )
+    };
+    let (_, chevron) = at(&mut window, &NodeKey::Source(source.id));
+    window.press(chevron, 1);
+    window.release();
+    settle(&mut window, &p.manual);
+    assert!(window.tree.is_expanded(&NodeKey::Source(source.id)));
+    // The rows listed again (as the next paint does, without its time): they slide.
+    window.with_nodes(|tree, source| tree.shown_len(source));
+    assert!(window.is_animating(), "its rows slide in");
+    kernel::eventually::Wait::up_to(std::time::Duration::from_secs(2))
+        .saying(|| "the slide never settled".into())
+        .surely(|| {
+            paint_window(&mut window);
+            !window.is_animating()
+        });
+    let tables = NodeKey::Group(source.id, None, Group::Tables);
+    let (label, _) = at(&mut window, &tables);
+    window.press(label, 1);
+    window.release();
+    assert_eq!(window.selected(), Some(&tables));
+    assert!(!window.tree.is_expanded(&tables), "a click only chooses it");
+    window.press(label, 2);
+    window.release();
+    settle(&mut window, &p.manual);
+    assert!(window.tree.is_expanded(&tables), "a double click opens it");
+    paint_window(&mut window);
+    let users = NodeKey::Table(source.id, TableRef::new("users"));
+    let (label, _) = at(&mut window, &users);
+    assert!(window.press(label, 1).is_none(), "a click doesn't open a table");
+    window.release();
+    assert_eq!(window.selected(), Some(&users));
+    let opened = window.press(label, 2);
+    window.release();
+    assert!(matches!(opened, Some(ToolPanelAction::View(ViewerAction::WithHost(_)))));
 }

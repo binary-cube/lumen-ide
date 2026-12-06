@@ -63,6 +63,10 @@ implements them.
   `SizesDisk` (`crates/modules/project/folder-sizes/domain/src/lib.rs`) over the file system.
 - `Ports::local()` in `crates/app/app/src/ports.rs` plugs the `fs-local` and `storage`
   adapters into the workbench's ports.
+- `ListSource` / `TreeSource` in `crates/platform/ui/components/ui-components/src/list_view/source.rs` and
+  `crates/platform/ui/components/ui-components/src/tree_view.rs`: the shared list reads each owner's rows where they are (a changed
+  file, a branch, a connection, a diagram), nothing copied; each owner writes the small
+  adapter (`FileRows`, `BranchNodes`, `Entries`…).
 
 ## Related patterns
 

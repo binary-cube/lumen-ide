@@ -9,6 +9,7 @@ impl ui_components::TextEditing for LogView {
         self.bar.focus.is_some()
             || self.bar.picker.is_some()
             || (self.files_focused() && self.tree.searching)
+            || self.branches_focused()
     }
 
     /// To the part with the focus (the Date picker: its field, or Space picking the day

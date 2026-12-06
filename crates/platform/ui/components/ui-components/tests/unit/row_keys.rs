@@ -155,3 +155,38 @@ fn tab_goes_between_the_field_and_the_rows() {
     assert_eq!(tab_between(ViewerKey::Tab, true), Some(false), "field: to the rows");
     assert_eq!(tab_between(ViewerKey::Down, true), None, "not Tab");
 }
+
+/// Rows with titles among them (0 and 3 are titles): no key lands on a title.
+struct Titled;
+
+impl Rows for Titled {
+    fn len(&self) -> usize {
+        6
+    }
+    fn depth(&self, _: usize) -> usize {
+        0
+    }
+    fn folder(&self, _: usize) -> Option<bool> {
+        None
+    }
+    fn name(&self, i: usize) -> &str {
+        ["", "a", "b", "", "c", "d"][i]
+    }
+    fn selectable(&self, i: usize) -> bool {
+        i != 0 && i != 3
+    }
+}
+
+/// The keys pass over titles: the first key chooses the first row that isn't one, ↓ and ↑
+/// jump over them, Home and End stop short of them, a page lands on a row.
+#[test]
+fn the_keys_pass_over_titles() {
+    let at = |current| At { current, page: 3 };
+    assert_eq!(step(ViewerKey::Down, at(None), &Titled), Some(Step::Select(1)));
+    assert_eq!(step(ViewerKey::Down, at(Some(2)), &Titled), Some(Step::Select(4)));
+    assert_eq!(step(ViewerKey::Up, at(Some(4)), &Titled), Some(Step::Select(2)));
+    assert_eq!(step(ViewerKey::Up, at(Some(1)), &Titled), None, "nothing above but a title");
+    assert_eq!(step(ViewerKey::Home, at(Some(5)), &Titled), Some(Step::Select(1)));
+    assert_eq!(step(ViewerKey::End, at(Some(1)), &Titled), Some(Step::Select(5)));
+    assert_eq!(step(ViewerKey::PageDown, at(Some(1)), &Titled), Some(Step::Select(4)));
+}

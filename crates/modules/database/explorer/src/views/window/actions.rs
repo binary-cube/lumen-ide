@@ -177,89 +177,43 @@ impl DatabaseWindow {
         self.selected = Some(NodeKey::Table(id, table.clone()));
     }
 
-    /// The selection moved to row `i` (kept in view).
-    pub(super) fn select_index(&mut self, i: usize) {
-        let Some(row) = self.rows.get(i) else { return };
-        self.selected = Some(row.key.clone());
-        let h = (ROW_HEIGHT * self.scale).round();
-        let top = i as f32 * h;
-        let view = self.list.size.height;
-        // Not laid out yet (no height): only a row above is scrolled to.
-        self.scroll = if view > 0.0 {
-            ui_components::row_keys::scrolled_to((top, h), (self.scroll, view, f32::MAX))
-        } else {
-            self.scroll.min(top)
-        };
-    }
-
-    /// A key on the rows (the shared `row_keys`): ↑ ↓ Home End Page Up / Down, → opens (or
-    /// goes in), ← closes (or goes up; filtering, every row shows open: up), ↵ activates; Esc
-    /// empties the filter.
+    /// A key on the rows (the shared tree's: ↑ ↓ Home End Page Up / Down, → opens or goes in,
+    /// ← closes or goes up, ↵ acts); filtering, every row shows open: ← goes up. Esc empties
+    /// the filter.
     pub(super) fn row_key(&mut self, key: ViewerKey) -> bool {
-        use ui_components::row_keys::{self, At, Step};
         if key == ViewerKey::Escape {
             if self.filter.text().is_empty() {
                 return false;
             }
             self.filter.set_text("");
-            self.stale = true;
+            self.filtered();
             return true;
         }
-        self.refresh_rows();
-        let at = self.selected_index();
-        let page = ((self.list.size.height / (ROW_HEIGHT * self.scale)).floor() as usize).max(1);
-        let filtering = !self.filter.text().trim().is_empty();
-        let Some(step) = row_keys::step(key, At { current: at, page }, &Shown(&self.rows)) else {
-            // At an end, on a leaf: taken all the same.
-            return row_keys::is_row_key(key);
-        };
-        match step {
-            Step::Select(i) => self.select_index(i),
-            Step::Unfold(i) => {
-                let key = self.rows[i].key.clone();
-                self.expand(&key);
-            }
-            // Filtering, every row shows open: ← goes up instead.
-            Step::Fold(i) if filtering => {
-                let depth = self.rows[i].depth;
-                // At the top level: taken all the same.
-                let Some(parent) = (0..i).rev().find(|&j| self.rows[j].depth < depth) else {
-                    return true;
-                };
-                self.select_index(parent);
-            }
-            Step::Fold(i) => {
-                let key = self.rows[i].key.clone();
-                self.tree.collapse(&key);
-                self.stale = true;
-            }
-            Step::Open(i) => {
-                let key = self.rows[i].key.clone();
-                self.activate(&key);
-            }
+        if key == ViewerKey::Left && !self.filter.text().trim().is_empty() {
+            self.choose_parent();
+            return true;
         }
-        true
-    }
-}
-
-/// The rows shown, as the keys see them.
-struct Shown<'a>(&'a [crate::tree::Row]);
-
-impl ui_components::row_keys::Rows for Shown<'_> {
-    fn len(&self) -> usize {
-        self.0.len()
+        match self.with_nodes(|tree, source| tree.key(key, source)) {
+            Some(event) => {
+                self.act(event, true);
+                true
+            }
+            // At an end, on a leaf: taken all the same.
+            None => ui_components::row_keys::is_row_key(key),
+        }
     }
 
-    fn depth(&self, i: usize) -> usize {
-        self.0.get(i).map_or(0, |r| usize::from(r.depth))
-    }
-
-    fn folder(&self, i: usize) -> Option<bool> {
-        let row = self.0.get(i)?;
-        row.expandable.then_some(row.expanded)
-    }
-
-    fn name(&self, i: usize) -> &str {
-        self.0.get(i).map_or("", |r| r.label.as_str())
+    /// The choice moved to its row's parent (none at the top level), kept in view.
+    fn choose_parent(&mut self) {
+        self.refresh_rows();
+        let Some(at) = self.selected.as_ref().and_then(|k| crate::tree::nearest(&self.rows, k))
+        else {
+            return;
+        };
+        let depth = self.rows[at].depth;
+        let Some(parent) = (0..at).rev().find(|&j| self.rows[j].depth < depth) else { return };
+        let key = self.rows[parent].key.clone();
+        self.selected = Some(key.clone());
+        self.with_nodes(|tree, source| tree.reveal(key, source));
     }
 }

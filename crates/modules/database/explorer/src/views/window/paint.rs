@@ -1,22 +1,19 @@
-//! The "Database" window drawn: the filter field, then the
-//! tree's rows in view only (as the project tree draws its own: the same row height,
-//! indentation, chevrons, guides and highlights).
+//! The "Database" window drawn: the filter field, then the tree's rows, drawn by the shared
+//! tree (`super::nodes`: the project tree's row height, indentation, chevrons, guides,
+//! highlights and folds sliding).
 
-use kernel::{Rect, Rgba};
+use kernel::Rgba;
 use render_api::Quad;
-use text_layout::Font;
 use ui_components::ds::Pen;
 use ui_components::ds::ScenePen;
 use ui_components::ds::{self, Ctx};
-use ui_components::tree::{self as tree_row, TreeList};
 use ui_components::{Palette, ViewerPaint};
-use ui_kit::{centered_baseline, draw_icon, draw_text};
 
-use super::{
-    DatabaseWindow, FIELD_HEIGHT, FIELD_TOP, Hover, INDENT, LIST_TOP, PADDING, ROW_HEIGHT,
-};
+use super::nodes::NodeRows;
+use super::{DatabaseWindow, FIELD_HEIGHT, FIELD_TOP, LIST_TOP, PADDING};
 use crate::catalog::Listed;
 use crate::tree::{Group, NodeKey, Row, RowKind};
+use kernel::Rect;
 
 /// A row's icon and its color (`source`: its source's icon and tone).
 pub(super) fn icon_of(
@@ -59,20 +56,6 @@ pub(super) fn link_color(link: crate::tree::Link, p: &Palette) -> Option<Rgba> {
 }
 
 impl DatabaseWindow {
-    /// Row `i`'s icon's area (physical pixels), as [`Self::paint_rows`] draws it.
-    pub(super) fn icon_rect(&self, i: usize) -> Rect {
-        let px = |v: f32| (v * self.scale).round();
-        let Some(row) = self.rows.get(i) else { return Rect::default() };
-        let h = px(ROW_HEIGHT);
-        let top = self.list.min_y() + px(6.0) - self.scroll + i as f32 * h;
-        let x = self.list.min_x() + px(PADDING) + f32::from(row.depth) * px(INDENT);
-        let size = px(16.0);
-        Rect::new(
-            ((x + px(12.0) + px(4.0)).round(), (top + (h - size) / 2.0).round()),
-            (size, size),
-        )
-    }
-
     /// What row `row`'s icon stands for (a key, a foreign key and where it points, an
     /// index, a table or a view, a source's driver); `None`: nothing more than its name.
     pub(super) fn icon_tip(&self, row: &Row) -> Option<String> {
@@ -137,16 +120,18 @@ impl DatabaseWindow {
             self.paint_empty(&mut Pen { layer: base, text: ctx.text, icons: ctx.icons, ds: &ds });
             return;
         }
-        let h = px(ROW_HEIGHT);
-        let content = self.rows.len() as f32 * h + px(12.0);
-        self.scroll = self.scroll.clamp(0.0, (content - self.list.size.height).max(0.0));
-        self.paint_rows(&mut ScenePen {
-            scene: ctx.scene,
-            text: ctx.text,
-            icons: ctx.icons,
-            ds: &ds,
-        });
-        self.bar.paint(ctx.scene, (p, ctx.scale), (self.list, content, self.scroll));
+        // The rows have the keys while the window has them and the filter doesn't.
+        self.nodes.follow_focus(ctx.focused && !self.typing());
+        self.sync_choice();
+        let source = NodeRows {
+            tree: &self.tree,
+            rows: &self.rows,
+            texts: &self.texts,
+            look: Some(ui_components::list_view::RowLook { icons: ctx.icons, palette: p }),
+            generation: self.generation,
+        };
+        let pen = &mut ScenePen { scene: ctx.scene, text: ctx.text, icons: ctx.icons, ds: &ds };
+        self.nodes.paint(pen, (self.list, &source));
     }
 
     /// The filter: the app's search field (the magnifier, its text or placeholder, × with
@@ -193,195 +178,4 @@ impl DatabaseWindow {
             );
         }
     }
-
-    /// The rows in view: highlights across the width, then each row's guides, chevron,
-    /// icon, name, detail and count.
-    fn paint_rows(&self, pen: &mut ScenePen<'_, '_>) {
-        let ScenePen { scene, text, icons, ds } = pen.lend();
-        let p = ds.palette;
-        let px = |v: f32| ds.px(v);
-        let b = self.list;
-        let h = px(ROW_HEIGHT);
-        let line = ds.line();
-        let inset = px(8.0);
-        let origin = b.min_y() + px(6.0) - self.scroll;
-        let range = TreeList::new(h, self.rows.len()).visible(self.scroll, b.size.height);
-        let pills = scene.push_layer(Some(b));
-        for i in range.clone() {
-            let top = origin + i as f32 * h;
-            let pill = Rect::new(
-                (b.min_x() + inset, top + line),
-                (b.size.width - 2.0 * inset, h - 2.0 * line),
-            );
-            if self.selected.as_ref() == Some(&self.rows[i].key) {
-                tree_row::highlight(pills, pill, (p.tree_selection, px(6.0)));
-            } else if self.hover == Some(Hover::Row(i)) {
-                tree_row::highlight(pills, pill, (p.tree_hover, px(6.0)));
-            }
-        }
-        let clip =
-            Rect::new((b.min_x(), b.min_y()), ((b.size.width - px(10.0)).max(0.0), b.size.height));
-        let layer = scene.push_layer(Some(clip));
-        let font = Font::new(p.ui_font.clone(), px(p.ui_font_size));
-        let small = ds.ui_font(-1.5);
-        let metrics = text.metrics(&font);
-        let indent = px(INDENT);
-        let padding = px(PADDING);
-        // The counts' column: as wide as the widest in view, each right-aligned in it, so the
-        // badges before it line up from row to row (a `43` no longer pushes its row's left).
-        let counts = range
-            .clone()
-            .filter_map(|i| self.rows[i].count)
-            .map(|c| text.shape_line(&c.to_string(), &small).width)
-            .fold(0.0_f32, f32::max);
-        // The details (a column's type, a server's version) in a column of their own among
-        // the rows next to each other at one level with one kind (a table's columns): after
-        // the widest of their names, so they line up as in a table.
-        let label_font_of = |row: &Row| {
-            if matches!(row.kind, RowKind::Source | RowKind::Folder) {
-                font.clone().with_weight(Font::SEMIBOLD)
-            } else {
-                font.clone()
-            }
-        };
-        let mut detail_at = vec![0.0_f32; self.rows.len()];
-        let mut start = range.start;
-        while start < range.end {
-            let depth = self.rows[start].depth;
-            let kind = std::mem::discriminant(&self.rows[start].kind);
-            let mut stop = start;
-            let mut widest = 0.0_f32;
-            while stop < range.end
-                && self.rows[stop].depth == depth
-                && std::mem::discriminant(&self.rows[stop].kind) == kind
-            {
-                if !self.rows[stop].detail.is_empty() {
-                    let f = label_font_of(&self.rows[stop]);
-                    widest = widest.max(text.shape_line(&self.rows[stop].label, &f).width);
-                }
-                stop += 1;
-            }
-            detail_at[start..stop].fill(widest);
-            start = stop;
-        }
-        for i in range {
-            let row = &self.rows[i];
-            let top = origin + i as f32 * h;
-            // To a screen reader: the row a tree's item (its name, depth, open or not, chosen).
-            let _item = tree_row::item(tree_row::Item {
-                name: &row.label,
-                bounds: Rect::new((b.min_x(), top), (b.size.width, h)),
-                level: usize::from(row.depth),
-                expanded: row.expandable.then_some(row.expanded),
-                selected: self.selected.as_ref() == Some(&row.key),
-            });
-            let guide_x = |level: usize| b.min_x() + padding + level as f32 * indent + indent * 0.3;
-            tree_row::guides(
-                layer,
-                (1..usize::from(row.depth), guide_x),
-                ((top, h), line, p.indent_guide),
-            );
-            let x = b.min_x() + padding + f32::from(row.depth) * indent;
-            let center = |size: f32| (top + (h - size) / 2.0).round();
-            let chevron = px(12.0);
-            if row.expandable {
-                let at = Rect::new((x.round(), center(chevron)), (chevron, chevron));
-                tree_row::chevron((layer, icons), at, (row.expanded, p.text_muted));
-            }
-            let source = row.key.source().and_then(|id| self.tree.source(id));
-            let source_icon =
-                source.map_or(("database", database::IconTone::Neutral), |s| (s.icon, s.tone));
-            let (icon, mut color) = icon_of(row, source_icon, p);
-            // A folder's or a source's color: its icon in it, and a mark at the row's start.
-            let mark = row.color.and_then(|c| ui_components::tag_colors::named(&c.name(), p));
-            if let Some(mark) = mark {
-                color = mark;
-                let row = Rect::new((b.min_x() + inset, top), (b.size.width - inset, h));
-                ds::side_mark((layer, ds), row, (mark, ds::SideMark::default()));
-            }
-            let icon_rect = self.icon_rect(i);
-            if let Some(id) = icons.id(icon).or_else(|| icons.id("file")) {
-                draw_icon((layer, icons), (id, icon_rect, color));
-            }
-            if let Some(dot) = link_color(row.marks.link, p) {
-                // At the icon's bottom right, ringed in the row's own color (over the icon).
-                let under = if self.selected.as_ref() == Some(&row.key) {
-                    Some(p.tree_selection)
-                } else if self.hover == Some(Hover::Row(i)) {
-                    Some(p.tree_hover)
-                } else {
-                    None
-                };
-                let half = px(LINK_DOT) / 2.0;
-                let center = kernel::Point::new(
-                    icon_rect.max_x() - half + px(1.0),
-                    icon_rect.max_y() - half + px(1.0),
-                );
-                let behind = [p.sidebar_background, under.unwrap_or(Rgba::TRANSPARENT)];
-                ds::ringed_dot((layer, ds), (center, (LINK_DOT, LINK_RING)), (dot, &behind));
-            }
-            let baseline = centered_baseline(top, h, &metrics);
-            let label_x = (icon_rect.max_x() + px(7.0)).round();
-            let right = clip.max_x() - px(10.0);
-            // The count at the end (in the counts' column), then the name, then as much of the
-            // detail as fits.
-            let mut end = if counts > 0.0 { (right - counts).round() - px(10.0) } else { right };
-            if let Some(count) = row.count {
-                let shaped = text.shape_line(&count.to_string(), &small);
-                let x = (right - shaped.width).round();
-                draw_text(layer, (&shaped, (x, baseline), p.text_muted));
-            }
-            let label_color = match row.kind {
-                RowKind::Error => p.danger,
-                RowKind::Loading | RowKind::Hint => p.text_muted,
-                RowKind::Folder | RowKind::Source => p.text,
-                _ => p.text.with_alpha(0.86),
-            };
-            let label_font = if matches!(row.kind, RowKind::Source | RowKind::Folder) {
-                font.clone().with_weight(Font::SEMIBOLD)
-            } else {
-                font.clone()
-            };
-            // The badges (a console's transaction, production) at the end, before the count.
-            let mid = top + h / 2.0;
-            let mut badged = false;
-            for (on, key, tone) in [
-                (row.marks.transaction, "datasources.badge_tx", ds::Tone::Warning),
-                (row.marks.production, "datasources.badge_production", ds::Tone::Danger),
-            ] {
-                if !on || end - label_x < px(120.0) {
-                    continue;
-                }
-                let label = i18n::t(key);
-                let spec = ds::BadgeSpec { label: &label, x: end, mid, align_right: true, tone };
-                let r = ds::badge(&mut Pen { layer, text, icons, ds }, spec);
-                end = r.min_x() - px(6.0);
-                badged = true;
-            }
-            // Nothing at its end (no count, no badge): its text may reach the end.
-            if row.count.is_none() && !badged {
-                end = right;
-            }
-            let room = (end - label_x).max(0.0);
-            let fitted = ds::ellipsize(text, (&row.label, &label_font), room);
-            let shaped = text.shape_line(&fitted, &label_font);
-            draw_text(layer, (&shaped, (label_x, baseline), label_color));
-            if !row.detail.is_empty() && fitted == row.label {
-                // Its siblings' column, unless that leaves no room (then right after it).
-                let column = label_x + detail_at[i] + px(8.0);
-                let own = label_x + shaped.width + px(8.0);
-                let x = if end - column > px(48.0) { column } else { own };
-                let room = end - x;
-                if room > px(24.0) {
-                    let detail = ds::ellipsize(text, (&row.detail, &small), room);
-                    let shaped = text.shape_line(&detail, &small);
-                    draw_text(layer, (&shaped, (x.round(), baseline), p.text_muted));
-                }
-            }
-        }
-    }
 }
-
-/// A linked entry's dot on its icon's corner, and its ring (logical pixels).
-const LINK_DOT: f32 = 7.0;
-const LINK_RING: f32 = 1.5;
