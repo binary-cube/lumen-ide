@@ -29,7 +29,7 @@ fn the_recordings_are_filtered_and_one_opened() {
     assert_eq!(view.shown().len(), 1);
     view.drawn = vec![(Rect::new((0.0, 100.0), (400.0, 30.0)), 0)];
     match view.click(Point::new(10.0, 110.0)) {
-        Some(ViewerAction::OpenFile { path, .. }) => {
+        Some(ViewerAction::Open(workbench_model::FileOpening { path, .. })) => {
             assert!(path.ends_with("profile-20261119-101500.json"))
         }
         other => panic!("{other:?}"),

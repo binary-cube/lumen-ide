@@ -16,6 +16,7 @@ use ui_components::control::{Control, NOWHERE, Press};
 use ui_components::ds::{self, Check, Tone, radius, space};
 use ui_components::{EdgeScrollbar, Scrollbar, ViewerAction};
 use ui_kit::draw_text;
+use workbench_model::FileOpening;
 
 pub use crate::application::plan_shown::{PlanChoice, Row};
 
@@ -149,7 +150,9 @@ impl PlanList {
             Hit::Show(i, j) => {
                 let file = plan.files.get(i)?;
                 let line = file.occurrences.get(j)?.line;
-                Clicked::Show(ViewerAction::OpenAt { path: file.path.clone(), line })
+                // Browsed: the next place shown takes its group's provisional tab (plan 117).
+                let asked = FileOpening::of(file.path.clone()).at(line, None).provisional();
+                Clicked::Show(ViewerAction::Open(asked))
             }
         })
     }

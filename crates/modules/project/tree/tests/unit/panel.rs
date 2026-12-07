@@ -175,11 +175,10 @@ fn a_file_clicked_or_found_is_opened_where_typed() {
     assert!(panel.edit_key(ViewerKey::Enter));
     assert_eq!(
         panel.take_action(),
-        Some(ToolPanelAction::View(ViewerAction::OpenFile {
-            path: root.join("src/User.php"),
-            line: Some(12),
-            column: Some(1)
-        }))
+        Some(ToolPanelAction::View(ViewerAction::Open(
+            workbench_model::FileOpening::of(root.join("src/User.php"))
+                .written_at(Some(12), Some(1))
+        )))
     );
     // Taken: the search is empty and the file shown in the tree.
     assert!(!panel.search.is_active());
@@ -209,7 +208,7 @@ fn a_new_entry_is_checked_made_and_opened() {
     assert_eq!(panel.selection(), Some(root.join("new.php")));
     assert!(matches!(
         panel.take_action(),
-        Some(ToolPanelAction::View(ViewerAction::OpenFile { path, .. })) if path == root.join("new.php")
+        Some(ToolPanelAction::View(ViewerAction::Open(asked))) if asked.path == root.join("new.php")
     ));
     // Esc gives up another one.
     panel.header_action("new-file");

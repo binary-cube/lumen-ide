@@ -436,14 +436,6 @@ impl Workbench {
                     self.open_panel_menu(tool, entries, at);
                 }
             }
-            ui_workbench::ToolPanelAction::Open { path, line } => {
-                let Some(root) = self.project.as_ref().map(|p| p.root_path().to_path_buf()) else {
-                    return;
-                };
-                let path = root.join(path);
-                let place = crate::workbench::files::place::Place::Line(line as usize);
-                self.open_at(text, (&path, place));
-            }
         }
     }
 

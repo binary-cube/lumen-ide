@@ -123,7 +123,7 @@ impl ChangesList {
         if workbench_model::presence::compare() {
             return self.compare(i);
         }
-        self.path(i).map(|path| ViewerAction::OpenFile { path, line: None, column: None })
+        self.path(i).map(|path| ViewerAction::Open(workbench_model::FileOpening::of(path)))
     }
 
     /// The tree's files: the project's changes.
@@ -307,7 +307,7 @@ impl Viewer for ChangesList {
         }
         let file = |prefix: &str| id.strip_prefix(prefix).and_then(|i| i.parse::<usize>().ok());
         self.pending = if let Some(i) = file(OPEN_FILE) {
-            self.path(i).map(|path| ViewerAction::OpenFile { path, line: None, column: None })
+            self.path(i).map(|path| ViewerAction::Open(workbench_model::FileOpening::of(path)))
         } else if let Some(i) = file(FILE_DIFF) {
             self.compare(i)
         } else if let Some(i) = file(COPY_PATH) {

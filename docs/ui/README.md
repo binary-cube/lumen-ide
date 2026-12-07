@@ -9,7 +9,7 @@ rules in `.claude/rules/ui-components.md` say *which* component to use, these pa
 |---|---|
 | [tokens.md](tokens.md) | The visual language: space, corners, sizes, type, colors by role, elevation, motion |
 | [anatomy.md](anatomy.md) | How a component is made: its spec, its look, its paint, its interaction, its accessibility, its cost, its tests |
-| [interaction.md](interaction.md) | What every part does the same way: focus, keys, the pointer, tooltips, menus, scrolling, modals |
+| [interaction.md](interaction.md) | What every part does the same way: focus, keys, the pointer, opening a file (browsed or kept), tooltips, menus, scrolling, modals |
 | [recipes.md](recipes.md) | Step by step: a new component, an option for one, a module's view, a view and its model, a pane over data, a chart |
 | [components/](components/) | A page per component, by the same template |
 

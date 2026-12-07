@@ -23,6 +23,7 @@ use ui_components::ds::{self, ButtonKind, ButtonSpec, Ctx, radius};
 use ui_components::list_view::ListEvent;
 use ui_components::{Viewer, ViewerAction, ViewerCursor, ViewerKey, ViewerPaint};
 use ui_kit::draw_text;
+use workbench_model::{FileOpening, Opening};
 
 pub use crate::application::sizes::SizesData;
 use crate::application::sizes::{Sizes, SizesMessage};
@@ -63,6 +64,8 @@ const REVEAL: &str = "sizes-reveal";
 pub struct SizesView {
     /// The folder, the measure, the folders gone into ([`Sizes`]).
     sizes: Store<Sizes>,
+    /// The clicks of the press being handled (two keep the file opened).
+    clicks: u32,
     hits: Vec<(Rect, Hit)>,
     hover: Option<Hit>,
     /// The entries: their texts (made when the folder shown changes), how they're drawn,
@@ -169,19 +172,24 @@ impl SizesView {
         self.listed.take(self.sizes.model().node());
     }
 
-    /// What a row asked (a click, ↵): a folder gone into, a file opened.
-    fn opened(&mut self, event: Option<ListEvent<usize>>) -> Option<ViewerAction> {
+    /// What a row asked (a click: the file browsed; ↵: kept): a folder gone into, a file
+    /// opened.
+    fn opened(
+        &mut self,
+        (event, opening): (Option<ListEvent<usize>>, Opening),
+    ) -> Option<ViewerAction> {
         let Some(ListEvent::Opened(i)) = event else { return None };
-        self.open(i)
+        self.open(i, opening)
     }
 
-    /// Entry `i` gone into (a folder), or opened (a file).
-    fn open(&mut self, i: usize) -> Option<ViewerAction> {
+    /// Entry `i` gone into (a folder), or opened (a file) as `opening` says: a click browses
+    /// it in its group's provisional tab (plan 117), ↵ keeps it.
+    fn open(&mut self, i: usize, opening: Opening) -> Option<ViewerAction> {
         if self.enter(i) {
             return None;
         }
         let (path, false) = self.path_of(i)? else { return None };
-        Some(ViewerAction::OpenFile { path, line: None, column: None })
+        Some(ViewerAction::Open(FileOpening::of(path).opening(opening)))
     }
 
     /// The row at `p` in the list, as drawn last.
@@ -322,7 +330,7 @@ impl Viewer for SizesView {
         match id {
             LOCATE => self.locate(path),
             OPEN if !dir => {
-                self.pending = Some(ViewerAction::OpenFile { path, line: None, column: None });
+                self.pending = Some(ViewerAction::Open(workbench_model::FileOpening::of(path)));
             }
             REVEAL => {
                 let job = ui_components::WithHost::once(move |host| {
@@ -367,6 +375,14 @@ impl Viewer for SizesView {
         Some(rows)
     }
 
+    /// A press, `clicks` in a row: a click, a file under it browsed once and kept by two.
+    fn press(&mut self, p: Point, clicks: u32) -> Option<ViewerAction> {
+        self.clicks = clicks;
+        let action = self.click(p);
+        self.clicks = 1;
+        action
+    }
+
     fn click(&mut self, p: Point) -> Option<ViewerAction> {
         // Its controls first: the list's scrollbar is held or jumped to.
         if self.with_controls(|c, parts| c.press(parts, p, 1)).is_some() {
@@ -381,13 +397,13 @@ impl Viewer for SizesView {
         if self.list_at.contains(p) {
             let source = entries((&self.listed, &self.colors), (self.under, self.hover));
             let event = self.list.0.click(p, &source);
-            return self.opened(event);
+            return self.opened((event, Opening::of_clicks(self.clicks)));
         }
         match self.hit(p)? {
             Hit::Refresh => self.measure(),
             Hit::Crumb(depth) => self.up(depth),
             // A folder gone into; a file opened.
-            Hit::Slice(i) => return self.open(i),
+            Hit::Slice(i) => return self.open(i, Opening::of_clicks(self.clicks)),
         }
         None
     }

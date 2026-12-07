@@ -484,11 +484,10 @@ impl Inner {
                         let at = place.unwrap_or_else(|| {
                             TextPosition::of(&request.document, statement.range.start)
                         });
-                        line = line.with_link(ViewerAction::OpenFile {
-                            path: file,
-                            line: Some(at.line as u32 + 1),
-                            column: Some(at.column as u32 + 1),
-                        });
+                        line = line.with_link(ViewerAction::Open(
+                            workbench_model::FileOpening::of(file)
+                                .at(at.line as u32, Some(at.column as u32)),
+                        ));
                     }
                     self.log.push(line);
                     if !request.detached {

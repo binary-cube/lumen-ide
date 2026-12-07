@@ -462,19 +462,6 @@ impl EditorHost for Workbench {
         true
     }
 
-    fn open_file(&mut self, path: &Path) -> bool {
-        match Workbench::open_file(self, path) {
-            Ok(()) => {
-                self.move_focus(Focus::Editor);
-                true
-            }
-            Err(e) => {
-                tracing::warn!(path = %path.display(), error = %e, "can't open");
-                false
-            }
-        }
-    }
-
     fn open(&mut self, asked: workbench_model::FileOpening) -> bool {
         use crate::workbench::files::browsing::Ready;
         use crate::workbench::files::place::Place;

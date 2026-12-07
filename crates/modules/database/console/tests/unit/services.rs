@@ -190,7 +190,7 @@ fn a_node_s_menu_opens_renames_and_deletes_its_console() {
     assert!(services.command(console, "open"));
     assert_eq!(
         services.take_action(),
-        Some(ViewerAction::OpenFile { path: spec.path(consoles.root()), line: None, column: None })
+        Some(ViewerAction::Open(workbench_model::FileOpening::of(spec.path(consoles.root()))))
     );
     assert!(services.command(console, "rename"));
     assert!(matches!(services.take_action(), Some(ui_components::ViewerAction::WithHost(_))));
@@ -230,7 +230,7 @@ fn an_attached_file_s_session_opens_and_detaches() {
     assert!(services.command(node, "open"));
     assert_eq!(
         services.take_action(),
-        Some(ViewerAction::OpenFile { path: path.clone(), line: None, column: None })
+        Some(ViewerAction::Open(workbench_model::FileOpening::of(path.clone())))
     );
     assert!(services.command(node, "detach"));
     assert!(consoles.attached_of(&path).is_none());

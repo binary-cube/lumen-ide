@@ -2,7 +2,8 @@
 //! being typed): ↑ ↓, Home / End, Page Up / Down, → / ← unfolding and folding a folder (or
 //! going up to it), ↵ opening a diagram (its tab then has the keyboard) or folding a folder —
 //! the shared `TreeView`'s (letters jumping to a name, the filter: its own too). The row chosen is kept by its
-//! path (a listing again keeps it).
+//! path (a listing again keeps it). A diagram rested on is shown in its group's provisional
+//! tab, the keys staying here (plan 117).
 
 use std::path::{Path, PathBuf};
 
@@ -12,6 +13,20 @@ use ui_components::{ToolPanelAction, ViewerKey, row_keys};
 use super::DiagramsPanel;
 
 impl DiagramsPanel {
+    /// A diagram chosen from the keys and rested on: a glance at it (once the action waiting
+    /// before it was taken; a folder shows nothing).
+    pub(super) fn glance_rested(&mut self) {
+        if self.action.is_some() {
+            return;
+        }
+        let Some(path) = self.tree.take_rested() else { return };
+        let diagram = self.entries.iter().any(|e| e.path == path && !e.is_dir);
+        if diagram {
+            let asked = workbench_model::FileOpening::of(path).glance();
+            self.action = Some(ToolPanelAction::View(ui_components::ViewerAction::Open(asked)));
+        }
+    }
+
     /// A key on the rows: `true` if it moved or opened something (an end reached on a row key
     /// is taken all the same).
     pub(super) fn row_key(&mut self, key: ViewerKey) -> bool {
@@ -23,7 +38,8 @@ impl DiagramsPanel {
                 true
             }
             Some(ListEvent::Opened(path)) => {
-                self.action = Some(ToolPanelAction::Open { path, line: 0 });
+                let asked = workbench_model::FileOpening::of(path);
+                self.action = Some(ToolPanelAction::View(ui_components::ViewerAction::Open(asked)));
                 true
             }
             Some(_) => true,

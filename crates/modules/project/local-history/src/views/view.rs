@@ -230,7 +230,7 @@ impl HistoryView {
         let data = self.data.clone()?;
         // Nobody shows comparisons: the file itself, rather than a click that does nothing.
         if !workbench_model::presence::compare() {
-            return Some(ViewerAction::OpenFile { path: data.file, line: None, column: None });
+            return Some(ViewerAction::Open(workbench_model::FileOpening::of(data.file)));
         }
         let at = self.revisions.get(i)?.at;
         // Read in the background: the version and the file may be large.

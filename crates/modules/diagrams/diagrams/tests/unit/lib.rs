@@ -39,14 +39,8 @@ fn view() -> DiagramView {
 #[test]
 fn members_open_their_code_and_the_focus_its_declaration() {
     let mut v = view();
-    assert_eq!(
-        v.activate(Hit::Member(0, 0)),
-        Some(ViewerAction::OpenAt { path: "/p/Repo.php".into(), line: 9 })
-    );
-    assert_eq!(
-        v.activate(Hit::Card(0)),
-        Some(ViewerAction::OpenAt { path: "/p/Repo.php".into(), line: 4 })
-    );
+    assert_eq!(v.activate(Hit::Member(0, 0)), Some(browse("/p/Repo.php".into(), 9)));
+    assert_eq!(v.activate(Hit::Card(0)), Some(browse("/p/Repo.php".into(), 4)));
 }
 
 #[test]
@@ -68,7 +62,7 @@ fn a_click_acts_on_release_but_a_drag_pans() {
     v.hits = vec![(Rect::new((0.0, 0.0), (50.0, 20.0)), Hit::Member(0, 0))];
     v.click(Point::new(10.0, 10.0));
     assert!(v.release());
-    assert!(matches!(v.take_action(), Some(ViewerAction::OpenAt { line: 9, .. })));
+    assert_eq!(v.take_action(), Some(browse("/p/Repo.php".into(), 9)));
     v.click(Point::new(10.0, 10.0));
     assert!(v.drag(Point::new(60.0, 10.0)));
     v.release();

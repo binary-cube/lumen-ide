@@ -30,15 +30,13 @@ impl SearchView {
                 self.done = true;
                 let path = root.join(&hit.path);
                 self.action = Some(match *self.search.model().place.get() {
-                    // As written (1-based), the column too.
-                    Some((line, column)) => ViewerAction::OpenFile {
-                        path,
-                        line: Some(line + 1),
-                        column: Some(column + 1),
-                    },
+                    // The place searched for (0-based), the column too.
+                    Some((line, column)) => ViewerAction::Open(
+                        workbench_model::FileOpening::of(path).at(line, Some(column)),
+                    ),
                     None => {
                         let line = focus_line(&hit, self.panel.input.text()).0;
-                        ViewerAction::OpenAt { path, line }
+                        ViewerAction::Open(workbench_model::FileOpening::of(path).at(line, None))
                     }
                 });
             }
@@ -46,11 +44,8 @@ impl SearchView {
                 let Some(file) = self.panel.named(i).map(|f| f.path.clone()) else { return };
                 self.remember();
                 self.done = true;
-                self.action = Some(ViewerAction::OpenFile {
-                    path: root.join(file),
-                    line: None,
-                    column: None,
-                });
+                self.action =
+                    Some(ViewerAction::Open(workbench_model::FileOpening::of(root.join(file))));
             }
             ProjectSearchAction::OpenFolder(i) => {
                 let Some(folder) = self.panel.folder(i).map(|f| f.path.clone()) else { return };

@@ -3,6 +3,11 @@ use diagram_files_infra::list;
 use render_api::Scene;
 use text_layout::TextSystem;
 
+/// What asking for `asked` looks like from the window.
+fn opened(asked: FileOpening) -> ToolPanelAction {
+    ToolPanelAction::View(ViewerAction::Open(asked))
+}
+
 pub(super) fn folder() -> kernel::Scratch {
     let dir = std::env::temp_dir()
         .join(format!("diagrams-window-{}", kernel::id::uuid_text(kernel::id::new_uuid())));
@@ -94,10 +99,12 @@ fn a_diagram_opens_and_a_folder_folds() {
         panel.drawn_rows().iter().find(|(_, at)| *at == i).map(|(r, _)| r.center())
     };
     let arch = row(&panel, "arch.drawio").unwrap();
-    assert_eq!(
-        panel.click(arch),
-        Some(ToolPanelAction::Open { path: dir.join("arch.drawio"), line: 0 })
-    );
+    // One click browses it (its group's provisional tab), two keep it.
+    let browsed = FileOpening::of(dir.join("arch.drawio")).provisional();
+    assert_eq!(panel.click(arch), Some(opened(browsed)));
+    assert_eq!(panel.press(arch, 2), None);
+    assert!(panel.release());
+    assert_eq!(panel.take_action(), Some(opened(FileOpening::of(dir.join("arch.drawio")))));
     let flows = row(&panel, "Flows").unwrap();
     assert_eq!(panel.click(flows), None);
     paint(&mut panel);
@@ -155,7 +162,10 @@ fn new_diagrams_and_folders_from_the_header() {
     assert!(folder.ends_with("New folder"));
     panel.header_action("new-diagram");
     settle_until(&mut panel, |p| p.action.is_some());
-    let Some(ToolPanelAction::Open { path, .. }) = panel.take_action() else { panic!("opened") };
+    let Some(ToolPanelAction::View(ViewerAction::Open(asked))) = panel.take_action() else {
+        panic!("opened")
+    };
+    let path = asked.path;
     assert_eq!(path, folder.join("Untitled.drawio"), "in the folder made last");
     assert!(path.exists());
     assert!(panel.entries.iter().any(|e| e.path == path), "listed");
@@ -243,10 +253,8 @@ fn a_diagram_is_dragged_into_a_folder() {
     let arch = row(&panel, "arch.drawio");
     assert_eq!(panel.press(arch, 1), None, "nothing on the press");
     assert!(panel.release());
-    assert_eq!(
-        panel.take_action(),
-        Some(ToolPanelAction::Open { path: dir.join("arch.drawio"), line: 0 })
-    );
+    let browsed = FileOpening::of(dir.join("arch.drawio")).provisional();
+    assert_eq!(panel.take_action(), Some(opened(browsed)));
     // Over its own folder: nowhere to go.
     panel.press(arch, 1);
     assert!(!panel.drag(Point::new(arch.x + 2.0, arch.y)), "a few pixels aren't a drag");

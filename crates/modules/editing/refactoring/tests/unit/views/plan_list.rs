@@ -76,3 +76,16 @@ fn the_wheel_scrolls_a_long_list() {
     list.scroll(1e6);
     assert_eq!(list.offset(), list.max_scroll);
 }
+
+/// A place's line clicked is shown in its group's provisional tab: the next one clicked takes
+/// its place, no tab left behind for each.
+#[test]
+fn a_place_clicked_is_browsed() {
+    let plan = plan_of(3);
+    let mut list = PlanList::default();
+    paint(&mut list, &plan, Rect::new((0.0, 0.0), (400.0, 200.0)));
+    let (at, _) = *list.hits.iter().find(|(_, hit)| *hit == Hit::Show(0, 2)).expect("drawn");
+    let Some(Clicked::Show(action)) = list.click(&plan, at.center()) else { panic!("shown") };
+    let asked = FileOpening::of("/p/a.php").at(2, None).provisional();
+    assert_eq!(action, ViewerAction::Open(asked));
+}

@@ -69,9 +69,9 @@ impl MarkdownViewer {
                 self.dirty = true;
                 None
             }
-            Hit::Line(line) => {
-                Some(ViewerAction::OpenAt { path: self.path.clone(), line: line as u32 })
-            }
+            Hit::Line(line) => Some(ViewerAction::Open(
+                workbench_model::FileOpening::of(self.path.clone()).at(line as u32, None),
+            )),
             Hit::Diagram(index) => self.open_diagram(index),
         }
     }

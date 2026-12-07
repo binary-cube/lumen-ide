@@ -174,6 +174,8 @@ pub struct ChangedFiles {
     /// Made-up files shown without a project (snapshots).
     #[cfg(feature = "snapshot")]
     sample: bool,
+    /// The clicks of the press being handled (two keep the file opened).
+    clicks: u32,
 }
 
 impl Default for ChangedFiles {
@@ -213,6 +215,7 @@ impl Default for ChangedFiles {
             action: None,
             #[cfg(feature = "snapshot")]
             sample: false,
+            clicks: 1,
         }
     }
 }
@@ -519,6 +522,14 @@ impl Viewer for ChangedFiles {
         self.scroll != before
     }
 
+    /// A press, `clicks` in a row: a click, a file under it browsed once and kept by two.
+    fn press(&mut self, p: Point, clicks: u32) -> Option<ViewerAction> {
+        self.clicks = clicks;
+        let action = self.click(p);
+        self.clicks = 1;
+        action
+    }
+
     fn click(&mut self, p: Point) -> Option<ViewerAction> {
         // Its controls first: the calendar (a press outside closes it), the search (its ×,
         // or the keys to it; a click elsewhere takes them back), the scrollbar's thumb.
@@ -550,11 +561,11 @@ impl Viewer for ChangedFiles {
         }
         let i = self.row_at(p)?;
         let root = self.project.and_then(crate::session::session)?.saved.local.clone();
-        Some(ViewerAction::OpenFile {
-            path: root.join(&self.rows[i].path),
-            line: None,
-            column: None,
-        })
+        // Browsed: the next row clicked takes its group's provisional tab; two clicks keep
+        // it (plan 117).
+        let path = root.join(&self.rows[i].path);
+        let opening = workbench_model::Opening::of_clicks(self.clicks);
+        Some(ViewerAction::Open(workbench_model::FileOpening::of(path).opening(opening)))
     }
 
     fn drag(&mut self, p: Point) -> bool {

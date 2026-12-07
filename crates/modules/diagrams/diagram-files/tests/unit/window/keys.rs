@@ -42,7 +42,9 @@ fn the_diagrams_move_with_the_keys() {
     assert!(panel.edit_key(ViewerKey::Enter));
     assert_eq!(
         panel.take_action(),
-        Some(ToolPanelAction::Open { path: dir.join("arch.drawio"), line: 0 })
+        Some(ToolPanelAction::View(ui_components::ViewerAction::Open(
+            workbench_model::FileOpening::of(dir.join("arch.drawio"))
+        )))
     );
     assert!(!panel.keeps_keyboard(), "its tab takes the keys");
     // A name typed: the keys are its field's, the rows stay.
@@ -53,4 +55,34 @@ fn the_diagrams_move_with_the_keys() {
     panel.tree.list_mut().cursor_mut().follow_focus(false);
     let path = panel.tree.list().chosen().cloned().expect("a row chosen");
     assert!(panel.tree.list().cursor().highlight(&path).is_some_and(|h| h.inactive));
+}
+
+/// A diagram chosen with the keys is shown at once (in its group's provisional tab), the keys
+/// staying in the window; a folder shows nothing.
+#[test]
+fn a_diagram_rested_on_is_browsed() {
+    let dir = folder();
+    let mut panel = DiagramsPanel::default();
+    panel.show(dir.to_path_buf());
+    paint(&mut panel);
+    settle(&mut panel);
+    paint(&mut panel);
+    let clock = kernel::time::TestClock::stopped();
+    let mut chosen = Vec::new();
+    for _ in 0..panel.entries.len() {
+        assert!(panel.row_key(ViewerKey::Down));
+        panel.poll();
+        chosen.push(panel.take_action());
+        clock.advance(ui_components::list_view::REST_AFTER);
+    }
+    let glances: Vec<_> = chosen.into_iter().flatten().collect();
+    let diagrams = panel.entries.iter().filter(|e| !e.is_dir);
+    let expected: Vec<_> = diagrams
+        .map(|e| {
+            ToolPanelAction::View(ui_components::ViewerAction::Open(
+                workbench_model::FileOpening::of(e.path.clone()).glance(),
+            ))
+        })
+        .collect();
+    assert_eq!(glances, expected, "each diagram once, no folder");
 }

@@ -126,10 +126,10 @@ fn on_row(view: &SizesView, n: usize) -> Point {
 }
 
 /// The shared list draws the entries: a bar of each one's part in one column, its swatch
-/// before its icon; ↓ ↵ go into a folder, ⌫ back up; a click on a file opens it.
+/// before its icon; ↓ ↵ go into a folder, ⌫ back up; a click on a file browses it.
 #[test]
 fn the_entries_are_the_shared_list_and_answer_the_keys() {
-    let (mut view, _scratch) = measured(3);
+    let (mut view, scratch) = measured(3);
     let bars: Vec<Rect> = view
         .list
         .0
@@ -150,7 +150,16 @@ fn the_entries_are_the_shared_list_and_answer_the_keys() {
     painted(&mut view);
     let note = view.node().unwrap().children.iter().position(|c| c.name == "note.txt").unwrap();
     let action = view.click(on_row(&view, note));
-    assert!(matches!(action, Some(ViewerAction::OpenFile { .. })), "{action:?}");
+    let browsed =
+        workbench_model::FileOpening::of(scratch.path().join("root/note.txt")).provisional();
+    assert_eq!(action, Some(ViewerAction::Open(browsed)), "a click browses it");
+    let kept = workbench_model::FileOpening::of(scratch.path().join("root/note.txt"));
+    // As its tab hands it a double click.
+    let mods = ui_components::PressMods::default();
+    let at = on_row(&view, note);
+    let pointing = ui_components::Viewer::pointing_mut(&mut view).unwrap();
+    let action = pointing.pointer_down(at, 2, mods);
+    assert_eq!(action, Some(ViewerAction::Open(kept)), "two keep it");
 }
 
 /// A letter typed on the rows chooses the next entry whose name starts with it; one that

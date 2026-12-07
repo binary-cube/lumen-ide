@@ -222,16 +222,17 @@ pub trait EditorHost {
         let _ = range;
         false
     }
-    /// Opens file `path` in a tab of the editor (activated if it's open). `false`: it
-    /// couldn't be (or a host without an editor).
+    /// Opens file `path` in a tab of the editor, kept (activated if it's open): a shorthand
+    /// for [`Self::open`]. `false`: it couldn't be (or a host without an editor).
     fn open_file(&mut self, path: &Path) -> bool {
-        let _ = path;
-        false
+        self.open(crate::FileOpening::of(path))
     }
     /// A file opened as `asked` says (browsed in its group's provisional tab, or kept), at
-    /// its place. `false`: it couldn't be (or a host without an editor).
+    /// its place: the one way a file is opened. `false`: it couldn't be (or a host without
+    /// an editor).
     fn open(&mut self, asked: crate::FileOpening) -> bool {
-        self.open_file(&asked.path)
+        let _ = asked;
+        false
     }
     /// File `path` opened, its view given `data` (what it's asked to show).
     fn open_file_with(&mut self, path: &std::path::Path, data: &dyn std::any::Any) -> bool {

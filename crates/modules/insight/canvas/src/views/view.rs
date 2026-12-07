@@ -165,18 +165,19 @@ impl Viewer for Canvas {
                 self.builder.request(path, None);
                 None
             }
-            Hit::FocusHeader => Some(ViewerAction::OpenAt {
-                path: graph.files[graph.focus].absolute.clone(),
-                line: 0,
-            }),
+            Hit::FocusHeader => Some(ViewerAction::Open(
+                workbench_model::FileOpening::of(graph.files[graph.focus].absolute.clone())
+                    .at(0, None),
+            )),
             Hit::Symbol(i) => {
                 self.selected = Some(i);
                 self.relayout();
                 None
             }
-            Hit::Open { line } => {
-                Some(ViewerAction::OpenAt { path: graph.files[graph.focus].absolute.clone(), line })
-            }
+            Hit::Open { line } => Some(ViewerAction::Open(
+                workbench_model::FileOpening::of(graph.files[graph.focus].absolute.clone())
+                    .at(line, None),
+            )),
         }
     }
 

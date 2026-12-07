@@ -11,6 +11,16 @@ impl ui_components::InTab for SizesView {
 }
 
 impl ui_components::Pointing for SizesView {
+    /// A press in its tab, `clicks` in a row: the press's (two keep a file opened).
+    fn pointer_down(
+        &mut self,
+        p: Point,
+        clicks: u32,
+        _mods: ui_components::PressMods,
+    ) -> Option<ViewerAction> {
+        ui_components::Viewer::press(self, p, clicks)
+    }
+
     fn tooltip_at(&self, p: Point) -> Option<ui_components::Tip> {
         if self.ring_at.contains(p) {
             return Control::tooltip(&self.chart, p);
@@ -61,7 +71,7 @@ impl ui_components::TextEditing for SizesView {
         let source = entries((&self.listed, &self.colors), (self.under, self.hover));
         let event = self.list.0.key(key, &source);
         let taken = event.is_some();
-        if let Some(action) = self.opened(event) {
+        if let Some(action) = self.opened((event, workbench_model::Opening::Kept)) {
             self.pending = Some(action);
         }
         // At an end: taken all the same (never the tab's hidden document's).

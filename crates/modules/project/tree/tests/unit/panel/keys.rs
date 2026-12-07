@@ -56,7 +56,7 @@ fn the_rows_move_with_the_keys() {
     assert!(key(&mut panel, ViewerKey::Enter));
     let opened = panel.take_action();
     assert!(
-        matches!(&opened, Some(ToolPanelAction::View(ui_components::ViewerAction::OpenFile { path, .. })) if path.ends_with("index.php")),
+        matches!(&opened, Some(ToolPanelAction::View(ui_components::ViewerAction::Open(asked))) if asked.path.ends_with("index.php")),
         "{opened:?}"
     );
     // A new entry's field open: ← → are the field's, the rows stay.

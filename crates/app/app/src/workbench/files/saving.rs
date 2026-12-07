@@ -5,8 +5,9 @@ use super::*;
 impl Workbench {
     /// Saves the tab to its path or to `path` (Save As).
     pub fn save_tab(&mut self, i: usize, path: Option<PathBuf>) -> io::Result<()> {
-        // Saved elsewhere (Save As): kept (plan 117).
-        if path.is_some() {
+        // Saved elsewhere (Save As), or changed (an edit saved before the poll that keeps a
+        // changed tab came): kept (plan 117).
+        if path.is_some() || self.tabs.get(i).is_some_and(Tab::is_dirty) {
             self.keep_tab(i);
         }
         let tab = &mut self.tabs[i];
@@ -177,9 +178,8 @@ impl Workbench {
         self.drop_empty_group();
     }
 
-    /// What a tab closed (or replaced by a file browsed) leaves: kept for "Reopen Closed
-    /// Tab", its document forgotten by the worker (an unsaved one's symbols by the index), its
-    /// hint and its tint let go.
+    /// A tab closed: its path kept for "Reopen Closed Tab", then released
+    /// ([`Self::release_tab`]).
     pub(in crate::workbench) fn let_go_of_tab(&mut self, tab: Tab) {
         // For "Reopen Closed Tab" (⌘⇧T).
         if let Some(path) = tab.doc.path().filter(|_| tab.untitled.is_none()) {
@@ -189,6 +189,13 @@ impl Workbench {
                 self.data.closed.remove(0);
             }
         }
+        self.release_tab(tab);
+    }
+
+    /// What a tab let go holds, released: the worker forgets its document (an unsaved one's
+    /// symbols the index), its hint and its tint go. A provisional tab a file browsed took
+    /// the place of goes this way only: browsing never fills "Reopen Closed Tab".
+    pub(in crate::workbench) fn release_tab(&mut self, tab: Tab) {
         if let Some(worker) = &self.worker {
             worker.forget(tab.doc.id());
         }

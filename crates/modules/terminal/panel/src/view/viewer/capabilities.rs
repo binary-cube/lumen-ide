@@ -32,7 +32,7 @@ impl ui_components::Pointing for TerminalView {
         Some(match self.link_under(p)?.2 {
             TerminalLink::Url(url) => ViewerAction::OpenLink(url),
             TerminalLink::File { path, line, column } => {
-                ViewerAction::OpenFile { path, line, column }
+                ViewerAction::Open(workbench_model::FileOpening::of(path).written_at(line, column))
             }
         })
     }

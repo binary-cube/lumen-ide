@@ -24,16 +24,6 @@ impl Workbench {
                 MouseResult::OpenUrl(link)
             }
             ViewerAction::OpenLink(link) => MouseResult::Open(PathBuf::from(link)),
-            ViewerAction::OpenAt { path, line } => {
-                self.focus_code_group();
-                let place = crate::workbench::files::place::Place::Line(line as usize);
-                self.open_at(text, (&path, place));
-                MouseResult::Redraw
-            }
-            ViewerAction::OpenFile { path, line, column } => {
-                self.focus_code_group();
-                self.open_file_at(text, (&path, line), column)
-            }
             ViewerAction::Open(asked) => {
                 self.focus_code_group();
                 self.open_asked(text, asked)

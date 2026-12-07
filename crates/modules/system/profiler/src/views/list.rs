@@ -215,7 +215,7 @@ impl Viewer for RecordingsView {
             return None;
         }
         let path = self.path_of(self.row_at(p)?)?;
-        Some(ViewerAction::OpenFile { path, line: None, column: None })
+        Some(ViewerAction::Open(workbench_model::FileOpening::of(path)))
     }
 
     fn hover(&mut self, p: Point) -> bool {
@@ -267,7 +267,7 @@ impl Viewer for RecordingsView {
         let Some(path) = self.menu_on.take() else { return false };
         match id {
             "open" => {
-                self.action = Some(ViewerAction::OpenFile { path, line: None, column: None });
+                self.action = Some(ViewerAction::Open(workbench_model::FileOpening::of(path)));
             }
             "summary" => self.copy_summary(path),
             "reveal" => self.action = Some(ViewerAction::Request(AppRequest::Reveal(path))),

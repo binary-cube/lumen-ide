@@ -1,7 +1,9 @@
 //! How the structure panel's parts are drawn.
 
 use crate::*;
+use ui_components::ViewerAction;
 use ui_components::ds::Pen;
+use workbench_model::FileOpening;
 
 impl StructurePanel {
     /// "At cursor": the declaration's header (wrapped, colored) and its meta line, or
@@ -118,8 +120,9 @@ impl StructurePanel {
         let (ctx, p) = (&s.ctx, s.ctx.palette);
         let px = |v: f32| ctx.px(v);
         let card = Rect::new((s.x0, y), (s.width, px(32.0)));
-        let hovered =
-            self.target(card, ToolPanelAction::Open { path: usage.path.clone(), line: usage.line });
+        // The usage's place, kept (asked for itself), its path from the project's root.
+        let asked = FileOpening::of(self.root.join(&usage.path)).at(usage.line, None);
+        let hovered = self.target(card, ToolPanelAction::View(ViewerAction::Open(asked)));
         let fill = if hovered { 0.07 } else { 0.04 };
         layer.quad(Quad::filled(card, p.text.with_alpha(fill)).rounded(px(ds::radius::SM)));
         let line = text.shape_line(&format!(":{}", usage.line + 1), &s.code);

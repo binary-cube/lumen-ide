@@ -21,3 +21,13 @@ fn clicks_say_how_a_row_opens() {
     assert_eq!(Opening::of_clicks(2), Opening::Kept);
     assert_eq!(Opening::of_clicks(3), Opening::Kept);
 }
+
+/// A place as written (1-based) is kept 0-based; none written, none asked.
+#[test]
+fn a_place_as_written_counts_from_one() {
+    let at = |line, column| FileOpening::of("/p/a.php").written_at(line, column).place;
+    assert_eq!(at(Some(12), Some(5)), Some((11, Some(4))));
+    assert_eq!(at(Some(12), None), Some((11, None)));
+    assert_eq!(at(Some(0), Some(0)), Some((0, Some(0))), "0 is the first");
+    assert_eq!(at(None, Some(5)), None);
+}

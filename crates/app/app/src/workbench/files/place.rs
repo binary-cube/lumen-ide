@@ -85,10 +85,18 @@ impl Workbench {
     }
 
     /// The place a file's reading kept, gone to now its tab is here (needs the text system:
-    /// before a frame).
+    /// before a frame). A file browsed (its tab provisional) leaves the keys where the
+    /// browsing goes on, as it did when it was asked.
     pub(in crate::workbench) fn go_to_pending_place(&mut self, text: &mut TextSystem) {
-        if let Some((path, place)) = self.pending_place.take() {
-            self.open_at(text, (&path, place));
+        let Some((path, place)) = self.pending_place.take() else { return };
+        let keys = self.focus;
+        let browsed = self.tabs.iter().any(|t| {
+            t.doc.path() == Some(path.as_path())
+                && t.keeping == crate::workbench::tab::keeping::Keeping::Provisional
+        });
+        self.open_at(text, (&path, place));
+        if browsed {
+            self.move_focus(keys);
         }
     }
 }

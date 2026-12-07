@@ -43,7 +43,11 @@ impl Workbench {
             return Ready::Skip;
         }
         let Ok(path) = self.ports.disk.canonical(&asked.path).map(simplify_path) else {
-            // Not on disk (a remote file still to be brought): kept, as an open of it is.
+            // Not on disk (a remote file still to be brought): a glance brings nothing (no
+            // download, no tab, the keys left in the list); otherwise kept, as an open of it is.
+            if asked.glance {
+                return Ready::Skip;
+            }
             return Ready::Open { browsed: None };
         };
         if on {
@@ -115,7 +119,7 @@ impl Workbench {
             Placement::Replace(i) => {
                 let old = std::mem::replace(&mut self.tabs[i], tab);
                 self.active = i;
-                self.let_go_of_tab(old);
+                self.release_tab(old);
             }
             Placement::Insert => {
                 self.tabs.insert((self.active + 1).min(self.tabs.len()), tab);

@@ -258,7 +258,7 @@ impl Viewer for ResponseView {
             "open" => self
                 .outcome()
                 .and_then(|o| o.saved.clone())
-                .map(|path| ViewerAction::OpenFile { path, line: None, column: None }),
+                .map(|path| ViewerAction::Open(workbench_model::FileOpening::of(path))),
             // The body as it came (not as shown: cut, indented), read on a worker.
             "copy-body" => {
                 let Some(outcome) = self.outcome().cloned() else { return false };

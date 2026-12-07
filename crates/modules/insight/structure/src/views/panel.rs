@@ -62,6 +62,8 @@ pub struct StructurePanel {
     pub(crate) titles: Memo<String, Titles>,
     /// The project's queries (its files, where a declaration is used).
     pub(crate) queries: Option<Arc<dyn workbench_model::ProjectQueries>>,
+    /// The project's root, kept with its queries: a usage's path (relative) made whole.
+    pub(crate) root: std::path::PathBuf,
     /// The usages of the declaration at the cursor, searched in the background.
     pub(crate) finder: usages::Usages,
     pub(crate) waker: Option<Arc<dyn Fn() + Send + Sync>>,
@@ -264,6 +266,7 @@ impl ToolPanel for StructurePanel {
     fn set_data(&mut self, data: &dyn std::any::Any) {
         if let Some(view) = data.downcast_ref::<workbench_model::ProjectView>() {
             self.queries.clone_from(&view.queries);
+            self.root = self.queries.as_ref().map(|q| q.root()).unwrap_or_default();
         }
     }
 

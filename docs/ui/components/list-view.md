@@ -52,6 +52,7 @@ keys and the mouse read no look).
 | `ListLook::active_guide` | on | a tree's chosen row's folder's guide drawn stronger (`indent_guide_active`) |
 | `ListLook::reorder` | off | a row dragged may go before or after another (`DropInto::Before` / `After`: a folder's top or bottom quarter, a leaf's half; never after an open folder — that's into it), an accent line between the rows at the row's depth; for owners that keep an order of their own |
 | `ListLook::spring_open` | `None` | a closed folder held under a drag opens by itself after this long (`SPRING_OPEN`, 600 ms, the usual); `next_frame` asks for the frame it's due at |
+| `ListLook::rest_after` | `None` | a row chosen by the keys is told once the keys rest on it (`take_rested`, on `ListView` and `TreeView`): at once after a quiet moment this long, otherwise this long after the last key, so only the last of a quick run is told (`REST_AFTER`, 120 ms, the usual); a press forgets it, `next_frame` asks for the frame it's due at. A list of files uses it to show the file rested on (below) |
 | `ListLook::header_height` | 28 (`HEADER_HEIGHT`) | a title's height in every list, whatever its rows': while the same as the rows', a row's place is a multiple (nothing kept); when not, the rows' tops are summed once for the rows shown and found by halves |
 | `ListLook::label_room` | `None` | the label's room a row's decorations leave at least (logical pixels): one that would take more isn't drawn, nor those after it — a folder's mark and note yield to its name (the project tree: 90) |
 | `ListLook::bar_hides` | off | the scrollbar shown only while it scrolls or the mouse is near it |
@@ -95,6 +96,35 @@ keys and the mouse read no look).
   `Renamed { key, name }` (the owner checks the name and renames), `Created { under, name,
   folder }` (the same, for a new row).
 - `offset` / `scroll_to`, `key_at(p)`, `drawn()` (the rows drawn last), `icon_at(p)` / `icons_drawn()` (a row's icon under the mouse and where: a tooltip's anchor), `decoration_at(p)` / `decorations_drawn()` (a decoration under the mouse: its row, which, where), `on_bar(p)`, `cut_at(p)` (a label cut short under the mouse: its row and where — its whole text in a tooltip), `after_at(p)` (the icon after a label), `set_drop_target(key)` (lit from elsewhere: a file dragged from another window), `select_also(keys)` (more rows chosen at once: ⌘A over what's shown; with `clear_selection` and `choose`, what an owner keeping the choice itself tells the list when it changes), `reveal(n)` (a row its owner moved to by its own keys, scrolled into view); `reveal_later(n)` the same once the rows are laid out at the next paint: rows listed anew), `set_opacity(o)` (the list drawn at its owner's opacity: a panel appearing; what it drew is faded once drawn, `render_api::Scene::fade_since`), `appear_rows(now)` / `rows_appearing(now)` (a new list's rows appearing one after another, `anim::Stagger`; frames wanted while they do); a field naming a row: `begin_edit` (all selected) or `begin_edit_with(key, field)` (prepared by its owner: a file's stem selected), `NewItem::hint` (what an empty new row's field says), `set_edit_error(true)` (a name refused as typed: the field's edge in the danger color, until the edit ends); a view routing presses by its parts takes the list's scrollbar as the part `control::ListBar`.
+
+## A list of files: browsed, kept
+
+A list whose rows are files (the project tree, the diagrams, a refactoring's places) opens
+them as [interaction](../interaction.md#opening-a-file) says: a click asks for the file
+provisional, a double click or ↵ kept, a row rested on from the keys a glance. The list
+only gives the events; its owner asks the app:
+
+```rust
+// The look: the rows rested on are told.
+let look = ListLook { rest_after: Some(list_view::REST_AFTER), ..ListLook::default() };
+
+// press: the clicks kept for the click that follows
+self.clicks = clicks;
+// a click (Opened): one browses, two keep
+let asked = FileOpening::of(path).opening(Opening::of_clicks(self.clicks));
+// ↵ (Opened from the keys): kept
+let asked = FileOpening::of(path);
+// poll: a file rested on, once no other action is waiting (a folder shows nothing)
+if self.action.is_none()
+    && let Some(path) = self.tree.take_rested()
+{
+    self.action = Some(open(FileOpening::of(path).glance()));
+}
+// and frame_deadline includes the list's next_frame (the rest's due time)
+```
+
+A glance never takes the keys from the list, and opens nothing while the provisional tabs
+are turned off (the app decides; the list never reads the setting).
 
 ## Accessibility
 

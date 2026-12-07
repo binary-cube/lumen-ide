@@ -24,6 +24,26 @@
   goes on.
 - Esc closes the innermost thing open (a list, then a find bar, then a modal).
 
+## Opening a file
+
+- **One way:** a view or a panel asks for a file with `ViewerAction::Open(FileOpening)` (a
+  panel through `ToolPanelAction::View`), a module through the host with
+  `WorkbenchHost::open` (`open_file` is its shorthand, kept). `FileOpening::of(path)` (an
+  absolute path), `.at(line, column)` (0-based) or `.written_at(line, column)` (as written,
+  1-based: a `file:12:5` link), then how it opens.
+- **How it opens** says what the user did, never where the tab goes (the app decides):
+  - a click on a row of files, browsing (a list, a refactoring's places, a diagram's
+    member): `.provisional()` — its group's provisional tab, the next file browsed taking
+    its place;
+  - a double click, ↵, or a file asked for itself (a link, a menu's "Open", a jump, a new
+    file): kept, the default — its own tab, and a provisional one of the same file kept;
+  - a row rested on from the keys: `.glance()` — shown, the keys staying in the list;
+    nothing opens while provisional tabs are turned off.
+- A list that shows its file in place of itself (a view in a tab, as Folder Sizes) asks
+  nothing on the keys: a file opened would hide the list being moved through.
+- A provisional tab is kept by a double click on its title, an edit, pinning, dragging it to
+  another group, Save As or "Keep Tab Open"; its title is in italics until then.
+
 ## Tooltips
 
 - A part's `tooltip(p)` gives a `Tip` (its anchor, its text, its keys). It appears after

@@ -208,11 +208,8 @@ impl CommitView {
             return true;
         }
         self.pending = if let Some(path) = of(OPEN_FILE) {
-            self.file_path(&path).map(|path| ViewerAction::OpenFile {
-                path,
-                line: None,
-                column: None,
-            })
+            self.file_path(&path)
+                .map(|path| ViewerAction::Open(workbench_model::FileOpening::of(path)))
         } else if let Some(path) = of(FILE_DIFF) {
             self.compare(&path)
         } else if let Some(path) = of(COPY_PATH) {

@@ -381,7 +381,7 @@ impl Viewer for ChainView {
         let i = self.graph.laid.cards.iter().position(|r| r.contains(point))?;
         let data = self.data.as_ref()?;
         let line = self.graph.parsed.requests.get(i)?.line;
-        Some(ViewerAction::OpenAt { path: data.file.clone(), line })
+        Some(ViewerAction::Open(workbench_model::FileOpening::of(data.file.clone()).at(line, None)))
     }
 
     fn hover(&mut self, p: Point) -> bool {

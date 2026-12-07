@@ -139,11 +139,10 @@ pub fn sample_log() -> Log {
             LogKind::Error,
             "[SQLITE_ERROR] no such table: order_lines (line 1, column 15)",
         )
-        .with_link(ViewerAction::OpenFile {
-            path: std::path::PathBuf::from("console.sql"),
-            line: Some(1),
-            column: Some(15),
-        }),
+        .with_link(ViewerAction::Open(
+            workbench_model::FileOpening::of(std::path::PathBuf::from("console.sql"))
+                .written_at(Some(1), Some(15)),
+        )),
     );
     log.push(LogLine::new(
         at("41.900"),

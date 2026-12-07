@@ -385,11 +385,9 @@ impl ProjectServices for ConsoleServices {
             }
             (Some(Kind::Console(console)), "open") => {
                 let Some(spec) = self.consoles.spec(console) else { return false };
-                Some(ViewerAction::OpenFile {
-                    path: spec.path(self.consoles.root()),
-                    line: None,
-                    column: None,
-                })
+                Some(ViewerAction::Open(workbench_model::FileOpening::of(
+                    spec.path(self.consoles.root()),
+                )))
             }
             (Some(Kind::Console(console)), "detach") => {
                 let Some(spec) = self.consoles.spec(console).filter(|s| s.is_attached()) else {

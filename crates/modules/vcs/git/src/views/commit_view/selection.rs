@@ -146,7 +146,7 @@ impl CommitView {
             return None;
         }
         let path = self.repo.as_ref()?.root().join(&file.path);
-        Some(ViewerAction::OpenFile { path, line: None, column: None })
+        Some(ViewerAction::Open(workbench_model::FileOpening::of(path)))
     }
 
     /// Everything on the shown list chosen (⌘A in the lists).

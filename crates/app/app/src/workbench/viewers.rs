@@ -5,22 +5,6 @@ mod pages;
 use super::*;
 
 impl Workbench {
-    /// Opens `path` at a line and column as written (1-based; a `file:line:column` link),
-    /// when given; the editor takes the keyboard.
-    pub(super) fn open_file_at(
-        &mut self,
-        text: &mut TextSystem,
-        (path, line): (&Path, Option<u32>),
-        column: Option<u32>,
-    ) -> MouseResult {
-        // As written (1-based): the place asked, 0-based.
-        let mut asked = workbench_model::FileOpening::of(path);
-        if let Some(line) = line {
-            asked = asked.at(line.saturating_sub(1), column.map(|c| c.saturating_sub(1)));
-        }
-        self.open_asked(text, asked)
-    }
-
     /// A file opened as asked (browsed or kept), at its place: read on a worker either way,
     /// the place (if any) gone to once it's here.
     pub(super) fn open_asked(

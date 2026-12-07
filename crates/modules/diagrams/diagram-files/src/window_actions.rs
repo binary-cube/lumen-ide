@@ -63,7 +63,9 @@ impl DiagramsPanel {
             match d {
                 Done::Made { path, folder: true } => self.current = Some(path),
                 Done::Made { path, folder: false } => {
-                    self.action = Some(ToolPanelAction::Open { path, line: 0 })
+                    let asked = workbench_model::FileOpening::of(path);
+                    self.action =
+                        Some(ToolPanelAction::View(ui_components::ViewerAction::Open(asked)));
                 }
                 Done::Trashed(path) => {
                     if let Some(events) = &self.events {

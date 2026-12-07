@@ -129,15 +129,16 @@ Previzualizarea din tastatură e o opțiune a listelor comune, nu cod în fiecar
 | Modul | Unde deschide | Ce cere | Stare |
 |---|---|---|---|
 | `project/tree` | clic pe rând; ↵; săgeți; dublu-clic; căutarea din panou | clic / săgeți: `Provisional`; ↵, dublu-clic, rezultatul căutării ales: `Kept` | done (117d) |
-| `project/indexing` | rezultatele căutării în proiect | clic / săgeți: `Provisional`; dublu-clic, ↵: `Kept` | — |
-| `vcs/git` | fișierele schimbate (commit), fișierele unui commit din log | clic / săgeți: `Provisional`; dublu-clic, ↵: `Kept` | — |
-| `project/remote-projects` | arborele unui proiect la distanță | ca arborele | — |
-| `project/folder-sizes` | deschide un fișier din listă | `Provisional` la clic, `Kept` la ↵ | — |
-| `diagrams/diagram-files` | lista diagramelor | `Provisional` la clic, `Kept` la dublu-clic | — |
-| `editing/refactoring` | locurile unei redenumiri / ale „Find Usages” | `Provisional` (răsfoire prin locuri) | — |
-| `insight/structure`, `insight/canvas` | salt în fișier | `Kept` (neschimbat; 117g) | — |
-| `terminal/panel`, `system/log-viewer`, `system/profiler`, `system/services-panel` | linkuri `file:line` | `Kept` (neschimbat; 117g) | — |
-| `database/console`, `http/http-client`, `viewers/markdown`, `diagrams/diagrams`, `project/local-history` | deschideri cerute anume | `Kept` (neschimbat; 117g) | — |
+| `project/indexing` | rezultatele căutării în proiect | `Kept` (neschimbat: fereastra se închide la alegere, nu rămâne o listă prin care să răsfoiești) | done (117d, nimic de schimbat) |
+| `vcs/git` | fișierele schimbate (commit), fișierele unui commit din log | `Kept` (neschimbat: clicul și săgețile arată comparația, nu fișierul; fișierul se deschide la dublu-clic, ↵ sau din meniu, adică cerut anume) | done (117d, nimic de schimbat) |
+| `project/remote-projects` | lista fișierelor schimbate pe server | `Provisional` la clic (arborele proiectului deschis e cel local, deja făcut) | done (117d) |
+| `project/folder-sizes` | deschide un fișier din listă | `Provisional` la clic, `Kept` la ↵ | done (117d) |
+| `diagrams/diagram-files` | lista diagramelor | `Provisional` la clic și săgeți (după pauză), `Kept` la dublu-clic / ↵ | done (117d) |
+| `editing/refactoring` | locurile unei redenumiri / ale „Find Usages” | `Provisional` (răsfoire prin locuri) | done (117d) |
+| `insight/structure`, `insight/canvas` | salt în fișier | `Kept` (neschimbat), pe calea nouă | done (117g) |
+| `terminal/panel`, `system/log-viewer`, `system/profiler`, `system/services-panel` | linkuri `file:line` | `Kept` (neschimbat), pe calea nouă | done (117g) |
+| `database/console`, `http/http-client`, `viewers/markdown`, `project/local-history` | deschideri cerute anume | `Kept` (neschimbat), pe calea nouă | done (117g) |
+| `diagrams/diagrams` | clic pe un tip / membru din diagrama de clase | `Provisional` (răsfoire prin cod) | done (117d) |
 
 ## Teste
 
@@ -291,4 +292,135 @@ imediat, rafala doar ultimul fișier (lista comună și arborele, ceasul de test
 
 Teste noi: citirea depășită cerută din nou se deschide; citirea întârziată nu ia tab-ul
 răsfoit după ea; tab-ul cu vizualizarea schimbată e păstrat; `Requires::Provisional`.
+
+### 117d — celelalte module
+
+**Făcut:**
+- `diagrams/diagram-files`: clicul cere `Provisional`, dublu-clicul și ↵ `Kept`
+  (`Opening::of_clicks`), săgețile arată diagrama pe care te oprești (`rest_after`,
+  `glance_rested` la poll, doar dacă nu așteaptă altă acțiune; un folder nu arată nimic).
+  Teste: `a_diagram_opens_and_a_folder_folds`, `a_diagram_rested_on_is_browsed`.
+- `project/folder-sizes`: clicul pe rând sau pe felie `Provisional`, ↵ `Kept`. Fără
+  săgeți: lista e chiar într-un tab, iar un tab deschis de lângă ea i-ar lua locul pe ecran.
+- `editing/refactoring`: locul ales din previzualizarea unei refactorizări sau din
+  „Find Usages” (`PlanList`) se arată provizoriu. Test: `a_place_clicked_is_browsed`.
+- `diagrams/diagrams`: tipul sau membrul clicat în diagrama de clase se arată provizoriu.
+- `project/remote-projects`: un fișier clicat în lista schimbărilor de pe server se arată
+  provizoriu.
+
+**Lăsat:**
+- `project/indexing`: căutarea se închide la alegere; deschiderea rămâne `Kept`.
+- `vcs/git`: clicul arată comparația (un tab virtual), fișierul se deschide doar cerut
+  anume; rămâne `Kept`.
+- Lista schimbărilor din `remote-projects` n-are test pentru clic: vederea cere o sesiune
+  la distanță, pe care testele modulului n-o fac.
+
+### 117d — review pe modulele de mai sus
+
+**Făcut:**
+- **↵ într-un panou nu păstra tab-ul provizoriu.** `ToolPanelAction::Open` mergea pe
+  `open_at` și ocolea `ready_for` / `keep_tab`, așa că următorul fișier răsfoit lua locul
+  fișierului ales. Acum trece prin `open_asked` (`Kept`), pentru toate panourile. Test:
+  `a_panel_s_open_keeps_the_tab_browsed`.
+- **Lista diagramelor:** felul deschiderii e dat lui `act` de cine o cere (apăsarea lăsată
+  cu clicurile ei, clicul, tastele), nu citit dintr-un câmp care putea rămâne de la o apăsare
+  neterminată.
+- **Lista schimbărilor de la distanță și dimensiunile folderelor:** dublu-clicul păstrează
+  fișierul (`Viewer::press` cu numărul de clicuri). Fără el, schimbarea ar fi luat
+  utilizatorului felul de a deschide un fișier păstrat.
+- **Mărunte:** `browse` stă înainte de includerea testelor; testul săgeților din diagrame e
+  în `tests/unit/window/keys.rs`, ca sursa lui.
+
+## 117e — fișierele grele și memoria
+
+**Făcut:**
+- **Fișierul înlocuit e lăsat întreg, ca unul închis.** Tab-ul vechi trece prin
+  `release_tab`: vizualizarea lui (o poză, un PDF, o pagină) e eliberată și documentul e
+  uitat de worker. Calea lui nu intră în „Reopen Closed Tab” (vezi review-ul din 117f). Serverele de limbaj primesc
+  `DocumentClosed` la următoarea împăcare cu tab-urile (`servers.rs`, din tab-urile
+  deschise). Test: `a_replaced_file_is_let_go` (o vizualizare care spune când e eliberată).
+- **Citirea depășită** (un fișier mare peste care ai trecut) nu face tab: e din 117b
+  (`overtaken`), cu testele de acolo.
+- **Măsurătoarea:** 30 de fișiere PHP de ~50 KB, deschise unul după altul, în build-ul de
+  debug, fără desenare. Test permanent: `files_browsed_hold_one_file`.
+
+| Deschise ca | Tab-uri | Text ținut | RSS crescut (două rulări) |
+|---|---|---|---|
+| păstrate (ca înainte) | 30 | 1 534 500 B | 2 096 KB, 2 048 KB |
+| răsfoite (provizoriu) | 1 | 51 150 B | 368 KB, 320 KB |
+
+  RSS-ul e citit cu `ps` înainte și după cele 30 de deschideri. Cele ~320 KB rămase la
+  răsfoire sunt alocatorul care nu dă înapoi sistemului memoria eliberată, nu fișiere
+  ținute. În aplicația reală fiecare tab ține în plus arborele de sintaxă, rândurile
+  modelate și, pentru o vizualizare, textura ei, deci diferența e mai mare decât aici.
+
+**Lăsat:**
+- Măsurătoarea cu fereastra desenată (texturile pozelor, paginile web) n-am făcut-o: cere
+  aplicația pornită, iar testul de eliberare a vizualizării arată deja că nu rămâne nimic
+  din ea.
+
+## 117g — o singură cale de deschidere
+
+**Făcut:**
+- **Scoase:** `ViewerAction::OpenFile`, `ViewerAction::OpenAt` și `ToolPanelAction::Open`.
+  O vizualizare sau un panou deschide un fișier doar cu
+  `ViewerAction::Open(FileOpening)` (un panou prin `ToolPanelAction::View`).
+- **Mutate pe calea nouă**, toate cu `Kept`, deci la fel ca înainte: terminalul, log-ul,
+  profilerul, serviciile, consola bazei de date, clientul HTTP, markdown, istoricul local,
+  structura, git, căutarea în proiect, arborele și lista diagramelor. Mutarea s-a făcut
+  mecanic, iar testele lor s-au schimbat odată cu ea.
+- **Locul scris** (`file:12:5`, numărat de la 1) are acum constructorul lui:
+  `FileOpening::written_at(line, column)`. Test: `a_place_as_written_counts_from_one`.
+- **Structura** dădea o cale relativă la proiect; acum o face absolută cu rădăcina
+  proiectului. Înainte o completa aplicația, în `ToolPanelAction::Open`.
+- **`WorkbenchHost::open_file`** e acum doar o scurtătură pentru `open(FileOpening::of(path))`
+  (metoda implicită a trăsăturii). Aplicația nu mai are o implementare proprie, care
+  ocolea păstrarea tab-ului provizoriu. Test: `a_file_asked_through_the_host_is_kept`.
+- **Două ocolișuri găsite pe drum, reparate prin scoaterea lor:** `OpenAt` și
+  `ToolPanelAction::Open` mergeau direct pe `open_at`, fără `ready_for` / `keep_tab`, așa
+  că un fișier deja răsfoit rămânea provizoriu când un modul îl cerea anume.
+
+**Lăsat:**
+- Navigarea proprie a aplicației (go to definition, linkurile din cod, răspunsurile
+  serverelor de limbaj) merge încă pe `open_at`. Nu face parte din contractul modulelor:
+  un fișier deja deschis în tab-ul provizoriu rămâne provizoriu când sari în el. Se poate
+  trece și ea pe `open_asked` dacă vrem ca saltul să-l păstreze.
+- Testul `find_usages_are_the_servers_references_without_its_rename` pică des sub
+  încărcare: serverul ales nu apare în 30 s. Pare o cursă în pornirea serverelor (o
+  schimbare de server sosită cât unul încă pornește). Nu ține de 117, se repară separat.
+
+## 117f — ghidul UI și review-ul final
+
+**Făcut (ghidul):**
+- `docs/ui/interaction.md`, secțiunea „Opening a file”: un singur drum (`ViewerAction::Open`,
+  `WorkbenchHost::open`), cum se cere locul (`at`, `written_at`), cum se deschide după ce
+  a făcut utilizatorul (clic → provizoriu, dublu-clic / ↵ / cerut anume → păstrat, săgeți
+  → `glance`), când o listă nu cere nimic la taste, ce păstrează un tab provizoriu.
+- `docs/ui/components/list-view.md`: opțiunea `rest_after` în tabel și secțiunea „A list
+  of files: browsed, kept”, cu codul pe care îl scrie un modul.
+- `docs/ui/README.md`: rândul despre interacțiune o pomenește.
+
+**Review-ul final (agent separat) — găsit și reparat:**
+- **Dublu-clicul din dimensiunile folderelor și din lista schimbărilor de la distanță nu
+  păstra fișierul.** Ambele vederi sunt tab-uri cu `Pointing`, iar un tab primește apăsarea
+  prin `Pointing::pointer_down`, care cheamă doar `click`, nu `Viewer::press`. Acum
+  `pointer_down` trece prin `press`. Testul trece pe drumul tab-ului.
+- **O privire la un fișier de la distanță neadus încă îl aducea, deschidea un tab păstrat
+  și lua tastele.** `ready_for` dă `Skip` pentru un `glance` al unui fișier care nu e pe
+  disc. Test: `a_glance_at_a_file_not_here_brings_nothing`.
+- **Locul unui fișier răsfoit, aplicat după citire, muta tastele în editor**
+  (`go_to_pending_place`). Pentru un tab provizoriu, tastele rămân unde erau. Test:
+  `a_place_browsed_leaves_the_keys`.
+- **O modificare salvată înainte de poll lăsa tab-ul provizoriu.** `save_tab` păstrează
+  acum un tab schimbat. Test: `a_provisional_tab_saved_is_kept`.
+- **Răsfoirea umplea „Reopen Closed Tab”**, care ține 30 de intrări: după 30 de fișiere
+  trecute cu săgețile, ⌘⇧T nu mai găsea tab-urile închise de fapt. Tab-ul înlocuit trece
+  acum prin `release_tab`, fără să fie trecut în listă.
+- **Mărunte:**
+  - comentariul din căutare spunea că locul e numărat de la 1, dar e de la 0;
+  - arborele aduna 1 la loc ca să scadă iar prin `written_at`; acum folosește direct `at`;
+  - structura ține rădăcina proiectului, nu o cere la fiecare desenare.
+
+**Lăsat:** deschiderea din lista diagramelor nu mai pune cursorul pe linia 0, ci lasă
+locul așa cum era. La o diagramă nu contează.
 

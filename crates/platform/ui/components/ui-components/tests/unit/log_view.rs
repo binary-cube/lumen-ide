@@ -160,11 +160,10 @@ fn the_end_is_kept_in_view_until_scrolled_up() {
 fn a_link_is_followed_from_its_text_only() {
     let log = Log::new();
     log.push(line(0));
-    let target = ViewerAction::OpenFile {
-        path: std::path::PathBuf::from("console.sql"),
-        line: Some(1),
-        column: Some(15),
-    };
+    let target = ViewerAction::Open(
+        workbench_model::FileOpening::of(std::path::PathBuf::from("console.sql"))
+            .written_at(Some(1), Some(15)),
+    );
     log.push(
         LogLine::new("10:00:01.000", LogKind::Error, "no such table: t").with_link(target.clone()),
     );

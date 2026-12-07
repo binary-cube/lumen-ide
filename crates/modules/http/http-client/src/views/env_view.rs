@@ -559,7 +559,7 @@ impl EnvView {
     fn open(&mut self, name: &str) {
         let Some(folder) = self.files.model().folder.get() else { return };
         let path = folder.join(name);
-        self.action = Some(ViewerAction::OpenFile { path, line: None, column: None });
+        self.action = Some(ViewerAction::Open(workbench_model::FileOpening::of(path)));
     }
 }
 

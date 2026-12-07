@@ -96,10 +96,9 @@ impl RequestTree {
                     return true;
                 };
                 let line = listed.requests.get(request).map_or(0, |r| r.line);
-                self.action = Some(TreeAction::View(ViewerAction::OpenAt {
-                    path: root.join(&listed.path),
-                    line,
-                }));
+                self.action = Some(TreeAction::View(ViewerAction::Open(
+                    workbench_model::FileOpening::of(root.join(&listed.path)).at(line, None),
+                )));
             }
             ("row-duplicate", Some(Row::Request { file, request, .. })) => {
                 self.change_request(file, request, true);

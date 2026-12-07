@@ -135,7 +135,9 @@ fn a_result_opens_at_its_line_and_the_search_is_kept() {
     assert!(view.edit_key(ViewerKey::Enter));
     assert_eq!(
         view.take_action(),
-        Some(ViewerAction::OpenAt { path: PathBuf::from("/result/src/a.php"), line: 3 })
+        Some(ViewerAction::Open(
+            workbench_model::FileOpening::of(PathBuf::from("/result/src/a.php")).at(3, None)
+        ))
     );
     assert!(view.closed());
     // Opened again: the search is among the recent ones — that project's only.
@@ -176,11 +178,10 @@ fn a_file_and_line_opens_there() {
     assert!(view.edit_key(ViewerKey::Enter));
     assert_eq!(
         view.take_action(),
-        Some(ViewerAction::OpenFile {
-            path: PathBuf::from("/place/src/a.php"),
-            line: Some(12),
-            column: Some(5)
-        })
+        Some(ViewerAction::Open(
+            workbench_model::FileOpening::of(PathBuf::from("/place/src/a.php"))
+                .written_at(Some(12), Some(5))
+        ))
     );
     // Without a column: its start.
     let mut view = opened(kernel::ProjectId::new(), "/place", None);
@@ -188,11 +189,10 @@ fn a_file_and_line_opens_there() {
     assert!(view.edit_key(ViewerKey::Enter));
     assert_eq!(
         view.take_action(),
-        Some(ViewerAction::OpenFile {
-            path: PathBuf::from("/place/src/a.php"),
-            line: Some(7),
-            column: Some(1)
-        })
+        Some(ViewerAction::Open(
+            workbench_model::FileOpening::of(PathBuf::from("/place/src/a.php"))
+                .written_at(Some(7), Some(1))
+        ))
     );
 }
 
@@ -207,11 +207,9 @@ fn a_file_by_its_name_comes_first_and_opens() {
     assert!(view.edit_key(ViewerKey::Enter));
     assert_eq!(
         view.take_action(),
-        Some(ViewerAction::OpenFile {
-            path: PathBuf::from("/named/src/a.php"),
-            line: None,
-            column: None
-        })
+        Some(ViewerAction::Open(workbench_model::FileOpening::of(PathBuf::from(
+            "/named/src/a.php"
+        ))))
     );
     // Typed as a path (its folder, then its name): by name too.
     let mut view = opened(kernel::ProjectId::new(), "/named", None);
@@ -486,7 +484,9 @@ fn a_search_runs_on_a_worker_and_its_results_come_by_a_poll() {
     assert!(view.edit_key(ViewerKey::Enter));
     assert_eq!(
         view.take_action(),
-        Some(ViewerAction::OpenAt { path: PathBuf::from("/result/src/a.php"), line: 3 })
+        Some(ViewerAction::Open(
+            workbench_model::FileOpening::of(PathBuf::from("/result/src/a.php")).at(3, None)
+        ))
     );
 }
 

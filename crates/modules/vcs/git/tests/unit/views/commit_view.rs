@@ -279,7 +279,8 @@ fn two_clicks_on_a_row_open_its_file_unless_it_was_deleted() {
     let row = Rect::new((0.0, 0.0), (100.0, 20.0));
     view.hits = vec![(row, Hit::Row(i, true))];
     let inside = Point::new(5.0, 5.0);
-    let Some(ViewerAction::OpenFile { path, .. }) = view.open_at(inside) else {
+    let Some(ViewerAction::Open(workbench_model::FileOpening { path, .. })) = view.open_at(inside)
+    else {
         panic!("its file opened")
     };
     assert!(path.ends_with(&view.files()[i].path));
@@ -607,7 +608,7 @@ fn the_lists_are_gone_through_with_the_keyboard() {
     assert_eq!(view.shown_row(), Some((i, true)), "{rows} rows, the staged one first");
     assert!(view.reveal, "moved to by key: its row is brought into view");
     view.edit_key(ViewerKey::Enter);
-    assert!(matches!(view.take_action(), Some(ViewerAction::OpenFile { .. })));
+    assert!(matches!(view.take_action(), Some(ViewerAction::Open(_))));
     view.text_input(" ");
     settle(&mut view);
     assert!(repo.staged.lock().unwrap().is_empty(), "Space unstaged it");

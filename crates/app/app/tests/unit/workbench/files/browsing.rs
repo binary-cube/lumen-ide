@@ -106,6 +106,17 @@ fn a_file_browsed_through_the_host_takes_the_provisional_tab() {
     assert!(wb.pending_place.is_some(), "its place gone to at the next frame");
 }
 
+/// A module asking for a file through the host's shorthand (`open_file`) keeps it: one
+/// browsed already leaves the provisional tab.
+#[test]
+fn a_file_asked_through_the_host_is_kept() {
+    use workbench_model::EditorHost;
+    let (mut wb, dir) = workbench(false);
+    assert!(wb.open(FileOpening::of(dir.join("a.txt")).provisional()));
+    assert!(EditorHost::open_file(&mut wb, &dir.join("a.txt")));
+    assert_eq!(names(&wb), ["a.txt"], "kept");
+}
+
 /// A file browsed then asked for itself while it's read (a double click), then another
 /// browsed: the first still gets its tab, kept, the other the provisional one.
 #[test]
@@ -202,4 +213,109 @@ fn a_provisional_tab_with_its_view_changed_is_kept() {
     wb.tabs[0].viewer = Some(view);
     ask(&mut wb, FileOpening::of(dir.join("b.txt")).provisional());
     assert_eq!(names(&wb), ["a.txt", "~b.txt"], "kept, the next one beside it");
+}
+
+/// A panel asking for a file browsed already (↵ on its row) keeps its provisional tab: the
+/// next file browsed gets a tab of its own.
+#[test]
+fn a_panel_s_open_keeps_the_tab_browsed() {
+    let (mut wb, dir) = workbench(false);
+    wb.open_project(&dir).unwrap();
+    ask(&mut wb, FileOpening::of(dir.join("a.txt")).provisional());
+    assert_eq!(names(&wb), ["~a.txt"]);
+    let asked = FileOpening::of(dir.join("a.txt")).at(0, None);
+    let open = ui_workbench::ToolPanelAction::View(ViewerAction::Open(asked));
+    wb.side_action(&mut TextSystem::new(), open);
+    assert_eq!(names(&wb), ["a.txt"], "kept");
+    ask(&mut wb, FileOpening::of(dir.join("b.txt")).provisional());
+    assert_eq!(names(&wb), ["a.txt", "~b.txt"]);
+}
+
+/// A view that says when it's let go.
+#[derive(Debug)]
+struct Watched(Arc<std::sync::atomic::AtomicBool>);
+
+impl ui_workbench::Viewer for Watched {
+    fn paint(&mut self, _: ui_workbench::ViewerPaint<'_>) {}
+}
+
+impl Drop for Watched {
+    fn drop(&mut self) {
+        self.0.store(true, std::sync::atomic::Ordering::Release);
+    }
+}
+
+/// The file a provisional tab showed is let go whole when the next one browsed takes its
+/// place: its view (a picture, a page) and its text, as a closed tab's; browsing never fills
+/// "Reopen Closed Tab".
+#[test]
+fn a_replaced_file_is_let_go() {
+    let (mut wb, dir) = workbench(false);
+    ask(&mut wb, FileOpening::of(dir.join("a.txt")).provisional());
+    let gone = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let kind = ("test", ui_workbench::ViewerKind::Replace);
+    let view = TabViewer::new(Box::new(Watched(Arc::clone(&gone))), kind, ViewMode::Preview);
+    wb.tabs[0].viewer = Some(view);
+    ask(&mut wb, FileOpening::of(dir.join("b.txt")).provisional());
+    assert_eq!(names(&wb), ["~b.txt"]);
+    assert!(gone.load(std::sync::atomic::Ordering::Acquire), "its view let go");
+    assert!(wb.data.closed.is_empty(), "not a tab closed: {:?}", wb.data.closed);
+}
+
+/// Thirty files browsed hold one file's text, not thirty (plan 117e's measure).
+#[test]
+fn files_browsed_hold_one_file() {
+    let (mut wb, dir) = workbench(false);
+    /// A file's size: a middling source file.
+    const SIZE: usize = 50 * 1024;
+    let line = "$value = $this->repository->find($id) ?? throw new NotFound($id);\n";
+    let text = line.repeat(SIZE / line.len());
+    let held = |wb: &Workbench| wb.tabs.iter().map(|t| t.doc.memory().0).sum::<usize>();
+    for i in 0..30 {
+        let path = dir.join(format!("f{i:02}.php"));
+        std::fs::write(&path, &text).unwrap();
+        ask(&mut wb, FileOpening::of(path).provisional());
+    }
+    assert_eq!(wb.tabs.len(), 1);
+    let one = held(&wb);
+    assert!(one < 2 * text.len(), "one file's text: {one} bytes");
+}
+
+/// A glance at a file not on disk (a remote project's, still to be brought) brings nothing:
+/// no tab, the keys left in the list.
+#[test]
+fn a_glance_at_a_file_not_here_brings_nothing() {
+    let (mut wb, dir) = workbench(true);
+    wb.move_focus(Focus::Side(ui_workbench::Dock::Left));
+    ask(&mut wb, FileOpening::of(dir.join("remote.php")).glance());
+    assert!(wb.tabs.is_empty() && wb.opening_paths().next().is_none(), "nothing opened");
+    assert_eq!(wb.focus, Focus::Side(ui_workbench::Dock::Left), "the keys stay");
+}
+
+/// A file browsed at a place (a refactoring's place clicked), its place gone to once it's
+/// read: the keys stay where the browsing goes on.
+#[test]
+fn a_place_browsed_leaves_the_keys() {
+    let (mut wb, dir) = workbench(true);
+    let list = Focus::Side(ui_workbench::Dock::Left);
+    wb.move_focus(list);
+    ask(&mut wb, FileOpening::of(dir.join("a.txt")).at(0, Some(1)).provisional());
+    reads_end(&mut wb);
+    wb.go_to_pending_place(&mut TextSystem::new());
+    assert_eq!(names(&wb), ["~a.txt"]);
+    assert_eq!(wb.focus, list, "the keys stay");
+    let cursor = wb.tabs[0].doc.selections().primary().head;
+    assert_eq!(cursor, 1, "its place gone to");
+}
+
+/// A provisional tab changed then saved before the poll that keeps changed tabs: kept all
+/// the same, the next file browsed beside it.
+#[test]
+fn a_provisional_tab_saved_is_kept() {
+    let (mut wb, dir) = workbench(false);
+    ask(&mut wb, FileOpening::of(dir.join("a.txt")).provisional());
+    wb.type_text(&mut TextSystem::new(), "x");
+    wb.save_tab(0, None).unwrap();
+    ask(&mut wb, FileOpening::of(dir.join("b.txt")).provisional());
+    assert_eq!(names(&wb), ["a.txt", "~b.txt"]);
 }

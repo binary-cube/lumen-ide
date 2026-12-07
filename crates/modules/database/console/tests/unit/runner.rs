@@ -628,10 +628,11 @@ fn errors_link_to_their_place_and_runs_are_told() {
     let lines = runner.log().lines();
     let error = lines.iter().find(|l| l.kind == LogKind::Error).unwrap();
     match &error.link {
-        Some(ViewerAction::OpenFile { path, line, column }) => {
-            assert_eq!(path, &file);
-            assert_eq!(*line, Some(2));
-            assert!(column.is_some_and(|c| c > 1), "{column:?}");
+        Some(ViewerAction::Open(asked)) => {
+            assert_eq!(asked.path, file);
+            let Some((line, column)) = asked.place else { panic!("{asked:?}") };
+            assert_eq!(line, 1, "the second line");
+            assert!(column.is_some_and(|c| c > 0), "{column:?}");
         }
         other => panic!("{other:?}"),
     }

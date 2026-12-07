@@ -15,9 +15,11 @@ use ui_components::list_view::{
 };
 use ui_components::tools::panel::KeyReach;
 use ui_components::tree_view::{Filter, Letters, Preset, TreePreset, TreeSource, TreeView};
-use ui_components::{PanelButton, PanelContext, ToolPanel, ToolPanelAction, ViewerPaint, ds};
+use ui_components::{
+    PanelButton, PanelContext, ToolPanel, ToolPanelAction, ViewerAction, ViewerPaint, ds,
+};
 use ui_kit::draw_text;
-use workbench_model::ProjectView;
+use workbench_model::{FileOpening, Opening, ProjectView};
 
 mod keys;
 
@@ -58,6 +60,9 @@ pub struct DiagramsPanel {
     pub(crate) menu_target: Option<PathBuf>,
     /// What's asked of the app (a diagram opened, an entry renamed or moved).
     pub(crate) action: Option<ToolPanelAction>,
+    /// The clicks of the press being held, read when it's let go (one browses a diagram, two
+    /// keep it).
+    pressed_clicks: u32,
     bounds: Rect,
     content_scale: f32,
 }
@@ -73,8 +78,13 @@ impl TreePreset<PathBuf> for DiagramLook {
             nothing: t("diagram_files.nothing_found"),
             letters: Letters::Jump,
         };
-        // A folder held under a drag opens by itself.
-        let look = ListLook { spring_open: Some(SPRING_OPEN), ..ListLook::default() };
+        // A folder held under a drag opens by itself; a diagram rested on from the keys is
+        // shown (plan 117).
+        let look = ListLook {
+            spring_open: Some(SPRING_OPEN),
+            rest_after: Some(ui_components::list_view::REST_AFTER),
+            ..ListLook::default()
+        };
         TreeView::new(look).with_filter(filter)
     }
 }
@@ -219,15 +229,17 @@ impl DiagramsPanel {
     /// What a row's event asks: a folder folded is where something new goes, a diagram
     /// opened (its folder then is), an entry dropped moved there (never into itself, nor
     /// where it already is), a name typed checked and applied.
-    fn act(&mut self, event: ListEvent<PathBuf>) -> Option<ToolPanelAction> {
+    fn act(&mut self, (event, opening): (ListEvent<PathBuf>, Opening)) -> Option<ToolPanelAction> {
         match event {
             ListEvent::Toggled(dir) => {
                 self.current = Some(dir);
                 None
             }
+            // A click browses it (its group's provisional tab), two keep it.
             ListEvent::Opened(path) => {
                 self.current = Some(path.parent().map(Path::to_path_buf).unwrap_or_default());
-                Some(ToolPanelAction::Open { path, line: 0 })
+                let asked = FileOpening::of(path).opening(opening);
+                Some(ToolPanelAction::View(ViewerAction::Open(asked)))
             }
             ListEvent::Dropped { from, into } => {
                 let into = self.folder_of_drop(&into)?;
@@ -266,6 +278,7 @@ impl ToolPanel for DiagramsPanel {
         }
         self.files.drain();
         self.take_done();
+        self.glance_rested();
         if !self.entries_seen.changed(self.files.model().entries.stamp()) {
             return false;
         }
@@ -328,7 +341,7 @@ impl ToolPanel for DiagramsPanel {
             EditKey::Ignored => false,
             EditKey::Taken => true,
             EditKey::Done(event) => {
-                if let Some(action) = self.act(event) {
+                if let Some(action) = self.act((event, Opening::Kept)) {
                     self.action = Some(action);
                 }
                 true
@@ -409,11 +422,12 @@ impl ToolPanel for DiagramsPanel {
     fn click(&mut self, p: Point) -> Option<ToolPanelAction> {
         let source = Entries::bare(&self.entries, self.generation);
         let event = self.tree.click(p, &source)?;
-        self.act(event)
+        self.act((event, Opening::Provisional))
     }
 
     /// A row (or the scrollbar): a click once released, a drag if it moves first.
-    fn press(&mut self, p: Point, _clicks: u32) -> Option<ToolPanelAction> {
+    fn press(&mut self, p: Point, clicks: u32) -> Option<ToolPanelAction> {
+        self.pressed_clicks = clicks;
         let source = Entries::bare(&self.entries, self.generation);
         if self.tree.press(p, &source) {
             return None;
@@ -442,7 +456,8 @@ impl ToolPanel for DiagramsPanel {
     fn release(&mut self) -> bool {
         let source = Entries::bare(&self.entries, self.generation);
         let released = self.tree.release(&source);
-        if let Some(action) = released.event.and_then(|e| self.act(e)) {
+        let opening = Opening::of_clicks(std::mem::take(&mut self.pressed_clicks));
+        if let Some(action) = released.event.and_then(|e| self.act((e, opening))) {
             self.action = Some(action);
         }
         released.held

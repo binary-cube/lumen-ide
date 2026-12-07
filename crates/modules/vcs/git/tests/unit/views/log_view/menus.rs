@@ -137,7 +137,8 @@ fn a_files_menu_opens_compares_copies_and_shows_it() {
     assert!(view.command("file.open:1"));
     assert!(matches!(
         view.take_action(),
-        Some(ViewerAction::OpenFile { path, .. }) if path == std::path::Path::new("/p/src/b.php")
+        Some(ViewerAction::Open(workbench_model::FileOpening { path, .. }))
+            if path == std::path::Path::new("/p/src/b.php")
     ));
     assert!(view.command("file.diff:1"));
     assert!(matches!(prepared(&mut view), Some(ViewerAction::CompareBeside(..))));

@@ -182,7 +182,7 @@ impl LogView {
         }
         let file = |prefix: &str| id.strip_prefix(prefix).and_then(|i| i.parse::<usize>().ok());
         let action = if let Some(i) = file(OPEN_FILE) {
-            self.file_path(i).map(|path| ViewerAction::OpenFile { path, line: None, column: None })
+            self.file_path(i).map(|path| ViewerAction::Open(workbench_model::FileOpening::of(path)))
         } else if let Some(i) = file(FILE_DIFF) {
             self.compare_file(i)
         } else if let Some(i) = file(COPY_PATH) {

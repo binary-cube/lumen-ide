@@ -140,7 +140,10 @@ impl ConflictsList {
                 let text = crate::tree().read(&path).unwrap_or_default();
                 let line =
                     version_control::Merged::parse(&text).hunk_lines(0).map_or(0, |l| l.start);
-                return Some(ViewerAction::OpenAt { path, line: u32::try_from(line).unwrap_or(0) });
+                return Some(ViewerAction::Open(
+                    workbench_model::FileOpening::of(path)
+                        .at(u32::try_from(line).unwrap_or(0), None),
+                ));
             };
             if let Some(changes) = project.and_then(crate::status::changes) {
                 changes.resolve_on_save(path.clone(), Arc::clone(&repo));
@@ -379,7 +382,7 @@ impl Viewer for ConflictsList {
         self.pending = if let Some(i) = file(RESOLVE) {
             self.resolve(i)
         } else if let Some(i) = file(OPEN_FILE) {
-            self.path(i).map(|path| ViewerAction::OpenFile { path, line: None, column: None })
+            self.path(i).map(|path| ViewerAction::Open(workbench_model::FileOpening::of(path)))
         } else if let Some(i) = file(COPY_PATH) {
             self.files.get(i).map(|p| ViewerAction::Request(AppRequest::CopyText(p.clone())))
         } else if let Some(i) = file(SHOW_IN_PROJECT) {

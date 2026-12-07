@@ -307,7 +307,7 @@ impl DiagramView {
                 if i == 0 {
                     // The centered type: its code.
                     let path = node.path.clone()?;
-                    return Some(ViewerAction::OpenAt { path, line: node.line });
+                    return Some(browse(path, node.line));
                 }
                 // Another indexed type: the diagram centers on it.
                 node.path.is_some().then(|| self.refocus(node.fqn.clone()));
@@ -316,7 +316,7 @@ impl DiagramView {
             Hit::Member(i, m) => {
                 let node = diagram.nodes.get(i)?;
                 let member = node.members.get(m)?;
-                Some(ViewerAction::OpenAt { path: node.path.clone()?, line: member.line })
+                Some(browse(node.path.clone()?, member.line))
             }
         }
     }
@@ -324,6 +324,12 @@ impl DiagramView {
 
 // Its texts: `locales/{ro,en}.toml`.
 i18n::module_texts!();
+
+/// `line` of `path` shown in its group's provisional tab: the next card or member clicked
+/// takes its place (plan 117).
+fn browse(path: std::path::PathBuf, line: u32) -> ViewerAction {
+    ViewerAction::Open(workbench_model::FileOpening::of(path).at(line, None).provisional())
+}
 
 #[cfg(test)]
 #[path = "../tests/unit/lib.rs"]

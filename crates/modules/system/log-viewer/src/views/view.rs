@@ -241,7 +241,7 @@ impl LogFileView {
                 let (older, newer) = source.neighbors().clone();
                 let target = if button == Button::Older { older } else { newer };
                 if let Some(path) = target {
-                    self.action = Some(ViewerAction::OpenFile { path, line: None, column: None });
+                    self.action = Some(ViewerAction::Open(workbench_model::FileOpening::of(path)));
                 }
             }
         }

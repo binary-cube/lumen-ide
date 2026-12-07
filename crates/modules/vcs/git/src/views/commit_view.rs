@@ -482,7 +482,7 @@ impl CommitView {
             return None;
         }
         let path = self.repo.as_ref()?.root().join(&file.path);
-        Some(ViewerAction::OpenFile { path, line: None, column: None })
+        Some(ViewerAction::Open(workbench_model::FileOpening::of(path)))
     }
 
     /// The places in `files` of the staged (or not staged) list: the new files first, then

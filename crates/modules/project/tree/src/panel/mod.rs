@@ -167,11 +167,10 @@ fn browse(path: PathBuf, opening: workbench_model::Opening) -> ToolPanelAction {
 
 /// Opens file `path` (at `place`: a 0-based line and column).
 fn open(path: PathBuf, place: Option<(u32, u32)>) -> ToolPanelAction {
-    ToolPanelAction::View(ViewerAction::OpenFile {
-        path,
-        line: place.map(|(l, _)| l + 1),
-        column: place.map(|(_, c)| c + 1),
-    })
+    ToolPanelAction::View(ViewerAction::Open(match place {
+        Some((line, column)) => workbench_model::FileOpening::of(path).at(line, Some(column)),
+        None => workbench_model::FileOpening::of(path),
+    }))
 }
 
 impl ProjectPanel {

@@ -61,8 +61,6 @@ impl std::fmt::Debug for PanelContext<'_> {
 pub enum ToolPanelAction {
     /// Moves the cursor to an offset in the active document.
     Reveal(usize),
-    /// Opens a project file at a line.
-    Open { path: PathBuf, line: u32 },
     /// What a view can ask for (a file at a line and column, a command run, a request).
     View(crate::viewer::ViewerAction),
     /// It's about to search the project: its files indexed, a fresh `ProjectView` given.

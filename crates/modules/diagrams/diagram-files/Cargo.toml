@@ -27,6 +27,7 @@ languages.workspace = true
 
 [dev-dependencies]
 icons.workspace = true
+kernel = { workspace = true, features = ["test-clock"] }
 
 [lints]
 workspace = true

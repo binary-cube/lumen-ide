@@ -158,7 +158,9 @@ impl ProjectServices for ProjectRuns {
         else {
             return false;
         };
-        self.action = Some(ViewerAction::OpenAt { path: run.file, line: run.line_number });
+        self.action = Some(ViewerAction::Open(
+            workbench_model::FileOpening::of(run.file).at(run.line_number, None),
+        ));
         true
     }
 

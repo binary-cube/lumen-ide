@@ -4,6 +4,16 @@
 use super::*;
 
 impl ui_components::Pointing for ChangedFiles {
+    /// A press in its tab, `clicks` in a row: the press's (two keep a file opened).
+    fn pointer_down(
+        &mut self,
+        p: Point,
+        clicks: u32,
+        _mods: ui_components::PressMods,
+    ) -> Option<ViewerAction> {
+        ui_components::Viewer::press(self, p, clicks)
+    }
+
     fn cursor_at(&self, p: Point) -> Option<ViewerCursor> {
         // The calendar's: the text's over its fields, a hand elsewhere on it (its shared
         // control says a hand only over what it takes, the arrow elsewhere).

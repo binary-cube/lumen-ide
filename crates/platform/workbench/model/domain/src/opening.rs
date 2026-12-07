@@ -40,6 +40,13 @@ impl FileOpening {
         Self { place: Some((line, column)), ..self }
     }
 
+    /// At `line` and maybe `column` as written (1-based: a `file:line:column` link, a
+    /// stack's frame), when a line is given; 0 counts as the first.
+    pub fn written_at(self, line: Option<u32>, column: Option<u32>) -> Self {
+        let Some(line) = line else { return self };
+        self.at(line.saturating_sub(1), column.map(|c| c.saturating_sub(1)))
+    }
+
     /// Browsed: in its group's provisional tab.
     pub fn provisional(self) -> Self {
         self.opening(Opening::Provisional)
