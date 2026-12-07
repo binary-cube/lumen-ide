@@ -269,8 +269,12 @@ pub trait TextEditing {
     /// A key press while it takes the whole keyboard: by default its editing keys go on as
     /// they would otherwise ([`Self::edit_key_with`]: ↵ in a name field, ⌫, the arrows), so a
     /// view that takes the keyboard only to keep the app's one-key shortcuts away loses none
-    /// of them. A view that reads every key itself (the terminal) says so here.
+    /// of them. A character pressed as a key (Space comes so) is typed text while it takes
+    /// text. A view that reads every key itself (the terminal) says so here.
     fn key_press(&mut self, key: KeyPress) -> bool {
+        if let crate::PressedKey::Char(c) = key.key {
+            return !key.ctrl && self.wants_text() && self.text_input(c.encode_utf8(&mut [0; 4]));
+        }
         match key.viewer_key() {
             Some((key, reach)) => self.edit_key_with(key, reach),
             None => false,

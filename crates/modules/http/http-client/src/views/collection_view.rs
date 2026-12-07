@@ -253,6 +253,10 @@ pub struct CollectionView {
     asking: Option<ViewerAction>,
     /// It asked the system's picker for a collection to import (the file chosen is its).
     importing: bool,
+    /// The tree's writes waiting, in order, each with the files it writes: one held while
+    /// the editor's file is among them and has a change not written yet (written first:
+    /// one write of a file at a time).
+    held: std::collections::VecDeque<(Vec<PathBuf>, ViewerAction)>,
 }
 
 impl std::fmt::Debug for CollectionView {
@@ -324,6 +328,13 @@ impl CollectionView {
         self.editor = Some((file, index, editor));
     }
 
+    /// The keys to the tree (a name to type in it), wherever they were.
+    fn give_tree_keys(&mut self) {
+        if self.controls.focused() != Some(TREE_SIDE) {
+            self.with_controls(|c, parts| c.focus(parts, Some(TREE_SIDE)));
+        }
+    }
+
     /// The keys to the editor (from the tree: its search stops, a name typed is kept).
     fn give_editor_keys(&mut self) {
         if !self.editor_has_keys() {
@@ -336,18 +347,47 @@ impl CollectionView {
     fn take_tree(&mut self) {
         let Some(action) = self.tree.as_mut().and_then(RequestTree::take_action) else { return };
         match action {
-            TreeAction::View(action) => self.action = Some(action),
+            TreeAction::View(action) => self.act(action),
+            TreeAction::Write { files, action } => {
+                self.held.push_back((files, action));
+                self.release_held();
+            }
             TreeAction::Open(opened) => self.open_request(opened.file, opened.index),
             // Its folders open and close in place.
             TreeAction::OpenCollection(_) => {}
             TreeAction::Import => {
                 let Some(root) = self.tree.as_ref().and_then(RequestTree::root) else { return };
                 self.importing = true;
-                self.action =
-                    Some(ViewerAction::Request(ui_components::AppRequest::PickFile(Some(root))));
+                self.act(ViewerAction::Request(ui_components::AppRequest::PickFile(Some(root))));
             }
             TreeAction::ImportCurl => self.import_curl(),
         }
+    }
+
+    /// `action` for the host: now, or after what's waiting (never over an action not yet
+    /// taken).
+    fn act(&mut self, action: ViewerAction) {
+        self.held.push_back((Vec::new(), action));
+        self.release_held();
+    }
+
+    /// The tree's first write waiting sent to the host, unless the editor's file is among
+    /// its files with a change not written yet (that written now, the write sent at a later
+    /// poll) or another action waits to be taken.
+    fn release_held(&mut self) {
+        let Some((files, _)) = self.held.front() else { return };
+        if self.action.is_some() {
+            return;
+        }
+        if let Some((file, _, editor)) = &mut self.editor
+            && files.contains(file)
+            && editor.unsaved()
+        {
+            editor.flush();
+            return;
+        }
+        let Some((_, action)) = self.held.pop_front() else { return };
+        self.action = Some(action);
     }
 
     /// The project's queries asked of the app again (a snapshot: its file list as it is now).
@@ -369,7 +409,7 @@ impl CollectionView {
         if let Some(tree) = &self.tree {
             tree.refresh();
         }
-        self.action = Some(ViewerAction::WithHost(WithHost::once(move |host| {
+        self.act(ViewerAction::WithHost(WithHost::once(move |host| {
             let clipboard = host.clipboard_text().unwrap_or_default();
             let Some(request) = http_requests::curl::from_curl(&clipboard) else {
                 host.notify(workbench_model::Notification::info(t("http.not_curl")));
@@ -397,7 +437,7 @@ impl CollectionView {
         if let Some(tree) = &self.tree {
             tree.refresh();
         }
-        self.action = Some(ViewerAction::WithHost(WithHost::once(move |host| {
+        self.act(ViewerAction::WithHost(WithHost::once(move |host| {
             host.spawn(Box::new(move || {
                 let made = crate::importing::import_file(&root, &picked);
                 Box::new(move |host: &mut dyn WorkbenchHost| match made {
@@ -458,13 +498,22 @@ impl Viewer for CollectionView {
     }
 
     fn poll(&mut self) -> bool {
+        let mut changed = self.tree.as_mut().is_some_and(RequestTree::poll);
+        // The request beside it read again when the tree's write of its file ended (renamed,
+        // another request of it moved).
+        let written = self.tree.as_mut().map(RequestTree::take_written).unwrap_or_default();
+        if let Some((file, _, editor)) = &mut self.editor
+            && written.contains(file)
+        {
+            editor.reread();
+        }
         // It wrote something: the project's file list asked again too (a file outside the
         // collections' folder isn't read from the disk).
         if self.tree.as_mut().is_some_and(RequestTree::wrote_since) && self.asking.is_none() {
             self.ask_queries();
         }
-        let mut changed = self.tree.as_mut().is_some_and(RequestTree::poll);
         self.take_tree();
+        self.release_held();
         if let Some(editor) = self.editor() {
             changed |= editor.poll();
         }
@@ -531,6 +580,11 @@ impl Viewer for CollectionView {
         if std::mem::take(&mut self.tree_menu)
             && self.tree.as_mut().is_some_and(|t| t.menu_command(id))
         {
+            // A name to type in the tree (a rename, a new collection): the keys go to it,
+            // wherever they were (the editor's, after a request was opened).
+            if self.tree.as_ref().is_some_and(RequestTree::wants_text) {
+                self.give_tree_keys();
+            }
             self.take_tree();
             return true;
         }

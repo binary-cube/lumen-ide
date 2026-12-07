@@ -31,10 +31,8 @@ impl ResultView {
             icons: ctx.icons,
         });
         if let (Some(rect), Some(pane)) = (pane, self.panes.as_mut().and_then(|p| p.host.pane())) {
-            let ds = Ctx::new(ctx.palette, ctx.scale);
             let layer = ctx.scene.push_layer(Some(rect));
             layer.quad(Quad::filled(rect, ctx.palette.editor_background));
-            ds::divider((layer, &ds), (rect.min_x(), rect.max_x()), rect.min_y());
             pane.paint(ViewerPaint {
                 bounds: rect,
                 scale: ctx.scale,
@@ -45,6 +43,9 @@ impl ResultView {
                 focused: ctx.focused,
                 waker: ctx.waker.clone(),
             });
+        }
+        if let Some(panes) = &mut self.panes {
+            panes.host.paint_divider(ctx.scene, ctx.palette);
         }
     }
 }

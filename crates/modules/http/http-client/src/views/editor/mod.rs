@@ -345,17 +345,38 @@ impl RequestEditor {
         self.tell(RequestMessage::SaveNow { send });
     }
 
-    /// What's changed and not written yet written now (the tab closing).
-    fn flush(&mut self) {
+    /// A change waiting to be written, or a write going on.
+    pub fn unsaved(&self) -> bool {
+        self.file.model().unsaved()
+    }
+
+    /// What's changed and not written yet written now (the tab closing, another write of
+    /// its file waiting).
+    pub fn flush(&mut self) {
         if self.file.model().unsaved() {
             self.tell(RequestMessage::SaveNow { send: false });
         }
+    }
+
+    /// A change typed into it, as its form tells it (tests of whoever holds it).
+    #[cfg(test)]
+    pub(crate) fn edited(&mut self, draft: http_requests::draft::Draft) {
+        self.tell(RequestMessage::Edited(draft));
     }
 
     /// The file read again.
     #[cfg(test)]
     fn load(&mut self) {
         self.tell(RequestMessage::Reload);
+    }
+
+    /// The file read again (written from beside it: the request renamed, another moved),
+    /// when it holds nothing unwritten: what's waiting is kept, and its write finds the
+    /// block changed and reads it again, said.
+    pub fn reread(&mut self) {
+        if !self.unsaved() {
+            self.tell(RequestMessage::Reload);
+        }
     }
 }
 

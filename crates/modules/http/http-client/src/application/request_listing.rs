@@ -26,6 +26,40 @@ pub enum Made {
     Folder(String),
 }
 
+/// A name the tree changed, shown at once: until a read that started after its write.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Renamed {
+    /// Request `request` of file `file` (relative) is now called `label`.
+    Request { file: String, request: usize, label: String },
+    /// Folder `from` (relative) is now `to`: its files and folders under it too.
+    Folder { from: String, to: String },
+}
+
+impl Renamed {
+    /// `listing` as it'll be once the name is written.
+    fn over(&self, mut listing: Listing) -> Listing {
+        match self {
+            Self::Request { file, request, label } => {
+                let found = listing.files.iter_mut().find(|f| f.path == *file);
+                if let Some(listed) = found.and_then(|f| f.requests.get_mut(*request)) {
+                    listed.label.clone_from(label);
+                }
+            }
+            Self::Folder { from, to } => {
+                let moved = |path: &mut String| {
+                    let rest = path.strip_prefix(from.as_str());
+                    if let Some(rest) = rest.filter(|r| r.is_empty() || r.starts_with('/')) {
+                        *path = format!("{to}{rest}");
+                    }
+                };
+                listing.folders.iter_mut().for_each(moved);
+                listing.files.iter_mut().for_each(|f| moved(&mut f.path));
+            }
+        }
+        listing
+    }
+}
+
 /// The model's state.
 #[derive(Default)]
 pub struct RequestListing {
@@ -47,6 +81,14 @@ pub struct RequestListing {
     pub found: Tracked<Option<Handoff<Made>>>,
     /// Another project shown (the tree's folds go): counted.
     pub switched: Tracked<u64>,
+    /// The writes told (`Stale`), and how many the read going had seen when it started.
+    stales: u64,
+    read_stales: u64,
+    /// A name changed and shown before it's read, with the count of writes after which a
+    /// read has it from the disk (its own write's `Stale`).
+    renamed: Option<(u64, Renamed)>,
+    /// The files the tree's writes wrote, as each ended, until told.
+    pub written: Vec<std::path::PathBuf>,
 }
 
 impl std::fmt::Debug for RequestListing {
@@ -64,8 +106,14 @@ pub enum ListingMessage {
     Look,
     /// Something was written: read again.
     Stale,
+    /// The tree wrote these files (absolute): read again, and told to whoever shows one.
+    Wrote(Vec<std::path::PathBuf>),
+    /// The files written were told.
+    WroteTold,
     /// It made this (found by the next read that has it).
     Made(Made),
+    /// A name changed: shown now, its write's `Stale` coming next.
+    Renamed(Renamed),
     Read(u64, Option<Listing>),
     /// The listing as given (tests).
     #[cfg(test)]
@@ -78,7 +126,10 @@ impl std::fmt::Debug for ListingMessage {
             Self::Project(_) => "Project",
             Self::Look => "Look",
             Self::Stale => "Stale",
+            Self::Wrote(_) => "Wrote",
+            Self::WroteTold => "WroteTold",
             Self::Made(_) => "Made",
+            Self::Renamed(_) => "Renamed",
             Self::Read(..) => "Read",
             #[cfg(test)]
             Self::Set(_) => "Set",
@@ -114,16 +165,37 @@ impl Model for RequestListing {
             }
             ListingMessage::Look => {}
             ListingMessage::Stale => {
+                self.stales += 1;
                 self.stale = true;
                 self.wrote.update(write, |n| *n += 1);
             }
+            ListingMessage::Wrote(files) => {
+                self.written.extend(files);
+                self.stales += 1;
+                self.stale = true;
+                self.wrote.update(write, |n| *n += 1);
+            }
+            ListingMessage::WroteTold => self.written.clear(),
             ListingMessage::Made(made) => self.made = Some(made),
+            ListingMessage::Renamed(renamed) => {
+                let shown = renamed.over(self.listing.get().as_ref().clone());
+                self.listing.set(write, Arc::new(shown));
+                self.renamed = Some((self.stales + 1, renamed));
+            }
             ListingMessage::Read(n, listing) => {
                 if n != self.reads {
                     return;
                 }
                 self.reading = false;
-                let Some(listing) = listing else { return };
+                let Some(mut listing) = listing else { return };
+                // A name changed: kept over a read that started before its write was done.
+                match self.renamed.take() {
+                    Some((after, renamed)) if self.read_stales < after => {
+                        listing = renamed.over(listing);
+                        self.renamed = Some((after, renamed));
+                    }
+                    _ => {}
+                }
                 self.listing.set(write, Arc::new(listing));
                 if self.made.is_some() && self.made == self.read_with {
                     let made = self.made.take();
@@ -145,6 +217,7 @@ impl Model for RequestListing {
             self.asked = true;
             self.reading = true;
             self.reads += 1;
+            self.read_stales = self.stales;
         }
     }
 

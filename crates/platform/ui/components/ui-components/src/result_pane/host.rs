@@ -18,6 +18,7 @@ use text_layout::TextSystem;
 use super::{Held, Lent, PaneRequest, ResultPane, ResultPaneProvider};
 use crate::control::Press;
 use crate::ds::{self, ButtonKind, ButtonSpec, Ctx};
+use crate::splitter::{Orientation, Splitter, SplitterStyle};
 use crate::{KeyReach, Tip, ViewerCursor, ViewerKey};
 
 /// The pane's share of the room under the host's bar, at first.
@@ -49,6 +50,8 @@ pub struct PaneHost {
     open: Option<Open>,
     split: Option<f32>,
     divider: Rect,
+    /// The divider as it's drawn, hovered and dragged: the shared separator, across.
+    splitter: Splitter,
     area: Rect,
     dragging: bool,
     held: bool,
@@ -178,6 +181,7 @@ impl PaneHost {
         if self.open.is_none() {
             self.area = Rect::default();
             self.divider = Rect::default();
+            self.splitter.set_bounds(Rect::default(), scale);
             return (area, None);
         }
         let least = (LEAST * scale).min(area.size.height / 2.0);
@@ -189,6 +193,10 @@ impl PaneHost {
         let grip = GRIP * scale;
         self.divider =
             Rect::new((area.min_x(), pane.min_y() - grip / 2.0), (area.size.width, grip));
+        if self.splitter.orientation() != Orientation::Horizontal {
+            self.splitter = Splitter::new(SplitterStyle::default(), Orientation::Horizontal);
+        }
+        self.splitter.set_bounds(self.divider, scale);
         self.area = pane;
         (grid, Some(pane))
     }
@@ -218,7 +226,7 @@ impl PaneHost {
     /// A press over the pane: its divider taken, or the pane's own (`true`: taken).
     pub fn press(&mut self, p: Point, clicks: u32) -> bool {
         if self.on_divider(p) {
-            self.dragging = true;
+            self.dragging = self.splitter.begin_drag(p);
             return true;
         }
         let inside = self.area.contains(p);
@@ -253,6 +261,7 @@ impl PaneHost {
     /// The pointer let go (`None`: nothing of the panes held it).
     pub fn release(&mut self) -> Option<bool> {
         if std::mem::take(&mut self.dragging) {
+            self.splitter.end_drag();
             return Some(true);
         }
         if std::mem::take(&mut self.held) {
@@ -265,7 +274,9 @@ impl PaneHost {
     pub fn hover(&mut self, p: Point) -> bool {
         self.mouse = Some(p);
         let inside = self.area.contains(p);
-        self.open.as_mut().is_some_and(|o| o.pane.hover(inside.then_some(p)))
+        // The divider lit under the mouse (its accent grows), as every separator.
+        let lit = self.open.is_some() && self.splitter.hover(p);
+        self.open.as_mut().is_some_and(|o| o.pane.hover(inside.then_some(p))) || lit
     }
 
     /// The wheel, when the mouse is over the pane: the pane's (it zooms, its list scrolls),
@@ -463,7 +474,17 @@ impl PaneHost {
 
     /// The pane moves (a transition, something lighting up): a frame is wanted.
     pub fn animating(&self) -> bool {
-        self.pane_ref().is_some_and(|p| p.animating())
+        self.pane_ref().is_some_and(|p| p.animating()) || self.splitter.is_animating()
+    }
+
+    /// The divider between the grid and the pane, drawn as every separator (its line, its
+    /// handle, lit under the mouse and while dragged): after both, so its handle shows whole.
+    pub fn paint_divider(&mut self, scene: &mut render_api::Scene, palette: &crate::Palette) {
+        if self.open.is_none() {
+            return;
+        }
+        self.splitter.set_style(SplitterStyle::from_palette(palette));
+        self.splitter.paint(scene);
     }
 
     /// The pane waits for work of its own.

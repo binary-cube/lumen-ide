@@ -26,7 +26,7 @@ use ui_components::{ViewMenuEntry, ViewerAction, ViewerCursor, ViewerKey, Viewer
 use ui_kit::TextInput;
 use workbench_model::{ProjectQueries, WorkbenchHost};
 
-use crate::application::request_listing::{ListingMessage, Made, RequestListing};
+use crate::application::request_listing::{ListingMessage, Made, Renamed, RequestListing};
 use crate::collections::{self, Listing, Row};
 use reactive::Handoff;
 use rows::{RowKey, requests};
@@ -68,6 +68,12 @@ pub struct Opened {
 pub enum TreeAction {
     /// What a view asks (a file opened, work for the host).
     View(ViewerAction),
+    /// Work writing `files` (absolute), run by the host once nothing else writes them (the
+    /// request open beside the tree written first).
+    Write {
+        files: Vec<PathBuf>,
+        action: ViewerAction,
+    },
     /// A request chosen (a click, ↵).
     Open(Opened),
     /// A collection opened (a double click, its menu): its folder, relative.
@@ -115,8 +121,11 @@ impl Button {
 pub(crate) enum Naming {
     /// A new collection in folder `parent` (relative).
     NewCollection { parent: String },
-    /// Collection `path` renamed.
+    /// Folder `path` renamed.
     Rename { path: String },
+    /// Request `request` of file `file` (relative) renamed: found again by its block's
+    /// fingerprint (`hash`), its name before (`label`) left as it is.
+    RenameRequest { file: String, request: usize, hash: u64, label: String },
 }
 
 #[derive(Default)]
@@ -166,7 +175,7 @@ pub struct RequestTree {
     /// The request open beside it (lit).
     current: Option<(PathBuf, usize)>,
     /// The row its menu is for (`None`: the empty area's).
-    menu_row: Option<usize>,
+    pub(crate) menu_row: Option<usize>,
 }
 
 impl std::fmt::Debug for RequestTree {
@@ -243,7 +252,7 @@ impl RequestTree {
 
     /// Read again if the project's files changed since or it wrote something (on a worker,
     /// one read at a time); what was read taken: `true` if something was.
-    fn take_read(&mut self) -> bool {
+    pub(super) fn take_read(&mut self) -> bool {
         self.work.send(ListingMessage::Look);
         self.work.drain();
         self.follow_switch();
@@ -401,8 +410,27 @@ impl RequestTree {
         self.tree.0.list_mut().scroll(dy)
     }
 
+    /// `listing` shown as read (tests of whoever holds it).
+    #[cfg(test)]
+    pub(crate) fn listed(&mut self, listing: Listing) {
+        self.work.send(ListingMessage::Set(listing));
+        self.work.drain();
+        self.filtered();
+    }
+
     pub fn take_action(&mut self) -> Option<TreeAction> {
         self.action.take()
+    }
+
+    /// The files its writes wrote since this was last asked (whoever shows one reads it
+    /// again).
+    pub fn take_written(&mut self) -> Vec<PathBuf> {
+        let written = self.work.model().written.clone();
+        if !written.is_empty() {
+            self.work.send(ListingMessage::WroteTold);
+            self.work.drain();
+        }
+        written
     }
 
     /// It wrote something since this was last asked (its owner then asks for fresher

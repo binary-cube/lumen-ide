@@ -66,6 +66,46 @@ făcute se șterg.
   cerut din nou, cu marginea câmpului în culoarea pericolului. De verificat întâi de ce
   „Rename” din meniul folderului nu ajunge la utilizator (folderul din captură e sub
   `http/`, deci ar trebui să-l aibă).
+  **Făcut (2026-12-07):** „Redenumește…” în meniul oricărui folder (înainte se numea
+  „Redenumește colecția”, de aceea probabil nu părea o redenumire) și al oricărei cereri; F2
+  (și ⇧F6, tasta arborelui proiectului) pe rândul ales, cât arborele are tastele. O cerere se
+  redenumește în câmpul din rândul ei: în fișier i se schimbă `# @name` când îl are, altfel
+  titlul `###` (scris dacă lipsește, cu capătul de linie al fișierului), pe un worker,
+  găsită după amprenta blocului; schimbată între timp: nimic scris, spus. Fiecare
+  `{{nume.response…}}` din fișier care o chema urmează noul nume (o cerere e chemată doar
+  din fișierul ei); refuzat, spus: un nume cu spații când alte cereri o folosesc, numele
+  altei cereri (`http_requests::rename`). Scrierile arborelui spun ce fișiere scriu: una în
+  fișierul editorului deschis așteaptă până i se scrie schimbarea nescrisă (o scriere a unui
+  fișier odată), iar editorul se recitește doar când fișierul lui a fost scris. Teste: în
+  domeniu (titlu, `@name`, fără titlu, CRLF, chemările, refuzurile), în arbore (meniu,
+  același nume, F2) și în tab (F2 fără ⌃ / ⌥, nu din căutare; scrierea ținută). Code review
+  făcut, concluziile reparate (una nu s-a confirmat: o schimbare tastată e aplicată pe loc
+  modelului, nu așteaptă în inbox).
+  **Apoi (2026-12-07, după încercarea utilizatorului):** spațiul nu intra în câmp (tab-ul
+  ia toată tastatura, iar Space vine ca tastă apăsată, nu ca text: acum, în
+  `TextEditing::key_press` din componenta comună, un caracter fără ⌃ e text cât vizualizarea
+  primește text, pentru toate tab-urile de felul ăsta); a doua redenumire nu primea taste
+  (tastele rămâneau la editorul din dreapta: o redenumire sau o colecție nouă din meniu le
+  dă arborelui); numele nou apărea târziu (scrierea, apoi recitirea tuturor fișierelor):
+  acum se vede la ↵, ca în arborele proiectului, și e ținut peste citirile începute înainte
+  de scriere (`Renamed` în modelul listei; prima citire de după scriere aduce discul, deci
+  și o scriere căzută se îndreaptă); un folder își păstrează pliurile și rămâne ales.
+  Un nume luat (altă cerere din fișier, alt folder sau fișier lângă el) e refuzat pe loc la
+  ↵, din lista citită: câmpul rămâne, cu marginea roșie, mesajul imediat; nimic arătat sau
+  scris (înainte apărea o clipă, apoi se întorcea, cu mesajul venit târziu). Al doilea code
+  review, reparat: o scriere a arborelui găsește cererea și după ce editorul a scris-o (după
+  loc și nume, nu doar după amprentă); editorul se recitește când se termină scrierea
+  fișierului lui (fișierele spuse de fiecare scriere); o acțiune nu mai calcă una încă
+  neluată (coadă); `@name` e cel pe care îl citește parserul (ultimul, `@name valoare`);
+  erorile de disc spuse prin i18n, eroarea în jurnal. **Lăsat:** o redenumire urmată imediat
+  de altă scriere poate arăta o clipă numele vechi (pragul numără scrierile, nu le
+  deosebește); un folder a cărui redenumire cade își pierde pliurile.
+
+- **Bazele de date: separatorul dintre tabel și graficul de sub el (cerut 2026-12-07: „pare
+  sa fie un soi de spliter dar nu e vizual ceva”).** **Făcut:** era doar o zonă de apucat
+  (cursorul, tragerea), nedesenată; acum e separatorul comun (`splitter::Splitter`, orizontal):
+  linia, mânerul cu trei puncte, aprins sub mouse și cât e tras, desenat după tabel și
+  panou (`PaneHost::paint_divider`), în datele unui tabel și în rezultatul unei console. **Lăsat:** ↵ pe rând rămâne „deschide” (ca până acum), nu redenumire.
 
 - **Lipirea (⌘V / Ctrl+V) e foarte lentă în toate câmpurile (raportat 2026-12-06).** În
   orice câmp de text al aplicației (căutări, filtre, formulare, dialoguri), nu doar în editor.

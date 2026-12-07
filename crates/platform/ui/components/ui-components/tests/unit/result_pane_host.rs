@@ -168,3 +168,26 @@ fn a_pane_is_drawn_from_the_selection_and_back() {
     assert!(host.pane_ref().is_none());
     assert!(!host.menu_command("grid:copy", || None), "not the host's");
 }
+
+/// The divider between the grid and the pane is the shared separator: drawn after both (its
+/// handle whole), lit under the mouse, dragged to give the pane more room.
+#[test]
+fn the_divider_is_drawn_lit_and_dragged() {
+    let mut host =
+        PaneHost { offered: vec![std::sync::Arc::new(StillProvider)], ..PaneHost::default() };
+    host.toggle(0);
+    let whole = Rect::new((0.0, 0.0), (800.0, 600.0));
+    let (_, pane) = host.split(whole, 1.0);
+    let top = pane.expect("a pane").min_y();
+    let mut scene = render_api::Scene::default();
+    host.paint_divider(&mut scene, &crate::Palette::dark());
+    assert!(host.splitter.is_on_top(&scene), "drawn, its handle whole");
+    let on = Point::new(400.0, top);
+    assert!(host.hover(on) && host.splitter.is_hovered(), "lit under the mouse");
+    assert!(host.press(on, 1));
+    assert_eq!(host.drag(Point::new(400.0, 150.0), whole), Some(true));
+    assert_eq!(host.release(), Some(true));
+    let (_, pane) = host.split(whole, 1.0);
+    assert!(pane.expect("a pane").min_y() < top - 100.0, "the pane grew");
+    assert!(!host.splitter.is_dragging());
+}

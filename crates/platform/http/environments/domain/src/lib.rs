@@ -20,6 +20,7 @@ pub mod oauth;
 pub mod openapi;
 pub mod parse;
 pub mod prepare;
+pub mod rename;
 pub mod script;
 pub mod transport;
 pub mod url;

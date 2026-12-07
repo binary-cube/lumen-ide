@@ -38,7 +38,7 @@ impl RequestTree {
                 entries.extend([
                     item("row-new-request", "http.new_request", "plus"),
                     item("row-new-collection", "http.new_collection_in", "folder-plus"),
-                    item("row-rename", "http.rename_collection", "pencil"),
+                    item("row-rename", "http.rename", "pencil"),
                     item("row-environments", "http.edit_environments", "file-json"),
                 ]);
                 entries
@@ -46,6 +46,7 @@ impl RequestTree {
             Some(Row::Request { .. }) => vec![
                 item("row-edit", "http.edit_request", "file-pen"),
                 item("row-open-text", "http.open_as_text", "file"),
+                item("row-rename", "http.rename", "pencil"),
                 item("row-duplicate", "http.duplicate", "copy"),
                 item("row-delete", "http.delete_request", "trash"),
             ],
@@ -76,9 +77,10 @@ impl RequestTree {
                 self.new_collection(Some(path));
             }
             ("row-new-collection", None) => self.new_collection(None),
-            ("row-rename", Some(Row::Folder { path, .. })) => {
-                let name = collections::base_name(&path).to_owned();
-                self.start_naming(Naming::Rename { path }, &name);
+            ("row-rename", Some(_)) => {
+                if let Some(i) = self.menu_row {
+                    self.rename_row(i);
+                }
             }
             ("row-environments", Some(Row::Folder { path, .. })) => self.edit_environments(&path),
             ("row-import", None) => self.action = Some(TreeAction::Import),

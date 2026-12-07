@@ -136,7 +136,6 @@ impl DataView {
                     {
                         let layer = scene.push_layer(Some(rect));
                         layer.quad(Quad::filled(rect, p.editor_background));
-                        ds::divider((layer, &ds), (rect.min_x(), rect.max_x()), rect.min_y());
                         let waker = self.waker.is_set().then(|| self.waker.waker());
                         pane.paint(ViewerPaint {
                             bounds: rect,
@@ -148,6 +147,9 @@ impl DataView {
                             focused: false,
                             waker,
                         });
+                    }
+                    if let Some(panes) = &mut self.panes {
+                        panes.host.paint_divider(scene, p);
                     }
                 }
                 None => {

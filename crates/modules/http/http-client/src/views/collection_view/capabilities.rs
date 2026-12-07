@@ -84,6 +84,32 @@ impl ui_components::TextEditing for CollectionView {
         self.with_controls(|c, parts| c.text(parts, typed)).is_some()
     }
 
+    /// F2 (⇧F6 too, the project tree's key) renames the tree's chosen row while its rows
+    /// have the keys; the rest as the editing keys go.
+    fn key_press(&mut self, key: ui_components::KeyPress) -> bool {
+        let rename = !key.ctrl
+            && !key.alt
+            && match key.key {
+                ui_components::PressedKey::F(2) => !key.shift,
+                ui_components::PressedKey::F(6) => key.shift,
+                _ => false,
+            };
+        if rename && !self.editor_has_keys() {
+            let started = self.tree.as_mut().is_some_and(RequestTree::rename_chosen);
+            if started {
+                self.give_tree_keys();
+            }
+            return started;
+        }
+        if let ui_components::PressedKey::Char(c) = key.key {
+            return !key.ctrl && self.wants_text() && self.text_input(c.encode_utf8(&mut [0; 4]));
+        }
+        match key.viewer_key() {
+            Some((key, reach)) => self.edit_key_with(key, reach),
+            None => false,
+        }
+    }
+
     fn edit_key_with(&mut self, key: ViewerKey, reach: KeyReach) -> bool {
         self.with_controls(|c, parts| c.key(parts, key, reach)).is_some()
     }

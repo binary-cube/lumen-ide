@@ -141,6 +141,45 @@ fn a_collection_is_named_on_its_row_and_kept_when_the_keyboard_goes() {
     assert_eq!(named(&t).0, Some(RowKey::Folder("http".into())), "first in `http`");
 }
 
+/// A request is renamed on its own row, as a folder is: its name to be typed over; the same
+/// name changes nothing; another (any text: it's written in its file) is written on a worker;
+/// F2's way in (`rename_chosen`) renames the chosen row.
+#[test]
+fn a_request_is_renamed_on_its_row() {
+    use kernel::work::{Manual, Runner};
+    let scratch = kernel::Scratch::new("http-rename");
+    let mut t = tree("");
+    let listing = t.listing().as_ref().clone();
+    // Its reads held (never run): the rows stay the ones given.
+    let manual: Arc<dyn Runner> = Arc::new(Manual::new());
+    t.work = reactive::Store::run_by(RequestListing::default(), manual);
+    let project = Project { root: scratch.path().to_owned(), files: Vec::new() };
+    t.set_project(Some(Arc::new(project)), None);
+    t.work.send(ListingMessage::Set(listing));
+    t.work.drain();
+    t.filtered();
+    t.menu_row = Some(3);
+    assert!(t.menu_command("row-rename"));
+    let login = Some(RowKey::Request("http/users/users.http".into(), 0));
+    assert_eq!(named(&t), (None, login));
+    assert_eq!(t.selected_text().as_deref(), Some("login"));
+    assert!(key(&mut t, ViewerKey::Enter));
+    assert!(t.naming.is_none() && t.take_action().is_none(), "the same name: nothing done");
+    t.menu_row = Some(3);
+    assert!(t.menu_command("row-rename"));
+    assert!(t.text_input("sign in / out"));
+    assert!(key(&mut t, ViewerKey::Enter));
+    assert!(t.naming.is_none() && !t.tree.0.list().is_editing());
+    assert!(t.take_action().is_some(), "written on a worker");
+    // The keys: the chosen row renamed in its place.
+    assert!(key(&mut t, ViewerKey::Down) && key(&mut t, ViewerKey::Down));
+    assert!(t.rename_chosen());
+    assert!(matches!(t.naming, Some(Naming::Rename { .. } | Naming::RenameRequest { .. })));
+    assert!(!t.rename_chosen(), "once at a time");
+    assert!(key(&mut t, ViewerKey::Escape));
+    assert!(t.naming.is_none(), "Esc gives it up");
+}
+
 /// A name typed and the mouse pressed away is taken as Enter takes it (not a name here: told
 /// why, given up, as the keyboard going would).
 #[test]
@@ -185,7 +224,7 @@ fn menus_differ_by_row() {
     );
     let request = ids(t.menu_at(on_row(&t, 3), true).unwrap());
     assert!(
-        request.contains(&"row-delete".to_owned()) && !request.contains(&"row-rename".to_owned())
+        request.contains(&"row-delete".to_owned()) && request.contains(&"row-rename".to_owned())
     );
     let empty = ids(t.menu_at(Point::new(40.0, 440.0), true).unwrap());
     assert!(empty.contains(&"row-new-collection".to_owned()));
@@ -505,4 +544,136 @@ fn fresher_queries_keep_the_folds_another_project_drops_them() {
     }))));
     t.poll();
     assert!(t.collapsed.is_empty(), "another project: read from nothing");
+}
+
+/// A request's new name shows at Enter, before it's written; a read begun before the write
+/// keeps it; the first read after the write has the disk's again (whatever it says).
+#[test]
+fn a_new_name_shows_at_once() {
+    use kernel::work::{Manual, Runner};
+    let scratch = kernel::Scratch::new("http-renamed");
+    let file = scratch.path().join("http/requests.http");
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(&file, "### Old\nGET https://a.test\n").unwrap();
+    let manual = Arc::new(Manual::new());
+    let mut t = RequestTree::project();
+    t.work =
+        reactive::Store::run_by(RequestListing::default(), Arc::clone(&manual) as Arc<dyn Runner>);
+    let project = Project { root: scratch.path().to_owned(), files: Vec::new() };
+    t.set_project(Some(Arc::new(project)), None);
+    let read = |t: &mut RequestTree| {
+        t.poll();
+        manual.run_all();
+        t.poll();
+    };
+    read(&mut t);
+    let label = |t: &RequestTree| t.listing().files[0].requests[0].label.clone();
+    assert_eq!(label(&t), "Old");
+    // A read begun before the write.
+    t.refresh();
+    t.poll();
+    let at = t.rows.iter().position(|r| matches!(r, Row::Request { .. })).unwrap();
+    assert!(t.rename_row(at));
+    assert!(t.text_input("New"));
+    assert!(key(&mut t, ViewerKey::Enter));
+    assert_eq!(label(&t), "New", "shown at Enter");
+    manual.run_all();
+    t.poll();
+    assert_eq!(label(&t), "New", "kept over the read begun before its write");
+    // Its write done (as the job does it: the file, then `Stale`).
+    std::fs::write(&file, "### New\nGET https://a.test\n").unwrap();
+    t.refresh();
+    read(&mut t);
+    assert_eq!(label(&t), "New");
+    std::fs::write(&file, "### Other\nGET https://a.test\n").unwrap();
+    t.refresh();
+    read(&mut t);
+    assert_eq!(label(&t), "Other", "the disk's again");
+}
+
+/// A folder's new name shows at Enter, its requests and folders under it moved with it,
+/// its folds kept and the row still chosen.
+#[test]
+fn a_folder_s_new_name_shows_at_once() {
+    use kernel::work::{Manual, Runner};
+    let scratch = kernel::Scratch::new("http-folder-renamed");
+    let mut t = tree("");
+    let listing = t.listing().as_ref().clone();
+    let manual: Arc<dyn Runner> = Arc::new(Manual::new());
+    t.work = reactive::Store::run_by(RequestListing::default(), manual);
+    let project = Project { root: scratch.path().to_owned(), files: Vec::new() };
+    t.set_project(Some(Arc::new(project)), None);
+    t.listed(listing);
+    t.poll();
+    t.collapsed.insert(crate::collections::collapse_key("http/users/admin"));
+    t.filtered();
+    let users =
+        t.rows.iter().position(|r| matches!(r, Row::Folder { path, .. } if path == "http/users"));
+    assert!(t.rename_row(users.unwrap()));
+    assert!(t.text_input("people"));
+    assert!(key(&mut t, ViewerKey::Enter));
+    let listing = t.listing();
+    assert!(listing.folders.contains(&"http/people/admin".to_owned()), "{:?}", listing.folders);
+    assert_eq!(listing.files[0].path, "http/people/users.http");
+    assert!(
+        t.collapsed.contains(&crate::collections::collapse_key("http/people/admin")),
+        "{:?}",
+        t.collapsed
+    );
+    let chosen = t.chosen_row().and_then(|i| t.rows.get(i).cloned());
+    assert!(matches!(chosen, Some(Row::Folder { path, .. }) if path == "http/people"));
+    // With no project, nothing is shown (it couldn't be written).
+    let mut t = tree("");
+    let users =
+        t.rows.iter().position(|r| matches!(r, Row::Folder { path, .. } if path == "http/users"));
+    assert!(t.rename_row(users.unwrap()) && t.text_input("people"));
+    assert!(key(&mut t, ViewerKey::Enter));
+    assert!(t.listing().folders.contains(&"http/users".to_owned()));
+}
+
+/// A name taken is refused at Enter, from the list as read: the field kept, its edge in the
+/// danger color, the user told; nothing shown or written. A folder's own name in another case
+/// isn't another's.
+#[test]
+fn a_name_taken_is_refused_at_once() {
+    let mut t = tree("");
+    let me = t.rows.iter().position(|r| matches!(r, Row::Request { request: 1, .. })).unwrap();
+    assert!(t.rename_row(me) && t.text_input("login"));
+    assert!(key(&mut t, ViewerKey::Enter));
+    assert!(t.naming.is_some() && t.tree.0.list().edit_error(), "asked again");
+    assert!(t.take_action().is_some(), "told why");
+    assert_eq!(t.listing().files[0].requests[1].label, "me", "nothing shown");
+    assert!(key(&mut t, ViewerKey::Escape));
+    let users = Naming::Rename { path: "http/users".into() };
+    assert!(t.refused(&users, "Users").is_none(), "itself in another case");
+    let admin = Naming::Rename { path: "http/users/admin".into() };
+    assert!(t.refused(&admin, "users.http").is_some(), "a file's name there");
+    let new = Naming::NewCollection { parent: "http".into() };
+    assert!(t.refused(&new, "Users").is_some(), "a folder there");
+    assert!(t.refused(&new, "a/b").is_some(), "not a name");
+    assert!(t.refused(&new, "orders").is_none());
+}
+
+/// A write finds its request by its block, else (the editor beside wrote it meanwhile) by its
+/// place and its name; a request whose name changed too is gone.
+#[test]
+fn a_request_is_found_after_the_editor_wrote_it() {
+    let before = "### one\nGET https://a.test\n\n### two\nGET https://b.test\n";
+    let hash = http_requests::draft::block_hash("### two\nGET https://b.test");
+    let sought = changes::Sought { hash, index: 1, label: "two".into() };
+    assert_eq!(sought.in_text(before), Some(1));
+    let edited = before.replace("b.test", "c.test");
+    assert_eq!(sought.in_text(&edited), Some(1), "its URL changed: by its place and name");
+    assert_eq!(sought.in_text(&edited.replace("### two", "### three")), None);
+}
+
+/// The files its writes wrote are told once, each as its write ends.
+#[test]
+fn the_files_written_are_told_once() {
+    let mut t = tree("");
+    let file = PathBuf::from("/p/http/a.http");
+    t.work.send(ListingMessage::Wrote(vec![file.clone()]));
+    t.work.drain();
+    assert_eq!(t.take_written(), vec![file]);
+    assert!(t.take_written().is_empty());
 }

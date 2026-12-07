@@ -4925,6 +4925,7 @@ dependencies = [
  "serde_json",
  "text-layout",
  "text-search",
+ "tracing",
  "ui-components",
  "ui-kit",
  "workbench-model",

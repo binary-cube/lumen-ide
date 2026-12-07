@@ -45,6 +45,10 @@ fn a_name_typed_in_the_tab_s_tree_takes_its_keys() {
         tree.naming.as_ref().and(tree.tree.0.list().field()).map(|i| i.text().to_owned())
     };
     assert_eq!(typed(&view).as_deref(), Some("a/b"));
+    // Space comes as a key press: typed into the name.
+    assert!(view.key_press(press(PressedKey::Char(' '))));
+    assert_eq!(typed(&view).as_deref(), Some("a/b "));
+    assert!(view.key_press(press(PressedKey::Backspace)));
     assert!(view.key_press(press(PressedKey::Enter)));
     let error = view.tree.as_ref().unwrap().tree.0.list().edit_error();
     assert!(error, "↵ reached it: not a name, asked again");
@@ -90,4 +94,110 @@ fn its_sides_take_the_keys_and_the_separator_is_dragged() {
     view.pointer_down(Point::new(100.0, 300.0), 1, mods);
     view.release();
     assert!(!view.editor_has_keys());
+}
+
+/// F2 (or ⇧F6) renames the tree's chosen row while its rows have the keys: not with ⌃ / ⌥,
+/// not from its search.
+#[test]
+fn f2_renames_the_chosen_row() {
+    use ui_components::{KeyPress, PressedKey};
+    let press = |key, (shift, ctrl)| KeyPress { key, shift, ctrl, alt: false };
+    let mut view = CollectionView::default();
+    view.set_data(&CollectionData {
+        queries: None,
+        project: None,
+        collection: "http/users".into(),
+        select: None,
+    });
+    let tree = view.tree.as_mut().unwrap();
+    tree.listed(crate::collections::Listing {
+        files: Vec::new(),
+        folders: vec!["http/users".into(), "http/users/admin".into()],
+    });
+    tree.edit_key(ViewerKey::Down, KeyReach::default());
+    let naming = |view: &CollectionView| view.tree.as_ref().unwrap().naming.clone();
+    assert!(!view.key_press(press(PressedKey::F(2), (false, true))), "⌃F2 is another key");
+    assert!(view.key_press(press(PressedKey::F(2), (false, false))));
+    use crate::views::request_tree::Naming;
+    assert_eq!(naming(&view), Some(Naming::Rename { path: "http/users/admin".into() }));
+    assert!(view.key_press(press(PressedKey::Escape, (false, false))));
+    assert!(view.key_press(press(PressedKey::F(6), (true, false))), "⇧F6 too");
+    assert!(view.key_press(press(PressedKey::Escape, (false, false))));
+    assert!(view.text_input("adm"), "typed in its search");
+    assert!(!view.key_press(press(PressedKey::F(2), (false, false))), "not from the search");
+    assert!(naming(&view).is_none());
+    // F2 with nothing focused: the tree takes the keys (what's typed goes to the name).
+    view.tree.as_mut().unwrap().focus_lost();
+    view.controls = ui_components::control::Controls::default();
+    assert!(view.key_press(press(PressedKey::F(2), (false, false))));
+    assert_eq!(view.controls.focused(), Some(TREE_SIDE));
+}
+
+/// A write of the tree to the editor's file waits for the editor's change to be written
+/// (one write of a file at a time); another file's goes at once.
+#[test]
+fn the_tree_s_write_waits_for_the_editor_s() {
+    let file = std::path::PathBuf::from("/project/http/users/users.http");
+    let mut editor = RequestEditor::default();
+    editor.edited(http_requests::draft::Draft::new("changed"));
+    assert!(editor.unsaved());
+    let mut view = CollectionView { editor: Some((file.clone(), 0, editor)), ..Default::default() };
+    let write = || ViewerAction::WithHost(WithHost::once(|_| {}));
+    view.held.push_back((vec![file.clone()], write()));
+    view.release_held();
+    assert!(view.action.is_none() && view.held.len() == 1, "held while the editor's waits");
+    view.held.clear();
+    view.held.push_back((vec!["/project/other.http".into()], write()));
+    view.release_held();
+    assert!(view.action.is_some() && view.held.is_empty(), "another file's at once");
+    // The editor's written (here: gone): the one held goes.
+    view.action = None;
+    view.held.push_back((vec![file], ViewerAction::WithHost(WithHost::once(|_| {}))));
+    view.editor = None;
+    view.release_held();
+    assert!(view.action.is_some() && view.held.is_empty());
+}
+
+/// A rename chosen from the tree's menu while the editor has the keys (a request was opened)
+/// gives them to the tree: what's typed goes into the name.
+#[test]
+fn a_rename_from_the_menu_takes_the_keys_from_the_editor() {
+    let mut view = CollectionView::default();
+    view.set_data(&CollectionData {
+        queries: None,
+        project: None,
+        collection: "http/users".into(),
+        select: None,
+    });
+    view.tree.as_mut().unwrap().listed(crate::collections::Listing {
+        files: Vec::new(),
+        folders: vec!["http/users".into(), "http/users/admin".into()],
+    });
+    view.left = Rect::new((0.0, 0.0), (300.0, 500.0));
+    view.right = Rect::new((300.0, 0.0), (600.0, 500.0));
+    view.editor = Some(("/p/users.http".into(), 0, RequestEditor::default()));
+    view.give_editor_keys();
+    assert!(view.editor_has_keys());
+    view.tree.as_mut().unwrap().menu_row = Some(0);
+    view.tree_menu = true;
+    assert!(view.command("row-rename"));
+    assert!(!view.editor_has_keys(), "the tree has the keys");
+    assert!(view.wants_text() && view.text_input("x y"));
+    let tree = view.tree.as_ref().unwrap();
+    let typed = tree.tree.0.list().field().map(|f| f.text().to_owned());
+    assert_eq!(typed.as_deref(), Some("x y"));
+}
+
+/// An action never goes over one not yet taken: it waits its turn.
+#[test]
+fn an_action_waits_for_the_one_before() {
+    let mut view = CollectionView::default();
+    let action = || ViewerAction::WithHost(WithHost::once(|_| {}));
+    view.act(action());
+    assert!(view.action.is_some() && view.held.is_empty());
+    view.act(action());
+    assert_eq!(view.held.len(), 1, "waiting");
+    assert!(view.action.take().is_some());
+    view.release_held();
+    assert!(view.action.is_some() && view.held.is_empty(), "its turn");
 }
