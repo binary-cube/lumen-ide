@@ -45,3 +45,4 @@ workspace = true
 [dev-dependencies]
 kernel = { workspace = true, features = ["test-clock"] }
 proptest.workspace = true
+render-software.workspace = true

@@ -33,6 +33,7 @@ never draw it: they contribute a `workbench_model::HintContribution` and ask for
 - `place(size, anchor, area, (gap, margin))`: pure — under the anchor, above it when
   there's no room below, kept inside the area, the notch off the corners; no anchor: the
   area's top-right corner.
+- The notch is `ds::notch` (the tooltip's arrow too): one outline with the card.
 - The surface is the popovers' (`ds::surface`: their background, border, shadow, radius);
   the buttons are `ds::button` with `ButtonSpec::compact` (as wide as their label).
 - `anchors::begin()` / `report(id, rect)` / `find(id)`: see [anchors](anchors.md). The app

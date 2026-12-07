@@ -419,6 +419,9 @@ pub fn loading_state(pen: &mut Pen<'_, '_>, rect: Rect, (title, detail): (&str, 
 /// The widest a tooltip's line gets (logical px) before it wraps between words.
 pub const TOOLTIP_MAX_W: f32 = 440.0;
 
+/// The height of a tooltip's arrow (logical px).
+const TOOLTIP_ARROW: f32 = 6.0;
+
 /// The most lines a tooltip shows (the last cut with "…").
 const TOOLTIP_MAX_LINES: usize = 12;
 
@@ -515,10 +518,8 @@ pub fn tooltip(pen: &mut Pen<'_, '_>, spec: &TooltipSpec<'_>) -> TooltipShape {
     );
     let rect = Rect::new((x.round(), y.round()), (w, h));
     surface((layer, ctx), rect, (Elevation::Low, radius::SM + 1.0));
-    // The arrow, centered on the element: a triangle of one-pixel rows, with its edge in the
-    // border color (continuing the card outline) and no card border under it, so the
-    // arrow and the body form a single shape.
-    let arrow = ctx.px(6.0);
+    // The arrow, centered on the element (the shared notch: one shape with the pill).
+    let arrow = ctx.px(TOOLTIP_ARROW).floor();
     let mut ax = anchor.min_x() + anchor.size.width / 2.0;
     // Below, the cursor's body over the arrow: the arrow left of it, on the element still.
     if below
@@ -535,29 +536,7 @@ pub fn tooltip(pen: &mut Pen<'_, '_>, spec: &TooltipSpec<'_>) -> TooltipShape {
         };
     }
     let ax = ax.clamp(rect.min_x() + ctx.px(radius::MD), rect.max_x() - ctx.px(radius::MD)).round();
-    let line = ctx.line();
-    let fill = ctx.fade(ctx.palette.popup_background);
-    let border = ctx.fade(ctx.palette.popup_border);
-    let mut i = 0.0;
-    while i < arrow {
-        let half = arrow - i;
-        let row_y = if below { rect.min_y() - i - line } else { rect.max_y() + i };
-        layer.quad(Quad::filled(
-            Rect::new((ax - half - line, row_y), (2.0 * (half + line), line)),
-            border,
-        ));
-        layer.quad(Quad::filled(
-            Rect::new((ax - half + line * 0.5, row_y), (2.0 * half - line, line)),
-            fill,
-        ));
-        i += line;
-    }
-    // The opening in the card border, under the arrow's base.
-    let base_y = if below { rect.min_y() } else { rect.max_y() - line };
-    layer.quad(Quad::filled(
-        Rect::new((ax - arrow + line, base_y), (2.0 * arrow - 2.0 * line, line)),
-        fill,
-    ));
+    super::notch((layer, ctx), rect, (below, ax, TOOLTIP_ARROW));
     let first = optical_baseline(rect.min_y(), row_h, &font);
     for (i, line) in lines.iter().enumerate() {
         let baseline = (first + line_h * i as f32).round();

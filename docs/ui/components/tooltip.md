@@ -19,6 +19,9 @@ the one `Tooltips` and paints it last.
 - `Tip { anchor, label, shortcut, delay }`: what a part has under the mouse.
 - `Tooltips`: the pending one and since when, the shown one and its fade, where it points,
   where it was drawn (its pill and arrow: what must show over a web page).
+- The arrow is `ds::notch` (the hint card's too): rows of one physical pixel on whole
+  pixels, its sides in the border's color, the pill's border under its base covered — one
+  outline with the pill at every scale.
 
 ## Options
 

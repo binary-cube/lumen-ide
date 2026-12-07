@@ -293,7 +293,7 @@ impl HintCard {
             let surface = palette.popup_background.with_alpha(1.0);
             ds::surface_with((layer, &ctx), rect, ((Elevation::Medium, radius::LG), surface));
             if let Some(notch) = notch {
-                paint_notch((layer, &ctx), rect, notch);
+                ds::notch((layer, &ctx), rect, (notch.top, notch.x, NOTCH));
             }
             let x = rect.min_x() + px(PAD);
             let top = rect.min_y() + px(PAD);
@@ -422,36 +422,6 @@ fn button_spec<'a>(button: &CardButton<'a>, hovered: bool) -> ButtonSpec<'a> {
         (false, false) => ButtonSpec::new(ButtonKind::Secondary).compact(),
     };
     spec.label(button.label).hovered(hovered)
-}
-
-/// The notch toward the anchor: a small triangle in the card's color on its top or bottom
-/// edge, drawn as one-pixel rows (crisp at every scale).
-fn paint_notch((layer, ctx): (&mut render_api::Layer, &Ctx<'_>), card: Rect, notch: Notch) {
-    let rows = ctx.px(NOTCH).max(1.0) as usize;
-    let line = 1.0;
-    let fill = ctx.fade(ctx.palette.popup_background);
-    let edge = ctx.fade(ctx.palette.popup_border);
-    let border = ctx.line();
-    for row in 0..rows {
-        // Row 0 at the tip; each row its edges in the card's border color, then its fill.
-        let half = row as f32 + 1.0;
-        let y = if notch.top {
-            card.min_y() - rows as f32 + row as f32
-        } else {
-            card.max_y() + rows as f32 - row as f32 - line
-        };
-        let x = (notch.x - half).round();
-        layer.quad(Quad::filled(
-            Rect::new((x - border, y), (2.0 * half + 2.0 * border, line)),
-            edge,
-        ));
-        layer.quad(Quad::filled(Rect::new((x, y), (2.0 * half, line)), fill));
-    }
-    // The card's border under the notch's base, covered: one surface.
-    let base = rows as f32;
-    let y = if notch.top { card.min_y() } else { card.max_y() - border };
-    let x = (notch.x - base).round();
-    layer.quad(Quad::filled(Rect::new((x, y), (2.0 * base, border)), fill));
 }
 
 #[cfg(test)]

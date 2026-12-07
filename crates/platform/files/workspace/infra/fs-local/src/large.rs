@@ -7,10 +7,12 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
+#[cfg(unix)]
+mod truncated;
+
 /// How often a mapped file's length is looked at again (ms): a file made shorter by another
-/// program (a log rotated by truncation) is read only as far as it still goes. Its pages
-/// past the new end can't be read (on Unix the read stops the process), so the window
-/// between two looks is the risk left: a few milliseconds, against the file's whole life.
+/// program (a log rotated by truncation) is read only as far as it still goes; a read of its
+/// gone pages between two looks finds zeros (`truncated`).
 const LENGTH_LOOK_MS: u64 = 50;
 
 /// A file's bytes mapped into memory: a large document's text, read where it lies, as far as
@@ -18,6 +20,10 @@ const LENGTH_LOOK_MS: u64 = 50;
 /// hundred nanoseconds, from the file's metadata in memory).
 #[derive(Debug)]
 struct Mapped {
+    /// Its pages made unreadable by a truncation read as zeros (Unix); before `map`, so it
+    /// goes first.
+    #[cfg(unix)]
+    _guard: truncated::Guard,
     map: memmap2::Mmap,
     file: std::fs::File,
     /// When it was mapped: the looks are counted from it.
@@ -38,6 +44,9 @@ impl document::TextSource for Mapped {
             self.len.store(len, Ordering::Relaxed);
         }
         let len = self.len.load(Ordering::Relaxed).min(self.map.len());
+        // Never past a page mended after a truncation (zeros, not the file).
+        #[cfg(unix)]
+        let len = len.min(self._guard.readable());
         self.map.get(..len).unwrap_or_default()
     }
 }
@@ -69,7 +78,17 @@ pub(crate) fn map(path: &Path) -> io::Result<Arc<dyn document::TextSource>> {
     let map = map_file(&file)?;
     let len = AtomicUsize::new(map.len());
     let born = kernel::time::now();
-    Ok(Arc::new(Mapped { map, file, born, looked: AtomicU64::new(0), len }))
+    #[cfg(unix)]
+    let _guard = truncated::Guard::of(&map);
+    Ok(Arc::new(Mapped {
+        #[cfg(unix)]
+        _guard,
+        map,
+        file,
+        born,
+        looked: AtomicU64::new(0),
+        len,
+    }))
 }
 
 /// `file` mapped, read only.
@@ -77,11 +96,39 @@ fn map_file(file: &std::fs::File) -> io::Result<memmap2::Mmap> {
     // SAFETY: the map is only read, and every read of it is checked as text again (a file
     // changed under it by another program reads as far as it's still text). A file made
     // shorter meanwhile is read only as far as it goes once its length is looked at again
-    // (`Mapped`, every `LENGTH_LOOK_MS`); between two looks it's the risk every mapped read
-    // takes (as the indexer's).
+    // (`Mapped`, every `LENGTH_LOOK_MS`); a read between two looks finds zeros where its
+    // pages went (`truncated`, on Unix; Windows refuses to shorten a mapped file).
     #[allow(unsafe_code)]
     unsafe {
         memmap2::Mmap::map(file)
+    }
+}
+
+/// The start of a converted text's file name: its process's id and a number follow.
+const CONVERTED: &str = "converted-text-";
+
+/// How long a converted text's file stays untouched before another process takes it for a
+/// leftover: a day, far past any conversion being written (they take seconds a GB) and any
+/// file a running instance would still be making.
+const LEFT_AFTER: std::time::Duration = std::time::Duration::from_secs(24 * 60 * 60);
+
+/// The converted texts other processes left in `temp` (stopped before they could remove
+/// them: on Windows a file is removed only once its map is let go), removed once untouched
+/// for [`LEFT_AFTER`]. A recent one may still be another instance's (being written, mapped):
+/// it stays. This process's own are never touched.
+fn sweep_converted(temp: &Path, (own, age): (u32, std::time::Duration)) {
+    let Ok(entries) = std::fs::read_dir(temp) else { return };
+    let ours = format!("{CONVERTED}{own}-");
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        if !name.starts_with(CONVERTED) || name.starts_with(&ours) {
+            continue;
+        }
+        let untouched = entry.metadata().and_then(|m| m.modified()).ok();
+        if untouched.and_then(|at| at.elapsed().ok()).is_some_and(|elapsed| elapsed >= age) {
+            let _ = std::fs::remove_file(entry.path());
+        }
     }
 }
 
@@ -91,10 +138,13 @@ pub(crate) fn map_converted(
     convert: &mut document::Convert<'_>,
 ) -> io::Result<Arc<dyn document::TextSource>> {
     let mut source = std::fs::File::open(path)?;
+    // process-wide: the earlier processes' leftovers looked for once in a process.
+    static SWEPT: std::sync::Once = std::sync::Once::new();
+    SWEPT.call_once(|| sweep_converted(&std::env::temp_dir(), (std::process::id(), LEFT_AFTER)));
     // process-wide: ids unique within the process.
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let name = format!("converted-text-{}-{n}", std::process::id());
+    let name = format!("{CONVERTED}{}-{n}", std::process::id());
     let converted = std::env::temp_dir().join(name);
     let written = (|| {
         let mut out =
@@ -124,3 +174,7 @@ pub(crate) fn map_converted(
     let _ = std::fs::remove_file(&converted);
     Ok(Arc::new(Converted { map: Some(map), path: converted }))
 }
+
+#[cfg(test)]
+#[path = "../tests/unit/large.rs"]
+mod tests;

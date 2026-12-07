@@ -71,6 +71,7 @@ every caller has today: a new option never moves a pixel where it isn't asked fo
 | A log's lines (Output) | `log_view` |
 | A list's rows when its lines wrap (the editor, a comparison, a diff, a response): estimated at a new width (nothing read), only the lines shown wrapped for real, the top line kept in place | `wrapped::WrappedRows` |
 | Tooltips (one manager; wide items show by the mouse) | `tooltip::{Tip, Tooltips}` |
+| The small triangle on a floating card's edge pointing at what it's about (a tooltip's arrow, a hint's notch): whole-pixel rows, one outline with the card | `ds::notch` |
 | Toasts | `toast` (a view returns `Notification`s, never draws them) |
 | A hint (coach mark) or a tour pointing at a part of the window; where a part is, by an id | `hint_card` + `anchors` (a module contributes a `HintContribution` and asks `host.show_hint`, never draws it) |
 | A bar whose items may not fit (an "…" menu) | `overflow` |

@@ -38,6 +38,17 @@ pub(crate) fn set_transactional(surface: &wgpu::Surface<'_>, on: bool) {
     hal.render_layer().lock().setPresentsWithTransaction(on);
 }
 
+/// The frame shown with the window's transaction is put on screen now: the transaction is
+/// committed at once instead of when the run loop turns. Until then its image is held, so a
+/// second frame in the same turn (the focus and the visibility arriving together, a key)
+/// would find no free image of the two and wait for the system's limit, a whole second.
+/// Only on the main thread: the window's transaction is its (another thread's is its own).
+pub(crate) fn commit_transaction() {
+    if objc2::MainThreadMarker::new().is_some() {
+        objc2_quartz_core::CATransaction::flush();
+    }
+}
+
 /// The layer taken out of the window (its pool emptied first): once the surface holding it
 /// goes, so do all its images — the one on screen too, and one presented while the window
 /// was covered, which never reaches the screen and is otherwise held until it's shown again.

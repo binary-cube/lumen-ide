@@ -59,6 +59,20 @@ făcute se șterg.
   câmpurile (`Workbench::field_command`, `ui_kit::EditableText`). Reparat o dată, în locul
   comun, cu un test care măsoară lipirea unui text mare într-un câmp.
 
+  **Găsit și reparat (2026-12-07, de confirmat în aplicație).** Lipirea în sine e rapidă
+  (măsurat, release: 20 000 de caractere inserate în ~37 µs, desenate în ~15 ms; nicio
+  comandă lentă în jurnal). Pauza de ~1 s („apare după o pauză”) era a cadrului de după:
+  jurnalul avea zeci de „a slow frame” pictate în sub 1 ms, dar de ~1 000 ms în total —
+  așteptarea unei imagini a suprafeței (macOS). La revenirea în fereastră (după ce s-a copiat
+  în altă aplicație) primul cadru se arată cu tranzacția ferestrei; imaginea lui stă până se
+  închide tranzacția (la următoarea tură a buclei), iar un al doilea cadru în aceeași tură nu
+  mai găsește una liberă din cele două și așteaptă limita sistemului, 1 s. Reparat în
+  `render-wgpu`: după cadrul arătat cu fereastra, tranzacția se închide imediat
+  (`CATransaction::flush`). Măsurat cu o fereastră de probă (doi cadre în aceeași tură după
+  unul cu tranzacția, 10 pe rulare): fără reparație 1, 9 și 10 cadre de ~1,001 s în trei
+  rulări; cu ea 0 în trei rulări. Tot de aici, probabil, și evenimentele lente de ~1,1–2 s din
+  jurnal (`key`, `mouse-up`, `wake`).
+
 - **Teste instabile sub încărcarea gate-ului (notate 2026-12-05, cerut: „să vedem mai încolo de
   ce fac asta”).** Pică doar când rulează odată cu tot gate-ul; singure trec mereu (verificat
   de 3–5 ori fiecare). Pe 2026-12-05:
@@ -86,6 +100,13 @@ făcute se șterg.
   desenează săgeata peste chenar (unirea laturilor, rotunjirea la pixel, ordinea straturilor),
   pe toate direcțiile și la scările 1× și 2×.
 
+  **Reparat (2026-12-07).** Săgeata era desenată din rânduri înalte de o linie logică (2 px la
+  2×), cu margini la jumătăți de pixel: laturile ieșeau în trepte estompate, rupte de chenar.
+  Acum e `ds::notch`, același vârf ca al cardului de indicii (care îl avea deja corect): rânduri
+  de un pixel fizic, pe pixeli întregi, laturile în culoarea chenarului, chenarul de sub bază
+  acoperit. Test: tooltipul desenat cu redarea software la 1× și 2×, în sus și în jos, verificat
+  pixel cu pixel (pica pe vechea săgeată).
+
 - **Fișierele foarte mari: ce a rămas după planul 115 (notat 2026-12-05; de făcut după update-ul aplicației).**
   - Un fișier mare **convertit** (CRLF, BOM, UTF-16, Latin-1) care crește e convertit din nou
     întreg la fiecare schimbare (~1,5 s/GB, pe worker); doar UTF-8 cu `\n` e urmărit
@@ -93,7 +114,9 @@ făcute se șterg.
   - **Windows:** înlocuirea la salvare a unui fișier mapat de noi e acoperită doar de testul din
     `fs-local` (`a_mapped_file_is_replaced_by_a_streamed_write`), rulat în CI; de verificat pe o
     mașină reală. Un fișier temporar de conversie (`converted-text-*` în folderul temporar) rămas
-    după o oprire bruscă nu e șters: de curățat la pornire.
+    după o oprire bruscă nu e șters: de curățat la pornire. **Făcut (2026-12-07):** la prima
+    conversie dintr-un proces, pe worker, se șterg cele ale altor procese neatinse de o zi
+    (unul mai nou poate fi al altei instanțe care lucrează: rămâne). Test.
   - **Blocarea față de alte programe:** în aplicație, un fișier mare care se salvează sau se citește
     e blocat (nu se editează, nu se șterge, nu se mută). Față de alte programe nu e blocat: pe
     Unix nu există blocare obligatorie, iar pe Windows maparea lasă ștergerea. Pe Windows s-ar
@@ -110,7 +133,15 @@ făcute se șterg.
   - **Un fișier mapat tăiat de alt program** (un log rotit prin trunchiere): sursa își verifică
     lungimea la cel mult 50 ms și citește doar cât mai există. Între două verificări rămâne o
     fereastră de câteva ms în care citirea paginilor dispărute oprește procesul (SIGBUS pe
-    Unix). De făcut: citirea cozii prin `pread` sau prinderea semnalului.
+    Unix). De făcut: citirea cozii prin `pread` sau prinderea semnalului. **Făcut (2026-12-07):**
+    fiecare hartă a unui fișier al utilizatorului e înregistrată cât trăiește
+    (`fs-local/src/large/truncated.rs`); un handler de `SIGBUS` pune peste pagina dispărută una
+    de zerouri și citirea merge mai departe (textul e verificat la fiecare citire, următoarea
+    privire la lungime îl taie); o eroare din afara hărților merge la handlerul de dinainte
+    (al runtime-ului: depășirea stivei) sau la sistem. Harta ține minte prima pagină
+    înlocuită și se citește doar până acolo (fișierul scris din nou apare prin harta nouă de la
+    recitire, niciodată ca zerouri). Test: un fișier mapat, trunchiat la 0,
+    citit după noul capăt — fără gardă procesul de test se oprea cu SIGBUS, cu ea citește 0.
   - **Salvarea automată a unui fișier mare** îl blochează cât se scrie (secunde la GB), deci
     tastele apăsate imediat după o pauză sunt refuzate. De gândit: o pauză mai lungă pentru
     fișierele mari, sau o scriere care nu blochează editarea (o copie a pieselor).

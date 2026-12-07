@@ -392,6 +392,7 @@ impl WgpuRenderer {
             self.with_window = WithWindow::Off;
             if self.transactional_until.is_none() {
                 macos::set_transactional(&self.surface, false);
+                macos::commit_transaction();
             }
         }
         self.drawer.shown = Some(size);
