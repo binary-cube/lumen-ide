@@ -5,6 +5,31 @@ făcute se șterg.
 
 ## Următorul (cerut)
 
+- **Rămase după fixurile din 2026-12-08 (cerut: „sa le ai notate pe todo”).**
+  - **Teste instabile noi la gate**, pe lângă cele de mai jos: `app
+    code::servers::the_servers_hints_and_lenses_come_first` (pică sub încărcare, trec toate
+    cele 44 de teste ale serverelor de trei ori la rând singure) și `charts-domain
+    html::a_hostile_page_is_read_in_bounds` (o limită de 2 s pe timpul citirii unei pagini
+    uriașe: ~0,3 s singur, peste 2 s sub încărcare). De făcut deterministe: serverele ca
+    `find_usages_…` (aceeași cauză probabilă), pagina măsurată altfel decât prin ceas (un
+    număr de pași, nu timpul).
+  - **Taburi provizorii (planul 117) și la go-to-definition și la legăturile din cod**: azi
+    deschid un tab permanent; ar putea lua tab-ul provizoriu al grupului, ca răsfoirea în
+    arbore, păstrat la o editare sau la dublu-clic.
+  - **Întrebarea rămasă din planul 117**: cum arată în arborele proiectului un fișier
+    înlocuit de un folder cu același nume (rândul, iconița, tab-ul deschis al fișierului) —
+    de hotărât cu utilizatorul.
+  - **Consola SQL, două mărunțișuri din review:**
+    - go-to-table din textul consolei deschide pe baza aleasă pentru fișier
+      (`attachment.database`), iar „Open Table” din rezultate și din profil pe baza în care
+      e conexiunea (`Runner::place_source`); diferă doar după un `USE shop` scris în SQL. Ales
+      așa ca go-to să meargă la tabela pe care o propune completarea (același index); de văzut
+      dacă amândouă urmează conexiunea;
+    - o sursă fără bază setată (`target.database` gol): `ExplorerConsoles::on_database` nu
+      recunoaște baza implicită a serverului ca fiind a sursei și face o sursă derivată
+      (corect, dar cu o conexiune în plus); de comparat și numele ca driverul (MySQL fără
+      deosebire de majuscule).
+
 - **„Reload from Disk” în arborele proiectului nu pare să reîncarce (raportat 2026-12-07).**
   Pe un folder (clic dreapta → Reload from Disk), arborele nu se reîncarcă: un fișier care nu
   mai e pe disc rămâne afișat. De verificat: dacă comanda ajunge la arbore, dacă citește din
