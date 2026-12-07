@@ -153,6 +153,18 @@ fn the_entries_are_the_shared_list_and_answer_the_keys() {
     assert!(matches!(action, Some(ViewerAction::OpenFile { .. })), "{action:?}");
 }
 
+/// A letter typed on the rows chooses the next entry whose name starts with it; one that
+/// matches none is taken all the same (never typed into the tab's hidden document).
+#[test]
+fn a_letter_chooses_the_entry_by_its_name() {
+    let (mut view, _scratch) = measured(3);
+    let note = view.node().unwrap().children.iter().position(|c| c.name == "note.txt").unwrap();
+    assert!(view.key('n'));
+    assert_eq!(view.list.0.chosen(), Some(&note));
+    assert!(view.key('z'), "no entry starts with it: taken");
+    assert!(!view.key('\u{8}'), "a control isn't a letter");
+}
+
 /// The row under the mouse shows its button to the project's tree; a click on it selects
 /// the entry there, not going into it.
 #[test]

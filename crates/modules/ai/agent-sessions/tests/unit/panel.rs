@@ -546,6 +546,9 @@ fn a_pinned_session_comes_first() {
 /// dragged out of it, out; a search shows a folder only with what's found in it.
 #[test]
 fn folders_group_the_sessions() {
+    // Folds at their end at once: where a row is (dragged to, from) never depends on how
+    // long a step took.
+    kernel::anim::still_on_this_thread(true);
     let mut panel = listed(vec![session("a", 3), session("b", 2), session("c", 1)]);
     let project = panel.project.unwrap();
     // "c" moved into a new folder from its menu: the folder named in its row.

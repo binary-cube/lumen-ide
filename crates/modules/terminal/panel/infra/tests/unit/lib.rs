@@ -152,20 +152,37 @@ fn zsh_gets_the_themed_prompt_after_the_user_s_configuration() {
         ..Default::default()
     };
     profile.env.insert("HOME".into(), home.to_string_lossy().into_owned());
+    // The system's folders only: zsh hashes every folder of `PATH` to find git for the
+    // prompt, and one the test may not read (a privacy-protected folder of the user's)
+    // blocks it there.
+    profile.env.insert("PATH".into(), SYSTEM_PATH.into());
     let profile = themed_prompt(&profile);
     assert!(profile.env.contains_key("ZDOTDIR"));
     let size = TermSize { cols: 100, rows: 10, cell_width: 8, cell_height: 16 };
     let session = spawn(&profile, size, Arc::new(|| {})).unwrap();
-    session.write(b"echo \"read:$FROM_USER zdotdir:${ZDOTDIR:-none}\"\r");
     let mut grid = GridSnapshot::default();
-    let text = screen_until((&session, &mut grid), (Duration::from_secs(8), "the prompt"), |t| {
+    // The themed prompt first: a line typed before the shell is ready may be dropped, and a
+    // loaded machine starts a login shell slowly.
+    let themed = |t: &[String]| t.iter().any(|l| l.contains('@') && !l.starts_with("plain>"));
+    let text =
+        screen_until((&session, &mut grid), (PROMPT_WAIT, "the themed prompt"), |t| themed(t));
+    assert!(themed(&text), "{text:?}");
+    session.write(b"echo \"read:$FROM_USER zdotdir:${ZDOTDIR:-none}\"\r");
+    let text = screen_until((&session, &mut grid), (PROMPT_WAIT, "the echo"), |t| {
         t.iter().any(|l| l.starts_with("read:"))
     });
     let line = text.iter().find(|l| l.starts_with("read:")).cloned().unwrap_or_default();
     assert_eq!(line, "read:yes zdotdir:none", "theirs read, ZDOTDIR back: {text:?}");
-    assert!(text.iter().any(|l| l.contains('@') && !l.starts_with("plain>")), "{text:?}");
     kernel::scratch::remove_all(&home);
 }
+
+/// A shell's `PATH` in a test: the system's folders, every one readable.
+#[cfg(unix)]
+const SYSTEM_PATH: &str = "/usr/bin:/bin:/usr/sbin:/sbin";
+
+/// How long a login shell may take to show its prompt or answer.
+#[cfg(unix)]
+const PROMPT_WAIT: Duration = Duration::from_secs(8);
 
 /// bash with the themed prompt: the login files read (`.bash_profile`), then our prompt.
 #[cfg(unix)]

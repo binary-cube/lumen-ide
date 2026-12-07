@@ -105,6 +105,13 @@ impl Workbench {
             return None;
         }
         let viewer = self.tools.panel_viewer()?;
-        viewer.wants_text().then(|| viewer.text_input(typed))
+        if viewer.wants_text() {
+            return Some(viewer.text_input(typed));
+        }
+        // Its rows have the keys (no field): a letter is the view's if it takes it (the next
+        // row by name); one it doesn't goes on as before.
+        let mut chars = typed.chars();
+        let (Some(c), None) = (chars.next(), chars.next()) else { return None };
+        (!c.is_control() && viewer.key(c)).then_some(true)
     }
 }

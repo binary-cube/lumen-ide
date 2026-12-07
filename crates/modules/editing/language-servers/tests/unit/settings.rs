@@ -46,3 +46,20 @@ fn the_defaults() {
     assert!(!MAX_MEMORY.accepts(&100));
     assert!(!ENGINES.accepts(&vec!["x=nope".into()]));
 }
+
+/// Pins let go in any order: the newest one still held is in force; the settings from
+/// before the first come back only when the last goes (one test's pin never undoes another's
+/// still held).
+#[test]
+fn pins_give_the_settings_back_after_the_last() {
+    let mut pins = Pins { held: Vec::new(), next: 0, before: None };
+    let memory = |max_memory| Config { max_memory, ..Config::default() };
+    let a = pins.take((memory(2), || memory(1)));
+    let b = pins.take((memory(3), || memory(9)));
+    assert_eq!(pins.let_go(b).map(|c| c.max_memory), Some(2), "the outer one's again");
+    let c = pins.take((memory(4), || memory(9)));
+    assert!(pins.let_go(a).is_none(), "an older one: the newest stays");
+    assert_eq!(pins.let_go(c).map(|c| c.max_memory), Some(1), "the first's settings");
+    assert!(pins.let_go(c).is_none(), "let go once");
+    assert!(pins.held.is_empty());
+}

@@ -29,5 +29,8 @@ serde_json.workspace = true
 tracing.workspace = true
 command-model.workspace = true
 
+[dev-dependencies]
+kernel = { workspace = true, features = ["test-clock"] }
+
 [lints]
 workspace = true

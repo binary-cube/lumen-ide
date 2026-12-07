@@ -392,6 +392,14 @@ impl Viewer for SizesView {
         None
     }
 
+    /// A letter typed on the rows: the next entry whose name starts with what was typed.
+    fn key(&mut self, c: char) -> bool {
+        let source = entries((&self.listed, &self.colors), (self.under, self.hover));
+        self.list.0.typed(c.encode_utf8(&mut [0; 4]), &source);
+        // Taken with no row matching too: never typed into the tab's hidden document.
+        !c.is_control()
+    }
+
     fn hover(&mut self, p: Point) -> bool {
         let on_ring = self.ring_at.contains(p).then_some(p);
         let ring = Control::hover(&mut self.chart, on_ring);

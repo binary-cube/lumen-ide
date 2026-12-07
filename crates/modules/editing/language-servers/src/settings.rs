@@ -182,38 +182,75 @@ pub fn apply(settings: &SettingsService) {
 // process-wide: the module's settings as applied (`apply`), the same for every project.
 static PINNED: AtomicBool = AtomicBool::new(false);
 
+/// The pins held, newest last (each with its settings and its number), and the settings
+/// from before the first of them. Pins let go in any order never undo one still held: the
+/// newest one held is in force, and the settings from before come back with the last.
+struct Pins {
+    held: Vec<(u64, Config)>,
+    next: u64,
+    before: Option<Config>,
+}
+
+impl Pins {
+    /// A pin of `config` made while the settings are `now` (kept if it's the first): its
+    /// number.
+    fn take(&mut self, (config, now): (Config, impl FnOnce() -> Config)) -> u64 {
+        if self.held.is_empty() {
+            self.before = Some(now());
+        }
+        self.next += 1;
+        self.held.push((self.next, config));
+        self.next
+    }
+
+    /// Pin `n` let go: the settings in force now (the newest pin still held, or those from
+    /// before the first once none is). `None`: unchanged (an older pin let go).
+    fn let_go(&mut self, n: u64) -> Option<Config> {
+        let at = self.held.iter().position(|(id, _)| *id == n)?;
+        let newest = at + 1 == self.held.len();
+        self.held.remove(at);
+        match self.held.last() {
+            _ if !newest => None,
+            Some((_, config)) => Some(config.clone()),
+            None => self.before.take(),
+        }
+    }
+}
+
 /// One at a time: the saved settings applied, a pin made or let go (each looks at
-/// [`PINNED`] and writes the settings as one step).
-fn turn() -> std::sync::MutexGuard<'static, ()> {
+/// [`PINNED`] and the pins, and writes the settings as one step).
+fn turn() -> std::sync::MutexGuard<'static, Pins> {
     // process-wide: one at a time for the app: the settings written as one step.
-    static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    static TURN: std::sync::Mutex<Pins> =
+        std::sync::Mutex::new(Pins { held: Vec::new(), next: 0, before: None });
     TURN.locked()
 }
 
 /// `config` used until the guard is dropped, whatever the saved settings say (tests: the
 /// app's other tests load the modules side by side, each applying the saved settings
-/// again); then the settings before it again.
+/// again); then the newest pin still held, or the settings from before the first.
 pub fn pin(config: Config) -> Pinned {
-    let _turn = turn();
-    let before = self::config();
+    let mut pins = turn();
+    let n = pins.take((config.clone(), self::config));
     PINNED.store(true, Ordering::Release);
     set(config);
-    Pinned { before: Some(before) }
+    Pinned { n }
 }
 
 /// See [`pin`].
 #[derive(Debug)]
 #[must_use = "the settings are pinned only while it's held"]
 pub struct Pinned {
-    before: Option<Config>,
+    n: u64,
 }
 
 impl Drop for Pinned {
     fn drop(&mut self) {
-        let _turn = turn();
-        PINNED.store(false, Ordering::Release);
-        if let Some(before) = self.before.take() {
-            set(before);
+        let mut pins = turn();
+        let now = pins.let_go(self.n);
+        PINNED.store(!pins.held.is_empty(), Ordering::Release);
+        if let Some(config) = now {
+            set(config);
         }
     }
 }

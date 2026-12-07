@@ -421,6 +421,8 @@ pub const TOOLTIP_MAX_W: f32 = 440.0;
 
 /// The height of a tooltip's arrow (logical px).
 const TOOLTIP_ARROW: f32 = 6.0;
+/// A tooltip's pill's corners (logical pixels).
+const TOOLTIP_RADIUS: f32 = radius::SM + 1.0;
 
 /// The most lines a tooltip shows (the last cut with "…").
 const TOOLTIP_MAX_LINES: usize = 12;
@@ -517,7 +519,7 @@ pub fn tooltip(pen: &mut Pen<'_, '_>, spec: &TooltipSpec<'_>) -> TooltipShape {
         (bounds.max_x() - w - ctx.px(4.0)).max(bounds.min_x()),
     );
     let rect = Rect::new((x.round(), y.round()), (w, h));
-    surface((layer, ctx), rect, (Elevation::Low, radius::SM + 1.0));
+    surface((layer, ctx), rect, (Elevation::Low, TOOLTIP_RADIUS));
     // The arrow, centered on the element (the shared notch: one shape with the pill).
     let arrow = ctx.px(TOOLTIP_ARROW).floor();
     let mut ax = anchor.min_x() + anchor.size.width / 2.0;
@@ -535,7 +537,11 @@ pub fn tooltip(pen: &mut Pen<'_, '_>, spec: &TooltipSpec<'_>) -> TooltipShape {
             left_of_cursor
         };
     }
-    let ax = ax.clamp(rect.min_x() + ctx.px(radius::MD), rect.max_x() - ctx.px(radius::MD)).round();
+    // Its base and its edge whole on the pill's straight edge, never in a rounded corner (a
+    // pill pushed aside by the window's edge leaves the element near its end).
+    let inset = ctx.px(TOOLTIP_RADIUS) + arrow + ctx.line();
+    let ax =
+        ax.clamp(rect.min_x() + inset, (rect.max_x() - inset).max(rect.min_x() + inset)).round();
     super::notch((layer, ctx), rect, (below, ax, TOOLTIP_ARROW));
     let first = optical_baseline(rect.min_y(), row_h, &font);
     for (i, line) in lines.iter().enumerate() {

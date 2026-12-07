@@ -21,6 +21,17 @@ făcute se șterg.
   test paralel?), `ui-components tree_view::a_folder_folds_by_its_chevron_…` (animația se
   termină înainte de verificare). De făcut deterministe (ceasul de test din planul 110, porți
   `kernel::sync::Gate`), nu cu așteptări mai lungi.
+  **Făcut (2026-12-07):** zsh (`pty`): nu era încărcarea — un folder din `PATH` protejat de
+  macOS (în Downloads) bloca zsh când căuta git pentru prompt; testul dă shell-ului doar
+  folderele sistemului și așteaptă promptul înainte să scrie. Serverele: fixarea setărilor unui
+  test (`settings::pin`) putea fi desfăcută de alt test care termina (lacătul eliberat înaintea
+  fixării, două fixări suprapuse); acum fixările se numără, setările de dinainte revin la
+  ultima. Test. Agenții (`folders_group_the_sessions`): mișcarea oprită pe firul testului
+  (`still_on_this_thread`), nereprodus. **Lăsat:** `find_usages_are_the_servers_references_…`
+  pică în continuare la gate (o dată din patru): `the server started` așteaptă 30 s, serverul
+  fals a primit `initialize`, `didOpen`, `didClose`, `didOpen`, dar intelephense nu apare între
+  serverele proiectului. De urmărit: dacă `refresh_all` (după `pin`) ajunge la proiect și cu ce
+  setări pornește serverul.
 
 - **Două teme noi (cerut 2026-12-07: „sa avem si o themea dark dark, adica sa avem zone cu
   negru negru si inca o thema black & white”).** Ca temele de azi (`appearance/themes-builtin`,

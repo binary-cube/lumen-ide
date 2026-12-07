@@ -317,6 +317,26 @@ fn the_tree_has_the_keyboard_after_a_click_on_a_row() {
     kernel::scratch::remove_all(&dir);
 }
 
+/// A row clicked (pressed and let go: a file opens), then the arrows: they move in the tree,
+/// not in the editor the file opened in; ↵ opens the row reached.
+#[test]
+fn the_arrows_move_in_the_tree_after_a_click() {
+    use workbench_model::WorkbenchHost;
+    let (mut wb, dir) = opened("arrows", support());
+    let mut text = TextSystem::new();
+    let a = row(&mut wb, &dir.join("a.txt"));
+    wb.mouse_down(&mut text, (a, 1), (false, false, false));
+    wb.mouse_up(&mut text);
+    paint(&mut wb);
+    assert_eq!(wb.focus, Focus::Side(ui_workbench::Dock::Left), "the tree keeps the keys");
+    let up = EditKey::Move { motion: Motion::Up, extend: false };
+    assert!(wb.edit_key(&mut text, up));
+    paint(&mut wb);
+    assert_eq!(wb.target_path(), Some(dir.join("src")), "the row above chosen");
+    assert_eq!(wb.focus, Focus::Side(ui_workbench::Dock::Left));
+    kernel::scratch::remove_all(&dir);
+}
+
 /// Copy / Cut / Paste of entries, the module's commands run through the app on what the menu
 /// was opened on: a copy gets a free name, a folder is copied whole (never into itself), a
 /// cut moves (its open tab follows) once; files copied in the file manager are pasted too.

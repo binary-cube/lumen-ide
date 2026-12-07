@@ -2275,6 +2275,35 @@ fn a_tooltip_tells_where_its_arrow_went() {
     assert!((plain.pill.min_y() - (anchor.max_y() + 7.0)).abs() < 1.0);
 }
 
+/// A pill pushed aside by the window's edge keeps its arrow's base on its straight edge,
+/// never in a rounded corner (its tip whole), at 1× and 2×.
+#[test]
+fn a_tooltip_s_arrow_stays_off_its_corners() {
+    let icons = &icons::Icons::builtin();
+    let palette = Palette::dark();
+    for scale in [1.0, 2.0] {
+        let ctx = Ctx::new(&palette, scale);
+        let mut text = TextSystem::new();
+        let mut scene = render_api::Scene::default();
+        let bounds = Rect::new((0.0, 0.0), (400.0 * scale, 300.0 * scale));
+        // A button at the window's right edge, as the right side's strip has them.
+        let anchor = Rect::new((bounds.max_x() - 30.0 * scale, 40.0), (28.0 * scale, 28.0 * scale));
+        let spec = TooltipSpec { shortcut: Some("⌘7"), ..tip(anchor, "Structure", bounds) };
+        let layer = scene.push_layer(None);
+        let shape = tooltip(&mut Pen { layer, text: &mut text, icons, ds: &ctx }, &spec);
+        let arrow = shape.arrow.expect("an arrow");
+        // The notch's edge reaches a line past its box.
+        let corner = (radius::SM + 1.0) * scale + ctx.line();
+        assert!(
+            arrow.max_x() <= shape.pill.max_x() - corner + 0.5,
+            "{scale}×: {arrow:?} {:?}",
+            shape.pill
+        );
+        assert!(arrow.min_x() >= shape.pill.min_x() + corner - 0.5);
+        assert!(arrow.max_x() > anchor.min_x(), "still on the element");
+    }
+}
+
 /// A control's ring is the one it always was (2 px just outside, the accent at 60 %); an
 /// area's is one pixel within its edge, quieter — both in the theme's accent.
 #[test]

@@ -1490,3 +1490,60 @@ fn paste_reaches_a_view_taking_the_keyboard() {
         Some(MouseResult::ViewerRequest(ui_workbench::AppRequest::Paste))
     ));
 }
+
+/// A bottom view whose rows have the keys: it takes the letters it uses (`n`, its next row
+/// by name), what it typed recorded.
+struct Lettered(Arc<std::sync::Mutex<String>>);
+
+impl ui_workbench::Viewer for Lettered {
+    fn paint(&mut self, _: ui_workbench::ViewerPaint<'_>) {}
+
+    fn key(&mut self, c: char) -> bool {
+        let Ok(mut got) = self.0.lock() else { return false };
+        got.push(c);
+        c == 'n'
+    }
+}
+
+/// A letter typed while a bottom view's rows have the keys is the view's (its next row by
+/// name), never typed into the file open above; one it doesn't use goes on as before.
+#[test]
+fn a_letter_on_a_bottom_view_s_rows_is_the_view_s() {
+    let (support, _) = crate::modules::load(&extensions::ModuleSelection::default());
+    let mut wb = Workbench::new(Arc::new(support), Ports::local());
+    wb.forget_projects();
+    wb.resize(PhysicalSize::new(1200, 800), 1.0);
+    let scratch = kernel::Scratch::new("bottom-letters");
+    let file = scratch.join("a.txt");
+    std::fs::write(&file, "").unwrap();
+    wb.open_file(&file).unwrap();
+    let got = Arc::new(std::sync::Mutex::new(String::new()));
+    let mut window = ToolWindow::new("test");
+    window.groups[0].views = vec![PanelView {
+        id: ViewId::next(),
+        key: "rows".to_owned(),
+        title: "rows".to_owned(),
+        extension: "view-test".to_owned(),
+        pinned: false,
+        provider: "test",
+        viewer: Box::new(Lettered(Arc::clone(&got))),
+        text_told: 0,
+        shown: true,
+        active: true,
+    }];
+    wb.tools.windows.push(window);
+    wb.tools.bottom = Some("test".into());
+    wb.focus = Focus::Panel;
+    let mut text = TextSystem::new();
+    assert!(wb.type_text(&mut text, "n"));
+    assert_eq!(got.lock().unwrap().as_str(), "n", "the view's");
+    assert_eq!(wb.tabs[wb.active].doc.buffer().to_string(), "", "not typed into the file");
+    wb.type_text(&mut text, "q");
+    assert_eq!(got.lock().unwrap().as_str(), "nq", "asked first");
+    assert_eq!(
+        wb.tabs[wb.active].doc.buffer().to_string(),
+        "q",
+        "one it doesn't use goes on as before"
+    );
+    wb.keep(scratch);
+}
