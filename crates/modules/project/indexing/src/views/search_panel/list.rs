@@ -2,7 +2,7 @@
 
 use super::*;
 use ui_components::ds::Pen;
-use ui_components::ds::{ButtonKind, ButtonSpec, Tone, button_size};
+use ui_components::ds::{ButtonKind, ButtonSpec, Tone};
 
 impl ProjectSearch {
     /// "Clear all" at the right of the recent searches' header (`top`): a quiet link,
@@ -33,143 +33,96 @@ impl ProjectSearch {
         self.clear_all = area;
     }
 
-    /// The × at the right of recent search `index`'s row (`row`): forgets it.
-    fn paint_forget(
-        &mut self,
-        (layer, text): (&mut Layer, &mut TextSystem),
-        f: &Frame<'_>,
-        (row, index): (Rect, usize),
-    ) {
-        let ctx = &f.ctx;
-        let button = ds::square_button(
-            ctx,
-            (
-                row.max_x() - ctx.px(button_size::MEDIUM) - ctx.px(8.0),
-                row.min_y() + row.size.height / 2.0,
-            ),
-            button_size::MEDIUM,
-        );
-        let spec = ButtonSpec::new(ButtonKind::Ghost)
-            .icon("x")
-            .round()
-            .rest_tone(Tone::Neutral)
-            .hovered(self.forget_hover == Some(index));
-        ds::button(&mut Pen { layer, text, icons: f.icons, ds: ctx }, button, spec);
-        self.forget_buttons.push((button, index));
+    /// What the list is made of now (the panel's lists, what's shown, the query).
+    pub(super) fn listed(&self) -> results::Listed<'_> {
+        results::Listed {
+            recent: &self.recent,
+            named: &self.named,
+            folders: &self.folders,
+            results: &self.results,
+            showing: (self.showing_recent(), self.listing),
+            query: self.input.text(),
+            generation: self.listed,
+        }
     }
 
-    /// The list's rows (the section headers, the folders, the scrolled rows) and their
-    /// scrollbar, each row recorded for the clicks.
+    /// The list's source as it is now (`drawn`: what rows are drawn with, while painting).
+    pub(super) fn source<'a>(&'a self, drawn: Option<results::Drawn<'a>>) -> results::Results<'a> {
+        let chosen = self.showing_recent().then_some(self.selected);
+        results::Results {
+            lines: &self.lines,
+            listed: self.listed(),
+            drawn,
+            forget: (chosen, self.hover, self.forget_hover.is_some()),
+        }
+    }
+
+    /// The list's lines as it would draw them now: each one's label, whether it's a title,
+    /// its subtitle and its tags (a test's view of the rows).
+    #[cfg(test)]
+    pub(crate) fn shown_lines(&mut self) -> Vec<(String, bool, Option<String>, usize)> {
+        use ui_components::list_view::{ListSource, RowKind};
+        let mut lines = std::mem::take(&mut self.lines);
+        lines.follow(&self.listed());
+        self.lines = lines;
+        let source = self.source(None);
+        (0..source.len())
+            .map(|n| {
+                let row = source.row(n);
+                let title = row.kind == RowKind::Header;
+                (
+                    row.label.to_owned(),
+                    title,
+                    row.subtitle.map(str::to_owned),
+                    row.tags.iter().count(),
+                )
+            })
+            .collect()
+    }
+
+    /// The list (the sections' titles, the rows, their scrollbar) in `list`: the shared one,
+    /// at the panel's opacity, the row chosen by the panel's keys lit and kept in view.
     pub(super) fn paint_list(
         &mut self,
-        (layer, text): (&mut Layer, &mut TextSystem),
+        (text, scene): (&mut TextSystem, &mut Scene),
         (f, fonts): (&Frame<'_>, &Fonts),
         (list, file_icon): (Rect, FileIconOf<'_>),
     ) {
-        let (ctx, p) = (&f.ctx, f.panel);
-        let px = |v: f32| ctx.px(v);
-        let (recent, folders) = (f.recent, f.folders);
-        let named = if self.listing { 0 } else { self.named.len() };
-        let mut top = list.min_y() + px(space::SM);
-        // The rows to draw: (list index, top, height).
-        let mut slots: Vec<(usize, f32, f32)> = Vec::with_capacity(folders + f.rows);
-        if recent {
-            self.paint_clear_all((layer, text), (f, fonts), top);
-            paint_header((&mut *layer, &mut *text), (f, fonts), (&mut top, &t("search.recent")));
-        } else if self.listing {
-            paint_header((&mut *layer, &mut *text), (f, fonts), (&mut top, &t("search.files")));
-        } else if folders > 0 {
-            // The files by name, then the folders: a section each, when it has rows.
-            for (from, to, title) in
-                [(0, named, "search.files"), (named, folders, "search.folders")]
-            {
-                if to > from {
-                    paint_header((&mut *layer, &mut *text), (f, fonts), (&mut top, &t(title)));
-                }
-                for i in from..to {
-                    slots.push((i, top, f.folder_h));
-                    top += f.folder_h;
-                }
+        let ctx = &f.ctx;
+        let area = Rect::new(
+            (list.min_x(), list.min_y() + ctx.px(space::SM)),
+            (list.size.width, (list.size.height - ctx.px(space::SM) * 2.0).max(0.0)),
+        );
+        let mut lines = std::mem::take(&mut self.lines);
+        lines.follow(&self.listed());
+        self.lines = lines;
+        if let Some(n) = self.lines.line_of(self.selected) {
+            if self.list.0.chosen() != Some(&n) {
+                self.list.0.choose(n);
             }
-            if f.rows > 0 {
-                paint_header(
-                    (&mut *layer, &mut *text),
-                    (f, fonts),
-                    (&mut top, &t("search.content")),
-                );
+            if std::mem::take(&mut self.revealing) {
+                self.list.0.reveal_later(n);
             }
         }
-        let scroll_top = top;
-        for slot in 0..f.rows {
-            slots.push((folders + self.first + slot, top, f.row_h));
-            top += f.row_h;
-        }
-        // With a scrollbar, the rows stop before it (the selection never runs under it).
-        let gutter = if f.count > f.visible { px(10.0) } else { 0.0 };
-        let now = kernel::time::now();
-        for (shown, (index, top, height)) in slots.into_iter().enumerate() {
-            // A new list's rows appearing one after another (plan 111f).
-            let row = Frame {
-                ctx: f.ctx.with_opacity(f.ctx.opacity * self.rows_in.value(shown, now)),
-                ..*f
-            };
-            let f = &row;
-            let ctx = &f.ctx;
-            let rect = Rect::new(
-                (p.min_x() + px(space::SM), top),
-                (p.size.width - px(space::SM * 2.0) - gutter, height),
-            );
-            // The lit row's background a little inside its slot: the one chosen and the one
-            // under the mouse never touch.
-            let lit = Rect::new(
-                (rect.min_x(), rect.min_y() + px(2.0)),
-                (rect.size.width, rect.size.height - px(4.0)),
-            );
-            ds::row_highlight(
-                (layer, ctx),
-                lit,
-                (index == self.selected, self.hover == Some(index)),
-            );
-            if recent {
-                paint_recent_row((layer, text), (f, fonts), (rect, &self.recent[index]));
-                if index == self.selected || self.hover == Some(index) {
-                    self.paint_forget((layer, text), f, (rect, index));
-                }
-            } else if index < folders {
-                let (item, icon) = if index < named {
-                    let file = &self.named[index];
-                    let (id, color) = file_icon(file.name());
-                    (file, (Some(id), color))
-                } else {
-                    let folder = &self.folders[index - named];
-                    (folder, (f.icons.id("folder"), f.ctx.palette.accent))
-                };
-                if let Some(cut) = paint_name_row((layer, text), (f, fonts), (rect, item, icon)) {
-                    self.tips.push((cut, item.path.clone()));
-                }
-            } else if self.listing {
-                let file = &self.named[index];
-                let (id, color) = file_icon(file.name());
-                if let Some(cut) =
-                    paint_name_row((layer, text), (f, fonts), (rect, file, (Some(id), color)))
-                {
-                    self.tips.push((cut, file.path.clone()));
-                }
-            } else {
-                let hit = &self.results[index - folders];
-                let row = FileRow { hit, query: self.input.text() };
-                if let Some(cut) = paint_file_row((layer, text), (f, fonts), (rect, row, file_icon))
-                {
-                    self.tips.push((cut, hit.path.clone()));
-                }
-            }
-            self.rows.push((rect, index));
-        }
-        // The scrollbar of the scrolled rows (drawn over the list: the app's own).
-        if f.count > f.visible {
-            let area =
-                Rect::new((p.min_x(), scroll_top), (p.size.width - px(2.0), top - scroll_top));
-            self.bar_area = Some((area, f.row_h, f.count));
+        self.list.0.cursor_mut().follow_focus(true);
+        self.list.0.set_opacity(ctx.opacity);
+        let drawn = results::Drawn {
+            file_icon,
+            search: f.icons.id("search"),
+            folder: f.icons.id("folder"),
+            accent: ctx.palette.accent,
+            muted: ctx.palette.text_muted,
+        };
+        // The list taken out while it paints over the panel's lists (they stay borrowed).
+        let mut list = std::mem::take(&mut self.list);
+        let source = self.source(Some(drawn));
+        let mut pen = ds::ScenePen { scene, text, icons: f.icons, ds: ctx };
+        list.0.paint(&mut pen, (area, &source));
+        self.list = list;
+        self.list_area = area;
+        if f.recent {
+            let layer = scene.push_layer(Some(f.panel));
+            self.paint_clear_all((layer, text), (f, fonts), area.min_y());
         }
     }
 

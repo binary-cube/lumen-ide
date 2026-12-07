@@ -2,53 +2,24 @@
 //! drag into a folder, the hover, the text typed in the search or a name, the keys.
 
 use super::*;
+use ui_components::list_view::DropInto;
 
 impl RequestTree {
-    fn slot_at(&self, p: Point) -> Option<usize> {
+    /// The row under `p`, as drawn last.
+    pub(super) fn row_at(&self, p: Point) -> Option<usize> {
         if !self.list.contains(p) {
             return None;
         }
-        let h = self.row_h();
-        let y = p.y - self.list.min_y() - self.px(6.0) + self.scroll;
-        TreeList::new(h, self.slots.len()).row_at(y)
-    }
-
-    pub(super) fn row_at(&self, p: Point) -> Option<usize> {
-        match self.slots.get(self.slot_at(p)?)? {
-            Slot::Row(i) => Some(*i),
-            Slot::Naming(_) => None,
-        }
-    }
-
-    /// The folder a request being dragged would go into, if it moves (`None`: not dragging,
-    /// over nothing, or over its own folder).
-    pub(super) fn drop_folder(&self) -> Option<String> {
-        let at = self.dragged_to?;
-        let (i, ..) = self.pressed?;
-        let Some(Row::Request { file, .. }) = self.rows.get(i) else { return None };
-        let target = self.folder_of(Some(self.row_at(at)?));
-        let own = self.listing().files.get(*file).map(|f| f.folder())?;
-        (own != target).then_some(target)
-    }
-
-    /// Whether row `i` is in `folder` (it, or under it; everything under the root).
-    pub(super) fn in_folder(&self, i: usize, folder: &str) -> bool {
-        let path = match self.rows.get(i) {
-            Some(Row::Folder { path, .. }) => path.as_str(),
-            Some(Row::Request { file, .. }) => {
-                self.listing().files.get(*file).map_or("", |f| f.folder())
-            }
-            None => return false,
-        };
-        folder.is_empty()
-            || path == folder
-            || path.strip_prefix(folder).is_some_and(|rest| rest.starts_with('/'))
+        let source = requests!(self);
+        self.tree.0.node_at(p, &source).filter(|i| *i < self.rows.len())
     }
 
     pub fn press(&mut self, p: Point, clicks: u32) {
-        if let Some((_, input)) = &mut self.naming {
-            if self.naming_field.contains(p) {
-                input.press(p.x, clicks);
+        if self.naming.is_some() {
+            if self.tree.0.list().editing_at().is_some_and(|r| r.contains(p)) {
+                if let Some(input) = self.tree.0.list_mut().field_mut() {
+                    input.press(p.x, clicks);
+                }
                 return;
             }
             // Pressed elsewhere: the name kept, as Enter (the tree's way).
@@ -71,79 +42,91 @@ impl RequestTree {
             self.selecting = Control::press(&mut self.filter, p, clicks) == Press::Held;
             // × emptied it: every row again.
             if self.filter.take_cleared() {
-                self.scroll = 0.0;
+                self.tree.0.list_mut().scroll_to(0.0);
                 self.filtered();
             }
-            self.pressed = None;
             return;
         }
-        self.dragged_to = None;
-        self.pressed = self.row_at(p).map(|i| {
-            let depth = f32::from(self.rows.get(i).map_or(0, Row::depth));
-            let arrow_end =
-                self.list.min_x() + self.px(PADDING) + depth * self.px(INDENT) + self.px(16.0);
-            (i, p, p.x < arrow_end, clicks >= 2)
+        // Twice on a folder, off its arrow: its collection opens (released).
+        let off_arrow = self.row_at(p).is_some_and(|i| {
+            let icon = self.tree.0.list().icons_drawn().iter().find(|(_, n)| *n == i);
+            icon.is_some_and(|(r, _)| p.x >= r.min_x())
         });
-        if let Some((i, ..)) = self.pressed {
-            self.selected = Some(i);
-        }
+        self.double = clicks >= 2 && off_arrow;
+        self.pressed_folder =
+            self.row_at(p).is_some_and(|i| matches!(self.rows[i], Row::Folder { .. }));
+        let source = requests!(self);
+        self.tree.0.press(p, &source);
     }
 
-    /// A request dragged: where it's over (it moves once it went a few pixels).
+    /// A request dragged (it moves once it went a few pixels) to where it may go: another
+    /// folder than its own.
     pub fn drag(&mut self, p: Point) -> bool {
         if self.selecting {
             return Control::drag(&mut self.filter, p);
         }
-        let Some((i, from, ..)) = self.pressed else { return false };
-        if !matches!(self.rows.get(i), Some(Row::Request { .. })) {
+        // A folder pressed isn't dragged: a slip of the mouse still folds it.
+        if self.pressed_folder && !self.tree.0.list().holds_bar() {
             return false;
         }
-        if self.dragged_to.is_none() && (p.x - from.x).hypot(p.y - from.y) < self.px(4.0) {
-            return false;
+        // Past the last row, nothing takes it (let go there, it stays where it was).
+        let on_row = self.row_at(p).is_some();
+        let source = requests!(self);
+        let within = &self.within;
+        let accepts = |from: &RowKey, into: &DropInto<RowKey>| goes((from, into), (within, on_row));
+        let moved = self.tree.0.drag(p, &source, &accepts);
+        // A drag gives up a name being typed.
+        if self.naming.is_some() && !self.tree.0.list().is_editing() {
+            self.naming = None;
         }
-        self.dragged_to = Some(p);
-        self.hover = self.row_at(p);
-        true
+        moved
     }
 
-    /// Released: a click chooses its row; a request dropped on a folder (or another
-    /// request's folder) moves into that folder's `requests.http`.
+    /// Released: a click chooses its row (a folder folded, a request opened; a double click
+    /// on a folder opens its collection); a request dropped on a folder (or another request's
+    /// folder) moves into that folder's `requests.http`.
     pub fn release(&mut self) -> bool {
         if std::mem::take(&mut self.selecting) {
             return false;
         }
-        let Some((i, _, on_arrow, double)) = self.pressed.take() else { return false };
-        match self.dragged_to.take() {
-            None => self.activate(i, on_arrow, double),
-            Some(at) => {
-                let target = self.row_at(at).map(|t| self.folder_of(Some(t)));
-                if let (Some(Row::Request { file, request, .. }), Some(folder)) =
-                    (self.rows.get(i).cloned(), target)
-                {
-                    let same = self.listing().files.get(file).is_some_and(|f| f.folder() == folder);
-                    if !same {
-                        let into = if folder.is_empty() {
-                            "requests.http".to_owned()
-                        } else {
-                            format!("{folder}/requests.http")
-                        };
-                        self.move_request(file, request, &into);
-                    }
+        let double = std::mem::take(&mut self.double);
+        let source = requests!(self);
+        let released = self.tree.0.release(&source);
+        match released.event {
+            Some(ListEvent::Dropped { from: RowKey::Request(file, request), into }) => {
+                let folder = match into {
+                    DropInto::Folder(RowKey::Folder(folder)) => folder,
+                    _ => self.within.clone(),
+                };
+                let at = self.listing().files.iter().position(|f| f.path == file);
+                if let Some(at) = at {
+                    let into = if folder.is_empty() {
+                        "requests.http".to_owned()
+                    } else {
+                        format!("{folder}/requests.http")
+                    };
+                    self.move_request(at, request, &into);
                 }
             }
+            Some(ListEvent::Toggled(RowKey::Folder(path))) if double => {
+                self.action = Some(TreeAction::OpenCollection(collections::collection_of(&path)));
+            }
+            event => self.follow_event(event),
         }
-        true
+        released.held
     }
 
     pub fn hover(&mut self, p: Point) -> bool {
-        let hover = self.row_at(p);
         let button = self.button_at(p);
         // The search's × lit under the mouse.
         let clear = Control::hover(&mut self.filter, Some(p));
-        let changed = clear || self.hover != hover || self.hover_button != button;
-        self.hover = hover;
+        let changed = clear || self.hover_button != button;
         self.hover_button = button;
-        changed | self.bar.hover(p)
+        let rows = match self.list.contains(p) {
+            true => self.tree.0.hover(p),
+            false => self.tree.0.hover_out(),
+        };
+        changed | rows
     }
 
     fn button_at(&self, p: Point) -> Option<Button> {
@@ -155,11 +138,16 @@ impl RequestTree {
     }
 
     pub fn cursor_at(&self, p: Point) -> Option<ViewerCursor> {
+        // The rows' bar, under the mouse or held: its own cursor, wherever it's dragged over.
+        let list = self.tree.0.list();
+        if list.holds_bar() || list.on_bar(p) {
+            return Some(ui_components::scrollbar::CURSOR);
+        }
         // The search's: the text's, a hand on its ×.
         if self.field.contains(p) {
             return Control::cursor(&self.filter, p);
         }
-        if self.naming_field.contains(p) {
+        if list.editing_at().is_some_and(|r| r.contains(p)) {
             return Some(ViewerCursor::Text);
         }
         self.clickable(p).then_some(ViewerCursor::Pointer)
@@ -175,25 +163,25 @@ impl RequestTree {
     }
 
     pub fn text_input(&mut self, text: &str) -> bool {
-        if let Some((_, input)) = &mut self.naming {
+        if self.naming.is_some() {
             let name: String = text.chars().filter(|c| !c.is_control()).collect();
-            input.insert(&name);
-            self.naming_error = false;
-            return true;
+            let list = self.tree.0.list_mut();
+            list.set_edit_error(false);
+            return list.edit_text(&name);
         }
         self.typing = true;
         // On one line, the search field's own way (its breaks as spaces).
         Control::text(&mut self.filter, text);
-        self.scroll = 0.0;
+        self.tree.0.list_mut().scroll_to(0.0);
         self.filtered();
         true
     }
 
     pub fn selected_text(&self) -> Option<String> {
-        let selected = match &self.naming {
-            Some((_, input)) => input.selected_text(),
-            None if self.typing => self.filter.input.selected_text(),
-            None => "",
+        let selected = match self.tree.0.list().field() {
+            Some(input) if self.naming.is_some() => input.selected_text(),
+            _ if self.typing => self.filter.input.selected_text(),
+            _ => "",
         };
         (!selected.is_empty()).then(|| selected.to_owned())
     }
@@ -206,28 +194,30 @@ impl RequestTree {
     /// An edit command (⌘A, ⌘X, ⌘Z, ⌘⇧Z) in the name being typed, or in the search (what
     /// it changes filtered again).
     pub fn edit_command(&mut self, id: &str) -> bool {
-        if let Some((_, input)) = &mut self.naming {
-            self.naming_error = false;
-            return Control::command(input, id);
+        if self.naming.is_some() {
+            let list = self.tree.0.list_mut();
+            list.set_edit_error(false);
+            return list.field_mut().is_some_and(|input| Control::command(input, id));
         }
         if !self.typing || !Control::command(&mut self.filter, id) {
             return false;
         }
         if id != SELECT_ALL {
-            self.scroll = 0.0;
+            self.tree.0.list_mut().scroll_to(0.0);
             self.filtered();
         }
         true
     }
 
     pub fn edit_key(&mut self, key: ViewerKey, reach: KeyReach) -> bool {
-        if let Some((_, input)) = &mut self.naming {
+        if self.naming.is_some() {
             match key {
                 ViewerKey::Escape => self.cancel_naming(),
                 ViewerKey::Enter => self.finish_naming(false),
                 _ => {
-                    self.naming_error = false;
-                    return reach.edit(input, key);
+                    let list = self.tree.0.list_mut();
+                    list.set_edit_error(false);
+                    return list.field_mut().is_some_and(|input| reach.edit(input, key));
                 }
             }
             return true;
@@ -264,8 +254,8 @@ impl RequestTree {
         match key {
             ViewerKey::Enter => {
                 let first = (self.typing && !self.rows.is_empty()).then_some(0);
-                let Some(i) = self.selected.or(first) else { return false };
-                self.activate(i, false, false);
+                let Some(i) = self.chosen_row().or(first) else { return false };
+                self.activate(i);
             }
             _ => {
                 if self.typing && reach.edit(&mut self.filter.input, key) {
@@ -282,5 +272,22 @@ impl RequestTree {
     pub fn focus_lost(&mut self) {
         self.typing = false;
         self.finish_naming(true);
+        self.tree.0.list_mut().focus_lost();
+    }
+}
+
+/// Whether a request dragged from `from` may go `into`: another folder than its own; the top
+/// level (the folder the tree shows, `within`) only while over a row (`on_row`: let go past
+/// the last row, it stays where it was).
+pub(super) fn goes(
+    (from, into): (&RowKey, &DropInto<RowKey>),
+    (within, on_row): (&str, bool),
+) -> bool {
+    let RowKey::Request(file, _) = from else { return false };
+    let own = collections::parent(file);
+    match into {
+        DropInto::Folder(RowKey::Folder(folder)) => folder != own,
+        DropInto::Top => on_row && own != within,
+        _ => false,
     }
 }

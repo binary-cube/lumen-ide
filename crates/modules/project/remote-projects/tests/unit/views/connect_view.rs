@@ -65,14 +65,125 @@ fn browsing_the_server_goes_up_and_into_folders() {
     view.seed(|w, wr| w.step.set(wr, Step::Folder));
     view.seed(|w, wr| w.current.set(wr, "/www".into()));
     view.seed(|w, wr| w.listing.set(wr, vec![entry("shop", true), entry("readme.txt", false)]));
-    view.hits = vec![
-        (Rect::new((0.0, 0.0), (10.0, 10.0)), Hit::Enter(0)),
-        (Rect::new((0.0, 20.0), (10.0, 10.0)), Hit::Enter(1)),
-    ];
-    view.click(Point::new(5.0, 25.0));
+    painted(&mut view);
+    view.click(on_row(&view, 1));
     assert_eq!(view.current(), "/www", "a file isn't entered");
-    view.click(Point::new(5.0, 5.0));
+    view.click(on_row(&view, 0));
     assert_eq!(view.current(), "/www/shop");
+}
+
+/// The view drawn as its modal is (800×700).
+fn painted(view: &mut ConnectView) {
+    let mut text = text_layout::TextSystem::new();
+    let palette = ui_components::Palette::dark();
+    let icons = icons::Icons::builtin();
+    view.paint(ViewerPaint {
+        bounds: Rect::new((0.0, 0.0), (800.0, 700.0)),
+        scale: 1.0,
+        text: &mut text,
+        scene: &mut render_api::Scene::default(),
+        palette: &palette,
+        icons: &icons,
+        focused: true,
+        waker: None,
+    });
+}
+
+/// The view drawn with its step scrolled to the end (the tree is under the options).
+fn at_end(view: &mut ConnectView) {
+    painted(view);
+    view.scroll = view.max_scroll;
+    painted(view);
+}
+
+/// The middle of the step's list's row `n`, as drawn last.
+fn on_row(view: &ConnectView, n: usize) -> Point {
+    let drawn = match view.step() {
+        Step::Folder => view.lists.listing.drawn(),
+        _ => view.lists.tree.list().drawn(),
+    };
+    let (r, _) = drawn.iter().find(|(_, m)| *m == n).expect("drawn");
+    Point::new(r.min_x() + 120.0, r.min_y() + r.size.height / 2.0)
+}
+
+/// The listing answers the keys: ↓ chooses, ↵ goes into a folder, ⌫ back up; ↵ on a file
+/// chooses the folder shown.
+#[test]
+fn the_listing_is_walked_with_the_keys() {
+    let mut view = typed();
+    view.seed(|w, wr| w.step.set(wr, Step::Folder));
+    view.seed(|w, wr| w.current.set(wr, "/www".into()));
+    view.seed(|w, wr| w.listing.set(wr, vec![entry("shop", true), entry("readme.txt", false)]));
+    view.on_list = true;
+    painted(&mut view);
+    assert!(view.edit_key(ViewerKey::Down));
+    assert_eq!(view.lists.listing.chosen().map(String::as_str), Some("shop"));
+    assert!(view.edit_key(ViewerKey::Enter));
+    assert_eq!(view.current(), "/www/shop");
+    assert!(view.edit_key(ViewerKey::Backspace));
+    assert_eq!(view.current(), "/www");
+}
+
+/// Many entries: the rows go on past the step's body, which scrolls to keep the chosen one
+/// in view as ↓ moves it.
+#[test]
+fn the_chosen_entry_is_kept_in_the_steps_view() {
+    let mut view = typed();
+    let many: Vec<_> = (0..60).map(|i| entry(&format!("dir-{i:02}"), true)).collect();
+    view.seed(|w, wr| w.step.set(wr, Step::Folder));
+    view.seed(move |w, wr| w.listing.set(wr, many));
+    view.on_list = true;
+    painted(&mut view);
+    for _ in 0..40 {
+        view.edit_key(ViewerKey::Down);
+        painted(&mut view);
+    }
+    assert!(view.scroll > 0.0, "the step scrolled");
+    let chosen = view.lists.listing.drawn().iter().find(|(_, n)| *n == 39).map(|(r, _)| *r);
+    let body = view.list_place.body;
+    assert!(chosen.is_some_and(|r| r.min_y() >= body.min_y() && r.max_y() <= body.max_y() + 0.5));
+}
+
+/// The tree: a checkbox leaves an entry out (its rows under it locked, left out by it), a
+/// folder's row opens it (its entries asked of the server), space ticks the chosen one.
+#[test]
+fn the_tree_s_checkboxes_and_folders_answer() {
+    let mut view = typed();
+    view.seed(|w, wr| w.step.set(wr, Step::Folder));
+    view.seed(|w, wr| w.current.set(wr, "/www/shop".into()));
+    let (requests, _answer) = view.fake_session();
+    view.choose();
+    while requests.try_recv().is_ok() {}
+    view.seed(move |w, wr| {
+        w.place_listing(wr, "/www/shop", vec![entry("vendor", true), entry("a.php", false)])
+    });
+    view.seed(move |w, wr| w.place_listing(wr, "/www/shop/vendor", vec![entry("acme.php", false)]));
+    // Opened as a click opens it (the model lists it then).
+    view.seed(|w, wr| w.tree.update(wr, |t| t[0].expanded = true));
+    at_end(&mut view);
+    let (check, ..) = *view.lists.tree.list().checks_drawn().iter().find(|(_, n)| *n == 0).unwrap();
+    view.click(Point::new(
+        check.min_x() + check.size.width / 2.0,
+        check.min_y() + check.size.height / 2.0,
+    ));
+    assert!(view.is_excluded("vendor"));
+    at_end(&mut view);
+    let source = super::lists::tree_rows(&view);
+    assert!(ui_components::list_view::ListSource::row(&source, 1).check_locked, "under it: locked");
+    // A file's row ticks it.
+    view.click(on_row(&view, 2));
+    assert!(view.is_excluded("a.php"));
+    // Space on the chosen row ticks it back.
+    view.on_list = true;
+    view.type_text(" ");
+    assert!(!view.is_excluded("a.php"), "the chosen row: the one clicked");
+    // A folder's row closes it, then opens it (listed again).
+    at_end(&mut view);
+    view.click(on_row(&view, 0));
+    assert_eq!(view.tree().len(), 2, "closed");
+    at_end(&mut view);
+    view.click(on_row(&view, 0));
+    assert!(matches!(requests.try_recv(), Ok(Request::List(dir)) if dir == "/www/shop/vendor"));
 }
 
 #[test]
@@ -778,4 +889,54 @@ fn suggested(view: &mut ConnectView) {
         view.poll();
         false
     });
+}
+
+/// The folders suggested open over the listing: a click on one completes the path (never the
+/// listing's row under it), and the mouse shows a hand only where a click acts — over a
+/// folder of the listing, not over a file.
+#[test]
+fn a_suggestion_over_the_listing_takes_its_click_and_files_keep_the_arrow() {
+    use ui_components::Pointing as _;
+    let mut view = typed();
+    let (_requests, reply) = view.fake_session();
+    view.seed(|w, wr| w.step.set(wr, Step::Folder));
+    view.seed(|w, wr| w.current.set(wr, "/www".into()));
+    view.seed(|w, wr| w.waiting.set(wr, 1));
+    let entries: Vec<_> = (0..8).map(|i| entry(&format!("/www/dir-{i}"), true)).collect();
+    let entries = [entries, vec![entry("/www/readme.txt", false)]].concat();
+    reply(Reply::Listed("/www".into(), Ok(entries)));
+    view.poll();
+    painted(&mut view);
+    view.focus(Field::Path);
+    view.on_list = false;
+    view.input_mut(Field::Path).set_text("/www/");
+    view.input_mut(Field::Path).end(false);
+    view.type_text("d");
+    assert!(view.suggestions.len() > 1, "{:?}", view.suggestions);
+    painted(&mut view);
+    let over =
+        view.hits.iter().filter(|(_, h)| matches!(h, Hit::Suggestion(_))).find_map(|(r, h)| {
+            let inside = r.intersect(&view.list_place.shown)?;
+            Some((inside.center(), *h))
+        });
+    let (p, Hit::Suggestion(i)) = over.expect("a suggestion over the listing") else {
+        unreachable!()
+    };
+    let wanted = format!("{}/", view.suggestions[i]);
+    view.click(p);
+    assert_eq!(view.value(Field::Path), wanted, "the suggestion, not the row under it");
+    assert_eq!(view.current(), "/www", "no folder gone into");
+    // The suggestions closed: a folder's row gets the hand, a file's keeps the arrow.
+    view.suggestions.clear();
+    painted(&mut view);
+    let row_of = |view: &ConnectView, name: &str| {
+        let key = name.to_owned();
+        let n = view.listing().iter().position(|e| e.path == key)?;
+        view.lists.listing.drawn().iter().find(|(_, m)| *m == n).map(|(r, _)| r.center())
+    };
+    let folder = row_of(&view, "/www/dir-0").expect("a folder drawn");
+    assert_eq!(view.cursor_at(folder), Some(ViewerCursor::Pointer));
+    if let Some(file) = row_of(&view, "/www/readme.txt") {
+        assert_ne!(view.cursor_at(file), Some(ViewerCursor::Pointer), "a file: the arrow");
+    }
 }

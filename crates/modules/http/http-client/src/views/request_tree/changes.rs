@@ -32,24 +32,46 @@ impl RequestTree {
         }))));
     }
 
-    /// A name to be typed for `naming` on its row, `text` first in it (selected).
+    /// A name to be typed for `naming` on its row (a new one's in its folder), `text` first
+    /// in it (selected).
     pub(super) fn start_naming(&mut self, naming: Naming, text: &str) {
-        if let Naming::NewCollection { parent } = &naming {
-            self.collapsed.remove(&collections::collapse_key(parent));
-        }
-        let mut input = TextInput::new(text);
-        input.select_all();
-        self.naming = Some((naming, input));
-        self.naming_error = false;
-        self.typing = false;
-        self.filtered();
-        if let Some(slot) = self.slots.iter().position(|s| matches!(s, Slot::Naming(_))) {
-            let h = self.row_h();
-            let top = slot as f32 * h;
-            if top < self.scroll || top + h > self.scroll + self.list.size.height {
-                self.scroll = (top - h).max(0.0);
+        let mut field = TextInput::new(text);
+        field.select_all();
+        self.restart_naming(naming, field);
+    }
+
+    /// The shared tree's field opened for `naming`, holding `field`.
+    fn restart_naming(&mut self, naming: Naming, field: TextInput) {
+        let list = match &naming {
+            Naming::NewCollection { parent } => {
+                self.collapsed.remove(&collections::collapse_key(parent));
+                self.filtered();
+                let top = parent.is_empty() || *parent == self.within;
+                let item = NewItem {
+                    under: (!top).then(|| RowKey::Folder(parent.clone())),
+                    folder: true,
+                    icon: RowIcon::Folder { name: "folder", color: self.palette.text_muted },
+                    hint: t("http.collection_name"),
+                };
+                self.tree.0.begin_new(item);
+                let list = self.tree.0.list_mut();
+                if let Some(typed) = list.field_mut() {
+                    *typed = field;
+                }
+                list
             }
-        }
+            Naming::Rename { path } => {
+                let key = RowKey::Folder(path.clone());
+                let source = requests!(self);
+                self.tree.0.reveal(key.clone(), &source);
+                let list = self.tree.0.list_mut();
+                list.begin_edit_with(key, field);
+                list
+            }
+        };
+        list.set_edit_error(false);
+        self.naming = Some(naming);
+        self.typing = false;
     }
 
     /// A new collection to be named, in `parent` (`None`: where the tree is: its own
@@ -67,15 +89,17 @@ impl RequestTree {
 
     pub(super) fn cancel_naming(&mut self) {
         self.naming = None;
-        self.lay_slots();
+        self.tree.0.list_mut().cancel_edit();
     }
 
-    /// The name typed, done (Enter, or `settled`: the keyboard gone elsewhere). Not a name:
-    /// asked again on Enter, given up when settled.
+    /// The name typed, done (Enter, or `settled`: the keyboard gone elsewhere, a press
+    /// away). Not a name: asked again on Enter, given up when settled.
     pub(super) fn finish_naming(&mut self, settled: bool) {
-        let Some((naming, input)) = self.naming.take() else { return };
-        self.lay_slots();
-        let typed = input.text().to_owned();
+        // The field taken whole: asked again, its caret and its undo stay.
+        let field = self.tree.0.list_mut().field_mut().map(std::mem::take);
+        self.tree.0.list_mut().cancel_edit();
+        let (Some(naming), Some(field)) = (self.naming.take(), field) else { return };
+        let typed = field.text().to_owned();
         let unchanged = matches!(&naming, Naming::Rename { path } if collections::base_name(path) == typed.trim());
         if typed.trim().is_empty() || unchanged {
             return;
@@ -83,9 +107,8 @@ impl RequestTree {
         let Some(name) = collections::valid_name(&typed) else {
             self.action = Some(notice(t("http.bad_name")));
             if !settled {
-                self.naming = Some((naming, input));
-                self.naming_error = true;
-                self.lay_slots();
+                self.restart_naming(naming, field);
+                self.tree.0.list_mut().set_edit_error(true);
             }
             return;
         };

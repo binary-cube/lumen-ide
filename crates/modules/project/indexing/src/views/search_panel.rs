@@ -16,7 +16,7 @@ use ui_components::{ViewerCursor, ViewerKey};
 use ui_kit::{KeyHint, TextInput, centered_baseline, draw_icon, draw_text};
 use workspace::FileMatch;
 
-use ui_components::ds::{self, Ctx, Elevation, Tone, radius, space};
+use ui_components::ds::{self, Ctx, Elevation, radius, space};
 use ui_components::{Painter, Palette};
 
 use crate::semantic::SearchMode;
@@ -27,9 +27,7 @@ mod fields;
 type FileIconOf<'a> = &'a dyn Fn(&str) -> (IconId, Rgba);
 
 mod list;
-mod rows;
-
-use rows::{paint_file_row, paint_header, paint_name_row, paint_recent_row};
+mod results;
 
 /// The search's options: case (`Cc`), whole words (`W`), a regular expression (`.*`). Any
 /// of them on: every occurrence is found (`exact`), not the index's best.
@@ -159,15 +157,20 @@ pub struct ProjectSearch {
     /// recent searches).
     /// The named files are a file name's pattern's list: they scroll (none fixed).
     listing: bool,
+    /// The row chosen (its place among the actions, see [`Self::action`]), and whether the
+    /// keys just moved it (scrolled into view at the next paint).
     selected: usize,
-    first: usize,
+    revealing: bool,
+    /// The lists' generation: bumped whenever one changes (the list's lines made again).
+    listed: u64,
+    /// The list's lines, the shared list drawing them (chosen, scrolled, its scrollbar) and
+    /// where it was drawn.
+    lines: results::Lines,
+    list: results::ResultList,
+    list_area: Rect,
     viewport: Rect,
     scale: f32,
     panel: Rect,
-    /// The drawn rows and the list index each one shows.
-    rows: Vec<(Rect, usize)>,
-    /// The names cut short to fit (where, the whole of it: their tooltips).
-    tips: Vec<(Rect, String)>,
     enable: Rect,
     /// The `esc` key in the field (clickable: closes).
     esc: Rect,
@@ -175,20 +178,13 @@ pub struct ProjectSearch {
     hover: Option<usize>,
     /// Recent searches (those after which a result was opened), newest first.
     recent: Vec<String>,
-    /// The drawn × of the recent searches (where, which one) and the one under the mouse;
-    /// "Clear all" in their header and the mouse on it.
-    forget_buttons: Vec<(Rect, usize)>,
+    /// The recent search whose × is under the mouse; "Clear all" in their header and the
+    /// mouse on it.
     forget_hover: Option<usize>,
     clear_all: Rect,
     clear_hover: bool,
     /// The panel's appearance (fade and a slight slide), as in settings.
     appear: Option<ui_components::anim::Tween>,
-    /// A new list's rows appearing one after another (plan 111f).
-    rows_in: ui_components::anim::Stagger,
-    /// The scrolled rows' scrollbar (the app's: thin, wider under the mouse, dragged), and
-    /// where it was drawn: the rows' area, a row's height, how many rows.
-    bar: ui_components::EdgeScrollbar,
-    bar_area: Option<(Rect, f32, usize)>,
 }
 
 const VISIBLE: usize = 7;
@@ -231,18 +227,28 @@ impl ProjectSearch {
         }
         self.open = true;
         self.input.input.select_all();
+        self.chose_first();
+    }
+
+    /// The lists changed: their lines made again, the first row chosen, from the top.
+    fn relisted(&mut self) {
+        self.listed += 1;
+        self.chose_first();
+    }
+
+    /// The first row chosen, the list from its top.
+    fn chose_first(&mut self) {
         self.selected = 0;
-        self.first = 0;
+        self.list.0.scroll_to(0.0);
     }
 
     pub fn set_results(&mut self, results: Vec<Hit>) {
         // Only a list coming from nothing (results refined as one types never flicker).
         if self.results.is_empty() && !results.is_empty() {
-            self.rows_in.start(kernel::time::now());
+            self.list.0.appear_rows(kernel::time::now());
         }
         self.results = results;
-        self.selected = 0;
-        self.first = 0;
+        self.relisted();
     }
 
     /// The files and the folders whose name matches (a few, over the text's results).
@@ -250,8 +256,7 @@ impl ProjectSearch {
         self.named = files;
         self.folders = folders;
         self.listing = false;
-        self.selected = 0;
-        self.first = 0;
+        self.relisted();
     }
 
     /// The files a file name's pattern found (`*.png`: maybe hundreds): the rows that
@@ -261,8 +266,7 @@ impl ProjectSearch {
         self.folders.clear();
         self.results.clear();
         self.listing = true;
-        self.selected = 0;
-        self.first = 0;
+        self.relisted();
     }
 
     pub fn folder(&self, index: usize) -> Option<&FileMatch> {
@@ -285,7 +289,18 @@ impl ProjectSearch {
     /// The first of the scrolled rows shown (a test's view of the scrolling).
     #[cfg(test)]
     pub(crate) fn first_row(&self) -> usize {
-        self.first
+        (self.list.0.offset() / self.scrolled_row()).round() as usize
+    }
+
+    /// A scrolled row's height (physical pixels): a file's with what it holds, two lines;
+    /// a recent search's or a listed file's, one.
+    fn scrolled_row(&self) -> f32 {
+        let row = if self.showing_recent() || self.listing || self.results.is_empty() {
+            results::ROW
+        } else {
+            results::TWO_LINES
+        };
+        (row * self.scale.max(1.0)).round()
     }
 
     pub fn recent(&self, index: usize) -> Option<&str> {
@@ -299,6 +314,8 @@ impl ProjectSearch {
 
     pub(crate) fn set_recent_searches(&mut self, recent: Vec<String>) {
         self.recent = recent;
+        self.selected = self.selected.min(self.recent.len().saturating_sub(1));
+        self.listed += 1;
     }
 
     /// Keeps the current search among the recent ones (after a result was opened).
@@ -310,6 +327,7 @@ impl ProjectSearch {
         self.recent.retain(|q| *q != query);
         self.recent.insert(0, query);
         self.recent.truncate(RECENT);
+        self.listed += 1;
     }
 
     /// Recent search `index` forgotten (the selection kept in the list).
@@ -319,15 +337,14 @@ impl ProjectSearch {
         }
         self.recent.remove(index);
         self.selected = self.selected.min(self.recent.len().saturating_sub(1));
-        self.first = self.first.min(self.recent.len().saturating_sub(VISIBLE));
+        self.listed += 1;
         self.forget_hover = None;
     }
 
     /// Every recent search forgotten.
     pub fn clear_recent(&mut self) {
         self.recent.clear();
-        self.selected = 0;
-        self.first = 0;
+        self.relisted();
         self.forget_hover = None;
         self.clear_hover = false;
     }
@@ -336,7 +353,7 @@ impl ProjectSearch {
     pub fn is_animating(&self) -> bool {
         self.open
             && (self.appear.is_some_and(|a| a.animating())
-                || self.rows_in.animating(kernel::time::now()))
+                || self.list.0.rows_appearing(kernel::time::now()))
     }
 
     pub fn showing_recent(&self) -> bool {
@@ -387,9 +404,36 @@ impl ProjectSearch {
         }
     }
 
-    /// The whole name of one cut short under `p` (its tooltip).
+    /// The whole name of one cut short under `p` (its tooltip): its path.
     pub fn tip_at(&self, p: Point) -> Option<(Rect, String)> {
-        self.tips.iter().find(|(r, _)| r.contains(p)).cloned()
+        let (n, at) = self.list.0.cut_at(p)?;
+        let index = self.lines.index_at(n)?;
+        let path = match self.action(index)? {
+            ProjectSearchAction::Open(i) => self.results.get(i)?.path.clone(),
+            ProjectSearchAction::OpenNamed(i) => self.named.get(i)?.path.clone(),
+            ProjectSearchAction::OpenFolder(i) => self.folders.get(i)?.path.clone(),
+            _ => return None,
+        };
+        Some((at, path))
+    }
+
+    /// The row (its place among the actions) under `p`, as drawn last.
+    fn row_at(&self, p: Point) -> Option<usize> {
+        if !self.list_area.contains(p) || self.list.0.on_bar(p) {
+            return None;
+        }
+        let (_, n) = self.list.0.drawn().iter().find(|(r, _)| r.contains(p))?;
+        self.lines.index_at(*n)
+    }
+
+    /// The recent search whose × is under `p`.
+    fn forget_at(&self, p: Point) -> Option<usize> {
+        if !self.showing_recent() {
+            return None;
+        }
+        let (n, k, _) = self.list.0.decoration_at(p)?;
+        let i = self.lines.index_at(n).filter(|_| k == results::FORGET)?;
+        (self.selected == i || self.hover == Some(i)).then_some(i)
     }
 
     /// The action of the selected row.
@@ -403,15 +447,8 @@ impl ProjectSearch {
             return;
         }
         self.selected = ui_kit::step_index(self.selected, delta, count);
-        // Only what the files hold scrolls; the rows by name above it are always shown.
-        let fixed = if self.showing_recent() { 0 } else { self.fixed() };
-        let Some(row) = self.selected.checked_sub(fixed) else { return };
-        let visible = self.scrolled().1;
-        if row < self.first {
-            self.first = row;
-        } else if row >= self.first + visible {
-            self.first = row + 1 - visible;
-        }
+        // Into view at the next paint (the rows by name above it are always shown).
+        self.revealing = true;
     }
 
     pub fn set_viewport(&mut self, viewport: Rect, scale: f32) {
@@ -458,22 +495,21 @@ impl ProjectSearch {
             if self.clear_all.contains(p) {
                 return Some(ProjectSearchAction::ClearRecent);
             }
-            if let Some((_, i)) = self.forget_buttons.iter().find(|(r, _)| r.contains(p)) {
-                return Some(ProjectSearchAction::ForgetRecent(*i));
+            if let Some(i) = self.forget_at(p) {
+                return Some(ProjectSearchAction::ForgetRecent(i));
             }
         }
-        let (_, i) = self.rows.iter().find(|(r, _)| r.contains(p))?;
-        self.action(*i)
+        self.action(self.row_at(p)?)
     }
 
     pub fn hover(&mut self, p: Point) -> bool {
-        let hover = self.rows.iter().find(|(r, _)| r.contains(p)).map(|(_, i)| *i);
+        let hover = self.row_at(p);
         let esc = self.esc.contains(p);
         let scope = self.scope_button.contains(p);
         let option = self.option_at(p).map(|(_, o)| o);
         let replace = self.replace_button.contains(p);
         let replace_all = self.replace_open && self.replace_all.contains(p);
-        let forget = self.forget_buttons.iter().find(|(r, _)| r.contains(p)).map(|(_, i)| *i);
+        let forget = self.forget_at(p);
         let clear = self.clear_all.contains(p);
         // The search's × lit under the mouse.
         let field = Control::hover(&mut self.input, Some(p));
@@ -506,48 +542,37 @@ impl ProjectSearch {
             || (self.can_replace && self.replace_all.contains(p))
     }
 
-    /// A press on the scrollbar: its thumb taken, or the list moved there. `true` if on it.
+    /// A press on the list's scrollbar: its thumb taken, or the list moved there. `true` if
+    /// on it.
     pub fn press_bar(&mut self, p: Point) -> bool {
-        let Some(offset) = self.bar.press(p) else { return false };
-        self.scroll_to(offset);
-        true
+        self.open && self.list.0.press_bar(p)
     }
 
     /// The scrollbar's thumb dragged to `p`. `true` if it was being dragged.
     pub fn drag_bar(&mut self, p: Point) -> bool {
-        let Some(offset) = self.bar.drag(p) else { return false };
-        self.scroll_to(offset);
-        true
+        self.list.0.drag_bar(p).is_some()
     }
 
     /// The mouse released: the thumb let go. `true` if it was held.
     pub fn release_bar(&mut self) -> bool {
-        self.bar.release()
+        self.list.0.release_bar()
     }
 
-    /// `p` is on the scrolled rows' scrollbar (the tests find its thumb).
+    /// `p` is on the list's scrollbar (the tests find its thumb).
     #[cfg(test)]
     pub fn on_bar(&self, p: Point) -> bool {
-        self.bar.contains(p)
+        self.list.0.on_bar(p)
     }
 
-    /// The mouse at `p` over the scrolled rows' scrollbar (it widens): `true` if it changed.
+    /// The mouse at `p` over the list (its row lit, its scrollbar widening): `true` if it
+    /// changed.
     pub fn hover_bar(&mut self, p: Point) -> bool {
-        self.bar.hover(p)
+        self.list.0.hover(p)
     }
 
-    /// The scrolled rows from `offset` (physical pixels, as the scrollbar gives it).
-    fn scroll_to(&mut self, offset: f32) {
-        let Some((_, row_h, _)) = self.bar_area.filter(|(_, h, _)| *h > 0.0) else { return };
-        let (count, visible) = self.scrolled();
-        let first = (offset / row_h).round().max(0.0) as usize;
-        self.first = first.min(count.saturating_sub(visible));
-    }
-
+    /// The scrolled rows moved by `rows` of them.
     pub fn scroll(&mut self, rows: isize) {
-        let (count, visible) = self.scrolled();
-        let max = count.saturating_sub(visible) as isize;
-        self.first = (self.first as isize + rows).clamp(0, max) as usize;
+        self.list.0.scroll(rows as f32 * self.scrolled_row());
     }
 
     pub fn paint(
@@ -557,13 +582,10 @@ impl ProjectSearch {
         painter: Painter<'_>,
     ) {
         let Painter { text, scene, palette, icons } = painter;
-        self.rows.clear();
-        self.tips.clear();
-        self.forget_buttons.clear();
+        self.list_area = Rect::default();
         self.clear_all = Rect::default();
         self.option_buttons.clear();
         self.enable = Rect::default();
-        self.bar_area = None;
         if !self.open {
             return;
         }
@@ -591,7 +613,7 @@ impl ProjectSearch {
             (p.size.width, f.list_h - f.ctx.line()),
         );
         let fonts = Fonts::new(text, &f.ctx);
-        if f.rows + f.folders == 0 {
+        if f.count + f.folders == 0 {
             let searching = self.exact.is_some_and(|e| !e.done);
             let (title, detail) = if let Some(error) = &self.error {
                 (t("search.bad_pattern"), error.clone())
@@ -608,11 +630,7 @@ impl ProjectSearch {
                 (&title, Some(&detail)),
             );
         } else {
-            self.paint_list((layer, text), (&f, &fonts), (list, file_icon));
-            if let Some((area, row_h, count)) = self.bar_area {
-                let (content, offset) = (count as f32 * row_h, self.first as f32 * row_h);
-                self.bar.paint(scene, (palette, self.scale), (area, content, offset));
-            }
+            self.paint_list((text, scene), (&f, &fonts), (list, file_icon));
         }
         self.paint_footer(mode, (text, scene), (&f, &fonts));
         // Last: the folders suggested, over everything.
@@ -678,13 +696,9 @@ impl ProjectSearch {
             scope_h,
             footer_h,
             list_h,
-            row_h,
-            folder_h,
             header_h,
             recent,
             count,
-            visible,
-            rows,
             folders,
         }
     }
@@ -702,28 +716,18 @@ struct Frame<'a> {
     scope_h: f32,
     footer_h: f32,
     list_h: f32,
-    /// A scrolled row's height (a recent search or a file).
-    row_h: f32,
-    folder_h: f32,
     header_h: f32,
     /// The field is empty: the recent searches are listed.
     recent: bool,
-    /// The scrolled rows: all of them and how many fit.
+    /// The scrolled rows, and the fixed rows by name above them (files and folders).
     count: usize,
-    visible: usize,
-    /// The scrolled rows drawn and the fixed rows by name above them (files and folders).
-    rows: usize,
     folders: usize,
 }
 
 /// The list's fonts and their metrics.
 struct Fonts {
-    font: Font,
-    metrics: FontMetrics,
     small: Font,
     small_metrics: FontMetrics,
-    code: Font,
-    code_metrics: FontMetrics,
 }
 
 impl Frame<'_> {
@@ -735,18 +739,8 @@ impl Frame<'_> {
 
 impl Fonts {
     fn new(text: &mut TextSystem, ctx: &Ctx<'_>) -> Self {
-        let font = ctx.ui_font(0.5);
-        let metrics = text.metrics(&font);
         let small = ctx.ui_font(-1.0);
         let small_metrics = text.metrics(&small);
-        let code = ctx.code_font(-1.0);
-        let code_metrics = text.metrics(&code);
-        Self { font, metrics, small, small_metrics, code, code_metrics }
+        Self { small, small_metrics }
     }
-}
-
-/// A file row's result and the query its line is chosen by.
-struct FileRow<'a> {
-    hit: &'a Hit,
-    query: &'a str,
 }

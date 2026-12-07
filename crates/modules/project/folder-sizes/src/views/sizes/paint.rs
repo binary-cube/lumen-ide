@@ -175,115 +175,32 @@ impl SizesView {
             ),
         );
 
-        // The list: every entry, biggest first.
+        // The list: every entry, biggest first (the shared list).
         let lx = ring.max_x() + px(32.0);
         let lw = (x0 + width - lx).max(0.0);
-        self.row_h = px(ROW_H);
-        self.list = Rect::new((lx, y), (lw, (b.max_y() - y - px(16.0)).max(0.0)));
+        self.list_at = Rect::new((lx, y), (lw, (b.max_y() - y - px(16.0)).max(0.0)));
         if node.children.is_empty() {
             ds::empty_state(
                 &mut Pen { layer, text: ctx.text, icons: ctx.icons, ds: &ds },
-                self.list,
+                self.list_at,
                 (&t("sizes.empty"), None),
             );
             return;
         }
-        let rows = ctx.scene.push_layer(Some(self.list));
-        let font = ds.ui_font(-0.5);
-        let biggest = node.children.first().map_or(1, |c| c.size).max(1);
-        let first = (self.scroll / self.row_h).floor() as usize;
-        let visible = (self.list.size.height / self.row_h).ceil() as usize + 2;
-        let lit = self.lit();
-        for (i, child) in node.children.iter().enumerate().skip(first).take(visible) {
-            let top = self.list.min_y() + i as f32 * self.row_h - self.scroll;
-            let row = Rect::new((lx, top), (lw, self.row_h));
-            let enterable = child.dir && !child.other && !child.children.is_empty();
-            let hovered = matches!(self.hover, Some(Hit::Row(h) | Hit::Locate(h)) if h == i);
-            let shown = hovered || (lit == Some(self.slice_of(i)) && i < SLICES);
-            ds::RowHighlight::new(false, shown)
-                .hover(ds::HoverFill::Tree)
-                .radius(radius::SM)
-                .paint(rows, &ds, row);
-            if let Some(shown) = row.intersect(&self.list) {
-                self.hits.push((shown, Hit::Row(i)));
-            }
-            // Its slice's color.
-            let swatch = look.series(self.slice_of(i));
-            rows.quad(
-                Quad::filled(
-                    Rect::new(
-                        (lx + px(8.0), top + (self.row_h - px(10.0)) / 2.0),
-                        (px(10.0), px(10.0)),
-                    ),
-                    swatch,
-                )
-                .rounded(px(3.0)),
-            );
-            let icon = if child.dir { "folder" } else { "file" };
-            if let Some(id) = ctx.icons.id(icon) {
-                draw_icon(
-                    (rows, ctx.icons),
-                    (
-                        id,
-                        Rect::new(
-                            (lx + px(26.0), top + (self.row_h - px(16.0)) / 2.0),
-                            (px(16.0), px(16.0)),
-                        ),
-                        p.text_muted,
-                    ),
-                );
-            }
-            let name = if child.other {
-                if child.dir {
-                    tr!("sizes.other_folders", count = child.name.parse::<u64>().unwrap_or(0))
-                } else {
-                    tr!("sizes.other_files", count = child.name.parse::<u64>().unwrap_or(0))
-                }
-            } else {
-                child.name.clone()
-            };
-            let name_w = lw * 0.42;
-            let shown = ds::ellipsize(ctx.text, (&name, &font), name_w);
-            let shaped = ctx.text.shape_line(&shown, &font);
-            let baseline = ds::optical_baseline(top, self.row_h, &font);
-            draw_text(
-                rows,
-                (&shaped, (lx + px(50.0), baseline), if enterable { p.text } else { p.text_muted }),
-            );
-            // On hover: its button to its place in the project's tree.
-            let locate = ds::square_button(
-                &ds,
-                (lx + px(50.0) + name_w + px(6.0), top + self.row_h / 2.0),
-                button_size::SMALL,
-            );
-            if hovered && !child.other {
-                let spec = ButtonSpec::new(ButtonKind::Ghost)
-                    .icon("crosshair")
-                    .tone(ds::Tone::Accent)
-                    .hovered(self.hover == Some(Hit::Locate(i)));
-                ds::button(
-                    &mut Pen { layer: rows, text: ctx.text, icons: ctx.icons, ds: &ds },
-                    locate,
-                    spec,
-                );
-                self.hits.push((locate, Hit::Locate(i)));
-            }
-            // Its bar, beside its size and its share.
-            let bar_x = lx + px(50.0) + name_w + px(38.0);
-            let bar_w = (lw - (bar_x - lx) - px(150.0)).max(0.0);
-            let bar_h = px(BAR_H);
-            let track = Rect::new((bar_x, top + (self.row_h - bar_h) / 2.0), (bar_w, bar_h));
-            ds::ProgressBar::of(child.size as f32 / biggest as f32)
-                .color(swatch)
-                .track(ds::ProgressTrack::Faint(BAR_TRACK))
-                .min_fill(BAR_MIN)
-                .paint_bar(rows, &ds, track);
-            let share =
-                if node.size > 0 { child.size as f64 * 100.0 / node.size as f64 } else { 0.0 };
-            let size_text = ctx.text.shape_line(&i18n::bytes(child.size), &font);
-            draw_text(rows, (&size_text, (lx + lw - px(64.0) - size_text.width, baseline), p.text));
-            let pct = ctx.text.shape_line(&i18n::decimal(format!("{share:.1}%")), &small);
-            draw_text(rows, (&pct, (lx + lw - pct.width - px(6.0), baseline), p.text_muted));
+        let file = ctx.icons.id("file");
+        let bar = lw / ctx.scale;
+        if self.colors.file != file || self.colors.width != bar || self.palette != *p {
+            self.palette = p.clone();
+            self.colors = rows::Colors::of(p, (file, bar));
         }
+        self.list.0.cursor_mut().follow_focus(ctx.focused);
+        let source = entries((&self.listed, &self.colors), (self.under, self.hover));
+        let mut pen = ui_components::ds::ScenePen {
+            scene: ctx.scene,
+            text: ctx.text,
+            icons: ctx.icons,
+            ds: &ds,
+        };
+        self.list.0.paint(&mut pen, (self.list_at, &source));
     }
 }

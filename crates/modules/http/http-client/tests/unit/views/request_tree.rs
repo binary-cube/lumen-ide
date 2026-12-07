@@ -34,22 +34,46 @@ fn key(t: &mut RequestTree, k: ViewerKey) -> bool {
     t.edit_key(k, KeyReach::default())
 }
 
+/// The tree drawn (300 × 500): its rows laid where the mouse finds them.
+fn painted(t: &mut RequestTree) {
+    let palette = ui_components::palette::Palette::dark();
+    let icons = icons::Icons::builtin();
+    let (mut text, mut scene) = (TextSystem::new(), render_api::Scene::default());
+    t.paint(ViewerPaint {
+        bounds: Rect::new((0.0, 0.0), (300.0, 500.0)),
+        scale: 1.0,
+        text: &mut text,
+        scene: &mut scene,
+        palette: &palette,
+        icons: &icons,
+        focused: true,
+        waker: None,
+    });
+}
+
+/// A point on row `i`'s label, as drawn last.
+fn on_row(t: &RequestTree, i: usize) -> Point {
+    let (r, _) = t.tree.0.list().drawn().iter().find(|(_, n)| *n == i).expect("row drawn");
+    Point::new(r.min_x() + 120.0, r.center().y)
+}
+
+/// Where the shared tree's field names a collection: under which folder (a new one), or
+/// which folder it renames.
+fn named(t: &RequestTree) -> (Option<RowKey>, Option<RowKey>) {
+    let list = t.tree.0.list();
+    (list.new_item().and_then(|n| n.under.clone()), list.edited().cloned())
+}
+
 #[test]
 fn folders_open_and_close_and_a_request_is_chosen() {
     let mut t = tree("");
     assert_eq!(t.rows.len(), 5, "http, users, admin, two requests");
-    t.activate(1, false, false);
+    t.activate(1);
     assert_eq!(t.rows.len(), 2, "users closed");
-    t.activate(1, false, false);
+    t.activate(1);
     // A request: asked for (no project here: nothing to open it with).
-    t.activate(3, false, false);
+    t.activate(3);
     assert!(t.take_action().is_none());
-    // A double click on a folder: its collection opened.
-    t.activate(2, false, true);
-    match t.take_action() {
-        Some(TreeAction::OpenCollection(path)) => assert_eq!(path, "http/users"),
-        other => panic!("{other:?}"),
-    }
 }
 
 #[test]
@@ -74,17 +98,17 @@ fn a_line_break_in_the_search_is_a_space() {
 fn the_rows_are_walked_with_the_keys() {
     let mut t = tree("");
     assert!(key(&mut t, ViewerKey::Down));
-    assert_eq!(t.selected, Some(0));
+    assert_eq!(t.chosen_row(), Some(0));
     assert!(key(&mut t, ViewerKey::Left));
     assert_eq!(t.rows.len(), 1, "← closes the folder");
     assert!(key(&mut t, ViewerKey::Right));
     assert_eq!(t.rows.len(), 5, "→ opens it");
     assert!(key(&mut t, ViewerKey::End));
-    assert_eq!(t.selected, Some(4));
+    assert_eq!(t.chosen_row(), Some(4));
     assert!(key(&mut t, ViewerKey::Left));
-    assert_eq!(t.selected, Some(1), "← on a request: to its folder");
+    assert_eq!(t.chosen_row(), Some(1), "← on a request: to its folder");
     assert!(key(&mut t, ViewerKey::Home));
-    assert_eq!(t.selected, Some(0));
+    assert_eq!(t.chosen_row(), Some(0));
 }
 
 #[test]
@@ -92,26 +116,43 @@ fn a_collection_is_named_on_its_row_and_kept_when_the_keyboard_goes() {
     let mut t = tree("");
     t.menu_row = Some(1);
     assert!(t.menu_command("row-new-collection"));
-    assert_eq!(t.slots[2], Slot::Naming(2), "a row of its own, first in its folder");
+    let users = Some(RowKey::Folder("http/users".into()));
+    assert_eq!(named(&t), (users.clone(), None), "a row of its own, first in its folder");
     assert!(t.wants_text());
     assert!(t.text_input("a/b"));
     assert!(key(&mut t, ViewerKey::Enter));
-    assert!(t.naming.is_some() && t.naming_error, "not a name: asked again, marked");
+    assert!(t.naming.is_some(), "not a name: asked again");
+    assert!(t.tree.0.list().edit_error(), "marked");
+    assert_eq!(t.tree.0.list().field().map(|f| f.text().to_owned()).as_deref(), Some("a/b"));
     assert!(t.take_action().is_some(), "told why");
     assert!(key(&mut t, ViewerKey::Escape));
-    assert!(t.naming.is_none() && t.slots.len() == 5, "Esc gives it up");
+    assert!(t.naming.is_none() && !t.tree.0.list().is_editing(), "Esc gives it up");
     // Renamed on its own row, its name to be typed over.
     t.menu_row = Some(1);
     assert!(t.menu_command("row-rename"));
-    assert_eq!(t.slots[1], Slot::Naming(1));
-    assert_eq!(t.naming.as_ref().unwrap().1.selected_text(), "users");
+    assert_eq!(named(&t), (None, users));
+    assert_eq!(t.selected_text().as_deref(), Some("users"));
     // Nothing typed and the keyboard gone: nothing done.
     t.focus_lost();
-    assert!(t.naming.is_none());
+    assert!(t.naming.is_none() && !t.tree.0.list().is_editing());
     // From the empty area: a new collection in the project's collections' folder.
     t.menu_row = None;
     assert!(t.menu_command("row-new-collection"));
-    assert_eq!((t.slots[0], t.slots[1]), (Slot::Row(0), Slot::Naming(1)), "first in `http`");
+    assert_eq!(named(&t).0, Some(RowKey::Folder("http".into())), "first in `http`");
+}
+
+/// A name typed and the mouse pressed away is taken as Enter takes it (not a name here: told
+/// why, given up, as the keyboard going would).
+#[test]
+fn a_name_typed_is_taken_by_a_press_away() {
+    let mut t = tree("");
+    painted(&mut t);
+    t.new_collection(None);
+    assert!(t.text_input("a/b"));
+    let away = on_row(&t, 0);
+    t.press(away, 1);
+    assert!(t.take_action().is_some(), "taken: told why");
+    assert!(t.naming.is_none() && !t.tree.0.list().is_editing(), "given up");
 }
 
 #[test]
@@ -119,18 +160,15 @@ fn a_collection_s_tree_makes_what_s_new_in_it() {
     let mut t = tree("http/users");
     assert_eq!(t.rows.len(), 3, "admin, two requests");
     t.new_collection(None);
-    assert_eq!(
-        t.naming.as_ref().map(|(n, _)| n.clone()),
-        Some(Naming::NewCollection { parent: "http/users".into() })
-    );
-    assert_eq!(t.slots[0], Slot::Naming(0), "at its top");
+    assert_eq!(t.naming.clone(), Some(Naming::NewCollection { parent: "http/users".into() }));
+    assert_eq!(named(&t), (None, None), "at its top");
+    assert!(t.tree.0.list().new_item().is_some());
 }
 
 #[test]
 fn menus_differ_by_row() {
     let mut t = tree("");
-    t.list = Rect::new((0.0, 0.0), (300.0, 400.0));
-    t.scale = 1.0;
+    painted(&mut t);
     let ids = |entries: Vec<ViewMenuEntry>| -> Vec<String> {
         entries
             .iter()
@@ -140,42 +178,180 @@ fn menus_differ_by_row() {
             })
             .collect()
     };
-    let folder = ids(t.menu_at(Point::new(40.0, 6.0 + 26.0 + 10.0), true).unwrap());
+    let folder = ids(t.menu_at(on_row(&t, 1), true).unwrap());
     assert!(
         folder.contains(&"row-open-collection".to_owned())
             && folder.contains(&"row-rename".to_owned())
     );
-    let request = ids(t.menu_at(Point::new(40.0, 6.0 + 3.0 * 26.0 + 10.0), true).unwrap());
+    let request = ids(t.menu_at(on_row(&t, 3), true).unwrap());
     assert!(
         request.contains(&"row-delete".to_owned()) && !request.contains(&"row-rename".to_owned())
     );
-    let empty = ids(t.menu_at(Point::new(40.0, 380.0), true).unwrap());
+    let empty = ids(t.menu_at(Point::new(40.0, 440.0), true).unwrap());
     assert!(empty.contains(&"row-new-collection".to_owned()));
 }
 
+/// A folder pressed and moved a little is never dragged: let go, it folds (a slip of the
+/// mouse).
+#[test]
+fn a_folder_isn_t_dragged() {
+    let mut t = tree("");
+    painted(&mut t);
+    let users = on_row(&t, 1);
+    t.press(users, 1);
+    assert!(!t.drag(Point::new(users.x + 20.0, users.y + 20.0)), "not dragged");
+    t.release();
+    assert_eq!(t.rows.len(), 2, "folded");
+}
+
+/// Its rows are whole without a paint (a fold slides them away from a key or a click): a
+/// folder's icon, a request's method, in the colors kept.
+#[test]
+fn rows_have_their_icons_outside_a_paint() {
+    use ui_components::list_view::{ListSource, RowIcon};
+    let t = tree("");
+    let source = rows::requests!(t);
+    let muted = ui_components::palette::Palette::dark().text_muted;
+    assert!(matches!(source.row(0).icon, RowIcon::Folder { color, .. } if color == muted));
+    assert!(matches!(source.row(3).icon, RowIcon::Word { text: "POST", .. }));
+}
+
+/// A request goes into another folder than its own; on the top level only while over a row
+/// (let go past the last row, it stays).
+#[test]
+fn where_a_dragged_request_may_go() {
+    use ui_components::list_view::DropInto;
+    let from = RowKey::Request("http/users/users.http".into(), 0);
+    let folder = |f: &str| DropInto::Folder(RowKey::Folder(f.into()));
+    assert!(input::goes((&from, &folder("http/users/admin")), ("", true)));
+    assert!(!input::goes((&from, &folder("http/users")), ("", true)), "its own");
+    assert!(input::goes((&from, &DropInto::Top), ("", true)), "over a top row");
+    assert!(!input::goes((&from, &DropInto::Top), ("", false)), "past the last row");
+    let folder_key = RowKey::Folder("http".into());
+    assert!(!input::goes((&folder_key, &DropInto::Top), ("", true)), "folders don't move");
+}
+
+/// A name refused keeps its field as it was: ⌘Z still takes back what was typed.
+#[test]
+fn a_name_refused_keeps_its_field() {
+    let mut t = tree("");
+    t.new_collection(None);
+    assert!(t.text_input("a/b"));
+    assert!(key(&mut t, ViewerKey::Enter));
+    assert!(t.naming.is_some());
+    assert!(t.edit_command("undo"));
+    let text = t.tree.0.list().field().map(|f| f.text().to_owned());
+    assert_ne!(text.as_deref(), Some("a/b"), "its undo kept");
+}
+
+/// The rows answer the mouse: a click on a folder folds it, on a request opens it (no
+/// project here: nothing asked), a double click on a folder opens its collection.
+#[test]
+fn a_click_folds_and_a_double_click_opens_the_collection() {
+    let mut t = tree("");
+    painted(&mut t);
+    let users = on_row(&t, 1);
+    t.press(users, 1);
+    assert!(t.release());
+    assert_eq!(t.rows.len(), 2, "users closed");
+    painted(&mut t);
+    t.press(users, 1);
+    t.release();
+    assert_eq!(t.rows.len(), 5, "opened again");
+    painted(&mut t);
+    t.press(users, 2);
+    t.release();
+    match t.take_action() {
+        Some(TreeAction::OpenCollection(path)) => assert_eq!(path, "http/users"),
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(t.rows.len(), 5, "not folded by the double click");
+}
+
 /// A request dragged over a folder (or one of its requests) would go into that folder: the
-/// one lit, with what's in it; over its own folder nothing moves, nothing is lit.
+/// one lit; over its own folder nothing moves, nothing is lit.
 #[test]
 fn a_dragged_request_lights_the_folder_it_would_go_into() {
     let mut t = tree("");
-    t.scale = 1.0;
-    t.list = Rect::new((0.0, 0.0), (300.0, 400.0));
-    let h = t.row_h();
-    let row = |i: usize| Point::new(100.0, 6.0 + (i as f32 + 0.5) * h);
+    painted(&mut t);
     let login = t.rows.iter().position(|r| matches!(r, Row::Request { request: 0, .. })).unwrap();
-    t.press(row(login), 1);
-    assert!(t.drag(Point::new(100.0, row(login).y + 30.0)) || t.dragged_to.is_none());
+    let from = on_row(&t, login);
+    t.press(from, 1);
+    assert!(t.drag(Point::new(from.x, from.y - 12.0)));
     // Over `admin` (a folder of its own): it goes there.
-    t.dragged_to = Some(row(2));
-    assert_eq!(t.drop_folder().as_deref(), Some("http/users/admin"));
-    assert!(t.in_folder(2, "http/users/admin") && !t.in_folder(1, "http/users/admin"));
+    t.drag(on_row(&t, 2));
+    let target = |t: &RequestTree| t.tree.0.list().drop_target().cloned();
+    assert_eq!(target(&t), Some(RowKey::Folder("http/users/admin".into())));
     // Over the other request of its own file: nothing moves.
-    t.dragged_to = Some(row(login + 1));
-    assert_eq!(t.drop_folder(), None);
-    // Over `http`: everything under it is in it.
-    t.dragged_to = Some(row(0));
-    assert_eq!(t.drop_folder().as_deref(), Some("http"));
-    assert!((0..t.rows.len()).all(|i| t.in_folder(i, "http")));
+    t.drag(on_row(&t, login + 1));
+    assert_eq!(target(&t), None);
+    // Over `http`: it goes there.
+    t.drag(on_row(&t, 0));
+    assert_eq!(target(&t), Some(RowKey::Folder("http".into())));
+    t.release();
+    assert!(t.take_action().is_none(), "no project here: nothing to move it with");
+}
+
+/// The tree with sixty requests in `http/users` (more than fit).
+fn long_tree() -> RequestTree {
+    let mut t = tree("");
+    let many: Vec<Listed> = (0..60)
+        .map(|n| Listed { label: format!("r{n}"), method: "GET".into(), line: n, hash: 0 })
+        .collect();
+    let mut listing = (**t.listing()).clone();
+    listing.files[0].requests = many;
+    t.work.send(ListingMessage::Set(listing));
+    t.work.drain();
+    t.filtered();
+    t
+}
+
+/// A row chosen after the rows were listed anew (a request just made, at the end) is
+/// scrolled into view once they're laid out.
+#[test]
+fn a_row_made_at_the_end_is_scrolled_into_view() {
+    let mut t = long_tree();
+    t.tree.0.list_mut().scroll_to(1.0e6);
+    painted(&mut t);
+    // A request made at the end: listed anew, chosen at once.
+    let mut listing = (**t.listing()).clone();
+    let made = Listed { label: "made".into(), method: "GET".into(), line: 999, hash: 0 };
+    listing.files[0].requests.push(made);
+    t.work.send(ListingMessage::Set(listing));
+    t.work.drain();
+    t.filtered();
+    let last = t.rows.len() - 1;
+    t.select(last);
+    painted(&mut t);
+    assert!(t.tree.0.list().drawn().iter().any(|(_, n)| *n == last), "shown");
+    assert_eq!(t.chosen_row(), Some(last));
+}
+
+/// The rows scroll by the wheel and their thumb; the bar keeps its cursor while held.
+#[test]
+fn the_rows_scroll_by_the_wheel_and_their_thumb() {
+    let mut t = long_tree();
+    painted(&mut t);
+    t.hover(on_row(&t, 2));
+    assert!(t.scroll(40.0), "the wheel");
+    assert!(t.tree.0.list().offset() > 0.0);
+    // Its thumb at the top, taken and dragged down.
+    t.tree.0.list_mut().scroll_to(0.0);
+    painted(&mut t);
+    let lane = (0..300).rev().map(|x| Point::new(x as f32, 60.0));
+    let bar = lane.into_iter().find(|p| t.tree.0.list().on_bar(*p)).expect("its bar");
+    t.hover(bar);
+    assert_eq!(t.cursor_at(bar), Some(ui_components::scrollbar::CURSOR));
+    t.press(bar, 1);
+    let before = t.tree.0.list().offset();
+    t.drag(Point::new(bar.x - 80.0, bar.y + 40.0));
+    assert_eq!(
+        t.cursor_at(Point::new(bar.x - 80.0, bar.y + 40.0)),
+        Some(ui_components::scrollbar::CURSOR)
+    );
+    let after = t.tree.0.list().offset();
+    t.release();
+    assert!(after > before, "dragged down: the rows follow ({before} → {after}, bar at {bar:?})");
 }
 
 /// A project as the queries port tells it: its root, a fixed list of its files (the

@@ -305,47 +305,6 @@ impl Tree<'_> {
     }
 }
 
-/// What a name typed in the list is for, as the list places it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum NameFor<'a> {
-    /// A new entry at the list's top.
-    Top,
-    /// A new entry in folder `path` (just under its row).
-    In(&'a str),
-    /// Folder `path` renamed (on its row).
-    Folder(&'a str),
-}
-
-/// A slot of the list: a row, or where a name is typed (at its depth).
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum Slot {
-    Row(usize),
-    Naming(u16),
-}
-
-/// The list's slots: its rows, the name typed among them where it goes — on the row it
-/// renames, else as a new row (at the top, or first in its folder); not found (filtered
-/// out): at the top.
-pub fn slots(rows: &[Row], naming: Option<NameFor<'_>>) -> Vec<Slot> {
-    let mut out: Vec<Slot> = (0..rows.len()).map(Slot::Row).collect();
-    let Some(naming) = naming else { return out };
-    let folder = |path: &str| {
-        rows.iter().position(|r| matches!(r, Row::Folder { path: p, .. } if p == path))
-    };
-    match naming {
-        NameFor::Top => out.insert(0, Slot::Naming(0)),
-        NameFor::In(path) => match folder(path) {
-            Some(at) => out.insert(at + 1, Slot::Naming(rows[at].depth() + 1)),
-            None => out.insert(0, Slot::Naming(0)),
-        },
-        NameFor::Folder(path) => match folder(path) {
-            Some(at) => out[at] = Slot::Naming(rows[at].depth()),
-            None => out.insert(0, Slot::Naming(0)),
-        },
-    }
-    out
-}
-
 /// A name the user typed for a collection (a folder) or a file, as it goes on disk: trimmed,
 /// one part of a path only (no `/`, `\\`, `..`, nor what Windows refuses in a name).
 pub fn valid_name(typed: &str) -> Option<String> {

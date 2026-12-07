@@ -876,3 +876,50 @@ fn every_folder_is_offered_and_the_list_scrolls_to_the_last() {
     view.text_input("src/");
     assert_eq!(view.panel.suggestion_at(0), Some("src/sub"));
 }
+
+/// The list in its sections: the file by name under its title, fixed; then what the files
+/// hold under theirs, each row with the line found as a badge and its code under it.
+#[test]
+fn the_results_are_listed_in_sections_with_the_line_found() {
+    let mut view = opened(kernel::ProjectId::new(), "/named", None);
+    view.text_input("a.php");
+    let lines = view.panel.shown_lines();
+    let titles: Vec<&str> = lines.iter().filter(|l| l.1).map(|l| l.0.as_str()).collect();
+    assert!(!titles.is_empty(), "{lines:?}");
+    assert!(lines[0].1, "a title first: {lines:?}");
+    assert_eq!(lines[1].0, "a.php", "{lines:?}");
+    if let Some(found) = lines.iter().find(|l| l.2.is_some()) {
+        assert_eq!(found.3, 1, "the line's badge: {found:?}");
+    }
+    let mut view = opened(kernel::ProjectId::new(), "/named", None);
+    view.text_input("needle");
+    let lines = view.panel.shown_lines();
+    let found: Vec<_> = lines.iter().filter(|l| !l.1).collect();
+    assert!(!found.is_empty(), "{lines:?}");
+    assert!(found.iter().all(|l| l.2.is_some() && l.3 == 1), "{lines:?}");
+}
+
+/// Results streamed in after the first batch (an exact search) are listed too, and recent
+/// searches set again with fewer of them never read past their end.
+#[test]
+fn results_streamed_in_and_fewer_recent_searches_are_listed_anew() {
+    let mut view = opened(kernel::ProjectId::new(), "/named", None);
+    view.text_input("needle");
+    let before = view.panel.shown_lines().len();
+    let hit = Hit {
+        path: "src/later.php".into(),
+        start_line: 1,
+        end_line: 1,
+        preview: "$needle".into(),
+        score: 1.0,
+    };
+    view.panel.append_results(vec![hit]);
+    let lines = view.panel.shown_lines();
+    assert_eq!(lines.len(), before + 1, "{lines:?}");
+    assert!(lines.iter().any(|l| l.0 == "later.php"), "{lines:?}");
+    let mut view = opened(kernel::ProjectId::new(), "/named", None);
+    view.panel.set_recent_searches(vec!["one".into(), "two".into(), "three".into()]);
+    assert_eq!(view.panel.shown_lines().len(), 4, "a title and three");
+    view.panel.set_recent_searches(vec!["one".into()]);
+    assert_eq!(view.panel.shown_lines().len(), 2, "a title and one");
+}

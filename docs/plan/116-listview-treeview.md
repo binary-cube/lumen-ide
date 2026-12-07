@@ -184,16 +184,16 @@ gate-ul pasului ei și o verificare în aplicație.
 | 6′ | Git: listele cu bife ale commit-ului (Staged / Unstaged files) | ListView cu bifă pe rând (`Row::check`, bifa titlului pentru toată lista) | trecută (116k), de încercat de utilizator |
 | 7 | Sesiunile agenților | TreeView (steaua și „⋮” ca butoane în rând, memoria și luna terminalului, rândul colorat de etichetă) | trecută (116r), de încercat |
 | 8 | Structure | TreeView (litera felului, eticheta în fontul de cod, derulat cu secțiunile de deasupra) | trecută (116p), de încercat |
-| 9 | HTTP: arborele cererilor | TreeView | — |
+| 9 | HTTP: arborele cererilor | TreeView (metoda cererii în locul iconiței, colecția numită pe rândul ei, cererea trasă în alt folder) | trecută (116s), de încercat |
 | 10 | Services | TreeView (starea serviciului ca decorație: spinner, alertă, insigna tranzacției) | trecută (116q), de încercat |
-| 11 | Mărimea folderelor | TreeView (bare de mărime ca decorator) | — |
-| 12 | Proiecte la distanță: folderele | TreeView (încărcare la cerere) | — |
-| 13 | Rezultatele căutării | TreeView (grupuri, potriviri) | — |
+| 11 | Mărimea folderelor | ListView plat (bara de mărime ca decorație, pătrățelul feliei înaintea iconiței) | trecută (116t), de încercat |
+| 12 | Proiecte la distanță: folderele | ListView (pasul 2) și TreeView cu bife, încărcat la cerere (pasul 3) | trecută (116u), de încercat |
+| 13 | Rezultatele căutării | ListView cu secțiuni fixate (nu arbore: lista e plată) | trecută (116v), de încercat |
 | 14 | Istoricul local | ListView (rânduri-card, „Revert” ca buton în rând) | trecută (116m), de încercat de utilizator |
 | 15 | Lista proiectelor | TreeView (nouă feluri de rânduri, șase înălțimi: pregătite în 116n) | trecută (116o), de încercat |
 | 16 | Database: schema / crearea | ListView (doar coloanele indexului: restul e formular) | amânată, în `TODO.md` |
-| 17 | Task Manager | rândul și tastele (rămâne tabel) | — |
-| 18 | `tree_table` | rândurile din TreeView | — |
+| 17 | Task Manager | rândul și tastele (rămâne tabel) | trecută (116w) |
+| 18 | `tree_table` | rândurile din TreeView | trecută (116x) |
 
 ## Pași
 
@@ -758,7 +758,7 @@ gate-ul pasului ei și o verificare în aplicație.
 - **116r — Sesiunile agenților pe `TreeView`** (cerut 2026-12-06: „hai cu zona 7”).
   - **Făcut:** lista sesiunilor e un `TreeView` (`panel/rows.rs`): favoritele dispărute (steaua
     lor le scoate, „nu mai există” în culoarea avertismentului), folderele (iconița, numele, câte
-    sesiuni țin), sesiunile (un punct înaintea iconiței cât e necitită, `Row::lead_dot`, nou;
+    sesiuni țin), sesiunile (un punct înaintea iconiței cât e necitită, `Row::lead`, nou;
     iconița agentului, titlul, stins când e gata; rândul colorat de eticheta lui, `Row::tint`, nou) și „Show more…” ca rând
     de sine (clic sau ↵ citesc mai multe). La dreapta, în coloane aliniate: vârsta (sub mouse,
     „⋮” în locul ei), steaua (`Decoration::Ghost`, nou: un buton-iconiță care își ține locul
@@ -784,6 +784,127 @@ gate-ul pasului ei și o verificare în aplicație.
     deschide / închide la eliberarea clicului (nu la apăsare), ca în celelalte arbori. Pioneza
     are coloana ei: când o sesiune e fixată, memoria celorlalte stă cu o coloană mai la
     stânga.
+
+- **116s — HTTP: arborele cererilor pe `TreeView`** (cerut 2026-12-07: „hai cu commit si
+  dupa trci la urmatorul”).
+  - **Făcut:** rândurile arborelui de colecții și cereri (fereastra HTTP, tab-ul unei
+    colecții) sunt un `TreeView` (`request_tree/rows.rs`): folderele cu iconița și numele,
+    cererile cu metoda în culoarea ei în locul iconiței (`RowIcon::Word`, nou: un cuvânt scurt
+    care ține cel puțin o coloană, deci etichetele se aliniază; pe cartonașul tragerii ca
+    etichetă), cererea deschisă alături aprinsă (`lit`). Rândurile, căutarea și strângerile
+    rămân ale arborelui (le listează căutate și strânse); arborele comun le arată, le
+    derulează (rotița, bara trasă, cursorul ei), le alege, le duce tastele (↑ ↓, Home / End,
+    pagini, → / ←; ↑ de nicăieri la ultimul rând și → pe o cerere la rândul de dedesubt,
+    păstrate), strânge un folder la clic, deschide o cerere la clic, deschide colecția la
+    dublu clic pe folder (în afara săgeții), trage o cerere în alt folder (ținta aprinsă; în
+    folderul ei nu se mută nimic). Colecția nouă se numește pe un rând al ei în folderul ei
+    (`begin_new`), redenumirea în câmpul rândului (`begin_edit_with`): ↵, apăsarea alături sau
+    tastatura plecată păstrează numele; un nume greșit e cerut din nou, cu marginea câmpului
+    în culoarea pericolului. Arborele nu mai desenează rânduri, ghidaje, bară, zona țintei sau
+    câmpul de mână (`TreeList`, `Slot`, `NameFor`, `slots` scoase). Teste: clicul strânge,
+    dublul clic deschide colecția; tragerea aprinde folderul țintă; rotița și bara trasă;
+    numele păstrat la o apăsare alături; meniurile după rând; în componentă, cuvântul în locul
+    iconiței. După review: un rând ales când rândurile s-au listat din nou (o cerere făcută la
+    capăt) e adus în vedere abia după ce lista le-a așezat (`ListView::revealing_row`, în
+    componentă: înainte, derularea se tăia la înălțimea de dinainte); un folder apăsat nu se
+    mai trage (doar cererile se mută); rândurile care alunecă sub un folder strâns își păstrează
+    iconița și metoda (culorile ținute de arbore, nu doar la desen); o cerere lăsată sub ultimul
+    rând rămâne unde era; un nume refuzat își păstrează câmpul (cursorul, ⌘Z). Teste pentru
+    fiecare.
+  - **Lăsat:** geometria e a listei comune (eticheta după cuvânt la 7 px, rândul ales al
+    listei, zona țintei e rândul folderului, nu tot ce ține). Redenumirea pe loc a cererilor și
+    a oricărui folder e în `TODO.md` (cerută 2026-12-07).
+
+- **116t — Mărimea folderelor: lista intrărilor pe `ListView`** (cerut 2026-12-07: „go
+  atunci”; plată, ca înainte, nu arbore).
+  - **Făcut:** lista din dreapta inelului (tab-ul „Mărimi”) e un `ListView` (`sizes/rows.rs`):
+    textele fiecărei intrări (numele sau „încă N foldere”, mărimea, procentul, partea din cea
+    mai mare) făcute o dată, când se schimbă folderul arătat, nu la fiecare cadru. Fiecare rând:
+    pătrățelul în culoarea feliei lui înaintea iconiței (`Lead::Swatch`, nou în componentă;
+    `Row::lead_dot` devenit `Row::lead` cu `Lead::Dot` / `Lead::Swatch`), iconița, numele
+    (estompat când nu se intră în el), sub mouse butonul ⌖ (`Decoration::Ghost`, coloana
+    păstrată), bara de mărime (`Decoration::Bar`, nouă: lățimea dată de proprietar, cea mai
+    mică parte tot se vede), mărimea și procentul, în coloane aliniate. Felia aprinsă în inel
+    aprinde rândul ei (umplerea hover-ului, `tint`), rândul sub mouse aprinde felia. Noi:
+    tastele (↑ ↓, Home / End, pagini; ↵ intră în folder sau deschide fișierul; ⌫ / ← urcă),
+    evidențierea, hover-ul și bara de derulare ale listei comune (trasă, cursorul ei).
+    Culorile rândurilor sunt ținute de vedere (refăcute doar la altă temă sau lățime), deci un
+    rând e întreg și în afara desenului. Teste: bara și pătrățelul în componentă; în modul,
+    lista cu bare într-o coloană, ↓ ↵ ⌫, clicul pe fișier, butonul ⌖, rotița și bara trasă.
+  - **Lăsat:** salturile la litere (ar lua literele scurtăturilor aplicației, ca în istoricul
+    local); geometria e a listei comune (fontul și locul coloanelor).
+
+- **116u — Proiecte la distanță: folderele serverului pe `ListView` / `TreeView`** (cerut
+  2026-12-07: „da, go”; fără commit până la review-ul de la final).
+  - **Făcut:** în fereastra de conectare (`connect_view/rows.rs`, `lists.rs`), pasul 2
+    („Folderul de pe server”) arată intrările folderului cu un `ListView` (folderele cu `›`,
+    fișierele estompate; clic sau ↵ / → intră în folder, ⌫ / ← urcă, ↵ pe un fișier alege
+    folderul), iar pasul 3 („Ce se descarcă”) arborele cu bife cu un `TreeView` ale cărui
+    strângeri le ține modelul (un folder se citește de pe server când se deschide: spinner
+    pe rând până vine lista). Bifa lasă afară, un rând de fișier se bifează la clic, spațiul
+    bifează rândul ales; rândurile de sub un folder lăsat afară au bifa blocată
+    (`Row::check_locked`, nou în componentă: desenată în afara limitelor, clicul tot
+    `Checked`, modelul hotărăște). Listele fac parte din pas, care le derulează cu restul
+    (`bar_by_owner`): pasul rezervă locul rândurilor, lista se desenează după el în partea
+    vizibilă, rândul ales de taste e ținut în vedere derulând pasul. Scoase: rândurile,
+    ghidajele, evidențierea, `highlight` și zonele de clic scrise de mână (`Hit::Enter`,
+    `Check`, `Expand`). Teste: clicul pe folder / fișier în listă, tastele listei, rândul
+    ales ținut în vedere la 60 de intrări, bifa, bifa blocată, rândul de fișier, spațiul,
+    folderul închis și redeschis (cerut serverului).
+  - **Lăsat:** salturile la litere (literele merg în câmpurile pasului); geometria e a
+    listei comune (indentarea, locul bifei).
+- **116v — Căutarea în proiect: rezultatele pe `ListView`** (cerut 2026-12-07: „hai si cu
+  13”, apoi „o fac complet”; fără commit până la review-ul de la final).
+  - **Făcut:** panoul ⌘⇧F nu e un arbore, ci o listă plată în secțiuni: căutările recente;
+    sau fișierele unui tipar de nume; sau fișierele și folderele găsite după nume, fixate sus
+    (rânduri `pinned`, cu titlurile lor), apoi ce conțin fișierele, derulat sub ele.
+    `search_panel/results.rs` face liniile (titluri și rânduri) o dată la o schimbare a
+    listelor sau a ce s-a tastat (o generație), și sursa listei peste ele; un rând de
+    conținut: numele (tăiat la mijloc), linia găsită ca insignă imediat după nume, folderul,
+    codul liniei dedesubt în fontul de cod (56 px); recentele cu × ca `Decoration::Ghost`
+    (pe rândul ales sau sub mouse). Panoul păstrează alegerea (tastele, ↵, acțiunile) și o
+    dă listei la desen, rândul ales ținut în vedere; derularea, bara, hover-ul, tooltip-ul
+    numelor tăiate (`cut_at`) sunt ale listei. Noi în componentă, implicit oprite:
+    `Row::subtitle_code`, `Row::tags_first` (insignele înaintea detaliului, numele le lasă
+    loc), `ListView::set_opacity` (lista la opacitatea proprietarului: panoul care apare) și
+    `appear_rows` / `rows_appearing` (rândurile unei liste noi apar unul după altul), făcute
+    cu un strat nou din `render-api`: `Scene::mark` + `fade_since` / `fade_band` estompează ce
+    s-a desenat după un semn. Scoase: `search_panel/rows.rs`, desenul rândurilor, al
+    antetelor, al barei, `first`, `rows`, `tips`, `forget_buttons`, `rows_in`, `bar`.
+    Teste: secțiunile și insigna liniei (panoul), insigna înaintea detaliului, opacitatea,
+    apariția treptată (componenta), estomparea după semn (render-api); cele vechi ale
+    panoului (rotița, bara, tastele, recentele uitate, tooltip-ul) trec neschimbate.
+  - **Lăsat (116v):** fonturile rândului sunt ale listei comune (numele la 0, nu la +0.5; detaliul
+    la mărimea mică a listei); derularea e în pixeli, nu pe rânduri întregi.
+
+- **116w — Task Manager: rândul și tastele** (cerut 2026-12-07: „go cu toate”; fără commit
+  până la review-ul de la final).
+  - **Făcut:** tabelul avea deja tastele comune (`row_keys::step`) și evidențierea comună
+    (`ds::RowHighlight`, cu `keyed`) din 2026-12-05; rămânea scrisă de mână doar aducerea
+    rândului ales în vedere, acum `row_keys::scrolled_to` (până la capătul rândurilor
+    modelului, nu al ultimului desen). Test: End derulează la ultimul rând, Home înapoi sus.
+  - **Lăsat:** tabelul rămâne pe `table` (coloane, grupuri, părți): un `ListView` nu are
+    coloane.
+- **116x — `tree_table`: rândurile din piesele comune** (cerut 2026-12-07: „go cu toate”).
+  - **Făcut:** tastele erau deja `row_keys`, ghidajele și chevronul `tree::guides` /
+    `tree::chevron`; evidențierea rândului ales și a celui de sub mouse e acum
+    `ds::RowHighlight` (pătrată, cu tokenii arborelui `tree_selection` / `tree_hover`: același
+    aspect), aducerea în vedere `row_keys::scrolled_to`. Test: rândul ales luminat o dată,
+    pătrat, în tokenul arborelui; End aduce ultimul rând.
+  - **Lăsat:** dunga rândului marcat rămâne a ei (pe toată înălțimea, nu `ds::side_mark`,
+    rotunjită și retrasă: s-ar vedea altfel); strângerea nu alunecă (animația `TreeView`
+    cere rândurile desenate de `ListView`, care nu are coloane).
+- **Review-ul de la final (2026-12-07, 116s–x și căderea din ecranul de bun venit).**
+  - **Reparat:** rezultatele căutării exacte venite în tranșe nu apăreau (liniile listei se
+    refac acum și după lungimile listelor, `append_results` / `set_recent_searches` măresc
+    generația; test); în pasul 2 al conexiunii, clicul pe o sugestie de folder peste listă
+    intra în folderul de sub ea (`on_rows` cedează sugestiilor; test, care pică fără
+    reparație); mâna doar pe rândurile care fac ceva (un fișier păstrează săgeata); `node_at`
+    are aceeași pază ca `key_at` (cere sursa); nimic alocat pe cadru la insignele dinaintea
+    detaliului și la apariția rândurilor; o limită care nu limita nimic scrisă cinstit;
+    fereastra de conectare compară doar culorile pe care le ține, nu toată paleta.
+  - **Cântărit, lăsat:** arborele HTTP și dimensiunile folderelor compară încă paleta întreagă
+    la desen (citesc multe culori din ea; nu există o generație a temei care s-o înlocuiască).
 
 - **116a–c se fac pe zona de test** (fereastra de diagrame): componenta crește acolo, pas cu
   pas, încercată de utilizator după fiecare; abia când e bună acolo trece mai departe.

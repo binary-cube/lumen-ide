@@ -1012,3 +1012,19 @@ fn a_parts_menu_is_on_that_part() {
     let on = view.menu_targets();
     assert_eq!((on[0].kind, on[0].id.as_deref()), (crate::PART, Some("indexer")));
 }
+
+/// The keys bring the row they go to into view: End scrolls to the last row, Home back to
+/// the top.
+#[test]
+fn the_keys_keep_their_row_in_view() {
+    let mut view = demo("split");
+    let mut pen = Pen::new();
+    pen.paint(&mut view, 900.0, 320.0, 1.0);
+    assert!(view.max_scroll > 0.0, "more rows than the area holds");
+    view.edit_key(ViewerKey::Down);
+    view.edit_key(ViewerKey::End);
+    assert!(view.scroll > 0.0 && view.scroll <= view.max_scroll + 0.5, "{}", view.scroll);
+    pen.paint(&mut view, 900.0, 320.0, 1.0);
+    view.edit_key(ViewerKey::Home);
+    assert_eq!(view.scroll, 0.0, "back at the top");
+}

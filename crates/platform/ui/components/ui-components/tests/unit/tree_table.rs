@@ -291,3 +291,30 @@ fn an_identical_repaint_allocates_nothing() {
         assert_eq!(n, 0, "at {scale}: {n} allocations");
     }
 }
+
+/// The row chosen is lit with the tree's selection token, square, the whole row wide (the
+/// shared row highlight, the look kept); End brings the last row into view.
+#[test]
+fn the_chosen_row_is_lit_by_the_shared_highlight_and_kept_in_view() {
+    let palette = Palette::dark();
+    let mut text = TextSystem::new();
+    let mut t = TreeTable::new(vec![TableColumn::new("Op", 0.0)]);
+    t.set_rows(
+        (0..200).map(|i| TableRow::new(None, vec![TableCell::text(format!("row {i}"))])).collect(),
+        |_| true,
+    );
+    paint(&mut t, &mut text, 800.0, 400.0);
+    t.key(ViewerKey::Home);
+    let scene = painted(&mut t, &mut text, 800.0, 400.0);
+    let lit: Vec<_> = scene
+        .layers()
+        .iter()
+        .flat_map(|l| l.quads.iter())
+        .filter(|q| q.color == palette.tree_selection)
+        .collect();
+    assert_eq!(lit.len(), 1, "one row lit");
+    assert_eq!(lit[0].corner_radius, 0.0, "square");
+    t.key(ViewerKey::End);
+    paint(&mut t, &mut text, 800.0, 400.0);
+    assert!(!t.scroll(0.0, 10.0), "at the end: the last row in view");
+}

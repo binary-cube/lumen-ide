@@ -14,8 +14,8 @@ use kernel::Rect;
 use render_api::Quad;
 
 use super::{
-    ActiveGuide, Decoration, DropInto, ListSource, ListView, MOST_INDENT, Row, RowIcon, RowKind,
-    Shape,
+    ActiveGuide, Decoration, DropInto, Lead, ListSource, ListView, MOST_INDENT, Row, RowIcon,
+    RowKind, Shape,
 };
 use crate::drag_card;
 use crate::ds::{self, Pen, ScenePen};
@@ -56,10 +56,19 @@ const LIT_ALPHA: f32 = 0.16;
 /// The dot on a row's icon, and its ring (logical pixels).
 const ICON_DOT: f32 = 7.0;
 const ICON_RING: f32 = 1.5;
+/// A word in an icon's place (`RowIcon::Word`): its font's size against the label's, and
+/// the least room it takes (logical pixels: `DELETE`'s, so the labels line up).
+const WORD_FONT: f32 = -1.5;
+const WORD_ROOM: f32 = 39.0;
 /// A dot before a row's icon: its diameter, and its center's distance from the icon's start
 /// (logical pixels).
 const LEAD_DOT: f32 = 6.0;
 const LEAD_DOT_BEFORE: f32 = 6.0;
+/// A swatch before a row's icon: its side, its corners, its center's distance from the
+/// icon's start (logical pixels).
+const LEAD_SWATCH: f32 = 10.0;
+const LEAD_SWATCH_RADIUS: f32 = 3.0;
+const LEAD_SWATCH_BEFORE: f32 = 13.0;
 /// The room a detail needs in its siblings' column, else it follows its own label (logical
 /// pixels).
 const DETAIL_COLUMN_ROOM: f32 = 48.0;
@@ -131,6 +140,8 @@ impl<K: Clone + Eq + Hash> ListView<K> {
         (bounds, source, shape): (Rect, &S, &dyn Shape),
     ) {
         let ctx = pen.ds;
+        let mark = pen.scene.mark();
+        self.drawn_stamp = Some(shape.stamp());
         self.bounds = bounds;
         self.scale = ctx.scale;
         let row_h = self.row_h();
@@ -149,6 +160,9 @@ impl<K: Clone + Eq + Hash> ListView<K> {
         self.content_h = self.top_of(shape.len()) - pinned_h + extra as f32 * row_h;
         if let Some((at, _)) = slot.filter(|_| std::mem::take(&mut self.revealing_new)) {
             self.reveal(at);
+        }
+        if let Some(n) = self.revealing_row.take() {
+            self.reveal(n);
         }
         let now = kernel::time::now();
         // A drag held near an edge scrolls the rows under it.
@@ -241,6 +255,7 @@ impl<K: Clone + Eq + Hash> ListView<K> {
             self.bar.paint(pen.scene, (ctx.palette, ctx.scale), (area, content, scroll));
         }
         self.paint_dragged(pen, source);
+        self.fade(pen.scene, mark);
     }
 
     /// The row being dragged, by the mouse, over everything.
@@ -261,6 +276,7 @@ impl<K: Clone + Eq + Hash> ListView<K> {
                 drag_card::Lead::Icon(pen.icons.folder(name, false).0, color)
             }
             RowIcon::Sign(sign) => drag_card::Lead::Icon(sign.icon, sign.fill),
+            RowIcon::Word { text, color } => drag_card::Lead::Tag(text, color),
             // The name says it: the avatar's letters aren't repeated.
             RowIcon::None | RowIcon::Avatar { .. } | RowIcon::Glyph { .. } => {
                 drag_card::Lead::Nothing
@@ -450,7 +466,8 @@ impl<K: Clone + Eq + Hash> ListView<K> {
             Some(on) => {
                 let state = if on { ds::Check::On } else { ds::Check::Off };
                 let mid = top + row_h / 2.0;
-                let boxed = ds::Checkbox::new(state).paint(pen, (x, mid));
+                let boxed =
+                    ds::Checkbox::new(state).enabled(!row.check_locked).paint(pen, (x, mid));
                 if let Some(n) = n {
                     // A little room around it, the row's height.
                     let (from, gap) = (x - ctx.px(CHECK_GAP), ctx.px(CHECK_GAP));
@@ -467,10 +484,21 @@ impl<K: Clone + Eq + Hash> ListView<K> {
         if let Some(n) = n.filter(|_| icon.size.width > 0.0) {
             self.icons_drawn.push((icon, n));
         }
-        if let Some(dot) = row.lead_dot {
-            let center =
-                kernel::Point::new(icon.min_x() - ctx.px(LEAD_DOT_BEFORE), top + row_h / 2.0);
-            ds::dot((&mut *pen.layer, ctx), (center, LEAD_DOT), dot);
+        match row.lead {
+            Some(Lead::Dot(dot)) => {
+                let center =
+                    kernel::Point::new(icon.min_x() - ctx.px(LEAD_DOT_BEFORE), top + row_h / 2.0);
+                ds::dot((&mut *pen.layer, ctx), (center, LEAD_DOT), dot);
+            }
+            Some(Lead::Swatch(color)) => {
+                let side = ctx.px(LEAD_SWATCH);
+                let x = icon.min_x() - ctx.px(LEAD_SWATCH_BEFORE) - side / 2.0;
+                let at = Rect::new((x.round(), (top + (row_h - side) / 2.0).round()), (side, side));
+                let swatch =
+                    render_api::Quad::filled(at, color).rounded(ctx.px(LEAD_SWATCH_RADIUS));
+                pen.layer.quad(swatch);
+            }
+            None => {}
         }
         if let Some(dot) = row.icon_dot {
             // Ringed in what's under it: the list's ground, the row's fill.
@@ -519,7 +547,7 @@ impl<K: Clone + Eq + Hash> ListView<K> {
         }
         let column = n.and_then(|n| self.detail_column(n));
         let fit = ((room, column), self.marked.as_str(), chosen.is_some());
-        let Labelled { cut, after, end: drawn, mid } =
+        let Labelled { cut, after, end: drawn, mid, tags_from } =
             label(pen, (row, (label_x, top, row_h)), fit);
         let mut tagged = |at: Rect, k: usize| {
             if let Some(n) = n.filter(|_| at.size.width > 0.0) {
@@ -527,7 +555,7 @@ impl<K: Clone + Eq + Hash> ListView<K> {
                 self.decorations_drawn.push((span, n, super::MOST_DECORATIONS + k));
             }
         };
-        tags(pen, &row.tags, (((drawn, end), mid), &mut tagged));
+        tags(pen, &row.tags, (((tags_from.unwrap_or(drawn), end), mid), &mut tagged));
         let Some(n) = n else { return };
         if cut {
             self.cut_drawn.push((Rect::new((label_x, top), (room, row_h)), n));
@@ -694,6 +722,15 @@ fn draw_icon(
                 ui_kit::draw_text(layer, (&shaped, (left, base), dim(color)))
             });
             at
+        }
+        RowIcon::Word { text, color } => {
+            let at = layout.icon_rect(x, top);
+            let font = pen.ds.code_font(WORD_FONT).with_weight(text_layout::Font::SEMIBOLD);
+            let shaped = pen.text.shape_line(text, &font);
+            let base = ds::optical_baseline(top, layout.row_height, &font);
+            ui_kit::draw_text(&mut *pen.layer, (&shaped, (at.min_x().round(), base), dim(color)));
+            let room = pen.ds.px(WORD_ROOM).max(shaped.width + pen.ds.px(1.0));
+            Rect::new((at.min_x(), at.min_y()), (room, at.size.height))
         }
         RowIcon::Avatar { name, color, size, mark } => {
             // In the icon's place, as large as it says, centered on the row.

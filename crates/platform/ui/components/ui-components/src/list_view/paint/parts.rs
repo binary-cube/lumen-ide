@@ -54,7 +54,7 @@ fn decoration_text<'a>(d: &Decoration<'a>, digits: &'a mut [u8; COUNT_DIGITS]) -
         | Decoration::Badge { text: t, .. }
         | Decoration::Button { text: t, .. } => t,
         Decoration::Empty | Decoration::Sign(_) | Decoration::Icon { .. } | Decoration::Busy => "",
-        Decoration::Ghost { .. } | Decoration::Dot(_) => "",
+        Decoration::Ghost { .. } | Decoration::Dot(_) | Decoration::Bar { .. } => "",
     }
 }
 
@@ -68,6 +68,7 @@ fn width((text, ctx): (&mut TextSystem, &ds::Ctx<'_>), d: &Decoration<'_>) -> f3
         Decoration::Busy => ctx.px(DECORATION_SPINNER),
         Decoration::Ghost { .. } => ctx.px(ds::button_size::SMALL),
         Decoration::Dot(_) => ctx.px(DECORATION_DOT),
+        Decoration::Bar { width, .. } => ctx.px(width.max(0.0)),
         Decoration::Button { text: label, tone, .. } => {
             let spec = row_button(label, *tone, false);
             ds::button_width((text, ctx), &spec, ctx.px(ds::button_size::MEDIUM))
@@ -128,6 +129,16 @@ pub(super) fn decorate(
         ds::dot((&mut *pen.layer, ctx), (center, DECORATION_DOT), *color);
         return Rect::new((right - side, mid - side / 2.0), (side, side));
     }
+    if let Decoration::Bar { share, color, width } = d {
+        let (w, h) = (ctx.px(width.max(0.0)), ctx.px(BAR_HEIGHT));
+        let at = Rect::new(((right - w).round(), (mid - h / 2.0).round()), (w, h));
+        ds::ProgressBar::of(share.clamp(0.0, 1.0))
+            .color(*color)
+            .track(ds::ProgressTrack::Faint(BAR_TRACK))
+            .min_fill(BAR_LEAST)
+            .paint_bar(pen.layer, ctx, at);
+        return at;
+    }
     if *d == Decoration::Busy {
         let loader = ds::Loader { size: DECORATION_SPINNER, ..ds::Loader::default() };
         let side = ctx.px(DECORATION_SPINNER);
@@ -171,6 +182,18 @@ pub(super) fn tags(
     }
 }
 
+/// The room a row's tags take, from the end of its text (their gap before them, between
+/// them).
+fn tags_width(pen: &mut Pen<'_, '_>, tags: &super::super::Decorations<'_>) -> f32 {
+    let shown = tags.iter().filter(|d| **d != Decoration::Empty);
+    let (count, sum) =
+        shown.fold((0, 0.0), |(n, sum), d| (n + 1, sum + width((pen.text, pen.ds), d)));
+    if count == 0 {
+        return 0.0;
+    }
+    pen.ds.px(TAG_GAP) + sum + (count - 1) as f32 * pen.ds.px(GAP)
+}
+
 /// Where a row's tags go — after its text's end, before the decorations' start, on the line
 /// at its middle — and what's told of each one drawn (where, which).
 pub(super) type TagsAt<'f> = (((f32, f32), f32), &'f mut dyn FnMut(Rect, usize));
@@ -180,6 +203,11 @@ const DECORATION_ICON: f32 = 14.0;
 /// A spinner decoration's diameter (logical pixels): a service starting, a little under an
 /// icon's side so its ring reads as light as the icons beside it.
 const DECORATION_SPINNER: f32 = 13.0;
+/// A bar decoration: its height, its track's alpha of the text, the least it fills (logical
+/// pixels: a tiny share still shows).
+const BAR_HEIGHT: f32 = 6.0;
+const BAR_TRACK: f32 = 0.07;
+const BAR_LEAST: f32 = 2.0;
 /// A dot decoration's diameter (logical pixels).
 const DECORATION_DOT: f32 = 6.0;
 
@@ -199,6 +227,8 @@ pub(super) struct Labelled {
     pub(super) end: f32,
     /// The middle of the label's line (its tags centered on it).
     pub(super) mid: f32,
+    /// Where its tags start when they come before its detail (`Row::tags_first`).
+    pub(super) tags_from: Option<f32>,
 }
 
 /// Where a row's label line sits: the row's middle, or above it when a subtitle is under it.
@@ -260,7 +290,9 @@ pub(super) fn label(
     let at = (x, line.baseline.unwrap_or_else(|| ds::optical_baseline(top, row_h, &font)));
     let flag = row.flag.map_or(0.0, |_| ctx.px(FLAG_GAP + FLAG_DOT));
     let after = row.after.map_or(0.0, |_| ctx.px(AFTER_GAP + AFTER_ICON));
-    let fits = (room - flag - after).max(0.0);
+    // Its tags before its detail: the label leaves them their room.
+    let tags = if row.tags_first { tags_width(pen, &row.tags) } else { 0.0 };
+    let fits = (room - flag - after - tags).max(0.0);
     let (width, cut) = if row.cut != LabelCut::End
         && pen.text.shape_line(row.label, &font).width > fits
     {
@@ -325,12 +357,16 @@ pub(super) fn label(
         Rect::new((at.min_x() - room, top), (size + 2.0 * room, row_h))
     });
     let width = width + if after.is_some() { ctx.px(AFTER_GAP + AFTER_ICON) } else { 0.0 };
+    // Its tags before its detail: their room kept after the label.
+    let tags_from = row.tags_first.then_some(x + width);
+    let width = width + tags;
     if let Some(subtitle) = row.subtitle {
-        let small = ctx.ui_font(SMALL_FONT);
+        let small =
+            if row.subtitle_code { ctx.code_font(SMALL_FONT) } else { ctx.ui_font(SMALL_FONT) };
         let under = (x, top + row_h / 2.0 + ctx.px(SUBTITLE_DROP));
         ds::draw_ellipsized((pen.layer, pen.text), (subtitle, &small, p.text_muted), (under, room));
     }
-    let labelled = Labelled { cut, after, end: x + width, mid: line.mid };
+    let labelled = Labelled { cut, after, end: x + width, mid: line.mid, tags_from };
     let Some(detail) = row.detail.filter(|_| !cut) else { return labelled };
     let gap = ctx.px(GAP);
     // In its siblings' column, unless that leaves it too little room (then after its label).

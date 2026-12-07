@@ -918,7 +918,7 @@ fn show_more_reads_more_and_marks_show_on_the_row() {
     let look = ui_components::list_view::RowLook { icons: &icons, palette: &palette };
     let source = rows::source!(panel, rows::Painted { look: Some(look), ..marks });
     let row = ui_components::list_view::ListSource::row(&source, 0);
-    assert!(row.lead_dot.is_some(), "unread: a dot before its icon");
+    assert!(row.lead.is_some(), "unread: a dot before its icon");
     assert!(row.tint.is_some(), "its color label: its row tinted");
 }
 

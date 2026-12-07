@@ -41,11 +41,13 @@ fn a_name_typed_in_the_tab_s_tree_takes_its_keys() {
     assert!(view.text_input("a/bx"));
     assert!(view.key_press(press(PressedKey::Backspace)));
     let typed = |view: &CollectionView| {
-        view.tree.as_ref().unwrap().naming.as_ref().map(|(_, i)| i.text().to_owned())
+        let tree = view.tree.as_ref().unwrap();
+        tree.naming.as_ref().and(tree.tree.0.list().field()).map(|i| i.text().to_owned())
     };
     assert_eq!(typed(&view).as_deref(), Some("a/b"));
     assert!(view.key_press(press(PressedKey::Enter)));
-    assert!(view.tree.as_ref().unwrap().naming_error, "↵ reached it: not a name, asked again");
+    let error = view.tree.as_ref().unwrap().tree.0.list().edit_error();
+    assert!(error, "↵ reached it: not a name, asked again");
     assert!(view.key_press(press(PressedKey::Escape)));
     assert!(typed(&view).is_none(), "Esc gave it up");
     assert!(!view.key_press(press(PressedKey::Char('x'))), "a character is typed text, not a key");

@@ -93,6 +93,10 @@ impl Viewer for ConnectView {
             }
             None => {}
         }
+        if self.on_rows(p) {
+            self.click_rows(p);
+            return None;
+        }
         match self.hit(p)? {
             // Taken by its control above.
             Hit::Field(_) => {}
@@ -126,26 +130,11 @@ impl Viewer for ConnectView {
             Hit::Test => self.test(),
             Hit::Save => self.save(),
             Hit::Back => self.back(),
-            Hit::Enter(i) => {
-                if let Some(entry) = self.listing().get(i).filter(|e| e.is_dir) {
-                    let name = entry.path.rsplit('/').next().unwrap_or("").to_owned();
-                    let dir = join(self.current(), &name);
-                    self.go(dir);
-                }
-            }
             Hit::Up => {
                 let up = parent(self.current());
                 self.go(up);
             }
             Hit::Choose => self.choose(),
-            Hit::Check(i) => {
-                (self.on_list, self.highlight) = (true, Some(i));
-                self.toggle(i);
-            }
-            Hit::Expand(i) => {
-                (self.on_list, self.highlight) = (true, Some(i));
-                self.expand(i);
-            }
             Hit::Unexclude(i) => self.tell(WizardMessage::Unexclude(i)),
             Hit::Connect => self.connect(),
             Hit::WriteAs(i) => self.write_as_kind(i),
@@ -171,7 +160,8 @@ impl Viewer for ConnectView {
         let hover = self.hit(p);
         let changed = hover != self.hover;
         self.hover = hover;
-        changed || bar
+        let rows = self.hover_rows(p);
+        changed || bar || rows
     }
 
     fn paint(&mut self, ctx: ViewerPaint<'_>) {

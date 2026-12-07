@@ -133,12 +133,10 @@ impl TaskManager {
     fn reveal(&mut self, i: usize) {
         let Some(page) = self.layouts.last() else { return };
         let (row_h, h) = (page.row_height, page.rows.size.height);
-        let top = i as f32 * row_h;
-        if top < self.scroll {
-            self.scroll = top;
-        } else if top + row_h > self.scroll + h {
-            self.scroll = (top + row_h - h).max(0.0);
-        }
+        // Its own rows' end, not the last paint's (a row added since may be past it).
+        let most = (self.model().items.len() as f32 * row_h - h).max(self.max_scroll);
+        let view = (self.scroll, h, most);
+        self.scroll = ui_components::row_keys::scrolled_to((i as f32 * row_h, row_h), view);
     }
 
     /// The rows a page holds (Page Up / Page Down move by one less).

@@ -23,6 +23,7 @@ use crate::row_keys::{self, At, Cursor, Step, TypeAhead};
 use crate::scrollbar::EdgeScrollbar;
 use crate::viewer::PressMods;
 
+mod appear;
 mod bar;
 mod drag;
 mod edit;
@@ -38,7 +39,7 @@ pub use drag::{DropInto, Released};
 pub use edit::{EditKey, NewItem};
 pub(crate) use ghost::Ghost;
 pub use row::{
-    Decoration, Decorations, LabelCut, MOST_DECORATIONS, Row, RowIcon, RowKind, RowLook,
+    Decoration, Decorations, LabelCut, Lead, MOST_DECORATIONS, Row, RowIcon, RowKind, RowLook,
 };
 pub(crate) use source::{Flat, Keyed};
 pub use source::{ListSource, Shape, keys_disagree};
@@ -314,6 +315,14 @@ pub struct ListView<K> {
     layout: Option<crate::tree::EntryLayout>,
     /// A new row begun: scrolled into view at the next paint.
     revealing_new: bool,
+    /// The row shown `n`th to scroll into view at the next paint, once the rows it shows are
+    /// laid out (a row chosen as they were listed anew).
+    pub(crate) revealing_row: Option<usize>,
+    /// Its opacity and its rows' appearing (its owner's: see `set_opacity`, `appear_rows`).
+    appear: appear::Appear,
+    /// The rows shown when it was drawn last (`Shape::stamp`): a place drawn then names a
+    /// row only while they're the same (listed anew, a place may be past the rows' end).
+    drawn_stamp: Option<u64>,
 }
 
 impl<K: Clone + Eq + Hash> Default for ListView<K> {
@@ -365,7 +374,16 @@ impl<K: Clone + Eq + Hash> ListView<K> {
             tops: heights::Tops::default(),
             layout: None,
             revealing_new: false,
+            revealing_row: None,
+            appear: appear::Appear::default(),
+            drawn_stamp: None,
         }
+    }
+
+    /// The row shown `n`th scrolled into view at the next paint, once the rows are laid out
+    /// (an owner moving the choice itself, its rows maybe listed anew).
+    pub fn reveal_later(&mut self, n: usize) {
+        self.revealing_row = Some(n);
     }
 
     /// The row chosen (by a click or the keys).
@@ -558,6 +576,13 @@ impl<K: Clone + Eq + Hash> ListView<K> {
         self.drawn.iter().find(|(r, _)| r.contains(p)).map(|(_, n)| *n)
     }
 
+    /// The row shown under `p` as drawn last, only while `shape`'s rows are still those it
+    /// drew (rows listed anew between a paint and the mouse: nothing there until painted).
+    pub(crate) fn shown_in(&self, p: Point, shape: &dyn Shape) -> Option<usize> {
+        let same = self.drawn_stamp == Some(shape.stamp());
+        self.shown_at(p).filter(|n| same && *n < shape.len())
+    }
+
     /// The row the keys are on, among those shown: looked for again only when the rows shown
     /// or the row chosen changed (a walk over them all, never per frame).
     pub(crate) fn current<S: ListSource<Key = K> + ?Sized>(
@@ -667,7 +692,7 @@ impl<K: Clone + Eq + Hash> ListView<K> {
 
     /// A flat list's row under `p`, as drawn last.
     pub fn key_at<S: ListSource<Key = K> + ?Sized>(&self, p: Point, source: &S) -> Option<K> {
-        self.shown_at(p).map(|n| source.key(n))
+        self.shown_in(p, &Flat::of(source)).map(|n| source.key(n))
     }
 
     /// The guide drawn stronger for `shape`'s rows: the chosen row's folder's — its level and

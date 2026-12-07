@@ -1,4 +1,5 @@
 use super::*;
+use kernel::Rect;
 use ui_components::TextEditing;
 
 /// Opened on a folder with nothing kept: measured, shown, kept; opened again: what's kept
@@ -80,4 +81,119 @@ fn a_file_is_shown_alone_and_its_row_is_the_file() {
     assert_eq!(view.path_of(0), Some((file, false)));
     assert!(!storage.exists(), "nothing kept for a file");
     kernel::scratch::remove_all(&root);
+}
+
+/// A view measuring a folder of `entries` folders (`dir-NN`, each with a file, the first the
+/// biggest), painted once; its scratch folder kept beside it.
+fn measured(entries: usize) -> (SizesView, kernel::Scratch) {
+    let scratch = kernel::Scratch::new("folder-sizes-list");
+    let root = scratch.path().join("root");
+    for i in 0..entries {
+        let dir = root.join(format!("dir-{i:02}"));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("a.bin"), vec![0u8; 100 * (entries - i)]).unwrap();
+    }
+    std::fs::write(root.join("note.txt"), b"x").unwrap();
+    let data = SizesData { folder: root, storage: Some(scratch.path().join(".data")) };
+    let mut view = SizesView::new(std::sync::Arc::new(folder_sizes_infra::LocalDisk));
+    view.set_data(&data);
+    wait(&mut view);
+    painted(&mut view);
+    (view, scratch)
+}
+
+/// The view drawn at 1200×700.
+fn painted(view: &mut SizesView) {
+    let mut text = text_layout::TextSystem::new();
+    let palette = ui_components::Palette::dark();
+    let icons = icons::Icons::builtin();
+    view.paint(ViewerPaint {
+        bounds: Rect::new((0.0, 0.0), (1200.0, 700.0)),
+        scale: 1.0,
+        text: &mut text,
+        scene: &mut render_api::Scene::default(),
+        palette: &palette,
+        icons: &icons,
+        focused: true,
+        waker: None,
+    });
+}
+
+/// The middle of row `n` as drawn last.
+fn on_row(view: &SizesView, n: usize) -> Point {
+    let (r, _) = view.list.0.drawn().iter().find(|(_, m)| *m == n).expect("drawn");
+    Point::new(r.min_x() + 60.0, r.min_y() + r.size.height / 2.0)
+}
+
+/// The shared list draws the entries: a bar of each one's part in one column, its swatch
+/// before its icon; ↓ ↵ go into a folder, ⌫ back up; a click on a file opens it.
+#[test]
+fn the_entries_are_the_shared_list_and_answer_the_keys() {
+    let (mut view, _scratch) = measured(3);
+    let bars: Vec<Rect> = view
+        .list
+        .0
+        .decorations_drawn()
+        .iter()
+        .filter(|(_, _, k)| *k == 2)
+        .map(|(r, ..)| *r)
+        .collect();
+    assert_eq!(bars.len(), 4, "a bar on every entry");
+    assert!(bars.iter().all(|b| b.min_x() == bars[0].min_x()), "in one column");
+    assert!(view.edit_key(ViewerKey::Down));
+    assert_eq!(view.list.0.chosen(), Some(&0));
+    assert!(view.edit_key(ViewerKey::Enter));
+    assert_eq!(view.crumb_names().last().map(String::as_str), Some("dir-00"));
+    painted(&mut view);
+    assert!(view.edit_key(ViewerKey::Backspace));
+    assert!(view.sizes.model().trail.get().is_empty());
+    painted(&mut view);
+    let note = view.node().unwrap().children.iter().position(|c| c.name == "note.txt").unwrap();
+    let action = view.click(on_row(&view, note));
+    assert!(matches!(action, Some(ViewerAction::OpenFile { .. })), "{action:?}");
+}
+
+/// The row under the mouse shows its button to the project's tree; a click on it selects
+/// the entry there, not going into it.
+#[test]
+fn a_rows_button_selects_it_in_the_project_tree() {
+    let (mut view, _scratch) = measured(2);
+    let p = on_row(&view, 0);
+    view.hover(p);
+    painted(&mut view);
+    let at = view
+        .list
+        .0
+        .decorations_drawn()
+        .iter()
+        .find(|(_, n, k)| *n == 0 && *k == super::rows::LOCATE)
+        .map(|(r, ..)| *r)
+        .expect("its button");
+    let button = Point::new(at.min_x() + at.size.width / 2.0, at.min_y() + at.size.height / 2.0);
+    view.hover(button);
+    assert!(view.under.on_locate);
+    assert!(view.click(button).is_none());
+    assert!(matches!(view.take_action(), Some(ViewerAction::WithHost(_))), "to the project's tree");
+    assert!(view.sizes.model().trail.get().is_empty(), "not gone into");
+}
+
+/// Many entries scroll with the wheel and with the list's thumb dragged.
+#[test]
+fn the_entries_scroll_by_the_wheel_and_the_thumb() {
+    let (mut view, _scratch) = measured(40);
+    assert!(view.scroll(0.0, 60.0), "the wheel");
+    painted(&mut view);
+    view.list.0.scroll_to(0.0);
+    painted(&mut view);
+    let list = view.list_at;
+    let edge = (0..30)
+        .map(|d| list.max_x() - d as f32)
+        .find(|x| view.list.0.on_bar(Point::new(*x, list.min_y() + 6.0)))
+        .expect("the bar");
+    let thumb = Point::new(edge, list.min_y() + 6.0);
+    view.hover(thumb);
+    assert!(view.click(thumb).is_none(), "the thumb takes the press");
+    assert!(view.drag(Point::new(edge, list.min_y() + 120.0)), "the list follows");
+    assert!(view.list.0.offset() > 0.0);
+    view.release();
 }

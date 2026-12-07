@@ -46,6 +46,13 @@ pub enum RowIcon<'a> {
         text: &'a str,
         color: Rgba,
     },
+    /// A short word in its icon's place, in its color (a request's method: `GET`, `DELETE`),
+    /// in the small code font, bold; its room at least a column's, so the labels after the
+    /// short ones line up.
+    Word {
+        text: &'a str,
+        color: Rgba,
+    },
     /// A name's avatar (`ds::Avatar`: its initials, solid), `size` logical pixels, a sign on
     /// its corner: a project's.
     Avatar {
@@ -54,6 +61,16 @@ pub enum RowIcon<'a> {
         size: f32,
         mark: Option<crate::ds::AvatarMark>,
     },
+}
+
+/// A mark before a row's icon, in a color.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Lead {
+    /// A small dot (a session not read yet).
+    Dot(Rgba),
+    /// A small rounded square: the color of what it stands for elsewhere (a chart's slice,
+    /// the list its legend).
+    Swatch(Rgba),
 }
 
 /// What a row shows on its right, in a column of its own aligned across the rows.
@@ -83,6 +100,9 @@ pub enum Decoration<'a> {
     Ghost { icon: &'a str, on: bool, hovered: bool, shown: bool },
     /// A small dot in a color (a terminal's program running: the theme's "all good").
     Dot(Rgba),
+    /// A bar filled by `share` (0–1) in `color` over a faint track, `width` logical pixels
+    /// (its owner fits it to the list): an entry's part of the biggest.
+    Bar { share: f32, color: Rgba, width: f32 },
     /// A spinner turning by the clock (a service running); its owner says it's loading, so
     /// frames come at the loader's pace.
     Busy,
@@ -208,11 +228,14 @@ pub struct Row<'a> {
     /// A dot on its icon's bottom right corner in this color (a state: a link open, one
     /// that failed), ringed in what's under it.
     pub icon_dot: Option<Rgba>,
-    /// A dot before its icon in this color (a session not read yet), plain.
-    pub lead_dot: Option<Rgba>,
+    /// A mark before its icon (a session not read yet, a chart's slice it stands for).
+    pub lead: Option<Lead>,
     /// A checkbox before its icon, ticked or not (a file to commit); a click on it is
     /// `ListEvent::Checked`, never a choice.
     pub check: Option<bool>,
+    /// Its checkbox drawn off limits (decided by a folder above it: what the folder says
+    /// holds); a click on it is still `ListEvent::Checked`, its owner weighing it.
+    pub check_locked: bool,
     /// Its icon at half its alpha (what isn't there yet: a remote file not brought).
     pub dimmed: bool,
     /// Where its label is cut when it doesn't fit (see [`LabelCut`]).
@@ -247,6 +270,11 @@ pub struct Row<'a> {
     pub subtitle: Option<&'a str>,
     /// Its label in the code font (a declaration's signature); off, the UI's.
     pub code: bool,
+    /// Its subtitle in the code font (a line of code found), small; off, the UI's.
+    pub subtitle_code: bool,
+    /// Its tags right after its label, its detail after them (a file's name, the line
+    /// found in it, then its folder); off, after its detail.
+    pub tags_first: bool,
 }
 
 impl<'a> Row<'a> {
@@ -263,10 +291,11 @@ impl<'a> Row<'a> {
             flag: None,
             color: None,
             icon_dot: None,
-            lead_dot: None,
+            lead: None,
             lit: false,
             tint: None,
             check: None,
+            check_locked: false,
             dimmed: false,
             cut: LabelCut::End,
             found: &[],
@@ -278,6 +307,8 @@ impl<'a> Row<'a> {
             tags: Decorations::NONE,
             height: None,
             subtitle: None,
+            subtitle_code: false,
+            tags_first: false,
             code: false,
         }
     }
@@ -333,14 +364,20 @@ impl<'a> Row<'a> {
     }
 
     #[must_use]
-    pub fn lead_dot(mut self, dot: Option<Rgba>) -> Self {
-        self.lead_dot = dot;
+    pub fn lead(mut self, lead: Option<Lead>) -> Self {
+        self.lead = lead;
         self
     }
 
     #[must_use]
     pub fn check(mut self, check: Option<bool>) -> Self {
         self.check = check;
+        self
+    }
+
+    #[must_use]
+    pub fn check_locked(mut self, locked: bool) -> Self {
+        self.check_locked = locked;
         self
     }
 
@@ -439,6 +476,18 @@ impl<'a> Row<'a> {
     /// A second line under its label (see [`Row::subtitle`]).
     pub fn subtitle(mut self, subtitle: Option<&'a str>) -> Self {
         self.subtitle = subtitle;
+        self
+    }
+
+    #[must_use]
+    pub fn subtitle_code(mut self, code: bool) -> Self {
+        self.subtitle_code = code;
+        self
+    }
+
+    #[must_use]
+    pub fn tags_first(mut self, first: bool) -> Self {
+        self.tags_first = first;
         self
     }
 

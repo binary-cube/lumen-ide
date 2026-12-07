@@ -583,6 +583,8 @@ fn the_last_folder_slides_both_ways() {
             paint_last(&mut tree, &source);
             !tree.is_animating()
         });
+    // Let go at the paint after it settled (it may settle between a paint and the check).
+    paint_last(&mut tree, &source);
     assert!(tree.list().ghosts().is_empty(), "let go once settled");
     assert_eq!(tree.click(prod, &source), Some(ListEvent::Toggled(4)));
     source.open = true;
@@ -686,6 +688,8 @@ fn a_section_s_title_is_chosen_folds_and_holds_an_action() {
     paint(&mut tree, &source);
     assert_eq!(tree.key(ViewerKey::Home, &source), Some(ListEvent::Chosen(10)), "the title");
     assert_eq!(tree.key(ViewerKey::Enter, &source), Some(ListEvent::Toggled(10)), "↵ folds it");
+    // Drawn again (the app paints between two inputs): a click reads the rows it drew.
+    paint(&mut tree, &source);
     let title = Point::new(60.0, 14.0);
     assert_eq!(tree.click(title, &source), Some(ListEvent::Toggled(10)), "a click folds it");
     let (button, n, k) = tree.list().decorations_drawn()[0];
@@ -697,4 +701,22 @@ fn a_section_s_title_is_chosen_folds_and_holds_an_action() {
     let chosen = tree.list().chosen().copied();
     assert_eq!(tree.click(button.center(), &source), None, "the action: not folded");
     assert_eq!(tree.list().chosen().copied(), chosen, "nor chosen");
+}
+
+/// A tree listed anew with fewer rows between a paint and the mouse: the rows it drew last
+/// name nothing until it's drawn again (never a row past the source's end).
+#[test]
+fn a_tree_listed_anew_before_a_paint_reads_no_old_place() {
+    let mut source = Last { open: true, relisted: 0 };
+    let mut tree = TreeView::<u32>::default();
+    paint_last(&mut tree, &source);
+    let on_last = Point::new(150.0, 6.0 * 28.0 + 14.0);
+    assert_eq!(tree.key_at(on_last, &source), Some(7));
+    assert_eq!(tree.node_at(on_last, &source), Some(6));
+    source.open = false;
+    assert_eq!(tree.key_at(on_last, &source), None);
+    assert_eq!(tree.node_at(on_last, &source), None);
+    assert_eq!(tree.click(on_last, &source), None);
+    paint_last(&mut tree, &source);
+    assert_eq!(tree.key_at(on_last, &source), None, "past its rows");
 }

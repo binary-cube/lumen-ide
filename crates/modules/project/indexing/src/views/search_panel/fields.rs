@@ -321,6 +321,8 @@ impl ProjectSearch {
     /// Lines found by an exact search, after those already listed (the selection stays).
     pub fn append_results(&mut self, results: Vec<Hit>) {
         self.results.extend(results);
+        // More lines; the row chosen stays where it is.
+        self.listed += 1;
     }
 
     /// The option button at `p` (its tooltip).

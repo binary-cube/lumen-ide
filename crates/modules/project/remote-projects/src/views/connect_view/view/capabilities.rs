@@ -9,6 +9,10 @@ impl ui_components::Pointing for ConnectView {
         if let Some(cursor) = self.controls.cursor_at(p) {
             return Some(cursor);
         }
+        if self.on_rows(p) {
+            // A hand only where a click acts (a file of the listing keeps the arrow).
+            return self.rows_act_at(p).then_some(ViewerCursor::Pointer);
+        }
         match self.hit(p)? {
             Hit::Field(_) => None,
             _ => Some(ViewerCursor::Pointer),

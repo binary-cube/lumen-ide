@@ -362,7 +362,8 @@ impl SessionsPanel {
         if !self.list.contains(p) {
             return None;
         }
-        self.tree.0.node_at(p).filter(|n| *n < self.rows.len())
+        let source = rows::source!(self);
+        self.tree.0.node_at(p, &source).filter(|n| *n < self.rows.len())
     }
 
     /// The session under `p`, by its index.

@@ -19,8 +19,14 @@ impl ui_components::Pointing for SizesView {
     }
 
     fn cursor_at(&self, p: Point) -> Option<ViewerCursor> {
+        if self.list.0.on_bar(p) || self.list.0.holds_bar() {
+            return Some(ui_components::scrollbar::CURSOR);
+        }
+        if let Some(i) = self.row_at(p) {
+            return self.listed.answers(i).then_some(ViewerCursor::Pointer);
+        }
         match self.hit(p)? {
-            Hit::Row(i) | Hit::Slice(i) => {
+            Hit::Slice(i) => {
                 let child = self.node()?.children.get(i)?;
                 (!child.other && (!child.dir || !child.children.is_empty()))
                     .then_some(ViewerCursor::Pointer)
@@ -44,17 +50,21 @@ impl ui_components::Upkeep for SizesView {
 }
 
 impl ui_components::TextEditing for SizesView {
+    /// ↑ ↓ (Home, End, pages) through the entries, ↵ into a folder or opening a file;
+    /// ⌫ or ← back up a folder.
     fn edit_key(&mut self, key: ViewerKey) -> bool {
-        match key {
-            ViewerKey::Backspace | ViewerKey::Left
-                if !self.sizes.model().trail.get().is_empty() =>
-            {
-                let up = self.sizes.model().trail.get().len() - 1;
-                self.tell(SizesMessage::Up(up));
-                self.scroll = 0.0;
-                true
-            }
-            _ => false,
+        let trail = self.sizes.model().trail.get().len();
+        if matches!(key, ViewerKey::Backspace | ViewerKey::Left) && trail > 0 {
+            self.up(trail - 1);
+            return true;
         }
+        let source = entries((&self.listed, &self.colors), (self.under, self.hover));
+        let event = self.list.0.key(key, &source);
+        let taken = event.is_some();
+        if let Some(action) = self.opened(event) {
+            self.pending = Some(action);
+        }
+        // At an end: taken all the same (never the tab's hidden document's).
+        taken || ui_components::row_keys::is_row_key(key)
     }
 }

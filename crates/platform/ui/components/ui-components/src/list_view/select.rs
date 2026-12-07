@@ -37,7 +37,7 @@ impl<K: Clone + Eq + Hash> ListView<K> {
     ) -> Option<ListEvent<K>> {
         // A press elsewhere gives up an edit.
         self.cancel_edit();
-        let n = self.shown_at(p)?;
+        let n = self.shown_in(p, shape)?;
         let kind = source.row(shape.source(n)).kind;
         let key = source.key(shape.source(n));
         // A title's action (a section's "New group") is its owner's, found with

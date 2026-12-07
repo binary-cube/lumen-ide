@@ -991,7 +991,7 @@ impl ListSource for StarRows {
         let dot = Decoration::Dot(Palette::dark().accent);
         let row = Row::new("session")
             .icon(RowIcon::Folder { name: "file", color: Palette::dark().text_muted });
-        let row = row.lead_dot(shown.then_some(LEAD));
+        let row = row.lead(shown.then_some(crate::list_view::Lead::Dot(LEAD)));
         row.decorations(&[star, dot][..]).tint(shown.then_some(TINT))
     }
 }
@@ -1024,4 +1024,205 @@ fn an_icon_button_keeps_its_column_and_a_row_is_tinted() {
     assert_eq!(leads.len(), 1, "one dot, on the second row only");
     assert!(leads[0].bounds.max_x() < icon.min_x(), "before its icon");
     assert!(leads[0].bounds.min_y() > icon.min_y() - 4.0, "on its row");
+}
+
+/// Requests: their method as a word in the icon's place.
+struct Methods;
+
+impl ListSource for Methods {
+    type Key = usize;
+    fn generation(&self) -> u64 {
+        1
+    }
+    fn len(&self) -> usize {
+        2
+    }
+    fn key(&self, i: usize) -> usize {
+        i
+    }
+    fn row(&self, i: usize) -> Row<'_> {
+        let text = if i == 0 { "GET" } else { "PROPPATCH" };
+        Row::new("request").icon(RowIcon::Word { text, color: Palette::dark().accent })
+    }
+}
+
+/// A word in the icon's place takes a column's room at least (the labels after the short ones
+/// line up), more when it's longer; found as the row's icon.
+#[test]
+fn a_word_in_the_icon_s_place_keeps_its_column() {
+    let mut list = ListView::<usize>::default();
+    paint(&mut list, &Methods);
+    let words: Vec<Rect> = list.icons_drawn().iter().map(|(r, _)| *r).collect();
+    assert_eq!(words.len(), 2);
+    assert!(words[0].size.width >= 39.0, "a column at least: {:?}", words[0]);
+    assert!(words[1].size.width > words[0].size.width, "a long one takes its own room");
+}
+
+/// Entries by size: a swatch before the icon (their slice's color), a bar of their share.
+struct Shares;
+
+/// The swatch's color.
+const SWATCH: kernel::Rgba = kernel::Rgba::new((0.2, 0.7, 0.4), 1.0);
+
+impl ListSource for Shares {
+    type Key = usize;
+    fn generation(&self) -> u64 {
+        1
+    }
+    fn len(&self) -> usize {
+        2
+    }
+    fn key(&self, i: usize) -> usize {
+        i
+    }
+    fn row(&self, i: usize) -> Row<'_> {
+        let share = if i == 0 { 1.0 } else { 0.25 };
+        let bar = Decoration::Bar { share, color: SWATCH, width: 120.0 };
+        Row::new("entry")
+            .icon(RowIcon::Folder { name: "folder", color: Palette::dark().text_muted })
+            .lead(Some(crate::list_view::Lead::Swatch(SWATCH)))
+            .decorations(&[bar][..])
+    }
+}
+
+/// A bar as wide as its owner says, in one column on every row; a swatch before the icon.
+#[test]
+fn a_bar_and_a_swatch_are_drawn_where_they_go() {
+    let palette = Palette::dark();
+    let ctx = crate::ds::Ctx::new(&palette, 1.0);
+    let icons = icons::Icons::builtin();
+    let mut text = TextSystem::new();
+    let mut scene = render_api::Scene::default();
+    let mut list = ListView::<usize>::default();
+    let mut pen =
+        crate::ds::ScenePen { scene: &mut scene, text: &mut text, icons: &icons, ds: &ctx };
+    list.paint(&mut pen, (Rect::new((0.0, 0.0), (400.0, 84.0)), &Shares));
+    let bars: Vec<Rect> = list.decorations_drawn().iter().map(|(r, ..)| *r).collect();
+    assert_eq!(bars.len(), 2);
+    assert!(bars.iter().all(|b| b.size.width == 120.0), "{bars:?}");
+    assert_eq!(bars[0].min_x(), bars[1].min_x(), "in one column");
+    let icon = list.icons_drawn()[0].0;
+    let quads: Vec<_> = scene.layers().iter().flat_map(|l| l.quads.iter()).collect();
+    let swatches: Vec<_> =
+        quads.iter().filter(|q| q.color == SWATCH && q.bounds.size.width == 10.0).collect();
+    assert_eq!(swatches.len(), 2, "one per row");
+    assert!(swatches[0].bounds.max_x() < icon.min_x(), "before the icon");
+}
+
+/// A file with the line found in it: its badge after its name or after its folder, the
+/// line's code under them.
+struct Found(bool);
+
+impl ListSource for Found {
+    type Key = usize;
+    fn generation(&self) -> u64 {
+        1
+    }
+    fn len(&self) -> usize {
+        1
+    }
+    fn key(&self, i: usize) -> usize {
+        i
+    }
+    fn row(&self, _: usize) -> Row<'_> {
+        let line = Decoration::Badge { text: "12", tone: crate::ds::Tone::Accent };
+        Row::new("name.txt")
+            .detail("some/folder/deeper")
+            .tags(&[line][..])
+            .tags_first(self.0)
+            .subtitle(Some("let x = 1;"))
+            .subtitle_code(true)
+            .height(Some(56.0))
+    }
+}
+
+/// Where a row's first tag was drawn (its badge), and the scene it drew.
+fn badge_x(source: &Found, opacity: f32) -> (f32, render_api::Scene) {
+    let palette = Palette::dark();
+    let ctx = crate::ds::Ctx::new(&palette, 1.0);
+    let icons = icons::Icons::builtin();
+    let mut text = TextSystem::new();
+    let mut scene = render_api::Scene::default();
+    let look = ListLook { own_heights: true, ..ListLook::default() };
+    let mut list = ListView::<usize>::new(look);
+    list.set_opacity(opacity);
+    let mut pen =
+        crate::ds::ScenePen { scene: &mut scene, text: &mut text, icons: &icons, ds: &ctx };
+    list.paint(&mut pen, (Rect::new((0.0, 0.0), (500.0, 100.0)), source));
+    let (at, ..) = list.decorations_drawn()[0];
+    (at.min_x(), scene)
+}
+
+/// Tags first: the badge right after the name, before its folder; otherwise after the
+/// folder.
+#[test]
+fn a_row_s_tags_come_before_its_detail_when_asked() {
+    let (first, _) = badge_x(&Found(true), 1.0);
+    let (after, _) = badge_x(&Found(false), 1.0);
+    assert!(first < after, "{first} before {after}");
+}
+
+/// A list at its owner's opacity: everything it drew faded by it.
+#[test]
+fn a_list_is_drawn_at_its_owner_s_opacity() {
+    let alphas = |scene: &render_api::Scene| -> Vec<f32> {
+        let layers = scene.layers().iter();
+        layers.flat_map(|l| l.glyphs.iter().map(|g| g.color.a)).collect()
+    };
+    let (_, whole) = badge_x(&Found(true), 1.0);
+    let (_, faded) = badge_x(&Found(true), 0.5);
+    let (whole, faded) = (alphas(&whole), alphas(&faded));
+    assert!(!whole.is_empty() && whole.len() == faded.len());
+    assert!(whole.iter().zip(&faded).all(|(w, f)| (w * 0.5 - f).abs() < 1e-4), "{faded:?}");
+}
+
+/// A new list's rows appear one after another: the first faded at its start.
+#[test]
+fn a_new_list_s_rows_appear_one_after_another() {
+    let mut list = ListView::<usize>::default();
+    let now = kernel::time::now();
+    list.appear_rows(now);
+    assert!(list.rows_appearing(now));
+    assert!(!list.rows_appearing(now + std::time::Duration::from_secs(5)));
+}
+
+/// Rows filtered by what's typed: fewer (none) at a new generation.
+struct Filtered(Vec<&'static str>, u64);
+
+impl ListSource for Filtered {
+    type Key = usize;
+    fn generation(&self) -> u64 {
+        self.1
+    }
+    fn len(&self) -> usize {
+        self.0.len()
+    }
+    fn key(&self, i: usize) -> usize {
+        // As an owner's own rows are read: by their place, past the end a panic.
+        assert!(i < self.0.len(), "row {i} asked of {}", self.0.len());
+        i
+    }
+    fn row(&self, i: usize) -> Row<'_> {
+        Row::new(self.0[i])
+    }
+}
+
+/// Rows listed anew (a filter typed) between a paint and the mouse: the places drawn last
+/// name no row until the list is drawn again, so the mouse, a press or a click never ask the
+/// source for a row it no longer has.
+#[test]
+fn rows_listed_anew_before_a_paint_are_never_read_by_their_old_places() {
+    let mut list = ListView::<usize>::default();
+    paint(&mut list, &Filtered(vec!["a", "b", "c"], 1));
+    let on_last = Point::new(50.0, 2.0 * ROW_HEIGHT + 4.0);
+    assert_eq!(list.key_at(on_last, &Filtered(vec!["a", "b", "c"], 1)), Some(2));
+    let none = Filtered(Vec::new(), 2);
+    assert_eq!(list.key_at(on_last, &none), None);
+    assert!(!list.press(on_last, &none));
+    assert_eq!(list.click(on_last, &none), None);
+    // Fewer rows, the one under the mouse gone: nothing until drawn again.
+    let fewer = Filtered(vec!["a"], 3);
+    assert_eq!(list.key_at(on_last, &fewer), None);
+    paint(&mut list, &fewer);
+    assert_eq!(list.key_at(Point::new(50.0, 4.0), &fewer), Some(0));
 }

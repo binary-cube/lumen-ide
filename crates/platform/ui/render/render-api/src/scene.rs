@@ -102,6 +102,12 @@ impl Scene {
         &self.layers[..self.active]
     }
 
+    /// The layers used now from `from` on, to change what was drawn in them (a fade).
+    pub(crate) fn layers_since(&mut self, from: usize) -> &mut [Layer] {
+        let active = self.active;
+        self.layers.get_mut(from.min(active)..active).unwrap_or_default()
+    }
+
     pub fn quad_count(&self) -> usize {
         self.layers.iter().map(|l| l.quads.len()).sum()
     }

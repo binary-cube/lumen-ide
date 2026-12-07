@@ -365,11 +365,12 @@ impl TreeTable {
             if let Some(ink) = r.tint {
                 layer.quad(Quad::filled(full, ink.color(p).with_alpha(0.08)));
             }
-            if self.selected == Some(row) {
-                layer.quad(Quad::filled(full, p.tree_selection));
-            } else if hovered_row == Some(row) {
-                layer.quad(Quad::filled(full, p.tree_hover));
-            }
+            // Chosen or under the mouse: the shared row highlight, square, the tree's tokens.
+            ds::RowHighlight::new(self.selected == Some(row), hovered_row == Some(row))
+                .radius(0.0)
+                .selected_fill(p.tree_selection)
+                .hover(ds::HoverFill::Tree)
+                .paint(layer, &ds, full);
             if r.marked {
                 layer.quad(Quad::filled(
                     Rect::new((b.min_x(), y), (px(2.0).round(), self.row_h)),

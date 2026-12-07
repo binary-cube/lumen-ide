@@ -20,7 +20,6 @@
 //! how it went, "Continue" browses from the saved folder, "Save" keeps it all (from any
 //! step) and reconnects the project if it's open, what still transfers asked about first.
 
-use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -47,8 +46,10 @@ use crate::views::paint::{Column, Pen};
 
 mod browser;
 mod fields;
+mod lists;
 mod owner;
 mod paint;
+mod rows;
 mod steps;
 mod suggestions;
 mod view;
@@ -109,17 +110,12 @@ enum Hit {
     Suggestion(usize),
     Next,
     Back,
-    /// A folder of the server's listing (step 2): go into it.
-    Enter(usize),
     Up,
     Choose,
     /// Editing: signs in with what's typed (the result said in the footer).
     Test,
     /// Editing: keeps the connection (from any step).
     Save,
-    /// The project tree (step 3): its checkbox, its folder opened / closed.
-    Check(usize),
-    Expand(usize),
     /// An exclusion's × in the list.
     Unexclude(usize),
     /// Who files written belong to: the server's way, the project folder's, chosen.
@@ -138,9 +134,16 @@ pub struct ConnectView {
     /// The model's outputs as last taken: the texts put in, the kept password, the end, the
     /// step, the folder shown, the folders read, the field found wrong.
     seen: Seen,
-    /// The keyboard is on the listing / tree (steps 2, 3), its highlighted row.
+    /// The keyboard is on the listing / tree (steps 2, 3).
     on_list: bool,
-    highlight: Option<usize>,
+    /// The step's lists (the listing, the tree: their rows chosen, under the mouse), what
+    /// their rows are drawn with, where they are in the step.
+    lists: rows::Lists,
+    colors: rows::RowColors,
+    list_place: lists::ListPlace,
+    /// The scale it was drawn at, and whether it had the keys.
+    scale: f32,
+    has_keys: bool,
     /// Folders completing the focused field's typed path (the local copy's, the server's:
     /// full paths), the one chosen with ↑ ↓, and where the field is (the list opens under it).
     suggestions: Vec<String>,
@@ -263,7 +266,11 @@ impl ConnectView {
             inputs,
             seen: Seen::default(),
             on_list: false,
-            highlight: None,
+            lists: Default::default(),
+            colors: Default::default(),
+            list_place: Default::default(),
+            scale: 1.0,
+            has_keys: false,
             suggestions: Vec::new(),
             suggested: None,
             completed_field: Rect::default(),
@@ -354,7 +361,8 @@ impl ConnectView {
         self.model().root.get()
     }
 
-    fn excluded(&self) -> &BTreeSet<String> {
+    #[cfg(test)]
+    fn excluded(&self) -> &std::collections::BTreeSet<String> {
         self.model().excluded.get()
     }
 
@@ -418,7 +426,7 @@ impl ConnectView {
             // Gone into another folder: its listing has the keys.
             self.suggestions.clear();
             self.on_list = true;
-            self.highlight = None;
+            self.lists.new_listing();
             self.scroll = 0.0;
         }
         if fresh(&mut self.seen.folders, folders)
@@ -442,7 +450,7 @@ impl ConnectView {
     /// A new step shown: from its top, the keys on its first part.
     fn stepped(&mut self) {
         self.scroll = 0.0;
-        self.highlight = None;
+        self.lists = rows::Lists::default();
         self.suggestions.clear();
         match self.step() {
             Step::Connection => {
@@ -495,11 +503,8 @@ impl ConnectView {
     /// Types `text` into the focused field.
     pub fn type_text(&mut self, text: &str) {
         if self.on_list && self.step() != Step::Connection {
-            if text == " "
-                && self.step() == Step::Contents
-                && let Some(i) = self.highlight
-            {
-                self.tell(WizardMessage::Toggle(i));
+            if text == " " && self.step() == Step::Contents {
+                self.tick_chosen();
             }
             return;
         }

@@ -15,34 +15,30 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use i18n::t;
-use kernel::{Point, Rect, Rgba};
+use kernel::{Point, Rect};
 use render_api::Quad;
-use text_layout::Font;
 use ui_components::control::{Control, Press};
 use ui_components::ds::{self, ButtonKind, ButtonSpec, Ctx};
-use ui_components::row_keys;
+use ui_components::list_view::{ListEvent, NewItem, RowIcon};
 use ui_components::search_field::SearchField;
 use ui_components::tools::panel::KeyReach;
-use ui_components::tree::{self as tree_row, TreeList};
-use ui_components::{
-    EdgeScrollbar, ViewMenuEntry, ViewerAction, ViewerCursor, ViewerKey, ViewerPaint, WithHost,
-};
-use ui_kit::{TextInput, centered_baseline, draw_icon, draw_text};
+use ui_components::{ViewMenuEntry, ViewerAction, ViewerCursor, ViewerKey, ViewerPaint, WithHost};
+use ui_kit::TextInput;
 use workbench_model::{ProjectQueries, WorkbenchHost};
 
 use crate::application::request_listing::{ListingMessage, Made, RequestListing};
-use crate::collections::{self, Listing, NameFor, Row, Slot};
+use crate::collections::{self, Listing, Row};
 use reactive::Handoff;
+use rows::{RowKey, requests};
 
 mod changes;
 mod input;
 mod menus;
 mod paint;
+pub(crate) mod rows;
 
 /// The worker the list is read on.
 pub use crate::application::request_listing::POOL as THREAD;
-const ROW_HEIGHT: f32 = 26.0;
-const INDENT: f32 = 16.0;
 const PADDING: f32 = 12.0;
 const FIELD_TOP: f32 = 8.0;
 const FIELD_HEIGHT: f32 = 30.0;
@@ -147,24 +143,27 @@ pub struct RequestTree {
     /// A press in the search holds the pointer: the moves select.
     selecting: bool,
     rows: Vec<Row>,
-    slots: Vec<Slot>,
-    scroll: f32,
-    scale: f32,
+    /// Counts the rows listed again (the shared tree's source generation).
+    rows_generation: u64,
+    /// The rows as the shared tree shows them: chosen, hovered, scrolled, dragged, a name
+    /// typed in its row's field.
+    pub(crate) tree: rows::Rows,
+    /// The colors the rows are drawn in, as last painted (kept: the rows a fold slides away and
+    /// a new collection's row are made outside a paint).
+    palette: ui_components::Palette,
     field: Rect,
     list: Rect,
     buttons_at: Vec<(Rect, Button)>,
-    hover: Option<usize>,
     hover_button: Option<Button>,
-    bar: EdgeScrollbar,
     action: Option<TreeAction>,
-    /// The row pressed (where, on its arrow, a double click); dragged once it moved: where.
-    pressed: Option<(usize, Point, bool, bool)>,
-    dragged_to: Option<Point>,
-    pub(crate) naming: Option<(Naming, TextInput)>,
-    pub(crate) naming_error: bool,
-    naming_field: Rect,
-    /// The row the keys are on, and the request open beside it (lit).
-    selected: Option<usize>,
+    /// The row pressed is a folder: it isn't dragged (only requests move).
+    pressed_folder: bool,
+    /// The row pressed was pressed twice off its arrow (a folder's double click opens its
+    /// collection, not folding it again).
+    double: bool,
+    /// What the name typed in the tree's field is for.
+    pub(crate) naming: Option<Naming>,
+    /// The request open beside it (lit).
     current: Option<(PathBuf, usize)>,
     /// The row its menu is for (`None`: the empty area's).
     menu_row: Option<usize>,
@@ -182,7 +181,7 @@ impl std::fmt::Debug for RequestTree {
 impl RequestTree {
     /// The whole project's tree.
     pub fn project() -> Self {
-        Self { scale: 1.0, ..Self::default() }
+        Self::default()
     }
 
     /// Collection `within`'s tree: its own buttons, a request made opened beside it.
@@ -268,10 +267,9 @@ impl RequestTree {
                 _ => false,
             });
             if let Some(at) = at {
-                self.selected = Some(at);
-                self.reveal(at);
+                self.select(at);
                 if self.open_made && matches!(made, Made::Request(..)) {
-                    self.activate(at, false, false);
+                    self.activate(at);
                 }
             }
         }
@@ -281,35 +279,36 @@ impl RequestTree {
     fn filtered(&mut self) {
         self.rows =
             collections::rows(self.listing(), &self.collapsed, (self.filter.text(), &self.within));
-        self.hover = None;
-        self.selected = self.selected.filter(|i| *i < self.rows.len());
-        self.lay_slots();
+        self.rows_generation += 1;
     }
 
-    fn lay_slots(&mut self) {
-        let within = self.within.as_str();
-        let naming = self.naming.as_ref().map(|(n, _)| match n {
-            Naming::NewCollection { parent } if parent == within || parent.is_empty() => {
-                NameFor::Top
-            }
-            Naming::NewCollection { parent } => NameFor::In(parent),
-            Naming::Rename { path } => NameFor::Folder(path),
-        });
-        self.slots = collections::slots(&self.rows, naming);
+    /// Row `i`'s identity.
+    fn key_of(&self, i: usize) -> Option<RowKey> {
+        let source = requests!(self);
+        (i < self.rows.len()).then(|| ui_components::list_view::ListSource::key(&source, i))
     }
 
-    fn slot_of(&self, row: usize) -> Option<usize> {
-        self.slots.iter().position(|s| *s == Slot::Row(row))
+    /// The row chosen (the keys' one), where it is now.
+    pub(super) fn chosen_row(&self) -> Option<usize> {
+        let chosen = self.tree.0.list().chosen()?;
+        let source = requests!(self);
+        (0..self.rows.len())
+            .find(|&i| ui_components::list_view::ListSource::is_key(&source, i, chosen))
     }
 
-    /// A key on the rows (the shared `row_keys`): ↑ ↓ Home End Page Up / Down move, → opens
-    /// a folder (or goes in), ← closes it (or goes up).
+    /// Row `i` chosen and scrolled into view (at the next paint, the rows listed anew laid
+    /// out).
+    fn select(&mut self, i: usize) {
+        let Some(key) = self.key_of(i) else { return };
+        let source = requests!(self);
+        self.tree.0.reveal(key, &source);
+    }
+
+    /// A key on the rows (the shared tree's): ↑ ↓ Home End Page Up / Down move, → opens a
+    /// folder (or goes in), ← closes it (or goes up), ↵ chooses.
     fn row_key(&mut self, key: ViewerKey) {
-        use ui_components::row_keys::{self, At, Step};
-        let page = (self.list.size.height / self.row_h()).floor().max(1.0) as usize;
-        let at = At { current: self.selected, page };
         let last = self.rows.len().checked_sub(1);
-        let own = match (key, self.selected) {
+        let own = match (key, self.chosen_row()) {
             // From nowhere, ↑ goes to the last row; → on a request, to the row below (its own
             // ways, kept).
             (ViewerKey::Up, None) => last,
@@ -321,44 +320,35 @@ impl RequestTree {
             _ => None,
         };
         if let Some(i) = own {
-            self.selected = Some(i);
-            self.reveal(i);
+            self.tree.0.list_mut().cursor_mut().take_keys();
+            self.select(i);
             return;
         }
-        let Some(step) = row_keys::step(key, at, &Shown(&self.rows)) else { return };
-        match step {
-            Step::Select(i) => self.selected = Some(i),
-            Step::Unfold(i) | Step::Fold(i) => {
-                let Some(Row::Folder { path, .. }) = self.rows.get(i).cloned() else { return };
-                self.toggle(&path);
-                // Its rows made again: the folder chosen still.
-                self.selected = self
-                    .rows
-                    .iter()
-                    .position(|r| matches!(r, Row::Folder { path: p, .. } if *p == path));
+        let source = requests!(self);
+        let event = self.tree.0.key(key, &source);
+        self.follow_event(event);
+    }
+
+    /// What the shared tree did (a click, a key): a folder folded, a request opened.
+    fn follow_event(&mut self, event: Option<ListEvent<RowKey>>) {
+        match event {
+            Some(ListEvent::Toggled(RowKey::Folder(path))) => self.toggle(&path),
+            Some(ListEvent::Opened(key)) => {
+                let source = requests!(self);
+                let at = (0..self.rows.len())
+                    .find(|&i| ui_components::list_view::ListSource::is_key(&source, i, &key));
+                if let Some(i) = at {
+                    self.activate(i);
+                }
             }
-            Step::Open(i) => self.activate(i, false, false),
-        }
-        if let Some(i) = self.selected {
-            self.reveal(i);
+            _ => {}
         }
     }
 
-    fn reveal(&mut self, row: usize) {
-        let Some(slot) = self.slot_of(row) else { return };
-        let h = self.row_h();
-        let room = (self.list.size.height - self.px(12.0)).max(h);
-        self.scroll = row_keys::scrolled_to((slot as f32 * h, h), (self.scroll, room, f32::MAX));
-    }
-
-    /// Row `i` chosen: a folder opened or closed (a double click: the collection opened), a
-    /// request asked for.
-    fn activate(&mut self, i: usize, on_arrow: bool, double: bool) {
+    /// Row `i` chosen: a folder opened or closed, a request asked for.
+    fn activate(&mut self, i: usize) {
         let Some(row) = self.rows.get(i).cloned() else { return };
         match row {
-            Row::Folder { path, .. } if double && !on_arrow => {
-                self.action = Some(TreeAction::OpenCollection(collections::collection_of(&path)));
-            }
             Row::Folder { path, .. } => self.toggle(&path),
             Row::Request { file, request, .. } => {
                 let (Some(root), Some(listed)) = (self.root(), self.listing().files.get(file))
@@ -384,14 +374,6 @@ impl RequestTree {
         self.filtered();
     }
 
-    fn row_h(&self) -> f32 {
-        self.px(ROW_HEIGHT)
-    }
-
-    fn px(&self, v: f32) -> f32 {
-        (v * self.scale).round()
-    }
-
     /// The folder row `row` is in (a folder: itself), relative.
     fn folder_of(&self, row: Option<usize>) -> String {
         match row.and_then(|i| self.rows.get(i)) {
@@ -412,13 +394,11 @@ impl RequestTree {
     }
 
     pub fn frame_deadline(&self) -> Option<std::time::Instant> {
-        self.bar.next_frame()
+        self.tree.0.frame_deadline()
     }
 
     pub fn scroll(&mut self, dy: f32) -> bool {
-        let before = self.scroll;
-        self.scroll = (self.scroll + dy).max(0.0);
-        self.scroll != before
+        self.tree.0.list_mut().scroll(dy)
     }
 
     pub fn take_action(&mut self) -> Option<TreeAction> {
@@ -435,30 +415,6 @@ impl RequestTree {
     /// Read again at the next poll (something changed it from outside: an import).
     pub fn refresh(&self) {
         self.work.inbox().send(ListingMessage::Stale);
-    }
-}
-
-/// The rows shown, as the keys see them.
-struct Shown<'a>(&'a [Row]);
-
-impl row_keys::Rows for Shown<'_> {
-    fn len(&self) -> usize {
-        self.0.len()
-    }
-
-    fn depth(&self, i: usize) -> usize {
-        self.0.get(i).map_or(0, |r| usize::from(r.depth()))
-    }
-
-    fn folder(&self, i: usize) -> Option<bool> {
-        match self.0.get(i)? {
-            Row::Folder { expanded, .. } => Some(*expanded),
-            Row::Request { .. } => None,
-        }
-    }
-
-    fn name(&self, _: usize) -> &str {
-        ""
     }
 }
 

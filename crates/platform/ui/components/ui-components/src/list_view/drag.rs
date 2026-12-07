@@ -76,7 +76,7 @@ impl<K: Clone + Eq + Hash> ListView<K> {
         if self.press_bar(p) {
             return true;
         }
-        let Some(n) = self.shown_at(p) else { return false };
+        let Some(n) = self.shown_in(p, shape) else { return false };
         let i = shape.source(n);
         if source.row(i).kind != RowKind::Item {
             return false;
@@ -117,7 +117,7 @@ impl<K: Clone + Eq + Hash> ListView<K> {
         };
         // A closed folder under the mouse, held since it first came there.
         let closed = self
-            .shown_at(p)
+            .shown_in(p, shape)
             .filter(|&n| self.look.spring_open.is_some() && shape.folder(n) == Some(false))
             .map(|n| source.key(shape.source(n)))
             .filter(|key| self.drop_target.as_ref() == Some(key));
@@ -150,7 +150,7 @@ impl<K: Clone + Eq + Hash> ListView<K> {
         p: Point,
         (source, shape): (&S, &dyn Shape),
     ) -> Option<DropInto<K>> {
-        let Some(n) = self.shown_at(p) else {
+        let Some(n) = self.shown_in(p, shape) else {
             return self.bounds.contains(p).then_some(DropInto::Top);
         };
         if let Some(beside) = self.beside(p, n, (source, shape)) {

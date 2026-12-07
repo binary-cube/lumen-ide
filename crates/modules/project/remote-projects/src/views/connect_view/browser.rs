@@ -5,6 +5,7 @@ use super::*;
 
 impl ConnectView {
     /// `path` (relative) is left out: it or a folder above it is.
+    #[cfg(test)]
     pub(super) fn is_excluded(&self, path: &str) -> bool {
         self.model().is_excluded(path)
     }

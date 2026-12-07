@@ -468,7 +468,8 @@ impl<K: Clone + Eq + Hash> TreeView<K> {
         let revealing = std::mem::take(&mut self.revealing);
         let (list, shape) = self.parts(source);
         if revealing && let Some(n) = list.current((source, &shape)) {
-            list.reveal(n);
+            // Once laid out: the rows may have been listed anew since the last paint.
+            list.revealing_row = Some(n);
         }
         list.paint_in(pen, (rows, source, &shape));
         self.paint_nothing(pen, rows);
@@ -476,14 +477,20 @@ impl<K: Clone + Eq + Hash> TreeView<K> {
 
     /// The node under `p`, as drawn last: its place in its source (an owner looking up its
     /// own row without comparing keys).
-    pub fn node_at(&self, p: Point) -> Option<usize> {
-        self.shown.get(self.list.shown_at(p)?).copied()
+    pub fn node_at<S: TreeSource<Key = K> + ?Sized>(&self, p: Point, source: &S) -> Option<usize> {
+        // Listed anew or folded since it was drawn: nothing there until it's drawn again.
+        let stamp = (source.generation(), self.folds);
+        if self.built != Some(stamp) {
+            return None;
+        }
+        let shape = Shown { source, rows: &self.shown, open: &self.open, stamp };
+        let n = self.list.shown_in(p, &shape)?;
+        self.shown.get(n).copied().filter(|&i| i < source.len())
     }
 
     /// The node under `p`, as drawn last.
     pub fn key_at<S: TreeSource<Key = K> + ?Sized>(&self, p: Point, source: &S) -> Option<K> {
-        let n = self.list.shown_at(p)?;
-        self.shown.get(n).map(|&i| source.key(i))
+        self.node_at(p, source).map(|i| source.key(i))
     }
 
     /// A click at `p`: the node chosen; a folder folded or opened, a leaf opened.

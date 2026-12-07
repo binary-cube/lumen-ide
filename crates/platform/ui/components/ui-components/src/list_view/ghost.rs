@@ -17,6 +17,8 @@ pub(crate) struct Ghost<K> {
     label: String,
     detail: Option<String>,
     subtitle: Option<String>,
+    /// Its subtitle in the code font, its tags before its detail.
+    texts_look: (bool, bool),
     icon: Pictured,
     look: Look,
     decorations: Vec<Decorated>,
@@ -32,6 +34,7 @@ enum Pictured {
     Sign(crate::ds::Sign),
     Avatar { name: String, color: Rgba, size: f32, mark: Option<crate::ds::AvatarMark> },
     Glyph { text: String, color: Rgba },
+    Word { text: String, color: Rgba },
 }
 
 /// A decoration, owned.
@@ -46,6 +49,7 @@ enum Decorated {
     Icon { id: IconId, color: Rgba },
     Ghost { icon: String, on: bool, hovered: bool, shown: bool },
     Dot(Rgba),
+    Bar { share: f32, color: Rgba, width: f32 },
     Busy,
     Empty,
 }
@@ -61,9 +65,10 @@ struct Look {
     flag: Option<Rgba>,
     color: Option<Rgba>,
     icon_dot: Option<Rgba>,
-    lead_dot: Option<Rgba>,
+    lead: Option<super::Lead>,
     tint: Option<Rgba>,
     check: Option<bool>,
+    check_locked: bool,
     dimmed: bool,
     cut: LabelCut,
     struck: bool,
@@ -86,6 +91,7 @@ impl<K> Ghost<K> {
                 Pictured::Avatar { name: name.to_owned(), color, size, mark }
             }
             RowIcon::Glyph { text, color } => Pictured::Glyph { text: text.to_owned(), color },
+            RowIcon::Word { text, color } => Pictured::Word { text: text.to_owned(), color },
         };
         let (decorations, tags) = (kept(&row.decorations), kept(&row.tags));
         let look = Look {
@@ -97,9 +103,10 @@ impl<K> Ghost<K> {
             flag: row.flag,
             color: row.color,
             icon_dot: row.icon_dot,
-            lead_dot: row.lead_dot,
+            lead: row.lead,
             tint: row.tint,
             check: row.check,
+            check_locked: row.check_locked,
             dimmed: row.dimmed,
             cut: row.cut,
             struck: row.struck,
@@ -116,6 +123,7 @@ impl<K> Ghost<K> {
             label: row.label.to_owned(),
             detail: row.detail.map(str::to_owned),
             subtitle: row.subtitle.map(str::to_owned),
+            texts_look: (row.subtitle_code, row.tags_first),
             icon,
             look,
             decorations,
@@ -144,6 +152,7 @@ impl<K> Ghost<K> {
                 RowIcon::Avatar { name, color: *color, size: *size, mark: *mark }
             }
             Pictured::Glyph { text, color } => RowIcon::Glyph { text, color: *color },
+            Pictured::Word { text, color } => RowIcon::Word { text, color: *color },
         };
         let look = self.look;
         let mut row = Row::new(&self.label)
@@ -155,9 +164,10 @@ impl<K> Ghost<K> {
             .flag(look.flag)
             .color(look.color)
             .icon_dot(look.icon_dot)
-            .lead_dot(look.lead_dot)
+            .lead(look.lead)
             .tint(look.tint)
             .check(look.check)
+            .check_locked(look.check_locked)
             .dimmed(look.dimmed)
             .cut(look.cut)
             .struck(look.struck)
@@ -171,6 +181,7 @@ impl<K> Ghost<K> {
         row.kind = look.kind;
         row.detail = self.detail.as_deref();
         row.subtitle = self.subtitle.as_deref();
+        (row.subtitle_code, row.tags_first) = self.texts_look;
         row
     }
 }
@@ -193,6 +204,7 @@ fn kept(decorations: &Decorations<'_>) -> Vec<Decorated> {
                 Decorated::Ghost { icon: icon.into(), on, hovered, shown }
             }
             Decoration::Dot(color) => Decorated::Dot(color),
+            Decoration::Bar { share, color, width } => Decorated::Bar { share, color, width },
             Decoration::Busy => Decorated::Busy,
             Decoration::Empty => Decorated::Empty,
         })
@@ -217,6 +229,9 @@ fn lent(kept: &[Decorated]) -> Decorations<'_> {
                 Decoration::Ghost { icon, on: *on, hovered: *hovered, shown: *shown }
             }
             Decorated::Dot(color) => Decoration::Dot(*color),
+            Decorated::Bar { share, color, width } => {
+                Decoration::Bar { share: *share, color: *color, width: *width }
+            }
             Decorated::Busy => Decoration::Busy,
             Decorated::Empty => Decoration::Empty,
         };

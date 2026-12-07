@@ -104,13 +104,9 @@ impl TreeTable {
     pub(super) fn bring_into_view(&mut self) {
         let Some(s) = self.selected else { return };
         let Some(slot) = self.shown_rows().iter().position(|&r| r == s) else { return };
-        let top = slot as f32 * self.row_h;
-        let height = self.body.size.height;
-        if top < self.scroll {
-            self.scroll = top;
-        } else if top + self.row_h > self.scroll + height {
-            self.scroll = top + self.row_h - height;
-        }
+        let (top, rows) = (slot as f32 * self.row_h, self.shown_cached().len());
+        let view = (self.scroll, self.body.size.height, self.max_scroll(rows));
+        self.scroll = crate::row_keys::scrolled_to((top, self.row_h), view);
     }
 
     /// A press at `p` (`clicks`: 2 opens or folds the row).

@@ -5,6 +5,27 @@ făcute se șterg.
 
 ## Următorul (cerut)
 
+- **Teste instabile sub încărcare (găsite la gate, 2026-12-07, load average ~19).** Trec mereu
+  singure, pică uneori la gate: `language_servers bar::the_download_s_progress_and_its_stop`,
+  `indexing search_view::a_search_runs_on_a_worker_and_its_results_come_by_a_poll` (worker-ul
+  poate termina înainte de `assert!(busy)`), `app workbench::files::a_large_file_saved_twice_…`,
+  `app code::servers::find_usages_are_the_servers_references_…`,
+  `app logs::only_the_active_modules_are_listed_once_each` (o listă a procesului, golită de un
+  test paralel?), `ui-components tree_view::a_folder_folds_by_its_chevron_…` (animația se
+  termină înainte de verificare). De făcut deterministe (ceasul de test din planul 110, porți
+  `kernel::sync::Gate`), nu cu așteptări mai lungi.
+
+- **Două teme noi (cerut 2026-12-07: „sa avem si o themea dark dark, adica sa avem zone cu
+  negru negru si inca o thema black & white”).** Ca temele de azi (`appearance/themes-builtin`,
+  id-uri tehnice, nu numele aplicației):
+  - **o temă foarte întunecată**: zonele mari (editorul, panourile, barele) în negru adevărat
+    (`#000000`), cardurile și suprafețele ridicate doar puțin mai deschise, ca să se vadă
+    straturile; bună pe ecrane OLED;
+  - **o temă alb-negru**: fără culoare de accent, doar alb, negru și griuri (selecția, focusul,
+    insignele în nuanțe de gri), sintaxa codului deosebită prin grosime / cursiv și luminozitate,
+    nu prin culoare. De ținut lizibile stările care azi se spun prin culoare (eroare, avertisment,
+    schimbări git) cu semnele lor (iconițe, insigne), nu doar cu nuanța.
+
 - **Planul 116, zona 16: schema / crearea unui tabel (amânată 2026-12-06, cerut: „noteaza in
   todo sa revenim la asta si ca tine de taskul asta cu listview si treeview”).** Ține de
   mutarea listelor pe `ListView` / `TreeView` (planul 116). E mai mult un formular decât o
@@ -15,6 +36,20 @@ făcute se șterg.
   bifă, numărul de ordine ca insignă, ASC / DESC segmentat, pe două coloane alăturate. De
   hotărât la revenire: doar indexul pe `ListView` (un ASC / DESC segmentat adăugat componentei
   ca decorație; o coloană sau două liste alăturate, ca azi), sau formularul rămâne formular.
+
+- **HTTP: o cerere și un folder redenumite pe loc, în rândul lor (cerut 2026-12-07: „nu pot
+  sa fac rename la un request / folder, ar fi super sa pot face, cred ca aici ar fi util rename
+  din acela direct pe input ca si cum fac un fisier/folder in arborele proiectului”).** În
+  arborele de cereri (fereastra HTTP, tab-ul unei colecții) numele se schimbă ca în arborele
+  proiectului: câmpul în rândul lui (`ListView::begin_edit_with`, deja folosit pentru
+  colecții), pornit din meniu („Rename…”, pe cereri și pe orice folder, nu doar pe colecții)
+  și din tastă (F2 / ↵ pe rândul ales, cum o face arborele proiectului). O cerere își schimbă
+  linia `### nume` din fișierul ei, pe un worker, găsită după amprenta blocului (`hash`, ca
+  mutarea și copierea), tab-ul ei deschis urmând numele; un folder se redenumește prin
+  gazdă (`rename_entry`, tab-urile urmează). Nume gol sau neschimbat: nimic; nume greșit:
+  cerut din nou, cu marginea câmpului în culoarea pericolului. De verificat întâi de ce
+  „Rename” din meniul folderului nu ajunge la utilizator (folderul din captură e sub
+  `http/`, deci ar trebui să-l aibă).
 
 - **Lipirea (⌘V / Ctrl+V) e foarte lentă în toate câmpurile (raportat 2026-12-06).** În
   orice câmp de text al aplicației (căutări, filtre, formulare, dialoguri), nu doar în editor.

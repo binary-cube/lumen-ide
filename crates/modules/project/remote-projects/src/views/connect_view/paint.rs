@@ -6,7 +6,6 @@ mod footer;
 use super::*;
 use ui_components::ds::ScenePen;
 use ui_components::ds::{ButtonKind, ButtonSpec, button_size};
-use ui_components::tree;
 
 /// A row of the lists (the folders completing a path, a folder's entries): the chosen one in
 /// the accent, the one under the mouse faint.

@@ -18,10 +18,11 @@ use reactive::Store;
 use render_api::Quad;
 use text_layout::Font;
 use ui_components::charts::{Chart, ChartLook, ChartParts, ValueFormat};
-use ui_components::control::Control;
-use ui_components::ds::{self, ButtonKind, ButtonSpec, Ctx, button_size, radius};
+use ui_components::control::{Control, Controls, ListBar};
+use ui_components::ds::{self, ButtonKind, ButtonSpec, Ctx, radius};
+use ui_components::list_view::ListEvent;
 use ui_components::{Viewer, ViewerAction, ViewerCursor, ViewerKey, ViewerPaint};
-use ui_kit::{draw_icon, draw_text};
+use ui_kit::draw_text;
 
 pub use crate::application::sizes::SizesData;
 use crate::application::sizes::{Sizes, SizesMessage};
@@ -32,24 +33,25 @@ pub const EXTENSION: &str = "view-folder-sizes";
 
 /// The slices the ring shows (the biggest entries; the rest one more).
 const SLICES: usize = 8;
-const ROW_H: f32 = 34.0;
 const RING: f32 = 220.0;
+/// The rest's slice: the muted text at this alpha.
+const REST_ALPHA: f32 = 0.45;
 /// The ring's hole, a share of its radius (percent).
 const HOLE: u8 = 58;
-/// A row's bar: its height, its track's alpha of the text and the least a share shows
-/// (logical pixels).
-const BAR_H: f32 = 6.0;
-const BAR_TRACK: f32 = 0.07;
-const BAR_MIN: f32 = 2.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Hit {
     Refresh,
     Crumb(usize),
-    Row(usize),
     Slice(usize),
-    /// A row's "select in the project's tree".
-    Locate(usize),
+}
+
+/// What's under the mouse in the list: the row, and whether on its button to the project's
+/// tree.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+struct Under {
+    row: Option<usize>,
+    on_locate: bool,
 }
 
 /// Its rows' menu: what each does with the entry.
@@ -63,9 +65,20 @@ pub struct SizesView {
     sizes: Store<Sizes>,
     hits: Vec<(Rect, Hit)>,
     hover: Option<Hit>,
-    scroll: f32,
-    list: Rect,
-    row_h: f32,
+    /// The entries: their texts (made when the folder shown changes), how they're drawn,
+    /// the shared list (chosen, scrolled, its scrollbar), what's under the mouse in it.
+    listed: rows::Listed,
+    colors: rows::Colors,
+    list: rows::EntryList,
+    under: Under,
+    /// The measure's and the trail's stamps the entries were listed for.
+    listed_for: Option<(reactive::Generation, reactive::Generation)>,
+    /// The list's area, as drawn last.
+    list_at: Rect,
+    /// Its parts' state of use (the list's scrollbar).
+    controls: Controls,
+    /// The theme the rows' colors were made from.
+    palette: ui_components::Palette,
     /// The ring: the shared chart (a pie with a hole), its data made again only when the
     /// folder shown changes (the model's measure or its trail moved).
     chart: Chart,
@@ -109,6 +122,7 @@ impl SizesView {
     fn tell(&mut self, message: SizesMessage) {
         self.sizes.send(message);
         self.sizes.drain();
+        self.follow();
     }
 
     /// Measured again (on a worker), then kept.
@@ -123,8 +137,65 @@ impl SizesView {
             return false;
         }
         self.tell(SizesMessage::Enter(i));
-        self.scroll = 0.0;
+        self.list.0.scroll_to(0.0);
         true
+    }
+
+    /// Gone back up to the folder at `depth` on the path.
+    fn up(&mut self, depth: usize) {
+        self.tell(SizesMessage::Up(depth));
+        self.list.0.scroll_to(0.0);
+    }
+
+    /// Its controls (the list's scrollbar), the topmost first, with their state of use.
+    fn with_controls<R>(
+        &mut self,
+        f: impl FnOnce(&mut Controls, &mut [&mut dyn Control]) -> R,
+    ) -> R {
+        let mut bar = ListBar { list: &mut self.list.0 };
+        let mut parts: [&mut dyn Control; 1] = [&mut bar];
+        f(&mut self.controls, &mut parts)
+    }
+
+    /// The entries' texts made again when the folder shown changed (the model's measure or
+    /// its trail moved).
+    fn follow(&mut self) {
+        let m = self.sizes.model();
+        let shown = (m.report.stamp(), m.trail.stamp());
+        if self.listed_for == Some(shown) {
+            return;
+        }
+        self.listed_for = Some(shown);
+        self.listed.take(self.sizes.model().node());
+    }
+
+    /// What a row asked (a click, ↵): a folder gone into, a file opened.
+    fn opened(&mut self, event: Option<ListEvent<usize>>) -> Option<ViewerAction> {
+        let Some(ListEvent::Opened(i)) = event else { return None };
+        self.open(i)
+    }
+
+    /// Entry `i` gone into (a folder), or opened (a file).
+    fn open(&mut self, i: usize) -> Option<ViewerAction> {
+        if self.enter(i) {
+            return None;
+        }
+        let (path, false) = self.path_of(i)? else { return None };
+        Some(ViewerAction::OpenFile { path, line: None, column: None })
+    }
+
+    /// The row at `p` in the list, as drawn last.
+    fn row_at(&self, p: Point) -> Option<usize> {
+        if !self.list_at.contains(p) || self.list.0.on_bar(p) {
+            return None;
+        }
+        self.list.0.drawn().iter().find(|(r, _)| r.contains(p)).map(|(_, n)| *n)
+    }
+
+    /// The row whose button to the project's tree is at `p`.
+    fn locate_at(&self, p: Point) -> Option<usize> {
+        let (n, k, _) = self.list.0.decoration_at(p)?;
+        (k == rows::LOCATE && self.listed.has_place(n) && self.under.row == Some(n)).then_some(n)
     }
 
     fn hit(&self, p: Point) -> Option<Hit> {
@@ -174,26 +245,24 @@ impl SizesView {
         Some(charts_model::Prepared::slices(named.collect(), rest))
     }
 
-    /// The slice lit by the list: the row under the mouse's.
+    /// The slice lit by the list: the row under the mouse's (its own, or the rest's).
     fn lit_by_row(&self) -> Option<usize> {
-        match self.hover {
-            Some(Hit::Row(r) | Hit::Locate(r)) => Some(self.slice_of(r)),
-            _ => None,
-        }
+        self.under.row.map(|r| r.min(SLICES))
     }
+}
 
-    /// The slice an entry of the list is in (its own, or the rest's).
-    fn slice_of(&self, row: usize) -> usize {
-        row.min(SLICES)
-    }
-
-    fn lit(&self) -> Option<usize> {
-        match self.hover {
-            Some(Hit::Slice(s)) => Some(s),
-            Some(Hit::Row(r) | Hit::Locate(r)) => Some(self.slice_of(r)),
-            _ => None,
-        }
-    }
+/// The list's source over `listed` drawn with `colors`, the row `under` the mouse, the slice
+/// lit in the ring (`hover`) lighting its row: from the view's fields, so the list beside them
+/// can be borrowed to draw it.
+fn entries<'a>(
+    (listed, colors): (&'a rows::Listed, &'a rows::Colors),
+    (under, hover): (Under, Option<Hit>),
+) -> rows::Entries<'a> {
+    let lit = match hover {
+        Some(Hit::Slice(s)) if s < SLICES => Some(s),
+        _ => None,
+    };
+    rows::Entries { listed, colors, hovered: under.row, on_locate: under.on_locate, lit }
 }
 
 /// The ring's look: the shared chart's, bare (no axes, no legend: the list is its legend),
@@ -201,11 +270,18 @@ impl SizesView {
 /// muted.
 fn ring_look(ds: &Ctx<'_>, background: Rgba) -> ChartLook {
     let look = ChartLook::new(ds, background);
-    let mut colors = [ds.palette.text_muted.with_alpha(0.45); SLICES + 1];
+    let colors = slice_colors(&look, ds.palette.text_muted);
+    look.colors(&colors).parts(ChartParts::bare())
+}
+
+/// The slices' colors: the chart's series for the biggest entries, the rest's muted (the
+/// ring's, and the list's swatches and bars, its legend).
+fn slice_colors(look: &ChartLook, muted: Rgba) -> [Rgba; SLICES + 1] {
+    let mut colors = [muted.with_alpha(REST_ALPHA); SLICES + 1];
     for (i, c) in colors.iter_mut().take(SLICES).enumerate() {
         *c = look.series(i);
     }
-    look.colors(&colors).parts(ChartParts::bare())
+    colors
 }
 
 /// `2026-11-15 20:10`, in the user's own time zone.
@@ -232,7 +308,9 @@ impl Viewer for SizesView {
     }
 
     fn poll(&mut self) -> bool {
-        self.sizes.drain().changed | self.chart.poll()
+        let changed = self.sizes.drain().changed;
+        self.follow();
+        changed | self.chart.poll()
     }
 
     fn command(&mut self, id: &str) -> bool {
@@ -272,7 +350,13 @@ impl Viewer for SizesView {
     /// file manager.
     fn context_menu(&mut self, p: Point) -> Option<Vec<ui_components::ViewMenuEntry>> {
         use ui_components::ViewMenuEntry;
-        let (Hit::Row(i) | Hit::Locate(i) | Hit::Slice(i)) = self.hit(p)? else { return None };
+        let i = match self.row_at(p) {
+            Some(i) => i,
+            None => {
+                let Hit::Slice(i) = self.hit(p)? else { return None };
+                i
+            }
+        };
         let (path, dir) = self.path_of(i)?;
         self.menu_on = Some((path, dir));
         let mut rows = vec![ViewMenuEntry::item(LOCATE, t("sizes.locate")).with_icon("crosshair")];
@@ -284,25 +368,26 @@ impl Viewer for SizesView {
     }
 
     fn click(&mut self, p: Point) -> Option<ViewerAction> {
+        // Its controls first: the list's scrollbar is held or jumped to.
+        if self.with_controls(|c, parts| c.press(parts, p, 1)).is_some() {
+            return None;
+        }
+        if let Some(i) = self.locate_at(p) {
+            if let Some((path, _)) = self.path_of(i) {
+                self.locate(path);
+            }
+            return None;
+        }
+        if self.list_at.contains(p) {
+            let source = entries((&self.listed, &self.colors), (self.under, self.hover));
+            let event = self.list.0.click(p, &source);
+            return self.opened(event);
+        }
         match self.hit(p)? {
             Hit::Refresh => self.measure(),
-            Hit::Crumb(depth) => {
-                self.tell(SizesMessage::Up(depth));
-                self.scroll = 0.0;
-            }
-            Hit::Locate(i) => {
-                if let Some((path, _)) = self.path_of(i) {
-                    self.locate(path);
-                }
-            }
+            Hit::Crumb(depth) => self.up(depth),
             // A folder gone into; a file opened.
-            Hit::Row(i) | Hit::Slice(i) => {
-                if !self.enter(i)
-                    && let Some((path, false)) = self.path_of(i)
-                {
-                    return Some(ViewerAction::OpenFile { path, line: None, column: None });
-                }
-            }
+            Hit::Slice(i) => return self.open(i),
         }
         None
     }
@@ -311,23 +396,33 @@ impl Viewer for SizesView {
         let on_ring = self.ring_at.contains(p).then_some(p);
         let ring = Control::hover(&mut self.chart, on_ring);
         let hover = self.hit(p);
-        let changed = hover != self.hover;
+        let row = self.row_at(p);
+        let under = Under { row, on_locate: row.is_some() && self.locate_at(p) == row };
+        let changed = hover != self.hover || under != self.under;
         self.hover = hover;
+        self.under = under;
+        let bar = self.with_controls(|c, parts| c.hover(parts, Some(p)));
         // A row under the mouse lights its slice.
         let lit = self.chart.set_lit(self.lit_by_row());
-        changed || ring || lit
+        changed || ring || lit || bar
+    }
+
+    fn drag(&mut self, p: Point) -> bool {
+        self.with_controls(|c, parts| c.drag(parts, p)).is_some_and(|(_, moved)| moved)
+    }
+
+    fn release(&mut self) -> bool {
+        self.with_controls(|c, parts| c.release(parts)).is_some_and(|(_, changed)| changed)
     }
 
     fn scroll(&mut self, _dx: f32, dy: f32) -> bool {
-        let count = self.node().map_or(0, |n| n.children.len());
-        let content = count as f32 * self.row_h;
-        let before = self.scroll;
-        self.scroll = (self.scroll + dy).clamp(0.0, (content - self.list.size.height).max(0.0));
-        self.scroll != before
+        self.list.0.scroll(dy)
     }
 
     fn paint(&mut self, ctx: ViewerPaint<'_>) {
         self.paint_view(ctx);
+        // What its parts want of the frames, as drawn.
+        self.with_controls(|c, parts| c.settle(parts));
     }
 
     fn upkeep(&self) -> Option<&dyn ui_components::Upkeep> {
@@ -353,6 +448,7 @@ impl Viewer for SizesView {
 
 mod capabilities;
 mod paint;
+mod rows;
 #[cfg(test)]
 #[path = "../../tests/unit/views/sizes.rs"]
 mod tests;

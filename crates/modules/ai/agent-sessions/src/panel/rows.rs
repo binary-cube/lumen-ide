@@ -11,8 +11,8 @@ use agents::AgentSession;
 use contracts::sleep::SleepState;
 use kernel::Rgba;
 use ui_components::ds;
-use ui_components::list_view::RowIcon;
 use ui_components::list_view::{Decoration, ListLook, ListSource, Row as ListRow, RowLook};
+use ui_components::list_view::{Lead, RowIcon};
 use ui_components::tree_view::{TreeSource, TreeView};
 
 use super::keys::RowId;
@@ -128,7 +128,7 @@ impl SessionRows<'_> {
         let icon = self.icons.iter().find(|(id, _)| *id == session.agent).map(|(_, i)| *i);
         row = row.icon(icon.map_or(RowIcon::None, |icon| look.icon(icon, p.text_muted)));
         if mark.is_some_and(|m| m.unread) {
-            row = row.lead_dot(Some(p.accent));
+            row = row.lead(Some(Lead::Dot(p.accent)));
         }
         let tint = mark.and_then(|m| m.label).map(|l| Rgba::rgb(l.rgb()).with_alpha(LABEL_TINT));
         row = row.tint(tint);

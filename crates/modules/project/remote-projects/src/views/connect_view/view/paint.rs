@@ -14,6 +14,9 @@ impl ConnectView {
         }
         self.hits.clear();
         self.account_fields.clear();
+        self.scale = ctx.scale;
+        self.has_keys = ctx.focused;
+        self.list_place.rows = Rect::default();
         let ds = Ctx::new(ctx.palette, ctx.scale);
         let p = ctx.palette;
         let px = |v: f32| ds.px(v);
@@ -55,7 +58,7 @@ impl ConnectView {
             let column = Column { x0, width };
             match self.step() {
                 Step::Connection => self.paint_connection(pen, column, &mut yy),
-                Step::Folder => self.paint_folder(pen, column, (&mut yy, body)),
+                Step::Folder => self.paint_folder(pen, column, &mut yy),
                 Step::Contents => self.paint_contents(pen, column, &mut yy),
             }
             // Measured here (it doesn't depend on the scroll): the wheel never goes past it,
@@ -68,6 +71,11 @@ impl ConnectView {
         for (r, _) in &mut self.hits[body_hits..] {
             *r = r.intersect(&body).unwrap_or_default();
         }
+        // The step's list, in the part of the body it shows in.
+        self.paint_list(
+            &mut ScenePen { scene: ctx.scene, text: ctx.text, icons: ctx.icons, ds: &ds },
+            body,
+        );
         // More above / below: faded edges with a chevron.
         let hints = ctx.scene.push_layer(Some(body));
         ds::scroll_hints(

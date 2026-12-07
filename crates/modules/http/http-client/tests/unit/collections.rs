@@ -1,6 +1,6 @@
 //! The project's requests as a tree: folders at any depth (an empty one too), their
-//! requests (the file isn't a level), collapsed and searched; names typed; where a name is
-//! typed among the rows; the collections' folder walked.
+//! requests (the file isn't a level), collapsed and searched; names typed; the
+//! collections' folder walked.
 
 use super::*;
 
@@ -128,21 +128,4 @@ fn names_typed_are_one_part_of_a_path() {
     for bad in ["", " ", ".", "..", "a/b", "a\\b", "../x", "c:d", "a?", "x\ny"] {
         assert_eq!(valid_name(bad), None, "{bad:?}");
     }
-}
-
-#[test]
-fn a_name_is_typed_where_its_entry_goes() {
-    let listing = listing();
-    let rows = rows(&listing, &BTreeSet::new(), ("", ""));
-    let plain: Vec<Slot> = (0..rows.len()).map(Slot::Row).collect();
-    assert_eq!(slots(&rows, None), plain);
-    assert_eq!(slots(&rows, Some(NameFor::Top))[0], Slot::Naming(0));
-    let users = rows
-        .iter()
-        .position(|r| matches!(r, Row::Folder { path, .. } if path == "http/users"))
-        .unwrap();
-    let inside = slots(&rows, Some(NameFor::In("http/users")));
-    assert_eq!((inside[users], inside[users + 1]), (Slot::Row(users), Slot::Naming(2)));
-    let renamed = slots(&rows, Some(NameFor::Folder("http/users")));
-    assert_eq!((renamed[users], renamed.len()), (Slot::Naming(1), rows.len()), "on its row");
 }
