@@ -40,14 +40,14 @@ mod menus;
 mod paint;
 mod parts;
 mod rename;
+mod rows;
 mod tool_panel;
 use i18n::t;
 use kernel::{Point, Rect};
-use ui_components::control::{Control, Controls, Thumb};
+use ui_components::control::{Control, Controls};
 use ui_components::picker::PickerEvent;
 use ui_components::search_field::SearchField;
-use ui_components::{Asked, EdgeScrollbar, ToolPanelAction, ViewerAction};
-use ui_kit::TextInput;
+use ui_components::{Asked, ToolPanelAction, ViewerAction};
 
 /// The sessions listed at first, how many more "Show more…" adds, how many a search looks
 /// through.
@@ -61,17 +61,12 @@ const FIELD_H: f32 = 34.0;
 const FIELD_MARGIN: f32 = 16.0;
 /// Shown again after this long: read again (what changed meanwhile).
 const STALE: Duration = Duration::from_secs(15);
-/// A row's height (logical pixels).
-const ROW: f32 = 30.0;
 
 /// The header's buttons.
 const NEW: &str = "new";
 const REFRESH: &str = "refresh";
 /// The header's filter: only the favorites listed.
 const ONLY_FAVORITES: &str = "only-favorites";
-/// The width kept for a row's age (`now`, `12m`, `3d`): its star stands in one column left
-/// of it, whatever the age says.
-const AGE_COLUMN: f32 = 34.0;
 /// The new session's menu rows: `new:<agent>`.
 const NEW_WITH: &str = "new:";
 /// A session's menu rows.
@@ -105,18 +100,22 @@ const COPY_WHAT: [(&str, &str); 4] = [
 // process-wide: the user's last choice in this run, the same for every window.
 static CHOSEN: Mutex<Option<&'static str>> = Mutex::new(None);
 
-/// What's renamed in its row: a session (its agent, its id), or a folder (its id).
+/// What's renamed in its row (the tree's field holds what's typed): a session (its agent,
+/// its id), or a folder (its id).
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Renamed {
     Session(&'static str, String),
     Folder(String),
 }
 
-/// Something renamed in its row: what, what's typed, where its field is.
-struct Renaming {
-    target: Renamed,
-    input: TextInput,
-    field: Rect,
+impl Renamed {
+    /// Its row's identity.
+    fn row(&self) -> keys::RowId {
+        match self {
+            Self::Session(agent, id) => keys::RowId::Session(agent, id.clone()),
+            Self::Folder(id) => keys::RowId::Folder(id.clone()),
+        }
+    }
 }
 
 /// A row of the list, top to bottom.
@@ -128,24 +127,14 @@ enum Row {
     Folder(usize),
     /// A session (its index), under a folder or not.
     Session { i: usize, nested: bool },
+    /// "Show more…", after the last (the list as read, nothing searched).
+    More,
 }
 
-/// Where a session dragged would go: into a folder, or out of any.
-#[derive(Debug, Clone, PartialEq, Eq)]
-enum DropOn {
-    Folder(String),
-    Loose,
-}
-
-/// How far the mouse moves, pressed on a session, before it's a drag (logical pixels).
-const DRAG_FROM: f32 = 4.0;
-
-/// The places of its parts among its controls (see [`SessionsPanel::with_controls`]; the
-/// list's scrollbar between the first two).
+/// The places of its parts among its controls (see [`SessionsPanel::with_controls`]).
 const AGENTS_LIST: usize = 0;
-const RENAME_FIELD: usize = 2;
-const SEARCH_FIELD: usize = 3;
-const PRESSED_ROW: usize = 4;
+const RENAME_FIELD: usize = 1;
+const SEARCH_FIELD: usize = 2;
 /// The header's "new folder", and the menus' rows for the folders.
 const NEW_FOLDER: &str = "new-folder";
 const MOVE: &str = "move:";
@@ -167,15 +156,15 @@ pub struct SessionsPanel {
     read_seen: Seen,
     waker: Option<Arc<dyn Fn() + Send + Sync>>,
     list: Rect,
-    scroll: f32,
-    max_scroll: f32,
-    bar: EdgeScrollbar,
     /// Its controls' state of use (see [`SessionsPanel::with_controls`]).
     controls: Controls,
-    row_h: f32,
-    hovered: Option<usize>,
-    /// The row chosen (its place in the list) and whether the rows have the keys.
-    cursor: ui_components::row_keys::Cursor<keys::RowId>,
+    /// The rows as the shared tree shows them: the row chosen and whether they have the
+    /// keys, hovered, scrolled, a session dragged into a folder, a row renamed.
+    tree: rows::SessionTree,
+    /// One more each time the rows are listed again (what the tree's work is kept by).
+    rows_generation: u64,
+    /// Where the mouse is among the rows (the row, its star, its "⋮").
+    pointer: rows::Pointer,
     /// Only the favorites listed (the header's star).
     only_favorites: bool,
     /// Only one agent's sessions listed (the dropdown beside the search; `None`: every one's),
@@ -190,17 +179,16 @@ pub struct SessionsPanel {
     filter_rows: Vec<Option<&'static str>>,
     /// What the agents' list did at a press or a key (the panel follows it right after).
     list_event: Option<PickerEvent>,
-    /// Each row's star as drawn (a click on it adds the session to the favorites or takes
-    /// it off), and the one under the mouse.
-    stars: Vec<(Rect, Star)>,
-    /// Where each row's terminal says what it holds (its memory, or asleep), from the last
-    /// paint: its tooltip explains.
-    holds: Vec<(Rect, contracts::sleep::SleepState)>,
-    /// The memory labels shaped, by their value and font size (see `paint::held_label`).
-    held_labels: Vec<((u64, u32), std::sync::Arc<text_layout::ShapedLine>)>,
-    hover_star: Option<Star>,
-    /// "Show more…" (the row after the last).
-    more_rect: Option<Rect>,
+    /// Each row's age as said (`now`, `12m`), for the rows and the minute they were said
+    /// in; what each row's terminal holds (its memory, or asleep) as last painted; the
+    /// memories as written, by their value (only the rows in view: from `held_from`).
+    ages: Vec<String>,
+    ages_for: (u64, i64),
+    held_from: usize,
+    held: Vec<Option<contracts::sleep::SleepState>>,
+    memories: Vec<(u64, String)>,
+    /// "Show more…" and "no longer exists", in the interface's language.
+    texts: kernel::cache::Memo<String, (String, String)>,
     action: Option<ToolPanelAction>,
     /// The agents asked for (tests: their own; else the load's, given by the app).
     agents: Option<Vec<Arc<dyn AgentProvider>>>,
@@ -233,12 +221,9 @@ pub struct SessionsPanel {
     menu_favorite: Option<crate::favorites::Favorite>,
     /// Each session's marks (by index), as the project's were when the list was made.
     marked: Vec<Option<Mark>>,
-    /// The "⋮" of the row under the mouse (where, whose), and whether the mouse is on it.
-    more_button: Option<(Rect, usize)>,
-    hover_more: bool,
-    /// A session being renamed in its row (its field has the keys meanwhile), and what its
-    /// last key asked.
-    renaming: Option<Renaming>,
+    /// A session or a folder being renamed in its row (its field, the tree's, has the keys
+    /// meanwhile), and what its last key asked.
+    renaming: Option<Renamed>,
     rename_asked: Option<parts::FieldAsk>,
     /// Titles given here not yet read back from the agents' files (agent, id, title).
     retitled: Vec<(&'static str, String, String)>,
@@ -247,14 +232,8 @@ pub struct SessionsPanel {
     rows: Vec<Row>,
     folders: Vec<Folder>,
     folder_counts: Vec<usize>,
-    hovered_folder: Option<usize>,
     /// The folder a menu was opened on (its id).
     menu_folder: Option<String>,
-    /// A session pressed (its index, where): opened on letting go, or dragged.
-    press: Option<(usize, Point)>,
-    /// The session dragged, and where it would go.
-    dragging: Option<usize>,
-    drop_on: Option<DropOn>,
 }
 
 impl Default for SessionsPanel {
@@ -270,13 +249,10 @@ impl Default for SessionsPanel {
             read_seen: Seen::new(),
             waker: None,
             list: Rect::default(),
-            scroll: 0.0,
-            max_scroll: 0.0,
-            // Hidden at rest, as the project's tree's: shown while it scrolls or is hovered.
-            bar: EdgeScrollbar::auto_hiding(),
             controls: Controls::default(),
-            row_h: ROW,
-            hovered: None,
+            tree: rows::SessionTree::default(),
+            rows_generation: 0,
+            pointer: rows::Pointer::default(),
             only_favorites: false,
             agent_filter: None,
             filter_field: None,
@@ -284,11 +260,12 @@ impl Default for SessionsPanel {
             filter_list: ui_components::picker::Picker::default(),
             filter_rows: Vec::new(),
             list_event: None,
-            stars: Vec::new(),
-            holds: Vec::new(),
-            held_labels: Vec::new(),
-            hover_star: None,
-            more_rect: None,
+            ages: Vec::new(),
+            ages_for: (0, 0),
+            held_from: 0,
+            held: Vec::new(),
+            memories: Vec::new(),
+            texts: kernel::cache::Memo::default(),
             action: None,
             agents: None,
             planned: Vec::new(),
@@ -306,20 +283,13 @@ impl Default for SessionsPanel {
             missing: Vec::new(),
             menu_favorite: None,
             marked: Vec::new(),
-            more_button: None,
-            hover_more: false,
             renaming: None,
             rename_asked: None,
             retitled: Vec::new(),
             rows: Vec::new(),
-            cursor: Default::default(),
             folders: Vec::new(),
             folder_counts: Vec::new(),
-            hovered_folder: None,
             menu_folder: None,
-            press: None,
-            dragging: None,
-            drop_on: None,
         }
     }
 }
@@ -387,18 +357,12 @@ impl SessionsPanel {
         true
     }
 
-    /// The row under `p` (its place in the list).
+    /// The row under `p` (its place in the list), as drawn last.
     fn row_index(&self, p: Point) -> Option<usize> {
-        if !self.list.contains(p) || self.row_h <= 0.0 {
+        if !self.list.contains(p) {
             return None;
         }
-        let n = ((p.y - self.list.min_y() + self.scroll.round()) / self.row_h) as usize;
-        (n < self.rows.len()).then_some(n)
-    }
-
-    /// Where row `n` starts (its top).
-    fn row_top(&self, n: usize) -> f32 {
-        self.list.min_y() + n as f32 * self.row_h - self.scroll.round()
+        self.tree.0.node_at(p).filter(|n| *n < self.rows.len())
     }
 
     /// The session under `p`, by its index.
@@ -521,11 +485,6 @@ fn session_file(session: Option<&AgentSession>) -> Option<&Path> {
     session?.file.as_deref()
 }
 
-/// `r` grown by `by` on every side (a small target easier to hit).
-fn around(r: Rect, by: f32) -> Rect {
-    Rect::new((r.min_x() - by, r.min_y() - by), (r.size.width + 2.0 * by, r.size.height + 2.0 * by))
-}
-
 /// A row's star: a session's (by its index), or a missing favorite's (by its place).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Star {
@@ -534,11 +493,16 @@ enum Star {
 }
 
 impl SessionsPanel {
+    /// The star under `p`: a session's (its decoration), or a missing favorite's (its icon).
     fn star_at(&self, p: Point) -> Option<Star> {
         if !self.list.contains(p) {
             return None;
         }
-        self.stars.iter().find(|(r, _)| r.contains(p)).map(|(_, s)| *s)
+        let list = self.tree.0.list();
+        if let Some((_, rows::STAR, _)) = list.decoration_at(p) {
+            return self.row_at(p).map(Star::Session);
+        }
+        list.icon_at(p).and_then(|_| self.missing_at(p)).map(Star::Missing)
     }
 
     /// The star clicked: the session added to the favorites, or taken off them.
@@ -558,9 +522,23 @@ impl SessionsPanel {
         true
     }
 
-    /// The "⋮" under `p`: its session.
-    fn more_at(&self, p: Point) -> Option<usize> {
-        self.more_button.filter(|(r, _)| self.list.contains(p) && r.contains(p)).map(|(_, i)| i)
+    /// The "⋮" under `p` (shown on the row under the mouse, in its age's place): its
+    /// session and where it is.
+    fn more_at(&self, p: Point) -> Option<(usize, Rect)> {
+        self.more_on(p, self.pointer.row.as_ref())
+    }
+
+    /// The "⋮" under `p` while the mouse is on row `hovered` (the hover tells it before the
+    /// row says so).
+    fn more_on(&self, p: Point, hovered: Option<&keys::RowId>) -> Option<(usize, Rect)> {
+        if !self.list.contains(p) {
+            return None;
+        }
+        let (_, k, at) = self.tree.0.list().decoration_at(p)?;
+        let n = self.row_index(p)?;
+        let Some(Row::Session { i, .. }) = self.rows.get(n) else { return None };
+        let on = hovered.is_some_and(|h| self.row_id(n).as_ref() == Some(h));
+        (k == rows::AGE && on).then_some((*i, at))
     }
 
     /// The agent "+" starts: the one chosen last, if it's installed; else the first that is.
@@ -574,11 +552,6 @@ impl SessionsPanel {
             .cloned()
     }
 
-    /// The scale the list was last drawn at (its rows' height says it).
-    fn scale(&self) -> f32 {
-        if self.row_h > 0.0 { self.row_h / ROW } else { 1.0 }
-    }
-
     /// Whether a star's session is a favorite now.
     fn starred(&self, star: Star) -> bool {
         match star {
@@ -590,19 +563,19 @@ impl SessionsPanel {
 
 impl SessionsPanel {
     /// Its controls, the topmost first: the agents' list (over everything while open), the
-    /// list's scrollbar with the scroll it moves, the renamed row's field, the search, a
-    /// session pressed (held from the panel's own press, to be dragged).
+    /// renamed row's field (the tree's), the search. The rows are the tree's own (a press,
+    /// a drag, the wheel, the keys reach it after these).
     fn with_controls<R>(
         &mut self,
         f: impl FnOnce(&mut Controls, &mut [&mut dyn Control]) -> R,
     ) -> R {
-        let from = DRAG_FROM * self.scale();
         let mut agents =
             parts::AgentsList { list: &mut self.filter_list, event: &mut self.list_event };
-        let mut list = Thumb { bar: &mut self.bar, offset: &mut self.scroll };
-        let mut rename = self.renaming.as_mut().map(|r| parts::FieldPart {
-            input: &mut r.input,
-            area: r.field,
+        let list = self.tree.0.list_mut();
+        let area = list.editing_at().unwrap_or_default();
+        let mut rename = list.field_mut().map(|input| parts::FieldPart {
+            input,
+            area,
             asked: &mut self.rename_asked,
         });
         let mut search = parts::SearchPart {
@@ -610,9 +583,7 @@ impl SessionsPanel {
             area: self.field,
             asked: &mut self.search_asked,
         };
-        let mut rows = parts::RowDrag { pressed: self.press, dragging: &mut self.dragging, from };
-        let mut parts: [&mut dyn Control; 5] =
-            [&mut agents, &mut list, &mut rename, &mut search, &mut rows];
+        let mut parts: [&mut dyn Control; 3] = [&mut agents, &mut rename, &mut search];
         f(&mut self.controls, &mut parts)
     }
 
@@ -649,6 +620,7 @@ impl SessionsPanel {
                 Some(parts::FieldAsk::Enter) => self.finish_rename(),
                 Some(parts::FieldAsk::Escape) => {
                     self.renaming = None;
+                    self.tree.0.list_mut().cancel_edit();
                     self.rename_ended();
                 }
                 Some(parts::FieldAsk::Searched) | None => {}

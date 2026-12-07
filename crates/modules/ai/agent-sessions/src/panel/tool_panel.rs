@@ -5,7 +5,7 @@ use std::time::Instant;
 use ui_components::ds::ScenePen;
 
 use i18n::t;
-use kernel::{Point, Rect};
+use kernel::Point;
 use ui_components::control::Control;
 use ui_components::ds::Ctx;
 use ui_components::{
@@ -14,12 +14,14 @@ use ui_components::{
 };
 
 use crate::favorites::Label;
-use crate::folders::Folder;
+use ui_components::list_view::{DropInto, ListEvent};
 
+use super::keys::RowId;
+use super::rows::{self, source};
 use super::{
-    AGENTS_LIST, CHOOSE, COPY, DONE, DropOn, FAVORITE, FOLDER_DELETE, FOLDER_RENAME, LABEL, MORE,
-    NEW, NEW_FOLDER, NEW_WITH, ONLY_FAVORITES, OPEN_CHAT, OPEN_TERMINAL, PIN, PRESSED_ROW, REFRESH,
-    RENAME, RENAME_FIELD, Row, SEARCH_FIELD, SessionsPanel, UNREAD,
+    AGENTS_LIST, CHOOSE, COPY, DONE, FAVORITE, FOLDER_DELETE, FOLDER_RENAME, LABEL, NEW,
+    NEW_FOLDER, NEW_WITH, ONLY_FAVORITES, OPEN_CHAT, OPEN_TERMINAL, PIN, REFRESH, RENAME,
+    RENAME_FIELD, Row, SEARCH_FIELD, SessionsPanel, UNREAD,
 };
 
 impl ToolPanel for SessionsPanel {
@@ -65,9 +67,8 @@ impl ToolPanel for SessionsPanel {
 
     fn paint(&mut self, mut ctx: ViewerPaint<'_>) {
         // Whether its rows have the keyboard: the app's word (the chosen row's accent).
-        self.cursor.follow_focus(ctx.focused);
+        self.tree.0.list_mut().cursor_mut().follow_focus(ctx.focused);
         self.paint_panel(&mut ctx);
-        // What the scrollbar wants of the frames (its fade), for the questions before the next.
         self.with_controls(|c, parts| c.settle(parts));
         // The agents' list, over everything, under its field.
         if let Some(anchor) = self.filter_field
@@ -92,15 +93,13 @@ impl ToolPanel for SessionsPanel {
                 .with_controls(|c, parts| c.wheel(parts, (0.0, dy)))
                 .is_some_and(|(_, m)| m);
         }
-        let before = self.scroll;
-        self.scroll = (self.scroll + dy).clamp(0.0, self.max_scroll);
-        self.scroll != before
+        self.tree.0.list_mut().scroll(dy)
     }
 
     fn click(&mut self, p: Point) -> Option<ToolPanelAction> {
         // The parts first: the agents' list open (a row, or closed by a click outside), the
-        // scrollbar, the renamed row's field (the caret moved), the search (the keys to it).
-        // A press beside them takes the keys from the search.
+        // renamed row's field (the caret moved), the search (the keys to it). A press beside
+        // them takes the keys from the search.
         match self.with_controls(|c, parts| c.press(parts, p, 1)) {
             Some((AGENTS_LIST, _)) => {
                 let event = self.list_event.take();
@@ -119,20 +118,11 @@ impl ToolPanel for SessionsPanel {
         }
         // Renaming: a click elsewhere gives the name.
         self.finish_rename();
-        // A row clicked: chosen, its list having the keys.
-        if let Some(id) = self.row_index(p).and_then(|n| self.row_id(n)) {
-            self.cursor.click(id);
-        }
         // The agents' filter: its list, under it.
         if let Some(anchor) = self.filter_field.filter(|r| r.contains(p)) {
             if anchor.size.width > 0.0 {
                 self.open_agent_filter();
             }
-            return None;
-        }
-        if self.more_rect.is_some_and(|r| r.contains(p)) {
-            self.limit = self.limit.saturating_add(MORE);
-            self.read();
             return None;
         }
         // A row's star: added to the favorites or taken off (the session isn't opened).
@@ -141,90 +131,72 @@ impl ToolPanel for SessionsPanel {
             return None;
         }
         // A row's "⋮": its menu, under it.
-        if let Some(i) = self.more_at(p) {
-            let anchor = self.more_button.map(|(r, _)| r).unwrap_or_default();
+        if let Some((i, anchor)) = self.more_at(p) {
             let entries = self.session_menu(i)?;
             return Some(ToolPanelAction::MenuUnder { anchor, entries });
         }
-        // A folder: opened or closed.
-        if let Some(f) = self.folder_at(p) {
-            if let (Some(project), Some(folder)) = (self.project, self.folders.get(f)) {
-                crate::folders::toggle_open(project, &folder.id);
-            }
-            return None;
-        }
-        // A session: opened on letting go (unless it's dragged into a folder meanwhile).
-        let i = self.row_at(p)?;
-        self.press = Some((i, p));
-        self.controls.hold(PRESSED_ROW);
+        // The rows' (their bar, a row): a session opened on letting go (unless it's dragged
+        // into a folder meanwhile), a folder opened or closed, more read.
+        let source = source!(self);
+        self.tree.0.press(p, &source);
         None
     }
 
     fn drag(&mut self, p: Point) -> bool {
-        match self.with_controls(|c, parts| c.drag(parts, p)) {
-            // A session pressed: dragged once it's moved far enough.
-            Some((PRESSED_ROW, false)) => return false,
-            Some((PRESSED_ROW, true)) => {}
-            Some((_, moved)) => return moved,
-            None => return false,
+        if let Some((_, moved)) = self.with_controls(|c, parts| c.drag(parts, p)) {
+            return moved;
         }
-        // Onto a folder or one of its sessions: into it; elsewhere in the list: out of any.
-        let into = |f: &Folder| DropOn::Folder(f.id.clone());
-        let drop = match self.row_index(p).and_then(|n| self.rows.get(n)) {
-            Some(Row::Folder(f)) => self.folders.get(*f).map(into),
-            Some(Row::Session { i, nested: true }) => {
-                let folder = self.marked.get(*i).cloned().flatten().and_then(|m| m.folder);
-                self.folders.iter().find(|f| Some(&f.id) == folder.as_ref()).map(into)
-            }
-            _ => self.list.contains(p).then_some(DropOn::Loose),
+        // A session goes into a folder (onto it or one of its sessions), or out of any.
+        let accepts = |from: &RowId, into: &DropInto<RowId>| {
+            matches!(from, RowId::Session(..))
+                && matches!(into, DropInto::Folder(RowId::Folder(_)) | DropInto::Top)
         };
-        self.drop_on = drop;
-        true
+        let source = source!(self);
+        self.tree.0.drag(p, &source, &accepts)
     }
 
-    /// Let go: a session dragged goes where it was dropped; one pressed and not moved is
-    /// opened (its terminal asked for, as a click's would be).
+    /// Let go: a session dragged goes where it was dropped; a row pressed and not moved is
+    /// opened (a session's terminal asked for, a folder opened or closed).
     fn release(&mut self) -> bool {
-        match self.with_controls(|c, parts| c.release(parts)) {
-            Some((PRESSED_ROW, _)) => {}
-            Some((_, changed)) => return changed,
-            None => return false,
+        if let Some((_, changed)) = self.with_controls(|c, parts| c.release(parts)) {
+            return changed;
         }
-        let Some((i, _)) = self.press.take() else { return false };
-        let dropped = self.drop_on.take();
-        if self.dragging.take().is_some() {
-            if let (Some(project), Some(session), Some(drop)) =
-                (self.project, self.sessions.get(i), dropped)
-            {
-                let folder = match &drop {
-                    DropOn::Folder(id) => Some(id.as_str()),
-                    DropOn::Loose => None,
+        let source = source!(self);
+        let released = self.tree.0.release(&source);
+        match released.event {
+            Some(ListEvent::Dropped { from: RowId::Session(agent, id), into }) => {
+                let folder = match &into {
+                    DropInto::Folder(RowId::Folder(folder)) => Some(folder.as_str()),
+                    _ => None,
                 };
-                crate::folders::move_to((project, session.agent, &session.id), folder);
+                if let Some(project) = self.project {
+                    crate::folders::move_to((project, agent, &id), folder);
+                }
             }
-            return true;
+            Some(ListEvent::Chosen(id) | ListEvent::Opened(id)) => self.open_row(&id, false),
+            Some(ListEvent::Toggled(id)) => self.toggle_folder(&id),
+            _ => {}
         }
-        self.resume(i, true);
-        true
+        released.held
     }
 
     fn hover(&mut self, p: Point) -> bool {
         let mut changed = self.with_controls(|c, parts| c.hover(parts, Some(p)));
         // The agents' list open: the rows under it aren't hovered.
         if self.filter_list.is_open() {
-            return changed;
+            return changed | self.tree.0.hover_out();
         }
-        let folder = self.folder_at(p);
-        changed |= folder != self.hovered_folder;
-        self.hovered_folder = folder;
-        let row = self.row_at(p);
-        let star = self.star_at(p);
-        let more = self.more_at(p).is_some();
+        changed |= match self.list.contains(p) {
+            true => self.tree.0.hover(p),
+            false => self.tree.0.hover_out(),
+        };
+        let row = self.row_index(p).and_then(|n| self.row_id(n));
+        let more = self.more_on(p, row.as_ref()).is_some();
+        let pointer = rows::Pointer { row, star: self.star_at(p), more };
         let filter = self.filter_field.is_some_and(|r| r.contains(p));
-        changed |= filter != self.hover_filter;
+        changed |= filter != self.hover_filter || pointer != self.pointer;
         self.hover_filter = filter;
-        changed |= row != self.hovered || star != self.hover_star || more != self.hover_more;
-        (self.hovered, self.hover_star, self.hover_more) = (row, star, more);
+        self.pointer = pointer;
         changed
     }
 
@@ -251,7 +223,7 @@ impl ToolPanel for SessionsPanel {
     /// selection reads as its part's).
     fn selected_text(&self) -> Option<String> {
         self.controls.selected_text_with(|i| match i {
-            RENAME_FIELD => self.renaming.as_ref().map(|r| &r.input as &dyn Control),
+            RENAME_FIELD => self.tree.0.list().field().map(|f| f as &dyn Control),
             SEARCH_FIELD => Some(&self.query as &dyn Control),
             _ => None,
         })
@@ -269,7 +241,7 @@ impl ToolPanel for SessionsPanel {
             self.keys_to_search(to_search);
             // To the rows: theirs now, as a click on one gives them.
             if !to_search {
-                self.cursor.take_keys();
+                self.tree.0.list_mut().cursor_mut().take_keys();
             }
             return true;
         }
@@ -284,7 +256,7 @@ impl ToolPanel for SessionsPanel {
     fn focus_lost(&mut self) {
         self.with_controls(|c, parts| c.focus(parts, None));
         self.finish_rename();
-        self.cursor.focus_lost();
+        self.tree.0.list_mut().focus_lost();
     }
 
     /// Typing on its rows starts the search.
@@ -294,14 +266,12 @@ impl ToolPanel for SessionsPanel {
 
     /// A session continued from the keys: its terminal takes the keyboard.
     fn keeps_keyboard(&mut self) -> bool {
-        self.cursor.keeps_keyboard()
+        self.tree.0.list_mut().keeps_keyboard()
     }
 
     fn clickable(&self, p: Point) -> bool {
-        self.row_at(p).is_some()
-            || self.more_at(p).is_some()
+        self.row_index(p).is_some_and(|n| !matches!(self.rows.get(n), Some(Row::Missing(_))))
             || self.star_at(p).is_some()
-            || self.more_rect.is_some_and(|r| r.contains(p))
     }
 
     fn cursor_at(&self, p: Point) -> Option<ViewerCursor> {
@@ -311,29 +281,37 @@ impl ToolPanel for SessionsPanel {
         }
         // The list's bar, under the mouse or held: its own cursor, never the rows' or the
         // fields' it's dragged over.
-        if let Some(bar) = self.controls.bar_cursor(p) {
-            return Some(bar);
+        let list = self.tree.0.list();
+        if list.on_bar(p) || list.holds_bar() {
+            return Some(ui_components::scrollbar::CURSOR);
         }
         if self.field.contains(p) {
             return Control::cursor(&self.query, p);
         }
-        if self.renaming.as_ref().is_some_and(|n| n.field.contains(p)) {
+        if list.editing_at().is_some_and(|r| r.contains(p)) {
             return Some(ViewerCursor::Text);
         }
         self.controls.cursor_or(p, || self.clickable(p).then_some(ViewerCursor::Pointer))
     }
 
     fn tooltip_at(&self, p: Point) -> Option<ui_components::tooltip::Tip> {
-        if let Some((rect, _)) = self.more_button.filter(|(r, _)| r.contains(p)) {
-            return Some(ui_components::tooltip::Tip::new(rect, t("agents.more_actions")));
+        use ui_components::tooltip::Tip;
+        if let Some((_, rect)) = self.more_at(p) {
+            return Some(Tip::new(rect, t("agents.more_actions")));
         }
         // A star says what a click does.
-        if let Some((rect, star)) = self.stars.iter().find(|(r, _)| r.contains(p)) {
-            let key = if self.starred(*star) { "agents.unfavorite" } else { "agents.favorite" };
-            return Some(ui_components::tooltip::Tip::new(*rect, t(key)));
+        if let Some(star) = self.star_at(p) {
+            let key = if self.starred(star) { "agents.unfavorite" } else { "agents.favorite" };
+            let list = self.tree.0.list();
+            let rect = list.decoration_at(p).map(|(.., r)| r).or(list.icon_at(p).map(|(_, r)| r));
+            return Some(Tip::new(rect?, t(key)));
         }
+        let n = self.row_index(p)?;
         // What a session's terminal holds: open (its memory once measured), or asleep.
-        if let Some((rect, state)) = self.holds.iter().find(|(r, _)| r.contains(p)) {
+        if let Some((_, k, rect)) = self.tree.0.list().decoration_at(p)
+            && (k == rows::HELD || k == rows::RUNNING)
+            && let Some(state) = self.held_at(n)
+        {
             let tip = match (state.asleep, state.memory) {
                 (true, _) => t("agents.asleep"),
                 (false, Some(memory)) => {
@@ -342,17 +320,16 @@ impl ToolPanel for SessionsPanel {
                 }
                 (false, None) => t("agents.open"),
             };
-            return Some(ui_components::tooltip::Tip::new(*rect, tip));
+            return Some(Tip::new(rect, tip));
         }
-        let n = self.row_index(p)?;
         let label = match self.rows.get(n)? {
             Row::Session { i, .. } => self.sessions.get(*i)?.title.clone(),
             Row::Folder(f) => self.folders.get(*f)?.name.clone(),
-            Row::Missing(_) => return None,
+            Row::Missing(_) | Row::More => return None,
         };
-        let rect =
-            Rect::new((self.list.min_x(), self.row_top(n)), (self.list.size.width, self.row_h));
-        Some(ui_components::tooltip::Tip::new(rect, label))
+        let drawn = self.tree.0.list().drawn().iter();
+        let (rect, _) = drawn.into_iter().find(|(r, _)| r.contains(p))?;
+        Some(Tip::new(*rect, label))
     }
 
     fn header(&self) -> Option<Vec<PanelButton>> {
@@ -381,7 +358,7 @@ impl ToolPanel for SessionsPanel {
             ONLY_FAVORITES => {
                 self.only_favorites = !self.only_favorites;
                 self.shown_for = None;
-                self.scroll = 0.0;
+                self.tree.0.list_mut().scroll_to(0.0);
                 None
             }
             REFRESH => {
@@ -525,7 +502,12 @@ impl ToolPanel for SessionsPanel {
 
     /// Its scrollbar fading: a frame when it next changes.
     fn frame_deadline(&self) -> Option<Instant> {
-        self.controls.next_frame()
+        self.tree.0.frame_deadline()
+    }
+
+    /// A folder sliding open or shut, the rows scrolling under a drag at an edge.
+    fn is_animating(&self) -> bool {
+        self.tree.0.is_animating()
     }
 
     fn purge(&mut self) {

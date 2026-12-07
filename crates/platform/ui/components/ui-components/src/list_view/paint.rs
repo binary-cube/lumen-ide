@@ -56,6 +56,10 @@ const LIT_ALPHA: f32 = 0.16;
 /// The dot on a row's icon, and its ring (logical pixels).
 const ICON_DOT: f32 = 7.0;
 const ICON_RING: f32 = 1.5;
+/// A dot before a row's icon: its diameter, and its center's distance from the icon's start
+/// (logical pixels).
+const LEAD_DOT: f32 = 6.0;
+const LEAD_DOT_BEFORE: f32 = 6.0;
 /// The room a detail needs in its siblings' column, else it follows its own label (logical
 /// pixels).
 const DETAIL_COLUMN_ROOM: f32 = 48.0;
@@ -409,6 +413,9 @@ impl<K: Clone + Eq + Hash> ListView<K> {
         if let Some(lit) = chosen {
             let keyed = self.edged(which.is);
             lit.radius(radius).keyed(keyed).paint(pen.layer, ctx, pill);
+        } else if let Some(tint) = row.tint {
+            let tinted = ds::RowHighlight::new(true, false).selected_fill(tint);
+            tinted.radius(radius).paint(pen.layer, ctx, pill);
         } else if row.lit {
             let lit = ds::RowHighlight::new(true, false).selected_alpha(LIT_ALPHA);
             lit.radius(radius).paint(pen.layer, ctx, pill);
@@ -459,6 +466,11 @@ impl<K: Clone + Eq + Hash> ListView<K> {
         let icon = draw_icon(pen, (layout, (x, top)), ((row.icon, row.dimmed), folder));
         if let Some(n) = n.filter(|_| icon.size.width > 0.0) {
             self.icons_drawn.push((icon, n));
+        }
+        if let Some(dot) = row.lead_dot {
+            let center =
+                kernel::Point::new(icon.min_x() - ctx.px(LEAD_DOT_BEFORE), top + row_h / 2.0);
+            ds::dot((&mut *pen.layer, ctx), (center, LEAD_DOT), dot);
         }
         if let Some(dot) = row.icon_dot {
             // Ringed in what's under it: the list's ground, the row's fill.

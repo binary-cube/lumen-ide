@@ -31,7 +31,7 @@ with rows follow (plan 113: `docs/plan/113-navigare-din-tastatura.md`).
   whether it has the keyboard — `follow_focus(ctx.focused)` at each paint (the app's word,
   always right however the keyboard came or went), `take_keys()` when a key reaches it,
   `keyed()`; `hand_over()` after ↵ opened something and `keeps_keyboard()` (its panel's:
-  `false` once after it); `highlight(&row)` (the chosen row's `RowHighlight`: the accent with
+  `false` once after it), `keep_keys()` when what ↵ opened took nothing (more rows read); `highlight(&row)` (the chosen row's `RowHighlight`: the accent with
   the keys, grey without; `None` for the others). The keys themselves are never refused by
   it: the app sends keys only to the area that has the keyboard.
 - **`scrolled_to((top, height), (scroll, view, max))`** — the least scroll that shows a row

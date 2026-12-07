@@ -1,10 +1,7 @@
 //! Renaming in place: a session's or a folder's row turned into a field, a new folder
 //! named, the name given written.
 
-use kernel::Rect;
-use ui_kit::TextInput;
-
-use super::{RENAME_FIELD, Renamed, Renaming, SessionsPanel};
+use super::{RENAME_FIELD, Renamed, SessionsPanel};
 
 impl SessionsPanel {
     /// Whether session `i`'s agent can rename it in its files.
@@ -27,11 +24,10 @@ impl SessionsPanel {
         self.rename_in_row(target, &title);
     }
 
-    /// `target` renamed in its row, from `now`, all of it selected.
+    /// `target` renamed in its row (the tree's field), from `now`, all of it selected.
     pub(super) fn rename_in_row(&mut self, target: Renamed, now: &str) {
-        let mut input = TextInput::new(now);
-        input.select_all();
-        self.renaming = Some(Renaming { target, input, field: Rect::default() });
+        self.tree.0.list_mut().begin_edit(target.row(), now);
+        self.renaming = Some(target);
         self.with_controls(|c, parts| c.focus(parts, Some(RENAME_FIELD)));
     }
 
@@ -49,10 +45,13 @@ impl SessionsPanel {
     /// The name typed, given: in the agent's files — at once if its tab isn't open, else
     /// once its agent ends (and its tab named so now) — and shown here meanwhile.
     pub(super) fn finish_rename(&mut self) {
-        let Some(renaming) = self.renaming.take() else { return };
+        let Some(target) = self.renaming.take() else { return };
+        let list = self.tree.0.list_mut();
+        let typed = list.field().map(|f| f.text().to_owned()).unwrap_or_default();
+        list.cancel_edit();
         self.rename_ended();
-        let title = crate::one_line(renaming.input.text());
-        let (agent, id) = match renaming.target {
+        let title = crate::one_line(&typed);
+        let (agent, id) = match target {
             Renamed::Folder(id) => {
                 if let Some(project) = self.project {
                     crate::folders::rename(project, &id, &title);

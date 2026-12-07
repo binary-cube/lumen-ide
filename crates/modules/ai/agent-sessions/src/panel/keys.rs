@@ -1,16 +1,17 @@
 //! The sessions' rows moved through with the keys while the list has them (no field taking
-//! them): ↑ ↓, Home / End, Page Up / Down, → / ← opening and closing a folder (or going up
-//! to it), ↵ continuing a session (its terminal then has the keys) or opening a folder — the
-//! shared `ui_components::row_keys`; typing on the rows starts the search.
+//! them): the shared tree's ↑ ↓, Home / End, Page Up / Down, → / ← opening and closing a
+//! folder (or going up to it), ↵ continuing a session (its terminal then has the keys),
+//! opening a folder or showing more; typing on the rows starts the search.
 
 use ui_components::ViewerKey;
-use ui_components::row_keys::{self, At, Rows, Step};
+use ui_components::list_view::ListEvent;
 
+use super::rows::source;
 use super::{Row, SEARCH_FIELD, SessionsPanel};
 
-/// A row's identity, held by the cursor: the list is made again (a read, a pin, a folder
+/// A row's identity, held by the tree: the list is made again (a read, a pin, a folder
 /// opened) and a place would then be another row.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(super) enum RowId {
     /// A session: its agent and its id.
     Session(&'static str, String),
@@ -18,35 +19,8 @@ pub(super) enum RowId {
     Folder(String),
     /// A favorite whose session is gone: its agent and id.
     Missing(String, String),
-}
-
-/// The rows listed, as the keys see them.
-struct Listed<'a>(&'a SessionsPanel);
-
-impl Rows for Listed<'_> {
-    fn len(&self) -> usize {
-        self.0.rows.len()
-    }
-
-    fn depth(&self, n: usize) -> usize {
-        usize::from(matches!(self.0.rows.get(n), Some(Row::Session { nested: true, .. })))
-    }
-
-    fn folder(&self, n: usize) -> Option<bool> {
-        match self.0.rows.get(n)? {
-            Row::Folder(f) => Some(self.0.folders.get(*f)?.open || self.0.searched()),
-            _ => None,
-        }
-    }
-
-    fn name(&self, n: usize) -> &str {
-        match self.0.rows.get(n) {
-            Some(Row::Session { i, .. }) => self.0.sessions.get(*i).map_or("", |s| &s.title),
-            Some(Row::Folder(f)) => self.0.folders.get(*f).map_or("", |f| &f.name),
-            Some(Row::Missing(m)) => self.0.missing.get(*m).map_or("", |m| &m.title),
-            None => "",
-        }
-    }
+    /// "Show more…", after the last.
+    More,
 }
 
 impl SessionsPanel {
@@ -62,46 +36,59 @@ impl SessionsPanel {
                 let m = self.missing.get(*m)?;
                 RowId::Missing(m.agent.clone(), m.id.clone())
             }
+            Row::More => RowId::More,
         })
     }
 
-    /// Where the row chosen is now (`None`: none, or gone).
-    pub(super) fn chosen_row(&self) -> Option<usize> {
-        let id = self.cursor.chosen()?;
+    /// The row of `id` (its place in the list).
+    #[cfg(test)]
+    pub(super) fn row_of(&self, id: &RowId) -> Option<usize> {
         (0..self.rows.len()).find(|n| self.row_id(*n).as_ref() == Some(id))
+    }
+
+    /// Where the row chosen is now (`None`: none, or gone).
+    #[cfg(test)]
+    pub(super) fn chosen_row(&self) -> Option<usize> {
+        self.row_of(self.tree.0.list().cursor().chosen()?)
     }
 
     /// A key on the rows: `true` if it moved or opened something.
     pub(super) fn row_key(&mut self, key: ViewerKey) -> bool {
-        // A key reaching the rows: they have the keyboard.
-        self.cursor.take_keys();
-        let page = if self.row_h > 0.0 { (self.list.size.height / self.row_h) as usize } else { 1 };
-        let at = At { current: self.chosen_row(), page };
-        let Some(step) = row_keys::step(key, at, &Listed(self)) else {
+        let source = source!(self);
+        let event = self.tree.0.key(key, &source);
+        match event {
+            Some(ListEvent::Opened(id)) => self.open_row(&id, true),
+            Some(ListEvent::Toggled(id)) => self.toggle_folder(&id),
+            Some(_) => {}
             // At an end, on a leaf: taken all the same.
-            return row_keys::is_row_key(key);
-        };
-        match step {
-            Step::Select(n) => {
-                if let Some(id) = self.row_id(n) {
-                    self.cursor.choose(id);
-                }
-                let row = (n as f32 * self.row_h, self.row_h);
-                let view = (self.scroll, self.list.size.height, self.max_scroll);
-                self.scroll = row_keys::scrolled_to(row, view);
-            }
-            Step::Unfold(n) | Step::Fold(n) => self.toggle_folder_row(n),
-            Step::Open(n) => match self.rows.get(n).copied() {
-                Some(Row::Session { i, .. }) => {
-                    self.resume(i, true);
-                    // Its terminal opened: what's typed next is its.
-                    self.cursor.hand_over();
-                }
-                Some(Row::Folder(_)) => self.toggle_folder_row(n),
-                Some(Row::Missing(_)) | None => return false,
-            },
+            None => return ui_components::row_keys::is_row_key(key),
         }
         true
+    }
+
+    /// Row `id` opened (↵, a click): a session continued (`keys`: from the keys, its
+    /// terminal then has them), a folder opened or closed, more sessions read.
+    pub(super) fn open_row(&mut self, id: &RowId, keys: bool) {
+        // The rows keep the keys unless a terminal takes them (the tree handed them over).
+        self.tree.0.list_mut().cursor_mut().keep_keys();
+        match id {
+            RowId::Session(agent, session) => {
+                let at = self.sessions.iter().position(|s| s.agent == *agent && s.id == *session);
+                if let Some(i) = at {
+                    self.resume(i, true);
+                    // Its terminal opened: what's typed next is its.
+                    if keys {
+                        self.tree.0.list_mut().cursor_mut().hand_over();
+                    }
+                }
+            }
+            RowId::Folder(_) => self.toggle_folder(id),
+            RowId::More => {
+                self.limit = self.limit.saturating_add(super::MORE);
+                self.read();
+            }
+            RowId::Missing(..) => {}
+        }
     }
 
     /// Typing on the rows: the search takes the keys, what's typed going on at its end.
@@ -120,14 +107,14 @@ impl SessionsPanel {
         true
     }
 
-    /// Folder row `n` opened or closed (searching, every folder shows open: nothing to do).
-    fn toggle_folder_row(&mut self, n: usize) {
-        let Some(Row::Folder(f)) = self.rows.get(n).copied() else { return };
+    /// Folder `id` opened or closed (searching, every folder shows open: nothing to do).
+    pub(super) fn toggle_folder(&mut self, id: &RowId) {
+        let RowId::Folder(folder) = id else { return };
         if self.searched() {
             return;
         }
-        if let (Some(project), Some(folder)) = (self.project, self.folders.get(f)) {
-            crate::folders::toggle_open(project, &folder.id);
+        if let Some(project) = self.project {
+            crate::folders::toggle_open(project, folder);
         }
     }
 }

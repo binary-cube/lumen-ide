@@ -23,6 +23,7 @@ use crate::row_keys::{self, At, Cursor, Step, TypeAhead};
 use crate::scrollbar::EdgeScrollbar;
 use crate::viewer::PressMods;
 
+mod bar;
 mod drag;
 mod edit;
 mod ghost;
@@ -473,11 +474,6 @@ impl<K: Clone + Eq + Hash> ListView<K> {
         &self.decorations_drawn
     }
 
-    /// Its scrollbar is under `p`.
-    pub fn on_bar(&self, p: Point) -> bool {
-        self.bar.contains(p)
-    }
-
     /// The rows' icons drawn last: where, and their row's place among those shown.
     pub fn icons_drawn(&self) -> &[(Rect, usize)] {
         &self.icons_drawn
@@ -646,31 +642,6 @@ impl<K: Clone + Eq + Hash> ListView<K> {
         let before = self.scroll;
         self.scroll = (self.scroll + dy).clamp(0.0, self.most());
         self.scroll != before
-    }
-
-    /// A press on its scrollbar: `true` if the bar took it.
-    pub fn press_bar(&mut self, p: Point) -> bool {
-        match self.bar.press(p) {
-            Some(offset) => {
-                self.scroll = offset;
-                true
-            }
-            None => false,
-        }
-    }
-
-    /// Its scrollbar held: dragged to `p`. `None`: the bar isn't held.
-    pub fn drag_bar(&mut self, p: Point) -> Option<bool> {
-        if !self.bar.is_dragging() {
-            return None;
-        }
-        let offset = self.bar.drag(p)?;
-        Some(std::mem::replace(&mut self.scroll, offset) != offset)
-    }
-
-    /// The mouse released: `true` if its scrollbar was held.
-    pub fn release_bar(&mut self) -> bool {
-        self.bar.release()
     }
 
     /// The mouse at `p`: the row under it lit. `true`: a redraw.

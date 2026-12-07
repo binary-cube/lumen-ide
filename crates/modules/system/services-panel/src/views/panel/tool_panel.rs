@@ -13,8 +13,8 @@ use workbench_model::ProjectView;
 use crate::views::tree::Key;
 
 use super::{
-    GAP, Hover, MenuTarget, ROW_HEIGHT, Reveal, SELECT_ALL, ServicesPanel, TREE_MIN, TREE_WIDTH,
-    TabCommand, TabHit,
+    GAP, Hover, MenuTarget, Reveal, SELECT_ALL, ServicesPanel, TREE_MIN, TREE_WIDTH, TabCommand,
+    TabHit,
 };
 
 impl ToolPanel for ServicesPanel {
@@ -117,7 +117,12 @@ impl ToolPanel for ServicesPanel {
     fn is_animating(&self) -> bool {
         let view =
             self.active_tab().and_then(|id| self.views.get(&id)).is_some_and(|v| v.is_animating());
-        view || self.splitter.is_animating()
+        view || self.splitter.is_animating() || self.tree.0.is_animating()
+    }
+
+    /// Its rows' scrollbar fading out.
+    fn frame_deadline(&self) -> Option<std::time::Instant> {
+        self.tree.0.frame_deadline()
     }
 
     /// A service running (a statement, a request) or its view loading: the loader's pace.
@@ -137,12 +142,7 @@ impl ToolPanel for ServicesPanel {
         if self.view_area.size.width > 0.0 && self.hover_in_view() {
             return self.active_view().is_some_and(|v| v.scroll(dx, dy));
         }
-        let before = self.scroll;
-        let h = (ROW_HEIGHT * self.scale).round();
-        let content = self.rows.len() as f32 * h + (12.0 * self.scale).round();
-        let max = (content - self.list.size.height).max(0.0);
-        self.scroll = (self.scroll + dy).clamp(0.0, max);
-        self.scroll != before
+        self.tree.0.list_mut().scroll(dy)
     }
 
     fn press(&mut self, p: Point, clicks: u32) -> Option<ToolPanelAction> {
@@ -163,8 +163,7 @@ impl ToolPanel for ServicesPanel {
             return self.view_answer(action);
         }
         self.in_view = false;
-        if let Some(offset) = self.bar.press(p) {
-            self.scroll = offset;
+        if self.tree.0.list_mut().press_bar(p) {
             return None;
         }
         match self.hit(p) {
@@ -179,15 +178,9 @@ impl ToolPanel for ServicesPanel {
             }
             Some(Hover::Tab(TabHit::Close(i))) => self.close_tab(i),
             Some(Hover::Tab(TabHit::Tab(i))) => self.show_tab(i),
-            Some(Hover::Row(i)) => {
+            Some(Hover::Row(_)) => {
                 self.typing = false;
-                let key = self.rows[i].key;
-                self.select_index(i);
-                if self.on_chevron(i, p) {
-                    self.toggle(key);
-                } else if clicks == 2 {
-                    self.activate(key);
-                }
+                self.click_row(p, clicks);
             }
             None => self.typing = false,
         }
@@ -207,9 +200,7 @@ impl ToolPanel for ServicesPanel {
         if self.dragging_view {
             return self.active_view().is_some_and(|v| v.drag(p));
         }
-        if let Some(offset) = self.bar.drag(p) {
-            let changed = offset != self.scroll;
-            self.scroll = offset;
+        if let Some(changed) = self.tree.0.list_mut().drag_bar(p) {
             return changed;
         }
         if self.selecting {
@@ -227,20 +218,23 @@ impl ToolPanel for ServicesPanel {
         if held && let Some(asked) = self.view_answer(None) {
             self.action = Some(asked);
         }
-        split | view | self.bar.release()
+        split | view | self.tree.0.list_mut().release_bar()
     }
 
     fn hover(&mut self, p: Point) -> bool {
         self.last_pointer = Some(p);
         let split = self.splitter.hover(p);
-        let bar = self.bar.hover(p);
+        let rows = match self.list.contains(p) && !self.view_area.contains(p) {
+            true => self.tree.0.hover(p),
+            false => self.tree.0.hover_out(),
+        };
         let view = self.view_area.contains(p) && self.active_view().is_some_and(|v| v.hover(p));
         let hover = if self.view_area.contains(p) { None } else { self.hit(p) };
         // The filter's × lit under the mouse.
         let clear = Control::hover(&mut self.filter, Some(p));
         let changed = clear || hover != self.hover;
         self.hover = hover;
-        changed || bar || split || view
+        changed || rows || split || view
     }
 
     fn clickable(&self, p: Point) -> bool {
@@ -248,6 +242,11 @@ impl ToolPanel for ServicesPanel {
     }
 
     fn cursor_at(&self, p: Point) -> Option<ViewerCursor> {
+        // The rows' bar, under the mouse or held: its own cursor, wherever it's dragged over.
+        let list = self.tree.0.list();
+        if list.holds_bar() || list.on_bar(p) {
+            return Some(ui_components::scrollbar::CURSOR);
+        }
         if self.splitter.contains(p) {
             return Some(ViewerCursor::ResizeHorizontal);
         }
@@ -511,5 +510,36 @@ impl ToolPanel for ServicesPanel {
 
     fn take_notifications(&mut self) -> Vec<workbench_model::Notification> {
         self.views.values_mut().flat_map(|v| v.take_notifications()).collect()
+    }
+}
+
+impl ServicesPanel {
+    /// A click on a row: chosen (its tabs shown); its chevron folds or opens it, a double
+    /// click activates it.
+    fn click_row(&mut self, p: Point, clicks: u32) {
+        use ui_components::list_view::ListEvent;
+        if let Some(chosen) = self.selected {
+            self.tree.0.list_mut().choose(chosen);
+        }
+        let Self { tree, rows, rows_generation, .. } = self;
+        let source = crate::views::rows::ServiceRows {
+            rows,
+            generation: *rows_generation,
+            look: None,
+            tx: "",
+        };
+        match tree.0.click(p, &source) {
+            Some(ListEvent::Toggled(key)) => {
+                self.select_key(key);
+                self.toggle(key);
+            }
+            Some(ListEvent::Chosen(key) | ListEvent::Opened(key)) => {
+                self.select_key(key);
+                if clicks == 2 {
+                    self.activate(key);
+                }
+            }
+            _ => {}
+        }
     }
 }

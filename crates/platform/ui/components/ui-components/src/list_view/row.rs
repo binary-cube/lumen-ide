@@ -73,6 +73,19 @@ pub enum Decoration<'a> {
     /// `ListView::decoration_at`, lit while `hovered`. A row shows it while it's chosen or
     /// under the mouse; the others keep its column `Empty`.
     Button { text: &'a str, tone: Tone, hovered: bool },
+    /// An icon in a color (a service that failed: the danger's alert), found with
+    /// `ListView::decoration_at` for its tooltip.
+    Icon { id: IconId, color: Rgba },
+    /// An icon's button, transparent (`ds::ButtonKind::Ghost`): muted at rest, in the accent
+    /// while `on` (a favorite's star, or one under the mouse), its hover fill while `hovered`; found by its owner with
+    /// `ListView::decoration_at`. Not `shown`: its room kept, nothing drawn (a star shown
+    /// only on a favorite or the row under the mouse: the titles don't move).
+    Ghost { icon: &'a str, on: bool, hovered: bool, shown: bool },
+    /// A small dot in a color (a terminal's program running: the theme's "all good").
+    Dot(Rgba),
+    /// A spinner turning by the clock (a service running); its owner says it's loading, so
+    /// frames come at the loader's pace.
+    Busy,
     /// Nothing: its column kept, so the next ones line up with the rows that have one (PROD
     /// in one column, whether a row has a count or not).
     Empty,
@@ -125,7 +138,7 @@ impl RowLook<'_> {
 }
 
 /// The most decorations a row shows (a column kept for each).
-pub const MOST_DECORATIONS: usize = 4;
+pub const MOST_DECORATIONS: usize = 5;
 
 /// A row's decorations, held in the row itself (a source makes them as it's asked for a row,
 /// nothing kept for them): the first the rightmost.
@@ -189,9 +202,14 @@ pub struct Row<'a> {
     /// What's in force now besides the row chosen (the branches a log shows): its fill
     /// the accent's, faint.
     pub lit: bool,
+    /// Its fill at rest in a color of its own (a color label it was given), under the
+    /// highlight of the row chosen.
+    pub tint: Option<Rgba>,
     /// A dot on its icon's bottom right corner in this color (a state: a link open, one
     /// that failed), ringed in what's under it.
     pub icon_dot: Option<Rgba>,
+    /// A dot before its icon in this color (a session not read yet), plain.
+    pub lead_dot: Option<Rgba>,
     /// A checkbox before its icon, ticked or not (a file to commit); a click on it is
     /// `ListEvent::Checked`, never a choice.
     pub check: Option<bool>,
@@ -245,7 +263,9 @@ impl<'a> Row<'a> {
             flag: None,
             color: None,
             icon_dot: None,
+            lead_dot: None,
             lit: false,
+            tint: None,
             check: None,
             dimmed: false,
             cut: LabelCut::End,
@@ -301,8 +321,20 @@ impl<'a> Row<'a> {
     }
 
     #[must_use]
+    pub fn tint(mut self, tint: Option<Rgba>) -> Self {
+        self.tint = tint;
+        self
+    }
+
+    #[must_use]
     pub fn icon_dot(mut self, dot: Option<Rgba>) -> Self {
         self.icon_dot = dot;
+        self
+    }
+
+    #[must_use]
+    pub fn lead_dot(mut self, dot: Option<Rgba>) -> Self {
+        self.lead_dot = dot;
         self
     }
 

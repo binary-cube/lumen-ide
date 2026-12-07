@@ -2,8 +2,7 @@
 //! the behavior it has here: the agents' list (over everything while open, its keys too; a
 //! press is one click, never a selection dragged), the field renaming a row (a press puts
 //! the caret, the editing keys reach a character or a word, ↵ and Esc are the panel's to
-//! act on), the search (the app's search field, ↵ and Esc the panel's), a session pressed and dragged toward a folder (held from the panel's
-//! own press: what it's dropped on is the panel's).
+//! act on), the search (the app's search field, ↵ and Esc the panel's).
 //! What a part asks of the panel (a list's row chosen, a name given, the search changed) is
 //! written to the cell it's given; the panel does it after.
 
@@ -237,28 +236,5 @@ impl Control for FieldPart<'_> {
     /// The edit commands every field runs (`TextInput::edit_command`), always used.
     fn command(&mut self, id: &str) -> bool {
         self.input.edit_command(id).is_some()
-    }
-}
-
-/// A session pressed in the list (its index, where), held from the panel's press: moved
-/// far enough, it's dragged (`dragging`); where it would go is the panel's.
-#[derive(Debug)]
-pub(super) struct RowDrag<'a> {
-    pub pressed: Option<(usize, Point)>,
-    pub dragging: &'a mut Option<usize>,
-    /// How far it moves before it's a drag (pixels).
-    pub from: f32,
-}
-
-impl Control for RowDrag<'_> {
-    /// `true` while it's dragged.
-    fn drag(&mut self, p: Point) -> bool {
-        let Some((i, at)) = self.pressed else { return false };
-        let far = (p.x - at.x).hypot(p.y - at.y) >= self.from;
-        if self.dragging.is_none() && !far {
-            return false;
-        }
-        *self.dragging = Some(i);
-        true
     }
 }

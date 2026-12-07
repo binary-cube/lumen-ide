@@ -1,7 +1,5 @@
 use super::*;
-use crate::panel::ROW;
-use crate::panel::tests::{listed, session};
-use kernel::Point;
+use crate::panel::tests::{at, listed, session};
 use ui_components::{KeyReach, ToolPanel, ToolPanelAction, ViewerAction};
 
 fn key(panel: &mut SessionsPanel, key: ViewerKey) -> bool {
@@ -14,9 +12,8 @@ fn key(panel: &mut SessionsPanel, key: ViewerKey) -> bool {
 #[test]
 fn the_sessions_move_with_the_keys() {
     let mut panel = listed(vec![session("a", 3), session("b", 2), session("c", 1)]);
-    panel.row_h = ROW;
-    let row = |n: f32| Point::new(50.0, n * ROW + 5.0);
-    assert!(panel.click(row(1.0)).is_none());
+    let row = at(&mut panel, 1);
+    assert!(panel.click(row).is_none());
     assert!(panel.release());
     let _ = panel.take_action();
     assert_eq!(panel.chosen_row(), Some(1));
@@ -38,13 +35,15 @@ fn the_sessions_move_with_the_keys() {
     assert!(panel.text_on_rows("ses"));
     assert_eq!(panel.query.text(), "ses");
     panel.focus_lost();
-    assert!(panel.click(row(0.0)).is_none());
+    let row = at(&mut panel, 0);
+    assert!(panel.click(row).is_none());
     assert!(panel.text_on_rows("s"));
     assert_eq!(panel.query.text(), "sess", "kept, the letter at its end");
     // The keyboard elsewhere (the app says so at its paint): the row chosen in grey.
-    panel.cursor.follow_focus(false);
-    let id = panel.cursor.chosen().cloned().expect("a row chosen");
-    assert!(panel.cursor.highlight(&id).is_some_and(|h| h.inactive));
+    let cursor = panel.tree.0.list_mut().cursor_mut();
+    cursor.follow_focus(false);
+    let id = cursor.chosen().cloned().expect("a row chosen");
+    assert!(cursor.highlight(&id).is_some_and(|h| h.inactive));
 }
 
 /// The row chosen is a session, not a place: a newer one coming in above it, it stays on the
@@ -52,8 +51,8 @@ fn the_sessions_move_with_the_keys() {
 #[test]
 fn the_row_chosen_follows_its_session() {
     let mut panel = listed(vec![session("a", 3), session("b", 2)]);
-    panel.row_h = ROW;
-    assert!(panel.click(Point::new(50.0, ROW + 5.0)).is_none());
+    let row = at(&mut panel, 1);
+    assert!(panel.click(row).is_none());
     assert!(panel.release());
     let _ = panel.take_action();
     assert_eq!(panel.chosen_row(), Some(1), "b");
@@ -61,6 +60,7 @@ fn the_row_chosen_follows_its_session() {
     panel.sessions = vec![session("n", 9), session("a", 3), session("b", 2)];
     panel.shown_for = None;
     panel.filter();
+    crate::panel::tests::rows_drawn(&mut panel);
     assert_eq!(panel.chosen_row(), Some(2), "still b");
     assert!(key(&mut panel, ViewerKey::Enter));
     let asked = match panel.take_action() {
@@ -81,4 +81,24 @@ fn tab_goes_between_the_search_and_the_rows() {
     assert!(!panel.typing(), "back to the rows");
     assert!(key(&mut panel, ViewerKey::Down), "the rows have the keys now");
     assert_eq!(panel.chosen_row(), Some(0));
+}
+
+/// ↵ on "Show more…" reads more and the rows keep the keyboard: nothing opened takes it, so
+/// the next ↓ still moves through them.
+#[test]
+fn enter_on_show_more_keeps_the_keys() {
+    let mut panel = listed(vec![session("a", 3), session("b", 2)]);
+    panel.more = true;
+    panel.shown_for = None;
+    crate::panel::tests::rows_drawn(&mut panel);
+    let row = at(&mut panel, 1);
+    assert!(panel.click(row).is_none());
+    assert!(panel.release());
+    let _ = panel.take_action();
+    assert!(key(&mut panel, ViewerKey::Down));
+    assert_eq!(panel.rows.get(panel.chosen_row().unwrap_or(0)), Some(&Row::More));
+    let before = panel.limit;
+    assert!(key(&mut panel, ViewerKey::Enter));
+    assert_eq!(panel.limit, before + crate::panel::MORE, "more asked for");
+    assert!(panel.keeps_keyboard(), "the rows keep the keys");
 }

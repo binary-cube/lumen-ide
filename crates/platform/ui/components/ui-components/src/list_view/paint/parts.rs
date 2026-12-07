@@ -53,7 +53,8 @@ fn decoration_text<'a>(d: &Decoration<'a>, digits: &'a mut [u8; COUNT_DIGITS]) -
         | Decoration::Tinted { text: t, .. }
         | Decoration::Badge { text: t, .. }
         | Decoration::Button { text: t, .. } => t,
-        Decoration::Empty | Decoration::Sign(_) => "",
+        Decoration::Empty | Decoration::Sign(_) | Decoration::Icon { .. } | Decoration::Busy => "",
+        Decoration::Ghost { .. } | Decoration::Dot(_) => "",
     }
 }
 
@@ -63,6 +64,10 @@ fn width((text, ctx): (&mut TextSystem, &ds::Ctx<'_>), d: &Decoration<'_>) -> f3
         Decoration::Badge { text: t, tone } => ds::Badge::new(t).tone(*tone).width(text, ctx),
         Decoration::Empty => 0.0,
         Decoration::Sign(_) => ctx.px(ds::CHANGE_BADGE),
+        Decoration::Icon { .. } => ctx.px(DECORATION_ICON),
+        Decoration::Busy => ctx.px(DECORATION_SPINNER),
+        Decoration::Ghost { .. } => ctx.px(ds::button_size::SMALL),
+        Decoration::Dot(_) => ctx.px(DECORATION_DOT),
         Decoration::Button { text: label, tone, .. } => {
             let spec = row_button(label, *tone, false);
             ds::button_width((text, ctx), &spec, ctx.px(ds::button_size::MEDIUM))
@@ -95,6 +100,38 @@ pub(super) fn decorate(
         let at = Rect::new(((right - w).round(), (mid - h / 2.0).round()), (w.round(), h));
         ds::button(pen, at, spec);
         return at;
+    }
+    if let Decoration::Icon { id, color } = d {
+        let side = ctx.px(DECORATION_ICON);
+        let at = Rect::new(((right - side).round(), (mid - side / 2.0).round()), (side, side));
+        ui_kit::draw_icon((&mut *pen.layer, pen.icons), (*id, at, *color));
+        return at;
+    }
+    if let Decoration::Ghost { icon, on, hovered, shown } = d {
+        let side = ctx.px(ds::button_size::SMALL);
+        let at = Rect::new(((right - side).round(), (mid - side / 2.0).round()), (side, side));
+        if *shown {
+            let mut spec = ds::ButtonSpec::new(ds::ButtonKind::Ghost)
+                .icon(icon)
+                .rest_tone(ds::Tone::Neutral)
+                .hovered(*hovered);
+            if *on {
+                spec = spec.tone(ds::Tone::Accent);
+            }
+            ds::button(pen, at, spec);
+        }
+        return at;
+    }
+    if let Decoration::Dot(color) = d {
+        let side = ctx.px(DECORATION_DOT);
+        let center = kernel::Point::new(right - side / 2.0, mid);
+        ds::dot((&mut *pen.layer, ctx), (center, DECORATION_DOT), *color);
+        return Rect::new((right - side, mid - side / 2.0), (side, side));
+    }
+    if *d == Decoration::Busy {
+        let loader = ds::Loader { size: DECORATION_SPINNER, ..ds::Loader::default() };
+        let side = ctx.px(DECORATION_SPINNER);
+        return ds::loader(pen, (right - side, mid), &loader);
     }
     if let Decoration::Sign(sign) = d {
         let side = ctx.px(ds::CHANGE_BADGE);
@@ -137,6 +174,14 @@ pub(super) fn tags(
 /// Where a row's tags go — after its text's end, before the decorations' start, on the line
 /// at its middle — and what's told of each one drawn (where, which).
 pub(super) type TagsAt<'f> = (((f32, f32), f32), &'f mut dyn FnMut(Rect, usize));
+
+/// An icon decoration's side (logical pixels): a service's state.
+const DECORATION_ICON: f32 = 14.0;
+/// A spinner decoration's diameter (logical pixels): a service starting, a little under an
+/// icon's side so its ring reads as light as the icons beside it.
+const DECORATION_SPINNER: f32 = 13.0;
+/// A dot decoration's diameter (logical pixels).
+const DECORATION_DOT: f32 = 6.0;
 
 /// The room between a row's text and its first tag (logical pixels).
 const TAG_GAP: f32 = 14.0;

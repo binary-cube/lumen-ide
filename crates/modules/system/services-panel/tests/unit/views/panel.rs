@@ -615,3 +615,77 @@ fn its_views_are_told_how_text_is_shown() {
         .collect();
     assert!(labels.contains(&unwrap), "wrapped: {labels:?}");
 }
+
+/// Where row `key` was drawn.
+fn row_rect(panel: &ServicesPanel, key: Key) -> kernel::Rect {
+    let i = panel.rows.iter().position(|r| r.key == key).expect("listed");
+    let drawn = panel.tree.0.list().drawn().iter();
+    drawn.into_iter().find(|(_, n)| *n == i).map(|(r, _)| *r).expect("drawn")
+}
+
+/// The rows by the mouse: a click chooses a node (its tabs), its chevron folds and opens it;
+/// a failed node's and an open transaction's marks say what they mean under the mouse.
+#[test]
+fn the_rows_answer_the_mouse_and_their_states_say_what_they_mean() {
+    let mut panel = panel();
+    panel.refresh();
+    let _ = painted(&mut panel);
+    let marks: Vec<kernel::Rect> =
+        panel.tree.0.list().decorations_drawn().iter().map(|(r, ..)| *r).collect();
+    assert_eq!(marks.len(), 2, "the transaction's badge and the failure's alert");
+    let tips: Vec<String> =
+        marks.iter().filter_map(|r| panel.state_tip(r.center())).map(|t| t.label).collect();
+    assert_eq!(tips, [i18n::t("services.tx_open"), i18n::t("services.failed")]);
+    let shop = Key::Node(sample::ID, sample::SHOP);
+    let row = row_rect(&panel, shop);
+    panel.press(row.center(), 1);
+    assert_eq!(panel.selected(), Some(shop));
+    let count = labels(&mut panel).len();
+    // Its chevron: past the padding, one level in.
+    let chevron = Point::new(row.min_x() + 14.0 + 16.0 + 6.0, row.center().y);
+    panel.press(chevron, 1);
+    assert!(labels(&mut panel).len() < count, "folded");
+    let _ = painted(&mut panel);
+    panel.press(chevron, 1);
+    assert_eq!(labels(&mut panel).len(), count, "open again");
+}
+
+/// Many rows: the wheel scrolls them, and their scrollbar held and dragged does too.
+#[test]
+fn the_rows_scroll_by_the_wheel_and_their_thumb() {
+    let mut panel = panel();
+    panel.refresh();
+    let mut text = text_layout::TextSystem::new();
+    let palette = ui_components::Palette::dark();
+    let icons = icons::Icons::builtin();
+    let mut short = |panel: &mut ServicesPanel| {
+        let mut scene = render_api::Scene::default();
+        panel.paint_panel(ViewerPaint {
+            bounds: kernel::Rect::new((0.0, 0.0), (900.0, 110.0)),
+            scale: 1.0,
+            text: &mut text,
+            scene: &mut scene,
+            palette: &palette,
+            icons: &icons,
+            focused: true,
+            waker: None,
+        });
+    };
+    short(&mut panel);
+    let over = Point::new(100.0, 90.0);
+    panel.hover(over);
+    assert!(panel.scroll(20.0), "the wheel");
+    assert!(panel.tree.0.list().offset() > 0.0);
+    short(&mut panel);
+    let lane = (0..300).rev().map(|x| Point::new(x as f32, panel.list.min_y() + 4.0));
+    let on_bar = lane.into_iter().find(|p| panel.tree.0.list().on_bar(*p)).expect("its bar");
+    panel.hover(on_bar);
+    assert_eq!(panel.cursor_at(on_bar), Some(ui_components::scrollbar::CURSOR), "its cursor");
+    panel.press(on_bar, 1);
+    let before = panel.tree.0.list().offset();
+    let below = Point::new(on_bar.x - 80.0, on_bar.y + 30.0);
+    panel.drag(below);
+    assert_eq!(panel.cursor_at(below), Some(ui_components::scrollbar::CURSOR), "held over rows");
+    panel.release();
+    assert!(panel.tree.0.list().offset() > before, "dragged down: the rows follow");
+}

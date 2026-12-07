@@ -926,3 +926,102 @@ fn rows_scrolled_by_their_owner_have_no_bar() {
     assert!(!(0..400).any(|x| list.on_bar(Point::new(x as f32, 10.0))), "no bar");
     assert!(list.content_height() > 400.0, "its rows' height told");
 }
+
+/// Rows with a state on their right: an icon and a spinner.
+struct States(icons::IconId);
+
+impl ListSource for States {
+    type Key = usize;
+    fn generation(&self) -> u64 {
+        1
+    }
+    fn len(&self) -> usize {
+        3
+    }
+    fn key(&self, i: usize) -> usize {
+        i
+    }
+    fn row(&self, i: usize) -> Row<'_> {
+        let state = match i {
+            0 => Decoration::Icon { id: self.0, color: Palette::dark().danger },
+            1 => Decoration::Busy,
+            _ => Decoration::Empty,
+        };
+        Row::new("service").decorations(&[state])
+    }
+}
+
+/// A state's icon and spinner are drawn on their rows' right, each found under the mouse
+/// (a tooltip's anchor); an empty one takes nothing.
+#[test]
+fn an_icon_and_a_spinner_are_a_row_s_decorations() {
+    let source = States(icons::Icons::builtin().id_or_file("circle-alert"));
+    let mut list = ListView::<usize>::default();
+    paint(&mut list, &source);
+    let drawn = list.decorations_drawn().to_vec();
+    assert_eq!(drawn.iter().map(|(_, n, _)| *n).collect::<Vec<_>>(), [0, 1]);
+    for (at, n, _) in drawn {
+        assert!(at.size.width > 0.0 && at.max_x() <= 300.0, "inside the row: {at:?}");
+        assert_eq!(list.decoration_at(at.center()).map(|(row, ..)| row), Some(n));
+    }
+}
+
+/// Rows with an icon's button (hidden on the first: its room kept), a dot, and a tint.
+struct StarRows;
+
+/// The tint of the second row.
+const TINT: kernel::Rgba = kernel::Rgba::new((0.9, 0.2, 0.1), 0.18);
+/// The dot before the second row's icon.
+const LEAD: kernel::Rgba = kernel::Rgba::new((0.1, 0.3, 0.9), 1.0);
+
+impl ListSource for StarRows {
+    type Key = usize;
+    fn generation(&self) -> u64 {
+        1
+    }
+    fn len(&self) -> usize {
+        2
+    }
+    fn key(&self, i: usize) -> usize {
+        i
+    }
+    fn row(&self, i: usize) -> Row<'_> {
+        let shown = i == 1;
+        let star = Decoration::Ghost { icon: "star", on: shown, hovered: false, shown };
+        let dot = Decoration::Dot(Palette::dark().accent);
+        let row = Row::new("session")
+            .icon(RowIcon::Folder { name: "file", color: Palette::dark().text_muted });
+        let row = row.lead_dot(shown.then_some(LEAD));
+        row.decorations(&[star, dot][..]).tint(shown.then_some(TINT))
+    }
+}
+
+/// An icon's button in one column on every row, found under the mouse, drawn only where
+/// shown; a dot beside it; a row's tint as its fill; a dot before its icon.
+#[test]
+fn an_icon_button_keeps_its_column_and_a_row_is_tinted() {
+    let palette = Palette::dark();
+    let ctx = crate::ds::Ctx::new(&palette, 1.0);
+    let icons = icons::Icons::builtin();
+    let mut text = TextSystem::new();
+    let mut scene = render_api::Scene::default();
+    let mut list = ListView::<usize>::default();
+    let mut pen =
+        crate::ds::ScenePen { scene: &mut scene, text: &mut text, icons: &icons, ds: &ctx };
+    list.paint(&mut pen, (Rect::new((0.0, 0.0), (300.0, 84.0)), &StarRows));
+    let buttons: Vec<Rect> =
+        list.decorations_drawn().iter().filter(|(.., k)| *k == 0).map(|(r, ..)| *r).collect();
+    assert_eq!(buttons.len(), 2, "the hidden one keeps its room");
+    assert_eq!(buttons[0].min_x(), buttons[1].min_x(), "in one column");
+    assert_eq!(list.decoration_at(buttons[0].center()).map(|(n, k, _)| (n, k)), Some((0, 0)));
+    let dots = list.decorations_drawn().iter().filter(|(.., k)| *k == 1).count();
+    assert_eq!(dots, 2);
+    let icon = list.icons_drawn().iter().find(|(_, n)| *n == 1).map(|(r, _)| *r);
+    let icon = icon.expect("the second row's icon drawn");
+    let quads: Vec<_> = scene.layers().iter().flat_map(|l| l.quads.iter()).collect();
+    assert!(quads.iter().any(|q| q.color == TINT), "the second row tinted");
+    let leads: Vec<_> = quads.iter().filter(|q| q.color == LEAD).collect();
+    assert_eq!(leads.len(), 1, "one dot, on the second row only");
+    assert!(leads[0].bounds.max_x() < icon.min_x(), "before its icon");
+    assert!(leads[0].bounds.min_y() > icon.min_y() - 4.0, "on its row");
+}

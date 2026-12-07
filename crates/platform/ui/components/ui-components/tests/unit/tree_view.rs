@@ -507,6 +507,8 @@ fn a_folder_folds_by_its_chevron_and_a_source_keeps_its_folds() {
 /// A source keeping its folds, its last folder (`prod`, nothing under it) holding two more.
 struct Last {
     open: bool,
+    /// Times it was listed again without a fold (a read, a letter typed), a row more each.
+    relisted: u64,
 }
 
 impl Last {
@@ -515,6 +517,8 @@ impl Last {
         if self.open {
             rows.extend([(5, 2, "shop"), (6, 3, "shop db"), (7, 2, "site")]);
         }
+        let more = (0..self.relisted).map(|n| (8 + n as u32, 0, "more"));
+        rows.extend(more);
         rows
     }
 }
@@ -522,7 +526,7 @@ impl Last {
 impl ListSource for Last {
     type Key = u32;
     fn generation(&self) -> u64 {
-        u64::from(self.open)
+        u64::from(self.open) + 2 * self.relisted
     }
     fn len(&self) -> usize {
         self.rows().len()
@@ -562,7 +566,7 @@ fn paint_last(tree: &mut TreeView<u32>, source: &Last) {
 /// go back under it closing, drawn while they move.
 #[test]
 fn the_last_folder_slides_both_ways() {
-    let mut source = Last { open: true };
+    let mut source = Last { open: true, relisted: 0 };
     let mut tree = TreeView::<u32>::default();
     paint_last(&mut tree, &source);
     let prod = Point::new(150.0, 3.0 * 28.0 + 14.0);
@@ -584,6 +588,25 @@ fn the_last_folder_slides_both_ways() {
     source.open = true;
     assert_eq!(tree.shown_len(&source), 7);
     assert!(tree.is_animating(), "opening slides");
+}
+
+/// A fold its owner declines (the folder stays as it was) leaves nothing behind: the rows
+/// listed again later don't slide, and no row it held passes by.
+#[test]
+fn a_fold_its_owner_declines_never_slides_later() {
+    let mut source = Last { open: true, relisted: 0 };
+    let mut tree = TreeView::<u32>::default();
+    paint_last(&mut tree, &source);
+    let prod = Point::new(150.0, 3.0 * 28.0 + 14.0);
+    assert_eq!(tree.click(prod, &source), Some(ListEvent::Toggled(4)));
+    // Declined: the folder stays open; something else lists the rows again.
+    source.relisted += 1;
+    assert_eq!(tree.shown_len(&source), 8);
+    assert!(!tree.is_animating(), "nothing folded: nothing slides");
+    assert!(tree.list().ghosts().is_empty(), "no row passes by");
+    source.relisted += 1;
+    assert_eq!(tree.shown_len(&source), 9);
+    assert!(!tree.is_animating(), "nor at the next listing");
 }
 
 /// A section whose title folds it (open while `open`), with an action on the title.

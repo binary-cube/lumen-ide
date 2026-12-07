@@ -15,9 +15,8 @@ use kernel::{EventBus, Point, ProjectId, Rect};
 use ui_components::control::Control;
 use ui_components::search_field::SearchField;
 use ui_components::{
-    EdgeScrollbar, Orientation, ProjectServices, ServiceId, ServiceProvider, ServiceTab,
-    ServicesContext, Splitter, SplitterStyle, ToolPanel, ToolPanelAction, Viewer, ViewerCursor,
-    ViewerKey,
+    Orientation, ProjectServices, ServiceId, ServiceProvider, ServiceTab, ServicesContext,
+    Splitter, SplitterStyle, ToolPanel, ToolPanelAction, Viewer, ViewerCursor, ViewerKey,
 };
 use ui_kit::ListFilter;
 
@@ -32,15 +31,13 @@ const SELECT_ALL: &str = "select_all";
 /// The window's id (its button, its menu, its commands' view).
 pub const TOOL: &str = workbench_model::SERVICES_TOOL;
 
-/// Logical pixels: the tree's width (by default, at least), a row, the indentation, the
-/// tree's inset, the filter field, where the rows start, the tabs' bar, the splitter's strip.
+/// Logical pixels: the tree's width (by default, at least), the tree's inset, the filter
+/// field, where the rows start, the tabs' bar, the splitter's strip.
 pub const TREE_WIDTH: f32 = 300.0;
 /// A view's link to another tab of its node: `service-tab:` and the tab's id in hex
 /// (`ServiceId::link`).
 pub const TAB_LINK: &str = ui_components::services::TAB_LINK;
 pub const TREE_MIN: f32 = 180.0;
-pub const ROW_HEIGHT: f32 = 28.0;
-pub const INDENT: f32 = 16.0;
 pub const PADDING: f32 = 12.0;
 pub const FIELD_TOP: f32 = 8.0;
 pub const FIELD_HEIGHT: f32 = 30.0;
@@ -68,7 +65,7 @@ pub(crate) enum TabHit {
 pub(crate) enum Hover {
     Field,
     Clear,
-    Row(usize),
+    Row(Key),
     Tab(TabHit),
 }
 
@@ -105,8 +102,14 @@ pub struct ServicesPanel {
     /// The contributors were asked for this project.
     opened: bool,
     pub(crate) rows: Vec<Row>,
+    /// One more each time the rows are made again (what the tree's work is kept by).
+    pub(crate) rows_generation: u64,
     /// The contributors' generations the rows were made from (with the filter, the folds).
     rows_of: Option<Vec<u64>>,
+    /// The rows as the shared tree shows them (chosen, hovered, scrolled, folds sliding).
+    pub(crate) tree: crate::views::rows::ServiceTree,
+    /// An open transaction's badge, per interface language.
+    pub(crate) tx_label: kernel::cache::Memo<String, String>,
     collapsed: HashSet<Key>,
     /// The filter (the app's search field: ×, ⌘A, a drag selecting), typed in while
     /// `typing` (its caret only then, never while a view has the keys).
@@ -116,8 +119,6 @@ pub struct ServicesPanel {
     selecting: bool,
     pub(crate) selected: Option<Key>,
     pub(crate) hover: Option<Hover>,
-    pub(crate) scroll: f32,
-    pub(crate) bar: EdgeScrollbar,
     /// The selected node's tabs, and what they were read for (the node, its generation).
     pub(crate) tabs: Vec<ServiceTab>,
     tabs_of: Option<(Key, u64)>,
@@ -178,15 +179,16 @@ impl ServicesPanel {
             contributors: Vec::new(),
             opened: false,
             rows: Vec::new(),
+            rows_generation: 0,
             rows_of: None,
+            tree: crate::views::rows::ServiceTree::default(),
+            tx_label: kernel::cache::Memo::default(),
             collapsed: HashSet::new(),
             filter: SearchField::new(),
             typing: false,
             selecting: false,
             selected: None,
             hover: None,
-            scroll: 0.0,
-            bar: EdgeScrollbar::default(),
             tabs: Vec::new(),
             tabs_of: None,
             active_tab: HashMap::new(),
@@ -254,7 +256,7 @@ impl ServicesPanel {
         self.selected = None;
         self.rows.clear();
         self.rows_of = None;
-        self.scroll = 0.0;
+        self.tree.0.list_mut().scroll_to(0.0);
         self.opened = false;
     }
 
@@ -304,6 +306,7 @@ impl ServicesPanel {
                 })
                 .collect();
             self.rows = tree::rows(&groups, &self.collapsed, &filter);
+            self.rows_generation = self.rows_generation.wrapping_add(1);
             self.rows_of = Some(generations);
             let gone = self.selected.is_some_and(|k| !self.exists(&k));
             if gone {
@@ -391,7 +394,7 @@ impl ServicesPanel {
             }
         }
         self.rows_of = None;
-        self.scroll = 0.0;
+        self.tree.0.list_mut().scroll_to(0.0);
     }
 
     pub fn expand_all(&mut self) {
@@ -413,32 +416,35 @@ impl ServicesPanel {
     /// The selection moved to row `i` (kept in view).
     pub(crate) fn select_index(&mut self, i: usize) {
         let Some(row) = self.rows.get(i) else { return };
-        if self.selected != Some(row.key) {
-            self.selected = Some(row.key);
+        self.select_key(row.key);
+        self.tree.0.list_mut().reveal(i);
+    }
+
+    /// Node `key` chosen: its tabs read when it's another one.
+    pub(crate) fn select_key(&mut self, key: Key) {
+        self.tree.0.list_mut().choose(key);
+        if self.selected != Some(key) {
+            self.selected = Some(key);
             self.tabs_of = None;
             self.refresh_tabs();
         }
-        let h = (ROW_HEIGHT * self.scale).round();
-        let top = i as f32 * h;
-        let view = self.list.size.height - (6.0 * self.scale).round();
-        // Not laid out yet (no height): only a row above is scrolled to.
-        self.scroll = if view > 0.0 {
-            ui_components::row_keys::scrolled_to((top, h), (self.scroll, view, f32::MAX))
-        } else {
-            self.scroll.min(top)
-        };
     }
 
-    fn selected_index(&self) -> Option<usize> {
-        let key = self.selected?;
-        self.rows.iter().position(|r| r.key == key)
+    /// The tree's source over the rows (no look: the keys and the mouse need none).
+    pub(crate) fn source(&self) -> crate::views::rows::ServiceRows<'_> {
+        crate::views::rows::ServiceRows {
+            rows: &self.rows,
+            generation: self.rows_generation,
+            look: None,
+            tx: "",
+        }
     }
 
-    /// A key on the rows (the shared `row_keys`): ↑ ↓ Home End Page Up / Down, → opens (or
-    /// goes in), ← closes (or goes up; filtering, every row shows open: up), ↵ activates; Esc
+    /// A key on the rows (the shared tree's): ↑ ↓ Home End Page Up / Down, → opens (or goes
+    /// in), ← closes (or goes up; filtering, every row shows open: up), ↵ activates; Esc
     /// empties the filter.
     fn row_key(&mut self, key: ViewerKey) -> bool {
-        use ui_components::row_keys::{self, At, Step};
+        use ui_components::list_view::ListEvent;
         if key == ViewerKey::Escape {
             if self.filter.text().is_empty() {
                 return false;
@@ -448,31 +454,41 @@ impl ServicesPanel {
             return true;
         }
         self.refresh();
-        let at = self.selected_index();
-        let page = ((self.list.size.height / (ROW_HEIGHT * self.scale)).floor() as usize).max(1);
+        if let Some(chosen) = self.selected {
+            self.tree.0.list_mut().choose(chosen);
+        }
+        // ↵: the node activated (its contributor's), else opened or folded.
+        if key == ViewerKey::Enter {
+            self.tree.0.list_mut().cursor_mut().take_keys();
+            if let Some(chosen) = self.selected {
+                self.activate(chosen);
+            }
+            return true;
+        }
         let filtering = !self.filter.text().trim().is_empty();
-        let Some(step) = row_keys::step(key, At { current: at, page }, &Shown(&self.rows)) else {
-            // At an end, on a leaf: taken all the same.
-            return row_keys::is_row_key(key);
+        let Self { tree, rows, rows_generation, .. } = self;
+        let source = crate::views::rows::ServiceRows {
+            rows,
+            generation: *rows_generation,
+            look: None,
+            tx: "",
         };
-        match step {
-            Step::Select(i) => self.select_index(i),
-            Step::Fold(i) if filtering => {
+        match tree.0.key(key, &source) {
+            Some(ListEvent::Chosen(k) | ListEvent::Opened(k)) => self.select_key(k),
+            // Filtering, every row shows open: ← goes up instead.
+            Some(ListEvent::Toggled(k)) if filtering => {
+                let Some(i) = self.rows.iter().position(|r| r.key == k) else { return true };
                 let depth = self.rows[i].depth;
-                // At the top level: taken all the same.
-                let Some(parent) = (0..i).rev().find(|&j| self.rows[j].depth < depth) else {
-                    return true;
-                };
-                self.select_index(parent);
+                if let Some(parent) = (0..i).rev().find(|&j| self.rows[j].depth < depth) {
+                    self.select_index(parent);
+                }
             }
-            Step::Unfold(i) | Step::Fold(i) => {
-                let key = self.rows[i].key;
-                self.toggle(key);
+            Some(ListEvent::Toggled(k)) => {
+                self.select_key(k);
+                self.toggle(k);
             }
-            Step::Open(i) => {
-                let key = self.rows[i].key;
-                self.activate(key);
-            }
+            // At an end, on a leaf: taken all the same.
+            _ => return ui_components::row_keys::is_row_key(key),
         }
         true
     }
@@ -480,7 +496,7 @@ impl ServicesPanel {
     /// The filter changed: the rows made again from the top.
     fn filtered(&mut self) {
         self.rows_of = None;
-        self.scroll = 0.0;
+        self.tree.0.list_mut().scroll_to(0.0);
     }
 
     /// Types `text` into the filter (tests, the rows' typing).
@@ -489,13 +505,13 @@ impl ServicesPanel {
         self.text_input(text);
     }
 
+    /// The row under `p`, as drawn last.
     pub(crate) fn row_at(&self, p: Point) -> Option<usize> {
         if !self.list.contains(p) {
             return None;
         }
-        let h = (ROW_HEIGHT * self.scale).round();
-        let list = ui_components::TreeList::new(h, self.rows.len());
-        list.row_at(p.y - self.list.min_y() + self.scroll - (6.0 * self.scale).round())
+        let key = self.tree.0.key_at(p, &self.source())?;
+        self.rows.iter().position(|r| r.key == key)
     }
 
     fn tab_hit(&self, p: Point) -> Option<TabHit> {
@@ -512,14 +528,8 @@ impl ServicesPanel {
         if let Some(hit) = self.tab_hit(p) {
             return Some(Hover::Tab(hit));
         }
-        self.row_at(p).map(Hover::Row)
-    }
-
-    fn on_chevron(&self, i: usize, p: Point) -> bool {
-        let Some(row) = self.rows.get(i) else { return false };
-        let x =
-            self.list.min_x() + ((PADDING + f32::from(row.depth) * INDENT) * self.scale).round();
-        row.expandable && p.x >= x - 4.0 * self.scale && p.x <= x + 16.0 * self.scale
+        let key = self.row_at(p).map(|i| self.rows[i].key);
+        key.map(Hover::Row)
     }
 
     /// The tree's width in physical pixels within `width`.
@@ -552,28 +562,6 @@ impl ServicesPanel {
     /// The mouse was last over the view (where the wheel goes).
     fn hover_in_view(&self) -> bool {
         self.last_pointer.is_some_and(|p| self.view_area.contains(p))
-    }
-}
-
-/// The rows shown, as the keys see them.
-struct Shown<'a>(&'a [super::tree::Row]);
-
-impl ui_components::row_keys::Rows for Shown<'_> {
-    fn len(&self) -> usize {
-        self.0.len()
-    }
-
-    fn depth(&self, i: usize) -> usize {
-        self.0.get(i).map_or(0, |r| usize::from(r.depth))
-    }
-
-    fn folder(&self, i: usize) -> Option<bool> {
-        let row = self.0.get(i)?;
-        row.expandable.then_some(row.expanded)
-    }
-
-    fn name(&self, i: usize) -> &str {
-        self.0.get(i).map_or("", |r| r.label.as_str())
     }
 }
 

@@ -108,9 +108,10 @@ pub struct TreeView<K> {
     field: Option<filter_field::FilterField>,
     /// Its area has the keyboard (the app's word at its paint).
     focused: bool,
-    /// The rows shown (their keys) before a fold its source does itself (`TreeSource::open`):
-    /// the rows it lists next are its rows again, so the fold slides from these.
-    fold_from: Option<Vec<K>>,
+    /// A fold its source does itself (`TreeSource::open`): the folder, whether it was open,
+    /// and the rows shown (their keys) before; the rows it lists next slide from these, once
+    /// the folder is listed the other way (an owner may decline the fold).
+    fold_from: Option<SourceFold<K>>,
     /// The rows the folder closing by its source held, kept to slide back under it.
     closing: Vec<Ghost<K>>,
 }
@@ -255,6 +256,11 @@ impl<K: Clone + Eq + Hash> TreeView<K> {
         let folded_only = !relisted && !std::mem::take(&mut self.sudden);
         // A fold its source did: the rows before it, by key (their places moved).
         let fold_from = if relisted { self.fold_from.take() } else { None };
+        // Relisted with the folder as it was: the owner declined the fold, nothing slides.
+        let fold_from = fold_from.filter(|f| source_folded(source, f));
+        if fold_from.is_none() && relisted {
+            self.closing.clear();
+        }
         self.built = Some(stamp);
         std::mem::swap(&mut self.shown, &mut self.before);
         self.shown.clear();
@@ -267,9 +273,9 @@ impl<K: Clone + Eq + Hash> TreeView<K> {
         let now = kernel::time::now();
         let closing = std::mem::take(&mut self.closing);
         let (unfold, ghosts) = match fold_from {
-            Some(keys) => {
+            Some(fold) => {
                 let shown: Vec<K> = self.shown.iter().map(|&i| source.key(i)).collect();
-                (Unfold::between(&keys, &shown, now), closing)
+                (Unfold::between(&fold.rows, &shown, now), closing)
             }
             None => {
                 let unfold =
@@ -468,6 +474,12 @@ impl<K: Clone + Eq + Hash> TreeView<K> {
         self.paint_nothing(pen, rows);
     }
 
+    /// The node under `p`, as drawn last: its place in its source (an owner looking up its
+    /// own row without comparing keys).
+    pub fn node_at(&self, p: Point) -> Option<usize> {
+        self.shown.get(self.list.shown_at(p)?).copied()
+    }
+
     /// The node under `p`, as drawn last.
     pub fn key_at<S: TreeSource<Key = K> + ?Sized>(&self, p: Point, source: &S) -> Option<K> {
         let n = self.list.shown_at(p)?;
@@ -540,7 +552,8 @@ impl<K: Clone + Eq + Hash> TreeView<K> {
         let Some(at) = self.shown.iter().position(|&i| source.is_key(i, key)) else { return };
         let i = self.shown[at];
         let Some(open) = source.open(i) else { return };
-        self.fold_from = Some(self.shown.iter().map(|&j| source.key(j)).collect());
+        let rows = self.shown.iter().map(|&j| source.key(j)).collect();
+        self.fold_from = Some(SourceFold { folder: key.clone(), open, rows });
         // Closing: the rows it holds, kept (the source lists them no more) to slide back.
         let depth = source.depth(i);
         self.closing = match open {
@@ -570,6 +583,22 @@ impl<K: Clone + Eq + Hash> TreeView<K> {
             self.toggle(key.clone());
         }
     }
+}
+
+/// A fold its source does itself, waiting for the source to list it.
+#[derive(Debug)]
+struct SourceFold<K> {
+    folder: K,
+    /// Whether the folder was open before.
+    open: bool,
+    /// The rows shown before (their keys).
+    rows: Vec<K>,
+}
+
+/// Whether the source now lists `fold`'s folder the other way (gone counts: it moved).
+fn source_folded<K, S: TreeSource<Key = K> + ?Sized>(source: &S, fold: &SourceFold<K>) -> bool {
+    let at = (0..source.len()).find(|&i| source.is_key(i, &fold.folder));
+    at.and_then(|i| source.open(i)).is_none_or(|open| open != fold.open)
 }
 
 #[cfg(test)]

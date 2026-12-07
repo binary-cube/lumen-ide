@@ -43,6 +43,10 @@ enum Decorated {
     Tinted { text: String, color: Rgba },
     Sign(crate::ds::Sign),
     Button { text: String, tone: Tone, hovered: bool },
+    Icon { id: IconId, color: Rgba },
+    Ghost { icon: String, on: bool, hovered: bool, shown: bool },
+    Dot(Rgba),
+    Busy,
     Empty,
 }
 
@@ -57,6 +61,8 @@ struct Look {
     flag: Option<Rgba>,
     color: Option<Rgba>,
     icon_dot: Option<Rgba>,
+    lead_dot: Option<Rgba>,
+    tint: Option<Rgba>,
     check: Option<bool>,
     dimmed: bool,
     cut: LabelCut,
@@ -91,6 +97,8 @@ impl<K> Ghost<K> {
             flag: row.flag,
             color: row.color,
             icon_dot: row.icon_dot,
+            lead_dot: row.lead_dot,
+            tint: row.tint,
             check: row.check,
             dimmed: row.dimmed,
             cut: row.cut,
@@ -147,6 +155,8 @@ impl<K> Ghost<K> {
             .flag(look.flag)
             .color(look.color)
             .icon_dot(look.icon_dot)
+            .lead_dot(look.lead_dot)
+            .tint(look.tint)
             .check(look.check)
             .dimmed(look.dimmed)
             .cut(look.cut)
@@ -178,6 +188,12 @@ fn kept(decorations: &Decorations<'_>) -> Vec<Decorated> {
             Decoration::Button { text, tone, hovered } => {
                 Decorated::Button { text: text.into(), tone, hovered }
             }
+            Decoration::Icon { id, color } => Decorated::Icon { id, color },
+            Decoration::Ghost { icon, on, hovered, shown } => {
+                Decorated::Ghost { icon: icon.into(), on, hovered, shown }
+            }
+            Decoration::Dot(color) => Decorated::Dot(color),
+            Decoration::Busy => Decorated::Busy,
             Decoration::Empty => Decorated::Empty,
         })
         .collect()
@@ -196,6 +212,12 @@ fn lent(kept: &[Decorated]) -> Decorations<'_> {
             Decorated::Button { text, tone, hovered } => {
                 Decoration::Button { text, tone: *tone, hovered: *hovered }
             }
+            Decorated::Icon { id, color } => Decoration::Icon { id: *id, color: *color },
+            Decorated::Ghost { icon, on, hovered, shown } => {
+                Decoration::Ghost { icon, on: *on, hovered: *hovered, shown: *shown }
+            }
+            Decorated::Dot(color) => Decoration::Dot(*color),
+            Decorated::Busy => Decoration::Busy,
             Decorated::Empty => Decoration::Empty,
         };
     }

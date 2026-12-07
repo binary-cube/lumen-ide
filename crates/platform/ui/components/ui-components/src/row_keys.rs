@@ -289,6 +289,12 @@ impl<K: PartialEq> Cursor<K> {
         self.hand_over = true;
     }
 
+    /// The row opened gave nothing the keyboard (more rows read, nothing there to open): its
+    /// area keeps it, whatever [`Self::hand_over`] said.
+    pub fn keep_keys(&mut self) {
+        self.hand_over = false;
+    }
+
     /// After its action, whether its area keeps the keyboard (its `keeps_keyboard`): not once
     /// after [`Self::hand_over`].
     pub fn keeps_keyboard(&mut self) -> bool {

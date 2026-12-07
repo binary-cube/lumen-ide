@@ -59,7 +59,11 @@ a fixed title is a header row (see [list-view](list-view.md)).
 - `click_with((p, mods), source)`: a click its owner routes itself, ⌘ / ⇧ choosing more rows (`ListLook::multi`) — the project tree's panel, with its own search and drag of entries.
 - **The keys of rows a view routes itself**: a view whose clicks are its own hits gives the rows the keyboard with the part `control::RowsLane` — focused when a row is clicked (the row chosen: `list_mut().choose(key)`), it takes ↑ ↓, Home / End, Page Up / Down, → ←, ↵ and letters, and the view hands them to `key` / `typed`; so they never go to a field or a list beside (the Git window's places, the log's branches). `RowsLane::new(&mut asked)` is a tree's lane (`RowsAsked::Key(key, reach)`, `Text`); a `LaneLook` adds what other rows need — `keeps_tab` (Tab written down for the view), `flat` (→ / ← left to the others), `any_text` (a space too: the commit screen's lists, a space staging the file).
 - `folding(key, source)`: a folder its owner folds by its own routing (a click it took
-  itself), its source keeping the folds — the rows slide all the same.
+  itself), its source keeping the folds — the rows slide all the same. A fold the owner
+  declines (it lists the folder as it was: searching, every folder shows open) slides
+  nothing, then or at a later listing.
+- `node_at(p)`: the node under `p` as its place in the source (an owner finding its own row
+  without comparing keys); `key_at(p)` its key.
 - `press` / `drag` / `release` as the list's (a drop, a click folding); the field first when
   it has one.
 

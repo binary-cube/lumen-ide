@@ -182,10 +182,10 @@ gate-ul pasului ei și o verificare în aplicație.
 | 6 | `changed_files` (Git: commit, fișiere schimbate; cerut 2026-12-06: „sa avem search-urile / filtrarile”) | TreeView configurat: căutarea fișierelor (`SearchField` + filtrul arborelui), numărul de fișiere al folderului ca detaliu, semnul stării la dreapta, strânge / desfă tot | trecută (116j), de încercat de utilizator |
 | 6″ | Git: locurile ferestrei de commit (Workspace: File status / History / Search, BRANCHES cu foldere, TAGS; cerut 2026-12-06) | TreeView (secțiuni, foldere, rândul în vigoare aprins) | trecută (116h), de încercat de utilizator |
 | 6′ | Git: listele cu bife ale commit-ului (Staged / Unstaged files) | ListView cu bifă pe rând (`Row::check`, bifa titlului pentru toată lista) | trecută (116k), de încercat de utilizator |
-| 7 | Sesiunile agenților | TreeView | — |
+| 7 | Sesiunile agenților | TreeView (steaua și „⋮” ca butoane în rând, memoria și luna terminalului, rândul colorat de etichetă) | trecută (116r), de încercat |
 | 8 | Structure | TreeView (litera felului, eticheta în fontul de cod, derulat cu secțiunile de deasupra) | trecută (116p), de încercat |
 | 9 | HTTP: arborele cererilor | TreeView | — |
-| 10 | Services | TreeView | — |
+| 10 | Services | TreeView (starea serviciului ca decorație: spinner, alertă, insigna tranzacției) | trecută (116q), de încercat |
 | 11 | Mărimea folderelor | TreeView (bare de mărime ca decorator) | — |
 | 12 | Proiecte la distanță: folderele | TreeView (încărcare la cerere) | — |
 | 13 | Rezultatele căutării | TreeView (grupuri, potriviri) | — |
@@ -733,6 +733,57 @@ gate-ul pasului ei și o verificare în aplicație.
     început. Componenta spune unde se vede un rând printre cele arătate (`TreeView::place`:
     rândul luminat, la care panoul derulează). Test: strânsă de săgeată, de taste, ↵, ținută la
     refacere, deschisă de cursor.
+
+- **116q — Services pe `TreeView`** (cerut 2026-12-06: „da, e ok, go”).
+  - **Făcut:** arborele ferestrei Services (grupurile contribuitorilor, nodurile lor) e un
+    `TreeView` (`views/rows.rs`): iconița nodului în accent sau în culoarea lui, cu marca ei
+    pe marginea rândului; grupurile și nodurile de sus îngroșate, grupurile stinse; detaliul
+    după nume; starea la dreapta ca decorație — un spinner cât rulează (`Decoration::Busy`,
+    nou), alerta în culoarea pericolului când a eșuat (`Decoration::Icon`, nou), insigna
+    tranzacției deschise —, fiecare cu tooltip-ul ei (`decoration_at`). Rândurile, filtrul și
+    strângerile rămân ale panoului (le listează filtrate și strânse); arborele le arată, le
+    derulează (rotița, bara trasă), le alege la clic, strânge din săgeată, activează la dublu
+    clic, și le duce tastele (↑ ↓, Home / End, pagini, → / ←; filtrând, ← urcă la părinte; ↵
+    activează nodul sau îl strânge). Panoul nu mai desenează rânduri, bară sau ghidaje de mână
+    (`TreeList`, `on_chevron`, `Shown` scoase). Teste: clicul alege, săgeata strânge și
+    deschide, tooltip-urile stărilor; rotița și bara trasă; în componentă, iconița și
+    spinnerul ca decorații. După review: bara își ține cursorul sub mouse și trasă peste
+    rânduri; în arbore, o strângere pe care panoul o refuză (← filtrând) nu mai lasă o
+    alunecare pentru următoarea listare (`SourceFold`: alunecă doar dacă folderul chiar s-a
+    strâns / deschis; test).
+  - **Lăsat:** geometria e a listei comune (eticheta după locul săgeții, rândul ales gri, al
+    listei). Selecția multiplă din analiză nu exista în panou (un singur nod ales): nu e
+    adăugată.
+
+- **116r — Sesiunile agenților pe `TreeView`** (cerut 2026-12-06: „hai cu zona 7”).
+  - **Făcut:** lista sesiunilor e un `TreeView` (`panel/rows.rs`): favoritele dispărute (steaua
+    lor le scoate, „nu mai există” în culoarea avertismentului), folderele (iconița, numele, câte
+    sesiuni țin), sesiunile (un punct înaintea iconiței cât e necitită, `Row::lead_dot`, nou;
+    iconița agentului, titlul, stins când e gata; rândul colorat de eticheta lui, `Row::tint`, nou) și „Show more…” ca rând
+    de sine (clic sau ↵ citesc mai multe). La dreapta, în coloane aliniate: vârsta (sub mouse,
+    „⋮” în locul ei), steaua (`Decoration::Ghost`, nou: un buton-iconiță care își ține locul
+    și ascuns, deci titlurile nu se mișcă), pioneza, memoria terminalului sau luna lui, punctul
+    verde cât programul rulează (`Decoration::Dot`, nou), fiecare cu tooltip-ul ei. Arborele
+    derulează (bara ascunsă în repaus), duce tastele (↑ ↓, Home / End, pagini, → / ←, ↵),
+    trage o sesiune într-un folder sau afară din el, iar redenumirea se face în câmpul lui
+    din rând (tastele și comenzile trec tot prin câmpul panoului). Vârstele se spun din nou
+    doar la jumătate de minut sau când se schimbă rândurile; memoriile se scriu o dată pe
+    valoare. Panoul nu mai desenează rânduri, bară, stele sau trageri de mână (`RowDrag`,
+    `stars`, `holds`, `more_button`, `more_rect`, `drop_on` scoase). Teste: steaua în aceeași
+    coloană pe toate rândurile; „⋮” la mouse; trasul în folder (ținta lui aprinsă) și afară;
+    „Show more…”; punctul de necitit și rândul colorat; în componentă, butonul-iconiță ascuns
+    care își ține coloana, punctul, rândul colorat. După review: ↵ pe „Show more…” sau pe o
+    favorită dispărută lasă tastatura rândurilor (`Cursor::keep_keys`, nou); doar rândurile
+    din vedere (plus 16 de fiecare parte, pentru cele care alunecă) își cer starea
+    terminalului, fiecare cerere luând lacătul urmăritorului; memoriile scrise, pline, păstrează
+    doar ce e pe ecran; rândul de sub mouse se ia direct din locul lui în arbore
+    (`TreeView::node_at`, nou), iar „⋮” se aprinde de la prima mișcare; „⋮” rămâne neutru sub
+    mouse, ca înainte (`Decoration::Ghost` ia accentul doar din `on`). Teste pentru fiecare.
+  - **Lăsat:** geometria e a listei comune (eticheta după locul săgeții, rândul ales al
+    listei). Un folder se
+    deschide / închide la eliberarea clicului (nu la apăsare), ca în celelalte arbori. Pioneza
+    are coloana ei: când o sesiune e fixată, memoria celorlalte stă cu o coloană mai la
+    stânga.
 
 - **116a–c se fac pe zona de test** (fereastra de diagrame): componenta crește acolo, pas cu
   pas, încercată de utilizator după fiecare; abia când e bună acolo trece mai departe.

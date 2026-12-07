@@ -1,3 +1,4 @@
+use super::keys::RowId;
 use super::*;
 use crate::favorites::Label;
 use ui_components::{KeyReach, ToolPanel, ViewMenuEntry, ViewerCursor, ViewerKey};
@@ -72,7 +73,8 @@ fn a_session_is_taken_up_again_in_a_terminal_tab() {
         Some(ToolPanelAction::View(ViewerAction::Ask(asked))) => format!("{asked:?}"),
         other => panic!("not a request: {other:?}"),
     };
-    assert!(panel.click(Point::new(50.0, 10.0)).is_none(), "opened on letting go");
+    let row = at(&mut panel, 0);
+    assert!(panel.click(row).is_none(), "opened on letting go");
     assert!(panel.release());
     let text = asked(panel.take_action());
     assert!(text.contains("--resume") && text.contains("\"a\""), "{text}");
@@ -99,11 +101,12 @@ fn a_session_opens_as_a_conversation_from_its_menu() {
         Some(ToolPanelAction::View(ViewerAction::Ask(asked))) => format!("{asked:?}"),
         other => panic!("not a request: {other:?}"),
     };
-    panel.click(Point::new(50.0, 10.0));
+    let row = at(&mut panel, 0);
+    panel.click(row);
     panel.release();
     let text = asked(panel.take_action());
     assert!(text.starts_with("RunInTerminal") && text.contains("--resume"), "{text}");
-    let menu = panel.menu_at(Point::new(50.0, 10.0)).unwrap();
+    let menu = panel.menu_at(row).unwrap();
     let ids: Vec<&str> = menu
         .iter()
         .filter_map(|e| match e {
@@ -157,16 +160,39 @@ fn favorites_come_first() {
     crate::favorites::toggle((project, "fake", "c"), "session c");
     crate::favorites::toggle((project, "fake", "gone"), "Old work");
     crate::favorites::seen(project, &[("fake", "a"), ("fake", "b"), ("fake", "c")]);
-    panel.filter();
+    rows_drawn(&mut panel);
     assert_eq!(panel.missing.len(), 1, "the one gone, first");
     assert_eq!(panel.shown, [2, 0, 1], "the favorite first, then the rest");
     // Row 0: the missing one (no session); row 1: "c".
-    let row = |n: f32| Point::new(50.0, n * ROW + 5.0);
-    assert_eq!(panel.row_at(row(0.0)), None);
-    assert_eq!(panel.missing_at(row(0.0)), Some(0));
-    assert_eq!(panel.row_at(row(1.0)), Some(2));
+    assert_eq!(
+        {
+            let p = at(&mut panel, 0);
+            panel.row_at(p)
+        },
+        None
+    );
+    assert_eq!(
+        {
+            let p = at(&mut panel, 0);
+            panel.missing_at(p)
+        },
+        Some(0)
+    );
+    assert_eq!(
+        {
+            let p = at(&mut panel, 1);
+            panel.row_at(p)
+        },
+        Some(2)
+    );
     // Its menu takes "a" in.
-    assert!(panel.menu_at(row(2.0)).is_some());
+    assert!(
+        {
+            let p = at(&mut panel, 2);
+            panel.menu_at(p)
+        }
+        .is_some()
+    );
     assert!(panel.menu_command(FAVORITE));
     panel.filter();
     assert_eq!(panel.shown, [0, 2, 1], "both favorites first, in the read's order");
@@ -212,12 +238,12 @@ fn its_search_is_the_app_s_field_with_one_focus() {
     panel.finish_rename();
     // × empties it and the list is searched again.
     painted(&mut panel, 300.0, 400.0);
-    panel.hovered = Some(0);
+    panel.pointer.row = panel.row_id(0);
     let clear = Point::new(field.max_x() - 17.0, field.min_y() + field.size.height / 2.0);
     assert_eq!(panel.cursor_at(clear), Some(ViewerCursor::Pointer), "× is a hand");
     assert!(panel.click(clear).is_none());
     assert_eq!(panel.query.text(), "");
-    assert_eq!(panel.hovered, None, "searched again");
+    assert_eq!(panel.pointer.row, None, "searched again");
     panel.filter();
     assert_eq!(panel.shown.len(), 2);
 }
@@ -232,13 +258,17 @@ fn a_row_s_star_and_the_favorites_filter() {
     panel.sessions = vec![session("a", 3), session("b", 2)];
     panel.read_at = Some(Instant::now());
     panel.list = Rect::new((0.0, 0.0), (300.0, 400.0));
-    panel.filter();
+    rows_drawn(&mut panel);
     // The stars as the rows were drawn: one per row, in one column.
-    let star = |row: f32| Rect::new((240.0, row * ROW + 4.0), (24.0, 24.0));
-    panel.stars = vec![(star(0.0), Star::Session(0)), (star(1.0), Star::Session(1))];
-    let on = |row: f32| Point::new(250.0, row * ROW + 14.0);
-    assert_eq!(panel.tooltip_at(on(1.0)).map(|t| t.label), Some(t("agents.favorite")));
-    assert!(panel.click(on(1.0)).is_none(), "nothing opened");
+    let on = |panel: &mut SessionsPanel, n| {
+        rows_drawn(panel);
+        decoration(panel, (n, rows::STAR)).center()
+    };
+    let star = on(&mut panel, 1);
+    assert_eq!(star.x, on(&mut panel, 0).x, "in one column");
+    assert_eq!(panel.tooltip_at(star).map(|t| t.label), Some(t("agents.favorite")));
+    assert!(panel.click(star).is_none(), "nothing opened");
+    assert!(!panel.release() || panel.take_action().is_none());
     panel.filter();
     assert_eq!(panel.shown, [1, 0], "now a favorite: first");
     // Only the favorites.
@@ -246,9 +276,9 @@ fn a_row_s_star_and_the_favorites_filter() {
     panel.filter();
     assert_eq!(panel.shown, [1]);
     assert!(panel.header().unwrap().iter().any(|b| b.icon == crate::FAVORITE_ON_ICON));
-    panel.stars = vec![(star(0.0), Star::Session(1))];
-    assert_eq!(panel.tooltip_at(on(0.0)).map(|t| t.label), Some(t("agents.unfavorite")));
-    assert!(panel.click(on(0.0)).is_none());
+    let star = on(&mut panel, 0);
+    assert_eq!(panel.tooltip_at(star).map(|t| t.label), Some(t("agents.unfavorite")));
+    assert!(panel.click(star).is_none());
     panel.filter();
     assert!(panel.shown.is_empty(), "taken off: none left to list");
 }
@@ -264,7 +294,42 @@ pub(super) fn listed(sessions: Vec<AgentSession>) -> SessionsPanel {
     panel.read_at = Some(Instant::now());
     panel.list = Rect::new((0.0, 0.0), (300.0, 400.0));
     panel.filter();
+    rows_drawn(&mut panel);
     panel
+}
+
+/// Row `n` drawn again where it is now: a point on its label.
+pub(super) fn at(panel: &mut SessionsPanel, n: usize) -> Point {
+    rows_drawn(panel);
+    let drawn = panel.tree.0.list().drawn().iter();
+    let (rect, _) = drawn.into_iter().find(|(_, m)| *m == n).expect("drawn");
+    Point::new(rect.min_x() + 80.0, rect.center().y)
+}
+
+/// Where row `n`'s decoration `k` was drawn last.
+fn decoration(panel: &SessionsPanel, (n, k): (usize, usize)) -> Rect {
+    let drawn = panel.tree.0.list().decorations_drawn().iter();
+    drawn.into_iter().find(|(_, m, j)| (*m, *j) == (n, k)).map(|(r, ..)| *r).expect("drawn")
+}
+
+/// The rows drawn in the panel's list as it is (where a row is, under the mouse, is where
+/// it was drawn).
+pub(super) fn rows_drawn(panel: &mut SessionsPanel) {
+    panel.filter();
+    let (palette, icons) = (ui_components::Palette::dark(), icons::Icons::builtin());
+    let (mut text, mut scene) = (text_layout::TextSystem::new(), render_api::Scene::default());
+    let ds = ui_components::ds::Ctx::new(&palette, 1.0);
+    let mut ctx = ui_components::ViewerPaint {
+        bounds: panel.list,
+        scale: 1.0,
+        text: &mut text,
+        scene: &mut scene,
+        palette: &palette,
+        icons: &icons,
+        focused: true,
+        waker: None,
+    };
+    panel.paint_rows(&mut ctx, &ds);
 }
 
 /// The row under the mouse shows its "⋮" (in its age's place): a click opens its menu under
@@ -272,10 +337,12 @@ pub(super) fn listed(sessions: Vec<AgentSession>) -> SessionsPanel {
 #[test]
 fn a_row_s_more_button_opens_its_menu() {
     let mut panel = listed(vec![session("a", 3)]);
-    let button = Rect::new((270.0, 4.0), (22.0, 22.0));
-    panel.more_button = Some((button, 0));
-    let on = Point::new(280.0, 14.0);
-    assert!(panel.hover(on) && panel.hover_more);
+    let row = at(&mut panel, 0);
+    assert!(panel.hover(row), "its row under the mouse");
+    rows_drawn(&mut panel);
+    let button = decoration(&panel, (0, rows::AGE));
+    let on = button.center();
+    assert!(panel.hover(on) && panel.pointer.more);
     assert_eq!(panel.tooltip_at(on).map(|t| t.label), Some(t("agents.more_actions")));
     match panel.click(on) {
         Some(ToolPanelAction::MenuUnder { anchor, entries }) => {
@@ -288,26 +355,54 @@ fn a_row_s_more_button_opens_its_menu() {
     }
 }
 
+/// The mouse going straight from a row onto another's "⋮" lights it at once (the hover knows
+/// the row it's on before the row is drawn hovered).
+#[test]
+fn the_more_button_lights_on_the_first_move() {
+    let mut panel = listed(vec![session("a", 3), session("b", 2)]);
+    let row = at(&mut panel, 0);
+    assert!(panel.hover(row));
+    rows_drawn(&mut panel);
+    let age = decoration(&panel, (1, rows::AGE)).center();
+    assert!(panel.hover(age));
+    assert!(panel.pointer.more, "lit on the first move");
+}
+
 /// Marked done: after the others, dimmed; unread: cleared once it's opened; a color label
 /// chosen, then back to none — each kept for the project.
 #[test]
 fn a_session_is_marked_from_its_menu() {
     let mut panel = listed(vec![session("a", 3), session("b", 2)]);
     let project = panel.project.unwrap();
-    let row = |n: f32| Point::new(50.0, n * ROW + 5.0);
-    panel.menu_at(row(0.0)).unwrap();
+    {
+        let p = at(&mut panel, 0);
+        panel.menu_at(p)
+    }
+    .unwrap();
     assert!(panel.menu_command(DONE));
     panel.filter();
     assert_eq!(panel.shown, [1, 0], "done: after the others");
-    panel.menu_at(row(1.0)).unwrap();
+    {
+        let p = at(&mut panel, 1);
+        panel.menu_at(p)
+    }
+    .unwrap();
     assert!(panel.menu_command(&format!("{LABEL}green")));
-    panel.menu_at(row(1.0)).unwrap();
+    {
+        let p = at(&mut panel, 1);
+        panel.menu_at(p)
+    }
+    .unwrap();
     assert!(panel.menu_command(UNREAD));
     panel.filter();
     let mark = panel.marked[0].clone().unwrap();
     assert!(mark.done && mark.unread && mark.label == Some(Label::Green));
     // Its menu says how it stands: the label checked, "not done", "read".
-    let menu = panel.menu_at(row(1.0)).unwrap();
+    let menu = {
+        let p = at(&mut panel, 1);
+        panel.menu_at(p)
+    }
+    .unwrap();
     let labels = menu.iter().find_map(|e| match e {
         ViewMenuEntry::Submenu { entries, .. } if entries.len() > 4 => Some(entries.clone()),
         _ => None,
@@ -321,9 +416,17 @@ fn a_session_is_marked_from_its_menu() {
     panel.resume(0, true);
     panel.filter();
     assert!(!panel.marked[0].as_ref().unwrap().unread);
-    panel.menu_at(row(1.0)).unwrap();
+    {
+        let p = at(&mut panel, 1);
+        panel.menu_at(p)
+    }
+    .unwrap();
     assert!(panel.menu_command(LABEL));
-    panel.menu_at(row(1.0)).unwrap();
+    {
+        let p = at(&mut panel, 1);
+        panel.menu_at(p)
+    }
+    .unwrap();
     assert!(panel.menu_command(DONE));
     panel.filter();
     assert!(crate::favorites::marks(project).is_empty(), "nothing marked: not kept");
@@ -334,7 +437,8 @@ fn a_session_is_marked_from_its_menu() {
 #[test]
 fn a_session_is_renamed_in_its_row() {
     let mut panel = listed(vec![session("a", 3)]);
-    let menu = panel.menu_at(Point::new(50.0, 5.0)).unwrap();
+    let row = at(&mut panel, 0);
+    let menu = panel.menu_at(row).unwrap();
     let rename = menu.iter().find_map(|e| match e {
         ViewMenuEntry::Item { id, look, .. } if id == RENAME => Some(*look),
         _ => None,
@@ -416,12 +520,19 @@ fn a_pinned_session_comes_first() {
     crate::favorites::toggle((project, "fake", "b"), "session b");
     panel.filter();
     assert_eq!(panel.shown, [1, 0, 2], "the favorite first");
-    let row = |n: f32| Point::new(50.0, n * ROW + 5.0);
-    panel.menu_at(row(2.0)).unwrap();
+    {
+        let p = at(&mut panel, 2);
+        panel.menu_at(p)
+    }
+    .unwrap();
     assert!(panel.menu_command(PIN));
     panel.filter();
     assert_eq!(panel.shown, [2, 1, 0], "pinned: above the favorite");
-    let menu = panel.menu_at(row(0.0)).unwrap();
+    let menu = {
+        let p = at(&mut panel, 0);
+        panel.menu_at(p)
+    }
+    .unwrap();
     assert!(menu.iter().any(|e| matches!(e, ViewMenuEntry::Item { id, label, .. }
         if id == PIN && *label == t("agents.unpin"))));
     assert!(panel.menu_command(PIN));
@@ -437,12 +548,16 @@ fn a_pinned_session_comes_first() {
 fn folders_group_the_sessions() {
     let mut panel = listed(vec![session("a", 3), session("b", 2), session("c", 1)]);
     let project = panel.project.unwrap();
-    panel.row_h = ROW;
-    let row = |n: f32| Point::new(50.0, n * ROW + 5.0);
     // "c" moved into a new folder from its menu: the folder named in its row.
-    panel.menu_at(row(2.0)).unwrap();
+    {
+        let p = at(&mut panel, 2);
+        panel.menu_at(p)
+    }
+    .unwrap();
     assert!(panel.menu_command(MOVE_NEW));
     assert!(panel.renaming.is_some(), "the new folder named in place");
+    rows_drawn(&mut panel);
+    assert!(panel.tree.0.list().editing_at().is_some(), "its field in its row");
     panel.text_input("Bugs");
     assert!(panel.edit_key_with(ViewerKey::Enter, KeyReach::default()));
     panel.shown_for = None;
@@ -459,29 +574,65 @@ fn folders_group_the_sessions() {
     );
     assert_eq!(panel.folder_counts, [1]);
     // Closed by a click: its sessions hidden.
-    assert!(panel.click(row(0.0)).is_none());
+    assert!(
+        {
+            let p = at(&mut panel, 0);
+            panel.click(p)
+        }
+        .is_none()
+    );
+    assert!(panel.release());
     panel.filter();
     assert_eq!(panel.rows.len(), 3);
-    assert!(panel.click(row(0.0)).is_none());
+    assert!(
+        {
+            let p = at(&mut panel, 0);
+            panel.click(p)
+        }
+        .is_none()
+    );
+    assert!(panel.release());
     panel.filter();
     // "a" dragged onto the folder: into it, nothing opened.
-    panel.click(row(2.0));
-    assert!(panel.drag(row(1.0)));
-    assert!(panel.drag(row(0.0)));
-    assert_eq!(panel.drop_on, Some(DropOn::Folder(panel.folders[0].id.clone())));
+    {
+        let p = at(&mut panel, 2);
+        panel.click(p)
+    };
+    assert!({
+        let p = at(&mut panel, 1);
+        panel.drag(p)
+    });
+    assert!({
+        let p = at(&mut panel, 0);
+        panel.drag(p)
+    });
+    let folder = RowId::Folder(panel.folders[0].id.clone());
+    assert_eq!(panel.tree.0.list().drop_target(), Some(&folder));
     assert!(panel.release());
     assert!(panel.take_action().is_none(), "dragged: not opened");
     panel.filter();
     assert_eq!(panel.folder_counts, [2]);
     // Dropped on a session in the folder: it stays in it.
-    panel.click(row(1.0));
-    panel.drag(row(2.0));
+    {
+        let p = at(&mut panel, 1);
+        panel.click(p)
+    };
+    {
+        let p = at(&mut panel, 2);
+        panel.drag(p)
+    };
     panel.release();
     panel.filter();
     assert_eq!(panel.folder_counts, [2]);
     // "c" dragged out of it, onto the loose rows.
-    panel.click(row(1.0));
-    panel.drag(row(3.0));
+    {
+        let p = at(&mut panel, 1);
+        panel.click(p)
+    };
+    {
+        let p = at(&mut panel, 3);
+        panel.drag(p)
+    };
     panel.release();
     panel.filter();
     assert_eq!(panel.folder_counts, [1]);
@@ -492,7 +643,11 @@ fn folders_group_the_sessions() {
     // Deleted from its menu: its sessions back in the list.
     panel.query.set_text("");
     panel.filter();
-    panel.menu_at(row(0.0)).unwrap();
+    {
+        let p = at(&mut panel, 0);
+        panel.menu_at(p)
+    }
+    .unwrap();
     assert!(panel.menu_command(FOLDER_DELETE));
     panel.filter();
     assert!(panel.folders.is_empty() && panel.rows.len() == 3);
@@ -615,9 +770,9 @@ fn the_list_scrolls_by_its_thumb() {
     let lane = Point::new(w - LANE_INSET, panel.list.min_y() + 20.0);
     panel.hover(lane);
     assert!(panel.click(lane).is_none(), "the thumb takes the press");
-    let before = panel.scroll;
+    let before = panel.tree.0.list().offset();
     assert!(panel.drag(Point::new(lane.x, lane.y + 60.0)));
-    assert!(panel.scroll > before, "the list followed");
+    assert!(panel.tree.0.list().offset() > before, "the list followed");
     assert!(panel.release());
     painted(&mut panel, w, h);
     assert!(panel.frame_deadline().is_some(), "it fades out after a while");
@@ -685,16 +840,14 @@ fn a_session_s_row_says_whether_its_tab_is_open_or_asleep() {
         can_sleep: CanSleep::Yes,
     };
     crate::follow::told(kernel::ProjectId::new(), &key, Some(open));
-    painted(&mut panel, 300.0, 400.0);
-    let (held, _) = *panel.holds.first().expect("its row tells it");
-    let at = Point::new(held.min_x() + 1.0, held.min_y() + held.size.height / 2.0);
-    assert_eq!(panel.tooltip_at(at).map(|t| t.label), Some(t("agents.open")));
+    rows_drawn(&mut panel);
+    let dot = decoration(&panel, (0, rows::RUNNING)).center();
+    assert_eq!(panel.tooltip_at(dot).map(|t| t.label), Some(t("agents.open")));
     let asleep = TerminalState { asleep: true, running: false, ..open };
     crate::follow::told(kernel::ProjectId::new(), &key, Some(asleep));
-    painted(&mut panel, 300.0, 400.0);
-    let (held, _) = *panel.holds.first().unwrap();
-    let at = Point::new(held.min_x() + 1.0, held.min_y() + held.size.height / 2.0);
-    assert_eq!(panel.tooltip_at(at).map(|t| t.label), Some(t("agents.asleep")));
+    rows_drawn(&mut panel);
+    let moon = decoration(&panel, (0, rows::HELD)).center();
+    assert_eq!(panel.tooltip_at(moon).map(|t| t.label), Some(t("agents.asleep")));
     crate::follow::forget(&key);
 }
 
@@ -718,11 +871,71 @@ fn the_open_dot_follows_whether_its_program_runs() {
         can_sleep: CanSleep::No,
     };
     crate::follow::told(kernel::ProjectId::new(), &key, Some(runs));
-    painted(&mut panel, 300.0, 400.0);
-    assert!(!panel.holds.is_empty(), "running, though it can't sleep: its dot");
+    rows_drawn(&mut panel);
+    let held = |panel: &SessionsPanel| {
+        let drawn = panel.tree.0.list().decorations_drawn().iter();
+        drawn.into_iter().any(|(_, _, k)| *k == rows::HELD || *k == rows::RUNNING)
+    };
+    assert!(held(&panel), "running, though it can't sleep: its dot");
     let ended = TerminalState { running: false, ..runs };
     crate::follow::told(kernel::ProjectId::new(), &key, Some(ended));
-    painted(&mut panel, 300.0, 400.0);
-    assert!(panel.holds.is_empty(), "ended: nothing");
+    rows_drawn(&mut panel);
+    assert!(!held(&panel), "ended: nothing");
     crate::follow::forget(&key);
+}
+
+/// More to read: "Show more…" after the last row, clicked or ↵, reads more; a session's
+/// marks show on its row (unread: a dot before its icon; a color label: its row tinted).
+#[test]
+fn show_more_reads_more_and_marks_show_on_the_row() {
+    let mut panel = listed(vec![session("a", 3), session("b", 2)]);
+    panel.more = true;
+    panel.shown_for = None;
+    rows_drawn(&mut panel);
+    assert_eq!(panel.rows.last(), Some(&Row::More));
+    let before = panel.limit;
+    let more = at(&mut panel, 2);
+    assert!(panel.click(more).is_none());
+    assert!(panel.release());
+    assert_eq!(panel.limit, before + MORE, "more asked for");
+    // A search looks through them all: no "Show more…".
+    panel.query.set_text("session");
+    panel.filter();
+    assert!(!panel.rows.contains(&Row::More));
+    panel.query.set_text("");
+    let project = panel.project.unwrap();
+    crate::favorites::mark((project, "fake", "a"), |m| {
+        m.unread = true;
+        m.label = Some(Label::Green);
+    });
+    panel.shown_for = None;
+    panel.filter();
+    let marks = rows::Painted::default();
+    let source = rows::source!(panel, marks);
+    let row = ui_components::list_view::ListSource::row(&source, 0);
+    assert!(!row.muted && row.tint.is_none(), "nothing drawn without a paint");
+    let (palette, icons) = (ui_components::Palette::dark(), icons::Icons::builtin());
+    let look = ui_components::list_view::RowLook { icons: &icons, palette: &palette };
+    let source = rows::source!(panel, rows::Painted { look: Some(look), ..marks });
+    let row = ui_components::list_view::ListSource::row(&source, 0);
+    assert!(row.lead_dot.is_some(), "unread: a dot before its icon");
+    assert!(row.tint.is_some(), "its color label: its row tinted");
+}
+
+/// Only the rows in view (and a few past them) ask what their terminals hold: each ask takes
+/// the follower's lock, so a long list scrolled asks for what it shows.
+#[test]
+fn only_the_rows_in_view_ask_their_terminals() {
+    let many = (0..200).map(|n| session(&format!("s{n}"), 1000 - n)).collect();
+    let mut panel = listed(many);
+    panel.limit = 200;
+    rows_drawn(&mut panel);
+    assert!(panel.rows.len() >= 200, "{}", panel.rows.len());
+    assert!(panel.held.len() < 60, "asked for {} rows", panel.held.len());
+    assert_eq!(panel.held_from, 0);
+    panel.tree.0.list_mut().scroll_to(100.0 * rows::ROW);
+    rows_drawn(&mut panel);
+    assert!(panel.held_from > 50, "follows the scroll: from {}", panel.held_from);
+    assert!(panel.held.len() < 60);
+    assert!(panel.held_at(0).is_none(), "out of view: not asked");
 }

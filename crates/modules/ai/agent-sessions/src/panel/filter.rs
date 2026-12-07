@@ -102,14 +102,19 @@ impl SessionsPanel {
             .map(|i| Row::Session { i, nested: false })
             .collect();
         rows.extend(loose);
+        // "Show more…" only for the list as read (a search looks through them all).
+        if self.more && !self.searched() {
+            rows.push(Row::More);
+        }
         self.rows = rows;
         self.folder_counts = counts;
+        self.rows_generation = self.rows_generation.wrapping_add(1);
     }
 
     /// Searching: all of the project's sessions looked through (read again for as many).
     pub(super) fn searching(&mut self) {
-        self.scroll = 0.0;
-        self.hovered = None;
+        self.tree.0.list_mut().scroll_to(0.0);
+        self.pointer = super::rows::Pointer::default();
         if !self.query.text().trim().is_empty() && self.limit < SEARCHED {
             self.limit = SEARCHED;
             self.read();
@@ -183,7 +188,7 @@ impl SessionsPanel {
             return;
         }
         self.agent_filter = chosen;
-        self.scroll = 0.0;
-        self.hovered = None;
+        self.tree.0.list_mut().scroll_to(0.0);
+        self.pointer = super::rows::Pointer::default();
     }
 }
