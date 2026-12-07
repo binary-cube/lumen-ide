@@ -38,6 +38,7 @@ impl EditorApp {
         // follow one another until something else woke the loop.
         if self.workbench.views_deadline().is_some_and(|due| due <= frame_start) {
             self.workbench.poll_viewers();
+            self.with_text(|wb, text| wb.run_panel_actions(text));
         }
         // What the app pages told their views, before those paint.
         let told = self.web_views.take_events();

@@ -45,6 +45,8 @@ pub struct TabMenuState {
     pub locked: Option<bool>,
     /// Its view can be renamed (a session's terminal): no file's rows, its own rename.
     pub renamable: bool,
+    /// Its group's provisional tab (plan 117): "Keep Tab Open" offered.
+    pub provisional: bool,
 }
 
 /// A tab's context menu: Close › (this tab, the others…), the path, Split ›, Compare
@@ -55,7 +57,16 @@ pub fn tab_context_menu(
     state: TabMenuState,
     (file_manager, compare): (&str, Vec<MenuItem>),
 ) -> Vec<ui_workbench::MenuEntry> {
-    let TabMenuState { count, has_path, in_project, pinned, can_reopen, locked, renamable } = state;
+    let TabMenuState {
+        count,
+        has_path,
+        in_project,
+        pinned,
+        can_reopen,
+        locked,
+        renamable,
+        provisional,
+    } = state;
     // A renamable view's tab has a name, not a file.
     let has_path = has_path && !renamable;
     use ui_workbench::MenuEntry::Separator;
@@ -100,7 +111,11 @@ pub fn tab_context_menu(
     }
     entries.push(Separator);
     let pin = if pinned { localized("command.unpin_tab", "Unpin Tab") } else { label(TAB_PIN) };
-    let mut own = vec![item(TAB_PIN, &pin)];
+    let mut own = Vec::new();
+    if provisional {
+        own.push(item(TAB_KEEP, &label(TAB_KEEP)));
+    }
+    own.push(item(TAB_PIN, &pin));
     if renamable {
         own.push(item(TAB_RENAME, &localized("command.rename_tab", "Rename Tab…")));
     }

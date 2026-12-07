@@ -224,6 +224,9 @@ impl Workbench {
                 self.request = Some(MouseResult::ViewerRequest(request));
             }
         }
+        for action in std::mem::take(&mut self.side_actions) {
+            self.side_action(text, action);
+        }
     }
 
     /// Takes what the bottom view's keys produced.

@@ -228,6 +228,11 @@ pub trait EditorHost {
         let _ = path;
         false
     }
+    /// A file opened as `asked` says (browsed in its group's provisional tab, or kept), at
+    /// its place. `false`: it couldn't be (or a host without an editor).
+    fn open(&mut self, asked: crate::FileOpening) -> bool {
+        self.open_file(&asked.path)
+    }
     /// File `path` opened, its view given `data` (what it's asked to show).
     fn open_file_with(&mut self, path: &std::path::Path, data: &dyn std::any::Any) -> bool {
         let _ = data;

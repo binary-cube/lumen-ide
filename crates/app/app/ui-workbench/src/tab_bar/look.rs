@@ -13,6 +13,9 @@ pub(super) struct TabLook<'a> {
     pub(super) font: Font,
     /// The active tab's label (and the widths, so it doesn't move when activated).
     pub(super) strong: Font,
+    /// The titles of provisional tabs (plan 117): the same, in italics.
+    pub(super) slanted: Font,
+    pub(super) strong_slanted: Font,
     pub(super) baseline: f32,
     pub(super) padding: f32,
     pub(super) icon: f32,
@@ -46,6 +49,8 @@ impl<'a> TabLook<'a> {
             bounds,
             scale,
             line: scale.round().max(1.0),
+            slanted: font.clone().with_italic(true),
+            strong_slanted: strong.clone().with_italic(true),
             font,
             strong,
             baseline,
@@ -53,6 +58,16 @@ impl<'a> TabLook<'a> {
             icon: px(15.0),
             close_size: px(15.0),
             gap: px(7.0),
+        }
+    }
+
+    /// A title's font: stronger on the active tab, in italics on a provisional one.
+    pub(super) fn title_font(&self, active: bool, provisional: bool) -> &Font {
+        match (active, provisional) {
+            (true, false) => &self.strong,
+            (false, false) => &self.font,
+            (true, true) => &self.strong_slanted,
+            (false, true) => &self.slanted,
         }
     }
 
@@ -160,8 +175,9 @@ impl<'a> TabLook<'a> {
         // To a screen reader: a tab named by its file, chosen while it's shown; its title's
         // text is its name, its close button under it.
         let _told = ui_kit::access::open(|| {
-            ui_kit::access::Described::new(ui_kit::access::Role::Tab, tab.title, rect)
-                .selected(is_active)
+            let told = ui_kit::access::Described::new(ui_kit::access::Role::Tab, tab.title, rect)
+                .selected(is_active);
+            if tab.provisional { told.value(i18n::t("access.tab_provisional")) } else { told }
         });
         let (tab_top, tab_h, icon) = (b.min_y(), b.size.height, self.icon);
         // The underline: accent on the active tab, subtle under the cursor.
@@ -204,7 +220,7 @@ impl<'a> TabLook<'a> {
         }
         // A long name cut in the middle (its extension kept): the whole of it, with its path,
         // in the tab's tooltip.
-        let font = if is_active { &self.strong } else { &self.font };
+        let font = self.title_font(is_active, tab.provisional);
         let title = crate::ds::ellipsize_file(text, (tab.title, font), self.title_max());
         let label = text.shape_line(&title, font);
         let color = if is_active || hovered { palette.text } else { palette.text_muted };

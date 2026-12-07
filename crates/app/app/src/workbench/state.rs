@@ -142,6 +142,8 @@ pub(super) struct Tab {
     pub(super) restoring: Option<Restoring>,
     /// Pinned: stays first and isn't closed as part of the group.
     pub(super) pinned: bool,
+    /// Kept, or its group's provisional tab (a file browsed: the next one takes its place).
+    pub(super) keeping: tab::keeping::Keeping,
     /// The text options' generation its editor was last told (0: never).
     pub(super) text_told: u64,
     /// Its file can't be written (read-only on disk): opened locked, and it stays so until

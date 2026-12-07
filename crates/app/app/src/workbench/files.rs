@@ -1,5 +1,6 @@
 //! Files and tabs: opening, saving, closing, pinning, navigation.
 
+pub(super) mod browsing;
 pub(super) mod disk;
 pub(super) mod drop;
 pub(super) mod entry_events;
@@ -332,6 +333,7 @@ impl Workbench {
     pub fn toggle_pin(&mut self, i: usize) -> bool {
         let Some(tab) = self.tabs.get_mut(i) else { return false };
         tab.pinned = !tab.pinned;
+        tab.keeping = crate::workbench::tab::keeping::Keeping::Kept;
         let pinned = tab.pinned;
         let id = tab.doc.id();
         let tab = self.tabs.remove(i);

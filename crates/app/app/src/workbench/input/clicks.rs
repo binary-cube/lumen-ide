@@ -179,6 +179,10 @@ impl Workbench {
             return Some(match hit {
                 TabHit::Activate(i) => {
                     self.activate(i);
+                    // A double click on a provisional tab keeps it (plan 117).
+                    if clicks >= 2 {
+                        self.keep_tab(i);
+                    }
                     // The tab can be dragged (into another group or to another position).
                     self.editors.tab_press = Some((i, p));
                     MouseResult::StartDrag

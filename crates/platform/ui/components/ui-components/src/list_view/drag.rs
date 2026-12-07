@@ -73,6 +73,8 @@ impl<K: Clone + Eq + Hash> ListView<K> {
         (p, mods): (Point, PressMods),
         (source, shape): (&S, &dyn Shape),
     ) -> bool {
+        // The mouse took over: a row rested on from the keys isn't told.
+        self.resting.forget();
         if self.press_bar(p) {
             return true;
         }
@@ -273,10 +275,7 @@ impl<K: Clone + Eq + Hash> ListView<K> {
             .and_then(|d| d.held_over.as_ref())
             .zip(self.look.spring_open)
             .map(|((_, since), wait)| *since + wait);
-        match (self.bar.next_frame(), spring) {
-            (Some(a), Some(b)) => Some(a.min(b)),
-            (a, b) => a.or(b),
-        }
+        [self.bar.next_frame(), spring, self.resting.due()].into_iter().flatten().min()
     }
 
     /// When it next needs a frame, for an owner that has no `is_animating` of its own to

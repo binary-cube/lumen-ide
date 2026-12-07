@@ -897,3 +897,25 @@ fn a_view_row_shows_its_command_s_keys() {
     assert_eq!(row_keys(Some("F5".into()), look).as_deref(), Some("F5"));
     assert_eq!(row_keys(None, ui_workbench::RowLook::default()), None);
 }
+
+/// A file asked to open (`ViewerAction::Open`) opens at its place (0-based line and column),
+/// read on a worker; browsed or kept, the same tab for now (plan 117a).
+#[test]
+fn a_file_asked_to_open_opens_at_its_place() {
+    let (mut wb, dir) = with_project("asked");
+    std::fs::write(dir.join("b.txt"), "l0\nl1\nl2 x\n").unwrap();
+    let mut text = TextSystem::new();
+    let asked = workbench_model::FileOpening::of(dir.join("b.txt")).at(2, Some(1)).provisional();
+    wb.viewer_action(&mut text, ui_workbench::ViewerAction::Open(asked));
+    let at_place = |wb: &Workbench| {
+        wb.tabs.get(wb.active).is_some_and(|t| {
+            t.doc.path() == Some(dir.join("b.txt").as_path())
+                && t.doc.selections().primary().head == 7
+        })
+    };
+    assert!(wait(|| {
+        paint(&mut wb);
+        at_place(&wb)
+    }));
+    assert_eq!(wb.focus, Focus::Editor);
+}

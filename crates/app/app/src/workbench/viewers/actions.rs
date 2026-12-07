@@ -34,6 +34,10 @@ impl Workbench {
                 self.focus_code_group();
                 self.open_file_at(text, (&path, line), column)
             }
+            ViewerAction::Open(asked) => {
+                self.focus_code_group();
+                self.open_asked(text, asked)
+            }
             ViewerAction::Request(request) => MouseResult::ViewerRequest(request),
             ViewerAction::Close => {
                 self.close_tab(self.active);

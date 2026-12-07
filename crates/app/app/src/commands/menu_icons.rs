@@ -46,6 +46,7 @@ pub fn menu_icon(id: &str) -> Option<&'static str> {
         SPLIT_DOWN => "view-split-down",
         SPLIT_MOVE_DOWN => "view-split-move-down",
         TAB_PIN => "pin",
+        TAB_KEEP => "file-check",
         TOGGLE_READ_ONLY => "lock",
         CHOOSE_LANGUAGE => "file-code",
         CHOOSE_ENCODING => "file-text",

@@ -1547,3 +1547,44 @@ fn a_letter_on_a_bottom_view_s_rows_is_the_view_s() {
     );
     wb.keep(scratch);
 }
+
+/// A side panel asking something from its poll (a file rested on from the keys).
+#[derive(Debug, Default)]
+struct Browsing(Option<std::path::PathBuf>);
+
+impl ui_workbench::ToolPanel for Browsing {
+    fn update(&mut self, _: &ui_workbench::PanelContext<'_>) {}
+    fn paint(&mut self, _: ui_workbench::ViewerPaint<'_>) {}
+    fn take_action(&mut self) -> Option<ui_workbench::ToolPanelAction> {
+        let asked = workbench_model::FileOpening::of(self.0.take()?).provisional();
+        Some(ui_workbench::ToolPanelAction::View(ui_workbench::ViewerAction::Open(asked)))
+    }
+}
+
+/// What a side panel's poll asks is done at the wake's next step: the file it browsed opens.
+#[test]
+fn a_side_panel_s_poll_is_answered() {
+    let scratch = kernel::Scratch::new("side-poll");
+    let path = crate::workbench::canonical(&scratch).join("a.txt");
+    std::fs::write(&path, "a").unwrap();
+    let (support, _) = crate::modules::load(&extensions::ModuleSelection::default());
+    let mut wb = Workbench::new(Arc::new(support), Ports::local());
+    wb.keep(scratch);
+    wb.forget_projects();
+    wb.tools.sides.push(SidePanel {
+        id: "test-side",
+        dock: ui_workbench::Dock::Left,
+        panel: Box::new(Browsing(Some(path.clone()))),
+        bounds: Rect::default(),
+        content: Rect::default(),
+        header: PanelHeader::default(),
+        dragging: false,
+        key: None,
+        project: None,
+        parked_since: None,
+        text_told: 0,
+    });
+    wb.poll_viewers();
+    wb.run_panel_actions(&mut TextSystem::new());
+    assert!(wb.tabs.iter().any(|t| t.doc.path() == Some(path.as_path())));
+}

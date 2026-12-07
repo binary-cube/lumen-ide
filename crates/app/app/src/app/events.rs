@@ -479,6 +479,7 @@ impl EditorApp {
                 self.workbench.web_event(page, event);
             }
             self.workbench.poll_viewers();
+            self.with_text(|wb, text| wb.run_panel_actions(text));
         }
     }
 

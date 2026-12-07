@@ -19,6 +19,8 @@ pub struct SavedTab {
     pub split: Option<f32>,
     /// Locked (read-only) by the user.
     pub locked: bool,
+    /// Its group's provisional tab (a file browsed, plan 117): reopened as one.
+    pub provisional: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -104,6 +106,8 @@ pub struct OpenTab<'a> {
     pub split: Option<f32>,
     /// Locked (read-only) by the user (not because its file is read-only on disk).
     pub locked: bool,
+    /// Its group's provisional tab.
+    pub provisional: bool,
 }
 
 /// The workbench as it is now, what a session is captured from.
@@ -121,7 +125,7 @@ pub struct Current<'a> {
 }
 
 /// A tab to reopen: its file (absolute), pinned, the group's active one, its preview's
-/// Split ratio, locked.
+/// Split ratio, locked, provisional.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Reopen {
     pub path: PathBuf,
@@ -129,6 +133,7 @@ pub struct Reopen {
     pub active: bool,
     pub split: Option<f32>,
     pub locked: bool,
+    pub provisional: bool,
 }
 
 impl Session {
@@ -152,6 +157,7 @@ impl Session {
                         pinned: tab.pinned,
                         split: tab.split,
                         locked: tab.locked,
+                        provisional: tab.provisional,
                     });
                 }
                 saved
@@ -196,6 +202,7 @@ impl Session {
                         active: i == group.active,
                         split: tab.split,
                         locked: tab.locked,
+                        provisional: tab.provisional,
                     })
                     .collect()
             })

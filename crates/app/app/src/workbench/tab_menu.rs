@@ -47,6 +47,7 @@ impl Workbench {
             can_reopen: self.can_reopen(),
             locked: self.tab_lock(tab).map(|l| l != super::LockState::Writable),
             renamable: self.tab_renamable(tab),
+            provisional: self.tab_provisional(tab),
         };
         let mut entries =
             cmd::tab_context_menu((tab, self.tab_id(tab).get()), state, (file_manager, compare));

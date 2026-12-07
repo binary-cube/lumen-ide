@@ -29,7 +29,8 @@ impl Workbench {
                             None if tab.partial => (false, split),
                             None => (locked, split),
                         };
-                        Some(OpenTab { path, pinned: tab.pinned, split, locked })
+                        let provisional = tab.keeping == tab::keeping::Keeping::Provisional;
+                        Some(OpenTab { path, pinned: tab.pinned, split, locked, provisional })
                     })
                     .collect();
                 OpenGroup { tabs, active }
@@ -119,10 +120,11 @@ impl Workbench {
                     tracing::warn!(path = %tab.path.display(), error = %e, "can't reopen");
                     continue;
                 }
-                if tab.pinned
-                    && let Some(t) = self.tabs.get_mut(self.active)
-                {
-                    t.pinned = true;
+                if let Some(t) = self.tabs.get_mut(self.active) {
+                    t.pinned |= tab.pinned;
+                    if tab.provisional && !tab.pinned {
+                        t.keeping = tab::keeping::Keeping::Provisional;
+                    }
                 }
                 if tab.active {
                     active = Some(self.active);

@@ -308,6 +308,7 @@ impl EditorApp {
             | cmd::COPY_PATH
             | cmd::COPY_RELATIVE_PATH
             | cmd::REVEAL_IN_FILE_MANAGER
+            | cmd::TAB_KEEP
             | cmd::REVEAL_IN_PROJECT => match self.workbench.active_tab() {
                 Some(i) => self.tab_command(id, i),
                 None => false,
@@ -577,6 +578,7 @@ impl EditorApp {
             }
             cmd::REVEAL_IN_PROJECT => self.workbench.reveal_in_project(tab),
             cmd::TAB_PIN => self.workbench.toggle_pin(tab),
+            cmd::TAB_KEEP => self.workbench.keep_tab(tab),
             cmd::TOGGLE_READ_ONLY => self.workbench.toggle_lock(tab),
             cmd::SPLIT_RIGHT => self.workbench.split_tab(tab, Split::Right, false),
             cmd::SPLIT_DOWN => self.workbench.split_tab(tab, Split::Down, false),

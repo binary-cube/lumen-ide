@@ -13,6 +13,7 @@ pub mod host;
 pub mod indexing;
 pub mod menus;
 pub mod needs;
+pub mod opening;
 pub mod per_project;
 pub mod pictures;
 pub mod presence;
@@ -72,6 +73,7 @@ pub use notifications::{
     NoNotifier, Notification, NotificationAction, NotificationId, NotificationKind, Notifications,
     Notifier, Recent, Timeout, Toast, ToastPosition,
 };
+pub use opening::{FileOpening, Opening};
 pub use per_project::PerProject;
 pub use queries::{EntriesRequest, ProjectQueries, ProjectView};
 pub use resources::{

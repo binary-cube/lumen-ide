@@ -17,7 +17,7 @@ impl SessionStore for Memory {
 }
 
 fn tab(path: &Path) -> Option<OpenTab<'_>> {
-    Some(OpenTab { path, pinned: false, split: None, locked: false })
+    Some(OpenTab { path, pinned: false, split: None, locked: false, provisional: false })
 }
 
 /// The files' tabs only, relative to the project (absolute outside it), the active one
@@ -29,7 +29,13 @@ fn a_session_keeps_the_files_tabs_relative_to_the_project() {
         tabs: vec![
             tab(a),
             None,
-            Some(OpenTab { path: b, pinned: true, split: Some(0.3), locked: true }),
+            Some(OpenTab {
+                path: b,
+                pinned: true,
+                split: Some(0.3),
+                locked: true,
+                provisional: true,
+            }),
             tab(outside),
         ],
         active: 2,
@@ -45,6 +51,7 @@ fn a_session_keeps_the_files_tabs_relative_to_the_project() {
     assert!(saved.tabs[1].pinned);
     assert_eq!(saved.tabs[1].split, Some(0.3), "its preview's split ratio");
     assert!(saved.tabs[1].locked && !saved.tabs[0].locked, "its lock");
+    assert!(saved.tabs[1].provisional && !saved.tabs[0].provisional, "provisional");
 }
 
 /// A group left without a file: its layout can't come back — the tabs in one group.
@@ -69,9 +76,27 @@ fn the_files_still_there_are_reopened() {
     let session = Session {
         groups: vec![SavedGroup {
             tabs: vec![
-                SavedTab { path: "a.php".into(), pinned: true, split: Some(0.7), locked: true },
-                SavedTab { path: "gone.php".into(), pinned: false, split: None, locked: false },
-                SavedTab { path: "/x/c.txt".into(), pinned: false, split: None, locked: false },
+                SavedTab {
+                    path: "a.php".into(),
+                    pinned: true,
+                    split: Some(0.7),
+                    locked: true,
+                    provisional: false,
+                },
+                SavedTab {
+                    path: "gone.php".into(),
+                    pinned: false,
+                    split: None,
+                    locked: false,
+                    provisional: false,
+                },
+                SavedTab {
+                    path: "/x/c.txt".into(),
+                    pinned: false,
+                    split: None,
+                    locked: false,
+                    provisional: false,
+                },
             ],
             active: 2,
         }],
@@ -88,6 +113,7 @@ fn the_files_still_there_are_reopened() {
                 active: false,
                 split: Some(0.7),
                 locked: true,
+                provisional: false,
             },
             Reopen {
                 path: "/x/c.txt".into(),
@@ -95,6 +121,7 @@ fn the_files_still_there_are_reopened() {
                 active: true,
                 split: None,
                 locked: false,
+                provisional: false,
             },
         ]]
     );

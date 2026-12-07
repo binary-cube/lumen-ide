@@ -396,6 +396,8 @@ impl Workbench {
         if from >= self.tabs.len() {
             return;
         }
+        // Moved on purpose: kept (plan 117).
+        self.keep_tab(from);
         if g == self.editors.current {
             let to = if index > from { index - 1 } else { index }.min(self.tabs.len() - 1);
             if to != from {

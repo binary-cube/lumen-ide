@@ -121,6 +121,8 @@ pub enum Requires {
     OtherTabs,
     /// The active tab can be locked (read-only): a text's, or a view that says so.
     Lockable,
+    /// The active tab is its group's provisional one (a file browsed).
+    Provisional,
     /// The system can keep the window above the others (not on Wayland).
     KeepOnTop,
 }
@@ -139,6 +141,7 @@ impl Requires {
             Self::ClosedTab => "menu.needs_closed_tab",
             Self::BackHistory | Self::ForwardHistory => "menu.needs_history",
             Self::Lockable => "menu.needs_lockable",
+            Self::Provisional => "menu.needs_provisional",
             Self::KeepOnTop => "menu.needs_keep_on_top",
         }
     }
@@ -164,6 +167,8 @@ pub struct MenuContext {
     pub forward: bool,
     /// The active tab can be locked (read-only).
     pub lockable: bool,
+    /// The active tab is provisional.
+    pub provisional: bool,
     /// The system can keep the window above the others.
     pub keeps_on_top: bool,
 }
@@ -183,6 +188,7 @@ impl MenuContext {
             Requires::ForwardHistory => self.forward,
             Requires::OtherTabs => self.tabs > 1,
             Requires::Lockable => self.lockable,
+            Requires::Provisional => self.provisional,
             Requires::KeepOnTop => self.keeps_on_top,
         }
     }

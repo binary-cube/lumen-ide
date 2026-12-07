@@ -1226,3 +1226,36 @@ fn rows_listed_anew_before_a_paint_are_never_read_by_their_old_places() {
     paint(&mut list, &fewer);
     assert_eq!(list.key_at(Point::new(50.0, 4.0), &fewer), Some(0));
 }
+
+/// A key after a quiet moment tells its row at once; keys coming fast (↓ held) tell only
+/// the last row, once they stop; a click tells none, and a list that didn't ask nothing.
+#[test]
+fn a_row_rested_on_is_told_once() {
+    let clock = kernel::time::TestClock::stopped();
+    let source = Names(vec!["alpha", "beta", "gamma"]);
+    let look = ListLook { rest_after: Some(REST_AFTER), ..ListLook::default() };
+    let mut list = ListView::<usize>::new(look);
+    paint(&mut list, &source);
+    list.key(ViewerKey::Down, &source);
+    assert_eq!(list.take_rested(), Some(0), "one key: at once");
+    assert_eq!(list.take_rested(), None, "once");
+    clock.advance(REST_AFTER / 4);
+    list.key(ViewerKey::Down, &source);
+    clock.advance(REST_AFTER / 4);
+    list.key(ViewerKey::Down, &source);
+    assert_eq!(list.take_rested(), None, "keys coming fast: not yet");
+    assert_eq!(list.next_frame(), Some(kernel::time::now() + REST_AFTER), "one frame then");
+    clock.advance(REST_AFTER);
+    assert_eq!(list.take_rested(), Some(2), "the last one chosen");
+    assert_eq!(list.next_frame(), None);
+    clock.advance(REST_AFTER);
+    list.key(ViewerKey::Up, &source);
+    let (rect, _) = list.drawn()[0];
+    list.press(rect.center(), &source);
+    assert_eq!(list.take_rested(), None, "the mouse took over");
+    let mut plain = ListView::<usize>::default();
+    paint(&mut plain, &source);
+    plain.key(ViewerKey::Down, &source);
+    clock.advance(REST_AFTER);
+    assert_eq!(plain.take_rested(), None, "not asked");
+}

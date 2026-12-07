@@ -105,6 +105,8 @@ impl Steps<'_> {
     }
 
     pub(super) fn frame(&mut self) {
+        // What the views' and panels' polls asked, done first (as a wake does in the app).
+        self.wb.run_panel_actions(self.text);
         self.wb.paint(self.text, &mut Scene::default());
     }
 

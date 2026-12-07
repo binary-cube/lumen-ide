@@ -385,6 +385,11 @@ impl<K: Clone + Eq + Hash> TreeView<K> {
         self.list.is_animating()
     }
 
+    /// The node chosen from the keys and rested on (see [`ListView::take_rested`]).
+    pub fn take_rested(&mut self) -> Option<K> {
+        self.list.take_rested()
+    }
+
     /// When it next wants a frame (see [`ListView::next_frame`]).
     pub fn next_frame(&self) -> Option<std::time::Instant> {
         self.list.next_frame()

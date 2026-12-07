@@ -51,6 +51,10 @@ pub(in crate::workbench) struct Opening {
     done: bool,
     /// Where the cursor goes once its whole document is here.
     then: Option<Place>,
+    /// Browsed: the tab it makes is its group's provisional one (plan 117).
+    browsed: bool,
+    /// Browsed, and overtaken by a file browsed since: it makes no tab when it's here.
+    overtaken: bool,
 }
 
 impl std::fmt::Debug for Opening {
@@ -95,6 +99,9 @@ impl Workbench {
         }
         if let Some(reading) = self.opening.iter_mut().find(|o| o.path == path) {
             reading.then = then.or(reading.then);
+            // Asked again: no longer a browsed read that the next file browsed overtakes
+            // (a browse marks it again right after).
+            (reading.browsed, reading.overtaken) = (false, false);
             // Its start's tab closed meanwhile: the whole makes a tab of its own.
             if shown.is_none() {
                 reading.started = false;
@@ -199,7 +206,16 @@ impl Workbench {
             };
             read_file(&reading, (&viewers, &*disk), (started, sent));
         });
-        self.opening.push(Opening { path, read, started, done: false, then: None });
+        let (browsed, overtaken) = (false, false);
+        self.opening.push(Opening {
+            path,
+            read,
+            started,
+            done: false,
+            then: None,
+            browsed,
+            overtaken,
+        });
     }
 
     /// The files read meanwhile shown. `true`: a redraw.
@@ -234,11 +250,40 @@ impl Workbench {
         self.opening.iter().map(|o| o.path.as_path())
     }
 
+    /// `path` browsed: its reading (if it's being read) is the browsed one; the others
+    /// browsed before it are overtaken.
+    pub(in crate::workbench) fn browse_reads(&mut self, path: &Path) {
+        for reading in &mut self.opening {
+            if reading.path == path {
+                (reading.browsed, reading.overtaken) = (true, false);
+            } else if reading.browsed {
+                reading.overtaken = true;
+            }
+        }
+    }
+
+    /// `path` asked for itself: its reading (if it's being read) makes its tab whatever is
+    /// browsed next.
+    pub(in crate::workbench) fn keep_reads(&mut self, path: &Path) {
+        for reading in self.opening.iter_mut().filter(|o| o.path == path) {
+            (reading.browsed, reading.overtaken) = (false, false);
+        }
+    }
+
     /// What `path`'s reading sent, applied.
     fn opened(&mut self, path: PathBuf, opened: Opened) {
+        // A file browsed, overtaken by another since: nothing made (a place it holds, its
+        // start's tab, is filled as usual).
+        let overtaken = self.opening.iter().any(|o| o.path == path && o.overtaken);
+        if overtaken && !self.has_partial(&path) {
+            return;
+        }
         let shown = self.tabs.iter().position(|t| t.doc.path() == Some(path.as_path()));
         let started = self.opening.iter().any(|o| o.path == path && o.started);
         let whole = matches!(opened, Opened::Whole(Ok((Some(_), _))));
+        // A browsed read: the tab it makes is the provisional one (said only meanwhile).
+        let browsed = self.opening.iter().any(|o| o.path == path && o.browsed);
+        self.browsing = browsed.then(|| path.clone());
         match opened {
             Opened::Start(doc) if self.has_partial(&path) => self.show_start(&path, doc),
             Opened::Start(doc) => {
@@ -282,6 +327,7 @@ impl Workbench {
                 }
             }
         }
+        self.browsing = None;
         // Its whole text is in a tab now: the place asked for is gone to before the next frame.
         let then = self.opening.iter_mut().find(|o| o.path == path).and_then(|o| o.then.take());
         let shown = self.tabs.iter().any(|t| t.doc.path() == Some(path.as_path()) && !t.partial);

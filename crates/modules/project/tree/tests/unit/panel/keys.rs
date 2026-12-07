@@ -151,3 +151,45 @@ fn tab_goes_between_the_search_and_the_rows() {
     assert_eq!(panel.keys, Keys::NewEntry, "a name typed keeps the keys");
     drop(scratch);
 }
+
+/// A file chosen with the keys is shown at once (in its group's provisional tab, the keys
+/// kept here); keys coming fast show only the last file once they stop; a folder, nothing.
+#[test]
+fn a_file_rested_on_is_browsed() {
+    let (root, mut panel) = project("keys-rest");
+    let scratch = kernel::Scratch::adopt(root.clone());
+    settled(&mut panel);
+    let clock = kernel::time::TestClock::stopped();
+    let rest = ui_components::list_view::REST_AFTER;
+    let glance = |name: &str| {
+        let asked = workbench_model::FileOpening::of(root.join(name)).glance();
+        Some(ToolPanelAction::View(ui_components::ViewerAction::Open(asked)))
+    };
+    assert!(key(&mut panel, ViewerKey::End));
+    assert_eq!(chosen(&mut panel), "index.php");
+    panel.poll();
+    assert_eq!(panel.take_action(), glance("index.php"), "one key: at once");
+    assert!(panel.keeps_keyboard(), "the keys stay in the tree");
+    panel.poll();
+    assert!(panel.take_action().is_none(), "once");
+    // A folder: nothing shown.
+    clock.advance(rest);
+    assert!(key(&mut panel, ViewerKey::Up));
+    assert_eq!(chosen(&mut panel), "src");
+    clock.advance(rest);
+    panel.poll();
+    assert!(panel.take_action().is_none());
+    // Fast keys: the last file, once they stop.
+    assert!(key(&mut panel, ViewerKey::Down));
+    panel.poll();
+    let _ = panel.take_action();
+    assert!(key(&mut panel, ViewerKey::Up));
+    assert!(key(&mut panel, ViewerKey::Down));
+    panel.poll();
+    assert!(panel.take_action().is_none(), "keys coming fast: not yet");
+    assert_eq!(panel.frame_deadline(), Some(kernel::time::now() + rest), "a frame then");
+    clock.advance(rest);
+    panel.poll();
+    assert_eq!(panel.take_action(), glance("index.php"));
+    drop(scratch);
+}

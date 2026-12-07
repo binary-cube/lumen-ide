@@ -54,6 +54,7 @@ mod snapshot;
 mod snapshot_gpu;
 mod snippets;
 mod startup;
+mod tab_settings;
 mod text_options;
 mod theme_options;
 mod themes;

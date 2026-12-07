@@ -158,14 +158,11 @@ fn the_project_comes_through_the_queries_and_another_one_starts_anew() {
 fn a_file_clicked_or_found_is_opened_where_typed() {
     let (root, mut panel) = project("open-file");
     let index = row(&mut panel, "index.php");
-    assert_eq!(
-        panel.click(index),
-        Some(ToolPanelAction::View(ViewerAction::OpenFile {
-            path: root.join("index.php"),
-            line: None,
-            column: None
-        }))
-    );
+    // One click browses it (its group's provisional tab), two keep it.
+    let browsed = workbench_model::FileOpening::of(root.join("index.php")).provisional();
+    assert_eq!(panel.click(index), Some(ToolPanelAction::View(ViewerAction::Open(browsed))));
+    let kept = workbench_model::FileOpening::of(root.join("index.php"));
+    assert_eq!(panel.press(index, 2), Some(ToolPanelAction::View(ViewerAction::Open(kept))));
     // The search takes the keyboard, finds as typed, opens at the place written.
     panel.click(Point::new(60.0, 20.0));
     assert!(panel.wants_text());

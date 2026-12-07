@@ -13,22 +13,50 @@ impl Workbench {
         (path, line): (&Path, Option<u32>),
         column: Option<u32>,
     ) -> MouseResult {
+        // As written (1-based): the place asked, 0-based.
+        let mut asked = workbench_model::FileOpening::of(path);
+        if let Some(line) = line {
+            asked = asked.at(line.saturating_sub(1), column.map(|c| c.saturating_sub(1)));
+        }
+        self.open_asked(text, asked)
+    }
+
+    /// A file opened as asked (browsed or kept), at its place: read on a worker either way,
+    /// the place (if any) gone to once it's here.
+    pub(super) fn open_asked(
+        &mut self,
+        text: &mut TextSystem,
+        asked: workbench_model::FileOpening,
+    ) -> MouseResult {
+        use crate::workbench::files::browsing::Ready;
         use crate::workbench::files::place::Place;
-        // Read on a worker either way: the place (if any) gone to once it's here.
-        let Some(line) = line else {
-            if let Err(e) = self.show_file(path) {
-                tracing::warn!(path = %path.display(), error = %e, "can't open");
-                return MouseResult::Redraw;
-            }
-            self.move_focus(Focus::Editor);
+        let Ready::Open { browsed } = self.ready_for(&asked) else {
             return MouseResult::Redraw;
         };
-        let line = line.saturating_sub(1) as usize;
-        let place = match column {
-            Some(column) => Place::Position(line, column.saturating_sub(1) as usize),
-            None => Place::Line(line),
+        let path = asked.path.as_path();
+        let keys = self.focus;
+        let mut open = |wb: &mut Self| match asked.place {
+            None => match wb.show_file(path) {
+                Ok(()) => wb.move_focus(Focus::Editor),
+                Err(e) => tracing::warn!(path = %path.display(), error = %e, "can't open"),
+            },
+            Some((line, column)) => {
+                let place = match column {
+                    Some(column) => Place::Position(line as usize, column as usize),
+                    None => Place::Line(line as usize),
+                };
+                wb.open_at(text, (path, place));
+            }
         };
-        self.open_at(text, (path, place));
+        let Some(browsed) = browsed else {
+            open(self);
+            return MouseResult::Redraw;
+        };
+        self.as_browsed(&browsed, open);
+        // Its read is the browsed one, those before it overtaken (also when its tab was open
+        // already); the keys stay where the browsing goes on (a list walked).
+        self.browse_reads(&browsed);
+        self.move_focus(keys);
         MouseResult::Redraw
     }
 
@@ -266,6 +294,7 @@ impl Workbench {
             | asked("modal-view", Cause::Poll, self.poll_modal_view())
             | asked("fetching", Cause::Poll, self.poll_fetching())
             | asked("opening", Cause::Poll, self.poll_opening())
+            | asked("kept-tabs", Cause::Poll, self.keep_changed_tabs())
             | asked("notifications", Cause::Poll, self.poll_notifications())
             | asked("indicators", Cause::Poll, self.poll_indicators())
             | asked("side-panel", Cause::Poll, self.poll_side_panel());

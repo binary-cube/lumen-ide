@@ -105,6 +105,10 @@ pub struct ProjectPanel {
     subscriptions: Vec<kernel::Subscription>,
     /// A search result was taken: the editor gets the keyboard (a row clicked keeps it).
     hand_over: bool,
+    /// The press being handled: its clicks (one browses a file, two keep it).
+    clicks: u32,
+    /// The file chosen from the keys, shown once it's rested on.
+    resting: ui_components::list_view::Resting<PathBuf>,
     /// The new path of an entry renamed here: selected once the tree shows it.
     renamed: Option<PathBuf>,
     /// The files' icons by name: asked for every visible row on every frame.
@@ -154,6 +158,13 @@ fn tree_style(palette: &Palette) -> ProjectTreeStyle {
     }
 }
 
+/// File `path` browsed (a row clicked once, or rested on from the keys): shown in its
+/// group's provisional tab (plan 117).
+fn browse(path: PathBuf, opening: workbench_model::Opening) -> ToolPanelAction {
+    let asked = workbench_model::FileOpening::of(path).opening(opening);
+    ToolPanelAction::View(ViewerAction::Open(asked))
+}
+
 /// Opens file `path` (at `place`: a 0-based line and column).
 fn open(path: PathBuf, place: Option<(u32, u32)>) -> ToolPanelAction {
     ToolPanelAction::View(ViewerAction::OpenFile {
@@ -197,6 +208,8 @@ impl ProjectPanel {
             waker: kernel::WakeSlot::default(),
             subscriptions: Vec::new(),
             hand_over: false,
+            clicks: 1,
+            resting: Default::default(),
             renamed: None,
             file_icons: std::cell::RefCell::default(),
         }

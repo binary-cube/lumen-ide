@@ -25,6 +25,8 @@ pub struct TabTitle<'a> {
     pub dirty: bool,
     /// Pinned: stays first and isn't closed with the group (pin icon).
     pub pinned: bool,
+    /// Its group's provisional tab (a file browsed, plan 117): its title in italics.
+    pub provisional: bool,
     /// The file icon and its color.
     pub icon: Option<(IconId, Rgba)>,
     /// The view's color (a data source's): a dot on the icon's corner.
@@ -360,7 +362,7 @@ impl TabBar {
         // The tab widths, so we know how far it can scroll and where the active tab is.
         let mut widths = Vec::with_capacity(tabs.len());
         for tab in tabs {
-            let label = text.shape_line(tab.title, &look.strong);
+            let label = text.shape_line(tab.title, look.title_font(true, tab.provisional));
             let label_w = label.width.min(look.title_max());
             let icon_space = if tab.icon.is_some() { look.icon + look.gap * 0.75 } else { 0.0 };
             let badge = tab.badge.map_or(0.0, |(b, _)| look.badge_width(text, b) + look.gap * 0.75);

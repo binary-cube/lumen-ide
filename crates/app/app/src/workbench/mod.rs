@@ -441,6 +441,8 @@ pub struct Workbench {
     held_view_action: Option<ui_workbench::ViewerAction>,
     /// What the bottom views' background work prepared, to be done at this wake.
     panel_actions: Vec<ui_workbench::ViewerAction>,
+    /// What the side panels' polls prepared, to be done at this wake.
+    side_actions: Vec<ui_workbench::ToolPanelAction>,
     /// ⌘ (Ctrl) is held down: the symbols under the mouse become links to their declaration.
     /// ⌘⌥ (Ctrl+Alt) is held: the mouse wheel zooms.
     wheel_zoom: bool,
@@ -542,6 +544,9 @@ pub struct Workbench {
     fetching: Vec<files::listing::Fetching>,
     /// Files being read on a worker to be shown (`show_file`).
     opening: Vec<files::opening::Opening>,
+    /// The file browsed, only while it's being opened (`as_browsed`) or its read is applied:
+    /// a tab made for it then is its group's provisional one (plan 117).
+    browsing: Option<PathBuf>,
     /// What the Task Manager reads (the app's parts, the modules' reporters).
     task_data: Arc<task_data::AppResources>,
     task_refreshed: Option<std::time::Instant>,
@@ -614,22 +619,10 @@ impl Workbench {
         if let Some(path) = tab.doc.path().map(Path::to_path_buf) {
             self.remember_file(&path);
         }
-        // An empty, unmodified "Untitled" tab is replaced by the first opened file.
-        let replace = self.tabs.len() == 1
-            && self.tabs[0].untitled.is_some()
-            && !self.tabs[0].doc.is_dirty()
-            && self.tabs[0].doc.buffer().is_empty();
-        if replace {
-            self.tabs[0] = tab;
-            self.active = 0;
-        } else {
-            self.tabs.insert((self.active + 1).min(self.tabs.len()), tab);
-            self.active = (self.active + 1).min(self.tabs.len() - 1);
-            if self.tabs.len() == 1 {
-                self.active = 0;
-            }
+        // A file browsed leaves the keys where the browsing goes on (a list's rows).
+        if !self.place_tab(tab) {
+            self.move_focus(Focus::Editor);
         }
-        self.move_focus(Focus::Editor);
         self.tab_bar.reveal_active();
         self.layout();
     }

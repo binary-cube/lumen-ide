@@ -14,6 +14,10 @@ pub const LOG_DIR: Setting<String> = Setting::new("log", "dir", String::new);
 /// Other levels for some modules (`[log] modules`: `database_explorer=debug, vcs_git=warn`).
 pub const LOG_MODULES: Setting<String> = Setting::new("log", "modules", String::new);
 
+/// A file browsed (a row clicked) opens in its group's provisional tab, recycled by the next
+/// one (`[editor] provisional_tabs`, plan 117); off: every file opened keeps a tab.
+pub const PROVISIONAL_TABS: Setting<bool> = Setting::new("editor", "provisional_tabs", || true);
+
 /// Saving automatically once typing pauses (`[editor] autosave`).
 pub const AUTOSAVE: Setting<bool> = Setting::new("editor", "autosave", || true);
 

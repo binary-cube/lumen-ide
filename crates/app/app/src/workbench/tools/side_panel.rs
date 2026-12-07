@@ -219,6 +219,9 @@ impl Workbench {
         let mut changed = false;
         for side in &mut self.tools.sides {
             changed |= side.panel.poll();
+            // What its poll prepared (a row rested on from the keys, shown): done at this
+            // wake's next step, with the text system.
+            self.side_actions.extend(side.panel.take_action());
         }
         changed
     }

@@ -15,7 +15,7 @@ use workspace::Mark;
 
 use crate::{TreeAction, operations};
 
-use super::{Keys, ProjectPanel, TOGGLE, open};
+use super::{Keys, ProjectPanel, TOGGLE, browse};
 
 impl ToolPanel for ProjectPanel {
     fn update(&mut self, ctx: &PanelContext<'_>) {
@@ -34,7 +34,14 @@ impl ToolPanel for ProjectPanel {
 
     fn poll(&mut self) -> bool {
         let found = self.finder.take().map(|results| self.search.set_results(results)).is_some();
-        self.apply_changes() | found
+        // A file chosen from the keys and rested on: shown, the keys kept here (once the
+        // action waiting before it, a move, a rename, was taken).
+        let free = self.action.is_none();
+        let rested = free.then(|| self.resting.take()).flatten().map(|path| {
+            let asked = workbench_model::FileOpening::of(path).glance();
+            self.action = Some(ToolPanelAction::View(ViewerAction::Open(asked)));
+        });
+        self.apply_changes() | found | rested.is_some()
     }
 
     fn paint(&mut self, ctx: ViewerPaint<'_>) {
@@ -118,7 +125,9 @@ impl ToolPanel for ProjectPanel {
         if self.search.field_contains(p) {
             return self.press_search(p, clicks);
         }
+        self.clicks = clicks;
         let action = self.click(p);
+        self.clicks = 1;
         // In the new entry's name: the cursor where it was clicked; a double click selects
         // it all.
         let input = match self.keys {
@@ -145,6 +154,8 @@ impl ToolPanel for ProjectPanel {
     }
 
     fn click(&mut self, p: Point) -> Option<ToolPanelAction> {
+        // The mouse took over: a row rested on from the keys isn't shown.
+        self.resting.forget();
         // The tree's scrollbar (when shown): the rows scrolled there.
         if !self.search.is_active() && self.view.bar_press(p) {
             return None;
@@ -175,7 +186,10 @@ impl ToolPanel for ProjectPanel {
                 self.toggle_dir(dir);
                 None
             }
-            TreeAction::Open(file) => Some(open(tree.path(file), None)),
+            // One click browses it, two keep it.
+            TreeAction::Open(file) => {
+                Some(browse(tree.path(file), workbench_model::Opening::of_clicks(self.clicks)))
+            }
         }
     }
 
@@ -404,9 +418,9 @@ impl ToolPanel for ProjectPanel {
         self.drag_to(p, scale)
     }
 
-    /// Its scrollbar fading: a frame when it next changes.
+    /// Its scrollbar fading, a row rested on: a frame when it next changes.
     fn frame_deadline(&self) -> Option<std::time::Instant> {
-        self.view.next_frame()
+        [self.view.next_frame(), self.resting.due()].into_iter().flatten().min()
     }
 
     fn release(&mut self) -> bool {

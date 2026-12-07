@@ -12,6 +12,8 @@ pub enum ViewerAction {
     /// Opens a file (absolute path) at a line and column as written (1-based), when given
     /// (a `file:line:column` link).
     OpenFile { path: std::path::PathBuf, line: Option<u32>, column: Option<u32> },
+    /// Opens a file as asked: browsed (its group's provisional tab) or kept, at its place.
+    Open(workbench_model::FileOpening),
     /// Replaces lines `lines` (0-based, end inclusive) of file `path` with
     /// `text` (e.g. a declaration edited on the canvas).
     Replace { path: std::path::PathBuf, lines: std::ops::RangeInclusive<u32>, text: String },

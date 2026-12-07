@@ -64,6 +64,8 @@ pub const NAVIGATE_FORWARD: CommandId = CommandId("navigate.forward");
 // A tab's context menu. They take the tab index as argument: `tab.close_others@3`.
 pub const TAB_CLOSE: CommandId = CommandId("tab.ctx.close");
 pub const TAB_PIN: CommandId = CommandId("tab.ctx.pin");
+/// The provisional tab kept (plan 117): no file browsed takes its place.
+pub const TAB_KEEP: CommandId = CommandId("tab.ctx.keep");
 pub const TAB_RENAME: CommandId = CommandId("tab.ctx.rename");
 pub const TAB_NEW_WINDOW: CommandId = CommandId("tab.ctx.new_window");
 pub const SPLIT_RIGHT: CommandId = CommandId("tab.ctx.split_right");
@@ -294,6 +296,7 @@ pub const SPECS: &[CommandSpec] = &[
     spec((REVEAL_IN_PROJECT, "Select in Project View"), (at(s::NAVIGATE_REVEAL, 10), &["Alt+F1"])),
     spec((TAB_CLOSE, "Close"), (None, &[])),
     spec((TAB_PIN, "Pin Tab"), (None, &[])),
+    spec((TAB_KEEP, "Keep Tab Open"), (None, &[])),
     spec((TAB_RENAME, "Rename File…"), (None, &["Shift+F6"])),
     spec((TAB_NEW_WINDOW, "Open in New Window"), (None, &[])),
     spec((SPLIT_RIGHT, "Split Right"), (None, &[])),
@@ -362,6 +365,7 @@ const REQUIRES: &[(CommandId, &[Requires])] = {
         (SAVE_AS, &[R::Tab]),
         (CLOSE_TAB, &[R::Tab]),
         (TOGGLE_READ_ONLY, &[R::Tab, R::Lockable]),
+        (TAB_KEEP, &[R::Tab, R::Provisional]),
         (CHOOSE_LANGUAGE, TEXT),
         (CHOOSE_ENCODING, TEXT),
         (CHOOSE_LINE_ENDING, TEXT),

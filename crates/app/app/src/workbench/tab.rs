@@ -2,6 +2,7 @@
 //! a mirror kept in sync with the document it shows.
 
 pub(super) mod icon;
+pub(super) mod keeping;
 pub(super) mod tints;
 use super::*;
 
@@ -105,6 +106,7 @@ impl Tab {
         Self {
             id: kernel::id::new_uuid(),
             pinned: false,
+            keeping: keeping::Keeping::Kept,
             disk_read_only: false,
             text_told: 0,
             disk_changed: false,

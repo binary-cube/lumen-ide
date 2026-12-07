@@ -42,6 +42,7 @@ fn every_context_menu_item_has_an_existing_icon() {
         can_reopen: true,
         locked: Some(false),
         renamable: false,
+        provisional: false,
     };
     let entries = tab_context_menu((2, 2), state, ("Reveal in Finder", compare_items()));
     for id in ids(&entries) {
@@ -61,6 +62,7 @@ fn tab_menu_items_carry_the_document_and_are_grouped() {
         can_reopen: false,
         locked: None,
         renamable: false,
+        provisional: false,
     };
     let entries = tab_context_menu((2, 2), state, ("Reveal in Finder", compare_items()));
     let all = ids(&entries);
@@ -87,6 +89,7 @@ fn tab_menu_items_carry_the_document_and_are_grouped() {
         can_reopen: false,
         locked: None,
         renamable: false,
+        provisional: false,
     };
     let single = tab_context_menu((0, 0), state, ("x", Vec::new()));
     assert_eq!(ids(&single).len(), 2);
@@ -103,6 +106,7 @@ fn the_lock_row_is_only_on_lockable_tabs() {
         can_reopen: false,
         locked,
         renamable: false,
+        provisional: false,
     };
     let row = |locked| {
         let entries = tab_context_menu((1, 7), state(locked), ("x", Vec::new()));
@@ -396,6 +400,7 @@ fn a_renamable_view_s_tab_offers_its_rename_not_a_file_s() {
         can_reopen: false,
         locked: None,
         renamable: true,
+        provisional: false,
     };
     let entries = tab_context_menu((0, 9), state, ("Finder", Vec::new()));
     let ids: Vec<String> = flatten(&entries);

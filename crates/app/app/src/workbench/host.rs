@@ -475,6 +475,40 @@ impl EditorHost for Workbench {
         }
     }
 
+    fn open(&mut self, asked: workbench_model::FileOpening) -> bool {
+        use crate::workbench::files::browsing::Ready;
+        use crate::workbench::files::place::Place;
+        let Ready::Open { browsed } = self.ready_for(&asked) else { return false };
+        let keys = self.focus;
+        let opened = match &browsed {
+            Some(path) => self.as_browsed(path, |wb| Workbench::open_file(wb, &asked.path)),
+            None => Workbench::open_file(self, &asked.path),
+        };
+        if let Err(e) = opened {
+            tracing::warn!(path = %asked.path.display(), error = %e, "can't open");
+            return false;
+        }
+        // Browsed: the keys stay where the browsing goes on.
+        match &browsed {
+            Some(path) => {
+                self.browse_reads(path);
+                self.move_focus(keys);
+            }
+            None => self.move_focus(Focus::Editor),
+        }
+        // Its place gone to at the next frame (this call has no text system), in its own
+        // file: one still to be brought (a remote project's) has none yet.
+        let file = self.ports.disk.canonical(&asked.path).map(simplify_path);
+        if let (Some((line, column)), Ok(path)) = (asked.place, file) {
+            let place = match column {
+                Some(column) => Place::Position(line as usize, column as usize),
+                None => Place::Line(line as usize),
+            };
+            self.pending_place = Some((path, place));
+        }
+        true
+    }
+
     fn open_file_with(&mut self, path: &Path, data: &dyn std::any::Any) -> bool {
         let opened = workbench_model::EditorHost::open_file(self, path);
         if opened {

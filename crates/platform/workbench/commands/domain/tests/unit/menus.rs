@@ -27,6 +27,7 @@ fn requirements_hold_only_in_their_context() {
         Requires::ForwardHistory,
         Requires::OtherTabs,
         Requires::Lockable,
+        Requires::Provisional,
         Requires::KeepOnTop,
     ];
     assert!(all.iter().all(|r| !none.satisfies(*r)), "nothing open: none");
@@ -50,6 +51,7 @@ fn requirements_hold_only_in_their_context() {
         forward: true,
         modified: false,
         lockable: true,
+        provisional: true,
         keeps_on_top: true,
     };
     assert!(all.iter().all(|r| sql.satisfies(*r)));
@@ -62,4 +64,6 @@ fn requirements_hold_only_in_their_context() {
     let wayland = MenuContext { keeps_on_top: false, ..image };
     assert_eq!(wayland.missing(&[Requires::KeepOnTop]), Some(Requires::KeepOnTop));
     assert_eq!(Requires::KeepOnTop.hint_key(), "menu.needs_keep_on_top");
+    let kept = MenuContext { provisional: false, ..wayland };
+    assert_eq!(kept.missing(&[Requires::Tab, Requires::Provisional]), Some(Requires::Provisional));
 }

@@ -50,6 +50,9 @@ impl SessionStore for TomlSessionStore {
                         if tab.locked {
                             e.insert("locked".into(), toml::Value::Boolean(true));
                         }
+                        if tab.provisional {
+                            e.insert("provisional".into(), toml::Value::Boolean(true));
+                        }
                         toml::Value::Table(e)
                     })
                     .collect();
@@ -151,6 +154,10 @@ impl SessionStore for TomlSessionStore {
                                 .map(|r| r as f32)
                                 .filter(|r| r.is_finite()),
                             locked: t.get("locked").and_then(toml::Value::as_bool).unwrap_or(false),
+                            provisional: t
+                                .get("provisional")
+                                .and_then(toml::Value::as_bool)
+                                .unwrap_or(false),
                         })
                     })
                     .collect();

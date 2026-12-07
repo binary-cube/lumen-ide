@@ -28,9 +28,11 @@ mod bar;
 mod drag;
 mod edit;
 mod ghost;
+mod guide;
 mod heights;
 pub(crate) mod matched;
 mod paint;
+mod rest;
 mod row;
 mod select;
 mod source;
@@ -38,6 +40,8 @@ mod source;
 pub use drag::{DropInto, Released};
 pub use edit::{EditKey, NewItem};
 pub(crate) use ghost::Ghost;
+pub(crate) use guide::ActiveGuide;
+pub use rest::{REST_AFTER, Resting};
 pub use row::{
     Decoration, Decorations, LabelCut, Lead, MOST_DECORATIONS, Row, RowIcon, RowKind, RowLook,
 };
@@ -65,6 +69,9 @@ pub struct ListLook {
     /// A closed folder held under a drag opens by itself after this long ([`SPRING_OPEN`]
     /// the usual); `None`: it doesn't.
     pub spring_open: Option<Duration>,
+    /// A row chosen from the keys and left there this long ([`REST_AFTER`] the usual) is
+    /// told to its owner (`take_rested`: a file browsed shown); `None`: it isn't.
+    pub rest_after: Option<Duration>,
     /// Several rows chosen at once (⌘ / Ctrl+click, ⇧+click); off, one.
     pub multi: bool,
     /// A click on a folder's row chooses it, only its chevron folds it (→ / ← too); off, a
@@ -161,6 +168,7 @@ impl Default for ListLook {
             active_guide: true,
             reorder: false,
             spring_open: None,
+            rest_after: None,
             multi: false,
             fold_by_chevron: false,
             header_height: HEADER_HEIGHT,
@@ -228,23 +236,6 @@ pub enum ListEvent<K> {
     },
 }
 
-/// The guide drawn stronger: the chosen row's folder's level, over the rows it holds (their
-/// places among those shown), for the rows shown and the row chosen it was found for.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct ActiveGuide {
-    pub(crate) found_for: (u64, usize),
-    pub(crate) level: usize,
-    /// The rows it's stronger on: from the first, up to the one past the last.
-    pub(crate) rows: (usize, usize),
-}
-
-impl ActiveGuide {
-    /// Row `n` (among those shown) is one it's stronger on.
-    pub(crate) fn holds(&self, n: usize) -> bool {
-        (self.rows.0..self.rows.1).contains(&n)
-    }
-}
-
 /// A list's state (see the module's doc): the source stays its owner's.
 #[derive(Debug)]
 pub struct ListView<K> {
@@ -267,6 +258,7 @@ pub struct ListView<K> {
     /// The row pressed (a click once released, a drag if it moves first), where, with what.
     pressed: Option<(K, Point, PressMods)>,
     dragging: Option<drag::Dragging<K>>,
+    resting: rest::Resting<K>,
     /// How fast a drag near an edge scrolls the rows (physical pixels a second), and the
     /// last frame it scrolled at.
     edge_speed: f32,
@@ -351,6 +343,7 @@ impl<K: Clone + Eq + Hash> ListView<K> {
             select: select::Selection::default(),
             pressed: None,
             dragging: None,
+            resting: rest::Resting::default(),
             edge_speed: 0.0,
             last_step: None,
             unfold: None,
@@ -627,6 +620,7 @@ impl<K: Clone + Eq + Hash> ListView<K> {
             Step::Select(_) => {
                 self.only(row.clone());
                 self.cursor.choose(row.clone());
+                self.resting.chose(row.clone(), self.look.rest_after);
                 self.reveal(n);
                 ListEvent::Chosen(row)
             }
@@ -635,6 +629,7 @@ impl<K: Clone + Eq + Hash> ListView<K> {
             Step::Open(_) => {
                 // What it opened takes the keyboard.
                 self.cursor.hand_over();
+                self.resting.forget();
                 ListEvent::Opened(row)
             }
         })
@@ -653,6 +648,7 @@ impl<K: Clone + Eq + Hash> ListView<K> {
         let row = source.key(shape.source(n));
         self.only(row.clone());
         self.cursor.choose(row.clone());
+        self.resting.chose(row.clone(), self.look.rest_after);
         self.reveal(n);
         Some(ListEvent::Chosen(row))
     }

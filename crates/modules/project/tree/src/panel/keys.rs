@@ -54,6 +54,13 @@ impl ProjectPanel {
         }) else {
             return false;
         };
+        // A file chosen is shown once it's rested on; anything else, nothing waits.
+        match (step, tree.kind(id)) {
+            (Step::Select(_), NodeKind::File) => {
+                self.resting.chose(tree.path(id), Some(ui_components::list_view::REST_AFTER));
+            }
+            _ => self.resting.forget(),
+        }
         match step {
             Step::Select(_) => self.view.reveal(id, tree),
             // Opened only: a folder already being read isn't asked again (two → never

@@ -483,6 +483,8 @@ fn a_title_holds_its_rows_and_notes_are_passed_over() {
 /// the tree hides nothing itself.
 #[test]
 fn a_folder_folds_by_its_chevron_and_a_source_keeps_its_folds() {
+    // Time stands still: the fold is still sliding when asked, however slow the run.
+    let _clock = kernel::time::TestClock::stopped();
     let mut source = Titled { open: true };
     let look = ListLook { fold_by_chevron: true, ..ListLook::default() };
     let mut tree = TreeView::<u32>::new(look);

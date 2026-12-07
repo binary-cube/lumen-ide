@@ -167,6 +167,7 @@ impl Workbench {
                 title,
                 dirty: t.is_dirty(),
                 pinned: t.pinned,
+                provisional: t.keeping == tab::keeping::Keeping::Provisional && !t.is_dirty(),
                 icon: Some(tab_icon(
                     file_icons.get(support, (icons, palette, theme), name),
                     t,

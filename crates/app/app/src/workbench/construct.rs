@@ -119,6 +119,7 @@ impl Workbench {
             running_request: None,
             held_view_action: None,
             panel_actions: Vec::new(),
+            side_actions: Vec::new(),
             about: Default::default(),
             editor_zoom: 1.0,
             project_theme: None,
@@ -174,6 +175,7 @@ impl Workbench {
             idle,
             fetching: Vec::new(),
             opening: Vec::new(),
+            browsing: None,
             task_data: task_data::AppResources::new(task_data::ResourceParts {
                 reporters,
                 modules: Some(modules),

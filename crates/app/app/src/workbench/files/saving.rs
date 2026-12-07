@@ -5,6 +5,10 @@ use super::*;
 impl Workbench {
     /// Saves the tab to its path or to `path` (Save As).
     pub fn save_tab(&mut self, i: usize, path: Option<PathBuf>) -> io::Result<()> {
+        // Saved elsewhere (Save As): kept (plan 117).
+        if path.is_some() {
+            self.keep_tab(i);
+        }
         let tab = &mut self.tabs[i];
         // Images have no text: only their transformations (rotate, flip) are saved, by the
         // viewer; the empty document is never written over the file.
@@ -164,6 +168,19 @@ impl Workbench {
     /// Closes the tab without asking (the app handles confirming changes).
     pub fn close_tab(&mut self, i: usize) {
         let tab = self.tabs.remove(i);
+        self.let_go_of_tab(tab);
+        if self.active >= i && self.active > 0 {
+            self.active -= 1;
+        }
+        self.move_focus(Focus::Editor);
+        self.layout();
+        self.drop_empty_group();
+    }
+
+    /// What a tab closed (or replaced by a file browsed) leaves: kept for "Reopen Closed
+    /// Tab", its document forgotten by the worker (an unsaved one's symbols by the index), its
+    /// hint and its tint let go.
+    pub(in crate::workbench) fn let_go_of_tab(&mut self, tab: Tab) {
         // For "Reopen Closed Tab" (⌘⇧T).
         if let Some(path) = tab.doc.path().filter(|_| tab.untitled.is_none()) {
             self.data.closed.retain(|p| p != path);
@@ -181,14 +198,8 @@ impl Workbench {
         {
             index.remove_file(&Self::index_path(&tab));
         }
-        if self.active >= i && self.active > 0 {
-            self.active -= 1;
-        }
         // A hint about it, its tint: let go with it (nothing kept alive undrawn).
         self.let_go_of_orphan_hint();
         self.tint_tab_id(tab.id, None);
-        self.move_focus(Focus::Editor);
-        self.layout();
-        self.drop_empty_group();
     }
 }

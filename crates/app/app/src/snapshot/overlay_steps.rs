@@ -32,6 +32,7 @@ impl Steps<'_> {
             can_reopen: true,
             locked: self.wb.tab_lock(i).map(|l| l != crate::workbench::LockState::Writable),
             renamable: false,
+            provisional: false,
         };
         let items = crate::commands::tab_context_menu(
             (i, self.wb.tab_id(i).get()),
