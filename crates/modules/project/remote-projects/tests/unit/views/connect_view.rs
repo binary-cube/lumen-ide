@@ -181,6 +181,13 @@ fn the_tree_s_checkboxes_and_folders_answer() {
     at_end(&mut view);
     view.click(on_row(&view, 0));
     assert_eq!(view.tree().len(), 2, "closed");
+    painted(&mut view);
+    // Its slide asks the app for frames (now), never waits for the mouse.
+    use ui_components::Upkeep as _;
+    let now = std::time::Instant::now();
+    assert!(
+        view.frame_deadline().is_some_and(|at| at <= now + std::time::Duration::from_millis(5))
+    );
     at_end(&mut view);
     view.click(on_row(&view, 0));
     assert!(matches!(requests.try_recv(), Ok(Request::List(dir)) if dir == "/www/shop/vendor"));

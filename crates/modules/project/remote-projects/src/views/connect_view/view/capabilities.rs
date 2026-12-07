@@ -28,8 +28,10 @@ impl ui_components::Upkeep for ConnectView {
         self.busy() || self.model().reading_secret()
     }
 
+    /// The picker's, and the step's lists' (a folder of the tree sliding open or shut: now).
     fn frame_deadline(&self) -> Option<std::time::Instant> {
-        self.picker.next_frame()
+        let lists = [self.lists.tree.frame_deadline(), self.lists.listing.frame_deadline()];
+        [self.picker.next_frame()].into_iter().chain(lists).flatten().min()
     }
 }
 

@@ -141,6 +141,11 @@ fn classes() -> Vec<Node> {
 fn painted_with(panel: &mut StructurePanel, nodes: Vec<Node>) {
     panel.nodes = nodes;
     panel.outline_generation += 1;
+    repainted(panel);
+}
+
+/// Drawn again with the same outline (as the app draws between two inputs).
+fn repainted(panel: &mut StructurePanel) {
     let (palette, icons) = (ui_components::Palette::dark(), icons::Icons::builtin());
     let (mut text, mut scene) = (crate::TextSystem::new(), crate::Scene::default());
     panel.paint(ui_components::ViewerPaint {
@@ -179,6 +184,10 @@ fn a_class_folds_and_its_fold_follows_it() {
     );
     // → opens it, ← folds it again, ↵ shows it.
     assert!(key(&mut panel, ViewerKey::Right));
+    repainted(&mut panel);
+    // Its slide wants a frame each refresh, told to the app (never left to the mouse).
+    assert!(panel.is_animating(), "the fold slides");
+    // Settled at once (listed anew), then counted.
     painted_with(&mut panel, classes());
     assert_eq!(shown(&mut panel), 8, "opened");
     assert!(key(&mut panel, ViewerKey::Left));
