@@ -780,3 +780,29 @@ fn cyberpunk_is_neon_on_violet_black() {
     let off = registry.resolve_with(&id, &off).unwrap();
     assert!(off.decorations().is_empty(), "each has its switch");
 }
+
+/// True Black's large areas are true black (the raised surfaces only a little lighter), and
+/// Monochrome is black, white and greys only, its code told apart by weight and slant.
+#[test]
+fn true_black_is_black_and_monochrome_has_no_color() {
+    let mut registry = ThemeRegistry::default();
+    for t in builtin_themes() {
+        registry.register(t);
+    }
+    let black = registry.resolve(&ThemeId("true-black".into())).expect("true-black");
+    for token in ["window.background", "editor.background", "panel.background", "tabBar.background"]
+    {
+        assert_eq!(black.color(token), Some(Rgba::rgb(0x000000)), "{token}");
+    }
+    let popup = black.color("popup.background").unwrap();
+    assert!(popup != Rgba::rgb(0x000000) && popup.r < 0.1, "a raised surface, a little lighter");
+    let (_, src) = BUILTIN.iter().find(|(name, _)| *name == "monochrome.toml").unwrap();
+    for hex in src.split('#').skip(1).filter_map(|s| s.get(..6)) {
+        let Ok(v) = u32::from_str_radix(hex, 16) else { continue };
+        let (r, g, b) = (v >> 16, (v >> 8) & 0xff, v & 0xff);
+        assert!(r == g && g == b, "monochrome: #{hex} isn't a grey");
+    }
+    let mono = registry.resolve(&ThemeId("monochrome".into())).expect("monochrome");
+    assert!(mono.syntax("keyword").is_some_and(|s| s.bold), "keywords by weight");
+    assert!(mono.syntax("comment").is_some_and(|s| s.italic), "comments by slant");
+}

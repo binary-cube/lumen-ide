@@ -1,5 +1,5 @@
 //! Module with the bundled themes (dark, light, Midnight, Arctic, Ember, Paper, Fjord,
-//! Christmas…) and the theme file reader, contributed as a [`ThemeProvider`] (the app discovers it like any
+//! True Black, Monochrome, Christmas…) and the theme file reader, contributed as a [`ThemeProvider`] (the app discovers it like any
 //! module's contribution).
 //!
 //! The TOML format is described in docs/plan/07-teme.md. The same function [`parse`] also
@@ -71,6 +71,8 @@ const BUILTIN: &[(&str, &str)] = &[
     ("mocha.toml", include_str!("../../../../../themes/mocha.toml")),
     ("retro.toml", include_str!("../../../../../themes/retro.toml")),
     ("onyx.toml", include_str!("../../../../../themes/onyx.toml")),
+    ("true-black.toml", include_str!("../../../../../themes/true-black.toml")),
+    ("monochrome.toml", include_str!("../../../../../themes/monochrome.toml")),
     ("ocean.toml", include_str!("../../../../../themes/ocean.toml")),
     ("ink.toml", include_str!("../../../../../themes/ink.toml")),
     ("rose.toml", include_str!("../../../../../themes/rose.toml")),

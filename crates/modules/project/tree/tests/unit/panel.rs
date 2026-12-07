@@ -506,6 +506,30 @@ fn a_second_click_before_the_folder_is_read_closes_it() {
     kernel::scratch::remove_all(&root);
 }
 
+/// "Reload from Disk" on a folder: a file deleted behind the watcher's back goes from it
+/// (and from a folder open under it), the rest stays.
+#[test]
+fn reload_from_disk_drops_what_was_deleted() {
+    let (root, mut panel) = project("read-again-gone");
+    std::fs::create_dir_all(root.join("src/deep")).unwrap();
+    std::fs::write(root.join("src/Gone.php"), "<?php\n").unwrap();
+    std::fs::write(root.join("src/deep/Old.php"), "<?php\n").unwrap();
+    assert!(panel.reveal(&root.join("src/deep/Old.php")), "its folders opened");
+    settled(&mut panel);
+    let opened = names(&mut panel);
+    assert!(opened.contains(&"Old.php".to_owned()), "{opened:?}");
+    std::fs::remove_file(root.join("src/Gone.php")).unwrap();
+    std::fs::remove_file(root.join("src/deep/Old.php")).unwrap();
+    assert!(names(&mut panel).contains(&"Gone.php".to_owned()), "nothing told the tree");
+    panel.request(&EntriesRequest::ReadAgain { path: root.join("src") });
+    settled(&mut panel);
+    let shown = names(&mut panel);
+    assert!(!shown.contains(&"Gone.php".to_owned()), "{shown:?}");
+    assert!(!shown.contains(&"Old.php".to_owned()), "{shown:?}");
+    assert!(shown.contains(&"User.php".to_owned()), "{shown:?}");
+    kernel::scratch::remove_all(&root);
+}
+
 /// "Reload from Disk": what the watcher missed (a file made behind its back) shows, read on
 /// the listing's thread; the folders open stay open.
 #[test]

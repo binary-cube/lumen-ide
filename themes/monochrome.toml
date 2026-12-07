@@ -1,0 +1,174 @@
+# Monochrome: black, white and greys only, no accent color; the code told apart by weight,
+# slant and lightness. States said by color elsewhere keep their signs (icons, badges).
+
+id = "monochrome"
+name = "Monochrome"
+appearance = "light"
+
+[palette]
+base      = "#ececec"
+card      = "#ffffff"
+panel     = "#f5f5f5"
+line      = "#d4d4d4"
+fg        = "#000000"
+muted     = "#5c5c5c"
+code      = "#111111"
+accent    = "#000000"
+red       = "#000000"
+dark      = "#2e2e2e"
+mid       = "#4a4a4a"
+light     = "#5e5e5e"
+grey      = "#8a8a8a"
+
+[ui]
+"window.background"                = "$base"
+"card.border"                      = "#dcdcdc"
+"panel.background"                 = "$panel"
+"border"                           = "$line"
+"text"                             = "$fg"
+"text.muted"                       = "$muted"
+"accent"                           = "$accent"
+"danger"                           = "$red"
+
+"editor.background"                = "$card"
+"editor.foreground"                = "$code"
+"editor.gutter.foreground"         = "#b0b0b0"
+"editor.gutter.foreground.active"  = "#333333"
+"editor.line.current"              = "#f4f4f4"
+"editor.selection"                 = "#000000"
+"editor.selection.inactive"        = "#e8e8e8"
+"editor.cursor"                    = "$fg"
+"editor.match"                     = "#00000020"
+"editor.match.current"             = "#00000045"
+
+"tab.hover"                        = "#e4e4e4"
+"input.background"                 = "$card"
+"input.border"                     = "#cfcfcf"
+"popup.background"                 = "$card"
+"popup.border"                     = "#d6d6d6"
+"shadow"                           = "#0000001a"
+"toggle.active"                    = "#00000024"
+
+"tree.selection"                   = "#e0e0e0"
+"tree.hover"                       = "#ebebeb"
+"tree.indentGuide"                 = "#e2e2e2"
+
+# The side panels and the tool strip on the left
+"sidebar.background"                 = "#f7f7f7"
+"toolStrip.foreground"               = "#444444"
+"toolStrip.hover"                    = "#e0e0e0"
+"toolStrip.active.background"        = "$accent"
+"toolStrip.active.foreground"        = "#fdfdfd"
+
+# The project panel's search field
+"searchField.background"             = "#fdfdfd"
+"searchField.border"                 = "#dddddd"
+"searchField.border.focused"         = "#595959"
+
+# The terminal: background, text, cursor and the ANSI palette (16 colors)
+"terminal.background"                = "#fdfdfd"
+"terminal.foreground"                = "#303030"
+"terminal.cursor"                    = "#2a2a2a"
+"terminal.ansi.black"                = "#090909"
+"terminal.ansi.red"                  = "#3e3e3e"
+"terminal.ansi.green"                = "#777777"
+"terminal.ansi.yellow"               = "#868686"
+"terminal.ansi.blue"                 = "#595959"
+"terminal.ansi.magenta"              = "#5b5b5b"
+"terminal.ansi.cyan"                 = "#838383"
+"terminal.ansi.white"                = "#c7c7c7"
+"terminal.ansi.brightBlack"          = "#6c6c6c"
+"terminal.ansi.brightRed"            = "#8c8c8c"
+"terminal.ansi.brightGreen"          = "#9d9d9d"
+"terminal.ansi.brightYellow"         = "#9a9a9a"
+"terminal.ansi.brightBlue"           = "#595959"
+"terminal.ansi.brightMagenta"        = "#9e9e9e"
+"terminal.ansi.brightCyan"           = "#929292"
+"terminal.ansi.brightWhite"          = "#fdfdfd"
+
+# The scrollbars (a track always shown, and the thumb)
+"scrollbar.track"                    = "#ebebeb"
+"scrollbar.thumb"                    = "#c8c8c8"
+"scrollbar.thumb.active"             = "#a5a5a5"
+
+# The tab bar: its background and the active tab (joined to the editor)
+"tabBar.background"                  = "#f5f5f5"
+"tab.active.background"              = "#fdfdfd"
+"tab.hover.background"               = "#eaeaea"
+"tab.active.indicator"               = "$accent"
+
+# The panels' resizable separator (line, handle, dots, accent on hover)
+"splitter.line"                      = "#e3e3e3"
+"splitter.handle.background"         = "#fdfdfd"
+"splitter.handle.border"             = "#d6d6d6"
+"splitter.grip"                      = "#a0a0a0"
+"splitter.active"                    = "#595959"
+
+# Icons: the folders and the files by language (`icon.<language id>`)
+"icon.folder"                         = "#858585"
+"icon.php"                            = "#595959"
+"icon.html"                           = "#777777"
+"icon.javascript"                     = "#999999"
+"icon.css"                            = "#747474"
+"icon.scss"                           = "#707070"
+"icon.json"                           = "#858585"
+"icon.yaml"                           = "#616161"
+# Icons by file type (the file-icons module)
+"icon.env"                           = "#8f8f8f"
+"icon.git"                           = "#696969"
+"icon.composer"                      = "#767676"
+"icon.npm"                           = "#565656"
+"icon.lock"                          = "#858585"
+"icon.docker"                        = "#707070"
+"icon.config"                        = "#7a7a7a"
+"icon.xml"                           = "#777777"
+"icon.markdown"                      = "#6a6a6a"
+"icon.text"                          = "#7a7a7a"
+"icon.twig"                          = "#858585"
+"icon.vue"                           = "#7e7e7e"
+"icon.react"                         = "#828282"
+"icon.typescript"                    = "#686868"
+"icon.c"                             = "#686868"
+"icon.cpp"                           = "#707070"
+"icon.lua"                           = "#747474"
+"icon.zig"                           = "#777777"
+"icon.bash"                          = "#787878"
+"icon.toml"                          = "#7a7a7a"
+"icon.dockerfile"                    = "#707070"
+"icon.database"                      = "#676767"
+"icon.shell"                         = "#787878"
+"icon.archive"                       = "#6e6e6e"
+"icon.image"                         = "#676767"
+"icon.svg"                           = "#7f7f7f"
+"icon.file"                          = "#858585"
+
+[syntax]
+"comment"            = { fg = "$grey", italic = true }
+"keyword"            = { fg = "$fg", bold = true }
+"operator"           = "$code"
+"string"             = "$mid"
+"string.escape"      = { fg = "$mid", bold = true }
+"number"             = "$light"
+"constant"           = { fg = "$dark", italic = true }
+"constant.builtin"   = { fg = "$fg", bold = true }
+"variable"           = "$code"
+"variable.php"       = "$dark"
+"property"           = "$dark"
+"function"           = { fg = "$fg", bold = true }
+"function.method"    = "$fg"
+"type"               = { fg = "$code", bold = true, italic = true }
+"tag"                = { fg = "$fg", bold = true }
+"attribute"          = "$dark"
+"punctuation"        = "$light"
+# Language-specific: `<scope>.<language>` (looked up before the general one)
+"property.json"      = "$dark"
+"property.yaml"      = { fg = "$fg", bold = true }
+"boolean"            = { fg = "$fg", bold = true }
+"null"               = { fg = "$fg", bold = true }
+
+# The windows over the editor and the menu's panel: frosted glass, gently (plan 55k).
+[backdrop]
+style = "glass"
+
+[floating]
+style = "glass"

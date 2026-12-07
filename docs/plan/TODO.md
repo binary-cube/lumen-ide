@@ -32,6 +32,15 @@ făcute se șterg.
     insignele în nuanțe de gri), sintaxa codului deosebită prin grosime / cursiv și luminozitate,
     nu prin culoare. De ținut lizibile stările care azi se spun prin culoare (eroare, avertisment,
     schimbări git) cu semnele lor (iconițe, insigne), nu doar cu nuanța.
+  **Făcut (2026-12-07):** `true-black` („True Black”, din Onyx: fereastra, editorul, panourile,
+  barele de taburi și cea laterală în `#000000`; ferestrele plutitoare, căutarea, selecția din
+  arbore cu puțin mai deschise; sintaxa și accentul colorate) și `monochrome` („Monochrome”,
+  deschisă, din Paper: fiecare culoare a interfeței trecută în griul ei, accentul negru; codul
+  deosebit prin îngroșare — cuvintele cheie, funcțiile, constantele —, cursiv — comentariile,
+  tipurile — și luminozitate — șirurile, numerele). Trec testele de contrast ale tuturor
+  temelor; un test nou verifică negrul și că Monochrome are numai griuri. **Lăsat:** în
+  Monochrome, erorile și avertismentele au aceeași nuanță (negru) și se deosebesc doar prin
+  iconițele lor; de văzut cu utilizatorul dacă ajunge.
 
 - **Planul 116, zona 16: schema / crearea unui tabel (amânată 2026-12-06, cerut: „noteaza in
   todo sa revenim la asta si ca tine de taskul asta cu listview si treeview”).** Ține de
