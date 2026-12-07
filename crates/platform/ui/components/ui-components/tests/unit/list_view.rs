@@ -1259,3 +1259,62 @@ fn a_row_rested_on_is_told_once() {
     clock.advance(REST_AFTER);
     assert_eq!(plain.take_rested(), None, "not asked");
 }
+
+/// Three rows: a short name opened, its row, a long name beside it at its level.
+struct Opened;
+
+impl ListSource for Opened {
+    type Key = usize;
+    fn generation(&self) -> u64 {
+        1
+    }
+    fn len(&self) -> usize {
+        3
+    }
+    fn key(&self, i: usize) -> usize {
+        i
+    }
+    fn row(&self, i: usize) -> Row<'_> {
+        let name = ["id", "inside", "a much longer name"][i];
+        Row::new(name).detail("41 rows")
+    }
+}
+
+/// The rows' levels: the second inside the first.
+struct Levels;
+
+impl crate::list_view::source::Shape for Levels {
+    fn stamp(&self) -> u64 {
+        1
+    }
+    fn len(&self) -> usize {
+        3
+    }
+    fn source(&self, n: usize) -> usize {
+        n
+    }
+    fn depth(&self, n: usize) -> usize {
+        usize::from(n == 1)
+    }
+    fn folder(&self, n: usize) -> Option<bool> {
+        (n != 1).then_some(n == 0)
+    }
+}
+
+/// A row opened keeps its detail in its siblings' column: the rows inside it don't part it
+/// from them.
+#[test]
+fn an_opened_row_s_detail_stays_in_its_siblings_column() {
+    let look = ListLook { aligned_details: true, ..Default::default() };
+    let mut list = ListView::<usize>::new(look);
+    let palette = Palette::dark();
+    let ctx = crate::ds::Ctx::new(&palette, 1.0);
+    let icons = icons::Icons::builtin();
+    let (mut text, mut scene) = (TextSystem::new(), render_api::Scene::default());
+    let mut pen =
+        crate::ds::ScenePen { scene: &mut scene, text: &mut text, icons: &icons, ds: &ctx };
+    list.paint_in(&mut pen, (Rect::new((0.0, 0.0), (400.0, 140.0)), &Opened, &Levels));
+    let (opened, beside) = (list.detail_column(0), list.detail_column(2));
+    assert_eq!(opened, beside, "one column");
+    assert!(list.detail_column(1) < beside, "the row inside: its own");
+}

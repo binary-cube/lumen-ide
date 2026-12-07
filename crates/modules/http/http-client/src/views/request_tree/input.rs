@@ -111,7 +111,8 @@ impl RequestTree {
             Some(ListEvent::Toggled(RowKey::Folder(path))) if double => {
                 self.action = Some(TreeAction::OpenCollection(collections::collection_of(&path)));
             }
-            event => self.follow_event(event),
+            // A double click edits, as ↵ does; one click leaves the keys in the tree.
+            event => self.follow_event(event, double),
         }
         released.held
     }
@@ -255,7 +256,7 @@ impl RequestTree {
             ViewerKey::Enter => {
                 let first = (self.typing && !self.rows.is_empty()).then_some(0);
                 let Some(i) = self.chosen_row().or(first) else { return false };
-                self.activate(i);
+                self.activate(i, true);
             }
             _ => {
                 if self.typing && reach.edit(&mut self.filter.input, key) {

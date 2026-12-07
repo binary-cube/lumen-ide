@@ -608,6 +608,13 @@ impl Runner {
         self.inner.generation.load(Ordering::Acquire)
     }
 
+    /// The source its tables are opened in: the database it's connected to, when it's
+    /// another than the source's.
+    pub fn place_source(&self, access: &dyn database::console::ConsoleAccess) -> DataSourceId {
+        let database = self.inner.state().snapshot.place.database.clone();
+        database.map_or(self.inner.source, |name| access.on_database(self.inner.source, &name))
+    }
+
     pub fn snapshot(&self) -> Snapshot {
         self.inner.state().snapshot.clone()
     }

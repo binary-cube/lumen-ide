@@ -61,6 +61,9 @@ pub struct Opened {
     pub label: String,
     /// The collection it's in (relative: see [`collections::collection_of`]).
     pub collection: String,
+    /// Chosen with ↵: the editor takes the keys. A click leaves them in the tree, its
+    /// arrows going on through the requests.
+    pub keys: bool,
 }
 
 /// What the tree asks of whoever shows it.
@@ -278,7 +281,7 @@ impl RequestTree {
             if let Some(at) = at {
                 self.select(at);
                 if self.open_made && matches!(made, Made::Request(..)) {
-                    self.activate(at);
+                    self.activate(at, true);
                 }
             }
         }
@@ -335,11 +338,11 @@ impl RequestTree {
         }
         let source = requests!(self);
         let event = self.tree.0.key(key, &source);
-        self.follow_event(event);
+        self.follow_event(event, true);
     }
 
-    /// What the shared tree did (a click, a key): a folder folded, a request opened.
-    fn follow_event(&mut self, event: Option<ListEvent<RowKey>>) {
+    /// What the shared tree did (a click, a key: `keys`): a folder folded, a request opened.
+    fn follow_event(&mut self, event: Option<ListEvent<RowKey>>, keys: bool) {
         match event {
             Some(ListEvent::Toggled(RowKey::Folder(path))) => self.toggle(&path),
             Some(ListEvent::Opened(key)) => {
@@ -347,15 +350,16 @@ impl RequestTree {
                 let at = (0..self.rows.len())
                     .find(|&i| ui_components::list_view::ListSource::is_key(&source, i, &key));
                 if let Some(i) = at {
-                    self.activate(i);
+                    self.activate(i, keys);
                 }
             }
             _ => {}
         }
     }
 
-    /// Row `i` chosen: a folder opened or closed, a request asked for.
-    fn activate(&mut self, i: usize) {
+    /// Row `i` chosen: a folder opened or closed, a request asked for (`keys`: with ↵, the
+    /// editor taking the keys).
+    fn activate(&mut self, i: usize, keys: bool) {
         let Some(row) = self.rows.get(i).cloned() else { return };
         match row {
             Row::Folder { path, .. } => self.toggle(&path),
@@ -370,6 +374,7 @@ impl RequestTree {
                     index: request,
                     label: r.label.clone(),
                     collection: collections::collection_of(listed.folder()),
+                    keys,
                 }));
             }
         }
@@ -408,6 +413,12 @@ impl RequestTree {
 
     pub fn scroll(&mut self, dy: f32) -> bool {
         self.tree.0.list_mut().scroll(dy)
+    }
+
+    /// `action` asked as if the tree had (tests of whoever holds it).
+    #[cfg(test)]
+    pub(crate) fn asked(&mut self, action: TreeAction) {
+        self.action = Some(action);
     }
 
     /// `listing` shown as read (tests of whoever holds it).

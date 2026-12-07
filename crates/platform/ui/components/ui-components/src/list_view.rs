@@ -289,7 +289,7 @@ pub struct ListView<K> {
     decorations_drawn: Vec<(Rect, usize, usize)>,
     /// The column each row's detail starts at, from its label (`ListLook::aligned_details`),
     /// for the rows in view from the first (its place among those shown).
-    details: (usize, Vec<f32>),
+    details: paint::Details,
     /// The labels cut short to fit, drawn last: where, which row (their whole text in a
     /// tooltip).
     cut_drawn: Vec<(Rect, usize)>,
@@ -358,7 +358,7 @@ impl<K: Clone + Eq + Hash> ListView<K> {
             drawn: Vec::new(),
             icons_drawn: Vec::new(),
             decorations_drawn: Vec::new(),
-            details: (0, Vec::new()),
+            details: paint::Details::default(),
             cut_drawn: Vec::new(),
             afters_drawn: Vec::new(),
             checks_drawn: Vec::new(),

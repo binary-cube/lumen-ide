@@ -166,6 +166,8 @@ pub struct RequestEditor {
     file_names: Option<std::sync::Arc<suggest::FileNames>>,
     tab: Option<Tab>,
     focus: Option<Focus>,
+    /// The URL's text to choose once the form is read (focused before it was there).
+    choose_url: bool,
     picker: Picker,
     picking: Option<Pick>,
     hits: Vec<(Rect, Hit)>,

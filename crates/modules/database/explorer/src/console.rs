@@ -118,6 +118,15 @@ impl ConsoleAccess for ExplorerConsoles {
         Ok(sessions.connect_fn(&source, (driver, secret), overrides.database.as_deref()))
     }
 
+    fn on_database(&self, id: DataSourceId, name: &str) -> DataSourceId {
+        let Some(sessions) = self.sessions.upgrade() else { return id.of_database(name) };
+        let catalog = sessions.catalog();
+        match catalog.get(id) {
+            Some(source) if source.target.database == name => id,
+            _ => catalog.database_id(id, name),
+        }
+    }
+
     fn open_table(&self, id: DataSourceId, table: &TableRef) -> Option<Opening> {
         self.open((id, table), (false, None), None)
     }

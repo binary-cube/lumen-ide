@@ -8,6 +8,11 @@ mod capabilities;
 mod paint;
 
 impl Viewer for Canvas {
+    /// Its dots reach the breadcrumb: no band of the editor's background above them.
+    fn reaches_bar(&self) -> bool {
+        true
+    }
+
     fn text_editing(&self) -> Option<&dyn ui_components::TextEditing> {
         Some(self)
     }

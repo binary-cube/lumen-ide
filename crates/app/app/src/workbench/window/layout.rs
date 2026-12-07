@@ -155,7 +155,9 @@ impl Workbench {
                 (b.min_x() + border, b.min_y() + border),
                 ((b.size.width - 2.0 * border).max(0.0), (b.size.height - 2.0 * border).max(0.0)),
             );
-            let header = if side.panel.header().is_some() { header_h } else { 0.0 };
+            // Never past its card (a side's card has no height under a bottom window taking all of it).
+            let header =
+                if side.panel.header().is_some() { header_h.min(b.size.height) } else { 0.0 };
             side.header.set_bounds(Rect::new((b.min_x(), b.min_y()), (b.size.width, header)), s);
             side.content = Rect::new(
                 (inner.min_x(), inner.min_y() + header),

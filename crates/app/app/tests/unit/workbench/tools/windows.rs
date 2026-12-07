@@ -1209,6 +1209,13 @@ fn the_bottom_window_takes_half_or_all_the_height_and_comes_back() {
     let mut wb = Workbench::new(Arc::new(support), Ports::local());
     wb.forget_projects();
     wb.resize(PhysicalSize::new(1200, 800), 1.0);
+    let project = kernel::Scratch::new("bottom-full");
+    wb.open_project(&crate::workbench::canonical(project.path())).unwrap();
+    wb.paint(&mut TextSystem::new(), &mut render_api::Scene::default());
+    if !wb.tools.sides.iter().any(|s| s.id == PROJECT_TOOL) {
+        assert!(wb.toggle_project_panel());
+    }
+    assert!(!wb.tools.sides.is_empty());
     wb.set_bottom(Some(maker(&wb)));
     wb.layout();
     let own = wb.tools.bottom_bounds;
@@ -1221,6 +1228,12 @@ fn the_bottom_window_takes_half_or_all_the_height_and_comes_back() {
     assert_eq!(wb.tools.sidebar.size.height, 0.0, "nothing above it");
     assert_eq!(wb.tools.terminal_splitter.bounds().size.width, 0.0, "no separator");
     assert!(wb.tools.bottom_bounds.size.height > half);
+    // A side's card has no room then: its header takes none either (never drawn, never
+    // pressed over the bottom window).
+    for side in &wb.tools.sides {
+        let corner = Point::new(side.bounds.min_x() + 5.0, side.bounds.min_y() + 5.0);
+        assert!(!side.header.contains(corner), "{}'s header over the bottom window", side.id);
+    }
     wb.toggle_bottom_size(BottomSize::Full);
     assert_eq!(wb.tools.bottom_bounds, own, "back to its own size");
     // Hidden at half: shown again at its own size.

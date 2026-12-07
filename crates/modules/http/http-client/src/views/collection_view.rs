@@ -305,9 +305,17 @@ impl CollectionView {
         self.controls.focused() == Some(EDITOR_SIDE)
     }
 
-    /// Request `index` of `file` in the editor (the same: kept as it is), which has the keys.
-    fn open_request(&mut self, file: PathBuf, index: usize) {
+    /// The open request edited: the editor takes the keys, in its URL field (its text
+    /// chosen, so something shows it has them).
+    fn edit_request(&mut self) {
         self.give_editor_keys();
+        if let Some((_, _, editor)) = &mut self.editor {
+            editor.focus_url();
+        }
+    }
+
+    /// Request `index` of `file` in the editor (the same: kept as it is).
+    fn open_request(&mut self, file: PathBuf, index: usize) {
         if self.editor.as_ref().is_some_and(|(f, i, _)| *f == file && *i == index) {
             return;
         }
@@ -352,7 +360,14 @@ impl CollectionView {
                 self.held.push_back((files, action));
                 self.release_held();
             }
-            TreeAction::Open(opened) => self.open_request(opened.file, opened.index),
+            TreeAction::Open(opened) => {
+                self.open_request(opened.file, opened.index);
+                // ↵: the editor takes the keys, in its URL field (something shows it has
+                // them). A click leaves them in the tree.
+                if opened.keys {
+                    self.edit_request();
+                }
+            }
             // Its folders open and close in place.
             TreeAction::OpenCollection(_) => {}
             TreeAction::Import => {
@@ -488,8 +503,10 @@ impl Viewer for CollectionView {
         if let Some(tree) = &mut self.tree {
             tree.set_project(data.queries.clone(), data.project);
         }
+        // A request asked from outside: to be edited, the keys in its URL.
         if let Some((file, index)) = data.select.clone() {
             self.open_request(file, index);
+            self.edit_request();
         }
     }
 

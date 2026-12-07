@@ -201,3 +201,45 @@ fn an_action_waits_for_the_one_before() {
     view.release_held();
     assert!(view.action.is_some() && view.held.is_empty(), "its turn");
 }
+
+/// A request clicked in the tree is shown beside it, the keys left in the tree (its arrows
+/// go on); one chosen with ↵ gives them to the editor, in its URL field.
+#[test]
+fn a_request_clicked_leaves_the_keys_in_the_tree() {
+    use crate::views::request_tree::{Opened, TreeAction};
+    let mut view = CollectionView::default();
+    view.set_data(&CollectionData {
+        queries: None,
+        project: None,
+        collection: "http/users".into(),
+        select: None,
+    });
+    let opened = |index, keys| Opened {
+        file: "/p/http/users/users.http".into(),
+        index,
+        label: "a".into(),
+        collection: "http/users".into(),
+        keys,
+    };
+    view.give_tree_keys();
+    view.tree.as_mut().unwrap().asked(TreeAction::Open(opened(0, false)));
+    view.take_tree();
+    assert!(view.editor.is_some(), "shown beside");
+    assert_eq!(view.controls.focused(), Some(TREE_SIDE), "the keys stay in the tree");
+    view.tree.as_mut().unwrap().asked(TreeAction::Open(opened(1, true)));
+    view.take_tree();
+    assert!(view.editor_has_keys());
+    let focused = view.editor.as_ref().and_then(|(_, _, e)| e.focused());
+    assert_eq!(focused, Some(crate::views::editor::Focus::Url), "typed into its URL");
+    let chooses = view.editor.as_ref().is_some_and(|(_, _, e)| e.chooses_url());
+    assert!(chooses, "its text chosen once it's read: typing replaces it");
+    // Asked from outside: edited the same way.
+    view.give_tree_keys();
+    view.set_data(&CollectionData {
+        queries: None,
+        project: None,
+        collection: "http/users".into(),
+        select: Some(("/p/http/users/users.http".into(), 2)),
+    });
+    assert!(view.editor_has_keys(), "a request asked from outside is edited");
+}

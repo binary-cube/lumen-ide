@@ -460,6 +460,12 @@ pub trait ConsoleAccess: Send + Sync {
     fn production(&self, id: DataSourceId) -> bool {
         self.source(id).is_some_and(|s| s.production)
     }
+    /// The source a console of `id` reaches on database `name` of its server, its tables
+    /// opened there, not the source's. By default that database's own; an access knowing the
+    /// source's database gives `id` itself for it.
+    fn on_database(&self, id: DataSourceId, name: &str) -> DataSourceId {
+        id.of_database(name)
+    }
     /// Opens `table`'s data of source `id`; `None`: it can't be.
     fn open_table(&self, id: DataSourceId, table: &TableRef) -> Option<Opening> {
         let _ = (id, table);

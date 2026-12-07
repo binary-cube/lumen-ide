@@ -12,6 +12,10 @@ impl Workbench {
     ) {
         let mut sides = std::mem::take(&mut self.tools.sides);
         for side in &mut sides {
+            // A card with no room (the bottom window taking all of it): nothing of it shows.
+            if side.bounds.size.height <= 0.0 || side.bounds.size.width <= 0.0 {
+                continue;
+            }
             let first = scene.layers().len();
             self.paint_side_panel(side, keyboard_in_overlay, (text, scene));
             // A dock opening (plan 111d): only the part shown.

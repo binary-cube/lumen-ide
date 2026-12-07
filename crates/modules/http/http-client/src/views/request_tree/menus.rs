@@ -87,7 +87,7 @@ impl RequestTree {
             ("row-import-curl", None) => self.action = Some(TreeAction::ImportCurl),
             ("row-edit", Some(Row::Request { .. })) => {
                 if let Some(i) = self.menu_row {
-                    self.activate(i);
+                    self.activate(i, true);
                 }
             }
             ("row-open-text", Some(Row::Request { file, request, .. })) => {

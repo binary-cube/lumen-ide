@@ -68,3 +68,36 @@ fn a_collapsed_region_selected_is_deleted_and_copied_whole() {
     assert_eq!(tab.doc.selections().primary().head, tab.doc.buffer().line_start(1) + 3);
     assert_eq!(tab.folds.folded_lines(), vec![(1, 3)], "still collapsed");
 }
+
+/// A view shown alone.
+#[derive(Debug)]
+struct Alone {
+    reaches_bar: bool,
+}
+
+impl ui_workbench::Viewer for Alone {
+    fn paint(&mut self, _: ui_workbench::ViewerPaint<'_>) {}
+    fn reaches_bar(&self) -> bool {
+        self.reaches_bar
+    }
+}
+
+/// A view whose ground reaches the bar (a board's dots) is given the gap under the
+/// breadcrumb; any other keeps it, as a text does.
+#[test]
+fn a_view_reaching_the_bar_takes_the_gap_under_it() {
+    let (support, _) = crate::modules::load(&extensions::ModuleSelection::default());
+    let wb = Workbench::new(Arc::new(support), Ports::local());
+    let area = Rect::new((0.0, 100.0), (800.0, 500.0));
+    let top = |reaches_bar| {
+        let doc = document::Document::new("");
+        let mut tab = Tab::new((doc, LanguageId::PLAIN_TEXT), (wb.code_font.clone(), None));
+        let kind = ("test", ui_workbench::ViewerKind::Replace);
+        let view = Box::new(Alone { reaches_bar });
+        tab.viewer = Some(TabViewer::new(view, kind, ViewMode::Preview));
+        tab.sync_bounds(area, 2.0);
+        tab.viewer.as_ref().map(|v| v.bounds.min_y()).unwrap()
+    };
+    assert_eq!(top(false), 100.0, "the gap kept");
+    assert_eq!(top(true), 100.0 - EDITOR_GAP * 2.0, "the gap taken");
+}

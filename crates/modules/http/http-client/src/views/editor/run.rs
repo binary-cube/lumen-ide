@@ -34,6 +34,12 @@ impl RequestEditor {
             for table in [Table::Params, Table::Headers, Table::Form, Table::Multipart] {
                 self.ensure_new_row(table);
             }
+            if std::mem::take(&mut self.choose_url)
+                && self.focus == Some(Focus::Url)
+                && let Some(input) = self.input(Focus::Url)
+            {
+                input.select_all();
+            }
             changed = true;
         }
         if self.seen.2.changed(sent) && *self.file.model().sent.get() > 0 {

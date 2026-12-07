@@ -68,11 +68,11 @@ fn named(t: &RequestTree) -> (Option<RowKey>, Option<RowKey>) {
 fn folders_open_and_close_and_a_request_is_chosen() {
     let mut t = tree("");
     assert_eq!(t.rows.len(), 5, "http, users, admin, two requests");
-    t.activate(1);
+    t.activate(1, true);
     assert_eq!(t.rows.len(), 2, "users closed");
-    t.activate(1);
+    t.activate(1, true);
     // A request: asked for (no project here: nothing to open it with).
-    t.activate(3);
+    t.activate(3, true);
     assert!(t.take_action().is_none());
 }
 

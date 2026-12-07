@@ -310,6 +310,29 @@ impl RequestEditor {
         }
     }
 
+    /// The keys to the URL field, its text chosen (as Tab reaches it): a request opened
+    /// with ↵ from the tree is typed into at once.
+    pub(crate) fn focus_url(&mut self) {
+        self.focus = Some(Focus::Url);
+        // Not read yet: chosen when it is.
+        self.choose_url = self.form.is_none();
+        if let Some(input) = self.input(Focus::Url) {
+            input.select_all();
+        }
+    }
+
+    /// Its URL's text is chosen once the form is read.
+    #[cfg(test)]
+    pub(crate) fn chooses_url(&self) -> bool {
+        self.choose_url
+    }
+
+    /// The field with the keys (tests of whoever holds it).
+    #[cfg(test)]
+    pub(crate) fn focused(&self) -> Option<Focus> {
+        self.focus
+    }
+
     /// Tab from a field: the next one of its row or table.
     pub(super) fn next_field(&mut self, back: bool) {
         let Some(focus) = self.focus else { return };

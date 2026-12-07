@@ -49,11 +49,17 @@ impl Workbench {
     /// The tabs, the breadcrumb and the editor of the current group in `rect`.
     pub(super) fn layout_group(&mut self, rect: Rect) {
         let s = self.scale;
-        let tabs_h = if self.tabs.is_empty() { 0.0 } else { TabBar::height(s) };
+        // Never past its area (none under a bottom window taking all of it).
+        let tabs_h =
+            if self.tabs.is_empty() { 0.0 } else { TabBar::height(s).min(rect.size.height) };
         self.tab_bar
             .set_bounds(Rect::new((rect.min_x(), rect.min_y()), (rect.size.width, tabs_h)), s);
         // The breadcrumb below the tabs, then a small gap: the current line doesn't touch the bar.
-        let crumbs_h = if self.tabs.is_empty() { 0.0 } else { Breadcrumbs::height(s) };
+        let crumbs_h = if self.tabs.is_empty() {
+            0.0
+        } else {
+            Breadcrumbs::height(s).min(rect.size.height - tabs_h)
+        };
         self.breadcrumbs.set_bounds(
             Rect::new((rect.min_x(), rect.min_y() + tabs_h), (rect.size.width, crumbs_h)),
             s,

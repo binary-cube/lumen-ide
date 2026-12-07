@@ -285,7 +285,7 @@ impl ResultView {
         else {
             return false;
         };
-        let id = self.runner.source();
+        let id = self.runner.place_source(access.as_ref());
         let opening = match &filter {
             Some(filter) => access.open_rows(id, &table, filter),
             None => access.open_table(id, &table),

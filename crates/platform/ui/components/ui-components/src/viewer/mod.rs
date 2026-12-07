@@ -105,6 +105,12 @@ pub trait Viewer: Send {
         None
     }
 
+    /// Its ground reaches the bar above it (a board's dots): shown alone, it's given the
+    /// small gap the app leaves under the breadcrumb for a text, so no band of the editor's
+    /// background parts them. Off: the gap stays, as for a text.
+    fn reaches_bar(&self) -> bool {
+        false
+    }
     /// A right click at `p`: the menu to show there (`None`: none of its own). The chosen
     /// row's id comes back as a [`Self::command`].
     fn context_menu(&mut self, _p: Point) -> Option<Vec<ViewMenuEntry>> {

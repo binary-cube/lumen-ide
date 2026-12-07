@@ -165,3 +165,19 @@ fn a_console_s_transaction_is_followed_and_explains_a_lock() {
     });
     assert!(!s.sessions.console_transaction(source));
 }
+
+/// A console on another database of its source's server opens its tables there: a source of
+/// that database, known to the catalog; on the source's own database, the source itself.
+#[test]
+fn a_console_s_tables_open_on_its_database() {
+    let s = setup("on-database");
+    let mut server = DataSource::new("server", "sqlite", Scope::Project);
+    server.target.database = "main".into();
+    s.sessions.catalog().add(server.clone()).unwrap();
+    assert_eq!(s.access.on_database(server.id, "main"), server.id, "its own");
+    let other = s.access.on_database(server.id, "shop");
+    assert_ne!(other, server.id);
+    let found = s.sessions.catalog().get(other).expect("known to the catalog");
+    assert_eq!(found.target.database, "shop");
+    let _ = &s.manual;
+}

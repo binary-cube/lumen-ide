@@ -386,14 +386,17 @@ pub fn goto(host: &mut dyn workbench_model::WorkbenchHost) -> bool {
     let place = Place { text: &file.text, tokens: None, offset: file.cursor };
     let (found, index) = look((&consoles, access.as_ref()), (&brief, &attachment), (&place, false));
     let (Some(found), Some(index)) = (found, index) else { return false };
+    // On the database the console is attached to, when it's another than the source's.
+    let id = match &attachment.database {
+        Some(name) => access.on_database(attachment.source, name),
+        None => attachment.source,
+    };
     let opening = match found.target {
-        Target::Table { table, .. } => {
-            access.open_table(attachment.source, &index.table(table).table)
-        }
+        Target::Table { table, .. } => access.open_table(id, &index.table(table).table),
         Target::Column { table, column } => {
             let t = index.table(table);
             let name = t.columns.as_ref().and_then(|c| c.get(column)).map(|c| c.name.to_string());
-            access.open_column(attachment.source, &t.table, name.as_deref().unwrap_or_default())
+            access.open_column(id, &t.table, name.as_deref().unwrap_or_default())
         }
         _ => None,
     };

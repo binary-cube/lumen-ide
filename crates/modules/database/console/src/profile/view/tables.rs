@@ -98,10 +98,11 @@ impl ProfileView {
         else {
             return;
         };
+        let id = runner.place_source(access.as_ref());
         let opening = if structure {
-            access.open_structure(runner.source(), &table)
+            access.open_structure(id, &table)
         } else {
-            access.open_table(runner.source(), &table)
+            access.open_table(id, &table)
         };
         self.action = opening.map(|o| match o {
             database::diagram::Opening::File(path, asked) => {

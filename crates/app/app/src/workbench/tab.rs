@@ -266,6 +266,18 @@ impl Tab {
         );
         if let Some(v) = &mut self.viewer {
             v.bounds = editor;
+            // A view alone whose ground reaches the bar (no bar of its module, no find strip
+            // between): the gap under the breadcrumb is its too.
+            let alone = v.kind == ui_workbench::ViewerKind::Replace;
+            // Never when it has no room (a bottom window taking all the height).
+            let room = editor.size.height > 0.0;
+            if alone && room && v.viewer.reaches_bar() && self.toolbar.is_none() && find_h == 0.0 {
+                let gap = (EDITOR_GAP * scale).round();
+                v.bounds = Rect::new(
+                    (editor.min_x(), editor.min_y() - gap),
+                    (editor.size.width, editor.size.height + gap),
+                );
+            }
             // Split: the halves at the tab's ratio, the separator between them.
             if v.splits() {
                 (editor, v.bounds) = v.split.layout(editor, scale);
