@@ -90,7 +90,9 @@ impl EditorView {
             let base = self.load_row(f.doc, i, f.max_columns);
             let seg = self.seg(i);
             // A wrapped line's later rows: no guides (their text starts at the left).
-            self.indents.push(if seg.first { indent_width(&self.line, tab) } else { Some(0) });
+            // A long line's window past its start: its guides are off to the left.
+            let whole = seg.first && self.line_from == 0;
+            self.indents.push(if whole { indent_width(&self.line, tab) } else { Some(0) });
             let shaped = text.shape_line(&self.display, &f.font);
             widest = widest.max(shaped.width);
             let line_start = buffer.line_start(line);
@@ -101,12 +103,14 @@ impl EditorView {
                 (line_start + seg.from, to)
             };
             let inlays = &self.line_inlays;
+            // From where what's read of the line starts (a long one's window), clamped to it.
+            let (from, held) = (line_start + self.line_from, self.line.len());
             let x_of = |offset: usize| {
-                let display =
-                    source_to_display_with((&self.line, offset - line_start), (tab, inlays));
+                let at = offset.saturating_sub(from).min(held);
+                let display = source_to_display_with((&self.line, at), (tab, inlays));
                 shaped.x_at(display.saturating_sub(base))
             };
-            let shift = seg.hang as f32 * f.layout.advance;
+            let shift = seg.hang as f32 * f.layout.advance + self.lead_x();
             let row = RowSpan {
                 start,
                 end,

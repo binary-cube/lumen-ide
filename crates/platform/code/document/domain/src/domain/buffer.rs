@@ -296,6 +296,18 @@ impl TextBuffer {
         cut
     }
 
+    /// The text in `range` into `out` (its ends moved back to a character's start): a part
+    /// of a long line read without copying the rest.
+    pub fn write_slice(&self, range: Range<usize>, out: &mut String) {
+        out.clear();
+        let range = self.clamp(range);
+        let (from, to) =
+            (self.floor_char_boundary(range.start), self.floor_char_boundary(range.end));
+        for chunk in self.store.chunks_in(from..to.max(from)) {
+            out.push_str(chunk);
+        }
+    }
+
     pub fn line_end(&self, line: usize) -> usize {
         let start = self.line_start(line);
         start + self.line_len(line)

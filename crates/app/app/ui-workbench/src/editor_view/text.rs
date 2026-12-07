@@ -116,8 +116,9 @@ impl EditorView {
             let line = self.lines[i];
             let seg = self.seg(i);
             self.row_base = self.load_row(f.doc, i, f.max_columns);
-            self.row_shift = seg.hang as f32 * f.layout.advance;
-            let start = f.doc.buffer().line_start(line as usize);
+            self.row_shift = seg.hang as f32 * f.layout.advance + self.lead_x();
+            // Where what's read of the line starts (a long one's window).
+            let start = f.doc.buffer().line_start(line as usize) + self.line_from;
             // What a module hides is masked in the line, then its row's part taken again.
             if !f.deco.concealed.is_empty() {
                 workbench_model::concealment::mask(&mut self.line, start, f.deco.concealed);
@@ -206,7 +207,7 @@ impl EditorView {
             return;
         }
         let tab = f.doc.tab_width();
-        let start = f.doc.buffer().line_start(row.line as usize);
+        let start = f.doc.buffer().line_start(row.line as usize) + self.line_from;
         let first = self.inlays.partition_point(|i| i.offset < start);
         let font = Font::new(f.font.family.clone(), (f.font.size * 0.85).round());
         let (pad, gap) = ((3.0 * self.scale).round(), (2.0 * self.scale).round());
@@ -282,7 +283,8 @@ impl EditorView {
     /// syntax colors over the text color, unused code dimmed.
     pub(super) fn fill_row_colors(&mut self, f: &Frame<'_>, i: usize, palette: &Palette) {
         let deco = &f.deco;
-        let start = self.starts[i];
+        // Its colors from where what's read of the line starts (a long one's window).
+        let start = self.starts[i] + self.line_from;
         let len = self.line.len().min(64 * 1024);
         self.colors.clear();
         self.colors.resize(len, palette.code_text);

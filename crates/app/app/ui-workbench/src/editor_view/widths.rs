@@ -26,9 +26,13 @@ impl EditorView {
         let rows = (self.bounds.size.height / line_height.max(1.0)).ceil() as usize + 1;
         let mut text = String::new();
         for line in first..(first + rows).min(buffer.line_count()) {
-            buffer.write_line_upto(line, SHOWN_LINE, &mut text);
-            let columns =
-                display::longest_line_columns([text.as_str()].into_iter(), doc.tab_width(), &[]);
+            // A line read through a window: its characters counted (never read whole).
+            let columns = if buffer.line_len(line) > SHOWN_LINE {
+                buffer.char_count(buffer.line_start(line)..buffer.line_end(line))
+            } else {
+                buffer.write_line_upto(line, SHOWN_LINE, &mut text);
+                display::longest_line_columns([text.as_str()].into_iter(), doc.tab_width(), &[])
+            };
             widest.offer((columns, line as u32));
         }
         let after = widest.top().map(|(columns, _)| columns);

@@ -102,6 +102,17 @@ impl EditorView {
         if x <= 0.0 {
             return seg.from;
         }
+        // A long line: the window holding the column at `x`, and `x` from where it starts.
+        if self.windowed()
+            && let Some((_, _, line)) = self.loaded
+        {
+            let advance = self.layout.map_or(1.0, |l| l.advance.max(1.0));
+            self.load_window(doc, (line, (x / advance) as usize));
+        }
+        let (from, x) = (self.line_from, x - self.lead_x());
+        if x <= 0.0 {
+            return from;
+        }
         let tab = doc.tab_width();
         expand_tabs_with(&self.line, (usize::MAX, tab, &self.line_inlays), &mut self.display);
         let font = self.font(palette);
@@ -114,7 +125,7 @@ impl EditorView {
         if !seg.last && at >= seg.to {
             at = self.line[..seg.to].char_indices().next_back().map_or(seg.from, |(i, _)| i);
         }
-        at
+        from + at
     }
 
     /// The primary cursor's rectangle, for positioning the IME window.

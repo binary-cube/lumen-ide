@@ -52,6 +52,94 @@ fn a_closed_project_reopens_with_its_tabs() {
     assert_eq!(titles, ["a.php", "b.php"]);
 }
 
+/// A picture of one pixel (a PNG).
+const PIXEL_PNG: &[u8] = &[
+    0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52,
+    0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4,
+    0x89, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9C, 0x63, 0xF8, 0xFF, 0xFF, 0x3F,
+    0x00, 0x05, 0xFE, 0x02, 0xFE, 0xA7, 0x35, 0x81, 0x84, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4E,
+    0x44, 0xAE, 0x42, 0x60, 0x82,
+];
+
+/// A session reopened reads nothing on the interface's thread: its tabs are there at once,
+/// in their order, holding their places (empty, locked); their files come from the worker,
+/// each tab then with its text and what it had (pinned, locked by the user), and a session
+/// saved meanwhile keeps what they're to be given.
+#[test]
+fn a_session_s_tabs_hold_their_places_while_their_files_are_read() {
+    let (dir, _dir_held) = project("session-places");
+    std::fs::write(dir.join("c.png"), PIXEL_PNG).unwrap();
+    let mut wb = waking_workbench();
+    wb.open_project(&dir).unwrap();
+    wb.open_file(&dir.join("a.php")).unwrap();
+    wb.tabs[wb.active].pinned = true;
+    wb.open_file(&dir.join("b.php")).unwrap();
+    assert!(wb.toggle_active_lock());
+    wb.open_file(&dir.join("c.png")).unwrap();
+    assert!(wb.tabs[wb.active].viewer.is_some(), "a picture shown by its viewer");
+    std::fs::write(dir.join("d.txt"), "kept\n").unwrap();
+    std::fs::write(dir.join("e.txt"), "gone\n").unwrap();
+    wb.open_file(&dir.join("d.txt")).unwrap();
+    wb.open_file(&dir.join("e.txt")).unwrap();
+    wb.freeze_session();
+    // Read-only on disk since; one that can't be read any more (still there).
+    let read_only = |p: &Path, mode| {
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(p, std::fs::Permissions::from_mode(mode)).unwrap();
+        }
+        #[cfg(not(unix))]
+        {
+            let mut perms = std::fs::metadata(p).unwrap().permissions();
+            perms.set_readonly(mode & 0o200 == 0);
+            std::fs::set_permissions(p, perms).unwrap();
+        }
+    };
+    read_only(&dir.join("d.txt"), 0o444);
+    if cfg!(unix) {
+        read_only(&dir.join("e.txt"), 0o000);
+    }
+    while wb.tab_count() > 0 {
+        wb.close_tab(wb.tab_count() - 1);
+    }
+    wb.close_project();
+
+    wb.open_project(&dir).unwrap();
+    assert!(wb.restore_session());
+    let titles: Vec<String> = (0..wb.tab_count()).map(|i| wb.tab_title(i)).collect();
+    assert_eq!(titles, ["a.php", "b.php", "c.png", "d.txt", "e.txt"], "their places, at once");
+    assert!(wb.tabs.iter().all(|t| t.partial), "nothing read here");
+    let session = wb.current_session().expect("a session");
+    let locked: Vec<bool> = session.groups.iter().flat_map(|g| &g.tabs).map(|t| t.locked).collect();
+    assert_eq!(locked, [false, true, false, false, false], "what they're to be given, kept");
+    assert!(eventually(|| {
+        wb.poll_opening();
+        wb.tabs.iter().all(|t| !t.partial)
+    }));
+    for (i, name) in ["a.php", "b.php"].into_iter().enumerate() {
+        let written = std::fs::read_to_string(dir.join(name)).unwrap();
+        assert_eq!(wb.tabs[i].doc.buffer().text(), written, "{name}'s text");
+        let language = wb.support.languages.detect(&dir.join(name), &written);
+        assert_ne!(language, kernel::LanguageId::PLAIN_TEXT);
+        assert_eq!(*wb.tabs[i].syntax.language(), language, "{name} in its language");
+    }
+    let d = wb.tabs.iter().find(|t| t.title() == "d.txt").expect("d.txt's tab");
+    assert!(d.locked() && d.disk_read_only, "read-only on disk: locked");
+    let e = wb.tabs.iter().any(|t| t.title() == "e.txt");
+    // Unreadable: its place goes, quietly (as a file gone since).
+    assert_eq!(e, !cfg!(unix), "an unreadable file's place gone");
+    if cfg!(unix) {
+        read_only(&dir.join("e.txt"), 0o644);
+    }
+    read_only(&dir.join("d.txt"), 0o644);
+    assert!(wb.tabs[0].pinned, "pinned as it was");
+    assert!(!wb.tabs[0].locked(), "a.php writable");
+    assert!(wb.tabs[1].locked(), "b.php locked as it was");
+    assert!(wb.tabs[2].viewer.is_some(), "the picture in its viewer, in its place");
+    kernel::scratch::remove_all(&dir);
+}
+
 /// The tree's Rename…: a file renamed in its folder takes its open tab along (its title,
 /// its path), a folder renamed moves the tabs of the files under it, and a name another
 /// entry has is refused, nothing renamed.

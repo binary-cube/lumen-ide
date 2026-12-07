@@ -20,6 +20,9 @@ use document::{
     Document, DocumentStorage, TextCheck, decode_as, large_format, open_document, probe_text,
 };
 
+use languages::SNIFF_BYTES;
+use syntax_ts::DocumentSyntax;
+
 use super::place::Place;
 use super::{ViewerChoice, viewer_for};
 use crate::workbench::Workbench;
@@ -136,6 +139,51 @@ impl Workbench {
         Ok(())
     }
 
+    /// Reopens `path` (a session's tab) without reading anything here: a tab holding its
+    /// place at once (empty, locked, as a large file's start is shown), given `restoring`;
+    /// its file read on the worker, a large one's start first, then the whole (or the viewer
+    /// showing it) in that tab's place, with what it had. Without a waker (tests,
+    /// snapshots): [`Self::reopen_file`], here and now.
+    pub(in crate::workbench) fn hold_place(
+        &mut self,
+        path: &Path,
+        restoring: crate::workbench::Restoring,
+    ) -> io::Result<()> {
+        let Some(waker) = self.waker.as_ref().map(|w| Arc::clone(&w.0)) else {
+            self.reopen_file(path)?;
+            self.restore_tab(restoring);
+            return Ok(());
+        };
+        // Keyed as the tree and `open_file` key it (a link followed, the disk's case).
+        let path = crate::workbench::simplify_path(self.ports.disk.canonical(path)?);
+        if let Some(i) = self.tabs.iter().position(|t| t.doc.path() == Some(path.as_path())) {
+            self.activate(i);
+            return Ok(());
+        }
+        let mut doc = Document::new("");
+        doc.mark_saved(path.clone());
+        doc.set_read_only(true);
+        let font = self.code_font.clone();
+        let mut tab =
+            crate::workbench::Tab::new((doc, kernel::LanguageId::PLAIN_TEXT), (font, None));
+        tab.partial = true;
+        tab.restoring = Some(restoring);
+        self.push_tab(tab);
+        self.read_in_background(path, (waker, false));
+        // Its tab is made: closed meanwhile, the file makes none of its own.
+        if let Some(reading) = self.opening.last_mut() {
+            reading.started = true;
+        }
+        Ok(())
+    }
+
+    /// The active tab given what its session's tab had (opened here and now).
+    fn restore_tab(&mut self, restoring: crate::workbench::Restoring) {
+        if let Some(tab) = self.tabs.get_mut(self.active) {
+            apply_restoring(tab, restoring);
+        }
+    }
+
     /// `path` read on the worker, its tab made (or its start's filled) at a poll.
     /// `started`: its start is shown already.
     fn read_in_background(&mut self, path: PathBuf, (waker, started): (kernel::Wake, bool)) {
@@ -192,6 +240,7 @@ impl Workbench {
         let started = self.opening.iter().any(|o| o.path == path && o.started);
         let whole = matches!(opened, Opened::Whole(Ok((Some(_), _))));
         match opened {
+            Opened::Start(doc) if self.has_partial(&path) => self.show_start(&path, doc),
             Opened::Start(doc) => {
                 if shown.is_none()
                     && self.finish_open(path.clone(), (Some(doc), None), true).is_ok()
@@ -202,6 +251,13 @@ impl Workbench {
             }
             Opened::Whole(Ok((Some(doc), provider))) if self.has_partial(&path) => {
                 self.fill_partial(&path, (doc, provider));
+            }
+            Opened::Whole(Ok((None, Some(provider)))) if self.has_partial(&path) => {
+                self.view_in_place(&path, provider);
+            }
+            // Nothing to show it with: the places held for it go.
+            Opened::Whole(Ok((None, None))) if self.has_partial(&path) => {
+                self.drop_places(&path);
             }
             Opened::Whole(Ok((doc, provider))) => match (shown, doc) {
                 // Opened meanwhile another way, or its start's tab closed: left as it is.
@@ -217,12 +273,13 @@ impl Workbench {
                 }
             },
             Opened::Whole(Err(e)) => {
-                // Its start shown: that tab goes (nothing more can be shown).
-                if let Some(i) = shown.filter(|&i| self.tabs[i].partial) {
-                    self.close_tab(i);
+                // Its start or its place shown: those tabs go (nothing more can be shown).
+                if self.drop_places(&path) {
+                    // A session's tab: skipped quietly, as a file gone since is.
+                    tracing::warn!(path = %path.display(), error = %e, "can't reopen");
+                } else {
+                    self.open_failed(&path, &e);
                 }
-                // In another group: left locked (never written), its reading over.
-                self.open_failed(&path, &e);
             }
         }
         // Its whole text is in a tab now: the place asked for is gone to before the next frame.
@@ -245,6 +302,14 @@ impl Workbench {
         let ruler = crate::workbench::apply_editorconfig(&mut doc, path, &*self.ports.disk);
         let mut viewer = provider.and_then(|p| self.side_viewer(path, p));
         let lines = doc.buffer().line_count();
+        // Its language (a session's place was plain text till now; a large file's text, kept
+        // in its file, stays plain) and its module's bar, as `finish_open` gives them.
+        let language = (!doc.buffer().is_outside()).then(|| {
+            let head = doc.buffer().snapshot().slice(0..SNIFF_BYTES.min(doc.buffer().len()));
+            self.support.languages.detect(path, &head)
+        });
+        let mut toolbar = language.as_ref().and_then(|l| self.toolbar_for(path, Some(l.as_str())));
+        let lock = self.lock_for(path);
         let mut doc = Some(doc);
         let tabs = crate::workbench::tab::all_tabs_mut(&mut self.tabs, &mut self.editors.groups);
         for tab in tabs.filter(|t| t.partial && t.doc.path() == Some(path)) {
@@ -257,8 +322,115 @@ impl Workbench {
             if tab.viewer.is_none() {
                 tab.viewer = viewer.take();
             }
+            if let Some(language) = language.clone().filter(|l| tab.syntax.language() != l) {
+                tab.syntax = DocumentSyntax::new(language);
+            }
+            if tab.toolbar.is_none() {
+                tab.toolbar = toolbar.take();
+            }
+            // A session's place: what it had, and its file as seen now.
+            if let Some(restoring) = tab.restoring.take() {
+                tab.seen_on_disk(&*self.ports.disk);
+                apply_restoring(tab, restoring);
+            }
+            lock_opened(tab, lock);
         }
         tracing::info!(path = %path.display(), lines, "file opened");
+    }
+
+    /// A large file's start in the place a session's tab held for it (empty till now): shown
+    /// at once, locked, its whole still coming.
+    fn show_start(&mut self, path: &Path, start: Document) {
+        let tabs = crate::workbench::tab::all_tabs_mut(&mut self.tabs, &mut self.editors.groups);
+        let mut start = Some(start);
+        for tab in tabs.filter(|t| t.partial && t.doc.path() == Some(path)) {
+            if !tab.doc.buffer().is_empty() {
+                continue;
+            }
+            let Some(doc) = start.take() else { break };
+            tab.doc = doc;
+        }
+    }
+
+    /// The viewer showing `path` (an image, a file shown otherwise than as text) in the
+    /// place a session's tab held for it, with what that tab had.
+    fn view_in_place(&mut self, path: &Path, (provider, kind): ViewerChoice) {
+        let mut viewer = match provider.open(path) {
+            Ok(viewer) => viewer,
+            Err(e) => {
+                self.drop_places(path);
+                tracing::warn!(path = %path.display(), error = %e, "can't reopen");
+                return;
+            }
+        };
+        self.give_sizes(viewer.as_mut());
+        viewer.set_data(&self.restored());
+        let mut viewer = Some(crate::workbench::TabViewer::new(
+            viewer,
+            (provider.id(), kind),
+            crate::workbench::ViewMode::Preview,
+        ));
+        let disk = std::sync::Arc::clone(&self.ports.disk);
+        let lock = self.lock_for(path);
+        let tabs = crate::workbench::tab::all_tabs_mut(&mut self.tabs, &mut self.editors.groups);
+        for tab in tabs.filter(|t| t.partial && t.doc.path() == Some(path)) {
+            let Some(viewer) = viewer.take() else { break };
+            tab.doc.set_read_only(false);
+            tab.partial = false;
+            tab.viewer = Some(viewer);
+            tab.seen_on_disk(&*disk);
+            if let Some(restoring) = tab.restoring.take() {
+                apply_restoring(tab, restoring);
+            }
+            lock_opened(tab, lock);
+        }
+        tracing::info!(path = %path.display(), viewer = provider.id(), "file opened in a viewer");
+    }
+
+    /// Whether `path`'s tab, once its file is in it, opens locked (as `lock_on_open` says for
+    /// a tab made whole): `Some(read-only on disk)`, or `None`.
+    fn lock_for(&self, path: &Path) -> Option<bool> {
+        let on_disk = DocumentStorage::read_only(&*self.ports.disk, path);
+        let shared = crate::workbench::tab::all_tabs(&self.tabs, &self.editors.groups)
+            .any(|t| !t.partial && t.doc.path() == Some(path) && t.locked());
+        (on_disk || shared).then_some(on_disk)
+    }
+
+    /// The tabs holding `path`'s start or its place, in every group, closed (its file can't
+    /// be shown); a group left empty goes, as when its last tab is closed. `true`: some
+    /// held a session's place.
+    fn drop_places(&mut self, path: &Path) -> bool {
+        let held = |t: &crate::workbench::Tab| t.partial && t.doc.path() == Some(path);
+        let restoring = crate::workbench::tab::all_tabs(&self.tabs, &self.editors.groups)
+            .any(|t| held(t) && t.restoring.is_some());
+        while let Some(i) = self.tabs.iter().position(held) {
+            self.close_tab(i);
+        }
+        // The other groups' (the current one's tabs are `self.tabs`).
+        let current = self.editors.current;
+        let mut emptied = Vec::new();
+        for (g, group) in self.editors.groups.iter_mut().enumerate() {
+            let before = group.tabs.len();
+            if g == current || before == 0 {
+                continue;
+            }
+            group.tabs.retain(|t| !held(t));
+            group.active = group.active.min(group.tabs.len().saturating_sub(1));
+            if group.tabs.is_empty() {
+                emptied.push(g);
+            }
+        }
+        let mut home = current;
+        for g in emptied.into_iter().rev() {
+            if self.focus_group(g) {
+                self.drop_empty_group();
+                if g < home {
+                    home -= 1;
+                }
+            }
+        }
+        self.focus_group(home);
+        restoring
     }
 
     /// The user told `path` didn't open, and why.
@@ -267,6 +439,26 @@ impl Workbench {
         let name = path.file_name().unwrap_or(path.as_os_str()).to_string_lossy().into_owned();
         let message = i18n::tr!("files.open_failed", name = name, reason = error.to_string());
         workbench_model::WorkbenchHost::notify(self, workbench_model::Notification::error(message));
+    }
+}
+
+/// A tab whose file is now in it, locked as `lock` says ([`Workbench::lock_for`]).
+fn lock_opened(tab: &mut crate::workbench::Tab, lock: Option<bool>) {
+    if let Some(on_disk) = lock.filter(|_| tab.lockable()) {
+        tab.disk_read_only = on_disk;
+        tab.set_locked(true);
+    }
+}
+
+/// What a session's tab had, given to it once its file is here.
+fn apply_restoring(tab: &mut crate::workbench::Tab, restoring: crate::workbench::Restoring) {
+    if restoring.locked && tab.lockable() {
+        tab.set_locked(true);
+    }
+    if let Some(ratio) = restoring.split
+        && let Some(v) = tab.viewer.as_mut()
+    {
+        v.split = crate::workbench::preview_split::PreviewSplit::new(ratio);
     }
 }
 

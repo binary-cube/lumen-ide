@@ -142,7 +142,7 @@ impl EditorView {
     /// wrap.
     pub(super) fn seg_of(&mut self, doc: &Document, k: u32) -> Seg {
         if !self.wraps() {
-            return Seg::whole(self.line.len());
+            return Seg::whole(self.line_full);
         }
         self.wrap_loaded(doc);
         let parts = &self.wrap_parts;
@@ -266,7 +266,8 @@ impl EditorView {
         let tab = doc.tab_width();
         let seg = self.seg(i);
         let whole = seg.from == 0 && seg.last;
-        let columns = if whole { max_columns } else { usize::MAX };
+        // A window's columns counted from where it starts.
+        let columns = if whole { max_columns.saturating_sub(self.line_lead) } else { usize::MAX };
         expand_tabs_with(&self.line, (columns, tab, &self.line_inlays), &mut self.display);
         if whole {
             return 0;

@@ -478,6 +478,64 @@ fn a_caret_on_a_long_line_is_placed_as_on_the_whole_line() {
     }
 }
 
+/// A line far longer than what's read of it at once is seen whole: scrolled far to the
+/// right, its text there is read (a window following the scroll) and drawn where it is on
+/// the whole line; a click there finds its byte, a caret there stands at its place, and its
+/// end is reached.
+#[test]
+fn a_huge_line_is_seen_whole_as_it_scrolls() {
+    let mut text = TextSystem::new();
+    let folds = Folds::default();
+    let line = "abcdefghij".repeat(100_000);
+    let doc = Document::new(&format!(
+        "{line}
+short
+"
+    ));
+    let mut view = EditorView::new(FontFamily::Monospace);
+    view.set_bounds(Rect::new((0.0, 0.0), (800.0, 600.0)), 1.0);
+    paint_once(&mut view, &doc, &folds, &mut text);
+    let layout = view.layout.expect("laid out");
+    let far = 900_000;
+    view.scroll_by((far as f32 * layout.advance, 0.0), &doc, &folds);
+    paint_once(&mut view, &doc, &folds, &mut text);
+    view.load_line(&doc, 0);
+    let held = view.line_from..view.line_from + view.line.len();
+    assert!(held.contains(&far), "the scrolled-to part read: {held:?}");
+    assert!(view.line.len() <= SHOWN_LINE, "never the whole line");
+    // Its glyphs are drawn on screen (the row isn't empty there).
+    let mut scene = Scene::default();
+    paint_view(&mut view, (&doc, plain(&folds), true), (&mut text, &mut scene), &Palette::dark());
+    let area = view.bounds;
+    let shown = scene
+        .layers()
+        .iter()
+        .flat_map(|l| &l.glyphs)
+        .filter(|g| g.origin.y < layout.line_height && area.contains(g.origin))
+        .count();
+    assert!(shown > 20, "the far part drawn: {shown} glyphs");
+    // A click on the text there: the byte under it, on the whole line.
+    let x = area.min_x() + layout.text_left + 10.5 * layout.advance;
+    let at = view.offset_at(Point::new(x, 2.0), (&doc, &folds), (&mut text, &Palette::dark()));
+    let scrolled = (view.scroll_x / layout.advance).round() as usize;
+    assert!(at.abs_diff(scrolled + 10) <= 1, "clicked {at}, scrolled to {scrolled}");
+    // The x of a byte far away is its column's.
+    for col in [far, line.len() - 1, 300_000] {
+        let x = view.x_in_line(&mut text, &doc, col);
+        assert!((x - col as f32 * layout.advance).abs() < 3.0, "column {col}: {x}");
+    }
+    // Highlighted from its window (never the whole line).
+    let windows = view.long_line_windows(&doc, &folds).expect("the huge row in view");
+    assert!(windows[0].start > far - WINDOW_STEP * 2, "from the window: {windows:?}");
+    assert!(windows[0].end - windows[0].start < SHOWN_LINE);
+    // Scrolled to its end: read up to it, nothing cut after.
+    view.scroll_by((f32::MAX / 4.0, 0.0), &doc, &folds);
+    paint_once(&mut view, &doc, &folds, &mut text);
+    view.load_line(&doc, 0);
+    assert_eq!(view.line_from + view.line.len(), line.len(), "its end read");
+    assert!(!view.line_cut);
+}
+
 /// A minified file's long row is highlighted only up to the view's right edge (in steps),
 /// the short rows around it whole; an ordinary file has its rows highlighted whole.
 #[test]

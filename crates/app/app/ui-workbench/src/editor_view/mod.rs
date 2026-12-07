@@ -30,6 +30,7 @@ mod frame;
 mod gutter;
 mod highlights;
 mod hits;
+mod line;
 use frame::Frame;
 mod text;
 
@@ -54,6 +55,14 @@ const X_STEP: usize = 1024;
 /// Its text stays whole in the document (found, selected, copied, saved). About a quarter of
 /// a million columns: a click shapes it in milliseconds.
 pub const SHOWN_LINE: usize = 256 * 1024;
+
+/// A line longer than [`SHOWN_LINE`] (unwrapped) is read as a window of that many bytes,
+/// starting at a column that's a multiple of this: the window follows the horizontal scroll
+/// in steps, so a small scroll keeps it (and its shaping), and the whole line can be seen
+/// without being read whole. Small, as a row's glyphs are placed by adding their widths: a
+/// window's far end drifts from its column's place (~1.4 px per thousand columns measured),
+/// so a step this short keeps the text from jumping as the window moves on.
+const WINDOW_STEP: usize = X_STEP;
 
 /// What's read of a line only for its start (its indentation).
 const LINE_START_READ: usize = 4 * 1024;
@@ -185,8 +194,14 @@ pub struct EditorView {
     hbar: Scrollbar,
     // Buffers reused across frames (no allocations in steady state).
     line: String,
-    /// The line in `line` goes on past [`SHOWN_LINE`] (not read further).
+    /// The line in `line` goes on past what was read (not read further).
     line_cut: bool,
+    /// Where `line` starts in its line (bytes; 0 unless it's a long line's window).
+    line_from: usize,
+    /// The columns before `line` in its line (its window's place, a character a column).
+    line_lead: usize,
+    /// The whole line's length in bytes (what's in `line` may be a part of it).
+    line_full: usize,
     display: String,
     number: String,
     /// Cursor lines (sorted), computed once per frame for the gutter.
@@ -296,6 +311,9 @@ impl EditorView {
             hbar: Scrollbar::new(ScrollbarStyle::default(), Orientation::Horizontal),
             line: String::new(),
             line_cut: false,
+            line_from: 0,
+            line_lead: 0,
+            line_full: 0,
             display: String::new(),
             number: String::new(),
             cursor_lines: Vec::new(),
@@ -356,23 +374,6 @@ impl EditorView {
     /// from the last paint.
     pub fn lens_at(&self, p: Point) -> Option<(usize, usize)> {
         self.lens_rects.iter().find(|(r, ..)| r.contains(p)).map(|(_, i, part)| (*i, *part))
-    }
-
-    /// Line `line` of `doc` into `self.line`, its inlays into `self.line_inlays`.
-    fn load_line(&mut self, doc: &Document, line: usize) {
-        let buffer = doc.buffer();
-        self.line_cut = buffer.write_line_upto(line, SHOWN_LINE, &mut self.line);
-        self.loaded = Some((doc.id(), doc.version(), line));
-        self.line_inlays.clear();
-        if self.inlays.is_empty() {
-            return;
-        }
-        let start = buffer.line_start(line);
-        let end = start + self.line.len();
-        let first = self.inlays.partition_point(|i| i.offset < start);
-        for inlay in self.inlays[first..].iter().take_while(|i| i.offset <= end) {
-            self.line_inlays.push((inlay.offset - start, inlay.columns()));
-        }
     }
 
     pub fn set_font_family(&mut self, family: FontFamily) {
@@ -443,13 +444,25 @@ impl EditorView {
         // A column is at most 4 bytes of the source (tabs and hints take columns, not bytes).
         let cap = columns.div_ceil(X_STEP) * X_STEP * 4;
         let long = cap.max(LONG_LINE);
-        if !(first..=last).any(|line| buffer.line_len(line) > long) {
+        // A line read through a window counts however far it's scrolled.
+        let windowed = |len: usize| !self.wraps() && len > SHOWN_LINE;
+        if !(first..=last).any(|line| {
+            let len = buffer.line_len(line);
+            len > long || windowed(len)
+        }) {
             return None;
         }
         let mut windows: Vec<Range<usize>> = Vec::new();
+        let scrolled = (self.scroll_x.max(0.0) / layout.advance.max(1.0)) as usize;
         for line in first..=last {
-            let start = buffer.line_start(line);
-            let end = buffer.line_end(line);
+            let (mut start, end) = (buffer.line_start(line), buffer.line_end(line));
+            let mut cap = cap;
+            // A line read through a window: its window's drawn part (as `load_window` reads).
+            if !self.wraps() && end - start > SHOWN_LINE {
+                let wanted = scrolled / WINDOW_STEP * WINDOW_STEP;
+                start = buffer.char_offset(start, (wanted, end));
+                cap = (columns - wanted).div_ceil(X_STEP) * X_STEP * 4;
+            }
             let end = if end - start > cap { buffer.floor_char_boundary(start + cap) } else { end };
             match windows.last_mut() {
                 Some(w) if start <= w.end + 1 => w.end = end,
@@ -673,30 +686,6 @@ impl EditorView {
             // Row height grows with the zoom (an estimate until the next layout).
             self.scroll_y = (rows * self.line_height_estimate(&Palette::default())).round();
         }
-    }
-
-    /// The x position (relative to the start of the text) of column `col` in the line held in
-    /// `self.line`. Shaped up to a step of [`X_STEP`] columns past it (from the shaping cache:
-    /// the whole line for an ordinary one, not a new prefix per column), so a caret on a
-    /// minified file's one long line doesn't shape it whole on every frame.
-    /// The x of byte `col` of the line in `self.line`, from the start of its row `seg`.
-    fn x_in_row(&mut self, text: &mut TextSystem, doc: &Document, (seg, col): (Seg, usize)) -> f32 {
-        let x = self.x_in_line(text, doc, col);
-        if seg.from == 0 { x } else { x - self.x_in_line(text, doc, seg.from) }
-    }
-
-    fn x_in_line(&mut self, text: &mut TextSystem, doc: &Document, col: usize) -> f32 {
-        let tab = doc.tab_width();
-        let disp = source_to_display_with((&self.line, col), (tab, &self.line_inlays));
-        if disp == 0 {
-            return 0.0;
-        }
-        // A display byte's columns are at most its offset: this many hold it, and a few more
-        // (a ligature across it shaped whole).
-        let columns = ((disp + 8) / X_STEP + 1) * X_STEP;
-        expand_tabs_with(&self.line, (columns, tab, &self.line_inlays), &mut self.display);
-        let font = Font::new(self.font_family.clone(), self.font_size_px);
-        text.shape_line(&self.display, &font).x_at(disp)
     }
 
     fn layout(&mut self, text: &mut TextSystem, doc: &Document, palette: &Palette) -> Layout {

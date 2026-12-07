@@ -5,6 +5,13 @@ făcute se șterg.
 
 ## Următorul (cerut)
 
+- **„Reload from Disk” în arborele proiectului nu pare să reîncarce (raportat 2026-12-07).**
+  Pe un folder (clic dreapta → Reload from Disk), arborele nu se reîncarcă: un fișier care nu
+  mai e pe disc rămâne afișat. De verificat: dacă comanda ajunge la arbore, dacă citește din
+  nou folderul ales (și subfolderele deschise) pe worker, dacă rândurile dispărute sunt scoase
+  (nu doar adăugate cele noi) și dacă indexul și taburile deschise află de schimbare. Un test
+  care șterge un fișier pe disc fără eveniment de la sistem, apoi dă Reload from Disk.
+
 - **Teste instabile sub încărcare (găsite la gate, 2026-12-07, load average ~19).** Trec mereu
   singure, pică uneori la gate: `language_servers bar::the_download_s_progress_and_its_stop`,
   `indexing search_view::a_search_runs_on_a_worker_and_its_results_come_by_a_poll` (worker-ul
@@ -126,7 +133,18 @@ făcute se șterg.
     (căutat, selectat, copiat, salvat), dar nu se vede pe ecran. Înainte, un rând de 500 KB se
     vedea întreg: pentru rândurile între 256 KB și câțiva MB e o schimbare vizibilă. De făcut:
     o fereastră care urmează derularea orizontală, citită de la coloana din stânga, ca tot
-    rândul să se poată vedea fără să fie citit întreg.
+    rândul să se poată vedea fără să fie citit întreg. **Făcut (2026-12-07):** un rând mai lung de 256 KB (fără
+    încadrare) e citit ca o fereastră de 256 KB care începe la coloana derulată, rotunjită în
+    jos la un pas de 1024 de coloane (`WINDOW_STEP`): o derulare mică păstrează fereastra și
+    forma ei. Textul, culorile, selecția, cursorul, un clic și sugestiile din rând își iau
+    locul din fereastră, mutate cu coloanele de dinaintea ei; un loc departe de fereastra
+    desenată e măsurat din fereastra pasului lui. Pasul e mic pentru că pozițiile literelor se
+    adună: la capătul unei ferestre lungi derivă de locul coloanei lor (~1,4 px la o mie de
+    coloane, măsurat), iar textul ar sări când fereastra se mută. Lățimea de derulare a unui
+    fișier mare numără caracterele rândului (din index, fără să-l citească). Test
+    (`a_huge_line_is_seen_whole_as_it_scrolls`, un rând de 1.000.000 de caractere).
+    **Lăsat:** cu încadrarea pornită, rândul se vede tot până la 256 KB (mii de rânduri pe
+    ecran); tab-urile din fereastră sunt socotite de la începutul ei.
   - **Coloana departe într-un rând** (după 64 KB, `STEP_READ`): bara de stare și mișcarea
     sus/jos numără caracterele din index, iar un tab contează ca unul (nu până la oprirea lui).
     De făcut: tab-urile numărate corect și acolo (de ex. un index al tab-urilor pe bucăți).
@@ -150,7 +168,19 @@ făcute se șterg.
     înainte de release; dacă Windows refuză, scrierea pe loc ca rezervă.
   - **Restaurarea sesiunii** citește fișierele pe firul interfeței (cele mici întregi, cum era
     și înainte; la cele mari doar primii 256 KB), ca să păstreze ordinea taburilor. De făcut:
-    taburile puse la loc ca locuri goale, umplute de worker.
+    taburile puse la loc ca locuri goale, umplute de worker. **Făcut (2026-12-07):** fiecare tab al sesiunii
+    își ține locul imediat (gol, blocat, în ordinea lui; nimic citit pe firul interfeței), iar
+    fișierul vine de pe worker: întâi începutul unuia mare, apoi întregul sau vizualizatorul
+    care îl arată (o imagine), în locul ținut, cu ce avea (fixat, blocat de utilizator,
+    împărțirea previzualizării). O sesiune salvată între timp păstrează ce urmează să primească.
+    Fișierul pus în tab își primește limbajul și bara modulului, se blochează dacă e doar
+    pentru citire pe disc (și un fișier mare deschis la fel, care înainte rămânea deschis), iar
+    unul care nu mai poate fi citit își pierde locul în toate grupurile, în liniște, cum se
+    întâmpla și înainte cu un fișier dispărut. Calea e cea canonică, ca în arbore.
+    Test (`a_session_s_tabs_hold_their_places_while_their_files_are_read`).
+    **Lăsat:** același fișier restaurat în două grupuri e citit de două ori, iar ce avea fiecare
+    tab (blocat, împărțirea) poate ajunge la celălalt dacă citirile se încrucișează (rar; fiecare
+    primește tot fișierul).
   - **Căutarea într-un fișier cu un rând uriaș** copiază rândul întreg pe worker (memorie cât
     rândul, nu o blocare).
   - **Două salturi sosite în același cadru** (două fișiere citite pe worker, fiecare cu un loc

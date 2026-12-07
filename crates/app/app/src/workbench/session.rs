@@ -23,6 +23,12 @@ impl Workbench {
                         let split = tab.viewer.as_ref().and_then(|v| v.split.saved());
                         // Locked by the user (a file read-only on disk is locked again anyway).
                         let locked = tab.locked() && !tab.disk_read_only;
+                        // Still read (its start, or its place only): what it's to be given.
+                        let (locked, split) = match tab.restoring {
+                            Some(r) => (r.locked, r.split.or(split)),
+                            None if tab.partial => (false, split),
+                            None => (locked, split),
+                        };
                         Some(OpenTab { path, pinned: tab.pinned, split, locked })
                     })
                     .collect();
@@ -106,7 +112,10 @@ impl Workbench {
             }
             let mut active = None;
             for tab in group {
-                if let Err(e) = self.reopen_file(&tab.path) {
+                // Its place held now, its file read on the worker (nothing read here), given
+                // then what it had: locked, its preview's halves.
+                let restoring = Restoring { locked: tab.locked, split: tab.split };
+                if let Err(e) = self.hold_place(&tab.path, restoring) {
                     tracing::warn!(path = %tab.path.display(), error = %e, "can't reopen");
                     continue;
                 }
@@ -114,17 +123,6 @@ impl Workbench {
                     && let Some(t) = self.tabs.get_mut(self.active)
                 {
                     t.pinned = true;
-                }
-                if tab.locked
-                    && let Some(t) = self.tabs.get_mut(self.active).filter(|t| t.lockable())
-                {
-                    t.set_locked(true);
-                }
-                // Its preview's halves as they were.
-                if let Some(ratio) = tab.split
-                    && let Some(v) = self.tabs.get_mut(self.active).and_then(|t| t.viewer.as_mut())
-                {
-                    v.split = preview_split::PreviewSplit::new(ratio);
                 }
                 if tab.active {
                     active = Some(self.active);

@@ -119,6 +119,15 @@ pub(super) struct Mark {
     pub(super) struck: bool,
 }
 
+/// What a session's tab had beyond its file, kept while the file is read.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub(super) struct Restoring {
+    /// Locked by the user.
+    pub(super) locked: bool,
+    /// Its preview's halves (a ratio), once its viewer is made.
+    pub(super) split: Option<f32>,
+}
+
 /// An open file: the document, its view and the search state.
 #[derive(Debug)]
 pub(super) struct Tab {
@@ -128,6 +137,9 @@ pub(super) struct Tab {
     /// It shows a large file's start while the rest is indexed (locked, plain text): its
     /// whole document takes its place when it's ready.
     pub(super) partial: bool,
+    /// A session's tab holding its place while its file is read on the worker: what it had
+    /// (locked, its preview's halves), put back once its file is here.
+    pub(super) restoring: Option<Restoring>,
     /// Pinned: stays first and isn't closed as part of the group.
     pub(super) pinned: bool,
     /// The text options' generation its editor was last told (0: never).
