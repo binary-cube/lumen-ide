@@ -14,6 +14,8 @@ pub(crate) struct FakeStore {
     pub(crate) project: Mutex<Vec<(String, String)>>,
     /// The global files there that can't be read.
     pub(crate) unread: Mutex<Vec<FileProblem>>,
+    /// The files given from elsewhere (imported from, exported to).
+    pub(crate) given: Mutex<Vec<(std::path::PathBuf, String)>>,
 }
 
 impl TemplateStore for FakeStore {
@@ -40,6 +42,19 @@ impl TemplateStore for FakeStore {
 
     fn remove(&self, scope: Scope, file: &str) -> Result<(), String> {
         self.place(scope)?.locked().retain(|(name, _)| name != file);
+        Ok(())
+    }
+
+    fn read_given(&self, path: &std::path::Path) -> Result<String, String> {
+        let given = self.given.locked();
+        let found = given.iter().find(|(p, _)| p == path).map(|(_, t)| t.clone());
+        found.ok_or_else(|| "gone".to_owned())
+    }
+
+    fn write_given(&self, path: &std::path::Path, text: &str) -> Result<(), String> {
+        let mut given = self.given.locked();
+        given.retain(|(p, _)| p != path);
+        given.push((path.to_path_buf(), text.to_owned()));
         Ok(())
     }
 }

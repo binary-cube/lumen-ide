@@ -11,11 +11,19 @@ impl EditorApp {
         self.workbench.end_file_drag();
         let plan = self.workbench.plan_drop(paths);
         let (missing, skipped) = (plan.missing, plan.skipped);
-        let action = self.workbench.drop_action(plan);
+        let action = self.workbench.drop_action(plan, at);
         tracing::info!(items = paths.len(), missing, skipped, ?action, "files dropped");
-        let DropAction::Open(open) = action else {
-            self.redraw();
-            return;
+        let open = match action {
+            DropAction::Open(open) => open,
+            DropAction::ToView(given) => {
+                self.workbench.give_files(given);
+                self.relayout();
+                return;
+            }
+            DropAction::Refused | DropAction::Nothing => {
+                self.redraw();
+                return;
+            }
         };
         let project_here = open.here.is_some();
         if let Some(folder) = &open.here {

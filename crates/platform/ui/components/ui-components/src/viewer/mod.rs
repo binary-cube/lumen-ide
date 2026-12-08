@@ -194,6 +194,14 @@ pub trait Viewer: Send {
     fn take_notifications(&mut self) -> Vec<workbench_model::Notification> {
         Vec::new()
     }
+    /// Files from the system dragged over it: what it would do with them, said on the card
+    /// the app shows over it (`None`: not its kind; they open as tabs, as anywhere). Told
+    /// from the paths only, never the disk (it's asked as the pointer moves).
+    fn takes_files(&self, _paths: &[std::path::PathBuf]) -> Option<FilesTaken> {
+        None
+    }
+    /// Files it said it takes ([`Self::takes_files`]), let go over it.
+    fn files_dropped(&mut self, _paths: Vec<std::path::PathBuf>) {}
     /// An action produced by keys / commands (e.g. editing finished), picked up by the app.
     fn take_action(&mut self) -> Option<ViewerAction> {
         None

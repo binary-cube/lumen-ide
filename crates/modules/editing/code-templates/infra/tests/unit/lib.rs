@@ -47,3 +47,19 @@ fn a_file_is_written_and_taken_away_only_where_it_belongs() {
     assert!(store.write(Scope::Project, ("html.toml", "x")).is_err());
     assert!(!root.exists());
 }
+
+#[test]
+fn a_file_given_is_read_within_the_limits_and_exported_over() {
+    let scratch = kernel::Scratch::new("code-templates-given");
+    let store = FsStore::default();
+    let path = scratch.path().join("shared.toml");
+    store.write_given(&path, "[[template]]").unwrap();
+    store.write_given(&path, "[[template]]\n").unwrap();
+    assert_eq!(store.read_given(&path).unwrap(), "[[template]]\n");
+    std::fs::write(&path, [0xff, 0xfe]).unwrap();
+    assert!(store.read_given(&path).is_err(), "not text");
+    let long = "x".repeat(code_intelligence::templates::MAX_FILE + 1);
+    std::fs::write(&path, long).unwrap();
+    assert!(store.read_given(&path).is_err(), "too long");
+    assert!(store.read_given(&scratch.path().join("missing.toml")).is_err());
+}

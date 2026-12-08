@@ -3,7 +3,9 @@
 //! Project…" does; the others in windows of their own), the files as tabs here, in the
 //! editor group under the drop — and the overlay while they're dragged over the window:
 //! the window dimmed, a card saying what the drop would open, the group the files would go
-//! to outlined. A modal open refuses the drop (nothing behind it gets input).
+//! to outlined. A modal open refuses the drop (nothing behind it gets input). Files over a
+//! view that takes them (`Viewer::takes_files`: a templates' file over their manager) go to
+//! it instead, the card saying what it does.
 //!
 //! The overlay floats over the stack ([`OverlaySlot::floats`]): it never has the keyboard
 //! and takes nothing (while the system drags, the window gets no other input anyway).
@@ -70,6 +72,16 @@ pub enum DropAction {
     /// None of the items is on disk anymore.
     Nothing,
     Open(DropOpen),
+    /// The files given to the view of the group under them, which said it takes them.
+    ToView(ViewDrop),
+}
+
+/// Files given to a view: its group, the files, what it said it does with them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ViewDrop {
+    pub group: usize,
+    pub files: Vec<PathBuf>,
+    pub taken: ui_workbench::FilesTaken,
 }
 
 /// What a drop opens.
@@ -128,6 +140,11 @@ pub fn drop_text(action: &DropAction) -> DropText {
             icon: "circle-alert",
             title: i18n::t("drop.nothing_title"),
             lines: vec![i18n::t("drop.nothing_detail")],
+        },
+        DropAction::ToView(given) => DropText {
+            icon: given.taken.icon,
+            title: given.taken.title.clone(),
+            lines: given.taken.lines.clone(),
         },
         DropAction::Open(open) => {
             let mut parts = Vec::new();
@@ -192,9 +209,36 @@ impl Workbench {
         plan
     }
 
-    /// What `plan` does in this window now.
-    pub fn drop_action(&self, plan: DropPlan) -> DropAction {
+    /// What `plan` does in this window now, let go at `at`: files only, over a view that
+    /// takes them, go to it.
+    pub fn drop_action(&self, plan: DropPlan, at: Point) -> DropAction {
+        if !self.modal_open()
+            && plan.folders.is_empty()
+            && !plan.files.is_empty()
+            && let Some(given) = self.view_taking(&plan.files, at)
+        {
+            return DropAction::ToView(given);
+        }
         drop_action(plan, self.modal_open(), self.has_content())
+    }
+
+    /// The view of the group under `at` (its tab in front), if it takes `files`.
+    fn view_taking(&self, files: &[PathBuf], at: Point) -> Option<ViewDrop> {
+        let group = self.drop_group(at);
+        let tab = match group == self.editors.current {
+            true => self.tabs.get(self.active),
+            false => self.editors.groups.get(group).and_then(|g| g.tabs.get(g.active)),
+        }?;
+        let taken = tab.viewer.as_ref()?.viewer.takes_files(files)?;
+        Some(ViewDrop { group, files: files.to_vec(), taken })
+    }
+
+    /// Files given to the view in front (its group made current first): it takes them.
+    pub fn give_files(&mut self, given: ViewDrop) {
+        self.focus_group(given.group);
+        if let Some(viewer) = self.tabs.get_mut(self.active).and_then(|t| t.viewer.as_mut()) {
+            viewer.viewer.files_dropped(given.files);
+        }
     }
 
     /// Items from the file manager dragged over the window, the pointer `at`.
@@ -242,9 +286,10 @@ impl Workbench {
     #[cfg(test)]
     pub(in crate::workbench) fn file_drop_shown(&self) -> Option<(DropAction, Option<usize>)> {
         let hover = self.file_drop.as_ref()?;
-        let action = self.drop_action(hover.plan.clone());
+        let action = self.drop_action(hover.plan.clone(), hover.at);
         let group = match &action {
             DropAction::Open(open) if !open.files.is_empty() => Some(self.drop_group(hover.at)),
+            DropAction::ToView(given) => Some(given.group),
             _ => None,
         };
         Some((action, group))
@@ -252,7 +297,7 @@ impl Workbench {
 
     fn paint_file_drop(&mut self, text: &mut TextSystem, scene: &mut Scene) {
         let Some(hover) = &self.file_drop else { return };
-        let action = self.drop_action(hover.plan.clone());
+        let action = self.drop_action(hover.plan.clone(), hover.at);
         let ctx = ds::Ctx::new(&self.palette, self.scale);
         let p = &self.palette;
         let window = Rect::new((0.0, 0.0), (self.size.width as f32, self.size.height as f32));
@@ -260,8 +305,12 @@ impl Workbench {
         ds::backdrop(layer, &ctx, window);
         // Files: the group they'd open in, outlined; the card over it.
         let mut area = window;
-        if let DropAction::Open(open) = &action
-            && !open.files.is_empty()
+        let to_group = match &action {
+            DropAction::Open(open) => !open.files.is_empty(),
+            DropAction::ToView(_) => true,
+            DropAction::Refused | DropAction::Nothing => false,
+        };
+        if to_group
             && let Some(group) = self.editors.groups.get(self.drop_group(hover.at))
             && group.bounds.size.width > 0.0
             && group.bounds.size.height > 0.0
@@ -291,7 +340,7 @@ impl Workbench {
         );
         ds::surface((layer, &ctx), card, (ds::Elevation::High, 12.0));
         let color = match action {
-            DropAction::Open(_) => p.accent,
+            DropAction::Open(_) | DropAction::ToView(_) => p.accent,
             DropAction::Refused | DropAction::Nothing => p.text_muted,
         };
         if let Some(id) = self.icons.id(shown.icon) {

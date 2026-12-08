@@ -387,7 +387,7 @@ Fiecare pas: poarta (`./scripts/check.sh`), un commit `119x: …`, **Făcut** / 
 | 119e | `CompletionSource` (contractul, aplicația îl adună), șabloanele în lista de completare (cu previzualizarea), variabilele (registrul), „înconjoară cu” prin `SELECTION` | done |
 | 119f | Fereastra „Șabloane de cod”: lista, formularul, corpul cu bara de locuri și variabile, previzualizarea, „Încearcă”, salvarea, erorile; „Salvează selecția ca șablon…” | done |
 | 119g | Limbajele: `template_contexts` / `template_context` / `template_parents` în `LanguageIntelligence` (default gol) și pachetele PHP, JS / TS, CSS / SCSS, SQL, Markdown, Twig / Blade, fiecare în modulul lui, cu locurile lui; teste per limbaj (un șablon de clasă nu apare într-o funcție) | done |
-| 119h | Export / import: „Exportă…” (alesele, un `.toml`), import prin alegerea unui fișier sau tras peste fereastră, cu întrebarea la abrevieri care există deja (păstrează / înlocuiește / ambele) | — |
+| 119h | Export / import: „Exportă…” (alesele, un `.toml`), import prin alegerea unui fișier sau tras peste fereastră, cu întrebarea la abrevieri care există deja (păstrează / înlocuiește / ambele) | done |
 | 119i | Setările, diagnosticele fișierelor stricate, testul care scoate modulul (Tab face ce făcea), `release_idle`; docs/ui pentru ce s-a adăugat componentelor | — |
 
 | Parte atinsă | Ce îi trebuie | Stare |
@@ -628,6 +628,31 @@ Fiecare pas: poarta (`./scripts/check.sh`), un commit `119x: …`, **Făcut** / 
     `foreach`), Tab pune șablonul cu numele acela, în orice limbaj (în aplicație, nu într-un
     limbaj); fără șablon, sau când sugestia adaugă ceva, Tab o ia ca înainte.
 
+- **119h** — export și import:
+  - **domeniul** (`exchange.rs`, pur): `exported` scrie alesele ca un fișier al formatului
+    (id-urile păstrate); `incoming` citește un fișier adus față de un loc (cele stricate lăsate
+    deoparte, cel mult `MAX_IMPORTED`, care se ciocnesc: aceeași abreviere într-un limbaj comun);
+    `imported` face din nou fișierele locului cu ele, fiecare ciocnire după `Clash` (păstrează-l
+    pe al meu / înlocuiește / ambele: abrevierea noului numerotată, `log` → `log2`); un id deja
+    folosit e făcut nou, un fișier care nu poate fi citit nu e scris niciodată peste (noul merge
+    în `php-2.toml`).
+  - **portul**: `read_given` / `write_given` (un fișier dat din altă parte, citit cu limitele
+    șabloanelor: `files::bounded::file`, nou).
+  - **modelul**: exportul, citirea și importul sunt ordine în coada lui, pe worker; un import
+    fără ciocniri intră direct, altfel `Exchange::Asking` așteaptă răspunsul; cum a mers rămâne
+    până îl ia fereastra (o notificare).
+  - **fereastra**: „Exportă…” pe un rând (șablonul) sau pe un folder (tot ce e sub el, ce arată
+    lista), „Importă…” lângă „+” (în cele globale) și pe folderul unui loc (în el); dialogurile
+    sistemului aleg fișierul; întrebarea ia locul formularului și al previzualizării, cu
+    răspunsurile și tastele în bara ei (↵ ambele, Esc renunță; înlocuirea în culoarea de
+    pericol); un `.toml` tras peste tab e importat.
+  - **aplicația**: `Viewer::takes_files` / `files_dropped` (contract nou, `FilesTaken`): fișiere
+    trase peste o vedere care le ia merg la ea, cardul spunând ce face; altfel se deschid ca
+    înainte.
+  - teste: domeniul (fiecare răspuns, fișierul stricat, id-urile), infra (limitele), modelul
+    (export, import direct, întrebare și răspuns, eșec), fereastra (meniul, exportul, ↵,
+    fișierul lăsat peste tab), aplicația (fișierele date vederii, un folder printre ele le
+    deschide ca înainte).
 ## Lăsat
 
 - **119c**: indiciul de jos („Tab următorul · Esc gata”) nu e încă: locurile conturate arată
@@ -658,3 +683,6 @@ Fiecare pas: poarta (`./scripts/check.sh`), un commit `119x: …`, **Făcut** / 
   regulate ale JavaScript-ului (un `/{/` o încurcă până la capătul expresiei) nici de heredoc-urile
   PHP. Un obiect JavaScript (`const a = {`) e „instrucțiuni”. YAML, TOML, Bash, Docker n-au încă
   pachete (le adaugă cine vrea, fără nimic schimbat în rest).
+- **119h**: un import adus prin tragere merge mereu în cele globale (meniul folderului
+  „Proiect” îl duce acolo); se ia un singur fișier o dată; exportul unui folder ia ce arată
+  lista (o căutare activă îl restrânge).

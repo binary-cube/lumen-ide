@@ -118,18 +118,27 @@ pub fn taken<'a>(
     (scope, except): (Scope, Option<&EntryKey>),
     data: &'a TemplateData,
 ) -> Option<&'a str> {
-    let shared = |other: &TemplateData| {
-        data.languages.is_empty()
-            || other.languages.is_empty()
-            || data.languages.iter().any(|l| other.languages.contains(l))
-    };
     let clashes = |abbreviation: &String| {
         listed.iter().any(|e| {
             e.key.scope == scope
                 && Some(&e.key) != except
-                && shared(&e.data)
+                && shares_language(data, &e.data)
                 && e.data.abbreviations.contains(abbreviation)
         })
     };
     data.abbreviations.iter().find(|a| clashes(a)).map(String::as_str)
+}
+
+/// Whether `one` and `other` are offered in a language together (one offered in every
+/// language shares them all).
+pub(crate) fn shares_language(one: &TemplateData, other: &TemplateData) -> bool {
+    one.languages.is_empty()
+        || other.languages.is_empty()
+        || one.languages.iter().any(|l| other.languages.contains(l))
+}
+
+/// Whether `one` and `other` would answer the same Tab: a language together and an
+/// abbreviation both have.
+pub(crate) fn clash(one: &TemplateData, other: &TemplateData) -> bool {
+    shares_language(one, other) && one.abbreviations.iter().any(|a| other.abbreviations.contains(a))
 }

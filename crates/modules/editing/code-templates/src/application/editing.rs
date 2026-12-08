@@ -2,20 +2,23 @@
 //! ones, the project's; the broken ones too, to be mended), the one chosen as a draft, its
 //! changes saved after a pause in typing — the pause waited on the clock, the write itself
 //! kept (a closing manager never loses it) —, a new one, a copy, one moved to another place,
-//! one deleted. Its files are read and written on the `templates-io` pool through the store's
-//! port; nothing here touches a disk.
+//! one deleted; templates exported and imported (`super::exchange`). Its files are read and
+//! written on the `templates-io` pool through the store's port; nothing here touches a disk.
 
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
 use code_intelligence::templates::{TemplateData, TemplateProblem};
 use code_templates_domain::{
-    Entry, EntryKey, FileProblem, Scope, TemplateStore, entries, file_for, removed, replaced, taken,
+    Clash, Entry, EntryKey, FileProblem, Incoming, Scope, TemplateStore, entries, file_for,
+    removed, replaced, taken,
 };
 use kernel::work::Work;
 use reactive::{Effects, Later, Model, Tracked, Write};
 
 use super::catalog::POOL;
+use super::exchange::{self, Exchange};
 
 /// The pause in typing after which a draft is saved.
 pub const SAVE_PAUSE: Duration = Duration::from_millis(600);
@@ -84,9 +87,12 @@ pub struct Manager {
     /// written), and those being written, by their save.
     due_draft: Option<Draft>,
     writing: Vec<(u64, Draft)>,
-    /// What's to be done to the files besides saving the draft (a deletion), in order.
+    /// What's to be done to the files besides saving the draft (a deletion, an import), in
+    /// order.
     orders: Tracked<Vec<(u64, Order)>>,
     ordered: u64,
+    /// Templates given or taken: the question asked, or how it went (until the view took it).
+    pub exchange: Tracked<Option<Exchange>>,
 }
 
 impl std::fmt::Debug for Manager {
@@ -99,6 +105,12 @@ impl std::fmt::Debug for Manager {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Order {
     Delete(EntryKey, Option<String>),
+    /// These templates written to a file of the user's.
+    Export(Vec<TemplateData>, PathBuf),
+    /// A file brought in, read against a place.
+    Read(PathBuf, Scope),
+    /// Templates brought in put in a place, their clashes settled so.
+    Import(Scope, Incoming, Clash),
 }
 
 /// What reaches it.
@@ -125,8 +137,17 @@ pub enum ManagerMessage {
     Due(u64),
     /// Change `n` written (where it's kept now) or not (why).
     Written(u64, Result<EntryKey, String>),
-    /// Order `n` done.
-    Done(u64, Result<(), String>),
+    /// Order `n` done: how giving or taking went, if it was that.
+    Done(u64, Result<Option<Exchange>, String>),
+    /// The templates at these keys written to a file.
+    Export(Vec<EntryKey>, PathBuf),
+    /// A file's templates brought into a place.
+    Import(PathBuf, Scope),
+    /// The question of an import answered: what its clashing templates do (`None`: it's let
+    /// go).
+    Settle(Option<Clash>),
+    /// How giving or taking went was shown.
+    Seen,
 }
 
 impl Manager {
@@ -152,6 +173,7 @@ impl Manager {
             writing: Vec::new(),
             orders: Tracked::new(Vec::new()),
             ordered: 0,
+            exchange: Tracked::new(None),
         }
     }
 
@@ -193,6 +215,36 @@ impl Manager {
 
     fn entry(&self, key: &EntryKey) -> Option<&Entry> {
         self.listed.get().iter().find(|e| &e.key == key)
+    }
+
+    /// `order` queued after those waiting.
+    fn order(&mut self, order: Order, write: &mut Write) {
+        let n = self.ordered + self.orders.get().len() as u64 + 1;
+        self.orders.update(write, |o| o.push((n, order)));
+    }
+
+    /// Order `n` done: an import read without clashes goes straight in; how giving or taking
+    /// went is kept for the view, a failure where it's shown.
+    fn done(&mut self, (n, result): (u64, Result<Option<Exchange>, String>), write: &mut Write) {
+        let exchanging = self
+            .orders
+            .get()
+            .iter()
+            .find(|(m, _)| *m == n)
+            .is_some_and(|(_, o)| !matches!(o, Order::Delete(..)));
+        self.ordered = self.ordered.max(n);
+        self.orders.update(write, |o| o.retain(|(m, _)| *m > n));
+        match result {
+            Ok(Some(Exchange::Asking { scope, incoming })) if incoming.clashing.is_empty() => {
+                self.order(Order::Import(scope, incoming, Clash::Keep), write);
+            }
+            Ok(Some(how)) => self.exchange.set(write, Some(how)),
+            Ok(None) => {}
+            Err(why) if exchanging => self.exchange.set(write, Some(Exchange::Failed(why))),
+            Err(why) => self.saving.set(write, Saving::Failed(why)),
+        }
+        self.written.update(write, |w| *w += 1);
+        self.asked.update(write, |a| *a += 1);
     }
 }
 
@@ -281,8 +333,33 @@ impl Model for Manager {
                     self.draft.set(write, None);
                     self.saving.set_if_changed(write, Saving::Saved);
                 }
-                let n = self.ordered + self.orders.get().len() as u64 + 1;
-                self.orders.update(write, |o| o.push((n, Order::Delete(key, id))));
+                self.order(Order::Delete(key, id), write);
+            }
+            ManagerMessage::Export(keys, path) => {
+                let chosen: Vec<TemplateData> =
+                    keys.iter().filter_map(|k| self.entry(k)).map(|e| e.data.clone()).collect();
+                if !chosen.is_empty() {
+                    self.order(Order::Export(chosen, path), write);
+                }
+            }
+            ManagerMessage::Import(path, scope) => {
+                if scope != Scope::BuiltIn {
+                    self.order(Order::Read(path, scope), write);
+                }
+            }
+            ManagerMessage::Settle(settle) => {
+                let Some(Exchange::Asking { scope, incoming }) = self.exchange.get().clone() else {
+                    return;
+                };
+                self.exchange.set(write, None);
+                if let Some(settle) = settle {
+                    self.order(Order::Import(scope, incoming, settle), write);
+                }
+            }
+            ManagerMessage::Seen => {
+                if !matches!(self.exchange.get(), Some(Exchange::Asking { .. }) | None) {
+                    self.exchange.set(write, None);
+                }
             }
             ManagerMessage::Flush => self.flush(write),
             ManagerMessage::Due(n) => {
@@ -312,15 +389,7 @@ impl Model for Manager {
                 }
                 self.asked.update(write, |a| *a += 1);
             }
-            ManagerMessage::Done(n, result) => {
-                self.ordered = self.ordered.max(n);
-                self.orders.update(write, |o| o.retain(|(m, _)| *m > n));
-                if let Err(why) = result {
-                    self.saving.set(write, Saving::Failed(why));
-                }
-                self.written.update(write, |w| *w += 1);
-                self.asked.update(write, |a| *a += 1);
-            }
+            ManagerMessage::Done(n, result) => self.done((n, result), write),
         }
     }
 
@@ -375,7 +444,7 @@ fn new_id() -> String {
 
 /// The global templates and the project's as the manager lists them, and the files that
 /// can't be read.
-fn read_listed(store: &dyn TemplateStore) -> (Vec<Entry>, Vec<FileProblem>) {
+pub(super) fn read_listed(store: &dyn TemplateStore) -> (Vec<Entry>, Vec<FileProblem>) {
     let mut listed = Vec::new();
     let mut problems = Vec::new();
     for scope in [Scope::Global, Scope::Project] {
@@ -420,15 +489,24 @@ fn save(store: &dyn TemplateStore, draft: &Draft) -> Result<EntryKey, String> {
     Ok(EntryKey { scope: draft.scope, file, index: at })
 }
 
-/// `order` done on the files.
-fn carry_out(store: &dyn TemplateStore, order: &Order) -> Result<(), String> {
+/// `order` done on the files: how giving or taking went, if it was that.
+fn carry_out(store: &dyn TemplateStore, order: &Order) -> Result<Option<Exchange>, String> {
     match order {
         Order::Delete(key, id) => {
             let text = text_of(store, (key.scope, &key.file))?;
             match removed(&text, (key.index, id.as_deref())).map_err(|e| e.to_string())? {
-                Some(left) => store.write(key.scope, (&key.file, &left)),
-                None => store.remove(key.scope, &key.file),
+                Some(left) => store.write(key.scope, (&key.file, &left))?,
+                None => store.remove(key.scope, &key.file)?,
             }
+            Ok(None)
+        }
+        Order::Export(chosen, path) => exchange::send_out(store, (chosen, path)).map(Some),
+        Order::Read(path, scope) => {
+            let incoming = exchange::read_in(store, (path, *scope))?;
+            Ok(Some(Exchange::Asking { scope: *scope, incoming }))
+        }
+        Order::Import(scope, incoming, settle) => {
+            exchange::bring_in(store, (*scope, incoming.clone(), *settle), &mut new_id).map(Some)
         }
     }
 }

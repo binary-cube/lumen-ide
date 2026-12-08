@@ -190,6 +190,13 @@ impl Viewer for ManagerView {
     }
 
     fn click(&mut self, p: Point) -> Option<ViewerAction> {
+        // An import's question: only its answers take a click there (the form isn't shown).
+        if self.exchanging.area.contains(p) {
+            if let Some(Hit::Settle(answer)) = self.hits_at(p) {
+                self.settle(answer);
+            }
+            return None;
+        }
         if let Some((part, _)) = self.with_controls(|c, parts| c.press(parts, p, 1)) {
             match part {
                 SEARCH if self.search.take_cleared() => self.list_again(),
@@ -202,6 +209,8 @@ impl Viewer for ManagerView {
         if let Some(hit) = self.hits_at(p) {
             match hit {
                 Hit::New => self.new_template(),
+                Hit::Import => self.import_asked(),
+                Hit::Settle(answer) => self.settle(answer),
                 Hit::Applies => self.open_places(),
                 Hit::Languages => self.open_languages(),
                 Hit::Kept(scope) => self.kept_in(scope),
@@ -246,7 +255,11 @@ impl Viewer for ManagerView {
     }
 
     fn context_menu(&mut self, p: Point) -> Option<Vec<ViewMenuEntry>> {
-        let RowKey::Entry(key) = self.list.key_at(p, &self.rows)? else { return None };
+        let row = self.list.key_at(p, &self.rows)?;
+        let exchange = self.exchange_menu(&row);
+        let RowKey::Entry(key) = row else {
+            return (!exchange.is_empty()).then_some(exchange);
+        };
         self.choose(key.clone());
         let editable = key.scope != Scope::BuiltIn;
         self.menu_on = Some(key.clone());
@@ -262,6 +275,9 @@ impl Viewer for ManagerView {
                     i18n::tr!("code_templates.move_to", place = list::place_name(to).as_str());
                 entries.push(ViewMenuEntry::item(id, label).with_icon("folder"));
             }
+        }
+        entries.extend(exchange);
+        if editable {
             entries.push(ViewMenuEntry::Separator);
             entries.push(
                 ViewMenuEntry::item(DELETE, t("code_templates.delete"))
@@ -280,6 +296,9 @@ impl Viewer for ManagerView {
     fn command(&mut self, id: &str) -> bool {
         if let Some(name) = id.strip_prefix(VARIABLE) {
             self.write_in_body(&format!("${{{name}}}"));
+            return true;
+        }
+        if self.exchange_command(id) {
             return true;
         }
         if matches!(id, DUPLICATE | MOVE_PROJECT | MOVE_GLOBAL | DELETE) {
@@ -313,6 +332,23 @@ impl Viewer for ManagerView {
 
     fn take_action(&mut self) -> Option<ViewerAction> {
         self.action.take()
+    }
+
+    fn take_notifications(&mut self) -> Vec<workbench_model::Notification> {
+        self.take_told()
+    }
+
+    /// A templates' file (one, of the format's extension) dragged over it: imported.
+    fn takes_files(&self, paths: &[std::path::PathBuf]) -> Option<ui_components::FilesTaken> {
+        self.droppable(paths)
+    }
+
+    fn files_dropped(&mut self, mut paths: Vec<std::path::PathBuf>) {
+        if self.droppable(&paths).is_some()
+            && let Some(path) = paths.pop()
+        {
+            self.import_from(path);
+        }
     }
 
     fn upkeep(&self) -> Option<&dyn ui_components::Upkeep> {

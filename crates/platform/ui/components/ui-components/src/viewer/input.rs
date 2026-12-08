@@ -101,3 +101,12 @@ pub struct PressMods {
     pub primary: bool,
     pub alt: bool,
 }
+
+/// What a view does with files dragged over it from the system ([`Viewer::takes_files`]):
+/// the card's icon, title and lines under it, as the app's own drop card says it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FilesTaken {
+    pub icon: &'static str,
+    pub title: String,
+    pub lines: Vec<String>,
+}

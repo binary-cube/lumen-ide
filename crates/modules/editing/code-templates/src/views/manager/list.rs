@@ -139,6 +139,20 @@ impl Rows {
     }
 
     /// The languages' rows (folded when the tree is first shown: a place lists its languages).
+    /// The templates at `key`'s row: its own, or every one under a folder's (as listed now).
+    pub(crate) fn templates_at(&self, key: &RowKey) -> Vec<EntryKey> {
+        let Some(at) = self.shown.iter().position(|s| &s.key == key) else { return Vec::new() };
+        let depth = self.shown[at].depth;
+        let under = self.shown[at + 1..].iter().take_while(|s| s.depth > depth);
+        std::iter::once(&self.shown[at])
+            .chain(under)
+            .filter_map(|s| match &s.key {
+                RowKey::Entry(entry) => Some(entry.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
     pub(crate) fn languages(&self) -> impl Iterator<Item = &RowKey> {
         self.shown.iter().map(|s| &s.key).filter(|k| matches!(k, RowKey::Language(..)))
     }

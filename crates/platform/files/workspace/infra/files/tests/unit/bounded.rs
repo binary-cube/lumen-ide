@@ -29,3 +29,13 @@ fn a_link_to_elsewhere_is_left_out() {
     std::os::unix::fs::symlink(dir.join("outside.txt"), dir.join("link.toml")).unwrap();
     assert!(files_of(dir, ("toml", 10, 100)).is_empty());
 }
+
+#[test]
+fn one_file_is_read_within_its_limit() {
+    let scratch = kernel::Scratch::new("files-bounded-one");
+    let path = scratch.path().join("a.toml");
+    std::fs::write(&path, "abc").unwrap();
+    assert_eq!(file(&path, 3), Read::Text("abc".into()));
+    assert_eq!(file(&path, 2), Read::TooLong);
+    assert_eq!(file(&scratch.path().join("gone"), 2), Read::NotText);
+}

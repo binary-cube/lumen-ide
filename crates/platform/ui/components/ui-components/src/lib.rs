@@ -110,11 +110,11 @@ pub use tree_table::{
     TableRow, TreeTable,
 };
 pub use viewer::{
-    AppRequest, Asked, BesideText, FileView, InTab, KeyPress, Lockable, ModalButton, ModalStatus,
-    ModalView, OpenView, Placed, Pointing, PressMods, PressedKey, Restored, RowLook, Selecting,
-    TextEditing, Upkeep, ViewMemory, ViewMenuEntry, Viewer, ViewerAction, ViewerCursor, ViewerKey,
-    ViewerKind, ViewerPaint, ViewerPriority, ViewerProvider, WebEngine, WebEvent, WebPage,
-    WebSource, WebView, WithHost, Zoomable,
+    AppRequest, Asked, BesideText, FileView, FilesTaken, InTab, KeyPress, Lockable, ModalButton,
+    ModalStatus, ModalView, OpenView, Placed, Pointing, PressMods, PressedKey, Restored, RowLook,
+    Selecting, TextEditing, Upkeep, ViewMemory, ViewMenuEntry, Viewer, ViewerAction, ViewerCursor,
+    ViewerKey, ViewerKind, ViewerPaint, ViewerPriority, ViewerProvider, WebEngine, WebEvent,
+    WebPage, WebSource, WebView, WithHost, Zoomable,
 };
 
 /// The tests' counting allocator (a frame drawn again must allocate nothing).

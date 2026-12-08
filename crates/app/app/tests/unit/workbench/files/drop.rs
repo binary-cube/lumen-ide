@@ -265,7 +265,7 @@ fn a_modal_open_refuses_the_drag() {
     assert_eq!(wb.active_overlay(), Some(Overlay::About), "the modal keeps the keyboard");
     wb.paint(&mut text, &mut render_api::Scene::default());
     let plan = wb.plan_drop(&[dir.join("a.txt")]);
-    assert_eq!(wb.drop_action(plan), DropAction::Refused);
+    assert_eq!(wb.drop_action(plan, Point::default()), DropAction::Refused);
     kernel::scratch::remove_all(&dir);
 }
 
@@ -274,7 +274,7 @@ fn an_empty_window_takes_the_dropped_folder_as_its_project() {
     let (wb, dir, _) = window("empty");
     assert!(!wb.has_content());
     let plan = wb.plan_drop(&[dir.join("shop"), dir.join("a.txt")]);
-    let open = opened(wb.drop_action(plan));
+    let open = opened(wb.drop_action(plan, Point::default()));
     assert_eq!(open.here, Some(dir.join("shop")));
     assert_eq!(open.files, [dir.join("a.txt")]);
     kernel::scratch::remove_all(&dir);
@@ -292,4 +292,50 @@ fn a_file_from_elsewhere_is_marked_outside_the_project() {
     assert!(!outside_project(Path::new("/work/shop/src/a.php"), root));
     assert!(!outside_project(Path::new("/tmp/canvas.view-canvas"), root), "a view, not a file");
     assert!(!outside_project(Path::new("/tmp/notes.php"), None), "no project open");
+}
+
+/// A view taking `.txt` files: what it was given.
+struct Taking(Arc<std::sync::Mutex<Vec<PathBuf>>>);
+
+impl ui_workbench::Viewer for Taking {
+    fn paint(&mut self, _: ui_workbench::ViewerPaint<'_>) {}
+
+    fn takes_files(&self, paths: &[PathBuf]) -> Option<ui_workbench::FilesTaken> {
+        paths.iter().all(|p| p.extension().is_some_and(|e| e == "txt")).then(|| {
+            ui_workbench::FilesTaken { icon: "download", title: "Take".into(), lines: Vec::new() }
+        })
+    }
+
+    fn files_dropped(&mut self, paths: Vec<PathBuf>) {
+        self.0.lock().unwrap().extend(paths);
+    }
+}
+
+/// Files over a view that takes them go to it (the card says what it said), not to tabs;
+/// a folder among them, or a view that doesn't, opens them as ever.
+#[test]
+fn files_over_a_view_that_takes_them_go_to_it() {
+    let (mut wb, dir, mut text) = window("to-view");
+    let given: Arc<std::sync::Mutex<Vec<PathBuf>>> = Arc::default();
+    let mut doc = Document::new("");
+    doc.mark_saved(PathBuf::from("/virtual/taking"));
+    let mut tab = Tab::new((doc, LanguageId::PLAIN_TEXT), (wb.code_font.clone(), None));
+    tab.viewer = Some(TabViewer::new(
+        Box::new(Taking(Arc::clone(&given))),
+        ("test", ui_workbench::ViewerKind::Replace),
+        ViewMode::Preview,
+    ));
+    wb.push_tab(tab);
+    wb.paint(&mut text, &mut render_api::Scene::default());
+    let at = Point::new(600.0, 400.0);
+    let file = dir.join("a.txt");
+    let action = wb.drop_action(wb.plan_drop(std::slice::from_ref(&file)), at);
+    let DropAction::ToView(to_view) = action else { panic!("to the view: {action:?}") };
+    assert_eq!(drop_text(&DropAction::ToView(to_view.clone())).title, "Take");
+    let tabs = wb.tabs.len();
+    wb.give_files(to_view);
+    assert_eq!(*given.lock().unwrap(), std::slice::from_ref(&file));
+    assert_eq!(wb.tabs.len(), tabs, "no tab opened");
+    let with_folder = wb.plan_drop(&[file, dir.join("shop")]);
+    assert!(matches!(wb.drop_action(with_folder, at), DropAction::Open(_)));
 }

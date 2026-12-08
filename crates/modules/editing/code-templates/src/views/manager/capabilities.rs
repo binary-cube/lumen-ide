@@ -14,9 +14,21 @@ impl ui_components::Pointing for ManagerView {
         })
     }
 
-    /// What a button of the body's bar writes, and a part's own (a name cut short).
+    /// What a button of the body's bar writes, "+" and "Import…", and a part's own (a name
+    /// cut short).
     fn tooltip_at(&self, p: Point) -> Option<ui_components::tooltip::Tip> {
-        self.bar.tooltip_at(p, &self.bar_items).or_else(|| self.controls.tooltip_at(p))
+        let said = |key: &str| {
+            let r = self.hits.iter().find(|(r, _)| r.contains(p)).map(|(r, _)| *r)?;
+            Some(ui_components::tooltip::Tip::new(r, i18n::t(key)))
+        };
+        let header = match self.hits_at(p) {
+            Some(Hit::New) => said("code_templates.new"),
+            Some(Hit::Import) => said("code_templates.import"),
+            _ => None,
+        };
+        header
+            .or_else(|| self.bar.tooltip_at(p, &self.bar_items))
+            .or_else(|| self.controls.tooltip_at(p))
     }
 }
 
@@ -60,6 +72,20 @@ impl ui_components::TextEditing for ManagerView {
 
     /// To the part with the keys; Esc on an empty search hands them to the rows.
     fn edit_key_with(&mut self, key: ViewerKey, reach: KeyReach) -> bool {
+        // An import's question: ↵ keeps both, Esc lets it go.
+        if self.asking().is_some() {
+            match key {
+                ViewerKey::Enter => {
+                    self.settle(Some(code_templates_domain::Clash::Both));
+                    return true;
+                }
+                ViewerKey::Escape => {
+                    self.settle(None);
+                    return true;
+                }
+                _ => {}
+            }
+        }
         self.rows_by_default();
         // ↓ or ↵ in the search: on to the rows (what's found, gone through with the keys).
         if self.controls.focused() == Some(SEARCH)

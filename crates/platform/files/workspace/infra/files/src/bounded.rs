@@ -1,5 +1,6 @@
 //! A folder's files of one kind read with limits (a folder anyone's project may fill): at most
-//! so many, in their names' order, none longer than asked, links to elsewhere left out.
+//! so many, in their names' order, none longer than asked, links to elsewhere left out; one
+//! file read the same way (a file someone gave).
 
 use std::path::{Path, PathBuf};
 
@@ -29,13 +30,19 @@ pub fn files_of(
     paths
         .into_iter()
         .map(|path| {
-            let read = match std::fs::metadata(&path) {
-                Ok(m) if m.len() > u64::try_from(longest).unwrap_or(u64::MAX) => Read::TooLong,
-                _ => std::fs::read_to_string(&path).map_or(Read::NotText, Read::Text),
-            };
+            let read = file(&path, longest);
             (path, read)
         })
         .collect()
+}
+
+/// File `path` read unless it's longer than `longest` bytes (one that can't be read, or isn't
+/// UTF-8: not text).
+pub fn file(path: &Path, longest: usize) -> Read {
+    match std::fs::metadata(path) {
+        Ok(m) if m.len() > u64::try_from(longest).unwrap_or(u64::MAX) => Read::TooLong,
+        _ => std::fs::read_to_string(path).map_or(Read::NotText, Read::Text),
+    }
 }
 
 #[cfg(test)]

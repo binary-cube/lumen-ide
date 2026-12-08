@@ -73,6 +73,24 @@ impl ManagerView {
         let (list_w, preview_w) = self.columns(b, &ds);
         let list = Rect::new((b.min_x(), b.min_y()), (list_w, b.size.height));
         self.paint_list(&mut pen, (list, focused));
+        // An import's question in the form's and the preview's place.
+        if let Some(incoming) = self.asking() {
+            let rest = Rect::new((list.max_x(), b.min_y()), (b.size.width - list_w, b.size.height));
+            self.exchanging.area = rest;
+            self.paint_question(&mut pen, (rest, &incoming));
+            self.edges[0].set_style(SplitterStyle::from_palette(palette));
+            self.edges[0].set_bounds(
+                Rect::new(
+                    ((list.max_x() - ds.px(EDGE_STRIP) / 2.0).round(), b.min_y()),
+                    (ds.px(EDGE_STRIP), b.size.height),
+                ),
+                scale,
+            );
+            self.edges[1].set_bounds(Rect::default(), scale);
+            self.edges[0].paint(pen.scene);
+            return;
+        }
+        self.exchanging.area = Rect::default();
         let form = Rect::new(
             (list.max_x(), b.min_y()),
             (b.size.width - list_w - preview_w, b.size.height),
@@ -151,19 +169,30 @@ impl ManagerView {
             (area.max_x() - pad - ds.px(size), top + ds.px(size) / 2.0),
             size,
         );
+        let import = ds::square_button(
+            ds,
+            (plus.min_x() - ds.px(GAP / 4.0) - ds.px(size), top + ds.px(size) / 2.0),
+            size,
+        );
         let field = Rect::new(
             (area.min_x() + pad, top),
-            (plus.min_x() - ds.px(GAP / 2.0) - area.min_x() - pad, ds.px(size)),
+            (import.min_x() - ds.px(GAP / 2.0) - area.min_x() - pad, ds.px(size)),
         );
         {
             let mut layer = pen.layer(Some(area));
             let typing = focused && self.controls.focused() == Some(SEARCH);
             self.search.paint(&mut layer, (field, typing), &i18n::t("code_templates.search"));
-            let hovered = self.hovered.is_some_and(|p| plus.contains(p));
-            let spec = ButtonSpec::new(ButtonKind::Ghost).icon("plus").hovered(hovered);
-            ds::button(&mut layer, plus, spec);
+            for (r, icon) in [(plus, "plus"), (import, "download")] {
+                let hovered = self.hovered.is_some_and(|p| r.contains(p));
+                ds::button(
+                    &mut layer,
+                    r,
+                    ButtonSpec::new(ButtonKind::Ghost).icon(icon).hovered(hovered),
+                );
+            }
         }
         self.hits.push((plus, Hit::New));
+        self.hits.push((import, Hit::Import));
         let rows = Rect::new(
             (area.min_x() + ds.px(6.0), field.max_y() + ds.px(GAP)),
             (area.size.width - ds.px(12.0), area.max_y() - field.max_y() - ds.px(GAP)),

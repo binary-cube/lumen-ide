@@ -5,6 +5,8 @@
 //! example page's values, its places numbered in Tab's order). A change is saved after a
 //! pause in typing; a built-in one is read only (duplicated to be changed). Its state is its
 //! model's (`application::editing`); the view holds its fields and where it drew things.
+//! Templates are exported and imported from it too (`exchange`), an import's clashes asked
+//! in the form's place (`question`).
 
 use std::sync::Arc;
 
@@ -26,10 +28,12 @@ use crate::application::editing::{Draft, Manager, ManagerMessage};
 use crate::state::State;
 
 mod capabilities;
+mod exchange;
 mod languages;
 mod list;
 mod paint;
 mod places;
+mod question;
 mod view;
 
 pub(crate) use list::RowKey;
@@ -67,6 +71,10 @@ const BODY: usize = 6;
 enum Hit {
     /// "+": a new template.
     New,
+    /// Beside it: templates brought in from a file.
+    Import,
+    /// An answer to an import's question (`None`: let it go).
+    Settle(Option<code_templates_domain::Clash>),
     /// Where it applies: its list opened.
     Applies,
     /// Its languages: their list opened.
@@ -144,6 +152,7 @@ pub struct ManagerView {
     menu_on: Option<EntryKey>,
     controls: Controls,
     action: Option<ViewerAction>,
+    exchanging: exchange::Exchanging,
 }
 
 impl std::fmt::Debug for ManagerView {
@@ -219,6 +228,7 @@ impl ManagerView {
             menu_on: None,
             controls: Controls::default(),
             action: None,
+            exchanging: exchange::Exchanging::default(),
         }
     }
 
@@ -294,6 +304,7 @@ impl ManagerView {
             self.list_again();
         }
         self.fill_fields();
+        self.follow_exchange();
         changed
     }
 

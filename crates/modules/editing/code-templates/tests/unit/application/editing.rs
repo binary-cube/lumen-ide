@@ -203,3 +203,76 @@ fn a_file_that_can_t_be_read_is_never_written_over() {
     assert!(files.global.locked().is_empty(), "nothing written over it");
     assert!(matches!(store.model().saving.get(), Saving::Failed(_)), "the refusal said");
 }
+
+/// The global templates' bodies, in their files' order.
+fn bodies(store: &Store<Manager>) -> Vec<String> {
+    let listed = store.model().listed.get();
+    listed.iter().filter(|e| e.key.scope == Scope::Global).map(|e| e.data.body.clone()).collect()
+}
+
+#[test]
+fn the_chosen_templates_are_exported_to_a_file() {
+    let files = Arc::new(FakeStore::default());
+    files.global.locked().push(file("log", "x"));
+    let (mut store, manual) = manager(&files);
+    let keys: Vec<EntryKey> = store.model().listed.get().iter().map(|e| e.key.clone()).collect();
+    let path = std::path::PathBuf::from("shared.toml");
+    store.send(ManagerMessage::Export(keys, path));
+    settle(&mut store, &manual);
+    assert_eq!(store.model().exchange.get(), &Some(Exchange::Exported(2)));
+    let given = files.given.locked().clone();
+    let read = code_intelligence::templates::read(&given[0].1).unwrap();
+    assert_eq!(read.len(), 2, "the built-in one too");
+    store.send(ManagerMessage::Seen);
+    store.drain();
+    assert_eq!(store.model().exchange.get(), &None);
+}
+
+#[test]
+fn a_file_without_clashes_comes_straight_in() {
+    let files = Arc::new(FakeStore::default());
+    files.global.locked().push(file("log", "x"));
+    let path = std::path::PathBuf::from("given.toml");
+    files.given.locked().push((path.clone(), file("dump", "y").1));
+    let (mut store, manual) = manager(&files);
+    store.send(ManagerMessage::Import(path, Scope::Global));
+    settle(&mut store, &manual);
+    let how = store.model().exchange.get().clone();
+    assert_eq!(how, Some(Exchange::Imported { added: 1, left_out: 0 }));
+    assert_eq!(labels(&store), ["doc", "dump", "log"], "in its file, `all.toml`");
+}
+
+#[test]
+fn a_clash_is_asked_then_settled_as_chosen() {
+    let files = Arc::new(FakeStore::default());
+    files.global.locked().push(file("log", "mine"));
+    let path = std::path::PathBuf::from("given.toml");
+    files.given.locked().push((path.clone(), file("log", "theirs").1));
+    let (mut store, manual) = manager(&files);
+    store.send(ManagerMessage::Import(path.clone(), Scope::Global));
+    settle(&mut store, &manual);
+    let Some(Exchange::Asking { incoming, .. }) = store.model().exchange.get().clone() else {
+        panic!("asked: {:?}", store.model().exchange.get());
+    };
+    assert_eq!(incoming.clashing, [0]);
+    store.send(ManagerMessage::Settle(Some(Clash::Replace)));
+    settle(&mut store, &manual);
+    assert_eq!(bodies(&store), ["theirs"], "replaced");
+    // Asked again, let go: nothing changes.
+    store.send(ManagerMessage::Import(path, Scope::Global));
+    settle(&mut store, &manual);
+    store.send(ManagerMessage::Settle(None));
+    settle(&mut store, &manual);
+    assert_eq!(store.model().exchange.get(), &None);
+    assert_eq!(bodies(&store), ["theirs"]);
+}
+
+#[test]
+fn a_file_that_can_t_be_brought_in_says_why() {
+    let files = Arc::new(FakeStore::default());
+    let (mut store, manual) = manager(&files);
+    store.send(ManagerMessage::Import("missing.toml".into(), Scope::Global));
+    settle(&mut store, &manual);
+    assert!(matches!(store.model().exchange.get(), Some(Exchange::Failed(_))));
+    assert_eq!(store.model().saving.get(), &Saving::Saved, "the draft's saving untouched");
+}

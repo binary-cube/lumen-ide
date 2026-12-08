@@ -4,17 +4,20 @@
 //! into templates and what's wrong in them ([`read_scope`]), the expansion of what's before the
 //! cursor ([`expand`]) and the completion list's suggestions ([`suggestions`]), written out with
 //! the variables the caller gives (`snippet_syntax::Variables`), and the templates as the
-//! manager edits them ([`entries`], [`replaced`], [`removed`], [`taken`]). The files are
+//! manager edits them ([`entries`], [`replaced`], [`removed`], [`taken`]), and those given to
+//! others and taken from them ([`exported`], [`incoming`], [`imported`]). The files are
 //! behind a port ([`TemplateStore`]), the infra's; nothing here reads a disk.
 
 mod catalog;
 mod editing;
+mod exchange;
 mod expand;
 mod ports;
 mod template;
 
 pub use catalog::{Catalog, Lookup, MAX_TEMPLATES};
 pub use editing::{EXTENSION, Entry, EntryKey, entries, file_for, removed, replaced, taken};
+pub use exchange::{Clash, Incoming, MAX_IMPORTED, Place, exported, imported, incoming};
 pub use expand::{MAX_SUGGESTIONS, SELECTION, Where, abbreviation_before, expand, suggestions};
 pub use ports::TemplateStore;
 pub use template::{FileProblem, Scope, Template, read_scope};

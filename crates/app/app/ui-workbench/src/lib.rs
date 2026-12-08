@@ -108,7 +108,7 @@ pub use ui_components::scrollbar::{
 pub use ui_components::tools::panel::{
     KeyReach, PanelButton, PanelContext, PanelMemento, Problem, ToolPanel, ToolPanelAction, Usage,
 };
-pub use ui_components::{Dock, ToolContent, ToolWindow, ToolWindowProvider};
+pub use ui_components::{Dock, FilesTaken, ToolContent, ToolWindow, ToolWindowProvider};
 pub use ui_components::{LEVEL_PICKER_EXTENSION, LevelChoices, LevelPick};
 pub use viewer::{
     AppRequest, FileView, InTab, KeyPress, Lockable, ModalButton, ModalStatus, ModalView, Placed,

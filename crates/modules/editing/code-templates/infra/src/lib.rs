@@ -1,10 +1,10 @@
 //! The code-templates module's infrastructure: the templates' folders on disk (the config
 //! folder's for the global ones, the project's data folder's for its own), read with limits.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use code_templates_domain::{FileProblem, Scope, TemplateStore};
-use files::bounded::{Read, files_of};
+use files::bounded::{Read, file, files_of};
 
 /// The templates' folder's name, in the config folder and in a project's data folder.
 pub const DIR: &str = "templates";
@@ -93,6 +93,19 @@ impl TemplateStore for FsStore {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
             _ => Ok(()),
         }
+    }
+
+    fn read_given(&self, path: &Path) -> Result<String, String> {
+        let longest = code_intelligence::templates::MAX_FILE;
+        match file(path, longest) {
+            Read::Text(text) => Ok(text),
+            Read::TooLong => Err(format!("longer than {longest} bytes")),
+            Read::NotText => Err("not text".to_owned()),
+        }
+    }
+
+    fn write_given(&self, path: &Path, text: &str) -> Result<(), String> {
+        files::write_atomic(path, text.as_bytes()).map_err(|e| e.to_string())
     }
 }
 

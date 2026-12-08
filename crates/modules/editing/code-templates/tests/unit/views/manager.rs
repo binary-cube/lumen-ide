@@ -312,3 +312,76 @@ fn a_language_s_case_doesn_t_make_it_another() {
     settle(&mut view, &manual);
     assert!(view.draft().unwrap().data.languages.is_empty(), "taken off");
 }
+
+/// "Export…" on a place's folder: every template under it, written to the file picked.
+#[test]
+fn a_folder_s_templates_are_exported_to_the_file_picked() {
+    use ui_components::{AppRequest, Viewer};
+    let store = Arc::new(FakeStore::default());
+    store.global.locked().push(file("aa", "x"));
+    store.global.locked().push(file("bb", "y"));
+    let (mut view, manual) = manager(&store);
+    let rows = view.exchange_menu(&RowKey::Place(Scope::Global));
+    let ids: Vec<&str> = rows
+        .iter()
+        .filter_map(|r| match r {
+            ui_components::ViewMenuEntry::Item { id, .. } => Some(id.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(ids, [exchange::EXPORT, exchange::IMPORT_HERE]);
+    assert!(view.command(exchange::EXPORT));
+    let asked = view.take_action();
+    assert!(matches!(asked, Some(ViewerAction::Request(AppRequest::PickSavePath { .. }))));
+    assert!(view.command("picked-save:/shared/templates.toml"));
+    settle(&mut view, &manual);
+    let given = store.given.locked().clone();
+    assert_eq!(given.len(), 1);
+    assert_eq!(code_intelligence::templates::read(&given[0].1).unwrap().len(), 2);
+    assert_eq!(view.take_notifications().len(), 1, "told how it went");
+}
+
+/// An import whose template answers an abbreviation already there: asked in the form's
+/// place; ↵ keeps both.
+#[test]
+fn an_import_s_clash_is_asked_and_both_kept() {
+    use ui_components::{KeyReach, TextEditing, Viewer, ViewerKey};
+    let store = Arc::new(FakeStore::default());
+    store.global.locked().push(file("aa", "mine"));
+    let path = std::path::PathBuf::from("/given/aa.toml");
+    store.given.locked().push((path, file("aa", "theirs").1));
+    let (mut view, manual) = manager(&store);
+    view.import_asked();
+    assert!(view.take_action().is_some(), "the file picker asked");
+    assert!(view.command("picked-file:/given/aa.toml"));
+    settle(&mut view, &manual);
+    assert!(view.asking().is_some(), "the question asked");
+    assert!(view.edit_key_with(ViewerKey::Enter, KeyReach::default()));
+    settle(&mut view, &manual);
+    assert!(view.asking().is_none());
+    let names: Vec<String> = store
+        .global
+        .locked()
+        .iter()
+        .flat_map(|(_, text)| code_intelligence::templates::read(text).unwrap())
+        .map(|t| t.abbreviations[0].clone())
+        .collect();
+    assert_eq!(names, ["aa", "aa2"]);
+    assert_eq!(view.take_notifications().len(), 1);
+}
+
+/// A templates' file dropped on the tab is imported; another kind, or several, aren't taken.
+#[test]
+fn a_templates_file_dropped_on_the_tab_is_imported() {
+    use ui_components::Viewer;
+    let store = Arc::new(FakeStore::default());
+    let path = std::path::PathBuf::from("/given/more.toml");
+    store.given.locked().push((path.clone(), file("zz", "x").1));
+    let (mut view, manual) = manager(&store);
+    assert!(view.takes_files(std::slice::from_ref(&path)).is_some());
+    assert!(view.takes_files(&["/a/notes.md".into()]).is_none(), "not its kind");
+    assert!(view.takes_files(&[path.clone(), path.clone()]).is_none(), "one at a time");
+    view.files_dropped(vec![path]);
+    settle(&mut view, &manual);
+    assert_eq!(store.global.locked().len(), 1, "brought in");
+}
