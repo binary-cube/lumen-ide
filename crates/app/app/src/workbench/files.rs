@@ -259,6 +259,11 @@ impl Workbench {
         if let Some(side) = self.keyed_side() {
             return Some(side.panel.keyed_view().unwrap_or(side.id));
         }
+        // A side panel has the keys (its search field, its rows): the tab's view hasn't
+        // (an image's `b` never changes its background while a name is typed there).
+        if matches!(self.focus, Focus::Side(_)) {
+            return None;
+        }
         let viewer = self.tabs.get(self.active)?.viewer.as_ref()?;
         // A view taking the keyboard whole (a terminal) has its keys too, as at the bottom.
         let keyed = !viewer.viewer.wants_text() || viewer.viewer.takes_keyboard();

@@ -99,6 +99,7 @@ fw-yii = { workspace = true, optional = true }
 fw-htmx = { workspace = true, optional = true }
 fw-react = { workspace = true, optional = true }
 fw-vue = { workspace = true, optional = true }
+notes = { workspace = true, optional = true }
 # (the modules' end)
 kernel.workspace = true
 # The editor's work under the window (symbols, frameworks, the disk, queries, refactorings).
@@ -267,6 +268,7 @@ default = [
     "fw-htmx",
     "fw-react",
     "fw-vue",
+    "notes",
 ]
 # (the default's end)
 # `--snapshot`: the screens rendered into PNGs (visual checks, `scripts/ui-snapshots.sh`);

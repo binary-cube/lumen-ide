@@ -53,13 +53,13 @@ pub use hints::{
 };
 pub use host::{
     ActiveFile, BadgeKind, CHOOSE_ENGINE, CLOSE_TAB, COMMENT_LINE, COPY, ChoiceItem, ChoiceList,
-    CommandContribution, CommandHandler, CommandImplementation, Completion, EditorHost,
-    FIND_USAGES, FileRefactoring, FileText, FixedTab, GOTO_DECLARATION, GutterAction, GutterMark,
-    HierarchyRow, IMPLEMENTED, Job, OPEN_REMOTE_PROJECT, OnChoice, OnYes, PROJECT_PANEL, Progress,
-    Question, REFORMAT_FILE, RENAME_SYMBOL, RefactoringHost, Requiring, SEARCH_PROJECT,
-    SERVICES_TOOL, SHOW_RESOURCES, ServicesHost, SystemHost, THEME_STUDIO, TOGGLE_PROJECT_PANEL,
-    TOGGLE_SERVICES, TabInfo, ToggleTool, ToolBadge, ViewAction, ViewHost, WebEngines,
-    WorkbenchHost, open_fixed_tabs,
+    ClipboardImage, ClipboardImageReader, CommandContribution, CommandHandler,
+    CommandImplementation, Completion, EditorHost, FIND_USAGES, FileRefactoring, FileText,
+    FixedTab, GOTO_DECLARATION, GutterAction, GutterMark, HierarchyRow, IMPLEMENTED, Job,
+    OPEN_REMOTE_PROJECT, OnChoice, OnYes, PROJECT_PANEL, Progress, Question, REFORMAT_FILE,
+    RENAME_SYMBOL, RefactoringHost, Requiring, SEARCH_PROJECT, SERVICES_TOOL, SHOW_RESOURCES,
+    ServicesHost, SystemHost, THEME_STUDIO, TOGGLE_PROJECT_PANEL, TOGGLE_SERVICES, TabInfo,
+    ToggleTool, ToolBadge, ViewAction, ViewHost, WebEngines, WorkbenchHost, open_fixed_tabs,
 };
 pub use idle::{IdleAction, IdleWatch};
 pub use indexing::{IndexContext, IndexProvider, ProjectIndex};

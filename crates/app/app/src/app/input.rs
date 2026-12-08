@@ -136,7 +136,11 @@ impl EditorApp {
         if self.workbench.view_takes_keyboard() && !self.workbench.overlay_open() {
             return self.panel_key(event);
         }
-        if let Some(chord) = chord(event) {
+        // A key that types, in a field: text, never a shortcut of what's around it.
+        let types = matches!(event.key, Key::Character(_))
+            && !(event.modifiers.ctrl || event.modifiers.meta);
+        let typing = types && self.workbench.typing_in_field();
+        if let Some(chord) = chord(event).filter(|_| !typing) {
             let ids = self.keymap.lookup_all_in(&chord, &self.workbench.key_places());
             match ids.as_slice() {
                 [] => {}

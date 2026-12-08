@@ -529,6 +529,7 @@ dependencies = [
  "mcp",
  "mcp-server",
  "mimalloc",
+ "notes",
  "path-marks",
  "platform-api",
  "platform-winit",
@@ -6551,6 +6552,10 @@ name = "mach-ports"
 version = "0.0.0"
 
 [[package]]
+name = "markdown-edit"
+version = "0.0.0"
+
+[[package]]
 name = "markup"
 version = "0.0.0"
 
@@ -6914,6 +6919,48 @@ name = "nonempty"
 version = "0.12.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9737e026353e5cd0736f98eddae28665118eb6f6600902a7f50db585621fecb6"
+
+[[package]]
+name = "notes"
+version = "0.0.0"
+dependencies = [
+ "command-model",
+ "extensions",
+ "i18n",
+ "icons",
+ "kernel",
+ "markdown-edit",
+ "notes-domain",
+ "notes-infra",
+ "reactive",
+ "render-api",
+ "text-layout",
+ "tracing",
+ "ui-components",
+ "workbench-model",
+ "workspace",
+]
+
+[[package]]
+name = "notes-domain"
+version = "0.0.0"
+dependencies = [
+ "kernel",
+ "serde",
+ "toml 1.1.8+spec-1.1.0",
+]
+
+[[package]]
+name = "notes-infra"
+version = "0.0.0"
+dependencies = [
+ "files",
+ "fs-local",
+ "kernel",
+ "notes-domain",
+ "png",
+ "tracing",
+]
 
 [[package]]
 name = "notify"

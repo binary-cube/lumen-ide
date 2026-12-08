@@ -8,6 +8,7 @@
 pub mod anchors;
 pub mod anim;
 pub mod backdrop;
+pub mod button_row;
 pub mod capabilities;
 pub mod card_preview;
 pub mod changed_files;

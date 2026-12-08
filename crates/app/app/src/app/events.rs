@@ -218,6 +218,11 @@ impl EditorApp {
             self.mouse_result(result);
             redraw = true;
         }
+        // What the release decided (a link of a view clicked: its file or page opened).
+        if let Some(request) = self.workbench.take_request() {
+            self.mouse_result(request);
+            redraw = true;
+        }
         if !self.pointer.over_page {
             let (hovered, icon) = self.workbench.hover(position);
             redraw |= hovered;
@@ -351,6 +356,8 @@ impl EditorApp {
             ScrollDelta::Pixels { x, y } => (-x, -y),
         };
         if self.workbench.scroll(self.pointer.cursor, dx, dy) {
+            // A panel's row dragged over the text: where it would go follows the text.
+            self.with_text(Workbench::refresh_side_drop);
             self.redraw();
         }
     }
@@ -517,6 +524,8 @@ impl EditorApp {
         // A large document's find searched whole on a worker: its matches.
         changed |= self.with_text(|wb, text| wb.poll_find(text)).unwrap_or(false);
         self.with_text(|wb, text| wb.run_panel_actions(text));
+        // What the active tab's bar asks on its own after its poll (a note made, opened).
+        self.with_text(|wb, text| wb.take_toolbar_action(text));
         // Background work finished with a request (a project to open).
         if let Some(request) = self.workbench.take_request() {
             self.mouse_result(request);

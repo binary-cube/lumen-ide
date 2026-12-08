@@ -1,0 +1,14 @@
+[package]
+name = "markdown-edit"
+description = "Markdown's formatting as edits of a text and its selection (bold, italic, strikethrough, headings, lists, task lists, quotes, code, tables, links), each toggling: pure, shared by every place that writes Markdown."
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+
+[lints]
+workspace = true

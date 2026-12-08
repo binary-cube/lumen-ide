@@ -113,7 +113,15 @@ impl Workbench {
                     }
                     _ => {}
                 }
+                let before = side.panel.wants_text();
                 let action = hit.and_then(|(_, id)| side.panel.header_action(id));
+                // A button that started a name to type (a new item named in its row): the
+                // keyboard goes to the panel, never left with the editor. A panel already
+                // waiting for text before the click (a search left open) keeps it where it is.
+                let (naming, dock) = (!before && side.panel.wants_text(), side.dock);
+                if naming {
+                    self.move_focus(Focus::Side(dock));
+                }
                 match action {
                     // Its own menu, under the button.
                     Some(ui_workbench::ToolPanelAction::Menu(entries)) => {

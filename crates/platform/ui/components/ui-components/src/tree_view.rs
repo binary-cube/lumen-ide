@@ -217,8 +217,15 @@ impl<K: Clone + Eq + Hash> TreeView<K> {
             self.filter = wanted;
             self.sudden = true;
             self.folds = self.folds.wrapping_add(1);
-            self.list.set_marked(&self.filter);
+            if !self.owner_filters() {
+                self.list.set_marked(&self.filter);
+            }
         }
+    }
+
+    /// Its owner filters the rows ([`Filter::by_owner`]): the tree keeps them all.
+    fn owner_filters(&self) -> bool {
+        self.field.as_ref().is_some_and(filter_field::FilterField::by_owner)
     }
 
     /// A new node named in its place (see [`NewItem`]): its folder opened first (at once, no
@@ -264,7 +271,7 @@ impl<K: Clone + Eq + Hash> TreeView<K> {
         self.built = Some(stamp);
         std::mem::swap(&mut self.shown, &mut self.before);
         self.shown.clear();
-        if self.filter.is_empty() {
+        if self.filter.is_empty() || self.owner_filters() {
             self.unfolded(source);
         } else {
             self.filtered(source);
@@ -298,7 +305,7 @@ impl<K: Clone + Eq + Hash> TreeView<K> {
     /// Each row shown's fold: its source's, else the tree's (filtered: open, its matches are
     /// under it).
     fn lay_folds<S: TreeSource<Key = K> + ?Sized>(&mut self, source: &S) {
-        let filtered = !self.filter.is_empty();
+        let filtered = !self.filter.is_empty() && !self.owner_filters();
         let folded = &self.folded;
         let open = self.shown.iter().map(|&i| {
             source.is_folder(i)

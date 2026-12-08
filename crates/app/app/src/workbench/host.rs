@@ -589,6 +589,10 @@ impl SystemHost for Workbench {
         self.files_clipboard.as_ref().map(|c| (c.read)()).unwrap_or_default()
     }
 
+    fn clipboard_image_reader(&self) -> Option<workbench_model::ClipboardImageReader> {
+        self.files_clipboard.as_ref().and_then(|c| (c.image)())
+    }
+
     fn set_clipboard_files(&mut self, paths: &[PathBuf]) {
         if let Some(clipboard) = &self.files_clipboard {
             (clipboard.write)(paths);

@@ -41,6 +41,7 @@ enum Pictured {
 #[derive(Debug, Clone)]
 enum Decorated {
     Badge { text: String, tone: Tone },
+    Colored { text: String, color: Rgba },
     Count(usize),
     Text(String),
     Tinted { text: String, color: Rgba },
@@ -192,6 +193,7 @@ fn kept(decorations: &Decorations<'_>) -> Vec<Decorated> {
         .iter()
         .map(|d| match *d {
             Decoration::Badge { text, tone } => Decorated::Badge { text: text.into(), tone },
+            Decoration::Colored { text, color } => Decorated::Colored { text: text.into(), color },
             Decoration::Count(n) => Decorated::Count(n),
             Decoration::Text(text) => Decorated::Text(text.into()),
             Decoration::Tinted { text, color } => Decorated::Tinted { text: text.into(), color },
@@ -217,6 +219,7 @@ fn lent(kept: &[Decorated]) -> Decorations<'_> {
     for (slot, d) in held.iter_mut().zip(kept) {
         *slot = match d {
             Decorated::Badge { text, tone } => Decoration::Badge { text, tone: *tone },
+            Decorated::Colored { text, color } => Decoration::Colored { text, color: *color },
             Decorated::Count(n) => Decoration::Count(*n),
             Decorated::Text(text) => Decoration::Text(text),
             Decorated::Tinted { text, color } => Decoration::Tinted { text, color: *color },

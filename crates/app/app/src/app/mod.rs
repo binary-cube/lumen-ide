@@ -500,7 +500,15 @@ impl EditorApp {
                 })
         }));
         let (read, write) = (Arc::downgrade(&window), Arc::downgrade(&window));
+        let image = Arc::downgrade(&window);
         self.workbench.set_files_clipboard(crate::workbench::FilesClipboard {
+            image: Rc::new(move || {
+                let read = image.upgrade()?.clipboard_image_reader()?;
+                Some(Box::new(move || {
+                    let (width, height, rgba) = read()?;
+                    Some(workbench_model::ClipboardImage { width, height, rgba })
+                }) as workbench_model::ClipboardImageReader)
+            }),
             read: Rc::new(move || read.upgrade().map(|w| w.clipboard_files()).unwrap_or_default()),
             write: Rc::new(move |paths: &[PathBuf]| {
                 if let Some(window) = write.upgrade() {

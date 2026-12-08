@@ -140,6 +140,7 @@ impl Workbench {
             self.move_focus(Focus::Editor);
         }
         side.dragging = false;
+        self.side_drop = None;
         side.panel.parked();
         side.parked_since = Some(kernel::time::now());
         if side.dock == ui_workbench::Dock::Bottom && self.tools.bottom.as_deref() == Some(id) {

@@ -78,6 +78,8 @@ pub enum Lead {
 pub enum Decoration<'a> {
     /// A pill in a tone (PROD in the danger color).
     Badge { text: &'a str, tone: Tone },
+    /// A pill in a color of its own (a label the user colored: a note's `bug` in red).
+    Colored { text: &'a str, color: Rgba },
     /// A number, muted (what a folder holds).
     Count(usize),
     /// A short text, muted.

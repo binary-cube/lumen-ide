@@ -62,6 +62,12 @@ pub trait EditorToolbarProvider: Send + Sync + Debug {
     /// The bar of the file `context` names (`None`: not one of its). Asked when the file's
     /// tab opens: cheap, nothing started.
     fn open(&self, context: &ToolbarContext<'_>) -> Option<Box<dyn EditorToolbar>>;
+    /// It knows its files by where they are (a module's own folder), not by their language:
+    /// asked before the others, so a bar any file of a language may get (a server to
+    /// download) never takes its place.
+    fn by_place(&self) -> bool {
+        false
+    }
 }
 
 /// What the bar draws with.
@@ -214,6 +220,27 @@ pub trait EditorToolbar: Send {
     fn command(&mut self, id: &str) -> bool {
         let _ = id;
         false
+    }
+    /// Files (or an image) on the clipboard pasted into its editor: what the bar does with
+    /// them instead of their names going in as text (`None`: it doesn't take them, the text
+    /// is pasted). Asked only while something other than text is on the clipboard.
+    fn paste_files(&mut self) -> Option<ToolbarAction> {
+        None
+    }
+    /// It would take `paths` dragged over its text (asked as the drag moves: from memory):
+    /// the app shows where they'd go.
+    fn accepts_files(&self, paths: &[std::path::PathBuf]) -> bool {
+        let _ = paths;
+        false
+    }
+    /// Files dragged from a panel and let go over its text, at byte `at`: what the bar does
+    /// with them (a note links them there). `None`: it doesn't take them.
+    fn drop_files(
+        &mut self,
+        (paths, at): (Vec<std::path::PathBuf>, usize),
+    ) -> Option<ToolbarAction> {
+        let _ = (paths, at);
+        None
     }
     /// What it asks for on its own (after a poll or a command), taken by the app.
     fn take_action(&mut self) -> Option<ToolbarAction> {

@@ -8,6 +8,7 @@ const FILES: &[&str] = &[
     "/p/public/css/app.css",
     "/p/img/logo.png",
     "/p/config/schema.json",
+    "/p/notes/n/attachments/build 1.0 (arm).zip",
 ];
 
 fn exists(path: &Path) -> bool {
@@ -108,4 +109,28 @@ fn a_yaml_schema_s_path_leads_to_it() {
         [("https://e.com/s.json".into(), LinkTarget::Url("https://e.com/s.json".into()))]
     );
     assert!(links("/p/config/app.yaml", "# $schema=./missing.json").is_empty());
+}
+
+#[test]
+fn a_markdown_link_leads_to_the_file_it_names() {
+    let line = "see [build](../attachments/build%201.0%20%28arm%29.zip) and ![logo](/img/logo.png \"Logo\")";
+    assert_eq!(
+        links("/p/notes/n/pages/index.md", line),
+        [
+            (
+                "[build](../attachments/build%201.0%20%28arm%29.zip)".into(),
+                file("/p/notes/n/attachments/build 1.0 (arm).zip")
+            ),
+            ("![logo](/img/logo.png \"Logo\")".into(), file("/p/img/logo.png")),
+        ]
+    );
+    // Nothing there, a web address, outside the project: no file link.
+    assert!(
+        links("/p/notes/n/pages/index.md", "[x](gone.md) [y](../../../../etc/passwd)").is_empty()
+    );
+    let url = links("/p/a.md", "[site](https://example.com)");
+    assert_eq!(
+        url,
+        [("https://example.com".into(), LinkTarget::Url("https://example.com".into()))]
+    );
 }

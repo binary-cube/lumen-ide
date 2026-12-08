@@ -41,6 +41,12 @@ pub struct Filter {
     pub placeholder: String,
     pub nothing: String,
     pub letters: Letters,
+    /// The owner filters the rows itself, by more than their names (labels, a search of
+    /// what they hold): the tree keeps its field and says what it holds
+    /// ([`TreeView::filter`]), shows every row its source gives (a source filtering says its
+    /// folders open, `TreeSource::open`) and lights no letters of its own (the rows' `found`
+    /// do). Off: the tree keeps the rows whose names hold the text.
+    pub by_owner: bool,
 }
 
 /// The field, its state of use, what it was made with.
@@ -54,6 +60,11 @@ pub(crate) struct FilterField {
 impl FilterField {
     pub(crate) fn new(filter: Filter) -> Self {
         Self { field: SearchField::new(), controls: Controls::default(), filter }
+    }
+
+    /// Its owner filters the rows ([`Filter::by_owner`]).
+    pub(crate) fn by_owner(&self) -> bool {
+        self.filter.by_owner
     }
 
     /// The field has the keys (else the rows).
@@ -248,6 +259,18 @@ impl<K: Clone + Eq + Hash> TreeView<K> {
         let used = filter.with_controls(|c, parts| c.command(parts, id)).is_some();
         self.follow_field();
         used
+    }
+
+    /// The field's text set by its owner (a label clicked put in the search), the rows
+    /// filtered by it, from the top.
+    pub fn set_field_text(&mut self, text: &str) {
+        if let Some(filter) = self.field.as_mut() {
+            filter.field.set_text(text);
+            filter.field.take_edited();
+            filter.field.take_cleared();
+        }
+        self.set_filter(text);
+        self.list.scroll_to(0.0);
     }
 
     /// What's selected in the field while it has the keys (for copy).

@@ -160,6 +160,14 @@ impl Window for WinitWindow {
         self.with_clipboard(|c| c.get_text().ok()).flatten()
     }
 
+    fn clipboard_image_reader(&self) -> Option<platform_api::ImageReader> {
+        // A clipboard of the worker's own: the system's is read from any thread.
+        Some(Box::new(|| {
+            let image = arboard::Clipboard::new().ok()?.get_image().ok()?;
+            Some((image.width, image.height, image.bytes.into_owned()))
+        }))
+    }
+
     fn set_clipboard_text(&self, text: &str) {
         self.with_clipboard(|c| {
             if let Err(e) = c.set_text(text) {

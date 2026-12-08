@@ -278,6 +278,8 @@ pub(crate) type ThemeSource = std::rc::Rc<dyn Fn(Option<&str>) -> theming::studi
 pub(crate) type ReadFiles = std::rc::Rc<dyn Fn() -> Vec<PathBuf>>;
 /// Puts files on the system clipboard.
 pub(crate) type WriteFiles = std::rc::Rc<dyn Fn(&[PathBuf])>;
+/// Reads the system clipboard's image.
+pub(crate) type ReadImage = std::rc::Rc<dyn Fn() -> Option<workbench_model::ClipboardImageReader>>;
 
 /// The project panel, the app's own tool window (on the left).
 pub const PROJECT_TOOL: &str = workbench_model::PROJECT_PANEL;
@@ -534,6 +536,8 @@ pub struct Workbench {
     swatches: Memo<SwatchKey, Swatches>,
     /// Click in a viewer with no action: the following moves go to it (pan).
     viewer_drag: bool,
+    /// Where a side panel's dragged files would go in the text (shown while it moves).
+    side_drop: Option<editor::dropping::SideDrop>,
     /// A module's view in a modal window (a wizard).
     modal_view: Option<overlays::modal::ModalView>,
     /// The view over every window this one shows, or was asked to ([`everywhere`]).

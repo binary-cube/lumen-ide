@@ -307,6 +307,8 @@ impl std::fmt::Debug for Confirming {
 pub(crate) struct FilesClipboard {
     pub read: ReadFiles,
     pub write: WriteFiles,
+    /// Its image (a screenshot copied), read when asked.
+    pub image: ReadImage,
 }
 
 impl std::fmt::Debug for FilesClipboard {

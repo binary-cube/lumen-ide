@@ -70,8 +70,11 @@ impl Workbench {
             let buttons = Self::corner_buttons(&hits);
             let painter =
                 ui_workbench::Painter { text, scene, palette: &self.palette, icons: &self.icons };
-            let rects =
-                ui_workbench::corner_bar::paint((self.editor_area, self.scale), &buttons, painter);
+            let rects = ui_workbench::corner_bar::paint(
+                (self.corner_area(), self.scale),
+                &buttons,
+                painter,
+            );
             for (hit, rect) in hits.iter_mut().zip(rects) {
                 hit.rect = rect;
             }
@@ -132,3 +135,16 @@ impl Workbench {
 #[cfg(test)]
 #[path = "../../tests/unit/workbench/corner.rs"]
 mod tests;
+
+impl Workbench {
+    /// Where the active tab's corner buttons float: its area under a module's bar (never
+    /// over the bar's own buttons).
+    pub(super) fn corner_area(&self) -> Rect {
+        let area = self.editor_area;
+        let Some(bar) = self.tabs.get(self.active).and_then(|t| t.toolbar.as_ref()) else {
+            return area;
+        };
+        let top = bar.bounds.max_y().clamp(area.min_y(), area.max_y());
+        Rect::new((area.min_x(), top), (area.size.width, area.max_y() - top))
+    }
+}

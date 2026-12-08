@@ -107,6 +107,36 @@ impl Workbench {
         true
     }
 
+    /// A field takes what's typed, wherever it is: a window over the editor's, the empty
+    /// screen's search, the find bar, a side panel's (its search, a name), a view's (the
+    /// bottom one's, the tab's). There a key that types (a letter, a digit, a sign) is text,
+    /// never a shortcut of what's around it (an image's `b`, a tree's letters).
+    pub fn typing_in_field(&self) -> bool {
+        if self.keyboard_in_overlay() {
+            return self.active_overlay().is_some_and(|o| {
+                let slot = o.slot();
+                slot.has_input(self) || slot.input(self).is_some()
+            });
+        }
+        if self.active_input().is_some() || self.side_typing().is_some() {
+            return true;
+        }
+        let types = |view: &dyn ui_workbench::Viewer| view.wants_text() && !view.takes_keyboard();
+        match self.focus {
+            Focus::Panel => self
+                .tools
+                .window()
+                .and_then(|w| w.group().active_view())
+                .is_some_and(|v| types(&*v.viewer)),
+            Focus::Editor => self
+                .tabs
+                .get(self.active)
+                .and_then(|t| t.viewer.as_ref())
+                .is_some_and(|v| v.has_keys() && types(&*v.viewer)),
+            _ => false,
+        }
+    }
+
     /// A text field of the window's has the keyboard (a screen reader's value goes in it).
     pub fn text_field_focused(&mut self) -> bool {
         self.active_input_mut().is_some()

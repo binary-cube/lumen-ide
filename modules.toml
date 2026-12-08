@@ -348,3 +348,7 @@ entry = "fw_react::ReactModule"
 [[module]]
 package = "fw-vue"
 entry = "fw_vue::VueModule"
+
+[[module]]
+package = "notes"
+entry = "notes::NotesModule"

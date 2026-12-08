@@ -291,4 +291,8 @@ pub(crate) fn register(registry: &mut ModuleRegistry) {
     add(registry, Box::new(fw_react::ReactModule), ("fw_react", "frameworks"));
     #[cfg(feature = "fw-vue")]
     add(registry, Box::new(fw_vue::VueModule), ("fw_vue", "frameworks"));
+    #[cfg(feature = "notes")]
+    add(registry, Box::new(notes::NotesModule), ("notes", "project"));
+    #[cfg(feature = "notes")]
+    std::hint::black_box(notes::module_texts());
 }

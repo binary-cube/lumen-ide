@@ -313,4 +313,12 @@ pub trait ToolPanel: Send {
     fn take_action(&mut self) -> Option<ToolPanelAction> {
         None
     }
+    /// The files the row being dragged stands for (asked while it's dragged out of the
+    /// panel, over a text that may take them: a note's page). Empty: nothing dragged, or
+    /// nothing that's a file (the drag stays the panel's own).
+    fn dragged_files(&self) -> Vec<std::path::PathBuf> {
+        Vec::new()
+    }
+    /// Its drag given up: the row was let go outside it, where the files were taken.
+    fn give_up_drag(&mut self) {}
 }

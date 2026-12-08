@@ -134,9 +134,20 @@ impl EditorView {
         (doc, folds): (&Document, &Folds),
         (text, palette): (&mut TextSystem, &Palette),
     ) -> Rect {
+        let head = doc.selections().primary().head;
+        self.offset_rect(head, (doc, folds), (text, palette))
+    }
+
+    /// A caret's rectangle at byte `head` of the document (where a drop would go).
+    pub fn offset_rect(
+        &mut self,
+        head: usize,
+        (doc, folds): (&Document, &Folds),
+        (text, palette): (&mut TextSystem, &Palette),
+    ) -> Rect {
         let layout = self.layout(text, doc, palette);
         let buffer = doc.buffer();
-        let head = doc.selections().primary().head;
+        let head = head.min(buffer.len());
         let line = buffer.line_of(head);
         self.refresh_rows(doc, folds);
         let (row, seg) = self.row_of_offset(doc, folds, head);

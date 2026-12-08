@@ -209,6 +209,7 @@ impl Workbench {
             _ => Vec::new(),
         };
         let extra = Self::corner_buttons(&file_hits);
+        let corner_area = self.corner_area();
         let palette = &self.palette;
         let tab = &mut self.tabs[self.active];
         if let Some(v) = &mut tab.viewer {
@@ -216,7 +217,7 @@ impl Workbench {
             let text_area = tab.view.bounds();
             let rects = paint_viewer(
                 (v, &tab.doc, &extra),
-                ((self.editor_area, text_area), self.scale),
+                ((corner_area, text_area), self.scale),
                 (
                     Painter { text, scene, palette, icons: &self.icons },
                     self.waker.as_ref().map(|w| Arc::clone(&w.0)),

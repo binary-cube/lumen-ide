@@ -77,6 +77,7 @@ impl TreePreset<PathBuf> for DiagramLook {
             placeholder: t("diagram_files.filter"),
             nothing: t("diagram_files.nothing_found"),
             letters: Letters::Jump,
+            by_owner: false,
         };
         // A folder held under a drag opens by itself; a diagram rested on from the keys is
         // shown (plan 117).

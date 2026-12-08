@@ -375,10 +375,19 @@ impl EditorApp {
                 }
                 cut.is_some()
             }
-            cmd::PASTE => match window.clipboard_text() {
-                Some(clip) => self.with_text(|wb, text| wb.paste(text, &clip)).unwrap_or(false),
-                None => false,
-            },
+            cmd::PASTE => {
+                let clip = window.clipboard_text();
+                // Files copied (their names may come as text too) or an image: a bar taking
+                // them (a note's attachments) gets them first.
+                let files = !window.clipboard_files().is_empty() || clip.is_none();
+                if files && self.with_text(Workbench::paste_files_to_bar).unwrap_or(false) {
+                    return Some(true);
+                }
+                match clip {
+                    Some(clip) => self.with_text(|wb, text| wb.paste(text, &clip)).unwrap_or(false),
+                    None => false,
+                }
+            }
             cmd::SELECT_ALL => self.with_text(|wb, text| wb.select_all(text)).unwrap_or(false),
             cmd::FIND | cmd::REPLACE => {
                 let replace = id == cmd::REPLACE;

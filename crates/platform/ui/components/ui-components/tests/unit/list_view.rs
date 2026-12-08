@@ -1318,3 +1318,19 @@ fn an_opened_row_s_detail_stays_in_its_siblings_column() {
     assert_eq!(opened, beside, "one column");
     assert!(list.detail_column(1) < beside, "the row inside: its own");
 }
+
+/// A drag its owner takes elsewhere (a row let go over a text) is given up: the release that
+/// follows drops nothing.
+#[test]
+fn a_drag_given_up_drops_nothing() {
+    let source = Names(vec!["alpha", "beta", "gamma"]);
+    let mut list = ListView::<usize>::default();
+    tall(&mut list, &source);
+    let accepts = |_: &usize, _: &DropInto<usize>| true;
+    list.press(Point::new(100.0, 14.0), &source);
+    list.drag(Point::new(100.0, 45.0), &source, &accepts);
+    assert_eq!(list.dragged(), Some(&0));
+    assert_eq!(list.cancel_drag(), Some(0));
+    assert_eq!(list.dragged(), None);
+    assert_eq!(list.release(&source).event, None);
+}

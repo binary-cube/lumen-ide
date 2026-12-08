@@ -1,0 +1,20 @@
+[package]
+name = "notes-infra"
+description = "The notes module's infrastructure: the notes' folder read and written (atomic writes, bounded reads, no links followed), notes put in the system's trash, attachments copied in, the pages searched."
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+notes-domain.workspace = true
+kernel.workspace = true
+files.workspace = true
+fs-local.workspace = true
+tracing.workspace = true
+png.workspace = true
+
+[lints]
+workspace = true

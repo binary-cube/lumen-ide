@@ -919,3 +919,17 @@ fn a_file_asked_to_open_opens_at_its_place() {
     }));
     assert_eq!(wb.focus, Focus::Editor);
 }
+
+/// A link a view opens on the release (a preview's link clicked): its file reaches the app,
+/// never lost on the way.
+#[test]
+fn a_link_opened_on_the_release_reaches_the_app() {
+    let mut wb = workbench();
+    let (dir, _held) = scratch("link-release");
+    let target = dir.join("other.md");
+    std::fs::write(&target, "other\n").unwrap();
+    wb.held_view_action =
+        Some(ui_workbench::ViewerAction::OpenLink(target.to_string_lossy().into_owned()));
+    wb.take_viewer_action(&mut TextSystem::new());
+    assert!(matches!(wb.take_request(), Some(MouseResult::Open(p)) if p == target));
+}

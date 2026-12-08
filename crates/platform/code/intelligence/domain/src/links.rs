@@ -1,7 +1,8 @@
 //! Document links: the places in a text that lead somewhere ⌘-click opens — a URL (in the
 //! browser), a path in quotes that names a file of the project (`require 'lib/db.php'`,
 //! `import x from './x'`, `href="/css/app.css"`, `src`, CSS's `url(…)`), a YAML schema named
-//! by its path (`# yaml-language-server: $schema=../schema.json`). Found on a line's text
+//! by its path (`# yaml-language-server: $schema=../schema.json`), a Markdown link to a file
+//! (`[notes](../docs/a%20b.md)`, the whole `[…](…)`). Found on a line's text
 //! alone; a path counts only if the file is there (`exists`).
 
 use std::ops::Range;
@@ -61,6 +62,19 @@ pub fn line_links(line: &str, start: usize, base: &LinkBase<'_>) -> Vec<Document
         let target = LinkTarget::File { path, line: None };
         out.push(DocumentLink { range: start + range.start..start + range.end, target });
     }
+    // `[label](target)`: the whole link, to the file its (percent-encoded) target names.
+    for (whole, target) in markdown(line) {
+        let covered = out
+            .iter()
+            .any(|l| l.range.start < start + whole.end && start + whole.start < l.range.end);
+        if covered {
+            continue;
+        }
+        if let Some(path) = resolve_markdown(&line[target], base) {
+            let target = LinkTarget::File { path, line: None };
+            out.push(DocumentLink { range: start + whole.start..start + whole.end, target });
+        }
+    }
     for range in quoted(line) {
         if out
             .iter()
@@ -93,6 +107,76 @@ pub fn link_at(text: &str, offset: usize, base: &LinkBase<'_>) -> Option<Documen
     line_links(&text[start..end], start, base)
         .into_iter()
         .find(|l| l.range.start <= offset && offset < l.range.end.max(l.range.start + 1))
+}
+
+/// The Markdown links of `line`: each whole `[label](target)` and its target (`<…>` around
+/// it, a `"title"` after it left out).
+fn markdown(line: &str) -> Vec<(Range<usize>, Range<usize>)> {
+    let mut out = Vec::new();
+    let mut from = 0;
+    while let Some(i) = line[from..].find("](") {
+        let close = from + i;
+        // The label's `[`, not one written `\[` inside it.
+        let open =
+            line[..close].match_indices('[').map(|(i, _)| i).rfind(|&i| !line[..i].ends_with('\\'));
+        let target_at = close + 2;
+        let Some(len) = line[target_at..].find(')') else { break };
+        let end = target_at + len;
+        from = end + 1;
+        let Some(open) = open else { continue };
+        // An image's `!` belongs to the link too.
+        let first = if line[..open].ends_with('!') { open - 1 } else { open };
+        let raw = &line[target_at..end];
+        let lead = raw.len() - raw.trim_start().len();
+        let trimmed = raw.trim();
+        let (t0, tlen) = match trimmed.strip_prefix('<').and_then(|t| t.split_once('>')) {
+            Some((inner, _)) => (target_at + lead + 1, inner.len()),
+            None => (target_at + lead, trimmed.split_whitespace().next().unwrap_or("").len()),
+        };
+        if tlen > 0 {
+            out.push((first..end + 1, t0..t0 + tlen));
+        }
+    }
+    out
+}
+
+/// The project file a Markdown link's `target` names from the file's folder (or the root,
+/// written from `/`), its `%xx` decoded and its `#anchor` left out; `None`: a web address,
+/// a mail, or no file there.
+fn resolve_markdown(target: &str, base: &LinkBase<'_>) -> Option<PathBuf> {
+    let path = target.split('#').next().unwrap_or(target);
+    if path.is_empty() || path.len() > 1024 || path.contains("://") || path.contains(':') {
+        return None;
+    }
+    let decoded = percent_decoded(path)?;
+    let candidate = match decoded.strip_prefix('/') {
+        Some(absolute) => base.root?.join(absolute),
+        None => base.file.parent()?.join(&decoded),
+    };
+    let candidate = normalize(&candidate);
+    let inside = base.root.is_none_or(|root| candidate.starts_with(root));
+    (inside && (base.exists)(&candidate)).then_some(candidate)
+}
+
+/// `text` with its `%xx` escapes decoded (`None`: not UTF-8 then, or a control character).
+fn percent_decoded(text: &str) -> Option<String> {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        let hex = bytes.get(i + 1..i + 3).and_then(|h| std::str::from_utf8(h).ok());
+        match (bytes[i], hex.and_then(|h| u8::from_str_radix(h, 16).ok())) {
+            (b'%', Some(byte)) => {
+                out.push(byte);
+                i += 3;
+            }
+            (byte, _) => {
+                out.push(byte);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8(out).ok().filter(|s| !s.chars().any(char::is_control))
 }
 
 /// Where the path after `$schema=` is in `line` (up to the next space).

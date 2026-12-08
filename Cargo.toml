@@ -332,6 +332,10 @@ members = [
     "crates/modules/editing/language-servers/infra",
     "crates/modules/editing/language-servers",
     "crates/modules/project/local-history/infra",
+    "crates/platform/code/markdown-edit/domain",
+    "crates/modules/project/notes/domain",
+    "crates/modules/project/notes/infra",
+    "crates/modules/project/notes",
 ]
 default-members = ["crates/app/app"]
 # Third-party code kept in the repo (grammars not published on crates.io): not linted.
@@ -763,6 +767,10 @@ alacritty_terminal = "0.26"
 notify = "8"
 # SQLite, compiled in (`bundled`: nothing to install, the same version everywhere).
 rusqlite = { version = "0.41", default-features = false, features = ["bundled", "hooks", "column_decltype"] }
+markdown-edit = { path = "crates/platform/code/markdown-edit/domain" }
+notes-domain = { path = "crates/modules/project/notes/domain" }
+notes-infra = { path = "crates/modules/project/notes/infra" }
+notes = { path = "crates/modules/project/notes" }
 
 [workspace.lints.rust]
 unsafe_code = "deny"            # drivers may allow it locally, with a // SAFETY: comment

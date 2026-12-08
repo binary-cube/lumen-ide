@@ -1,0 +1,32 @@
+[package]
+name = "notes"
+description = "The project's notes: Markdown pages with a title, attachments, references between pages, folders, colors, labels and pins, a search; kept in the project's own folder, read only while shown."
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+notes-domain.workspace = true
+notes-infra.workspace = true
+markdown-edit.workspace = true
+kernel.workspace = true
+reactive.workspace = true
+extensions.workspace = true
+i18n.workspace = true
+ui-components.workspace = true
+tracing.workspace = true
+workbench-model.workspace = true
+workspace.workspace = true
+command-model.workspace = true
+
+[dev-dependencies]
+kernel = { workspace = true, features = ["test-clock"] }
+icons.workspace = true
+render-api.workspace = true
+text-layout.workspace = true
+
+[lints]
+workspace = true

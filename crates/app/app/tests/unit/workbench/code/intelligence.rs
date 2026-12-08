@@ -128,6 +128,7 @@ fn a_bulk_paste_ends_indexed() {
     wb.set_files_clipboard(FilesClipboard {
         read: std::rc::Rc::new(move || read.borrow().clone()),
         write: std::rc::Rc::new(|_: &[PathBuf]| {}),
+        image: std::rc::Rc::new(|| None),
     });
     *os.borrow_mut() = vec![from.join("lib")];
     let stats = |wb: &Workbench| wb.data.indexer.as_ref().unwrap().stats();

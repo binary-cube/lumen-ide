@@ -20,7 +20,10 @@ no height once there's nothing to say).
 ```
 
 - `EditorToolbarProvider` (contributed): `id`, `open(&ToolbarContext)` — asked when a
-  file's tab opens: a look at the path and language, nothing connects.
+  file's tab opens: a look at the path and language, nothing connects. A tab has one bar,
+  the first provider's that gives one; those that know their files by where they are
+  (`by_place()`: a module's own folder, a note's pages) are asked before those that know
+  them by language (a server to download for any Markdown file).
 - `EditorToolbar`: the bar. Everything but `paint` has a default.
 
 ## Options
@@ -30,6 +33,9 @@ no height once there's nothing to say).
 | `height()` | `HEIGHT` (40) | asked at each layout; 0 hides it |
 | `title()` / `icon()` / `crumbs()` | the file's | the tab's title, icon, the breadcrumb's start |
 | `accent(palette)` / `tab_badge(palette)` | `None` | the tab's color dot and bar strip; a mark after its title (`TX`) |
+| `paste_files()` | `None` | files (or an image) pasted into its text: what the bar does with them (a note attaches them); `None`: their names go in as text |
+| `accepts_files(paths)` | `false` | it would take files dragged from a panel over its text (asked as the drag moves, from memory): the app shows where they'd go |
+| `drop_files((paths, at))` | `None` | files a panel's row stands for, dragged out and let go over its text at byte `at` (a note links them there); `None`: not taken |
 | `may_close()` | `true` | `false` keeps the tab open (the bar asks first, then closes it) |
 | `moved(path)` | `false` | `true`: still the file's bar, it follows; `false`: providers asked again |
 | `follows_editor()` / `sync_editor(&EditorState)` | `false` | the editor's text, version, cursor, selection while it asks |

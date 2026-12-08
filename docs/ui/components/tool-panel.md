@@ -35,6 +35,16 @@ heading with its title).
 
 Nothing before it's first shown; its `update` only on a change.
 
+## A row dragged out of the panel
+
+A row standing for a file (a note's attachment, a note's page) can be dragged out and let go
+over the active tab's text: while it moves the app asks the panel's `dragged_files` and the
+tab's bar `accepts_files`, and shows where they'd go (a caret in the accent at the byte under
+the mouse, the file's name by it); let go there, the panel gives its drag up
+(`give_up_drag`: `ListView::cancel_drag`) and the bar gets them (`EditorToolbar::drop_files`).
+A panel that says nothing keeps its drags as ever; a text whose bar takes nothing leaves the
+drop to the panel.
+
 ## Example
 
 ```rust

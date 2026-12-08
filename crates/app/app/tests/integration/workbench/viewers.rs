@@ -444,3 +444,45 @@ fn another_file_s_history_opens_beside_the_first() {
     assert_eq!(histories_in(&wb.tabs), 2, "not opened twice");
     kernel::scratch::remove_all(&dir);
 }
+
+/// The keys in a side panel (a name typed in its search): a view's own keys of the tab
+/// beside it (an image's `b`, its background) aren't where they are.
+#[test]
+fn a_view_s_keys_stay_out_of_a_side_panel_having_the_keys() {
+    let scratch = kernel::Scratch::new("keys-beside");
+    let dir = crate::workbench::canonical(&scratch);
+    let picture = dir.join("a.png");
+    std::fs::write(&picture, image_png()).unwrap();
+    let (support, _) = crate::modules::load(&extensions::ModuleSelection::default());
+    let mut wb = Workbench::new(Arc::new(support), Ports::local());
+    wb.keep(scratch);
+    wb.forget_projects();
+    wb.resize(PhysicalSize::new(1200, 800), 1.0);
+    wb.open_project(&dir).unwrap();
+    wb.open_file(&picture).unwrap();
+    let image = command_model::When::View("image");
+    assert!(wb.key_places().contains(&image), "the image's keys while it has them");
+    assert!(wb.show_side_panel("notes"));
+    wb.move_focus(Focus::Side(ui_workbench::Dock::Left));
+    assert!(!wb.key_places().contains(&image), "the panel's, never the image's");
+    assert!(!wb.typing_in_field(), "its rows: no field");
+    // A field having the keys, wherever: what's typed is text there.
+    let page = dir.join("page.txt");
+    std::fs::write(&page, "hello\n").unwrap();
+    wb.open_file(&page).unwrap();
+    wb.move_focus(Focus::Editor);
+    assert!(!wb.typing_in_field(), "the code's own text isn't a field");
+    let mut text = TextSystem::new();
+    assert!(wb.open_find(&mut text, false));
+    assert!(wb.typing_in_field(), "the find bar's field");
+}
+
+/// A 1×1 PNG.
+fn image_png() -> Vec<u8> {
+    vec![
+        0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0x0d, 0x49, 0x48, 0x44, 0x52, 0,
+        0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0, 0x1f, 0x15, 0xc4, 0x89, 0, 0, 0, 0x0d, 0x49, 0x44,
+        0x41, 0x54, 0x78, 0x9c, 0x63, 0xf8, 0xcf, 0xc0, 0xf0, 0x1f, 0, 0x05, 0, 0x01, 0xff, 0x89,
+        0x99, 0x3d, 0x1d, 0, 0, 0, 0, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
+    ]
+}

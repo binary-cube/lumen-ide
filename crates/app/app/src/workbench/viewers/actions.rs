@@ -219,10 +219,12 @@ impl Workbench {
         {
             return true;
         }
-        self.tabs
-            .get_mut(self.active)
-            .and_then(|t| t.viewer.as_mut())
-            .is_some_and(|v| v.viewer.command(id))
+        let Some(tab) = self.tabs.get_mut(self.active) else { return false };
+        // The tab's view, then its bar: only a file picked for what the bar asked, never a
+        // command meant for a view (a bar's own "run" stays its own).
+        let picked = id.starts_with("picked-");
+        tab.viewer.as_mut().is_some_and(|v| v.viewer.command(id))
+            || (picked && tab.toolbar.as_mut().is_some_and(|t| t.bar.command(id)))
     }
 
     /// Takes the action produced by the active viewer's keys.
@@ -234,9 +236,11 @@ impl Workbench {
                 .and_then(|v| v.viewer.take_action())
         });
         if let Some(action) = action {
-            // A request for the app (e.g. the configurator's theme) reaches it.
-            if let MouseResult::ViewerRequest(request) = self.viewer_action(text, action) {
-                self.request = Some(MouseResult::ViewerRequest(request));
+            // What only the app does reaches it: a request (the configurator's theme), a
+            // file or a page a link opens (decided on the release, after the press's turn).
+            match self.viewer_action(text, action) {
+                MouseResult::None | MouseResult::Redraw => {}
+                result => self.request = Some(result),
             }
         }
     }

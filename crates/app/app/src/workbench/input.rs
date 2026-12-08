@@ -80,7 +80,8 @@ impl Workbench {
             return changed;
         }
         if let Some(side) = self.tools.sides.iter_mut().find(|s| s.dragging) {
-            return side.panel.drag(p);
+            let moved = side.panel.drag(p);
+            return self.follow_side_drag(text, p) || moved;
         }
         if let Some(changed) = self.drag_tool_window(p) {
             return changed;
@@ -221,6 +222,9 @@ impl Workbench {
         }
         if let Some(changed) = Overlay::ALL.into_iter().find_map(|o| o.slot().release(self, text)) {
             return changed;
+        }
+        if self.drop_files_on_text(text) {
+            return true;
         }
         if let Some(side) = self.tools.sides.iter_mut().find(|s| s.dragging) {
             side.dragging = false;

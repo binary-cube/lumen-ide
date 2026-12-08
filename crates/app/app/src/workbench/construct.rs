@@ -170,6 +170,7 @@ impl Workbench {
             crumbs: Memo::default(),
             swatches: Memo::default(),
             viewer_drag: false,
+            side_drop: None,
             modal_view: None,
             everywhere: everywhere::Everywhere::default(),
             idle,

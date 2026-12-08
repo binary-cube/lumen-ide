@@ -52,6 +52,7 @@ Un editor de cod rapid, desenat integral pe placa video, cu organizarea clasică
 | 109 | [Aplicația nu numește niciun modul](109-aplicatia-nu-numeste-module.md) | testele aplicației agnostice unde se poate, cele de integrare în `tests/integration/`, regula în `check-deps`. **Stare (2026-12-03):** făcut, necomis |
 | 114 | [Git pe ce e ales în arbore](114-git-pe-ce-e-ales.md) | „Show History” pe un fișier, folder sau mai multe (log-ul filtrat pe ce e ales), toate comenzile Git de fișier pe ținta meniului. **Stare (2026-12-05):** făcut |
 | 115 | [Fișiere de sute de MB](115-fisiere-foarte-mari.md) | fișierele peste 64 MB deschise peste fișierul lor (mapat, nimic copiat întreg): indexul rândurilor, căutarea pe blocuri, lățimea din ce se vede. **Stare (2026-12-05):** 115a–g făcute (deschiderea pe worker pentru toate fișierele, editarea și salvarea în flux, jurnalele urmărite, toate codificările, rândul uriaș, saltul la un loc pe worker), recenzate; ce a rămas în TODO |
+| 118 | [Notițe](118-notite.md) | un modul de notițe ale proiectului: Markdown în `.lumen/notes/<uuid>/`, foldere în caiet (drag & drop), culori, etichete, formatare, atașamente lipite inline, referințe relative între pagini, căutare și filtre. **Stare (2026-12-08):** 118a-h, l done; i, j, m parțial; k lăsat |
 | — | [ADR-uri](adr/) | Deciziile de arhitectură, fiecare cu motivarea ei |
 
 ## Principii (pe scurt)

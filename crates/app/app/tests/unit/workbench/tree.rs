@@ -352,6 +352,7 @@ fn copies_and_moves_entries_in_the_background() {
     wb.set_files_clipboard(FilesClipboard {
         read: std::rc::Rc::new(move || read.borrow().clone()),
         write: std::rc::Rc::new(move |paths: &[PathBuf]| *write.borrow_mut() = paths.to_vec()),
+        image: std::rc::Rc::new(|| None),
     });
     let run = |wb: &mut Workbench, id: &str, on: PathBuf| {
         wb.set_menu_target(Some(on));
@@ -435,6 +436,7 @@ fn the_host_asks_shows_work_and_holds_files() {
     wb.set_files_clipboard(FilesClipboard {
         read: std::rc::Rc::new(move || read.borrow().clone()),
         write: std::rc::Rc::new(move |paths: &[PathBuf]| *write.borrow_mut() = paths.to_vec()),
+        image: std::rc::Rc::new(|| None),
     });
     wb.set_clipboard_files(&[dir.join("a.txt")]);
     assert_eq!(wb.clipboard_files(), [dir.join("a.txt")]);

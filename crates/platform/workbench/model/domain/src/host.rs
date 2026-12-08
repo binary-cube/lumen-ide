@@ -11,7 +11,10 @@ use kernel::EventBus;
 
 mod capabilities;
 
-pub use capabilities::{EditorHost, FileText, RefactoringHost, ServicesHost, SystemHost, ViewHost};
+pub use capabilities::{
+    ClipboardImage, ClipboardImageReader, EditorHost, FileText, RefactoringHost, ServicesHost,
+    SystemHost, ViewHost,
+};
 
 /// The file in the active tab.
 #[derive(Debug, Clone)]

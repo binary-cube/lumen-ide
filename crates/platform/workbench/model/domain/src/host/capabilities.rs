@@ -347,6 +347,11 @@ pub trait SystemHost {
     fn set_clipboard_files(&mut self, paths: &[PathBuf]) {
         let _ = paths;
     }
+    /// What reads the image on the system's clipboard (a screenshot copied): run it on a
+    /// worker (`spawn`), it may be large to decode; nothing is kept. `None`: no clipboard.
+    fn clipboard_image_reader(&self) -> Option<ClipboardImageReader> {
+        None
+    }
     /// Shows `path` in the system's file manager (Finder, Explorer).
     fn reveal_in_file_manager(&mut self, path: &Path) {
         let _ = path;
@@ -395,5 +400,26 @@ pub trait SystemHost {
     fn restart_to_update(&mut self, staged: &Path) -> bool {
         let _ = staged;
         false
+    }
+}
+
+/// Reads the clipboard's image where it's run (a worker): `None` when there is none.
+pub type ClipboardImageReader = Box<dyn FnOnce() -> Option<ClipboardImage> + Send>;
+
+/// An image read from the system's clipboard: its size and its pixels, straight-alpha RGBA,
+/// row after row.
+#[derive(Clone, PartialEq, Eq)]
+pub struct ClipboardImage {
+    pub width: usize,
+    pub height: usize,
+    pub rgba: Vec<u8>,
+}
+
+impl std::fmt::Debug for ClipboardImage {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ClipboardImage")
+            .field("width", &self.width)
+            .field("height", &self.height)
+            .finish()
     }
 }

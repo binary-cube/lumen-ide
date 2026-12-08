@@ -19,6 +19,10 @@ use kernel::{PhysicalSize, Point, Rect, Size};
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 
 /// The window's native handles, for the render driver.
+/// Reads the clipboard's image (width, height, straight-alpha RGBA) where it's run: on a
+/// worker, so the decoding never holds the window's thread.
+pub type ImageReader = Box<dyn FnOnce() -> Option<(usize, usize, Vec<u8>)> + Send>;
+
 pub trait WindowHandles: HasWindowHandle + HasDisplayHandle + Send + Sync + fmt::Debug {}
 
 impl<T: HasWindowHandle + HasDisplayHandle + Send + Sync + fmt::Debug + ?Sized> WindowHandles
@@ -85,6 +89,12 @@ pub trait Window: fmt::Debug {
     }
     /// Puts files / folders on the system clipboard (pasteable in the file manager).
     fn set_clipboard_files(&self, _paths: &[PathBuf]) {}
+    /// What reads the image on the system clipboard (its width, its height, its
+    /// straight-alpha RGBA), to run on a worker: a screenshot is decoded there, never on the
+    /// window's thread. `None`: no clipboard here.
+    fn clipboard_image_reader(&self) -> Option<ImageReader> {
+        None
+    }
 
     /// Area (physical pixels) next to which the system shows the IME composition window.
     fn set_ime_cursor_area(&self, area: Rect);

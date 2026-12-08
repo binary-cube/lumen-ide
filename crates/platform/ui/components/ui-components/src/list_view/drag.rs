@@ -208,6 +208,10 @@ impl<K: Clone + Eq + Hash> ListView<K> {
         let edge = EDGE * self.scale;
         let area = self.scrolled;
         let most = EDGE_SPEED * self.scale;
+        // Beside the list (a row dragged out over something else): it stays still.
+        if p.x < area.min_x() || p.x > area.max_x() {
+            return 0.0;
+        }
         if p.y < area.min_y() + edge {
             -most * ((area.min_y() + edge - p.y) / edge).min(1.0)
         } else if p.y > area.max_y() - edge {
@@ -250,6 +254,21 @@ impl<K: Clone + Eq + Hash> ListView<K> {
     /// A row is being dragged.
     pub fn is_dragging(&self) -> bool {
         self.dragging.is_some()
+    }
+
+    /// The row being dragged (its key).
+    pub fn dragged(&self) -> Option<&K> {
+        self.dragging.as_ref().map(|d| &d.from)
+    }
+
+    /// The drag given up (its row dropped outside the list, where its owner took it): the
+    /// release that follows does nothing.
+    pub fn cancel_drag(&mut self) -> Option<K> {
+        let drag = self.dragging.take()?;
+        self.pressed = None;
+        self.drop_target = None;
+        self.edge_speed = 0.0;
+        Some(drag.from)
     }
 
     /// It moves by itself now: a folder sliding open or shut, the rows scrolling under a drag

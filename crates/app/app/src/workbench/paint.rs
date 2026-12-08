@@ -120,6 +120,7 @@ impl Workbench {
         // window's: over everything — the side panels, the separators, the pages.
         self.paint_tab_drag(text, top);
         self.paint_tool_tab_drop(text, top);
+        self.paint_side_drop(text, top);
         let window = Rect::new((0.0, 0.0), (self.size.width as f32, self.size.height as f32));
         let ds = ui_workbench::ds::Ctx::new(&self.palette, self.scale);
         let icons = &self.icons;

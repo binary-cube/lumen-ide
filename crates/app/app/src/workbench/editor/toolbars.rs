@@ -118,7 +118,10 @@ impl Workbench {
             root: root.as_deref(),
             wake,
         };
-        let bar = self.support.toolbars.iter().find_map(|p| p.open(&context))?;
+        let toolbars = &self.support.toolbars;
+        let (by_place, by_kind) =
+            (toolbars.iter().filter(|p| p.by_place()), toolbars.iter().filter(|p| !p.by_place()));
+        let bar = by_place.chain(by_kind).find_map(|p| p.open(&context))?;
         tracing::debug!(path = %path.display(), "file opened with a bar");
         Some(TabToolbar::new(bar))
     }
@@ -255,6 +258,29 @@ impl Workbench {
         used
     }
 
+    /// A paste into the active tab's text while files (or an image) are on the clipboard:
+    /// its bar's when it takes them (a note's attachments). `false`: the text goes in.
+    pub fn paste_files_to_bar(&mut self, text: &mut TextSystem) -> bool {
+        let into_text = self.focus == Focus::Editor
+            && self.input_owner().is_none()
+            && self.active_overlay().is_none()
+            && self.tabs.get(self.active).is_some_and(|t| t.editor_visible());
+        if !into_text {
+            return false;
+        }
+        let action = self
+            .tabs
+            .get_mut(self.active)
+            .and_then(|t| t.toolbar.as_mut())
+            .and_then(|t| t.bar.paste_files());
+        let Some(action) = action else { return false };
+        match self.toolbar_action(text, action) {
+            MouseResult::None | MouseResult::Redraw => {}
+            result => self.request = Some(result),
+        }
+        true
+    }
+
     /// What the active tab's bar asks on its own (after a poll, a command).
     pub fn take_toolbar_action(&mut self, text: &mut TextSystem) {
         let action = self
@@ -262,10 +288,10 @@ impl Workbench {
             .get_mut(self.active)
             .and_then(|t| t.toolbar.as_mut())
             .and_then(|t| t.bar.take_action());
-        if let Some(action) = action
-            && let MouseResult::ViewerRequest(request) = self.toolbar_action(text, action)
-        {
-            self.request = Some(MouseResult::ViewerRequest(request));
+        let Some(action) = action else { return };
+        match self.toolbar_action(text, action) {
+            MouseResult::None | MouseResult::Redraw => {}
+            result => self.request = Some(result),
         }
     }
 

@@ -590,3 +590,384 @@ fn a_console_s_function_calls_show_their_parameters() {
     c.wb.type_text(&mut text, "(");
     assert_eq!(c.wb.param_hint.card().map(|c| c.code.as_str()), Some("coalesce(value, …)"));
 }
+
+/// A note's page opened gets the notes' bar (its formats, its title on the tab).
+#[test]
+fn a_note_s_page_has_the_notes_bar() {
+    let scratch = kernel::Scratch::new("bar-note");
+    let dir = crate::workbench::canonical(&scratch);
+    let (support, _) = crate::modules::load(&extensions::ModuleSelection::default());
+    let mut wb = Workbench::new(Arc::new(support), Ports::local());
+    wb.keep(scratch);
+    wb.forget_projects();
+    wb.resize(PhysicalSize::new(1200, 800), 1.0);
+    wb.open_project(&dir).unwrap();
+    let id = "d6026093-6343-46a4-84dc-25d5e211b7e7";
+    let pages = kernel::paths::project_data(&dir).join("notes").join(id).join("pages");
+    std::fs::create_dir_all(&pages).unwrap();
+    std::fs::write(pages.join("index.md"), "# Plan\n").unwrap();
+    // As the notes' window opens it: read on a worker.
+    wb.show_file(&pages.join("index.md")).unwrap();
+    kernel::eventually::Wait::up_to(std::time::Duration::from_secs(5))
+        .saying(|| "the page's tab".to_owned())
+        .surely(|| {
+            wb.poll_opening();
+            !wb.tabs.is_empty() && wb.opening.is_empty()
+        });
+    let bar = wb.toolbar_bounds().expect("a note's page has its bar");
+    // Its preview's buttons (Editor · Split · Preview) float under the bar, never over it,
+    // the preview shown alone.
+    let (area, scale) = (wb.editor_area, wb.scale);
+    let tab = &mut wb.tabs[wb.active];
+    tab.viewer.as_mut().expect("its preview").mode = crate::workbench::ViewMode::Preview;
+    tab.sync_bounds(area, scale);
+    wb.paint(&mut TextSystem::new(), &mut Scene::default());
+    let toggles = &wb.tabs[wb.active].viewer.as_ref().expect("its preview").toggles;
+    assert!(!toggles.is_empty() && toggles.iter().all(|(r, _)| r.min_y() >= bar.max_y()));
+    // Browsed (a row clicked once in the notes' window): its bar too.
+    std::fs::write(pages.join("more.md"), "more\n").unwrap();
+    let asked = workbench_model::FileOpening::of(pages.join("more.md")).provisional();
+    wb.viewer_action(&mut TextSystem::new(), ui_workbench::ViewerAction::Open(asked));
+    kernel::eventually::Wait::up_to(std::time::Duration::from_secs(5))
+        .saying(|| "the browsed page's tab".to_owned())
+        .surely(|| {
+            wb.poll_opening();
+            wb.tabs.len() == 2 && wb.opening.is_empty()
+        });
+    assert!(wb.toolbar_bounds().is_some(), "a browsed page has its bar");
+}
+
+/// "New note" in the notes' window: its title is typed into its row, never into the editor.
+#[test]
+fn a_new_note_s_title_takes_the_keys() {
+    let scratch = kernel::Scratch::new("note-title");
+    let dir = crate::workbench::canonical(&scratch);
+    std::fs::write(dir.join("a.txt"), "text\n").unwrap();
+    let (support, _) = crate::modules::load(&extensions::ModuleSelection::default());
+    let mut wb = Workbench::new(Arc::new(support), Ports::local());
+    wb.keep(scratch);
+    wb.forget_projects();
+    wb.resize(PhysicalSize::new(1200, 800), 1.0);
+    wb.open_project(&dir).unwrap();
+    wb.open_file(&dir.join("a.txt")).unwrap();
+    wb.move_focus(Focus::Editor);
+    assert!(wb.toggle_tool("notes"));
+    let mut text = TextSystem::new();
+    wb.paint(&mut text, &mut Scene::default());
+    let side = wb.tools.sides.iter().find(|s| s.id == "notes").expect("the notes' window");
+    let r = side.header.bounds_of("new-note").expect("its new note button");
+    let p = Point::new(r.min_x() + r.size.width / 2.0, r.min_y() + r.size.height / 2.0);
+    wb.mouse_down(&mut text, (p, 1), (false, false, false));
+    wb.mouse_up(&mut text);
+    wb.paint(&mut text, &mut Scene::default());
+    assert!(matches!(wb.focus, Focus::Side(_)), "the keys went to the notes' window");
+    wb.type_text(&mut text, "Plan");
+    assert_eq!(wb.tabs[wb.active].doc.buffer().to_string(), "text\n", "nothing typed in the file");
+}
+
+/// A bar claiming every Markdown file (a server to download), asked before the notes' bar
+/// were it not for its place: it shows nothing.
+#[derive(Debug)]
+struct AnyMarkdown;
+
+impl ui_workbench::editor_toolbar::EditorToolbarProvider for AnyMarkdown {
+    fn id(&self) -> &'static str {
+        "any-markdown"
+    }
+
+    fn open(
+        &self,
+        context: &ui_workbench::editor_toolbar::ToolbarContext<'_>,
+    ) -> Option<Box<dyn ui_workbench::editor_toolbar::EditorToolbar>> {
+        let markdown = context.path.extension().is_some_and(|e| e == "md");
+        markdown.then(|| Box::new(Hidden) as Box<dyn ui_workbench::editor_toolbar::EditorToolbar>)
+    }
+}
+
+/// A bar with nothing to show.
+struct Hidden;
+
+impl ui_workbench::editor_toolbar::EditorToolbar for Hidden {
+    fn height(&self) -> f32 {
+        0.0
+    }
+
+    fn paint(&mut self, _: ui_workbench::editor_toolbar::ToolbarPaint<'_>) {}
+}
+
+/// A note's page gets the notes' bar even where a bar for any file of its language is
+/// registered first: a bar known by its place is asked before one known by the language.
+#[test]
+fn a_note_s_page_bar_comes_before_a_language_s() {
+    let scratch = kernel::Scratch::new("bar-place");
+    let dir = crate::workbench::canonical(&scratch);
+    let (mut support, _) = crate::modules::load(&extensions::ModuleSelection::default());
+    support.toolbars.insert(0, Arc::new(AnyMarkdown));
+    let mut wb = Workbench::new(Arc::new(support), Ports::local());
+    wb.keep(scratch);
+    wb.forget_projects();
+    wb.resize(PhysicalSize::new(1200, 800), 1.0);
+    wb.open_project(&dir).unwrap();
+    let id = "d6026093-6343-46a4-84dc-25d5e211b7e7";
+    let pages = kernel::paths::project_data(&dir).join("notes").join(id).join("pages");
+    std::fs::create_dir_all(&pages).unwrap();
+    std::fs::write(pages.join("index.md"), "# Plan\n").unwrap();
+    wb.open_file(&pages.join("index.md")).unwrap();
+    let bar = wb.toolbar_bounds().expect("a bar");
+    assert!(bar.size.height > 0.0, "the notes' bar, not the hidden one");
+    std::fs::write(dir.join("readme.md"), "x\n").unwrap();
+    wb.open_file(&dir.join("readme.md")).unwrap();
+    assert_eq!(wb.toolbar_bounds().map(|b| b.size.height), Some(0.0), "elsewhere: the language's");
+}
+
+/// "New folder" in the notes' window: named in its row, ↵, and the window lists it.
+#[test]
+fn a_new_notes_folder_is_listed() {
+    let scratch = kernel::Scratch::new("notes-folder");
+    let dir = crate::workbench::canonical(&scratch);
+    let (support, _) = crate::modules::load(&extensions::ModuleSelection::default());
+    let mut wb = Workbench::new(Arc::new(support), Ports::local());
+    wb.keep(scratch);
+    wb.forget_projects();
+    wb.resize(PhysicalSize::new(1200, 800), 1.0);
+    wb.open_project(&dir).unwrap();
+    assert!(wb.toggle_tool("notes"));
+    let mut text = TextSystem::new();
+    let notebook = kernel::paths::project_data(&dir).join("notes").join("notebook.toml");
+    for name in ["Archive", "Later"] {
+        wb.paint(&mut text, &mut Scene::default());
+        let side = wb.tools.sides.iter().find(|s| s.id == "notes").expect("the notes' window");
+        let r = side.header.bounds_of("new-folder").expect("its new folder button");
+        let p = Point::new(r.min_x() + r.size.width / 2.0, r.min_y() + r.size.height / 2.0);
+        wb.mouse_down(&mut text, (p, 1), (false, false, false));
+        wb.mouse_up(&mut text);
+        wb.paint(&mut text, &mut Scene::default());
+        wb.type_text(&mut text, name);
+        wb.edit_key(&mut text, EditKey::Enter { shift: false });
+        kernel::eventually::Wait::up_to(std::time::Duration::from_secs(5))
+            .saying(|| format!("{name} written in the notebook"))
+            .surely(|| {
+                wb.poll_viewers();
+                wb.paint(&mut text, &mut Scene::default());
+                std::fs::read_to_string(&notebook).is_ok_and(|t| t.contains(name))
+            });
+    }
+}
+
+/// A bar taking what's pasted (files, an image) into its text.
+#[derive(Debug)]
+struct TakesPastes;
+
+impl ui_workbench::editor_toolbar::EditorToolbarProvider for TakesPastes {
+    fn id(&self) -> &'static str {
+        "takes-pastes"
+    }
+
+    fn open(
+        &self,
+        context: &ui_workbench::editor_toolbar::ToolbarContext<'_>,
+    ) -> Option<Box<dyn ui_workbench::editor_toolbar::EditorToolbar>> {
+        let ours = context.path.extension().is_some_and(|e| e == "pasted");
+        ours.then(|| Box::new(Taking) as Box<dyn ui_workbench::editor_toolbar::EditorToolbar>)
+    }
+}
+
+struct Taking;
+
+impl ui_workbench::editor_toolbar::EditorToolbar for Taking {
+    fn paint(&mut self, _: ui_workbench::editor_toolbar::ToolbarPaint<'_>) {}
+
+    fn paste_files(&mut self) -> Option<ui_workbench::editor_toolbar::ToolbarAction> {
+        let action = ui_workbench::ViewerAction::SetText {
+            path: std::path::PathBuf::from("taken"),
+            text: String::new(),
+        };
+        Some(ui_workbench::editor_toolbar::ToolbarAction::View(action))
+    }
+}
+
+/// Files pasted into a text whose bar takes them go to the bar; elsewhere, nothing taken.
+#[test]
+fn files_pasted_go_to_a_bar_that_takes_them() {
+    let scratch = kernel::Scratch::new("bar-paste");
+    let dir = crate::workbench::canonical(&scratch);
+    let (mut support, _) = crate::modules::load(&extensions::ModuleSelection::default());
+    support.toolbars.insert(0, Arc::new(TakesPastes));
+    let mut wb = Workbench::new(Arc::new(support), Ports::local());
+    wb.keep(scratch);
+    wb.forget_projects();
+    wb.resize(PhysicalSize::new(1200, 800), 1.0);
+    wb.open_project(&dir).unwrap();
+    let mut text = TextSystem::new();
+    std::fs::write(dir.join("plain.txt"), "x\n").unwrap();
+    wb.open_file(&dir.join("plain.txt")).unwrap();
+    wb.move_focus(Focus::Editor);
+    assert!(!wb.paste_files_to_bar(&mut text), "no bar: the text goes in");
+    std::fs::write(dir.join("page.pasted"), "x\n").unwrap();
+    wb.open_file(&dir.join("page.pasted")).unwrap();
+    wb.move_focus(Focus::Editor);
+    assert!(wb.paste_files_to_bar(&mut text), "its bar took them");
+}
+
+/// A side panel whose row stands for `0`, dragged.
+#[derive(Debug)]
+struct DraggingFile(std::path::PathBuf);
+
+impl ui_workbench::ToolPanel for DraggingFile {
+    fn update(&mut self, _: &ui_workbench::PanelContext<'_>) {}
+    fn paint(&mut self, _: ui_workbench::ViewerPaint<'_>) {}
+    fn dragged_files(&self) -> Vec<std::path::PathBuf> {
+        vec![self.0.clone()]
+    }
+}
+
+/// The files a bar was given by a drop, and the byte they fell at.
+type DropKept = Arc<std::sync::Mutex<Option<(Vec<std::path::PathBuf>, usize)>>>;
+
+/// A bar taking files dropped on its text: where they fell, kept.
+#[derive(Debug, Default)]
+struct TakesDrops(DropKept);
+
+impl ui_workbench::editor_toolbar::EditorToolbarProvider for TakesDrops {
+    fn id(&self) -> &'static str {
+        "takes-drops"
+    }
+
+    fn open(
+        &self,
+        context: &ui_workbench::editor_toolbar::ToolbarContext<'_>,
+    ) -> Option<Box<dyn ui_workbench::editor_toolbar::EditorToolbar>> {
+        let ours = context.path.extension().is_some_and(|e| e == "drops");
+        let kept = Arc::clone(&self.0);
+        ours.then(|| {
+            Box::new(Dropped(kept)) as Box<dyn ui_workbench::editor_toolbar::EditorToolbar>
+        })
+    }
+}
+
+struct Dropped(DropKept);
+
+impl ui_workbench::editor_toolbar::EditorToolbar for Dropped {
+    fn paint(&mut self, _: ui_workbench::editor_toolbar::ToolbarPaint<'_>) {}
+
+    fn accepts_files(&self, _: &[std::path::PathBuf]) -> bool {
+        true
+    }
+
+    fn drop_files(
+        &mut self,
+        dropped: (Vec<std::path::PathBuf>, usize),
+    ) -> Option<ui_workbench::editor_toolbar::ToolbarAction> {
+        *self.0.lock().unwrap() = Some(dropped);
+        None
+    }
+}
+
+/// A panel's row dragged out and let go over a text whose bar takes files: the bar gets them
+/// at the byte under the mouse, the panel's own drop never made.
+#[test]
+fn a_panel_s_file_dropped_on_the_text_goes_to_its_bar() {
+    let scratch = kernel::Scratch::new("bar-drop");
+    let dir = crate::workbench::canonical(&scratch);
+    let (mut support, _) = crate::modules::load(&extensions::ModuleSelection::default());
+    let taken = TakesDrops::default();
+    let kept = Arc::clone(&taken.0);
+    support.toolbars.insert(0, Arc::new(taken));
+    let mut wb = Workbench::new(Arc::new(support), Ports::local());
+    wb.keep(scratch);
+    wb.forget_projects();
+    wb.resize(PhysicalSize::new(1200, 800), 1.0);
+    wb.open_project(&dir).unwrap();
+    let page = dir.join("page.drops");
+    std::fs::write(&page, "hello world\n").unwrap();
+    wb.open_file(&page).unwrap();
+    let mut text = TextSystem::new();
+    wb.paint(&mut text, &mut Scene::default());
+    wb.tools.sides.push(SidePanel {
+        id: "test-drag",
+        dock: ui_workbench::Dock::Left,
+        panel: Box::new(DraggingFile(dir.join("a.zip"))),
+        bounds: Rect::new((0.0, 0.0), (10.0, 10.0)),
+        content: Rect::default(),
+        header: PanelHeader::default(),
+        dragging: true,
+        key: None,
+        project: None,
+        parked_since: None,
+        text_told: 0,
+    });
+    let b = wb.tabs[wb.active].view.bounds();
+    let palette = wb.palette.clone();
+    let tab = &mut wb.tabs[wb.active];
+    let start = tab.view.offset_at(
+        Point::new(b.min_x() + 400.0, b.min_y() + 8.0),
+        (&tab.doc, &tab.folds),
+        (&mut text, &palette),
+    );
+    wb.mouse_drag(&mut text, Point::new(b.min_x() + 400.0, b.min_y() + 8.0));
+    // Shown while it moves: where it would go, its caret there.
+    let shown = wb.side_drop.clone().expect("where it would go, shown");
+    assert_eq!(shown.offset, start);
+    assert!(b.contains(shown.caret.center()), "its caret in the text");
+    assert!(wb.mouse_up(&mut text));
+    assert!(wb.side_drop.is_none());
+    let (files, at) = kept.lock().unwrap().clone().expect("the bar got them");
+    assert_eq!(files, vec![dir.join("a.zip")]);
+    assert_eq!(at, start);
+    assert!(wb.tools.sides.iter().all(|s| !s.dragging), "the drag ended");
+}
+
+/// The notes' real panel and bar: a note's row pressed in the panel and dragged over another
+/// note's page shows where its link would go (the panel says its file, the page's bar takes
+/// it), through the workbench's own mouse path.
+#[test]
+fn a_note_dragged_from_its_panel_over_a_page_shows_where_it_would_go() {
+    let scratch = kernel::Scratch::new("notes-drag");
+    let dir = crate::workbench::canonical(&scratch);
+    let notes = kernel::paths::project_data(&dir).join("notes");
+    let (a, b) = ("3f1c2a4e-1b2c-4d5e-8f90-0a1b2c3d4e5f", "7a6b5c4d-3e2f-4a1b-9c8d-7e6f5a4b3c2d");
+    for (id, text) in [(a, "first\n"), (b, "second\n")] {
+        std::fs::create_dir_all(notes.join(id).join("pages")).unwrap();
+        std::fs::write(notes.join(id).join("pages/index.md"), text).unwrap();
+    }
+    let (support, _) = crate::modules::load(&extensions::ModuleSelection::default());
+    let mut wb = Workbench::new(Arc::new(support), Ports::local());
+    wb.keep(scratch);
+    wb.forget_projects();
+    wb.resize(PhysicalSize::new(1200, 800), 1.0);
+    wb.open_project(&dir).unwrap();
+    let mut text = TextSystem::new();
+    assert!(wb.show_side_panel("notes"), "the notes' panel");
+    wb.open_file(&notes.join(a).join("pages/index.md")).unwrap();
+    let frame = |wb: &mut Workbench, text: &mut TextSystem| {
+        wb.poll_side_panel();
+        wb.poll_jobs();
+        wb.paint(text, &mut Scene::default());
+    };
+    kernel::eventually::Wait::up_to(std::time::Duration::from_secs(10))
+        .saying(|| "the page's bar".to_owned())
+        .surely(|| {
+            frame(&mut wb, &mut text);
+            wb.tabs.get(wb.active).is_some_and(|t| t.toolbar.is_some())
+        });
+    let side = wb.tools.sides.iter().find(|s| s.id == "notes").map(|s| s.bounds).unwrap();
+    let page = wb.tabs[wb.active].view.bounds();
+    let over = Point::new(page.min_x() + 100.0, page.min_y() + 8.0);
+    // Every row of the panel tried: one is the other note's, whose link the page takes.
+    let mut shown = None;
+    let mut y = side.min_y() + 4.0;
+    while shown.is_none() && y < side.max_y() {
+        frame(&mut wb, &mut text);
+        let at = Point::new(side.min_x() + 80.0, y);
+        wb.mouse_down(&mut text, (at, 1), (false, false, false));
+        if wb.drag_pending() {
+            wb.mouse_drag(&mut text, Point::new(at.x + 30.0, at.y + 10.0));
+            wb.mouse_drag(&mut text, over);
+            shown = wb.side_drop.clone();
+        }
+        wb.mouse_up(&mut text);
+        y += 6.0;
+    }
+    let shown = shown.expect("a note's row dragged over the page shows where it would go");
+    assert_eq!(shown.name, "index.md");
+}

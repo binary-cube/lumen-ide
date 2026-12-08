@@ -65,6 +65,7 @@
   Tool Windows › | panel-right
     view.toggle_project | Project | CmdOrCtrl+1
     tool-window:agent-sessions | Agent Sessions | 
+    tool-window:notes | Notes | 
     ---
     view.toggle_services | Services | CmdOrCtrl+8
     view.toggle_terminal | Terminal | Alt+F12
@@ -289,6 +290,7 @@
   Tool Windows › | panel-right
     view.toggle_project | Project | CmdOrCtrl+1
     tool-window:agent-sessions | Agent Sessions | 
+    tool-window:notes | Notes | 
     ---
     view.toggle_services | Services | CmdOrCtrl+8
     view.toggle_terminal | Terminal | Alt+F12
@@ -511,6 +513,7 @@
   Tool Windows › | panel-right
     view.toggle_project | Project | CmdOrCtrl+1
     tool-window:agent-sessions | Agent Sessions | 
+    tool-window:notes | Notes | 
     ---
     view.toggle_services | Services | CmdOrCtrl+8
     view.toggle_terminal | Terminal | Alt+F12

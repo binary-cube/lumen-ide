@@ -52,6 +52,7 @@ fn decoration_text<'a>(d: &Decoration<'a>, digits: &'a mut [u8; COUNT_DIGITS]) -
         Decoration::Text(t)
         | Decoration::Tinted { text: t, .. }
         | Decoration::Badge { text: t, .. }
+        | Decoration::Colored { text: t, .. }
         | Decoration::Button { text: t, .. } => t,
         Decoration::Empty | Decoration::Sign(_) | Decoration::Icon { .. } | Decoration::Busy => "",
         Decoration::Ghost { .. } | Decoration::Dot(_) | Decoration::Bar { .. } => "",
@@ -62,6 +63,7 @@ fn decoration_text<'a>(d: &Decoration<'a>, digits: &'a mut [u8; COUNT_DIGITS]) -
 fn width((text, ctx): (&mut TextSystem, &ds::Ctx<'_>), d: &Decoration<'_>) -> f32 {
     match d {
         Decoration::Badge { text: t, tone } => ds::Badge::new(t).tone(*tone).width(text, ctx),
+        Decoration::Colored { text: t, color } => ds::Badge::new(t).color(*color).width(text, ctx),
         Decoration::Empty => 0.0,
         Decoration::Sign(_) => ctx.px(ds::CHANGE_BADGE),
         Decoration::Icon { .. } => ctx.px(DECORATION_ICON),
@@ -93,6 +95,9 @@ pub(super) fn decorate(
     }
     if let Decoration::Badge { text, tone } = d {
         return ds::Badge::new(text).tone(*tone).paint_right(pen, right, mid);
+    }
+    if let Decoration::Colored { text, color } = d {
+        return ds::Badge::new(text).color(*color).paint_right(pen, right, mid);
     }
     if let Decoration::Button { text, tone, hovered } = d {
         let h = ctx.px(ds::button_size::MEDIUM);
