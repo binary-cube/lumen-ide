@@ -225,3 +225,53 @@ fn a_route_added_is_known_without_reindexing() {
 /// The tests needing a module of their own (plan 109).
 #[path = "../../../integration/workbench/code/frameworks.rs"]
 mod integration;
+
+/// A block whose button opens something of its own: as a tab (it leaves the settings) or as
+/// a preview over them.
+#[derive(Debug)]
+struct Opening {
+    leaves: bool,
+}
+
+impl workbench_model::SettingsContribution for Opening {
+    fn id(&self) -> &'static str {
+        "test-opening"
+    }
+
+    fn page(&self) -> &'static str {
+        "editor"
+    }
+
+    fn block(&self, _scope: workbench_model::SettingsScope<'_>) -> workbench_model::SettingsBlock {
+        workbench_model::SettingsBlock {
+            title: String::new(),
+            detail: String::new(),
+            rows: Vec::new(),
+        }
+    }
+
+    fn choose(&self, _scope: workbench_model::SettingsScope<'_>, _key: &'static str, _value: i64) {}
+
+    fn command(&self, _action: &'static str) -> Option<CommandId> {
+        Some(CommandId("test.nothing"))
+    }
+
+    fn command_leaves(&self, _action: &'static str) -> bool {
+        self.leaves
+    }
+}
+
+/// A button opening a window as a tab closes the settings so it's seen; one opening a
+/// preview leaves them open under it.
+#[test]
+fn a_button_opening_a_tab_closes_the_settings() {
+    for leaves in [true, false] {
+        let (mut support, _) = crate::modules::load(&extensions::ModuleSelection::default());
+        support.settings.push(Arc::new(Opening { leaves }));
+        let mut wb = Workbench::new(Arc::new(support), Ports::local());
+        wb.forget_projects();
+        wb.open_settings(ui_workbench::SettingsModel::default());
+        wb.settings_press("test-opening", "open");
+        assert_eq!(wb.settings.is_open(), !leaves, "leaves: {leaves}");
+    }
+}

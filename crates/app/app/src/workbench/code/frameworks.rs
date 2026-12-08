@@ -469,8 +469,12 @@ impl Workbench {
         else {
             return;
         };
-        // A button running a command (a preview): over the settings, which stay open.
+        // A button running a command: a preview over the settings, which stay open; what
+        // opens behind them (a window as a tab) closes them first.
         if let Some(command) = contribution.command(action) {
+            if contribution.command_leaves(action) {
+                self.close_settings();
+            }
             self.run_command(command);
             return;
         }

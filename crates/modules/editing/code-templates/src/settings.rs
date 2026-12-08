@@ -131,6 +131,11 @@ impl SettingsContribution for TemplateSettings {
     fn command(&self, action: &'static str) -> Option<command_model::CommandId> {
         (action == OPEN).then_some(crate::MANAGE)
     }
+
+    /// The templates' window opens as a tab, behind the settings.
+    fn command_leaves(&self, action: &'static str) -> bool {
+        action == OPEN
+    }
 }
 
 #[cfg(test)]

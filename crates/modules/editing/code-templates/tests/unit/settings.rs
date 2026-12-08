@@ -18,6 +18,7 @@ fn the_block_switches_what_the_templates_do() {
     assert!(matches!(rows[0], SettingsRow::Toggle { key: "on_tab", on: true, .. }));
     assert!(matches!(rows[3], SettingsRow::Actions { .. }));
     assert_eq!(block.command(OPEN), Some(crate::MANAGE));
+    assert!(block.command_leaves(OPEN), "the settings close for the window");
     block.choose(scope, "on_tab", 0);
     block.choose(scope, "built_in", 0);
     assert!(!s.get(&ON_TAB));

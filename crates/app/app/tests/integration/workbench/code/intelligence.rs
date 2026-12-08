@@ -376,9 +376,10 @@ fn without_the_templates_module_tab_does_what_it_did() {
     let put = buffer.slice(buffer.line_start(line)..buffer.line_end(line));
     assert!(put.contains("pubf") && !put.contains("function"), "{put}");
 }
+
 /// A word typed that's both a suggestion and a template (the keyword `foreach`): Tab on the
-/// list puts the template (accepting the keyword would write nothing new); a suggestion that
-/// adds something is still taken.
+/// list puts the template (the word typed is the suggestion's whole, as a word or the
+/// server's snippet); a suggestion that adds to the word is still taken.
 #[test]
 fn tab_on_a_keyword_named_like_a_template_puts_the_template() {
     use code_intelligence::{CompletionItem, CompletionKind};
@@ -427,6 +428,29 @@ fn tab_on_a_keyword_named_like_a_template_puts_the_template() {
         let buffer = wb.tabs[wb.active].doc.buffer();
         buffer.slice(buffer.line_start(line)..buffer.line_end(line)).trim().to_owned()
     };
+    // The keyword given as the server's own snippet (`foreach ()`, the cursor inside): the
+    // template all the same, since the word typed is the suggestion's whole.
+    wb.edit_key(&mut text, EditKey::Escape);
+    wb.edit(&mut text, |doc| {
+        let all = doc.buffer().len();
+        doc.set_selections(document::Selections::single(document::Selection::new(0, all)));
+        commands::insert_text(doc, code);
+    });
+    let range = typed(&mut wb, &mut text, "foreach");
+    let item = CompletionItem {
+        label: "foreach".into(),
+        kind: CompletionKind::Keyword,
+        insert: "foreach ()".into(),
+        cursor_back: 1,
+        ..CompletionItem::default()
+    };
+    let caret = Rect::new((0.0, 0.0), (1.0, 16.0));
+    wb.completion.show((vec![item], String::new()), (caret, caret, 1.0));
+    wb.completion_replace = Some(range);
+    assert!(wb.edit_key(&mut text, EditKey::Tab { shift: false }));
+    let buffer = wb.tabs[wb.active].doc.buffer();
+    let put = buffer.slice(buffer.line_start(line)..buffer.line_end(line));
+    assert!(put.contains("foreach ($items as $item) {"), "the template over a snippet: {put}");
     // No template of that name: the language's suggestion, as ever.
     wb.edit_key(&mut text, EditKey::Escape);
     wb.edit(&mut text, |doc| {

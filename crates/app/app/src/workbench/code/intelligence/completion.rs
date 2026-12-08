@@ -354,9 +354,11 @@ impl Workbench {
         })
     }
 
-    /// The suggestion chosen would write only what's already typed (the keyword `foreach`
-    /// after `foreach`): nothing of its own, no place, no import.
-    pub(in crate::workbench) fn completion_adds_nothing(&self) -> bool {
+    /// The word typed is already the suggestion chosen, whole (`foreach` typed, the keyword
+    /// `foreach` chosen, given as a word, a word and a space or a snippet of its own): a
+    /// template of that name is what Tab means then. A suggestion bringing an import or
+    /// other edits isn't passed over.
+    pub(in crate::workbench) fn completion_is_typed(&self) -> bool {
         let (Some(item), Some(range)) = (self.completion.selected(), &self.completion_replace)
         else {
             return false;
@@ -367,11 +369,11 @@ impl Workbench {
             _ => range.clone(),
         };
         let buffer = tab.doc.buffer();
-        let bare = item.places.places.is_empty()
-            && item.cursor_back == 0
-            && item.import.is_none()
-            && item.edits.is_empty();
-        bare && range.end <= buffer.len() && *buffer.slice(range) == *item.insert
+        if item.import.is_some() || !item.edits.is_empty() || range.end > buffer.len() {
+            return false;
+        }
+        let typed = buffer.slice(range);
+        !typed.is_empty() && (*typed == *item.label || *typed == *item.insert.trim_end())
     }
 
     /// Inserts the selected suggestion in place of the prefix.

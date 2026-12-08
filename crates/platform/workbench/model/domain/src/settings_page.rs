@@ -385,6 +385,13 @@ pub trait SettingsContribution: std::fmt::Debug + Send + Sync {
         None
     }
 
+    /// The button's command opens something of its own behind the settings (a window as a
+    /// tab, not a preview): the settings close before it runs, so it's seen.
+    fn command_leaves(&self, action: &'static str) -> bool {
+        let _ = action;
+        false
+    }
+
     /// The status card's button was clicked: what to ask first and what runs on "yes"
     /// (`None`: nothing to do).
     fn press(&self, scope: SettingsScope<'_>, action: &'static str) -> Option<(Question, OnYes)> {

@@ -164,7 +164,7 @@ impl Workbench {
                 // Tab on a suggestion that writes only what's typed (a keyword named like a
                 // template): the template is put, as without the list.
                 EditKey::Tab { shift: false }
-                    if self.completion_adds_nothing() && self.expand_abbreviation(text) =>
+                    if self.completion_is_typed() && self.expand_abbreviation(text) =>
                 {
                     self.completion.close();
                     self.completion_replace = None;
