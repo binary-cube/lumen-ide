@@ -388,7 +388,7 @@ Fiecare pas: poarta (`./scripts/check.sh`), un commit `119x: …`, **Făcut** / 
 | 119f | Fereastra „Șabloane de cod”: lista, formularul, corpul cu bara de locuri și variabile, previzualizarea, „Încearcă”, salvarea, erorile; „Salvează selecția ca șablon…” | done |
 | 119g | Limbajele: `template_contexts` / `template_context` / `template_parents` în `LanguageIntelligence` (default gol) și pachetele PHP, JS / TS, CSS / SCSS, SQL, Markdown, Twig / Blade, fiecare în modulul lui, cu locurile lui; teste per limbaj (un șablon de clasă nu apare într-o funcție) | done |
 | 119h | Export / import: „Exportă…” (alesele, un `.toml`), import prin alegerea unui fișier sau tras peste fereastră, cu întrebarea la abrevieri care există deja (păstrează / înlocuiește / ambele) | done |
-| 119i | Setările, diagnosticele fișierelor stricate, testul care scoate modulul (Tab face ce făcea), `release_idle`; docs/ui pentru ce s-a adăugat componentelor | — |
+| 119i | Setările, diagnosticele fișierelor stricate, testul care scoate modulul (Tab face ce făcea), `release_idle`; docs/ui pentru ce s-a adăugat componentelor | done |
 
 | Parte atinsă | Ce îi trebuie | Stare |
 |---|---|---|
@@ -653,6 +653,28 @@ Fiecare pas: poarta (`./scripts/check.sh`), un commit `119x: …`, **Făcut** / 
     (export, import direct, întrebare și răspuns, eșec), fereastra (meniul, exportul, ↵,
     fișierul lăsat peste tab), aplicația (fișierele date vederii, un folder printre ele le
     deschide ca înainte).
+- **119i** — setări, diagnostice, memorie:
+  - **setările** (`settings.rs`, `[code_templates]`): `on_tab` (Tab pune șabloane), `in_completion`
+    (în lista de completare), `built_in` (șabloanele limbajelor); blocul „Șabloane de cod” din
+    Setări → Editor, cu butonul care deschide fereastra (`MANAGE`); starea modulului le
+    urmează la fiecare schimbare.
+  - **diagnosticele** (`diagnostics.rs`): problemele modelului își știu locul (global /
+    proiect); la poll-ul serviciului, o dată pe citire, fiecare fișier stricat își primește
+    erorile pe linia lor (`DiagnosticsFound`, sursa `code-templates`; calea relativă la
+    proiect, a celor globale cum e); un fișier reparat sau șters e golit.
+  - **watcher-ul folderului global comun**: `fs_local::folder_watch::watch_folder` (un watcher
+    pe folder pentru tot procesul, cu ascultători, oprit cu ultimul); extractorii și-au lăsat
+    `USER_WATCH`-ul pentru el, iar șabloanele îl folosesc cât e un proiect deschis (schimbările
+    făcute de alt program în folderul global ajung și ele).
+  - **`release_idle`**: șabloanele încorporate se citesc din pachete la prima folosire (nu la
+    încărcare) și se lasă după o vreme nefolosite, la fel cele globale ale unei ferestre fără
+    proiect; `loaded` spune ce e în memorie.
+  - **docs/ui**: `takes_files` / `files_dropped` (`FilesTaken`) în pagina vederilor.
+  - teste: setările (blocul, comutatoarele ajunse la stare), diagnosticele (liniile, o dată
+    pe citire, golite), watcher-ul (un singur watcher pentru doi, oprit cu ultimul), memoria
+    (citite la prima folosire, lăsate, citite din nou), aplicația fără modul (Tab lasă
+    abrevierea cum e).
+
 ## Lăsat
 
 - **119c**: indiciul de jos („Tab următorul · Esc gata”) nu e încă: locurile conturate arată
@@ -686,3 +708,7 @@ Fiecare pas: poarta (`./scripts/check.sh`), un commit `119x: …`, **Făcut** / 
 - **119h**: un import adus prin tragere merge mereu în cele globale (meniul folderului
   „Proiect” îl duce acolo); se ia un singur fișier o dată; exportul unui folder ia ce arată
   lista (o căutare activă îl restrânge).
+- **119i**: „tagurile HTML în text” nu e o setare a șabloanelor: tagurile sunt ale modulului
+  HTML (completarea lui), iar o setare pentru ele e a lui. Diagnosticele fișierelor globale
+  merg cu calea lor întreagă (sunt în afara proiectului), deci se văd doar când fișierul e
+  deschis în editor.

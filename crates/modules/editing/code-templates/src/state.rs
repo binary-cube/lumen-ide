@@ -1,12 +1,14 @@
 //! What the module keeps while it's on: the built-in templates of the load (its languages'
-//! packs, read once), the variables other modules contributed, and each open project's
-//! templates (held by the project: gone with it).
+//! packs, read at their first use and let go when unused for a while: [`State::release_idle`]),
+//! the variables other modules contributed, and each open project's templates (held by the
+//! project: gone with it).
 
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use code_intelligence::ExpandAt;
 use code_intelligence::templates::{TemplateLanguage, TemplatePack, TemplateVariable};
-use code_templates_domain::{Catalog, Entry, EntryKey, Scope, Template};
+use code_templates_domain::{Catalog, Entry, EntryKey, FileProblem, Scope, Template};
 use kernel::sync::Locked;
 use reactive::{Inbox, Shared};
 use workbench_model::PerProject;
@@ -16,9 +18,12 @@ use crate::application::catalog::{TemplatesMessage, TemplatesModel};
 /// The module's state, shared by its expander and its service.
 #[derive(Default)]
 pub struct State {
-    built_in: Mutex<Arc<Catalog>>,
-    /// The packs' templates as the manager lists them (the broken ones too).
-    built_in_listed: Mutex<Arc<Vec<Entry>>>,
+    /// The load's packs (their texts are the binary's: borrowed, never copied).
+    packs: Mutex<Arc<Vec<TemplatePack>>>,
+    /// The packs' templates read, and when they were last used (none: not read now).
+    built_in: Mutex<Option<(Arc<Catalog>, Instant)>>,
+    /// The packs' templates as the manager lists them (the broken ones too), while read.
+    built_in_listed: Mutex<Option<(Arc<Vec<Entry>>, Instant)>>,
     variables: Mutex<Arc<Vec<TemplateVariable>>>,
     /// What the load's languages tell of their templates (their places, their parents).
     languages: Mutex<Arc<Vec<TemplateLanguage>>>,
@@ -26,7 +31,10 @@ pub struct State {
     /// Where the user's global templates are kept (given when the module is on; none: a test).
     global_store: Mutex<Option<Arc<dyn code_templates_domain::TemplateStore>>>,
     /// The user's global templates for a window without a project, read when first asked.
-    alone: Mutex<Option<Arc<ProjectTemplates>>>,
+    /// When they were last asked for.
+    alone: Mutex<Option<(Arc<ProjectTemplates>, Instant)>>,
+    /// What the settings switch on.
+    switches: Mutex<crate::settings::Switches>,
 }
 
 impl std::fmt::Debug for State {
@@ -36,28 +44,49 @@ impl std::fmt::Debug for State {
 }
 
 impl State {
-    /// The load's packs read (those with a problem left out: the load's check says so).
+    /// The load's packs, read at their first use.
     pub fn use_packs(&self, packs: &[TemplatePack]) {
-        let templates = packs.iter().flat_map(|pack| {
-            pack.templates()
-                .into_iter()
-                .filter_map(|data| Template::new(data, (Scope::BuiltIn, pack.module)))
-        });
-        *self.built_in.locked() = Arc::new(Catalog::new(templates));
-        let listed = packs.iter().flat_map(|pack| {
-            let read = code_intelligence::templates::read(pack.toml).unwrap_or_default();
-            read.into_iter().enumerate().map(|(index, data)| Entry {
-                key: EntryKey { scope: Scope::BuiltIn, file: pack.module.to_owned(), index },
-                problem: data.problem().map(|p| p.to_string()),
-                data,
-            })
-        });
-        *self.built_in_listed.locked() = Arc::new(listed.collect());
+        *self.packs.locked() = Arc::new(packs.to_vec());
+        *self.built_in.locked() = None;
+        *self.built_in_listed.locked() = None;
     }
 
-    /// The built-in templates as the manager lists them.
+    /// The built-in templates as the manager lists them (read now if they aren't).
     pub fn built_in_listed(&self) -> Arc<Vec<Entry>> {
-        Arc::clone(&self.built_in_listed.locked())
+        let packs = Arc::clone(&self.packs.locked());
+        let mut listed = self.built_in_listed.locked();
+        let (entries, used) =
+            listed.get_or_insert_with(|| (Arc::new(listed_of(&packs)), kernel::time::now()));
+        *used = kernel::time::now();
+        Arc::clone(entries)
+    }
+
+    /// The built-in templates (those with a problem left out: the load's check says so), read
+    /// now if they aren't.
+    pub fn built_in(&self) -> Arc<Catalog> {
+        let packs = Arc::clone(&self.packs.locked());
+        let mut built_in = self.built_in.locked();
+        let (catalog, used) =
+            built_in.get_or_insert_with(|| (Arc::new(catalog_of(&packs)), kernel::time::now()));
+        *used = kernel::time::now();
+        Arc::clone(catalog)
+    }
+
+    /// What wasn't used for `idle` let go (read again when needed): the built-in templates,
+    /// and the global ones of a window without a project. `true` if something was.
+    pub fn release_idle(&self, idle: Duration) -> bool {
+        let unused = |used: &Instant| used.elapsed() >= idle;
+        let catalog = take_if(&self.built_in, |(_, used)| unused(used));
+        let listed = take_if(&self.built_in_listed, |(_, used)| unused(used));
+        let alone = take_if(&self.alone, |(_, used)| unused(used));
+        catalog || listed || alone
+    }
+
+    /// Some of its templates are read now (the built-in ones, a window's without a project).
+    pub fn loaded(&self) -> bool {
+        self.built_in.locked().is_some()
+            || self.built_in_listed.locked().is_some()
+            || self.alone.locked().is_some()
     }
 
     /// Every open project's templates read again (a template was written: a global one
@@ -66,7 +95,7 @@ impl State {
         for templates in self.projects.all() {
             templates.stale();
         }
-        if let Some(alone) = self.alone.locked().as_ref() {
+        if let Some((alone, _)) = self.alone.locked().as_ref() {
             alone.stale();
         }
     }
@@ -124,12 +153,22 @@ impl State {
 
     /// What it holds of the load let go (the module turned off).
     pub fn forget(&self) {
-        *self.built_in.locked() = Arc::new(Catalog::default());
-        *self.built_in_listed.locked() = Arc::default();
+        *self.packs.locked() = Arc::default();
+        *self.built_in.locked() = None;
+        *self.built_in_listed.locked() = None;
         *self.variables.locked() = Arc::default();
         *self.languages.locked() = Arc::default();
         *self.alone.locked() = None;
         *self.global_store.locked() = None;
+    }
+
+    /// What the settings switch on, from now on.
+    pub fn switch(&self, switches: crate::settings::Switches) {
+        *self.switches.locked() = switches;
+    }
+
+    pub fn switches(&self) -> crate::settings::Switches {
+        *self.switches.locked()
     }
 
     pub fn variables(&self) -> Arc<Vec<TemplateVariable>> {
@@ -143,7 +182,8 @@ impl State {
             Some(id) => self.projects.get(id).map(|p| p.catalog()),
             None => Some(self.alone()),
         };
-        own.into_iter().chain(std::iter::once(self.built_in())).collect()
+        let built_in = self.switches().built_in.then(|| self.built_in());
+        own.into_iter().chain(built_in).collect()
     }
 
     /// The global templates of a window without a project: asked to be read the first time
@@ -156,18 +196,48 @@ impl State {
         {
             let templates = ProjectTemplates::new(store, (None, None));
             templates.stale();
-            *alone = Some(Arc::new(templates));
+            *alone = Some((Arc::new(templates), kernel::time::now()));
         }
-        let Some(templates) = alone.clone() else { return Arc::default() };
+        let Some((templates, used)) = alone.as_mut() else { return Arc::default() };
+        *used = kernel::time::now();
+        let templates = Arc::clone(templates);
         drop(alone);
         // Applied outside the lock (nothing done while it's held).
         templates.poll();
         templates.catalog()
     }
+}
 
-    pub fn built_in(&self) -> Arc<Catalog> {
-        Arc::clone(&self.built_in.locked())
-    }
+/// `slot`'s value taken if `idle` says so: `true` if it was.
+fn take_if<T>(slot: &Mutex<Option<T>>, idle: impl Fn(&T) -> bool) -> bool {
+    let mut held = slot.locked();
+    let gone = held.as_ref().is_some_and(idle);
+    let taken = if gone { held.take() } else { None };
+    drop(held);
+    // Let go outside the lock.
+    taken.is_some()
+}
+
+/// The packs' templates that can be used.
+fn catalog_of(packs: &[TemplatePack]) -> Catalog {
+    Catalog::new(packs.iter().flat_map(|pack| {
+        pack.templates()
+            .into_iter()
+            .filter_map(|data| Template::new(data, (Scope::BuiltIn, pack.module)))
+    }))
+}
+
+/// The packs' templates as the manager lists them (the broken ones too).
+fn listed_of(packs: &[TemplatePack]) -> Vec<Entry> {
+    let listed = packs.iter().flat_map(|pack| {
+        let read = code_intelligence::templates::read(pack.toml).unwrap_or_default();
+        read.into_iter().enumerate().map(|(index, data)| Entry {
+            key: EntryKey { scope: Scope::BuiltIn, file: pack.module.to_owned(), index },
+            problem: data.problem().map(|p| p.to_string()),
+            data,
+        })
+    });
+    listed.collect()
 }
 
 /// A project's templates: its model, what reaches it from any thread.
@@ -176,6 +246,8 @@ pub struct ProjectTemplates {
     inbox: Inbox<TemplatesMessage>,
     /// The project woken when a reading comes (while it's held).
     _woken: Option<kernel::Subscription>,
+    /// What tells its files' errors as diagnostics (a project's; none without one).
+    reporter: Mutex<Option<crate::diagnostics::Reporter>>,
 }
 
 impl std::fmt::Debug for ProjectTemplates {
@@ -199,7 +271,20 @@ impl ProjectTemplates {
         let model = Shared::from_store(store);
         let inbox = model.inbox();
         let woken = wake.map(|wake| model.add_waker(wake));
-        Self { model, inbox, _woken: woken }
+        Self { model, inbox, _woken: woken, reporter: Mutex::new(None) }
+    }
+
+    /// Its files' errors told by `reporter` from now on.
+    pub fn report_to(&self, reporter: crate::diagnostics::Reporter) {
+        *self.reporter.locked() = Some(reporter);
+    }
+
+    /// Its files' errors told, once per reading (the UI thread).
+    pub fn report(&self) {
+        let (reading, problems) = self.problems();
+        if let Some(reporter) = self.reporter.locked().as_mut() {
+            reporter.report((reading, &problems));
+        }
     }
 
     /// Asks for a reading (from any thread).
@@ -221,4 +306,17 @@ impl ProjectTemplates {
     pub fn busy(&self) -> bool {
         self.model.read(|s| s.model().busy())
     }
+
+    /// What's wrong in their files as last read, and when that was set (its generation's
+    /// number: a reporter tells it once per change).
+    pub fn problems(&self) -> (u64, Arc<Vec<(Scope, FileProblem)>>) {
+        self.model.read(|s| {
+            let problems = &s.model().problems;
+            (problems.stamp().get(), Arc::clone(problems.get()))
+        })
+    }
 }
+
+#[cfg(test)]
+#[path = "../tests/unit/state.rs"]
+mod tests;

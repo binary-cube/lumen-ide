@@ -33,6 +33,9 @@ impl Expander for TemplatesExpander {
 
     /// From memory only: a project's templates not read yet aren't waited for.
     fn expand(&self, at: &ExpandAt<'_>) -> Option<Expansion> {
+        if !self.0.switches().on_tab {
+            return None;
+        }
         let catalogs = self.0.catalogs(at);
         let catalogs: Vec<&Catalog> = catalogs.iter().map(Arc::as_ref).collect();
         let contributed = self.0.variables();
@@ -49,6 +52,9 @@ pub struct TemplatesSource(pub Arc<State>);
 
 impl CompletionSource for TemplatesSource {
     fn items(&self, at: &ExpandAt<'_>) -> Vec<SourceItem> {
+        if !self.0.switches().in_completion {
+            return Vec::new();
+        }
         let catalogs = self.0.catalogs(at);
         let catalogs: Vec<&Catalog> = catalogs.iter().map(Arc::as_ref).collect();
         let contributed = self.0.variables();

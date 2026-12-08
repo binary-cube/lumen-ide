@@ -65,6 +65,16 @@ exported = "{count, plural, one {# template exported} other {# templates exporte
 exchange_failed = "The templates couldn't be moved: {why}"
 drop_title = "Import these templates"
 drop_detail = "Into your global templates; you're asked about abbreviations you already have"
+settings_title = "Code templates"
+settings_detail = "An abbreviation and Tab put a template, with places for the cursor"
+on_tab = "Tab puts templates"
+on_tab_detail = "An abbreviation before the cursor and Tab: its template"
+in_completion = "In the completion list"
+in_completion_detail = "Templates offered among the suggestions as you type"
+built_in = "The languages' templates"
+built_in_detail = "Those the language modules bring, besides yours"
+settings_open = "Code Templates…"
+settings_open_detail = "Yours, the project's and the languages': made, changed, exported"
 
 [command]
 code_templates = "Code Templates…"

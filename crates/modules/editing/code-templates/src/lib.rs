@@ -13,8 +13,10 @@ use extensions::{Module, ModuleContext, ModuleError, ModuleId, ModuleManifest};
 
 pub mod application;
 mod commands;
+mod diagnostics;
 mod expander;
 mod service;
+pub mod settings;
 mod state;
 pub mod variables;
 mod views;
@@ -59,6 +61,9 @@ impl Module for CodeTemplatesModule {
         ctx.contribute::<Arc<dyn ui_components::ViewerProvider>>(Arc::new(commands::Views(
             Arc::clone(&self.state),
         )));
+        ctx.contribute::<Arc<dyn workbench_model::SettingsContribution>>(Arc::new(
+            settings::TemplateSettings(Arc::clone(&self.state)),
+        ));
         ctx.contribute::<Arc<dyn workbench_model::ProjectService>>(Arc::new(
             service::TemplatesService(Arc::clone(&self.state)),
         ));
@@ -67,6 +72,14 @@ impl Module for CodeTemplatesModule {
 
     /// The load's built-in templates (every module's pack), read once, the variables the
     /// modules contributed and what the languages tell of their templates.
+    fn release_idle(&self, idle: std::time::Duration) -> bool {
+        self.state.release_idle(idle)
+    }
+
+    fn loaded(&self) -> bool {
+        self.state.loaded()
+    }
+
     fn joined(&self, loaded: &Arc<extensions::Loaded>) {
         self.state.use_packs(&loaded.all::<TemplatePack>());
         self.state.use_variables(loaded.all::<TemplateVariable>());
@@ -77,6 +90,10 @@ impl Module for CodeTemplatesModule {
         self.state.forget();
     }
 }
+
+#[cfg(test)]
+#[path = "../tests/unit/memory.rs"]
+mod memory;
 
 // Its texts: `locales/{ro,en}.toml`.
 i18n::module_texts!();

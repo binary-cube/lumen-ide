@@ -25,11 +25,14 @@ storage.workspace = true
 snippet-syntax.workspace = true
 # The manager's view.
 icons.workspace = true
+fs-local.workspace = true
 ui-components.workspace = true
 ui-kit.workspace = true
 render-api.workspace = true
 text-layout.workspace = true
 command-model.workspace = true
+settings-model.workspace = true
+tracing.workspace = true
 # The clock's date and time, for the `DATE` / `TIME` variables.
 chrono.workspace = true
 

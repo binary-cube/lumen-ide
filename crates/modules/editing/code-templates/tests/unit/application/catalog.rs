@@ -132,5 +132,5 @@ fn what_s_wrong_in_the_files_is_kept() {
     let (catalog, problems) = read_all(&store);
     assert_eq!(catalog.len(), 1);
     assert_eq!(problems.len(), 1);
-    assert_eq!(problems[0].file, "broken.toml");
+    assert_eq!(problems[0].1.file, "broken.toml");
 }

@@ -65,6 +65,16 @@ exported = "{count, plural, one {# șablon exportat} few {# șabloane exportate}
 exchange_failed = "Șabloanele nu s-au putut muta: {why}"
 drop_title = "Importă aceste șabloane"
 drop_detail = "În șabloanele tale globale; ești întrebat de abrevierile pe care le ai deja"
+settings_title = "Șabloane de cod"
+settings_detail = "O abreviere și Tab pun un șablon, cu locuri pentru cursor"
+on_tab = "Tab pune șabloane"
+on_tab_detail = "O abreviere înaintea cursorului și Tab: șablonul ei"
+in_completion = "În lista de completare"
+in_completion_detail = "Șabloanele oferite printre sugestii cât scrii"
+built_in = "Șabloanele limbajelor"
+built_in_detail = "Cele aduse de modulele limbajelor, pe lângă ale tale"
+settings_open = "Șabloane de cod…"
+settings_open_detail = "Ale tale, ale proiectului și ale limbajelor: făcute, schimbate, exportate"
 
 [command]
 code_templates = "Șabloane de cod…"

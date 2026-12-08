@@ -46,6 +46,7 @@ Every method has a default but `paint`. The ones most views implement:
 | `poll`, `is_loading`, `is_animating`, `frame_deadline` | none | work coming back, frames only while something moves |
 | `take_action`, `take_notifications` | none | what it asks for on its own; toasts |
 | `memento`, `restorable` | none | kept between sessions |
+| `takes_files(&[PathBuf])` / `files_dropped(Vec<PathBuf>)` | `None` / nothing | files dragged from the system over its tab: `takes_files` says, from memory only (a name, an extension), whether it takes them and how the drop's card reads (`FilesTaken { icon, title, lines }`); `None` leaves them to the app (opened as tabs). The drop is handed to `files_dropped`, which reads them on a worker, never on the click |
 | `modal_width`, `modal_height`, `modal_buttons`, `draws_footer`, `key_hints`, `modal_closable`, `modal_status` | the frame's | in a modal: its size, its footer's buttons and keys, closing off while work runs |
 | `tab_icon`, `live_title`, `subtitle`, `crumbs`, `accent` | the file's | its tab |
 | `memory()` | 0 | what it holds (RAM, GPU), for the Task Manager |

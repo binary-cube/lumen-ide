@@ -280,44 +280,11 @@ pub fn of(id: ProjectId) -> Option<Arc<Templates>> {
     OPEN.locked().iter().filter_map(Weak::upgrade).find(|t| t.project == id)
 }
 
-/// The config folder's watcher, while a project is open: the projects that hold it.
-struct UserWatch {
-    _watcher: Box<dyn workspace::FileWatcher>,
-    holders: usize,
-}
-
-// process-wide: one watcher of the user's config folder, while some project holds it.
-static USER_WATCH: Mutex<Option<UserWatch>> = Mutex::new(None);
-
-/// The config folder `dir` watched (once, for every project): what changes there is read
-/// again by every open project. The watch ends when the last subscription returned goes.
+/// The config folder `dir` watched (once for the whole process, shared with whoever else
+/// follows it): what changes there is read again by every open project. The watch ends when
+/// the last subscription returned goes.
 pub fn watch_user_dir(dir: &Path) -> Option<Subscription> {
-    if !dir.is_dir() {
-        return None;
-    }
-    let mut watch = USER_WATCH.locked();
-    if watch.is_none() {
-        let wake: Arc<dyn Fn() + Send + Sync> = Arc::new(reload_all);
-        let watcher = <fs_local::LocalWatching as workspace::FileWatching>::watch(
-            &fs_local::LocalWatching,
-            dir,
-            workspace::WatchedDirs::default(),
-            wake,
-        )?;
-        *watch = Some(UserWatch { _watcher: watcher, holders: 0 });
-    }
-    if let Some(w) = watch.as_mut() {
-        w.holders += 1;
-    }
-    Some(Subscription::on_end(|| {
-        let mut watch = USER_WATCH.locked();
-        if let Some(w) = watch.as_mut() {
-            w.holders = w.holders.saturating_sub(1);
-            if w.holders == 0 {
-                *watch = None;
-            }
-        }
-    }))
+    fs_local::folder_watch::watch_folder(dir, Arc::new(reload_all))
 }
 
 #[cfg(test)]

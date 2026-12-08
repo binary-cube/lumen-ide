@@ -16,8 +16,8 @@ pub struct TemplatesModel {
     store: Arc<dyn TemplateStore>,
     /// The global ones and the project's, resolved (the built-in ones are the load's).
     pub catalog: Tracked<Arc<Catalog>>,
-    /// What's wrong in their files, as last read.
-    pub problems: Tracked<Arc<Vec<FileProblem>>>,
+    /// What's wrong in their files (by the place they're in), as last read.
+    pub problems: Tracked<Arc<Vec<(Scope, FileProblem)>>>,
     /// Readings asked (each change asks one more: tracked, so its effects run) and the one
     /// last come.
     asked: Tracked<u64>,
@@ -41,7 +41,7 @@ pub enum TemplatesMessage {
     /// Their files may have changed: read them again.
     Stale,
     /// A reading came (its number; `None`: it fell, nothing changes).
-    Read(u64, Option<(Catalog, Vec<FileProblem>)>),
+    Read(u64, Option<(Catalog, Vec<(Scope, FileProblem)>)>),
 }
 
 impl TemplatesModel {
@@ -95,16 +95,16 @@ impl Model for TemplatesModel {
     }
 }
 
-/// The global templates and the project's, resolved, and what's wrong in their files.
-pub fn read_all(store: &dyn TemplateStore) -> (Catalog, Vec<FileProblem>) {
+/// The global templates and the project's, resolved, and what's wrong in their files (by
+/// the place they're in).
+pub fn read_all(store: &dyn TemplateStore) -> (Catalog, Vec<(Scope, FileProblem)>) {
     let mut templates = Vec::new();
     let mut problems = Vec::new();
     for scope in [Scope::Global, Scope::Project] {
         let (files, unread) = store.files(scope);
         let (read, wrong) = read_scope(scope, &files);
         templates.extend(read);
-        problems.extend(unread);
-        problems.extend(wrong);
+        problems.extend(unread.into_iter().chain(wrong).map(|p| (scope, p)));
     }
     (Catalog::new(templates), problems)
 }

@@ -343,6 +343,39 @@ fn the_class_body_s_templates_are_put_in_a_real_class() {
     }
 }
 
+/// With the templates' module taken out, Tab does what it did without it: an abbreviation
+/// stays as written and Tab goes on to the editor (nothing is put in its place).
+#[test]
+fn without_the_templates_module_tab_does_what_it_did() {
+    let scratch = kernel::Scratch::new("templates-module-out");
+    let dir = crate::workbench::canonical(&scratch);
+    let file = dir.join("Report.php");
+    let code = "<?php\n\nclass Report\n{\n    \n}\n";
+    std::fs::write(&file, code).unwrap();
+    let selection = extensions::ModuleSelection {
+        disabled: vec!["editing.code-templates".into()],
+        ..Default::default()
+    };
+    let (support, _) = crate::modules::load(&selection);
+    let mut wb = Workbench::new(Arc::new(support), Ports::local());
+    wb.keep(scratch);
+    wb.forget_projects();
+    wb.resize(PhysicalSize::new(1200, 800), 1.0);
+    wb.open_project(&dir).unwrap();
+    wb.open_file(&file).unwrap();
+    let mut text = TextSystem::new();
+    wb.paint(&mut text, &mut Scene::default());
+    let line = 4;
+    let at = wb.tabs[wb.active].doc.buffer().line_end(line);
+    wb.edit(&mut text, |doc| {
+        commands::click(doc, (at, false, false));
+        commands::insert_text(doc, "pubf");
+    });
+    wb.edit_key(&mut text, EditKey::Tab { shift: false });
+    let buffer = wb.tabs[wb.active].doc.buffer();
+    let put = buffer.slice(buffer.line_start(line)..buffer.line_end(line));
+    assert!(put.contains("pubf") && !put.contains("function"), "{put}");
+}
 /// A word typed that's both a suggestion and a template (the keyword `foreach`): Tab on the
 /// list puts the template (accepting the keyword would write nothing new); a suggestion that
 /// adds something is still taken.
