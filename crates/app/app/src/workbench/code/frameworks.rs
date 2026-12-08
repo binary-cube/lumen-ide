@@ -462,6 +462,16 @@ impl Workbench {
         self.support.settings.iter().find(|c| c.id() == block)?.command(action)
     }
 
+    /// A block's button whose command opens something behind the settings (a window as a
+    /// tab): the settings closed first, so it's seen (a preview leaves them open). Every way
+    /// a button's command runs passes here.
+    pub fn settings_leave_for(&mut self, block: &str, action: &'static str) {
+        let leaves = self.support.settings.iter().find(|c| c.id() == block);
+        if leaves.is_some_and(|c| c.command(action).is_some() && c.command_leaves(action)) {
+            self.close_settings();
+        }
+    }
+
     /// A module block's button: what it asks first, then what it does on "yes" (the
     /// settings show the outcome).
     pub fn settings_press(&mut self, block: &str, action: &'static str) {
@@ -472,9 +482,7 @@ impl Workbench {
         // A button running a command: a preview over the settings, which stay open; what
         // opens behind them (a window as a tab) closes them first.
         if let Some(command) = contribution.command(action) {
-            if contribution.command_leaves(action) {
-                self.close_settings();
-            }
+            self.settings_leave_for(block, action);
             self.run_command(command);
             return;
         }

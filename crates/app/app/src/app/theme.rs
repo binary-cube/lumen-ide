@@ -103,8 +103,12 @@ impl EditorApp {
             }
             SettingsAction::Press { block, action } => {
                 match self.workbench.settings_command(block, action) {
-                    // A button running a command: the app's own too (the settings stay open).
-                    Some(id) => self.settings_command(id),
+                    // A button running a command: the app's own too (the settings stay open,
+                    // unless it opens something behind them).
+                    Some(id) => {
+                        self.workbench.settings_leave_for(block, action);
+                        self.settings_command(id);
+                    }
                     None => self.workbench.settings_press(block, action),
                 }
                 false

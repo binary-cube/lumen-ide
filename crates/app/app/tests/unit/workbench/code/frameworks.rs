@@ -271,7 +271,13 @@ fn a_button_opening_a_tab_closes_the_settings() {
         let mut wb = Workbench::new(Arc::new(support), Ports::local());
         wb.forget_projects();
         wb.open_settings(ui_workbench::SettingsModel::default());
-        wb.settings_press("test-opening", "open");
+        // As the app runs a button's command (`settings_command`, then the command).
+        assert!(wb.settings_command("test-opening", "open").is_some());
+        wb.settings_leave_for("test-opening", "open");
         assert_eq!(wb.settings.is_open(), !leaves, "leaves: {leaves}");
+        // And through a press, for a host that hands the button to the workbench.
+        wb.open_settings(ui_workbench::SettingsModel::default());
+        wb.settings_press("test-opening", "open");
+        assert_eq!(wb.settings.is_open(), !leaves, "pressed, leaves: {leaves}");
     }
 }

@@ -233,6 +233,10 @@ fn a_template_s_languages_are_chosen_among_the_loaded_ones() {
     assert_eq!(choices, expected, "PHP's code in a Blade file isn't offered");
     view.open_languages();
     assert!(view.languages.is_open());
+    assert!(
+        ui_components::Upkeep::is_animating(&view),
+        "the list appearing asks for frames (else it's drawn half until the mouse moves)"
+    );
     assert_eq!(view.controls.focused(), Some(LANGUAGES), "the list has the keys");
     for language in ["php", "css"] {
         view.toggle_language(language.to_owned());
