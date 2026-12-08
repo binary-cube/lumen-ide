@@ -59,6 +59,15 @@ pub(super) fn inserts() -> Vec<Item<Insert>> {
         .collect()
 }
 
+/// The room between the list's card and its rows' left (logical pixels).
+const ROWS_SIDE: f32 = 6.0;
+
+/// The scrollbar's lane on the rows' right (logical pixels): beside them, never over them.
+pub(super) const BAR_LANE: f32 = 12.0;
+
+/// The room under the last row, so it doesn't touch the card's edge (logical pixels).
+const ROWS_BOTTOM: f32 = 6.0;
+
 impl ManagerView {
     /// Draws the view (its [`ui_components::Viewer::paint`]).
     pub(super) fn paint_view(&mut self, ctx: ViewerPaint<'_>) {
@@ -193,9 +202,14 @@ impl ManagerView {
         }
         self.hits.push((plus, Hit::New));
         self.hits.push((import, Hit::Import));
+        // The rows from the field down, room left under the last one and on their right for
+        // the scrollbar's lane (it never covers them).
         let rows = Rect::new(
-            (area.min_x() + ds.px(6.0), field.max_y() + ds.px(GAP)),
-            (area.size.width - ds.px(12.0), area.max_y() - field.max_y() - ds.px(GAP)),
+            (area.min_x() + ds.px(ROWS_SIDE), field.max_y() + ds.px(GAP)),
+            (
+                area.size.width - ds.px(ROWS_SIDE + BAR_LANE),
+                (area.max_y() - field.max_y() - ds.px(GAP) - ds.px(ROWS_BOTTOM)).max(0.0),
+            ),
         );
         if self.store.model().reading() && self.rows.is_empty() {
             let reading = i18n::t("code_templates.reading");

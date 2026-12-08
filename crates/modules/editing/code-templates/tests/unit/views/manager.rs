@@ -135,6 +135,14 @@ fn the_templates_are_grouped_by_place_then_language() {
     assert!(!view.list.is_folded(&language("php")), "what's found shows");
 }
 
+/// The list's scrollbar in a lane of its own beside the rows, never over them.
+#[test]
+fn the_list_s_scrollbar_is_beside_its_rows() {
+    let store = Arc::new(FakeStore::default());
+    let (view, _) = manager(&store);
+    assert_eq!(view.list.list().look().bar_beside, Some(paint::BAR_LANE));
+}
+
 /// The separator beside the list dragged: the list as wide as where it was let go.
 #[test]
 fn the_list_s_separator_is_dragged_to_a_width() {

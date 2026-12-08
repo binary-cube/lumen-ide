@@ -196,6 +196,7 @@ impl ManagerView {
             rows: Rows::default(),
             list: TreeView::new(ui_components::list_view::ListLook {
                 aligned_details: true,
+                bar_beside: Some(paint::BAR_LANE),
                 ..ui_components::list_view::ListLook::default()
             }),
             searched: false,
