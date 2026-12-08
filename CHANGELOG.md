@@ -3,6 +3,50 @@
 What changed in each release of Lumen. The full notes of every release, with its downloads,
 are on the [releases page](https://github.com/binary-cube/lumen-ide/releases).
 
+## 1.0.0-beta.42 — 2026-12-08
+
+### New
+
+- **Notes.** A notes panel for each project: Markdown notes with a title, several pages,
+  folders, colors, labels and pins, and a search (`#label`, `color:red`, `is:pinned`). Notes
+  live in the project's own data folder and are read only while the panel is shown. A bar
+  over a note's page formats the text and inserts links to other pages.
+- **Attachments on notes.** Files pasted at the cursor are attached to the note, a pasted
+  image under a name that never overwrites another. Each note lists its attachments in the
+  panel: open one in a tab, show it in the file manager, or delete it to free space. Drag an
+  attachment or a note onto a page to put a link to it there; a caret shows where it goes
+  while you drag.
+- **⌘-click (Ctrl-click) on a Markdown link** opens the project file it points to.
+- **Provisional tabs.** A file clicked in the project tree opens in a provisional tab (its
+  title in italics), which the next file you browse reuses; a double click, Enter or an edit
+  keeps it. The arrow keys show the file under the row. The diagrams list, Folder Sizes,
+  a remote project's changed files, refactorings and Find Usages browse the same way.
+  Turn it off in Settings → Editor.
+- **Two new themes:** True Black (pure black surfaces) and Monochrome (light, greys only, code
+  told apart by weight and slant).
+- **HTTP client:** rename a request or a folder in place (F2), the `{{name.response…}}`
+  references to it following.
+- **Classes fold in the Structure outline**, and its folds slide smoothly.
+
+### Fixed
+
+- **Typing in a field never triggers a shortcut.** A letter typed in a search or a name
+  field (the notes' or the project's search, any panel's) goes into the field, never to the
+  view beside it (an image's `b` no longer changes its background).
+- **A crash while typing in the welcome screen's filter** is fixed, in every list.
+- **Pasting no longer waits a second to show** (macOS).
+- **Sessions reopen without blocking**: each tab takes its place at once and its file is read
+  in the background.
+- **Very long lines** (minified files) are shown whole, read in pieces as you scroll.
+- **A large file shortened by another program** (an emptied log) no longer stops the app.
+- **Database consoles** open tables on the console's database (Go to Definition, Open Table).
+- **The bottom window taking the whole height** no longer has side panels drawn over it.
+- Letters typed on a bottom view's rows go to that view, not to the file above; Space works
+  in tabs that take the whole keyboard; the tooltip's arrow is sharp at every scale; the
+  divider under a table's chart can be seen and dragged.
+- Every list and tree in the app now shares one component: the same keys, hover, folds and
+  scrolling everywhere.
+
 ## 1.0.0-beta.41 — 2026-12-05
 
 ### Fixed
