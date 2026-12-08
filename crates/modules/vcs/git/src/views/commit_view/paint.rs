@@ -184,6 +184,7 @@ impl CommitView {
             placeholder: &t("git.message_placeholder"),
             focused: self.keys() == Keys::Message,
             subject_limit: Some(72),
+            marks: &[],
         };
         self.message.paint(&mut ScenePen { scene, text, icons, ds }, field, spec);
         self.hits.push((field, Hit::Message));

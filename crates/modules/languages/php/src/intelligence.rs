@@ -173,6 +173,10 @@ impl LanguageIntelligence for PhpIntelligence {
         LANGUAGE
     }
 
+    fn template_context(&self, text: &str, offset: usize) -> Option<&'static str> {
+        crate::templates::context(text, offset)
+    }
+
     fn extensions(&self) -> &[&'static str] {
         &["php", "phtml", "inc"]
     }

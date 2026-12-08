@@ -36,8 +36,10 @@ pub struct LanguageSupport {
     pub file_icon_sets: Vec<Arc<dyn icons::FileIconSet>>,
     /// Language intelligence (symbols, completion, definitions).
     pub intelligence: Vec<Arc<dyn LanguageIntelligence>>,
-    /// Tab expansions (e.g. Emmet in HTML).
+    /// Tab expansions (e.g. Emmet in HTML), the first asked first.
     pub expanders: Vec<Arc<dyn code_intelligence::Expander>>,
+    /// Suggestions the modules add to the completion list (a language's templates).
+    pub completion_sources: Vec<Arc<dyn code_intelligence::CompletionSource>>,
     /// What the modules answer each other.
     pub answers: Arc<workbench_model::AnswerBook>,
     /// File viewers (images, Markdown preview…).
@@ -447,7 +449,8 @@ pub fn load(selection: &ModuleSelection) -> (LanguageSupport, Vec<ModuleReport>)
         answers,
         viewers,
         toolbars: contributions.take(),
-        expanders: contributions.take(),
+        expanders: by_priority(contributions.take()),
+        completion_sources: contributions.take(),
         tools,
         colors: contributions.take(),
         frameworks: contributions.take(),
@@ -582,3 +585,11 @@ pub fn selection_from_settings() -> ModuleSelection {
 #[cfg(test)]
 #[path = "../tests/unit/modules.rs"]
 mod tests;
+
+/// The expanders, the first asked first (a higher priority; the load's order among equals).
+fn by_priority(
+    mut expanders: Vec<Arc<dyn code_intelligence::Expander>>,
+) -> Vec<Arc<dyn code_intelligence::Expander>> {
+    expanders.sort_by_key(|e| std::cmp::Reverse(e.priority()));
+    expanders
+}

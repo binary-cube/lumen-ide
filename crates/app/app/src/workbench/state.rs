@@ -105,6 +105,14 @@ impl TabViewer {
     }
 }
 
+/// What a tab's whole text was made from: its document, that one's version and length.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct TextKey {
+    pub(super) doc: DocumentId,
+    pub(super) version: u64,
+    pub(super) len: usize,
+}
+
 /// Something flagged in the text: an error (red squiggle) or a warning (struck through).
 #[derive(Debug, Clone)]
 pub(super) struct Mark {
@@ -194,7 +202,7 @@ pub(super) struct Tab {
     pub(super) marks_generation: u64,
     /// The whole text as one string, for the document version it was made from: the
     /// language services that need it share one copy per version (not one per call).
-    pub(super) text: std::cell::RefCell<Option<(u64, Arc<str>)>>,
+    pub(super) text: std::cell::RefCell<Option<(TextKey, Arc<str>)>>,
     /// The syntax colors of an area slightly larger than the visible one, and what for
     /// (the document version, the parse number, the theme generation): they aren't recomputed
     /// on redraws without changes (cursor, hover, animations) or on small scrolls.
@@ -207,6 +215,8 @@ pub(super) struct Tab {
     pub(super) insight: code::insight::TabInsight,
     /// What the modules hide in it (a `.env` file's secrets).
     pub(super) concealed: code::concealed::TabConcealed,
+    /// A snippet's places Tab goes through, while it does.
+    pub(super) tab_stops: Option<editor::tab_stops::Session>,
 }
 
 /// The function that wakes the event loop (after background indexing).

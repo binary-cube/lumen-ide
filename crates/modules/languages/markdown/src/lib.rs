@@ -47,6 +47,12 @@ impl Module for MarkdownModule {
         ctx.contribute::<Arc<dyn code_intelligence::LanguageIntelligence>>(Arc::new(
             intelligence::MarkdownIntelligence,
         ));
+        // Its built-in code templates, as data (applied, if that module is on, by whoever
+        // applies templates).
+        ctx.contribute(TEMPLATES);
+        for language in TEMPLATE_LANGUAGES {
+            ctx.contribute(language);
+        }
         Ok(())
     }
 }
@@ -92,6 +98,30 @@ pub fn inline_grammar() -> Grammar {
         own_errors: false,
     }
 }
+
+/// Its built-in code templates, the one way they reach whoever applies templates (as data,
+/// contributed).
+pub(crate) const TEMPLATES: code_intelligence::templates::TemplatePack =
+    code_intelligence::templates::TemplatePack {
+        module: "lang.markdown",
+        toml: include_str!("../data/templates.toml"),
+    };
+
+/// Whose templates its languages take too (they name no places of their own).
+pub(crate) const TEMPLATE_LANGUAGES: [code_intelligence::templates::TemplateLanguage; 2] = [
+    code_intelligence::templates::TemplateLanguage {
+        language: "markdown",
+        sample: "notes.md",
+        contexts: &[],
+        parents: &[],
+    },
+    code_intelligence::templates::TemplateLanguage {
+        language: "markdown_inline",
+        sample: "notes.md",
+        contexts: &[],
+        parents: &["markdown"],
+    },
+];
 
 #[cfg(test)]
 #[path = "../tests/unit/lib.rs"]

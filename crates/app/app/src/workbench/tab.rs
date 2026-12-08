@@ -80,22 +80,30 @@ impl Tab {
     /// The text, copied: from the cache when it's current (no rope walk), else from the
     /// buffer without keeping it (a tab not shown holds no extra copy).
     pub(super) fn text_copy(&self) -> String {
-        let version = self.doc.version();
-        match self.text.borrow().as_ref().filter(|(v, _)| *v == version) {
+        let key = self.text_key();
+        match self.text.borrow().as_ref().filter(|(k, _)| *k == key) {
             Some((_, text)) => text.to_string(),
             None => self.doc.buffer().text(),
         }
     }
 
+    /// Its whole text, made once per document and version: a document put in the tab's
+    /// place (a session's empty place filled with the file read) starts its versions again,
+    /// so the key holds the document and the length too.
     pub(super) fn text(&self) -> Arc<str> {
-        let version = self.doc.version();
+        let key = self.text_key();
         let mut cached = self.text.borrow_mut();
-        if let Some((_, text)) = cached.as_ref().filter(|(v, _)| *v == version) {
+        if let Some((_, text)) = cached.as_ref().filter(|(k, _)| *k == key) {
             return Arc::clone(text);
         }
         let text: Arc<str> = Arc::from(self.doc.buffer().text());
-        *cached = Some((version, Arc::clone(&text)));
+        *cached = Some((key, Arc::clone(&text)));
         text
+    }
+
+    /// What its whole text is made from now.
+    fn text_key(&self) -> TextKey {
+        TextKey { doc: self.doc.id(), version: self.doc.version(), len: self.doc.buffer().len() }
     }
 
     pub(super) fn new(
@@ -140,6 +148,7 @@ impl Tab {
             selection_steps: code::smart_select::SelectionSteps::default(),
             insight: code::insight::TabInsight::default(),
             concealed: code::concealed::TabConcealed::default(),
+            tab_stops: None,
         }
     }
 

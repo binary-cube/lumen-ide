@@ -22,3 +22,13 @@ fn queries_compile_and_templates_parse() {
     let tree = parser.parse(src, None).expect("parsed");
     assert!(!tree.root_node().has_error(), "{}", tree.root_node().to_sexp());
 }
+
+#[test]
+fn its_templates_are_read_whole() {
+    use extensions::Checked;
+    assert_eq!(super::TEMPLATES.check(), Ok(()));
+    let templates = super::TEMPLATES.templates();
+    assert!(!templates.is_empty());
+    assert!(templates.iter().all(|t| t.languages == ["twig"]));
+    assert!(super::TEMPLATE_LANGUAGES.iter().all(|l| l.check().is_ok()));
+}

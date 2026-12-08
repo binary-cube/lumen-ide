@@ -71,6 +71,7 @@ impl RequestEditor {
                 placeholder: "name=value",
                 focused: focus == Some(Focus::Area(Area::Bulk)),
                 subject_limit: None,
+                marks: &[],
             };
             bulk.paint(&mut ScenePen { scene, text, icons, ds }, area, spec);
             scene.push_layer(Some(b));
@@ -190,6 +191,7 @@ impl RequestEditor {
                         placeholder: "query { … }",
                         focused: focus == Some(Focus::Area(Area::Body)),
                         subject_limit: None,
+                        marks: &[],
                     },
                 );
                 form.variables.paint(
@@ -199,6 +201,7 @@ impl RequestEditor {
                         placeholder: "{ \"variables\": … }",
                         focused: focus == Some(Focus::Area(Area::Variables)),
                         subject_limit: None,
+                        marks: &[],
                     },
                 );
                 scene.push_layer(Some(b));
@@ -212,6 +215,7 @@ impl RequestEditor {
                         placeholder: &t("http.body_placeholder"),
                         focused: focus == Some(Focus::Area(Area::Body)),
                         subject_limit: None,
+                        marks: &[],
                     },
                 );
                 scene.push_layer(Some(b));
@@ -323,6 +327,7 @@ impl RequestEditor {
                 placeholder: "request.variables.set(\"id\", 1);",
                 focused: focus == Some(Focus::Area(Area::Pre)),
                 subject_limit: None,
+                marks: &[],
             },
         );
         form.post.paint(
@@ -332,6 +337,7 @@ impl RequestEditor {
                 placeholder: "client.test(\"ok\", () => client.assert(response.status === 200));",
                 focused: focus == Some(Focus::Area(Area::Post)),
                 subject_limit: None,
+                marks: &[],
             },
         );
         scene.push_layer(Some(b));
@@ -454,6 +460,7 @@ impl RequestEditor {
                     placeholder: &t("http.docs_placeholder"),
                     focused: focus == Some(Focus::Area(Area::Docs)),
                     subject_limit: None,
+                    marks: &[],
                 },
             );
             scene.push_layer(Some(b));

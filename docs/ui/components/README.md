@@ -53,6 +53,7 @@ interaction, accessibility, cost, example, don't). Start from [the guide](../REA
 - [tooltip](tooltip.md)
 - [badges](badges.md)
 - [text](text.md)
+- [template-preview](template-preview.md)
 - [scroll-hints](scroll-hints.md)
 
 ## Structure and surfaces

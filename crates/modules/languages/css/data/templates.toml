@@ -1,0 +1,76 @@
+# The CSS module's built-in code templates (SCSS takes them too): an abbreviation written in a
+# style sheet, then Tab. The body's syntax: `$1`, `${1:text}` places Tab goes through,
+# `${1|a,b|}` a choice, `$0` where the cursor stays; a tab at a line's start is the file's
+# indentation. `context` limits one to a place: `top` (rules, at-rules), `declaration` (in a
+# rule).
+
+[[template]]
+abbreviations = ["media"]
+description = "Media query"
+languages = ["css"]
+body = '''
+@media (${1|max-width,min-width|}: ${2:768px}) {
+	$0
+}'''
+
+[[template]]
+abbreviations = ["kf"]
+description = "Key frames"
+languages = ["css"]
+context = "top"
+body = '''
+@keyframes ${1:name} {
+	from {
+		$2
+	}
+	to {
+		$0
+	}
+}'''
+
+[[template]]
+abbreviations = ["ff"]
+description = "Font face"
+languages = ["css"]
+context = "top"
+body = '''
+@font-face {
+	font-family: "${1:Name}";
+	src: url("${2:font.woff2}") format("woff2");
+	font-display: swap;
+}$0'''
+
+[[template]]
+abbreviations = ["flex"]
+description = "Flex layout"
+languages = ["css"]
+context = "declaration"
+body = '''
+display: flex;
+justify-content: ${1|center,flex-start,flex-end,space-between,space-around|};
+align-items: ${2|center,flex-start,flex-end,stretch,baseline|};$0'''
+
+[[template]]
+abbreviations = ["grid"]
+description = "Grid layout"
+languages = ["css"]
+context = "declaration"
+body = '''
+display: grid;
+grid-template-columns: repeat(${1:3}, 1fr);
+gap: ${2:1rem};$0'''
+
+[[template]]
+abbreviations = ["center"]
+description = "Center the content"
+languages = ["css"]
+context = "declaration"
+body = '''
+display: grid;
+place-items: center;$0'''
+
+[[template]]
+abbreviations = ["var"]
+description = "Custom property's value"
+languages = ["css"]
+body = '''var(--$1)$0'''

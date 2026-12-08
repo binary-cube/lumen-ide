@@ -449,6 +449,7 @@ dependencies = [
  "canvas",
  "code-intelligence",
  "code-quality",
+ "code-templates",
  "colors",
  "command-model",
  "compare",
@@ -1424,6 +1425,7 @@ dependencies = [
  "serde",
  "serde_json",
  "smallvec",
+ "snippet-syntax",
  "toml 1.1.8+spec-1.1.0",
 ]
 
@@ -1431,6 +1433,49 @@ dependencies = [
 name = "code-quality"
 version = "0.0.0"
 dependencies = [
+ "kernel",
+]
+
+[[package]]
+name = "code-templates"
+version = "0.0.0"
+dependencies = [
+ "chrono",
+ "code-intelligence",
+ "code-templates-domain",
+ "code-templates-infra",
+ "command-model",
+ "document",
+ "extensions",
+ "i18n",
+ "icons",
+ "kernel",
+ "reactive",
+ "render-api",
+ "snippet-syntax",
+ "storage",
+ "text-layout",
+ "ui-components",
+ "ui-kit",
+ "workbench-model",
+ "workspace",
+]
+
+[[package]]
+name = "code-templates-domain"
+version = "0.0.0"
+dependencies = [
+ "code-intelligence",
+ "snippet-syntax",
+]
+
+[[package]]
+name = "code-templates-infra"
+version = "0.0.0"
+dependencies = [
+ "code-intelligence",
+ "code-templates-domain",
+ "files",
  "kernel",
 ]
 
@@ -1919,6 +1964,7 @@ name = "data-extractors-infra"
 version = "0.0.0"
 dependencies = [
  "data-extractors-domain",
+ "files",
 ]
 
 [[package]]
@@ -5814,6 +5860,7 @@ dependencies = [
  "lang-html-infra",
  "languages",
  "markup",
+ "snippet-syntax",
  "stylesheet",
  "syntax-ts",
  "tree-sitter-html",
@@ -6007,6 +6054,7 @@ dependencies = [
 name = "lang-scss"
 version = "0.0.0"
 dependencies = [
+ "code-intelligence",
  "extensions",
  "kernel",
  "lang-scss-domain",
@@ -6492,6 +6540,7 @@ dependencies = [
  "ring",
  "serde",
  "serde_json",
+ "snippet-syntax",
  "sysinfo",
  "toml 1.1.8+spec-1.1.0",
  "tracing",
@@ -9822,6 +9871,10 @@ name = "smol_str"
 version = "0.3.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4aaa7368fcf4852a4c2dd92df0cace6a71f2091ca0a23391ce7f3a31833f1523"
+
+[[package]]
+name = "snippet-syntax"
+version = "0.0.0"
 
 [[package]]
 name = "socket2"

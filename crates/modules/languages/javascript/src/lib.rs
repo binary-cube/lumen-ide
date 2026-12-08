@@ -13,6 +13,7 @@ mod hover;
 mod intelligence;
 mod quality;
 mod signature;
+mod templates;
 mod unused;
 
 use extensions::{Module, ModuleContext, ModuleError, ModuleId, ModuleManifest};
@@ -159,6 +160,12 @@ impl Module for JavaScriptModule {
         }
         // Its language server, as data (started, if chosen, by the language servers' module).
         ctx.contribute(SERVERS);
+        // Its built-in code templates and its languages' places for them, as data (applied,
+        // if that module is on, by whoever applies templates).
+        ctx.contribute(templates::PACK);
+        for language in templates::LANGUAGES {
+            ctx.contribute(language);
+        }
         Ok(())
     }
 }

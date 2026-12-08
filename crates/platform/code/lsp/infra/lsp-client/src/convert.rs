@@ -135,8 +135,11 @@ fn completion_item(
         None => (text("textEditText").or_else(|| text("insertText")), default_range),
     };
     let raw = raw.unwrap_or(&label);
-    let (insert, cursor) =
-        if format == Some(2) { snippet::expand(raw) } else { (raw.to_owned(), raw.len()) };
+    let (insert, cursor, places) = if format == Some(2) {
+        snippet::expand_with_places(raw)
+    } else {
+        (raw.to_owned(), raw.len(), code_intelligence::Places::default())
+    };
     let cursor_back = insert[cursor..].chars().count();
     let details = item.get("labelDetails");
     let detail = text("detail")
@@ -163,6 +166,7 @@ fn completion_item(
             replace,
             edits,
             resolve: Some(index as u64),
+            places,
             label,
             ..CompletionItem::default()
         },

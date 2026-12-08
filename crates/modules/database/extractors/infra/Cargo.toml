@@ -10,6 +10,7 @@ doctest = false
 
 [dependencies]
 data-extractors-domain.workspace = true
+files.workspace = true
 
 [lints]
 workspace = true

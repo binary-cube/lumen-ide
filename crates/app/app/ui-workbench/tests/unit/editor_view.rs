@@ -98,6 +98,7 @@ fn plain(folds: &Folds) -> Decorations<'_> {
         bulb: None,
         lenses: &[],
         concealed: &[],
+        places: &[],
     }
 }
 

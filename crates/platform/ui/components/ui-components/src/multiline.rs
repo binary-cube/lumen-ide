@@ -18,6 +18,9 @@ use ui_kit::draw_text;
 use crate::EdgeScrollbar;
 use crate::ds::{self, Ctx, radius};
 
+mod layout;
+use layout::untabbed;
+
 /// A state to go back to.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Snapshot {
@@ -57,7 +60,16 @@ pub struct MultilineField {
     line_h: f32,
     /// The caret must come into view at the next paint.
     reveal: bool,
+    /// Code (the extension of its language): the code font, colored by its words, a tab
+    /// drawn as [`TAB_SPACES`] spaces; `None`: prose.
+    code: Option<String>,
 }
+
+/// A tab's width in code, in spaces.
+const TAB_SPACES: usize = 4;
+/// A mark's fill and edge (the accent's alpha).
+const MARK_FILL: f32 = 0.14;
+const MARK_EDGE: f32 = 0.55;
 
 /// What the field shows besides its text.
 #[derive(Debug, Clone, Copy)]
@@ -67,12 +79,14 @@ pub struct MultilineSpec<'a> {
     /// The first line's length past which a hint shows (`72`: a commit's subject); `None`:
     /// no hint.
     pub subject_limit: Option<usize>,
+    /// Parts of the text outlined in the accent (a template's places).
+    pub marks: &'a [Range<usize>],
 }
 
 impl<'a> MultilineSpec<'a> {
     /// A field showing `placeholder` while empty, without the focus, no hint.
     pub fn new(placeholder: &'a str) -> Self {
-        Self { placeholder, focused: false, subject_limit: None }
+        Self { placeholder, focused: false, subject_limit: None, marks: &[] }
     }
 
     /// It has the keys: the caret and the lit border.
@@ -83,6 +97,11 @@ impl<'a> MultilineSpec<'a> {
     /// The first line's length past which its hint shows (a commit's subject).
     pub fn subject_limit(self, limit: usize) -> Self {
         Self { subject_limit: Some(limit), ..self }
+    }
+
+    /// Parts of the text outlined (a template's places).
+    pub fn marks(self, marks: &'a [Range<usize>]) -> Self {
+        Self { marks, ..self }
     }
 }
 
@@ -95,6 +114,23 @@ impl MultilineField {
 
     pub fn text(&self) -> &str {
         &self.text
+    }
+
+    /// It holds code of the language of files with `extension` (the code font, its words
+    /// colored, tabs as spaces); `None`: prose (the default).
+    pub fn set_code(&mut self, extension: Option<&str>) {
+        if self.code.as_deref() != extension {
+            self.code = extension.map(str::to_owned);
+            self.laid_out = None;
+        }
+    }
+
+    /// The font it's drawn in.
+    fn font(&self, ds: &Ctx<'_>) -> Font {
+        match self.code {
+            Some(_) => Font::new(ds.palette.code_font.clone(), ds.px(ds.palette.code_font_size)),
+            None => ds.ui_font(0.0),
+        }
     }
 
     /// Its whole text replaced (the history starts over).
@@ -422,76 +458,6 @@ impl MultilineField {
         self.bar.next_frame()
     }
 
-    fn layout_key(&self, width: f32) -> (u64, u32) {
-        use std::hash::{Hash, Hasher};
-        let mut h = std::collections::hash_map::DefaultHasher::new();
-        self.text.hash(&mut h);
-        (h.finish(), width.to_bits())
-    }
-
-    /// Lays the text out at `width` (wrapped at words; a word longer than a line cut): its
-    /// visual lines and where each character sits. Only when the text or the width changed.
-    fn layout(&mut self, text: &mut TextSystem, font: &Font, width: f32) {
-        let key = self.layout_key(width);
-        if self.laid_out == Some(key) {
-            return;
-        }
-        self.laid_out = Some(key);
-        self.lines.clear();
-        self.stops.clear();
-        let full = self.text.clone();
-        let mut start = 0;
-        for paragraph in full.split('\n') {
-            let end = start + paragraph.len();
-            let shaped = text.shape_line(paragraph, font);
-            let x_at = |i: usize| shaped.x_at(i - start);
-            let mut line_start = start;
-            let mut last_space: Option<usize> = None;
-            let bounds: Vec<usize> = paragraph
-                .char_indices()
-                .map(|(i, _)| start + i)
-                .chain(std::iter::once(end))
-                .collect();
-            let mut k = 0;
-            while k < bounds.len() {
-                let at = bounds[k];
-                let over = x_at(at) - x_at(line_start) > width && at > line_start;
-                if over {
-                    // Break after the last space on the line, or before this character.
-                    let cut = match last_space {
-                        Some(s) if s > line_start => s,
-                        // A word longer than the line: cut before this character (a
-                        // character wider than the line: alone on its line).
-                        _ if bounds[k - 1] > line_start => bounds[k - 1],
-                        _ => at,
-                    };
-                    self.push_line(line_start..cut, &bounds, &x_at);
-                    line_start = cut;
-                    last_space = None;
-                    k = bounds.iter().position(|&b| b >= cut).unwrap_or(k);
-                    continue;
-                }
-                if at < end && full[at..].starts_with(' ') {
-                    last_space = Some(at + 1);
-                }
-                k += 1;
-            }
-            self.push_line(line_start..end, &bounds, &x_at);
-            start = end + 1;
-        }
-    }
-
-    fn push_line(&mut self, range: Range<usize>, bounds: &[usize], x_at: &dyn Fn(usize) -> f32) {
-        let x0 = x_at(range.start);
-        let stops = bounds
-            .iter()
-            .filter(|&&b| b >= range.start && b <= range.end)
-            .map(|&b| (b, x_at(b) - x0))
-            .collect();
-        self.lines.push(range);
-        self.stops.push(stops);
-    }
-
     /// How tall it is for `width` (the field's outer width): between `min` and `max` lines
     /// of its text, with its padding.
     pub fn height(
@@ -500,7 +466,7 @@ impl MultilineField {
         width: f32,
         (min, max): (usize, usize),
     ) -> f32 {
-        let font = ds.ui_font(0.0);
+        let font = self.font(ds);
         let pad = ds.px(PAD);
         self.layout(text, &font, (width - pad * 2.0 - ds.px(LANE)).max(1.0));
         let line_h = ds.px(LINE_H);
@@ -530,7 +496,7 @@ impl MultilineField {
         });
         let p = ds.palette;
         let px = |v: f32| ds.px(v);
-        let font = ds.ui_font(0.0);
+        let font = self.font(ds);
         let pad = px(PAD);
         let line_h = px(LINE_H);
         self.line_h = line_h;
@@ -605,12 +571,46 @@ impl MultilineField {
                     p.selection,
                 ));
             }
+            // The marks on this line, under its text.
+            for mark in spec.marks {
+                if mark.start > range.end || mark.end < range.start {
+                    continue;
+                }
+                let xa = self.x_of(i, mark.start.max(range.start));
+                let xb = self.x_of(i, mark.end.min(range.end)).max(xa + px(2.0));
+                layer.quad(
+                    Quad::filled(
+                        Rect::new(
+                            ((area.min_x() + xa).round(), top + px(1.0)),
+                            ((xb - xa).round(), line_h - px(2.0)),
+                        ),
+                        p.accent.with_alpha(MARK_FILL),
+                    )
+                    .rounded(px(2.0))
+                    .bordered(ds.line(), p.accent.with_alpha(MARK_EDGE)),
+                );
+            }
             let line = &self.text[range.clone()];
-            let shaped = text.shape_line(line, &font);
-            draw_text(
-                layer,
-                (&shaped, (area.min_x(), ds::optical_baseline(top, line_h, &font)), p.text),
-            );
+            let baseline = ds::optical_baseline(top, line_h, &font);
+            match self.code.as_deref() {
+                Some(extension) => {
+                    let source = untabbed(line);
+                    let spec = crate::code_tokens::CodeLine {
+                        source: &source,
+                        extension,
+                        font: &font,
+                        x: area.min_x(),
+                        baseline,
+                        palette: p,
+                        max_x: area.max_x() + px(2.0),
+                    };
+                    crate::code_tokens::draw_code(layer, text, spec);
+                }
+                None => {
+                    let shaped = text.shape_line(line, &font);
+                    draw_text(layer, (&shaped, (area.min_x(), baseline), p.text));
+                }
+            }
             if spec.focused && i == caret_line {
                 let x = area.min_x() + self.x_of(i, self.cursor);
                 ui_kit::caret::paint(

@@ -183,7 +183,7 @@ impl DiagramView {
         e.field.paint(
             &mut ScenePen { scene, text, icons, ds },
             r,
-            MultilineSpec { placeholder: "", focused: true, subject_limit: None },
+            MultilineSpec { placeholder: "", focused: true, subject_limit: None, marks: &[] },
         );
     }
 }

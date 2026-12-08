@@ -290,6 +290,12 @@ fn push_matches(
             Rect::new((row.x0 + a, row.top + 1.0), ((z - a).max(2.0), layout.line_height - 2.0));
         rects.push((rect, palette.accent.with_alpha(0.13)));
     }
+    let first_place = deco.places.partition_point(|m| m.end < start);
+    for m in deco.places[first_place..].iter().take_while(|m| m.start <= end) {
+        let (a, z) = (x_of(m.start.max(start)), x_of(m.end.min(end)));
+        let rect = Rect::new((row.x0 + a, row.top), ((z - a).max(2.0), layout.line_height));
+        push_place(rects, (rect, palette.accent, row.scale));
+    }
     let first_match = deco.matches.partition_point(|m| m.end < start);
     for m in deco.matches[first_match..].iter().take_while(|m| m.start <= end) {
         let (a, z) = (x_of(m.start.max(start)), x_of(m.end.min(end)));
@@ -310,6 +316,18 @@ fn push_current_match(rects: &mut Vec<(Rect, Rgba)>, (rect, color, scale): (Rect
     let line = line.round();
     rects.push((rect, color.with_alpha(color.a.min(0.12))));
     let edge = color.with_alpha(1.0);
+    let (x, y, w, h) = (rect.min_x(), rect.min_y(), rect.size.width, rect.size.height);
+    rects.push((Rect::new((x, y), (w, line)), edge));
+    rects.push((Rect::new((x, y + h - line), (w, line)), edge));
+    rects.push((Rect::new((x, y), (line, h)), edge));
+    rects.push((Rect::new((x + w - line, y), (line, h)), edge));
+}
+
+/// A snippet's place still to fill: a faint fill and a thin outline in the accent.
+fn push_place(rects: &mut Vec<(Rect, Rgba)>, (rect, color, scale): (Rect, Rgba, f32)) {
+    let line = scale.round().max(1.0);
+    rects.push((rect, color.with_alpha(0.08)));
+    let edge = color.with_alpha(0.55);
     let (x, y, w, h) = (rect.min_x(), rect.min_y(), rect.size.width, rect.size.height);
     rects.push((Rect::new((x, y), (w, line)), edge));
     rects.push((Rect::new((x, y + h - line), (w, line)), edge));

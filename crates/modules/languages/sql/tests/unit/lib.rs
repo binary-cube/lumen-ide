@@ -195,3 +195,12 @@ fn the_format_rows_are_in_a_sql_file_s_menu() {
         items.iter().all(|i| i.section == comment_item().section && i.order > comment_item().order)
     );
 }
+
+#[test]
+fn its_templates_are_read_whole() {
+    use extensions::Checked;
+    assert_eq!(super::TEMPLATES.check(), Ok(()));
+    let templates = super::TEMPLATES.templates();
+    assert!(!templates.is_empty());
+    assert!(templates.iter().all(|t| t.languages == ["sql"]));
+}

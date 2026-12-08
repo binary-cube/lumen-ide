@@ -241,6 +241,13 @@ impl SyntaxSnapshot {
             .map_or(&self.layers[0].language, |l| &l.language)
     }
 
+    /// Where the language at `offset` is written around it: its layer's range holding it (an
+    /// embedded style sheet's), `None` for the document's own (the whole of it).
+    pub fn region_at(&self, offset: usize) -> Option<Range<usize>> {
+        let layer = self.layers.iter().filter(|l| l.contains(offset)).max_by_key(|l| l.depth)?;
+        layer.ranges.iter().find(|r| r.start <= offset && offset <= r.end).cloned()
+    }
+
     /// The ranges around `range` ("Extend Selection"), the smallest first: the nodes of
     /// the deepest layer holding it (an embedded script's), then its parent layers' (the
     /// page's), up to the whole document.

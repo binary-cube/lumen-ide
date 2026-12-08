@@ -45,6 +45,12 @@ impl Module for TwigModule {
         ctx.contribute::<Arc<dyn code_intelligence::DocumentAssist>>(Arc::new(
             assist::TwigAssist::default(),
         ));
+        // Its built-in code templates, as data (applied, if that module is on, by whoever
+        // applies templates).
+        ctx.contribute(TEMPLATES);
+        for language in TEMPLATE_LANGUAGES {
+            ctx.contribute(language);
+        }
         Ok(())
     }
 }
@@ -63,6 +69,23 @@ pub fn grammar() -> Grammar {
         own_errors: true,
     }
 }
+
+/// Its built-in code templates, the one way they reach whoever applies templates (as data,
+/// contributed).
+pub(crate) const TEMPLATES: code_intelligence::templates::TemplatePack =
+    code_intelligence::templates::TemplatePack {
+        module: "lang.twig",
+        toml: include_str!("../data/templates.toml"),
+    };
+
+/// Whose templates its languages take too (they name no places of their own).
+pub(crate) const TEMPLATE_LANGUAGES: [code_intelligence::templates::TemplateLanguage; 1] =
+    [code_intelligence::templates::TemplateLanguage {
+        language: "twig",
+        sample: "page.html.twig",
+        contexts: &[],
+        parents: &["html"],
+    }];
 
 #[cfg(test)]
 #[path = "../tests/unit/lib.rs"]

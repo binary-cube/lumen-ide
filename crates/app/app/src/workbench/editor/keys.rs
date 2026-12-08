@@ -161,6 +161,16 @@ impl Workbench {
                     self.completion.move_selection(8);
                     return true;
                 }
+                // Tab on a suggestion that writes only what's typed (a keyword named like a
+                // template): the template is put, as without the list.
+                EditKey::Tab { shift: false }
+                    if self.completion_adds_nothing() && self.expand_abbreviation(text) =>
+                {
+                    self.completion.close();
+                    self.completion_replace = None;
+                    self.dismiss_served_completion();
+                    return true;
+                }
                 EditKey::Enter { shift: false } | EditKey::Tab { shift: false } => {
                     return self.accept_completion(text);
                 }
@@ -182,6 +192,10 @@ impl Workbench {
         }
         if key == EditKey::Escape && self.param_hint.hide() {
             return true;
+        }
+        // A snippet's places: Tab goes through them before it expands or indents.
+        if let Some(used) = self.tab_stop_key(text, key) {
+            return used;
         }
         let page = self.tabs.get(self.active).map_or(10, |t| t.view.page_lines());
         // Lines wrapping: Home / End go to the row's start and end first (a second press,
@@ -337,43 +351,6 @@ impl Workbench {
             self.update_param_hint(false);
         }
         changed
-    }
-
-    /// Expands the abbreviation before the cursor (Emmet etc.), if the language at the cursor
-    /// has an expander and there really is an abbreviation there. `true` if it expanded.
-    pub(in crate::workbench) fn expand_abbreviation(&mut self, text: &mut TextSystem) -> bool {
-        let Some(tab) = self.tabs.get(self.active) else { return false };
-        let doc = &tab.doc;
-        let selection = doc.selections().primary();
-        if doc.selections().len() != 1 || !selection.is_empty() {
-            return false;
-        }
-        let head = selection.head;
-        let buffer = doc.buffer();
-        let line_start = buffer.line_start(buffer.line_of(head));
-        let line_before = buffer.slice(line_start..head);
-        // The language at the start of the line's text: the abbreviation just typed may not be in
-        // the last parse yet (e.g. HTML inside PHP, where PHP would show up at the cursor).
-        let at = line_start + (line_before.len() - line_before.trim_start().len());
-        let language = tab
-            .syntax
-            .snapshot()
-            .map_or_else(|| tab.syntax.language().clone(), |s| s.language_at(at.min(head)).clone());
-        let Some(expander) =
-            self.support.expanders.iter().find(|e| e.languages().contains(&language.as_str()))
-        else {
-            return false;
-        };
-        let indent: String = line_before.chars().take_while(|c| *c == ' ' || *c == '\t').collect();
-        let unit = doc.indent().unit();
-        let Some(expansion) = expander.expand(&line_before, &indent, &unit) else { return false };
-        let start = head - expansion.replace;
-        self.edit(text, |doc| {
-            commands::click(doc, (start, false, false));
-            commands::click(doc, (head, true, false));
-            commands::insert_text(doc, &expansion.text);
-            commands::click(doc, (start + expansion.cursor, false, false));
-        })
     }
 
     /// Fills in the doc block just opened (the cursor on the ` * ` line) with the lines

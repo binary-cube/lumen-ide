@@ -51,6 +51,7 @@ impl CompletionItem {
             replace: None,
             edits: Vec::new(),
             resolve: None,
+            places: Places::default(),
         }
     }
 }
@@ -79,6 +80,8 @@ pub struct CompletionItem {
     /// A language server works it out in full when it's accepted (its handle: the import
     /// it adds comes then).
     pub resolve: Option<u64>,
+    /// The places Tab goes through in `insert` once it's in (a snippet's), none for most.
+    pub places: Places,
 }
 
 /// [`LanguageIntelligence::fits_kind`]'s default (also for files no language claims): a type

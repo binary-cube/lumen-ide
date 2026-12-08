@@ -96,6 +96,10 @@ impl LanguageIntelligence for CssIntelligence {
         self.language.clone()
     }
 
+    fn template_context(&self, text: &str, offset: usize) -> Option<&'static str> {
+        crate::templates::context(text, offset, self.scss)
+    }
+
     fn extensions(&self) -> &[&'static str] {
         self.extensions
     }

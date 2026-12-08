@@ -86,6 +86,7 @@ pub fn menu_icon(id: &str) -> Option<&'static str> {
         REDO => "redo",
         SELECT_ALL => "text-cursor",
         COMPLETE_CODE => "sparkles",
+        SURROUND_WITH_TEMPLATE => "braces",
         FOLD_ALL => "chevrons-collapse",
         UNFOLD_ALL => "chevrons-expand",
         FIND | SEARCH_PROJECT => "search",

@@ -58,6 +58,7 @@ impl Workbench {
         let busy = self.tab_busy(self.active).map(i18n::t);
         let palette = &self.palette;
         let tab = &mut self.tabs[self.active];
+        tab.sync_tab_stops();
         // What the modules hide (a `.env` file's secrets), but under the pointer or a caret.
         tab.sync_concealed(&self.support, pointer);
         self.paint_phases.mark("editor.concealed");
@@ -87,6 +88,7 @@ impl Workbench {
             .map(|l| &l.range);
         let decorations = Decorations {
             occurrences: &tab.occurrences,
+            places: tab.tab_stops.as_ref().map_or(&[], |s| s.others.as_slice()),
             link,
             errors: &tab.diagnostics.error_ranges,
             deprecated: &tab.diagnostics.struck_ranges,

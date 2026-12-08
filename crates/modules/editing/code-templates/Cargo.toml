@@ -1,0 +1,37 @@
+[package]
+name = "code-templates"
+description = "Code templates: an abbreviation and Tab put a template with places for the cursor; the languages' built-in ones, the user's, the project's."
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+code-templates-domain.workspace = true
+code-templates-infra.workspace = true
+code-intelligence.workspace = true
+extensions.workspace = true
+i18n.workspace = true
+kernel.workspace = true
+reactive.workspace = true
+workbench-model.workspace = true
+# The project's events (its templates' folder changed, a global one saved) and the config
+# folder's place.
+document.workspace = true
+workspace.workspace = true
+storage.workspace = true
+snippet-syntax.workspace = true
+# The manager's view.
+icons.workspace = true
+ui-components.workspace = true
+ui-kit.workspace = true
+render-api.workspace = true
+text-layout.workspace = true
+command-model.workspace = true
+# The clock's date and time, for the `DATE` / `TIME` variables.
+chrono.workspace = true
+
+[lints]
+workspace = true

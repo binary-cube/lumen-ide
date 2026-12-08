@@ -1,0 +1,37 @@
+# The Blade module's built-in code templates (HTML's are taken too): an abbreviation written
+# in a view, then Tab. The body's syntax: `$1`, `${1:text}` places Tab goes through, `$0`
+# where the cursor stays, `$SELECTION` the text chosen, `\$` a dollar sign; a tab at a line's
+# start is the file's indentation.
+
+[[template]]
+abbreviations = ["extends"]
+description = "Extend a layout"
+languages = ["blade"]
+body = '''@extends('${1:layouts.app}')$0'''
+
+[[template]]
+abbreviations = ["section"]
+description = "Section"
+languages = ["blade"]
+body = '''
+@section('${1:content}')
+	$SELECTION$0
+@endsection'''
+
+[[template]]
+abbreviations = ["if"]
+description = "Condition"
+languages = ["blade"]
+body = '''
+@if (${1:condition})
+	$SELECTION$0
+@endif'''
+
+[[template]]
+abbreviations = ["foreach"]
+description = "Loop over a list"
+languages = ["blade"]
+body = '''
+@foreach (${1:\$items} as ${2:\$item})
+	$0
+@endforeach'''

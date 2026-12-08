@@ -67,3 +67,11 @@ form.body.paint(scene, text, &ds, q, MultilineSpec {
 
 - Use it for one line: `TextInput` (a field's Enter submits there).
 - Route its keys by hand: it's a `Control` among its view's parts.
+
+## Code
+
+`set_code(Some(extension))` makes it hold code of that language: the code font, the words
+colored as `code_tokens` colors them (nothing parsed), a tab drawn and measured as 4 spaces.
+`MultilineSpec::marks` outlines parts of the text in the accent (a template's places and
+variables). Both are off by default: a prose field looks as it always did. Used by the code
+templates' manager for a template's body.

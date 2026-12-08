@@ -6,6 +6,7 @@ mod deprecated;
 mod hover;
 mod intelligence;
 mod quality;
+mod templates;
 
 use std::sync::Arc;
 
@@ -77,6 +78,12 @@ impl Module for CssModule {
         }
         // Its language server, as data (started, if chosen, by the language servers' module).
         ctx.contribute(SERVERS);
+        // Its built-in code templates and CSS's and SCSS's places for them, as data (applied,
+        // if that module is on, by whoever applies templates).
+        ctx.contribute(templates::PACK);
+        for language in templates::LANGUAGES {
+            ctx.contribute(language);
+        }
         Ok(())
     }
 }

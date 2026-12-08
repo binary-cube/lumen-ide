@@ -1,0 +1,53 @@
+# The SQL module's built-in code templates: an abbreviation written in a query, then Tab. The
+# body's syntax: `$1`, `${1:text}` places Tab goes through, `$0` where the cursor stays; a tab
+# at a line's start is the file's indentation.
+
+[[template]]
+abbreviations = ["sel"]
+description = "Select rows"
+languages = ["sql"]
+body = '''
+SELECT ${1:*}
+FROM ${2:table}
+WHERE ${3:condition};$0'''
+
+[[template]]
+abbreviations = ["ins"]
+description = "Insert a row"
+languages = ["sql"]
+body = '''
+INSERT INTO ${1:table} (${2:columns})
+VALUES (${3:values});$0'''
+
+[[template]]
+abbreviations = ["upd"]
+description = "Update rows"
+languages = ["sql"]
+body = '''
+UPDATE ${1:table}
+SET ${2:column} = ${3:value}
+WHERE ${4:condition};$0'''
+
+[[template]]
+abbreviations = ["del"]
+description = "Delete rows"
+languages = ["sql"]
+body = '''
+DELETE FROM ${1:table}
+WHERE ${2:condition};$0'''
+
+[[template]]
+abbreviations = ["ct"]
+description = "Create a table"
+languages = ["sql"]
+body = '''
+CREATE TABLE ${1:name} (
+	${2:id} ${3:INTEGER} PRIMARY KEY,
+	$0
+);'''
+
+[[template]]
+abbreviations = ["join"]
+description = "Join a table"
+languages = ["sql"]
+body = '''JOIN ${1:table} ON ${2:a}.${3:id} = ${4:b}.${5:id}$0'''

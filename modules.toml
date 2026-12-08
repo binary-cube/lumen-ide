@@ -352,3 +352,7 @@ entry = "fw_vue::VueModule"
 [[module]]
 package = "notes"
 entry = "notes::NotesModule"
+
+[[module]]
+package = "code-templates"
+entry = "code_templates::CodeTemplatesModule::default()"

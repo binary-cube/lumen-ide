@@ -362,6 +362,9 @@ impl EditorApp {
             cmd::COMPLETE_CODE => {
                 self.with_text(|wb, text| wb.update_completion(text)).unwrap_or(false)
             }
+            cmd::SURROUND_WITH_TEMPLATE => {
+                self.with_text(|wb, text| wb.surround_with_template(text)).unwrap_or(false)
+            }
             cmd::COPY => {
                 if let Some(text) = self.workbench.copy() {
                     window.set_clipboard_text(&text);

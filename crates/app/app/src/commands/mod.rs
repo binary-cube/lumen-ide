@@ -153,6 +153,7 @@ pub const SHOW_ACTIONS: CommandId = CommandId("code.show_actions");
 pub const EXTEND_SELECTION: CommandId = CommandId("edit.extend_selection");
 pub const SHRINK_SELECTION: CommandId = CommandId("edit.shrink_selection");
 pub const COMPLETE_CODE: CommandId = CommandId("code.complete");
+pub const SURROUND_WITH_TEMPLATE: CommandId = CommandId("code.surround_with_template");
 pub const SEARCH_FILES: CommandId = CommandId("project.search_files");
 /// Implemented by a module (indexing): see `workbench_model::IMPLEMENTED`.
 pub const SEARCH_PROJECT: CommandId = workbench_model::SEARCH_PROJECT;
@@ -247,6 +248,10 @@ pub const SPECS: &[CommandSpec] = &[
     spec((EXTEND_SELECTION, "Extend Selection"), (at(s::SELECTION_EXTEND, 10), &["Alt+Up"])),
     spec((SHRINK_SELECTION, "Shrink Selection"), (at(s::SELECTION_EXTEND, 20), &["Alt+Down"])),
     spec((COMPLETE_CODE, "Complete Code"), (at(s::CODE_ASSIST, 10), &["Ctrl+Space"])),
+    spec(
+        (SURROUND_WITH_TEMPLATE, "Surround With Template…"),
+        (at(s::CODE_ASSIST, 15), &["CmdOrCtrl+Alt+J"]),
+    ),
     // ⌥⏎; ⌘. as the language servers' "Show Code Actions" had it.
     spec(
         (SHOW_ACTIONS, "Show Context Actions"),
@@ -388,6 +393,7 @@ const REQUIRES: &[(CommandId, &[Requires])] = {
         (GOTO_TYPE, TEXT),
         (TYPE_HIERARCHY, TEXT),
         (COMPLETE_CODE, TEXT),
+        (SURROUND_WITH_TEMPLATE, TEXT),
         (SHOW_ACTIONS, TEXT),
         (COMMENT, TEXT),
         (MOVE_STATEMENT_UP, TEXT),

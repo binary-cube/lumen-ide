@@ -149,7 +149,7 @@ Menus are the app's (`ViewMenuEntry`), modals and overlays the app's frame
       plus the wheel over an area), `Divider` (a splitter);
     - views and wrappers: `Embedded` / `TabView` (a view inside a view), `Shown` (a part
       shown only sometimes), `Option<C>` / `Absent` (a part that may be missing),
-      `OneClick`.
+      `OneClick`, `ReadOnly` (a field chosen and copied but never changed while `locked`).
   - **What the contract says:**
     - `press_with` carries ⇧ / ⌘;
     - `captures_keys` is a part over everything (an open list, a picker): what it doesn't

@@ -76,11 +76,13 @@ impl Workbench {
         let Some((_, _, announced)) = self.server_place(head) else { return };
         let Some(tab) = self.tabs.get(self.active) else { return };
         let source = tab.text();
+        // The text and the cursor are of the same version: a cursor past it is a bug, let go.
+        let Some(after) = source.get(head..) else { return };
         let start = self.word_start(&source, head);
         let end = head
-            + source[head..]
+            + after
                 .find(|c: char| !(c.is_alphanumeric() || c == '_' || c == '$'))
-                .unwrap_or(source.len() - head);
+                .unwrap_or(after.len());
         if start == end {
             return;
         }

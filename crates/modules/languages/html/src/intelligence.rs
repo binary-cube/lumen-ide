@@ -132,6 +132,10 @@ impl LanguageIntelligence for HtmlIntelligence {
         LANGUAGE
     }
 
+    fn template_context(&self, text: &str, offset: usize) -> Option<&'static str> {
+        crate::templates::context(text, offset)
+    }
+
     // HTML declares no symbols used in other files (classes come from CSS).
     fn extensions(&self) -> &[&'static str] {
         &["html", "htm", "vue"]
@@ -203,6 +207,17 @@ impl LanguageIntelligence for HtmlIntelligence {
                 .iter()
                 .map(|(t, flags)| {
                     let mut item = CompletionItem::word(t, CompletionKind::Tag, status(flags));
+                    item.score -= if flags.is_empty() { 0 } else { 4 };
+                    item
+                })
+                .collect(),
+            ContextKind::Vocabulary(TEXT_TAG) => crate::data::get()
+                .elements
+                .iter()
+                .map(|(t, flags)| {
+                    let mut item = CompletionItem::word(t, CompletionKind::Tag, status(flags));
+                    (item.insert, item.cursor_back, item.places) = element(t);
+                    item.detail.get_or_insert_with(|| format!("<{t}>"));
                     item.score -= if flags.is_empty() { 0 } else { 4 };
                     item
                 })
@@ -336,7 +351,13 @@ fn context(text: &str, offset: usize) -> CompletionContext {
         prefix: String::new(),
         kind: ContextKind::None,
     };
-    let Some((tag_start, inside)) = open_tag(text, offset) else { return none };
+    // A comment is text: nothing offered in it.
+    if in_comment(text, offset) {
+        return none;
+    }
+    let Some((tag_start, inside)) = open_tag(text, offset) else {
+        return text_tag(text, offset).unwrap_or(none);
+    };
     // An attribute value: one word (classes are separated by spaces).
     if let Some((attribute, value_start)) = attribute_value(text, offset) {
         let start = text[value_start..offset]
@@ -370,6 +391,70 @@ fn context(text: &str, offset: usize) -> CompletionContext {
         return none;
     }
     CompletionContext { replace: start..offset, prefix, kind: ContextKind::Vocabulary("attribute") }
+}
+
+/// A tag's name written in the page's text, without its `<` (`di|` alone at a line's start):
+/// offered as the whole element (`<div>|</div>`). Never after something else on the line (a
+/// paragraph's text, a tag).
+fn text_tag(text: &str, offset: usize) -> Option<CompletionContext> {
+    let start = text[..offset]
+        .char_indices()
+        .rev()
+        .take_while(|(_, c)| c.is_ascii_alphanumeric() || *c == '-')
+        .last()
+        .map_or(offset, |(i, _)| i);
+    let prefix = &text[start..offset];
+    if !prefix.starts_with(|c: char| c.is_ascii_alphabetic()) {
+        return None;
+    }
+    let line = &text[text[..start].rfind('\n').map_or(0, |i| i + 1)..start];
+    line.trim().is_empty().then(|| CompletionContext {
+        replace: start..offset,
+        prefix: prefix.to_owned(),
+        kind: ContextKind::Vocabulary(TEXT_TAG),
+    })
+}
+
+/// The completion's kind for a tag's name written in the text.
+const TEXT_TAG: &str = "tag-in-text";
+
+/// The attributes an element is hardly written without, put in when it's offered from the
+/// text (the cursor in the first one's value).
+const NEEDED: &[(&str, &[&str])] = &[
+    ("a", &["href"]),
+    ("img", &["src", "alt"]),
+    ("link", &["rel", "href"]),
+    ("script", &["src"]),
+    ("input", &["type", "name"]),
+    ("label", &["for"]),
+    ("form", &["action", "method"]),
+];
+
+/// Element `tag` as the text gets it: its tag (and closing tag, unless it's void), the
+/// attributes it needs, how far back the cursor goes from its end (into the first attribute's
+/// value, else between the tags), and its places (each needed value, Tab then ending between
+/// the tags).
+fn element(tag: &str) -> (String, usize, code_intelligence::Places) {
+    let needed = NEEDED.iter().find(|(t, _)| *t == tag).map_or(&[][..], |(_, a)| a);
+    let mut insert = format!("<{tag}");
+    let mut places = Vec::new();
+    for attribute in needed {
+        insert.push_str(&format!(" {attribute}=\""));
+        places.push(code_intelligence::ExpansionPlace {
+            ranges: std::iter::once(insert.len()..insert.len()).collect(),
+            choices: Vec::new(),
+        });
+        insert.push('"');
+    }
+    insert.push('>');
+    let inside = insert.len();
+    if !VOID.contains(&tag) {
+        insert.push_str(&format!("</{tag}>"));
+    }
+    let first = places.first().and_then(|p| p.ranges.first()).map_or(inside, |r| r.start);
+    let end = (!places.is_empty()).then_some(inside);
+    let back = insert.len() - first;
+    (insert, back, code_intelligence::Places { places, end })
 }
 
 /// Whether `offset` is inside a `<!-- … -->` comment.

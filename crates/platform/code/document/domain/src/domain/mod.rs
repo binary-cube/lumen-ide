@@ -10,3 +10,4 @@ pub mod movement;
 pub mod pieces;
 pub mod search;
 pub mod selection;
+pub mod tab_stops;

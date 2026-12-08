@@ -24,3 +24,4 @@ pub use domain::movement::{Motion, visual_column, visual_width};
 pub use domain::pieces::{SourceError, TextSource};
 pub use domain::search::{LineMatch, Matcher, SearchError, SearchQuery};
 pub use domain::selection::{Selection, Selections};
+pub use domain::tab_stops::{Place, TabStops};

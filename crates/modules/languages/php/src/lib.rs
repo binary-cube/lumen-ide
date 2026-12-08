@@ -20,6 +20,7 @@ mod requirements;
 mod signature;
 mod stubs;
 mod template_vars;
+mod templates;
 mod types;
 mod typing;
 mod unused;
@@ -166,6 +167,10 @@ impl Module for PhpModule {
         // Its language server (phpactor), as data (started, if chosen, by the language
         // servers' module).
         ctx.contribute(SERVERS);
+        // Its built-in code templates and its places for them, as data (applied, if that
+        // module is on, by whoever applies templates).
+        ctx.contribute(templates::PACK);
+        ctx.contribute(templates::LANGUAGE);
         Ok(())
     }
 }

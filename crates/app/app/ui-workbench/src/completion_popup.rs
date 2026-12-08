@@ -38,6 +38,8 @@ pub struct CompletionPopup {
     wheel: f32,
     /// Its appearance when it opens (as a menu's: `look::POPOVER`).
     appear: kernel::anim::Appear,
+    /// The extension of the file it completes in: a template's preview is colored by it.
+    extension: String,
 }
 
 impl CompletionPopup {
@@ -76,6 +78,13 @@ impl CompletionPopup {
         self.scale = scale;
         self.open = true;
         self.keep_visible();
+    }
+
+    /// The file it completes in (its extension, or its language's name).
+    pub fn set_extension(&mut self, extension: &str) {
+        if self.extension != extension {
+            extension.clone_into(&mut self.extension);
+        }
     }
 
     pub fn close(&mut self) {
@@ -333,6 +342,20 @@ impl CompletionPopup {
         let content = self.items.len() as f32 * self.row_h;
         let offset = self.first as f32 * self.row_h;
         self.bar.paint(scene, (palette, s), (list, content, offset));
+        // The chosen template's preview, beside the list.
+        if let Some(item) =
+            self.items.get(self.selected).filter(|i| crate::completion_preview::previewed(i))
+        {
+            let at = crate::completion_preview::PreviewAt {
+                item,
+                extension: &self.extension,
+                beside: r,
+                viewport: self.viewport,
+                scale: s,
+                opacity: self.appear.value(),
+            };
+            crate::completion_preview::paint((scene, text), palette, at);
+        }
     }
 }
 

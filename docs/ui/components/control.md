@@ -51,7 +51,7 @@ Ready-made parts: `Thumb { bar, offset }`, `ScrollThumb { bar, scroll }`,
 `BarThumb { bar, metrics, offset }`, `Scrolled { bar, offset, area, max }` (the wheel over
 the area too), `Divider { splitter, at }`, `Embedded { view, area, action, menu }` and
 `TabView` (a view inside a view), `Shown { part, shown }`, `Option<C>` / `Absent`,
-`OneClick` (a part pressed as one click whatever the series), and `impl Control for
+`OneClick` (a part pressed as one click whatever the series), `ReadOnly` (a field chosen and copied but never changed while `locked`), and `impl Control for
 TextInput`.
 
 ## States and interaction

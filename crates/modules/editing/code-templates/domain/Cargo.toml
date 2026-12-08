@@ -1,0 +1,16 @@
+[package]
+name = "code-templates-domain"
+description = "The code-templates module's domain: a template as kept, the catalog resolving an abbreviation by place and language, the variables, the expansion; pure."
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+code-intelligence.workspace = true
+snippet-syntax.workspace = true
+
+[lints]
+workspace = true

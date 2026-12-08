@@ -21,5 +21,9 @@ code-intelligence.workspace = true
 stylesheet.workspace = true
 tree-sitter-html.workspace = true
 
+[dev-dependencies]
+# Its templates' bodies read in its tests.
+snippet-syntax.workspace = true
+
 [lints]
 workspace = true

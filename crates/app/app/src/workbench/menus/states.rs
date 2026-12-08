@@ -67,6 +67,12 @@ impl Workbench {
         if let Some(missing) = context.missing(crate::commands::requires(command)) {
             return RowState::Disabled(Some(missing));
         }
+        // Surrounding needs a module offering templates (as an implemented command its module).
+        if command == crate::commands::SURROUND_WITH_TEMPLATE
+            && self.support.completion_sources.is_empty()
+        {
+            return RowState::Disabled(None);
+        }
         let support = &self.support;
         let handler = support.commands.iter().find(|c| c.spec.id == command).map(|c| &c.handler);
         let handler = handler.or_else(|| {

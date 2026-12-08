@@ -27,7 +27,7 @@ mod wrappers;
 pub use bars::{BarThumb, Divider, ListBar, ScrollThumb, Scrolled, Thumb};
 pub use lanes::{LaneLook, RowsAsked, RowsLane};
 pub use views::{AskedMenu, Embedded, TabView};
-pub use wrappers::{Absent, OneClick, Shown};
+pub use wrappers::{Absent, OneClick, ReadOnly, Shown};
 
 /// The point a part's [`crate::bar_cursor!`] methods are asked at, named for the macro.
 #[doc(hidden)]

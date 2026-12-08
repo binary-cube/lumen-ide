@@ -1,0 +1,176 @@
+# The PHP module's built-in code templates: an abbreviation written in PHP's code, then Tab.
+# The body's syntax: `$1`, `${1:text}` places Tab goes through, `${1|a,b|}` a choice, `$0`
+# where the cursor stays, `$FILE_BASE` and the other variables, `\$` a dollar sign; a tab at a
+# line's start is the file's indentation. `context` limits one to a place in the code: `top`,
+# `statement`, `class-body`, `expression`.
+
+[[template]]
+abbreviations = ["php"]
+description = "A PHP file's start"
+languages = ["php", "html"]
+body = '''
+<?php
+
+declare(strict_types=1);
+
+$0'''
+
+[[template]]
+abbreviations = ["class"]
+description = "Class"
+languages = ["php"]
+body = '''
+${1|final ,abstract ,|}class ${2:$FILE_BASE}
+{
+	$0
+}'''
+
+[[template]]
+abbreviations = ["interface"]
+description = "Interface"
+languages = ["php"]
+body = '''
+interface ${1:$FILE_BASE}
+{
+	$0
+}'''
+
+[[template]]
+abbreviations = ["trait"]
+description = "Trait"
+languages = ["php"]
+body = '''
+trait ${1:$FILE_BASE}
+{
+	$0
+}'''
+
+[[template]]
+abbreviations = ["enum"]
+description = "Enumeration"
+languages = ["php"]
+body = '''
+enum ${1:$FILE_BASE}: ${2|string,int|}
+{
+	case ${3:One} = $4;
+	$0
+}'''
+
+[[template]]
+abbreviations = ["fn"]
+description = "Function"
+languages = ["php"]
+body = '''
+function ${1:name}($2): ${3:void}
+{
+	$0
+}'''
+
+[[template]]
+abbreviations = ["fn", "pubf"]
+description = "Public method"
+languages = ["php"]
+context = "class-body"
+body = '''
+public function ${1:name}($2): ${3:void}
+{
+	$0
+}'''
+
+[[template]]
+abbreviations = ["prif"]
+description = "Private method"
+languages = ["php"]
+context = "class-body"
+body = '''
+private function ${1:name}($2): ${3:void}
+{
+	$0
+}'''
+
+[[template]]
+abbreviations = ["prof"]
+description = "Protected method"
+languages = ["php"]
+context = "class-body"
+body = '''
+protected function ${1:name}($2): ${3:void}
+{
+	$0
+}'''
+
+[[template]]
+abbreviations = ["ctor"]
+description = "Constructor"
+languages = ["php"]
+context = "class-body"
+body = '''
+public function __construct(
+	$1
+) {
+	$0
+}'''
+
+[[template]]
+abbreviations = ["prop"]
+description = "Property"
+languages = ["php"]
+context = "class-body"
+body = '''${1|private,protected,public|} ${2:string} \$${3:name};$0'''
+
+[[template]]
+abbreviations = ["test"]
+description = "Test method"
+languages = ["php"]
+context = "class-body"
+body = '''
+public function test${1:Something}(): void
+{
+	$0
+}'''
+
+[[template]]
+abbreviations = ["fn"]
+description = "Arrow function"
+languages = ["php"]
+context = "expression"
+body = '''fn($1) => $0'''
+
+[[template]]
+abbreviations = ["foreach"]
+description = "Loop over a list"
+languages = ["php"]
+body = '''
+foreach (${1:\$items} as ${2:\$item}) {
+	$0
+}'''
+
+[[template]]
+abbreviations = ["if"]
+description = "Condition"
+languages = ["php"]
+body = '''
+if ($1) {
+	$0
+}'''
+
+[[template]]
+abbreviations = ["try"]
+description = "Catch what's thrown"
+languages = ["php"]
+body = '''
+try {
+	$SELECTION$1
+} catch (${2:\\Throwable} ${3:\$e}) {
+	$0
+}'''
+
+[[template]]
+abbreviations = ["match"]
+description = "Match a value"
+languages = ["php"]
+body = '''
+match ($1) {
+	$2 => $3,
+	default => $0,
+}'''

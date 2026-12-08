@@ -1,0 +1,111 @@
+# The JavaScript module's built-in code templates (TypeScript takes them too): an
+# abbreviation written in the code, then Tab. The body's syntax: `$1`, `${1:text}` places Tab
+# goes through, `${1|a,b|}` a choice, `$0` where the cursor stays, `$SELECTION` the text
+# chosen; a tab at a line's start is the file's indentation. `context` limits one to a place
+# in the code: `top`, `statement`, `class-body`, `expression`.
+
+[[template]]
+abbreviations = ["fn"]
+description = "Function"
+languages = ["javascript"]
+body = '''
+function ${1:name}($2) {
+	$0
+}'''
+
+[[template]]
+abbreviations = ["fn"]
+description = "Method"
+languages = ["javascript"]
+context = "class-body"
+body = '''
+${1:name}($2) {
+	$0
+}'''
+
+[[template]]
+abbreviations = ["fn", "afn"]
+description = "Arrow function"
+languages = ["javascript"]
+context = "expression"
+body = '''($1) => $0'''
+
+[[template]]
+abbreviations = ["afn"]
+description = "Arrow function"
+languages = ["javascript"]
+body = '''
+const ${1:name} = ($2) => {
+	$0
+};'''
+
+[[template]]
+abbreviations = ["imp"]
+description = "Import"
+languages = ["javascript"]
+body = '''import { $2 } from '${1:module}';$0'''
+
+[[template]]
+abbreviations = ["cl"]
+description = "Class"
+languages = ["javascript"]
+body = '''
+class ${1:${FILE_BASE:Name}} {
+	constructor($2) {
+		$0
+	}
+}'''
+
+[[template]]
+abbreviations = ["ctor"]
+description = "Constructor"
+languages = ["javascript"]
+context = "class-body"
+body = '''
+constructor($1) {
+	$0
+}'''
+
+[[template]]
+abbreviations = ["for"]
+description = "Loop with a counter"
+languages = ["javascript"]
+body = '''
+for (let ${1:i} = 0; $1 < ${2:items}.length; $1++) {
+	$0
+}'''
+
+[[template]]
+abbreviations = ["fof"]
+description = "Loop over the values"
+languages = ["javascript"]
+body = '''
+for (const ${1:item} of ${2:items}) {
+	$0
+}'''
+
+[[template]]
+abbreviations = ["if"]
+description = "Condition"
+languages = ["javascript"]
+body = '''
+if ($1) {
+	$0
+}'''
+
+[[template]]
+abbreviations = ["try"]
+description = "Catch what's thrown"
+languages = ["javascript"]
+body = '''
+try {
+	$SELECTION$1
+} catch (${2:error}) {
+	$0
+}'''
+
+[[template]]
+abbreviations = ["log"]
+description = "Log a value"
+languages = ["javascript"]
+body = '''console.log($SELECTION$0);'''

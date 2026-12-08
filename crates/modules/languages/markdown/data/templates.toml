@@ -1,0 +1,45 @@
+# The Markdown module's built-in code templates: an abbreviation written in a document, then
+# Tab. The body's syntax: `$1`, `${1:text}` places Tab goes through, `${1|a,b|}` a choice, `$0`
+# where the cursor stays, `$SELECTION` the text chosen.
+
+[[template]]
+abbreviations = ["table"]
+description = "Table"
+languages = ["markdown"]
+body = '''
+| ${1:Column} | ${2:Column} |
+| --- | --- |
+| $3 | $4 |$0'''
+
+[[template]]
+abbreviations = ["code"]
+description = "Block of code"
+languages = ["markdown"]
+body = '''
+```${1|php,js,ts,html,css,sql,bash,json,text|}
+$SELECTION$0
+```'''
+
+[[template]]
+abbreviations = ["todo"]
+description = "Task"
+languages = ["markdown"]
+body = '''- [ ] ${1:task}$0'''
+
+[[template]]
+abbreviations = ["link"]
+description = "Link"
+languages = ["markdown"]
+body = '''[${1:$SELECTION}](${2:https://})$0'''
+
+[[template]]
+abbreviations = ["details"]
+description = "Section shown when opened"
+languages = ["markdown"]
+body = '''
+<details>
+<summary>${1:Summary}</summary>
+
+$0
+
+</details>'''

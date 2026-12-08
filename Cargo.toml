@@ -333,9 +333,13 @@ members = [
     "crates/modules/editing/language-servers",
     "crates/modules/project/local-history/infra",
     "crates/platform/code/markdown-edit/domain",
+    "crates/platform/code/snippet-syntax/domain",
     "crates/modules/project/notes/domain",
     "crates/modules/project/notes/infra",
     "crates/modules/project/notes",
+    "crates/modules/editing/code-templates/domain",
+    "crates/modules/editing/code-templates/infra",
+    "crates/modules/editing/code-templates",
 ]
 default-members = ["crates/app/app"]
 # Third-party code kept in the repo (grammars not published on crates.io): not linted.
@@ -768,9 +772,13 @@ notify = "8"
 # SQLite, compiled in (`bundled`: nothing to install, the same version everywhere).
 rusqlite = { version = "0.41", default-features = false, features = ["bundled", "hooks", "column_decltype"] }
 markdown-edit = { path = "crates/platform/code/markdown-edit/domain" }
+snippet-syntax = { path = "crates/platform/code/snippet-syntax/domain" }
 notes-domain = { path = "crates/modules/project/notes/domain" }
 notes-infra = { path = "crates/modules/project/notes/infra" }
 notes = { path = "crates/modules/project/notes" }
+code-templates-domain = { path = "crates/modules/editing/code-templates/domain" }
+code-templates-infra = { path = "crates/modules/editing/code-templates/infra" }
+code-templates = { path = "crates/modules/editing/code-templates" }
 
 [workspace.lints.rust]
 unsafe_code = "deny"            # drivers may allow it locally, with a // SAFETY: comment

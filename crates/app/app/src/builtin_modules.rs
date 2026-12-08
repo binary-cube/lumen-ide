@@ -295,4 +295,8 @@ pub(crate) fn register(registry: &mut ModuleRegistry) {
     add(registry, Box::new(notes::NotesModule), ("notes", "project"));
     #[cfg(feature = "notes")]
     std::hint::black_box(notes::module_texts());
+    #[cfg(feature = "code-templates")]
+    add(registry, Box::new(code_templates::CodeTemplatesModule::default()), ("code_templates", "editing"));
+    #[cfg(feature = "code-templates")]
+    std::hint::black_box(code_templates::module_texts());
 }

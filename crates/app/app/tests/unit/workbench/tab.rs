@@ -101,3 +101,16 @@ fn a_view_reaching_the_bar_takes_the_gap_under_it() {
     assert_eq!(top(false), 100.0, "the gap kept");
     assert_eq!(top(true), 100.0 - EDITOR_GAP * 2.0, "the gap taken");
 }
+
+/// A session's empty place filled with the file read (a document of the same version put in
+/// the tab): its text is the file's, not the empty one kept before.
+#[test]
+fn a_document_put_in_a_tab_s_place_gives_its_own_text() {
+    let font = text_layout::FontFamily::Monospace;
+    let mut tab = Tab::new((Document::new(""), LanguageId::PLAIN_TEXT), (font, None));
+    assert_eq!(&*tab.text(), "");
+    let whole = Document::new("<!DOCTYPE html>\n<html></html>\n");
+    assert_eq!(whole.version(), tab.doc.version(), "both start their versions alike");
+    tab.doc = whole;
+    assert_eq!(&*tab.text(), "<!DOCTYPE html>\n<html></html>\n");
+}

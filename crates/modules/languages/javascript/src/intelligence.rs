@@ -282,6 +282,10 @@ impl LanguageIntelligence for JsIntelligence {
         self.dialect.language()
     }
 
+    fn template_context(&self, text: &str, offset: usize) -> Option<&'static str> {
+        crate::templates::context(text, offset)
+    }
+
     fn extensions(&self) -> &[&'static str] {
         self.dialect.extensions()
     }

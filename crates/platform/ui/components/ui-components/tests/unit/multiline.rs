@@ -78,7 +78,8 @@ fn a_multiline_field_tells_its_text() {
     let mut field = MultilineField::new("one\ntwo");
     let mut text = TextSystem::new();
     let recording = ui_kit::access::begin();
-    let spec = MultilineSpec { placeholder: "Message", focused: true, subject_limit: None };
+    let spec =
+        MultilineSpec { placeholder: "Message", focused: true, subject_limit: None, marks: &[] };
     field.paint(
         &mut crate::ds::ScenePen {
             scene: &mut render_api::Scene::default(),
@@ -158,4 +159,23 @@ fn a_press_places_the_caret() {
     assert_eq!(field.selected_text(), "one two three", "⇧: to there");
     assert!(field.press(start, 2, false));
     assert_eq!(field.selected_text(), "one", "a double press: the word");
+}
+
+/// Code: a tab measured as its spaces (the caret after it where four spaces would put it).
+#[test]
+fn code_s_tabs_are_measured_as_spaces() {
+    let palette = crate::Palette::dark();
+    let ds = Ctx::new(&palette, 1.0);
+    let mut text = TextSystem::new();
+    let mut tabbed = MultilineField::new("\tx");
+    tabbed.set_code(Some("html"));
+    let mut spaced = MultilineField::new("    x");
+    spaced.set_code(Some("html"));
+    let font = tabbed.font(&ds);
+    tabbed.layout(&mut text, &font, 500.0);
+    spaced.layout(&mut text, &font, 500.0);
+    assert!(tabbed.x_of(0, 1) > 0.0);
+    assert!((tabbed.x_of(0, 1) - spaced.x_of(0, 4)).abs() < 0.5, "a tab: four spaces");
+    tabbed.set_code(None);
+    assert_eq!(tabbed.laid_out, None, "laid out again in prose");
 }

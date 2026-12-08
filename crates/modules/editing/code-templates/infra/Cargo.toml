@@ -1,0 +1,18 @@
+[package]
+name = "code-templates-infra"
+description = "The code-templates module's infrastructure: the templates' folders on disk (global and the project's), read with limits."
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+code-templates-domain.workspace = true
+code-intelligence.workspace = true
+files.workspace = true
+kernel.workspace = true
+
+[lints]
+workspace = true

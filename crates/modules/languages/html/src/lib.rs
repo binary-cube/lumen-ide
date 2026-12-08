@@ -4,6 +4,7 @@ mod data;
 mod deprecated;
 mod hover;
 mod intelligence;
+mod templates;
 
 use std::sync::Arc;
 
@@ -62,6 +63,10 @@ impl Module for HtmlModule {
         ));
         // Its language server, as data (started, if chosen, by the language servers' module).
         ctx.contribute(SERVERS);
+        // Its built-in code templates, as data (applied, if that module is on, by whoever
+        // applies templates).
+        ctx.contribute(TEMPLATES);
+        ctx.contribute(templates::LANGUAGE);
         Ok(())
     }
 }
@@ -89,6 +94,14 @@ pub fn grammar() -> Grammar {
         own_errors: true,
     }
 }
+
+/// Its built-in code templates (`doc` / `!`, the document; a script, a style sheet…), the one
+/// way they reach whoever applies templates (as data, contributed).
+pub(crate) const TEMPLATES: code_intelligence::templates::TemplatePack =
+    code_intelligence::templates::TemplatePack {
+        module: "lang.html",
+        toml: include_str!("../data/templates.toml"),
+    };
 
 /// Its language server's description, the one way it reaches the language servers' module
 /// (as data, contributed: started, if chosen, by that module).

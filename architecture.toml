@@ -279,6 +279,9 @@ domains = [
     "markup",
     # Markdown's formatting as edits: a note's bar today, any Markdown file's tomorrow.
     "markdown-edit",
+    # The syntax of snippets with places for the cursor: the language servers', abbreviations',
+    # code templates'.
+    "snippet-syntax",
     "version-control",
     "mcp",
     "http-requests",

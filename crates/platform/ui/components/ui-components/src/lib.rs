@@ -56,6 +56,7 @@ pub mod splitter;
 pub mod tab_strip;
 pub mod table;
 pub mod tag_colors;
+pub mod template_preview;
 pub mod text_options;
 pub mod toast;
 pub mod tools;

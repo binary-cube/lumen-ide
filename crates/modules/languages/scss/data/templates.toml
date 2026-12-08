@@ -1,0 +1,29 @@
+# The SCSS module's built-in code templates (CSS's are taken too): an abbreviation written in
+# a style sheet, then Tab. The body's syntax: `$1`, `${1:text}` places Tab goes through, `$0`
+# where the cursor stays, `\$` a dollar sign; a tab at a line's start is the file's
+# indentation. `context` limits one to a place: `top`, `declaration`.
+
+[[template]]
+abbreviations = ["mx"]
+description = "Mixin"
+languages = ["scss"]
+body = '''
+@mixin ${1:name}($2) {
+	$0
+}'''
+
+[[template]]
+abbreviations = ["inc"]
+description = "Include a mixin"
+languages = ["scss"]
+context = "declaration"
+body = '''@include ${1:name}($2);$0'''
+
+[[template]]
+abbreviations = ["each"]
+description = "Loop over a list"
+languages = ["scss"]
+body = '''
+@each \$${1:item} in ${2:\$list} {
+	$0
+}'''

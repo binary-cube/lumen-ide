@@ -78,7 +78,7 @@ impl Workbench {
     /// Whether suggestions belong at `head` after an erase: a word is being typed there, or
     /// it follows a character after which the language or its server suggests (`.`, `->`).
     pub(in crate::workbench) fn suggests_after_erase(&self, source: &str, head: usize) -> bool {
-        let head = head.min(source.len());
+        let head = source.floor_char_boundary(head.min(source.len()));
         if self.word_start(source, head) < head {
             return true;
         }

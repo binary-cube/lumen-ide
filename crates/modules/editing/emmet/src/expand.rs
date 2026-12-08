@@ -265,8 +265,6 @@ pub(crate) fn is_known(word: &str) -> bool {
         || lower == "html"
 }
 
-pub(crate) const HTML5: &str = "<!DOCTYPE html>\n<html lang=\"ro\">\n<head>\n\t<meta charset=\"UTF-8\">\n\t<meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n\t<title>Document</title>\n</head>\n<body>\n\t\n</body>\n</html>";
-
 pub(crate) const LOREM: &[&str] = &[
     "Lorem",
     "ipsum",
@@ -326,8 +324,9 @@ pub(crate) fn lorem(words: usize) -> String {
 
 /// The full, indented expansion (`indent` on every line after the first).
 pub fn expand(abbreviation: &str, indent: &str, unit: &str) -> Option<String> {
-    if abbreviation == "!" || abbreviation == "html:5" {
-        return Some(HTML5.replace('\t', unit).replace('\n', &format!("\n{indent}")));
+    // `!` names no element (it's the HTML document template's abbreviation).
+    if abbreviation.starts_with('!') {
+        return None;
     }
     let resolved = resolve_aliases(abbreviation);
     let nodes = parse::parse(&resolved)?;

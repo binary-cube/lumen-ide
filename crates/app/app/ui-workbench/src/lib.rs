@@ -35,6 +35,7 @@ mod breadcrumbs;
 mod choice_menu;
 mod code_hover;
 mod completion_popup;
+mod completion_preview;
 mod context_menu;
 mod debug_overlay;
 mod dialog;

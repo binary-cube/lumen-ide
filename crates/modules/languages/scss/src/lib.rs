@@ -35,6 +35,9 @@ impl Module for ScssModule {
                 .icon("file-style"),
         );
         ctx.contribute(grammar());
+        // Its built-in code templates, as data (applied, if that module is on, by whoever
+        // applies templates).
+        ctx.contribute(TEMPLATES);
         Ok(())
     }
 }
@@ -53,6 +56,14 @@ pub fn grammar() -> Grammar {
         own_errors: true,
     }
 }
+
+/// Its built-in code templates, the one way they reach whoever applies templates (as data,
+/// contributed).
+pub(crate) const TEMPLATES: code_intelligence::templates::TemplatePack =
+    code_intelligence::templates::TemplatePack {
+        module: "lang.scss",
+        toml: include_str!("../data/templates.toml"),
+    };
 
 #[cfg(test)]
 #[path = "../tests/unit/lib.rs"]

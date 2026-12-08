@@ -129,13 +129,14 @@ impl Workbench {
         let file = index.file(&Self::index_path(tab))?;
         // The name under the cursor, qualified (`\App\Foo`, `Models\User`) if it is.
         if let Some(range) = code_intelligence::rename::name_at((&text, head), ("", naming.sigil)) {
-            let start = text[..range.start]
+            let start = text
+                .get(..range.start)?
                 .char_indices()
                 .rev()
                 .take_while(|(_, c)| c.is_alphanumeric() || *c == '_' || Some(*c) == separator)
                 .last()
                 .map_or(range.start, |(i, _)| i);
-            let fqn = file.resolve_class(&text[start..range.end], head, &naming);
+            let fqn = file.resolve_class(text.get(start..range.end)?, head, &naming);
             if let Some((_, ty)) = index.type_by_fqn(&fqn) {
                 return Some(ty.fqn.to_string());
             }

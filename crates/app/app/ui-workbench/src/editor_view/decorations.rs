@@ -35,6 +35,9 @@ pub struct Decorations<'a> {
     pub link: Option<&'a Range<usize>>,
     /// Occurrences of the selected word (sorted): subtle background and marks on the scroll strip.
     pub occurrences: &'a [Range<usize>],
+    /// A snippet's places Tab goes through (sorted), but the one the cursor is in: each
+    /// outlined faintly, so what's left to fill shows.
+    pub places: &'a [Range<usize>],
     /// Colors written in the code: (line, color), sorted; swatch in the gutter.
     pub swatches: &'a [(u32, Rgba)],
     /// The marks of the lines a module decorates (sorted; the lines changed since the last

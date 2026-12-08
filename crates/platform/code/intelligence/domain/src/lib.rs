@@ -7,6 +7,12 @@
 
 mod colors;
 pub use colors::*;
+mod expansion;
+pub mod templates;
+pub use expansion::{
+    Clipboard, ClipboardAt, CompletionSource, ContextAt, ContextOf, ExpandAt, Expander, Expansion,
+    ExpansionPlace, Places, SourceItem,
+};
 mod completion_items;
 pub use completion_items::*;
 mod findings;
@@ -351,6 +357,13 @@ pub trait LanguageIntelligence: Send + Sync + Debug {
     fn comment_place(&self, _text: &str, _offset: usize) -> Option<CommentPlace> {
         None
     }
+    /// The place `offset` is in, among those the language names for its templates
+    /// ([`templates::TemplateLanguage::contexts`]: `class-body`, `declaration`); `None`: one
+    /// it doesn't name (a comment, a string), or it names none. `text` is the language's own
+    /// part of the file (an embedded style sheet's, from its start).
+    fn template_context(&self, _text: &str, _offset: usize) -> Option<&'static str> {
+        None
+    }
     /// The variables visible at `offset` (without `$`).
     fn locals(&self, text: &str, offset: usize) -> Vec<String>;
     fn keywords(&self) -> &[&'static str];
@@ -684,17 +697,6 @@ pub trait LanguageIntelligence: Send + Sync + Debug {
     }
 }
 
-/// Expanding an abbreviation on Tab (e.g. Emmet: `div.card#main` → `<div class="card"
-/// id="main"></div>`), contributed by a module.
-pub trait Expander: Send + Sync + Debug {
-    /// The languages (at the cursor) in which it applies, e.g. `html`, `twig`.
-    fn languages(&self) -> &[&'static str];
-    /// The expansion of the abbreviation at the end of `line_before` (the line's text up to the
-    /// cursor), or `None` if there is no abbreviation there. `indent` is the line's indent, and
-    /// `unit` one indentation step.
-    fn expand(&self, line_before: &str, indent: &str, unit: &str) -> Option<Expansion>;
-}
-
 /// What a language inserts as a character is typed ([`LanguageIntelligence::on_type`]): its
 /// own undo step (one Undo leaves what was typed by hand).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -718,15 +720,6 @@ impl TypedInsert {
         let text = text.into();
         Self { cursor: text.len(), text, retract_on }
     }
-}
-
-/// The result of an expansion: how many bytes before the cursor are replaced, the new text
-/// and where the cursor ends up in it (offset in bytes).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Expansion {
-    pub replace: usize,
-    pub text: String,
-    pub cursor: usize,
 }
 
 /// The word around `offset`: letters, digits, `_` and the language's own word characters

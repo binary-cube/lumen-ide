@@ -1,5 +1,5 @@
 //! Parts that wrap another: one that isn't there, one that may be missing, one pressed as
-//! a single click whatever the series, one shown only sometimes.
+//! a single click whatever the series, one shown only sometimes, one read only.
 
 use std::time::Instant;
 
@@ -281,3 +281,111 @@ impl Control for Shown<'_> {
         self.part.frame_deadline().filter(|_| self.shown)
     }
 }
+
+/// A field read only while `locked` (a template that can't be changed, a value shown to be
+/// copied): its text is chosen, gone through and copied as ever; what would change it (a
+/// letter, a paste, ⌫, ↵, a cut, an undo, a transform) is taken and does nothing, so it
+/// never falls to what's around it.
+pub struct ReadOnly<'a> {
+    pub part: &'a mut dyn Control,
+    pub locked: bool,
+}
+
+impl std::fmt::Debug for ReadOnly<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ReadOnly").field("locked", &self.locked).finish_non_exhaustive()
+    }
+}
+
+/// The edit commands that change nothing: run on a field read only too.
+const READING_COMMANDS: [&str; 1] = ["select_all"];
+
+impl Control for ReadOnly<'_> {
+    fn area(&self) -> Option<Rect> {
+        self.part.area()
+    }
+    fn hit(&self, p: Point) -> bool {
+        self.part.hit(p)
+    }
+    fn press_with(&mut self, p: Point, clicks: u32, mods: PressMods) -> Press {
+        self.part.press_with(p, clicks, mods)
+    }
+    fn keeps_tab(&self) -> bool {
+        self.part.keeps_tab()
+    }
+    fn in_tab_order(&self) -> bool {
+        self.part.in_tab_order()
+    }
+    fn captures_keys(&self) -> bool {
+        self.part.captures_keys()
+    }
+    fn takes_wheel(&self, p: Point) -> bool {
+        self.part.takes_wheel(p)
+    }
+    fn drag(&mut self, p: Point) -> bool {
+        self.part.drag(p)
+    }
+    fn release(&mut self) -> bool {
+        self.part.release()
+    }
+    fn hover(&mut self, p: Option<Point>) -> bool {
+        self.part.hover(p)
+    }
+    fn cursor(&self, p: Point) -> Option<ViewerCursor> {
+        self.part.cursor(p)
+    }
+    fn owns_cursor(&self, p: Point) -> bool {
+        self.part.owns_cursor(p)
+    }
+    fn scroll(&mut self, dx: f32, dy: f32) -> bool {
+        self.part.scroll(dx, dy)
+    }
+    fn focusable(&self) -> bool {
+        self.part.focusable()
+    }
+    fn set_focus(&mut self, focused: bool) {
+        self.part.set_focus(focused);
+    }
+    fn key(&mut self, key: ViewerKey, reach: KeyReach) -> bool {
+        let changes = matches!(key, ViewerKey::Backspace | ViewerKey::Delete | ViewerKey::Enter);
+        match self.locked && changes {
+            true => true,
+            false => self.part.key(key, reach),
+        }
+    }
+    fn char_key(&mut self, key: char) -> bool {
+        self.locked || self.part.char_key(key)
+    }
+    fn text(&mut self, typed: &str) -> bool {
+        self.locked || self.part.text(typed)
+    }
+    fn paste(&mut self, text: &str) -> bool {
+        self.locked || self.part.paste(text)
+    }
+    fn selected_text(&self) -> Option<String> {
+        self.part.selected_text()
+    }
+    /// A command that would change it is taken (nothing done), as a key that would.
+    fn command(&mut self, id: &str) -> bool {
+        match self.locked && !READING_COMMANDS.contains(&id) {
+            true => true,
+            false => self.part.command(id),
+        }
+    }
+    fn tooltip(&self, p: Point) -> Option<Tip> {
+        self.part.tooltip(p)
+    }
+    fn menu(&mut self, p: Point) -> Option<Vec<ViewMenuEntry>> {
+        self.part.menu(p)
+    }
+    fn animating(&self) -> bool {
+        self.part.animating()
+    }
+    fn frame_deadline(&self) -> Option<Instant> {
+        self.part.frame_deadline()
+    }
+}
+
+#[cfg(test)]
+#[path = "../../tests/unit/control/wrappers.rs"]
+mod tests;

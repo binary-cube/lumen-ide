@@ -33,7 +33,7 @@ impl Workbench {
         );
         if let Some(own) = framework.as_ref().filter(|f| !f.merge) {
             let (items, replace) = (own.items.clone(), own.replace.clone());
-            return self.show_completion(text, items, (&source, replace));
+            return self.show_listed(text, items, (&source, replace));
         }
         // A language server's suggestions (the file's own language): alone, or joined with
         // the built-in engine's below.
@@ -62,7 +62,7 @@ impl Workbench {
                         served_items = Some(items);
                     } else {
                         let items = Self::with_framework_items(items, framework.as_ref());
-                        return self.show_completion(text, items, (&source, replace));
+                        return self.show_listed(text, items, (&source, replace));
                     }
                 }
                 Some(Suggested::Items { items, late: came_late, .. }) => {
@@ -88,7 +88,7 @@ impl Workbench {
                 .find_map(|i: &code_intelligence::CompletionItem| i.replace.clone())
                 .map_or(head..head, |r| r.start..head);
             let items = Self::with_framework_items(served, framework.as_ref());
-            wb.show_completion(text, items, (&source, replace))
+            wb.show_listed(text, items, (&source, replace))
         };
         let Some(intel) = self.intelligence() else {
             if let Some(served) = served_items.filter(|s| !s.is_empty()) {
@@ -97,10 +97,9 @@ impl Workbench {
             // A language without an engine, its server silent here (no schema for this
             // file): what a framework knows of it is all there is.
             if let Some(f) = framework {
-                return self.show_completion(text, f.items, (&source, f.replace));
+                return self.show_listed(text, f.items, (&source, f.replace));
             }
-            self.completion.close();
-            return false;
+            return self.show_listed(text, Vec::new(), (&source, head..head));
         };
         // The context is cheap; the document's symbols are re-extracted only if needed.
         match intel.context(&source, head).kind {
@@ -109,10 +108,9 @@ impl Workbench {
                     return served_alone(self, text, served);
                 }
                 if let Some(f) = framework {
-                    return self.show_completion(text, f.items, (&source, f.replace));
+                    return self.show_listed(text, f.items, (&source, f.replace));
                 }
-                self.completion.close();
-                return false;
+                return self.show_listed(text, Vec::new(), (&source, head..head));
             }
             code_intelligence::ContextKind::Vocabulary(_) => {}
             _ => self.refresh_symbols(),
@@ -132,7 +130,7 @@ impl Workbench {
                 false => code_intelligence::servers::merge_completions(served, items),
             };
         }
-        let shown = self.show_completion(text, items, (&source, context.replace));
+        let shown = self.show_listed(text, items, (&source, context.replace));
         if waiting && self.completion.is_open() {
             self.built_in_list_shown();
         }
@@ -167,7 +165,65 @@ impl Workbench {
         code_intelligence::servers::merge_completions(served, own)
     }
 
-    pub(super) fn show_completion(
+    /// Shows `items` with what the modules' sources add where the cursor is (a language's
+    /// templates starting with what's typed), each replacing what was typed of it.
+    fn show_listed(
+        &mut self,
+        text: &mut TextSystem,
+        items: Vec<code_intelligence::CompletionItem>,
+        (source, replace): (&str, std::ops::Range<usize>),
+    ) -> bool {
+        let added = self.source_items();
+        let items = code_intelligence::servers::merge_completions(items, added);
+        self.show_completion(text, items, (source, replace))
+    }
+
+    /// The modules' suggestions where the cursor is (from their memory: nothing read).
+    fn source_items(&self) -> Vec<code_intelligence::CompletionItem> {
+        if self.support.completion_sources.is_empty() {
+            return Vec::new();
+        }
+        let Some(place) = self.cursor_place() else { return Vec::new() };
+        let at = self.expand_at(&place);
+        let head = place.head;
+        self.support
+            .completion_sources
+            .iter()
+            .flat_map(|source| source.items(&at))
+            .map(|s| code_intelligence::CompletionItem {
+                replace: Some(head.saturating_sub(s.replace)..head),
+                ..s.item
+            })
+            .collect()
+    }
+
+    /// `items` listed at the cursor, replacing `replace` when one is chosen (what's typed isn't
+    /// their filter: a text to surround).
+    pub(in crate::workbench) fn list_at_cursor(
+        &mut self,
+        text: &mut TextSystem,
+        items: Vec<code_intelligence::CompletionItem>,
+        replace: std::ops::Range<usize>,
+    ) -> bool {
+        let caret = self.caret_rect(text).unwrap_or_default();
+        let viewport = Rect::new((0.0, 0.0), (self.size.width as f32, self.size.height as f32));
+        self.completion.set_extension(&self.completed_extension());
+        self.completion.show((items, String::new()), (caret, viewport, self.scale));
+        self.completion_replace = self.completion.is_open().then_some(replace);
+        self.completion.is_open()
+    }
+
+    /// The extension of the file completed in (its language's name for a text not saved):
+    /// what colors a template's preview.
+    fn completed_extension(&self) -> String {
+        let Some(tab) = self.tabs.get(self.active) else { return String::new() };
+        match tab.doc.path().and_then(|p| p.extension()) {
+            Some(extension) => extension.to_string_lossy().into_owned(),
+            None => tab.syntax.language().as_str().to_owned(),
+        }
+    }
+
+    pub(in crate::workbench) fn show_completion(
         &mut self,
         text: &mut TextSystem,
         items: Vec<code_intelligence::CompletionItem>,
@@ -176,6 +232,7 @@ impl Workbench {
         let prefix = source.get(replace.clone()).unwrap_or_default().to_owned();
         let caret = self.caret_rect(text).unwrap_or_default();
         let viewport = Rect::new((0.0, 0.0), (self.size.width as f32, self.size.height as f32));
+        self.completion.set_extension(&self.completed_extension());
         self.completion.show((items, prefix), (caret, viewport, self.scale));
         self.completion_replace = self.completion.is_open().then_some(replace);
         true
@@ -297,6 +354,26 @@ impl Workbench {
         })
     }
 
+    /// The suggestion chosen would write only what's already typed (the keyword `foreach`
+    /// after `foreach`): nothing of its own, no place, no import.
+    pub(in crate::workbench) fn completion_adds_nothing(&self) -> bool {
+        let (Some(item), Some(range)) = (self.completion.selected(), &self.completion_replace)
+        else {
+            return false;
+        };
+        let Some(tab) = self.tabs.get(self.active) else { return false };
+        let range = match &item.replace {
+            Some(own) if own.start <= range.end => own.start..range.end,
+            _ => range.clone(),
+        };
+        let buffer = tab.doc.buffer();
+        let bare = item.places.places.is_empty()
+            && item.cursor_back == 0
+            && item.import.is_none()
+            && item.edits.is_empty();
+        bare && range.end <= buffer.len() && *buffer.slice(range) == *item.insert
+    }
+
     /// Inserts the selected suggestion in place of the prefix.
     pub(in crate::workbench) fn accept_completion(&mut self, text: &mut TextSystem) -> bool {
         let (Some(item), Some(range)) =
@@ -344,6 +421,17 @@ impl Workbench {
                 doc.apply(document::Transaction::new(before), None, document::EditKind::Command);
             }
         });
+        // A snippet's places: Tab goes through them (the imports above moved its start: it's
+        // found back from the cursor, as far into it as `cursor_back` left it).
+        if changed
+            && !item.places.places.is_empty()
+            && let Some(tab) = self.tabs.get(self.active)
+        {
+            let into = item.insert.chars().count().saturating_sub(item.cursor_back);
+            let cursor = item.insert.char_indices().nth(into).map_or(item.insert.len(), |(i, _)| i);
+            let start = tab.doc.selections().primary().head.saturating_sub(cursor);
+            self.begin_tab_stops(text, (&item.places, (start, item.insert.len())));
+        }
         if changed && (item.resolve.is_some() || item.replace.is_some()) {
             self.after_served_accept(&item, start);
         }

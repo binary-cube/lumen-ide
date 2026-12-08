@@ -23,6 +23,41 @@ fn contexts() {
     );
 }
 
+/// A tag's name alone at a line's start, in the page's text: the whole element offered, its
+/// needed attributes in it; never after a paragraph's words or a tag, nor in a comment.
+#[test]
+fn a_tag_written_in_the_text_is_offered_whole() {
+    assert_eq!(ctx("<body>\n  di|").0, ContextKind::Vocabulary(TEXT_TAG));
+    assert_eq!(ctx("di|"), (ContextKind::Vocabulary(TEXT_TAG), "di".into()));
+    assert_eq!(ctx("<p>He|").0, ContextKind::None, "a paragraph's text");
+    assert_eq!(ctx("Some words he|").0, ContextKind::None, "a sentence");
+    assert_eq!(ctx("<!--\n  di|").0, ContextKind::None, "a comment");
+    assert_eq!(ctx("<!-- <div cl|").0, ContextKind::None, "a comment's tag is text");
+    assert_eq!(ctx("<!-- x -->\n  di|").0, ContextKind::Vocabulary(TEXT_TAG), "after it");
+    assert_eq!(ctx("  9a|").0, ContextKind::None, "a tag starts with a letter");
+    let none = code_intelligence::Places::default();
+    assert_eq!(element("div"), ("<div></div>".into(), "</div>".len(), none.clone()));
+    assert_eq!(element("br"), ("<br>".into(), 0, none));
+    let (img, back, places) = element("img");
+    assert_eq!(img, "<img src=\"\" alt=\"\">");
+    assert_eq!(&img[..img.len() - back], "<img src=\"", "the cursor in `src`");
+    let at: Vec<usize> = places.places.iter().map(|p| p.ranges[0].start).collect();
+    assert_eq!(at, [10, 17], "Tab: src, then alt");
+    assert_eq!(places.end, Some(img.len()), "then after the tag");
+    let (a, _, places) = element("a");
+    assert_eq!(places.end, Some(a.len() - "</a>".len()), "a link's text last");
+    let items = HtmlIntelligence.vocabulary(
+        &CompletionContext {
+            replace: 0..2,
+            prefix: "ul".into(),
+            kind: ContextKind::Vocabulary(TEXT_TAG),
+        },
+        "ul",
+    );
+    let ul = items.iter().find(|i| i.label == "ul").expect("offered");
+    assert_eq!((ul.insert.as_str(), ul.cursor_back), ("<ul></ul>", 5));
+}
+
 #[test]
 fn closing_tags() {
     let close = |s: &str| closing_tag(s, s.len());

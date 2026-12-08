@@ -93,6 +93,10 @@ impl Module for SqlModule {
         for item in format_items() {
             ctx.contribute(item);
         }
+        // Its built-in code templates, as data (applied, if that module is on, by whoever
+        // applies templates).
+        ctx.contribute(TEMPLATES);
+        ctx.contribute(TEMPLATE_LANGUAGE);
         Ok(())
     }
 }
@@ -154,6 +158,23 @@ pub fn grammar() -> Grammar {
 
 // Its texts: `locales/{ro,en}.toml`.
 i18n::module_texts!();
+
+/// How its templates are listed (its icon; it names no places of its own).
+pub(crate) const TEMPLATE_LANGUAGE: code_intelligence::templates::TemplateLanguage =
+    code_intelligence::templates::TemplateLanguage {
+        language: "sql",
+        sample: "query.sql",
+        contexts: &[],
+        parents: &[],
+    };
+
+/// Its built-in code templates, the one way they reach whoever applies templates (as data,
+/// contributed).
+pub(crate) const TEMPLATES: code_intelligence::templates::TemplatePack =
+    code_intelligence::templates::TemplatePack {
+        module: "lang.sql",
+        toml: include_str!("../data/templates.toml"),
+    };
 
 #[cfg(test)]
 #[path = "../tests/unit/lib.rs"]

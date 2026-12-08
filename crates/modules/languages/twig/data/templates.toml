@@ -1,0 +1,37 @@
+# The Twig module's built-in code templates (HTML's are taken too): an abbreviation written in
+# a template, then Tab. The body's syntax: `$1`, `${1:text}` places Tab goes through, `$0`
+# where the cursor stays, `$SELECTION` the text chosen; a tab at a line's start is the file's
+# indentation.
+
+[[template]]
+abbreviations = ["block"]
+description = "Block"
+languages = ["twig"]
+body = '''
+{% block ${1:content} %}
+	$SELECTION$0
+{% endblock %}'''
+
+[[template]]
+abbreviations = ["extends"]
+description = "Extend a layout"
+languages = ["twig"]
+body = '''{% extends '${1:base.html.twig}' %}$0'''
+
+[[template]]
+abbreviations = ["if"]
+description = "Condition"
+languages = ["twig"]
+body = '''
+{% if ${1:condition} %}
+	$SELECTION$0
+{% endif %}'''
+
+[[template]]
+abbreviations = ["for"]
+description = "Loop over a list"
+languages = ["twig"]
+body = '''
+{% for ${1:item} in ${2:items} %}
+	$0
+{% endfor %}'''

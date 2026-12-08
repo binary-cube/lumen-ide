@@ -5,6 +5,7 @@
 //! disk, then renamed over the target: after a crash or a power loss the file is either
 //! the old one or the new one, never empty or half-written.
 
+pub mod bounded;
 pub mod ignore;
 pub mod places;
 

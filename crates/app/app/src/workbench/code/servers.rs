@@ -334,7 +334,7 @@ impl Workbench {
             },
             |i| i.word_chars(),
         );
-        let head = head.min(source.len());
+        let head = source.floor_char_boundary(head.min(source.len()));
         source[..head]
             .char_indices()
             .rev()

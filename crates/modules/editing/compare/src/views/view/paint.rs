@@ -155,8 +155,12 @@ impl Compare {
         if let (Some(mid), focused) = (columns.mid, ctx.focused)
             && let Some(field) = self.by_hand()
         {
-            let spec =
-                ui_components::MultilineSpec { placeholder: "", focused, subject_limit: None };
+            let spec = ui_components::MultilineSpec {
+                placeholder: "",
+                focused,
+                subject_limit: None,
+                marks: &[],
+            };
             field.paint(
                 &mut ScenePen { scene: ctx.scene, text: ctx.text, icons: ctx.icons, ds: &ds },
                 mid,

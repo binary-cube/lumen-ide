@@ -78,3 +78,13 @@ fn sections_and_blocks_fold() {
     assert!(starts.contains(&4), "## Install: {starts:?}");
     assert!(starts.contains(&11), "the code block: {starts:?}");
 }
+
+#[test]
+fn its_templates_are_read_whole() {
+    use extensions::Checked;
+    assert_eq!(super::TEMPLATES.check(), Ok(()));
+    let templates = super::TEMPLATES.templates();
+    assert!(!templates.is_empty());
+    assert!(templates.iter().all(|t| t.languages == ["markdown"]));
+    assert!(super::TEMPLATE_LANGUAGES.iter().all(|l| l.check().is_ok()));
+}

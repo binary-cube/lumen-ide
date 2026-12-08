@@ -14,6 +14,7 @@ lang-scss-domain.workspace = true
 lang-scss-infra.workspace = true
 kernel.workspace = true
 extensions.workspace = true
+code-intelligence.workspace = true
 languages.workspace = true
 syntax-ts.workspace = true
 tree-sitter-scss.workspace = true

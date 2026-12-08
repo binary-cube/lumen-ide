@@ -25,7 +25,7 @@ fn nesting_siblings_multiplication() {
     assert_eq!(x("h1+p"), "<h1></h1>\n<p></p>");
     assert_eq!(x("div>p>span"), "<div>\n  <p><span></span></p>\n</div>");
     assert_eq!(x("table+"), "<table>\n  <tr>\n    <td></td>\n  </tr>\n</table>");
-    assert!(x("!").starts_with("<!DOCTYPE html>"));
+    assert!(expand("!", "", "  ").is_none(), "the document is a template's (`doc`, `!`)");
     assert!(x("p>lorem5").contains("Lorem ipsum dolor sit amet."));
     assert!(x("ul>li*2>a{Link $}").contains("Link 2"), "the child's `$` belongs to `li*2`");
 }
@@ -33,14 +33,29 @@ fn nesting_siblings_multiplication() {
 #[test]
 fn extraction_and_cursor() {
     let e = Emmet;
-    let r = e.expand("    <p>div.a", "    ", "  ").unwrap();
+    let r = e.expand_line("    <p>div.a", "    ", "  ").unwrap();
     assert_eq!(r.replace, "div.a".len());
     assert_eq!(&r.text[..r.cursor], r#"<div class="a">"#);
-    let r = e.expand("a[href]", "", "  ").unwrap();
+    let r = e.expand_line("a[href]", "", "  ").unwrap();
     assert_eq!(&r.text[..r.cursor], "<a href=\"", "the cursor in the empty attribute");
-    assert!(e.expand("hello", "", "  ").is_none(), "plain words don't expand");
-    assert!(e.expand("<div class=\"x", "", "  ").is_none(), "not inside a tag");
-    assert!(e.expand("Salut lume", "", "  ").is_none());
+    assert!(e.expand_line("hello", "", "  ").is_none(), "plain words don't expand");
+    assert!(e.expand_line("<div class=\"x", "", "  ").is_none(), "not inside a tag");
+    assert!(e.expand_line("Salut lume", "", "  ").is_none());
+}
+
+#[test]
+fn tab_goes_through_every_empty_place() {
+    let r = Emmet.expand_line("a[href]+img[src]", "", "  ").unwrap();
+    let at: Vec<usize> = r.places.places.iter().map(|p| p.ranges[0].start).collect();
+    assert_eq!(at[0], r.cursor, "the first is where the cursor is");
+    let shown: Vec<&str> = at.iter().map(|i| &r.text[..*i]).collect();
+    assert!(shown[1].ends_with("<a href=\"\">"), "then the link's text: {shown:?}");
+    assert!(shown[2].ends_with("<img alt=\""), "then the image: {shown:?}");
+    assert!(shown[3].ends_with("src=\""), "and its source: {shown:?}");
+    assert!(
+        Emmet.expand_line("div.a", "", "  ").unwrap().places.places.is_empty(),
+        "one place: none to go"
+    );
 }
 
 /// Abbreviations that would expand past what an editor can hold (a billion elements, a
@@ -66,11 +81,26 @@ fn every_element_expands_by_its_name() {
         assert_eq!(x(tag), format!("<{tag}></{tag}>"), "{tag}");
     }
     let e = Emmet;
-    let r = e.expand("script", "", "  ").unwrap();
+    let r = e.expand_line("script", "", "  ").unwrap();
     assert_eq!(&r.text[..r.cursor], "<script>", "the cursor between its tags");
     for word in ["var", "data", "map", "menu", "search", "s", "q"] {
-        assert!(e.expand(&format!("let {word}"), "", "  ").is_none(), "{word}: a plain word stays");
+        assert!(
+            e.expand_line(&format!("let {word}"), "", "  ").is_none(),
+            "{word}: a plain word stays"
+        );
     }
     assert_eq!(x("p>var"), "<p><var></var></p>");
     assert_eq!(x("p>kbd{Ctrl}"), "<p><kbd>Ctrl</kbd></p>", "on its parent's line");
+}
+
+/// Asked as the editor asks: the line, its indentation, the file's unit.
+trait ExpandLine {
+    fn expand_line(&self, line_before: &str, indent: &str, unit: &str) -> Option<Expansion>;
+}
+
+impl ExpandLine for Emmet {
+    fn expand_line(&self, line_before: &str, indent: &str, unit: &str) -> Option<Expansion> {
+        let at = ExpandAt { line_before, indent, unit, language: "html", ..ExpandAt::default() };
+        Expander::expand(self, &at)
+    }
 }

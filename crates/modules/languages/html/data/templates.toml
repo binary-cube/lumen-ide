@@ -1,0 +1,72 @@
+# The HTML module's built-in code templates: an abbreviation written in a page's text, then
+# Tab. The body's syntax: `$1`, `${1:text}` places Tab goes through, `${1|a,b|}` a choice,
+# `$0` where the cursor stays, `$FILE_BASE` and the other variables; a tab at a line's start
+# is the file's indentation.
+
+[[template]]
+abbreviations = ["doc", "!", "html:5"]
+description = "HTML document"
+languages = ["html"]
+context = "text"
+body = '''
+<!DOCTYPE html>
+<html lang="${1:en}">
+<head>
+	<meta charset="UTF-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1.0">
+	<title>${2:${FILE_BASE:Document}}</title>
+</head>
+<body>
+	$0
+</body>
+</html>'''
+
+[[template]]
+abbreviations = ["script:src"]
+description = "Script from a file"
+languages = ["html"]
+context = "text"
+body = '''<script src="${1:script.js}"></script>$0'''
+
+[[template]]
+abbreviations = ["link:css"]
+description = "Style sheet from a file"
+languages = ["html"]
+context = "text"
+body = '''<link rel="stylesheet" href="${1:style.css}">$0'''
+
+[[template]]
+abbreviations = ["meta:vp"]
+description = "Viewport for small screens"
+languages = ["html"]
+context = "text"
+body = '''<meta name="viewport" content="width=device-width, initial-scale=${1:1.0}">$0'''
+
+[[template]]
+abbreviations = ["form:post"]
+description = "Form sent to an address"
+languages = ["html"]
+context = "text"
+body = '''
+<form action="$1" method="${2|post,get|}">
+	$0
+</form>'''
+
+[[template]]
+abbreviations = ["table:head"]
+description = "Table with a header row"
+languages = ["html"]
+context = "text"
+body = '''
+<table>
+	<thead>
+		<tr>
+			<th>${1:Name}</th>
+		</tr>
+	</thead>
+	<tbody>
+		<tr>
+			<td>$0</td>
+		</tr>
+	</tbody>
+</table>'''
