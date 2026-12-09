@@ -103,6 +103,9 @@ members = [
     "crates/modules/languages/zig/domain",
     "crates/modules/languages/zig/infra",
     "crates/modules/languages/zig",
+    "crates/modules/languages/rust/domain",
+    "crates/modules/languages/rust/infra",
+    "crates/modules/languages/rust",
     "crates/modules/languages/bash/domain",
     "crates/modules/languages/bash/infra",
     "crates/modules/languages/bash",
@@ -452,6 +455,9 @@ lang-lua = { path = "crates/modules/languages/lua" }
 lang-zig-domain = { path = "crates/modules/languages/zig/domain" }
 lang-zig-infra = { path = "crates/modules/languages/zig/infra" }
 lang-zig = { path = "crates/modules/languages/zig" }
+lang-rust-domain = { path = "crates/modules/languages/rust/domain" }
+lang-rust-infra = { path = "crates/modules/languages/rust/infra" }
+lang-rust = { path = "crates/modules/languages/rust" }
 lang-bash-domain = { path = "crates/modules/languages/bash/domain" }
 lang-bash-infra = { path = "crates/modules/languages/bash/infra" }
 lang-bash = { path = "crates/modules/languages/bash" }
@@ -758,6 +764,7 @@ tree-sitter-c = "0.24"
 tree-sitter-cpp = "0.23"
 tree-sitter-lua = "0.5"
 tree-sitter-zig = "1.1"
+tree-sitter-rust = "0.24"
 tree-sitter-bash = "0.25"
 tree-sitter-toml-ng = "0.7"
 tree-sitter-md = "0.5.4"

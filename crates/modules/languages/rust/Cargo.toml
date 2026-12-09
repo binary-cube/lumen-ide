@@ -1,0 +1,26 @@
+[package]
+name = "lang-rust"
+description = "The Rust module: language, grammar, folding, rust-analyzer as its server."
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+# No doctests (none written); `rustdoc` per crate made `cargo test` 3× slower.
+[lib]
+doctest = false
+
+[dependencies]
+lang-rust-domain.workspace = true
+lang-rust-infra.workspace = true
+kernel.workspace = true
+extensions.workspace = true
+languages.workspace = true
+syntax-ts.workspace = true
+code-intelligence.workspace = true
+tree-sitter-rust.workspace = true
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+document.workspace = true

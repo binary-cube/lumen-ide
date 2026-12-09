@@ -29,6 +29,7 @@ e	hh	cpp-header
 e	hxx	cpp-header
 e	lua	lua
 e	zig	zig
+e	rs	rust
 e	ksh	bash
 e	dockerfile	docker
 e	containerfile	docker
@@ -118,6 +119,7 @@ n	containerfile	docker
 n	compose.yml	docker-compose
 n	pyproject.toml	python-config
 n	rustfmt.toml	rust-config
+n	rust-toolchain.toml	rust-config
 n	readme.md	readme
 n	license	license
 n	license.md	license
@@ -160,6 +162,7 @@ l	markdown	markdown
 l	c	c
 l	cpp	cpp
 l	lua	lua
+l	rust	rust
 l	bash	bash
 l	toml	toml
 f	src	folder_src

@@ -586,6 +586,48 @@ size = 4872862
 url = "https://github.com/zigtools/zls/releases/download/0.17.0/zls-x86_64-windows.zip"
 
 [[component]]
+license = "MIT OR Apache-2.0"
+name = "rust-analyzer"
+prune = ["rust_analyzer.pdb"]
+role = "server"
+version = "2026-12-07"
+
+[[component.files]]
+path = "LICENSE-MIT"
+sha256 = "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
+size = 1023
+url = "https://raw.githubusercontent.com/rust-lang/rust-analyzer/2026-12-07/LICENSE-MIT"
+
+[[component.files]]
+path = "LICENSE-APACHE"
+sha256 = "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a"
+size = 9723
+url = "https://raw.githubusercontent.com/rust-lang/rust-analyzer/2026-12-07/LICENSE-APACHE"
+
+[component.platforms.linux-x64]
+program = "rust-analyzer"
+sha256 = "d31e5f520870877b137d24ea24bc6764d4bc901758b95d84bbd2c5292da8bb9f"
+size = 15625087
+url = "https://github.com/rust-lang/rust-analyzer/releases/download/2026-12-07/rust-analyzer-x86_64-unknown-linux-gnu.gz"
+
+[component.platforms.macos-arm64]
+program = "rust-analyzer"
+sha256 = "47d30cff7d3437433e55f182fa60f44a5a71ae7133c177617140a59202adf2ae"
+size = 14395982
+url = "https://github.com/rust-lang/rust-analyzer/releases/download/2026-12-07/rust-analyzer-aarch64-apple-darwin.gz"
+
+[component.platforms.macos-x64]
+program = "rust-analyzer"
+sha256 = "18a5a622ff6f14b01660d82636b5ea8fd65347099c0dddd10cf6876589c043da"
+size = 15092364
+url = "https://github.com/rust-lang/rust-analyzer/releases/download/2026-12-07/rust-analyzer-x86_64-apple-darwin.gz"
+
+[component.platforms.windows-x64]
+sha256 = "d64c934956b50792f121edc8286c1995c8d54ab127de6c061b6e5ded99a18fe5"
+size = 18181703
+url = "https://github.com/rust-lang/rust-analyzer/releases/download/2026-12-07/rust-analyzer-x86_64-pc-windows-msvc.zip"
+
+[[component]]
 license = "MIT; dependencies MIT, ISC, BSD-2-Clause, BlueOak-1.0.0"
 name = "bash-language-server"
 prune = ["node_modules/web-tree-sitter/debug"]

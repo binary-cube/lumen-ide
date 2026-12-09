@@ -482,6 +482,52 @@ fn zls_answers_zig_without_zig_installed() {
     kernel::scratch::remove_all(&root);
 }
 
+/// rust-analyzer reads a one-crate workspace (with the user's `cargo`, for its metadata):
+/// completion, hover, declaration of the crate's own function, the compiler's error on save
+/// left to `cargo check` (not asked here: no build in a test).
+#[test]
+fn rust_analyzer_answers_a_crate() {
+    if which_cargo().is_none() {
+        eprintln!("cargo isn't in PATH: skipped (rust-analyzer reads the workspace through it)");
+        return;
+    }
+    let (root, _root_held) = temp_project("rust-analyzer");
+    std::fs::write(
+        root.join("Cargo.toml"),
+        "[package]\nname = \"sample\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    )
+    .unwrap();
+    std::fs::write(root.join("Cargo.lock"), "version = 4\n").unwrap();
+    std::fs::create_dir_all(root.join("src")).unwrap();
+    let Some((client, _events)) = start_bundled(described("lang.rust"), "rust-analyzer", &root)
+    else {
+        return;
+    };
+    let source = "fn add(a: i32, b: i32) -> i32 {\n    a + b\n}\n\nfn main() {\n    let _ = add(1, 2);\n    ad\n}\n";
+    std::fs::write(root.join("src/main.rs"), source).unwrap();
+    let doc = open_file(&client, &root, "src/main.rs", "rust", source);
+    let at = source.find("ad\n}").unwrap() + 2;
+    let completion = client.completion(doc, at).wait(WAIT).unwrap();
+    assert!(
+        completion.items.iter().any(|i| i.item.label.starts_with("add")),
+        "{:?}",
+        completion.items.iter().take(5).collect::<Vec<_>>()
+    );
+    let at = source.find("add(1").unwrap() + 1;
+    let hover = client.hover(doc, at, 0..0).wait(WAIT).flatten();
+    assert!(hover.is_some());
+    let definition = client.definition(doc, at).wait(WAIT).unwrap();
+    assert!(definition.iter().any(|l| l.path.ends_with("main.rs") && l.range.start < 10));
+    drop(client);
+    kernel::scratch::remove_all(&root);
+}
+
+/// The user's `cargo`, when it's in PATH.
+fn which_cargo() -> Option<std::path::PathBuf> {
+    let name = if cfg!(windows) { "cargo.exe" } else { "cargo" };
+    std::env::split_paths(&std::env::var_os("PATH")?).map(|d| d.join(name)).find(|p| p.is_file())
+}
+
 /// Like [`start`], skipped too when this bundle was made before the server was in it.
 fn start_bundled(toml: &str, name: &str, root: &Path) -> Option<(Client, Arc<Mutex<Vec<Event>>>)> {
     let spec = spec::parse(toml, "test").unwrap().into_iter().find(|s| s.name == name)?;

@@ -1924,6 +1924,82 @@ coloana „al nostru” e și rezerva):
   `selectionRange` serverului (arborele ajunge); comutatorul din bara de jos apare doar unde un
   server al limbajului poate porni acum.
 
+### 43k — Rust (rust-analyzer) (2026-12-09, `main`)
+
+Cerut: „avem C++, dar nu Rust”; făcut **exact ca 43c** (Zig, Lua, C / C++), fără nimic nou.
+
+**Făcut.**
+
+- **Modulul `lang-rust`** (`crates/modules/languages/rust`, id `lang.rust`), copia lui `lang-zig`:
+  descriptorul (`.rs`, comentarii `//` și `/* */`, iconița `gear` din setul aplicației),
+  gramatica `tree-sitter-rust` 0.24.2 de pe crates.io (organizația tree-sitter, MIT), query-urile
+  noastre de colorare pe scope-urile temelor („primul pattern câștigă”): comentarii (și cele de
+  documentație), șiruri, caractere, escape-uri, numere, `true` / `false`, atributele
+  (`#[derive]`, `#![…]`), macro-urile (`println!`, `vec!`, `macro_rules!`) ca
+  `function.builtin`, funcțiile declarate și apelate (și prin căi, metode, turbofish),
+  tipurile (primitivele ca `type.builtin`), variantele de enum, constantele / statice /
+  ALL_CAPS, parametrii (și ai closure-urilor), câmpurile, lifetime-urile și etichetele
+  (`'a`, `'outer:`) ca `label`, `self`, cuvintele cheie, operatorii; plierea (blocuri, item-uri,
+  liste de câmpuri / variante, `match`, `use {…}`, argumente, macro-uri, comentarii bloc) și
+  indentarea. `target/` e declarat generat (listat, necăutat ca text). `domain/` și
+  `infra/` goale, ca la Zig. Adăugat în `modules.toml`, partea aplicației scrisă de
+  `cargo xtask modules`.
+- Numele modulului în locale (ro / en), numele limbajului în raportul serverelor
+  (`language-servers::report`), culoarea `icon.rust` în toate cele 32 de teme (luată din
+  culoarea lor existentă `icon.composer`, maro-auriu), seturile de iconițe regenerate cu
+  `cargo xtask icon-packs` cu extensia `.rs`, limbajul `rust` și `rust-toolchain.toml`
+  (doar adăugate: nimic din ce era nu s-a schimbat).
+- **rust-analyzer 2026-12-07** ca date (`data/language-servers.toml`), descărcat la cerere
+  ca celelalte (43i): în `packaging/lsp.toml` ca taplo (un program gzip pe platformă, zip pe
+  Windows, `rust_analyzer.pdb` de 15 MB lăsat afară, `strip-debug` pe Linux, licențele MIT și
+  Apache-2.0 lângă program), SHA-256 = digest-ul GitHub al fiecărui fișier (cel Windows
+  verificat și local), manifestul aplicației regenerat (`cargo xtask lsp-manifest`); NOTICE.
+  Arhivele: 14,4 MB (macOS arm64), 15,1 (macOS x64), 15,6 (Linux), 18,2 (Windows); programul
+  despachetat ~40–44 MB.
+  - **Rădăcina**: `Cargo.lock` / `rust-project.json`, **nu** `Cargo.toml` (un workspace are
+    câte unul în fiecare crate: un rust-analyzer per crate ar încărca același workspace iar și
+    iar — aceeași judecată ca la `CMakeLists.txt` pentru clangd); urmărește `Cargo.toml`,
+    `Cargo.lock`, `rust-project.json`.
+  - **Bugetele**, ca la clangd: `numThreads = 2`, `cachePriming.numThreads = 2` (doi workeri),
+    `files.watcher = "client"` (schimbările discului vin de la watcher-ul proiectului), date și
+    la pornire, și când cere configurația. Restul e implicitul lui (`cargo check` la salvare,
+    build script-urile și macro-urile procedurale rulate pentru răspunsuri exacte).
+  - **Rust nu e inclus** (ca Zig la 43c): rust-analyzer folosește `cargo` și `rust-src` ale
+    userului.
+- **`cargo xtask lsp-update`**: o versiune scrisă ca o zi (`2026-12-07`, release-urile
+  săptămânale ale rust-analyzer) e citită ca versiune calendaristică (ca a phpactor), nu ca
+  pre-release — altfel actualizarea lunară n-ar fi mișcat-o niciodată.
+
+- **Meniul editorului oferă navigarea unui limbaj servit** (lipsă mai veche, găsită aici):
+  Go to Declaration / Implementation / Type, Find Usages și Rename cereau un motor inclus
+  (`MenuWhen::Provides` citea doar `LanguageIntelligence`), deci C++, Zig, Lua și Rust nu le
+  aveau niciodată, deși serverul le răspunde. Acum și cât timp un server al limbajului e gata
+  (`Workbench::server_provides`: `LanguageFeature::NAMES`, din memorie); diagrama tipului și
+  Change Signature rămân ale motorului inclus.
+
+**Măsurat** (2026-12-09, un proiect gpui mic, serverul descărcat din aplicație): ~2 GB RSS
+după încărcare (dependențele gpui), apoi liniștit (0% CPU); cele două procese de macro-uri
+din toolchain-ul userului, ~40–60 MB fiecare. Completarea se simte cu o mică întârziere: e
+răspunsul serverului (nimic așteptat la noi: schimbările trimise chiar înaintea cererii);
+latența p50 / p95 din raportul serverului, de citit.
+
+**Teste**: `lang-rust` 6 (query-urile compilează, extensia, colorarea unui fișier Rust — fiecare
+fel de scope —, plierea, indentarea, descrierea lui rust-analyzer în bugete); xtask +1 (versiunea
+ca zi); aplicația +2 (meniul unui limbaj servit, cu server și fără; rust-analyzer real pe un crate: completare, hover, declarație — sărit
+fără `target/lsp` sau fără `cargo` în PATH), `rust` în măsurarea gramaticilor.
+
+**Lăsat.**
+
+- **Măsurătorile complete** (pornire, latență, ca la 43c) nu sunt făcute: doar RAM-ul de mai
+  sus; latența completării, din raportul serverului, de trecut aici. Dacă e de sute de ms,
+  setări mai ușoare (o limită a listei, `completion.limit`), fără a scoate importul automat.
+- `cargo check` la salvare scrie în `target/` al proiectului, ca `cargo build` al userului
+  (aceeași blocare a folderului); un `target` separat (`cargo.targetDir`) ar dubla discul —
+  lăsat implicitul.
+- Build script-urile și macro-urile procedurale ale proiectului rulează (implicitul
+  rust-analyzer): un proiect deschis e un proiect de încredere, ca la `cargo build`.
+- Imagine `editor-rust` nefăcută (cerut fără imagini).
+
 ## Rezumatul planului 43
 
 | Pasul | Ce s-a făcut |
@@ -1937,6 +2013,7 @@ coloana „al nostru” e și rezerva):
 | 43g | PHP prin phpactor, implicit (pe Windows motorul inclus, phpactor de ales, prin TCP): PHP static inclus, phpactor configurat (fără watcher propriu, fără procese în plus, fără zgomot), uniunea completării, Rename / Find Usages și diagnosticele noastre păstrate; 84% implicit vs 60% al nostru / 81–83% phpactor |
 | 43i | Serverele descărcate la cerere în loc de incluse: manifest mic în binar (`cargo xtask lsp-manifest`), instalator al nostru (HTTPS, gazde permise, sume verificate, tar.gz / tar.xz / zip, pachete npm din lockfile), folder comun în `<data>/lsp/`, lacăt între procese, reluare, curățare cu referințe; bara de deasupra editorului, lista din setări; aplicația ~90 MB în loc de 457 |
 | 43j | Funcțiile premium ale intelephense făcute de motorul nostru, cu serverul întâi unde le are: Smart select, Go to Implementation / Type Declaration, Type Hierarchy, acțiunile de context cu bec, document links, inlay hints, code lens |
+| 43k | Rust: modulul `lang-rust` (tree-sitter-rust, query-urile noastre, iconițe, culori), rust-analyzer descărcat la cerere (rădăcina workspace-ului, doi workeri, watcher-ul proiectului); `lsp-update` citește versiunile ca zi |
 | 43h | intelephense instalabil la cerere (proprietar, neinclus): un clic în Setări, de pe registry.npmjs.org, SHA-512 fixat, o dată pentru toate proiectele; găsit dacă e deja instalat; cheia de licență în keychain, scoasă din loguri; implicit pe Windows odată instalat; 90% implicit cu el vs 84% cu phpactor |
 
 **Mărimea lui `lsp/`** (MiB, la 43g): macOS arm64 365,1 (~107,6 arhivat), macOS x64 369,3

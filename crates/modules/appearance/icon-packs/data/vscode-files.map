@@ -60,6 +60,7 @@ n	compose.yml	_f_docker
 n	.zshrc	_f_zsh
 n	pyproject.toml	_f_pypi
 n	.taplo.toml	_f_taplo
+n	rust-toolchain.toml	_f_rust_toolchain
 n	license	_f_license
 n	license.md	_f_license
 n	tsconfig.json	_f_tsconfig
@@ -108,6 +109,7 @@ l	c	_f_c
 l	cpp	_f_cpp
 l	lua	_f_lua
 l	zig	_f_zig
+l	rust	_f_rust
 l	bash	_f_shell
 l	toml	_f_toml
 l	dockerfile	_f_docker

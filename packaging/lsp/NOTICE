@@ -47,6 +47,10 @@ release under its MIT licence.
 
 ZLS (https://github.com/zigtools/zls) — MIT licence (`servers/zls/<version>/LICENSE`).
 
+rust-analyzer (https://github.com/rust-lang/rust-analyzer) — MIT or Apache License 2.0, at
+the user's choice (`servers/rust-analyzer/<version>/LICENSE-MIT`, `LICENSE-APACHE`); its
+program embeds Rust libraries under MIT / Apache-2.0.
+
 bash-language-server (https://github.com/bash-lsp/bash-language-server) — MIT licence. With
 it: web-tree-sitter and tree-sitter-bash (https://github.com/tree-sitter) — MIT licence;
 vscode-languageserver and related, fast-glob, micromatch, editorconfig, @one-ini/wasm, zod,

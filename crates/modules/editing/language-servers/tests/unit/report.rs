@@ -57,7 +57,8 @@ fn each_server_is_a_part_of_its_project_with_its_figures_and_actions() {
 #[test]
 fn durations_and_language_names_read_well() {
     assert_eq!(language_name("typescript"), "TypeScript");
-    assert_eq!(language_name("rust"), "rust");
+    assert_eq!(language_name("rust"), "Rust");
+    assert_eq!(language_name("haskell"), "haskell");
     assert_eq!(duration_text(Duration::from_millis(42)), i18n::tr!("lsp.ms", count = 42));
     assert_eq!(
         duration_text(Duration::from_secs(125)),

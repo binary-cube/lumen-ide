@@ -22,7 +22,7 @@ pub struct Reporter;
 
 /// A language's name as shown.
 pub fn language_name(id: &str) -> String {
-    const KNOWN: [(&str, &str); 16] = [
+    const KNOWN: [(&str, &str); 17] = [
         ("javascript", "JavaScript"),
         ("typescript", "TypeScript"),
         ("tsx", "TSX"),
@@ -37,6 +37,7 @@ pub fn language_name(id: &str) -> String {
         ("cpp", "C++"),
         ("lua", "Lua"),
         ("zig", "Zig"),
+        ("rust", "Rust"),
         ("bash", "Bash"),
         ("dockerfile", "Dockerfile"),
     ];

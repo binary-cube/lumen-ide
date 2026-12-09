@@ -25,6 +25,7 @@ lang-sql = { workspace = true, optional = true }
 lang-cpp = { workspace = true, optional = true }
 lang-lua = { workspace = true, optional = true }
 lang-zig = { workspace = true, optional = true }
+lang-rust = { workspace = true, optional = true }
 lang-bash = { workspace = true, optional = true }
 lang-toml = { workspace = true, optional = true }
 lang-markdown = { workspace = true, optional = true }
@@ -195,6 +196,7 @@ default = [
     "lang-cpp",
     "lang-lua",
     "lang-zig",
+    "lang-rust",
     "lang-bash",
     "lang-toml",
     "lang-markdown",

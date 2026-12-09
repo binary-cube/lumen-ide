@@ -49,6 +49,19 @@ fn versions_are_numbers_without_pre_releases() {
     assert_eq!(parse("latest"), None);
 }
 
+/// A release named by its day (rust-analyzer's weekly ones) is a calendar version: newer by
+/// its date, never a major update, a dash elsewhere still a pre-release.
+#[test]
+fn a_release_named_by_its_day_is_a_calendar_version() {
+    assert_eq!(parse("2026-12-07"), Some(vec![2026, 12, 7]));
+    assert_eq!(parse("2026-1-7"), None);
+    assert_eq!(parse("nightly"), None);
+    assert!(!is_major("2026-12-07", "2027-01-04"));
+    let (allowed, held) =
+        pick("2026-12-07", &versions(&["2026-11-30", "2026-12-14", "nightly"]), false);
+    assert_eq!((allowed.as_deref(), held), (Some("2026-12-14"), None));
+}
+
 #[test]
 fn a_major_update_is_the_first_number_or_below_one_the_second() {
     assert!(!is_major("23.1.0", "23.2.5"));

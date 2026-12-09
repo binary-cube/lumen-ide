@@ -141,7 +141,7 @@ fn the_native_servers_are_bundled() {
         .filter(|s| s.get("platforms").is_some())
         .map(|s| s["name"].as_str().unwrap())
         .collect();
-    assert_eq!(native, ["clangd", "lua-language-server", "zls", "taplo"]);
+    assert_eq!(native, ["clangd", "lua-language-server", "zls", "rust-analyzer", "taplo"]);
 }
 
 #[test]

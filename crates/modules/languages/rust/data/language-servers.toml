@@ -1,0 +1,41 @@
+# Rust's language server: rust-analyzer, the Rust project's own, downloaded on first use
+# (`lsp/servers/rust-analyzer/<version>`, one program). Its format: see the language servers
+# module (`lsp_client::spec`).
+#
+# Rust isn't bundled: rust-analyzer runs the user's `cargo` (`cargo metadata`, the build
+# scripts, `cargo check` on save) and reads the standard library's sources from rustup's
+# `rust-src`; without them, it reads the project's own files.
+#
+# Started at the nearest folder holding a root marker (else the project's root): Cargo.toml
+# isn't one — a workspace has one in every crate, and one rust-analyzer per crate would load
+# the same workspace again and again; Cargo.lock sits only at the workspace's root.
+#
+# The options, chosen for the budgets (RAM / CPU matter), given at start and when it asks for
+# its configuration (the same values: it reads both):
+# - `numThreads` / `cachePriming.numThreads = 2`: two workers, for the open files and the
+#   first indexing: a large workspace's first index takes longer, but never the whole machine.
+# - `files.watcher = "client"`: the disk's changes come from the project's watcher, not a
+#   watcher of its own.
+# - the rest is rust-analyzer's own default (`cargo check` on save for the compiler's errors,
+#   the build scripts and procedural macros run for exact answers).
+
+[[language-servers]]
+name = "rust-analyzer"
+languages = ["rust"]
+bundle = "rust-analyzer"
+command = "${server}/rust-analyzer"
+root-markers = ["Cargo.lock", "rust-project.json"]
+# The disk's changes it hears (its own watcher is off): the sources changed outside the editor
+# (a checkout, generated code), and the manifests (a dependency added, a crate joined: it
+# reads the workspace again).
+file-patterns = ["**/*.rs", "**/Cargo.toml", "**/Cargo.lock", "**/rust-project.json"]
+
+[language-servers.initialization-options]
+numThreads = 2
+cachePriming = { numThreads = 2 }
+files = { watcher = "client" }
+
+[language-servers.settings.rust-analyzer]
+numThreads = 2
+cachePriming = { numThreads = 2 }
+files = { watcher = "client" }

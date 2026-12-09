@@ -271,6 +271,47 @@ sha256 = "dfa4514e1868803fdf2ae56832c88b9d400094d70ea6bb136b57bcc91af10258"
 url = "https://github.com/zigtools/zls/releases/download/0.17.0/zls-x86_64-windows.zip"
 sha256 = "b0e557b13032322f530a818ea4eb899a51a2e738808397a8cf3868fd56b73972"
 
+# Rust: rust-analyzer (MIT OR Apache-2.0), one program per platform (gzipped, or zipped on
+# Windows). Rust itself isn't bundled: rust-analyzer finds `cargo` and the standard library's
+# sources (rustup's `rust-src`) itself; without them, it reads the project's own files.
+# Linux's release keeps its symbols (stripped when a strip is at hand), Windows' beside it
+# (`rust_analyzer.pdb`, 15 MB: left out).
+[[servers]]
+name = "rust-analyzer"
+version = "2026-12-07"
+license = "MIT OR Apache-2.0"
+strip-debug = { linux-x64 = ["rust-analyzer"] }
+prune = ["rust_analyzer.pdb"]
+
+[servers.platforms.macos-arm64]
+url = "https://github.com/rust-lang/rust-analyzer/releases/download/2026-12-07/rust-analyzer-aarch64-apple-darwin.gz"
+sha256 = "47d30cff7d3437433e55f182fa60f44a5a71ae7133c177617140a59202adf2ae"
+program = "rust-analyzer"
+
+[servers.platforms.macos-x64]
+url = "https://github.com/rust-lang/rust-analyzer/releases/download/2026-12-07/rust-analyzer-x86_64-apple-darwin.gz"
+sha256 = "18a5a622ff6f14b01660d82636b5ea8fd65347099c0dddd10cf6876589c043da"
+program = "rust-analyzer"
+
+[servers.platforms.linux-x64]
+url = "https://github.com/rust-lang/rust-analyzer/releases/download/2026-12-07/rust-analyzer-x86_64-unknown-linux-gnu.gz"
+sha256 = "d31e5f520870877b137d24ea24bc6764d4bc901758b95d84bbd2c5292da8bb9f"
+program = "rust-analyzer"
+
+[servers.platforms.windows-x64]
+url = "https://github.com/rust-lang/rust-analyzer/releases/download/2026-12-07/rust-analyzer-x86_64-pc-windows-msvc.zip"
+sha256 = "d64c934956b50792f121edc8286c1995c8d54ab127de6c061b6e5ded99a18fe5"
+
+[[servers.files]]
+url = "https://raw.githubusercontent.com/rust-lang/rust-analyzer/2026-12-07/LICENSE-MIT"
+sha256 = "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
+path = "LICENSE-MIT"
+
+[[servers.files]]
+url = "https://raw.githubusercontent.com/rust-lang/rust-analyzer/2026-12-07/LICENSE-APACHE"
+sha256 = "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a"
+path = "LICENSE-APACHE"
+
 # Shell scripts: bash-language-server (MIT). ShellCheck (GPL-3.0) is not bundled: the server
 # runs it as a separate program when the user has it in PATH (never linked, never shipped).
 # The debug build of its parser's runtime (web-tree-sitter's `debug/`) is left out.

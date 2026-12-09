@@ -49,6 +49,10 @@ package = "lang-zig"
 entry = "lang_zig::ZigModule"
 
 [[module]]
+package = "lang-rust"
+entry = "lang_rust::RustModule"
+
+[[module]]
 package = "lang-bash"
 entry = "lang_bash::BashModule"
 

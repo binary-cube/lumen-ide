@@ -36,6 +36,8 @@ pub(crate) fn register(registry: &mut ModuleRegistry) {
     add(registry, Box::new(lang_lua::LuaModule), ("lang_lua", "languages"));
     #[cfg(feature = "lang-zig")]
     add(registry, Box::new(lang_zig::ZigModule), ("lang_zig", "languages"));
+    #[cfg(feature = "lang-rust")]
+    add(registry, Box::new(lang_rust::RustModule), ("lang_rust", "languages"));
     #[cfg(feature = "lang-bash")]
     add(registry, Box::new(lang_bash::BashModule), ("lang_bash", "languages"));
     #[cfg(feature = "lang-toml")]

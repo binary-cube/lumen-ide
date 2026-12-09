@@ -30,6 +30,7 @@ e	hxx	hpp
 e	lua	lua
 e	zig	zig
 e	zon	zig
+e	rs	rust
 e	ksh	console
 e	command	command
 e	dockerfile	docker
@@ -171,6 +172,7 @@ l	xml	xml
 l	c	c
 l	cpp	cpp
 l	lua	lua
+l	rust	rust
 l	bash	console
 l	toml	toml
 l	dockerfile	docker

@@ -21,6 +21,7 @@ e	cc	cplus
 e	cxx	cplus
 e	lua	lua
 e	zig	zig
+e	rs	rust
 e	ksh	shell
 e	dockerfile	docker
 e	xml	xml
@@ -92,6 +93,7 @@ l	xml	xml
 l	c	c
 l	cpp	cplus
 l	lua	lua
+l	rust	rust
 l	bash	shell
 l	dockerfile	docker
 f	src	folder-orange-code

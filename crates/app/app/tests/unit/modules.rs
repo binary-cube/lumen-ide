@@ -706,6 +706,7 @@ fn measure_grammars() {
         "cpp",
         "lua",
         "zig",
+        "rust",
         "bash",
         "toml",
         "dockerfile",

@@ -37,14 +37,29 @@ pub trait Net {
     fn size(&self, url: &str) -> Result<u64, String>;
 }
 
-/// A version as numbers (`v26.13.0` → `[26, 13, 0]`); `None`: a pre-release, a build or
+/// A version as numbers (`v26.13.0` → `[26, 13, 0]`; a release named by its day,
+/// `2026-12-07` → `[2026, 12, 7]`: a calendar version); `None`: a pre-release, a build or
 /// not a version.
 pub fn parse(version: &str) -> Option<Vec<u64>> {
     let v = version.trim().trim_start_matches('v');
+    if let Some(day) = release_day(v) {
+        return Some(day);
+    }
     if v.is_empty() || v.contains(['-', '+']) {
         return None;
     }
     v.split('.').map(|p| p.parse().ok()).collect()
+}
+
+/// A release named by its day (`2026-12-07`): year, month, day; `None`: not one.
+fn release_day(v: &str) -> Option<Vec<u64>> {
+    let parts: Vec<&str> = v.split('-').collect();
+    let [year, month, day] = parts.as_slice() else { return None };
+    let digits = |p: &str, len: usize| p.len() == len && p.bytes().all(|b| b.is_ascii_digit());
+    if !(digits(year, 4) && digits(month, 2) && digits(day, 2)) {
+        return None;
+    }
+    [year, month, day].iter().map(|p| p.parse().ok()).collect()
 }
 
 /// Whether going from `old` to `new` is a major update: the first number changes (the
