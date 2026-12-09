@@ -3,6 +3,15 @@
 What changed in each release of Lumen. The full notes of every release, with its downloads,
 are on the [releases page](https://github.com/binary-cube/lumen-ide/releases).
 
+## 1.0.0-beta.44 — 2026-12-09
+
+### Improved
+
+- **Quicker on Windows.** Selecting with the mouse and scrolling follow the pointer up to a
+  frame or two sooner: a frame is handed to the system as soon as it's drawn, with the
+  newest position of the mouse, instead of waiting for the screen's next refresh, and frames
+  still come at most once per refresh of the display the window is on.
+
 ## 1.0.0-beta.43 — 2026-12-09
 
 ### New
