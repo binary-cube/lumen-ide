@@ -468,6 +468,29 @@ impl Steps<'_> {
         settle(200);
     }
 
+    /// The question when a project is open in another window: three buttons with their keys
+    /// (the card widens for them, or stacks them in a narrow window).
+    pub(super) fn already_open_dialog(&mut self) {
+        use ui_workbench::{ButtonKind, DialogButton, DialogSpec, ds::Tone};
+        self.wb.open_dialog(DialogSpec {
+            tone: Tone::Accent,
+            icon: "folder-open",
+            title: i18n::tr!("dialog.already_open_title", name = "project"),
+            message: i18n::t("dialog.already_open_message"),
+            buttons: vec![
+                DialogButton::new("cancel", i18n::t("dialog.cancel"), ButtonKind::Secondary),
+                DialogButton::new("again", i18n::t("dialog.open_again"), ButtonKind::Secondary),
+                DialogButton::new("go", i18n::t("dialog.go_to_window"), ButtonKind::Primary),
+            ],
+            cancel: "cancel",
+            input: None,
+            check: None,
+            list: Vec::new(),
+        });
+        self.frame();
+        settle(200);
+    }
+
     /// The question before quitting while work still runs (made-up work: a program in the
     /// terminal, an upload half done, a query, a push, a server's download); `waiting`: the
     /// user chose to wait.

@@ -20,8 +20,12 @@ impl Dialog {
         let v = self.viewport;
         let style = Style::new(ctx, text);
 
-        let width = px(420.0).min(v.size.width - px(40.0));
         let pad = px(22.0);
+        // As wide as its buttons need side by side (never less than the usual card), as the
+        // window lets it; past that, the buttons one under another.
+        let buttons = buttons_width(spec, (&style, text));
+        let width = px(CARD_W).max(buttons + 2.0 * pad).min(v.size.width - px(40.0));
+        let stacked = buttons + 2.0 * pad > width;
         let icon_box = px(36.0);
         let text_x = pad + icon_box + px(14.0);
         let max_text = width - text_x - pad;
@@ -30,7 +34,7 @@ impl Dialog {
         let title_rows = wrap_title((&spec.title, &style.title), (max_text, text));
         let title_h = (style.title.size * 1.3).round();
         let line_h = (style.body.size * 1.5).round();
-        let footer_h = px(58.0);
+        let footer_h = footer_height(spec.buttons.len(), stacked, &ctx);
         let field_h = if self.input.is_some() { px(36.0) + px(14.0) } else { 0.0 };
         let warning = match &spec.check {
             Some(check) if self.checked => {
@@ -70,7 +74,7 @@ impl Dialog {
             (width.round(), height.round()),
         );
         self.card = card;
-        let geo = Geometry { card, pad, icon_box, text_x, max_text, line_h, footer_h };
+        let geo = Geometry { card, pad, icon_box, text_x, max_text, line_h, footer_h, stacked };
 
         let layer = scene.push_layer(None);
         ds::backdrop(layer, &ctx, v);

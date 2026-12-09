@@ -50,7 +50,7 @@
 //! | `CLIPBOARD=<text>` | Compare with Clipboard, this text on the clipboard (`\n`: a new line) |
 //! | `SIGNATURE=1` | the Change Signature preview for the function at the cursor (`SELECT`) |
 //! | `PANEL=structure` | the side panel is open |
-//! | `DIALOG=1\|rename\|delete` | the "Save changes?" (or rename) dialog; `delete`: a recent project's, its checkbox checked |
+//! | `DIALOG=1\|rename\|delete\|already-open` | the "Save changes?" (or rename) dialog; `delete`: a recent project's, its checkbox checked; `already-open`: a project open in another window (three buttons with their keys) |
 //! | `NEW=<name>` | a new-file row in the tree |
 //! | `PROJECTS=1\|groups\|menu\|drag` | the projects menu; `groups`: with a sample list in groups (nothing kept is read or written); `menu`: and a project's right-click menu; `drag`: a project dragged above another |
 //! | `SETTINGS_SCROLL=<px>` | the settings' content scrolled by the wheel, in steps (after it was painted) |
@@ -619,6 +619,7 @@ impl Steps<'_> {
         match o.dialog.as_deref() {
             Some("delete") => self.delete_dialog(),
             Some("delete-many") => self.delete_many_dialog(),
+            Some("already-open") => self.already_open_dialog(),
             Some(kind @ ("running" | "running-wait")) => {
                 self.running_prompt(kind == "running-wait")
             }

@@ -756,3 +756,68 @@ fn long_lines_wrap_in_their_column() {
     paint(&mut c);
     assert_eq!(c.row_height(0), c.row_h);
 }
+
+/// `c` painted `width` wide.
+fn paint_at(c: &mut Compare, width: f32) {
+    let mut text = text_layout::TextSystem::new();
+    let mut scene = render_api::Scene::default();
+    let palette = ui_components::Palette::dark();
+    let icons = icons::Icons::builtin();
+    c.paint(ViewerPaint {
+        bounds: kernel::Rect::new((0.0, 0.0), (width, 500.0)),
+        scale: 1.0,
+        text: &mut text,
+        scene: &mut scene,
+        palette: &palette,
+        icons: &icons,
+        focused: true,
+        waker: None,
+    });
+}
+
+/// Composing in a narrow tab, the toolbar's groups go on rows of their own under the title
+/// and the steps, nothing over another and nothing past the tab; wide, one row.
+#[test]
+fn the_toolbar_s_groups_wrap_under_the_title_when_narrow() {
+    let mut c = compare("a\nb\n", "a\nc\n");
+    paint_at(&mut c, 1200.0);
+    let one_row = c.list.min_y();
+    c.merge = true;
+    paint_at(&mut c, 640.0);
+    assert!(c.list.min_y() > one_row, "a second row: the rows start lower");
+    let toolbar = c.hits.iter().filter(|(r, _)| r.max_y() <= c.list.min_y());
+    let (steps, groups): (Vec<_>, Vec<_>) =
+        toolbar.map(|(r, h)| (*r, *h)).partition(|(_, h)| matches!(h, Hit::Prev | Hit::Next));
+    assert_eq!(steps.len(), 2);
+    assert!(groups.iter().any(|(_, h)| *h == Hit::AllLeft));
+    for (i, (r, h)) in groups.iter().enumerate() {
+        assert!(r.min_x() >= 0.0 && r.max_x() <= 640.0, "{h:?} inside the tab");
+        for (o, g) in &groups[i + 1..] {
+            assert!(r.intersect(o).is_none(), "{h:?} over {g:?}");
+        }
+        for (s, _) in &steps {
+            assert!(r.min_y() >= s.max_y(), "{h:?} under the steps");
+        }
+    }
+}
+
+/// A narrow result column keeps a difference's choices inside it, the sides by their arrows.
+#[test]
+fn a_difference_s_choices_fit_a_narrow_column() {
+    let mut c = compare("a\nb\n", "a\nc\n");
+    c.merge = true;
+    paint_at(&mut c, 640.0);
+    let mid = c.across[1].area;
+    let picks: Vec<_> =
+        c.hits.iter().filter(|(_, h)| matches!(h, Hit::Pick(..))).map(|(r, _)| *r).collect();
+    assert_eq!(picks.len(), 4, "the four choices");
+    let width = picks.iter().map(|r| r.max_x()).fold(0.0, f32::max)
+        - picks.iter().map(|r| r.min_x()).fold(f32::MAX, f32::min);
+    assert!(width <= mid.size.width, "{width} in a column {}", mid.size.width);
+    let left = picks.iter().map(|r| r.min_x()).fold(f32::MAX, f32::min);
+    assert!(left >= mid.min_x(), "inside the column");
+    paint_at(&mut c, 2400.0);
+    let wide: f32 =
+        c.hits.iter().filter(|(_, h)| matches!(h, Hit::Pick(..))).map(|(r, _)| r.size.width).sum();
+    assert!(wide > width, "a wide column has the words too");
+}

@@ -274,3 +274,61 @@ fn the_dialog_asks_for_its_frames_while_it_appears() {
     clock.advance(std::time::Duration::from_secs(2));
     assert!(!wished(&mut dialog).contains(&"dialog"), "in place");
 }
+
+/// Three buttons with their keys (a question with Cancel, a second way and the main one).
+fn three_ways() -> DialogSpec {
+    DialogSpec {
+        title: "“project” is already open".into(),
+        message: "It's open in another window. Go to it, or open it again in a new window?".into(),
+        buttons: vec![
+            DialogButton::new("cancel", "Cancel", ButtonKind::Secondary),
+            DialogButton::new("again", "Open again", ButtonKind::Secondary),
+            DialogButton::new("go", "Go to its window", ButtonKind::Primary),
+        ],
+        ..spec()
+    }
+}
+
+/// The dialog `spec` painted in a window `width` wide (2× scale, as a Retina screen).
+fn painted(spec: DialogSpec, width: f32) -> Dialog {
+    let mut dialog = Dialog::default();
+    dialog.set_viewport(Rect::new((0.0, 0.0), (width, 1600.0)), 2.0);
+    dialog.open(spec);
+    dialog.paint(Painter {
+        text: &mut TextSystem::new(),
+        scene: &mut Scene::default(),
+        palette: &Palette::dark(),
+        icons: &Icons::builtin(),
+    });
+    dialog
+}
+
+/// The buttons never leave the card: it widens for them, side by side, without touching.
+#[test]
+fn the_card_widens_for_its_buttons() {
+    let dialog = painted(three_ways(), 2400.0);
+    let card = dialog.card;
+    for (i, r) in dialog.rects.iter().enumerate() {
+        assert!(r.min_x() > card.min_x() && r.max_x() < card.max_x(), "button {i} in the card");
+        for o in &dialog.rects[i + 1..] {
+            assert!(r.intersect(o).is_none(), "button {i} over another");
+        }
+    }
+    let tops: Vec<f32> = dialog.rects.iter().map(|r| r.min_y()).collect();
+    assert!(tops.iter().all(|t| *t == tops[0]), "one row");
+}
+
+/// A window too narrow for them side by side: one under another, the main one on top, all
+/// in the card.
+#[test]
+fn in_a_narrow_window_the_buttons_stack() {
+    let dialog = painted(three_ways(), 700.0);
+    let card = dialog.card;
+    let rects = &dialog.rects;
+    for (i, r) in rects.iter().enumerate() {
+        assert!(r.min_x() >= card.min_x() && r.max_x() <= card.max_x(), "button {i} in the card");
+        assert!(r.max_y() <= card.max_y(), "button {i} above the card's bottom");
+    }
+    assert!(rects[2].max_y() <= rects[1].min_y(), "the main one on top");
+    assert!(rects[1].max_y() <= rects[0].min_y(), "Cancel last");
+}

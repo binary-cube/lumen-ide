@@ -41,6 +41,36 @@ fn paint_pinned(
     scene.frame_wish()
 }
 
+/// The quads `count` tabs are drawn with (`active` the active one).
+fn painted_quads(bar: &mut TabBar, count: usize, active: usize) -> Vec<render_api::Quad> {
+    let titles: Vec<String> = (0..count).map(|i| format!("fisier_{i}.php")).collect();
+    let tabs: Vec<TabTitle<'_>> = titles
+        .iter()
+        .map(|t| TabTitle {
+            title: t,
+            dirty: false,
+            pinned: false,
+            provisional: false,
+            icon: None,
+            accent: None,
+            badge: None,
+            locked: false,
+            outside: false,
+            tint: None,
+        })
+        .collect();
+    let mut text = TextSystem::new();
+    let mut scene = Scene::default();
+    let painter = Painter {
+        text: &mut text,
+        scene: &mut scene,
+        palette: &Palette::dark(),
+        icons: &Icons::builtin(),
+    };
+    bar.paint((&tabs, active), Navigation::default(), painter);
+    scene.layers().iter().flat_map(|l| l.quads.iter().copied()).collect()
+}
+
 #[test]
 fn hit_distinguishes_close_button_and_navigation() {
     let mut bar = TabBar::default();
@@ -85,6 +115,30 @@ fn overflow_indicators_appear_only_where_tabs_are_hidden() {
     assert!(bar.page(true));
     paint(&mut bar, 12, 0);
     assert_ne!(bar.more_left, Rect::default(), "once scrolled, the left one shows too");
+}
+
+/// Under a hidden-tabs arrow the bar's own color, opaque: a tab's name never shows through
+/// the arrow.
+#[test]
+fn a_hidden_tabs_arrow_stands_on_the_bar_s_color() {
+    let mut bar = TabBar::default();
+    bar.set_bounds(Rect::new((0.0, 0.0), (500.0, 42.0)), 1.0);
+    paint(&mut bar, 12, 0);
+    assert!(bar.page(true));
+    let quads = painted_quads(&mut bar, 12, 0);
+    let ground = Palette::dark().tab_bar_background;
+    for arrow in [bar.more_left, bar.more_right] {
+        let covered = quads.iter().any(|q| {
+            // Its own ground, not the bar's background under everything.
+            q.color == ground
+                && q.bounds.size.width < bar.strip.size.width / 4.0
+                && q.bounds.min_x() <= arrow.min_x()
+                && q.bounds.max_x() >= arrow.max_x()
+                && q.bounds.min_y() <= arrow.min_y()
+                && q.bounds.max_y() >= arrow.max_y()
+        });
+        assert!(covered, "an opaque ground under {arrow:?}");
+    }
 }
 
 #[test]

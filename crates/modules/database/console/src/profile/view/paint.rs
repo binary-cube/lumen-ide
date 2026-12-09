@@ -193,6 +193,7 @@ impl ProfileView {
                 place: ds::SegmentPlace::Left(x),
                 disabled: &disabled,
                 icons: &[],
+                ground: None,
             };
             let hits = &mut self.hits;
             ds::segmented_styled(

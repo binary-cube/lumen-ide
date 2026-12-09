@@ -70,6 +70,7 @@ under the mouse or the keys (`active`) tinted, its label centered and cut with `
 | `look.place` | `SegmentPlace::Right` | `Left(x)`, or `Fill { x, width }`: equal segments, labels cut with `…` |
 | `look.disabled` | none | segments greyed, never lit, not handed to `each` |
 | `look.icons` | none | an icon before each label (`""`: none) |
+| `look.ground` | none | an opaque ground under the track: a control floating over content (code doesn't show through) |
 | `segmented_width(text, ctx, labels)` | — | its width, to place it from its left |
 
 **Check row** — `CheckRowSpec::new(label, checked, hovered)`, drawn by `check_row`.

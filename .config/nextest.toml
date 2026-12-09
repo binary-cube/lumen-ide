@@ -1,0 +1,5 @@
+# How the tests run in CI (`cargo nextest run`; the local gate, scripts/check.sh, has its own
+# runner). A test still running after five minutes is stuck (the slowest take seconds): it's
+# ended and the run fails naming it, instead of waiting for the job's own limit (hours).
+[profile.default]
+slow-timeout = { period = "60s", terminate-after = 5 }

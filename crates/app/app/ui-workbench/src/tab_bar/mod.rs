@@ -58,6 +58,10 @@ const TINT_RADIUS: f32 = 6.0;
 /// How far a tinted tab's fill stays from the bar's top and bottom (logical): it sits in
 /// the bar, clear of the active tab's underline.
 const TINT_INSET: f32 = 4.0;
+/// The room between the strip's edge and a hidden-tabs arrow, and after it (logical pixels).
+const ARROW_INSET: f32 = 4.0;
+/// How far the fade past a hidden-tabs arrow reaches into the tabs (logical pixels).
+const OVERFLOW_FADE: f32 = 44.0;
 
 impl TabTitle<'_> {
     /// The small muted icons after the title, in order.
@@ -299,15 +303,24 @@ impl TabBar {
             return;
         }
         let layer = scene.push_layer(Some(strip));
-        let fade = px(72.0);
         let height = strip.size.height - line;
         let button = px(28.0);
+        // Under the arrow the bar's own color, so a tab's name never shows through it; the
+        // fade starts past it.
+        let solid = px(ARROW_INSET) + button + px(ARROW_INSET);
+        let fade = px(OVERFLOW_FADE);
         let top = (strip.min_y() + (height - button) / 2.0).round();
         for (show, from_left) in [(left, true), (right, false)] {
             if !show {
                 continue;
             }
-            // The fade ("glass"): nearly opaque at the edge, then smoothly fading toward the
+            let ground = if from_left {
+                Rect::new((strip.min_x(), strip.min_y()), (solid, height))
+            } else {
+                Rect::new((strip.max_x() - solid, strip.min_y()), (solid, height))
+            };
+            layer.quad(Quad::filled(ground, palette.tab_bar_background));
+            // The fade ("glass") past it: nearly opaque, then smoothly fading toward the
             // inside, in fine strips.
             const STEPS: usize = 24;
             let step = fade / STEPS as f32;
@@ -315,9 +328,9 @@ impl TabBar {
                 let t = (i as f32 + 0.5) / STEPS as f32;
                 let alpha = 0.97 * (1.0 - t * t * (3.0 - 2.0 * t));
                 let x = if from_left {
-                    strip.min_x() + i as f32 * step
+                    strip.min_x() + solid + i as f32 * step
                 } else {
-                    strip.max_x() - (i + 1) as f32 * step
+                    strip.max_x() - solid - (i + 1) as f32 * step
                 };
                 layer.quad(Quad::filled(
                     Rect::new((x.floor(), strip.min_y()), (step.ceil() + 1.0, height)),
@@ -325,8 +338,11 @@ impl TabBar {
                 ));
             }
             // The arrow, without a background; the click area is an invisible square around it.
-            let x =
-                if from_left { strip.min_x() + px(4.0) } else { strip.max_x() - px(4.0) - button };
+            let x = if from_left {
+                strip.min_x() + px(ARROW_INSET)
+            } else {
+                strip.max_x() - px(ARROW_INSET) - button
+            };
             let rect = Rect::new((x, top), (button, button));
             let hovered = self.hover_more == Some(from_left);
             if let Some(id) = icons.id(if from_left { "chevron-left" } else { "chevron-right" }) {

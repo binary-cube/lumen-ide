@@ -320,7 +320,13 @@ fn the_chosen_section_shows_once_the_list_overflows() {
     // Scrolled away by the wheel, closed and opened again: shown again.
     let inside = Point::new(nav.min_x() + 40.0, nav.min_y() + 20.0);
     assert!(modal.scroll_nav(inside, -10_000.0));
+    // Painted the moment it opens (a quick machine's): where it starts appearing from.
+    let _clock = kernel::time::TestClock::stopped();
     modal.open();
     paint_nav(&mut modal, (360.0, "l"));
+    // Where it's drawn now: appearing, it starts a little lower (the sooner the paint comes
+    // after opening, the lower), so the place is the new frame's, never the last one's.
+    let nav = modal.nav();
+    let bottom = Point::new(nav.min_x() + 40.0, nav.max_y() - 20.0);
     assert_eq!(modal.hit(bottom), Some(ModalHit::Section("l")), "opened again: shown");
 }

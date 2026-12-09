@@ -659,6 +659,7 @@ fn a_styled_segmented_fills_starts_left_and_disables() {
         place: SegmentPlace::Fill { x: 10.0, width: 306.0 },
         disabled: &[2],
         icons: &["", "", "x"],
+        ground: None,
     };
     let mut layer = Layer::default();
     let mut out = Vec::new();

@@ -340,6 +340,12 @@ const FOCUS_GAP: f32 = 2.0;
 
 /// The height of the dialog's buttons (logical pixels).
 const BUTTON_H: f32 = 32.0;
+/// The room between two buttons (logical pixels).
+const BUTTON_GAP: f32 = 8.0;
+/// The card's width when its buttons need no more (logical pixels).
+const CARD_W: f32 = 420.0;
+/// The footer's height with its buttons on one row (logical pixels).
+const FOOTER_H: f32 = 58.0;
 
 /// A dialog button as the shared button: the main one filled (in the danger color once the
 /// checkbox asks for it) with ↵, the cancel one with esc, a destructive one a link in the
@@ -389,6 +395,8 @@ struct Geometry {
     max_text: f32,
     line_h: f32,
     footer_h: f32,
+    /// The buttons one under another: side by side they don't fit the window.
+    stacked: bool,
 }
 
 /// The message, with highlights, wrapped word by word (a `\n` starts a new row; two, an
@@ -697,8 +705,25 @@ fn measure(
     ds::button_width((text, ctx), &button_spec(b, cancel, false), ctx.px(BUTTON_H))
 }
 
+/// The buttons side by side: their widths and the room between them.
+fn buttons_width(spec: &DialogSpec, (style, text): (&Style<'_>, &mut TextSystem)) -> f32 {
+    let widths: f32 = spec.buttons.iter().map(|b| measure((b, spec.cancel), (style, text))).sum();
+    widths + spec.buttons.len().saturating_sub(1) as f32 * style.ctx.px(BUTTON_GAP)
+}
+
+/// The footer's height: one row, or `count` buttons one under another.
+fn footer_height(count: usize, stacked: bool, ctx: &Ctx<'_>) -> f32 {
+    let one_row = ctx.px(FOOTER_H);
+    if !stacked || count < 2 {
+        return one_row;
+    }
+    let margin = one_row - ctx.px(BUTTON_H);
+    count as f32 * ctx.px(BUTTON_H) + (count - 1) as f32 * ctx.px(BUTTON_GAP) + margin
+}
+
 /// The buttons' places in the footer, in the spec's order: destructive ones on the left,
-/// the rest on the right (in the given order).
+/// the rest on the right (in the given order); stacked, each the footer's width, the main
+/// one on top and the destructive ones last.
 fn layout_buttons(
     (spec, geo): (&DialogSpec, &Geometry),
     (style, text): (&Style<'_>, &mut TextSystem),
@@ -706,6 +731,18 @@ fn layout_buttons(
     let px = |v: f32| style.ctx.px(v);
     let (card, footer_h) = (geo.card, geo.footer_h);
     let button_h = px(BUTTON_H);
+    if geo.stacked {
+        let mut rects = vec![Rect::default(); spec.buttons.len()];
+        let width = (card.size.width - 2.0 * geo.pad).max(0.0);
+        let mut y = (card.max_y() - footer_h + (px(FOOTER_H) - button_h) / 2.0).round();
+        let destructive = |i: &usize| spec.buttons[*i].kind == ButtonKind::Destructive;
+        let kept = (0..spec.buttons.len()).rev().filter(|i| !destructive(i));
+        for i in kept.chain((0..spec.buttons.len()).filter(destructive)) {
+            rects[i] = Rect::new((card.min_x() + geo.pad, y), (width.round(), button_h));
+            y += button_h + px(BUTTON_GAP);
+        }
+        return rects;
+    }
     let top = (card.max_y() - footer_h + (footer_h - button_h) / 2.0).round();
     let mut rects = vec![Rect::default(); spec.buttons.len()];
     let mut left = card.min_x() + geo.pad;
@@ -714,12 +751,12 @@ fn layout_buttons(
     for &i in order.iter().filter(|&&i| spec.buttons[i].kind == ButtonKind::Destructive) {
         let w = measure((&spec.buttons[i], spec.cancel), (style, text));
         rects[i] = Rect::new((left, top), (w.round(), button_h));
-        left += w + px(8.0);
+        left += w + px(BUTTON_GAP);
     }
     for &i in order.iter().rev().filter(|&&i| spec.buttons[i].kind != ButtonKind::Destructive) {
         let w = measure((&spec.buttons[i], spec.cancel), (style, text));
         rects[i] = Rect::new(((right - w).round(), top), (w.round(), button_h));
-        right -= w + px(8.0);
+        right -= w + px(BUTTON_GAP);
     }
     rects
 }

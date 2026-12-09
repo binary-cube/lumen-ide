@@ -19,7 +19,7 @@ impl Compare {
         let layer = ctx.scene.push_layer(Some(b));
         // Rounded like the editor's card it fills (its bottom corners show).
         layer.quad(Quad::filled(b, p.editor_background).rounded(px(ds::radius::CARD)));
-        let toolbar_h = px(48.0);
+        let toolbar_h = self.toolbar_height((&mut *ctx.text, &ds), b.size.width);
         self.paint_toolbar(
             &mut Pen { layer, text: ctx.text, icons: ctx.icons, ds: &ds },
             Rect::new((b.min_x(), b.min_y()), (b.size.width, toolbar_h)),

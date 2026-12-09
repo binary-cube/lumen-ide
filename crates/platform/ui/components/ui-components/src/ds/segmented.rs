@@ -77,11 +77,20 @@ pub struct SegmentedLook<'a> {
     pub disabled: &'a [usize],
     /// Each segment's icon, before its label (`""`: none); empty: no icons.
     pub icons: &'a [&'a str],
+    /// An opaque ground under the track, for a control floating over content (code under
+    /// it would show through the faint track); `None`: the track alone.
+    pub ground: Option<Rgba>,
 }
 
 impl Default for SegmentedLook<'_> {
     fn default() -> Self {
-        Self { height: SEGMENTED_H, place: SegmentPlace::Right, disabled: &[], icons: &[] }
+        Self {
+            height: SEGMENTED_H,
+            place: SegmentPlace::Right,
+            disabled: &[],
+            icons: &[],
+            ground: None,
+        }
     }
 }
 
@@ -137,6 +146,9 @@ fn paint_segmented(
             (Rect::new((x.round(), (mid - h / 2.0).round()), (total, h)), None)
         }
     };
+    if let Some(ground) = look.ground {
+        layer.quad(Quad::filled(track, ctx.fade(ground)).rounded(ctx.px(radius::MD)));
+    }
     layer.quad(
         Quad::filled(track, ctx.fade(p.text.with_alpha(0.05)))
             .rounded(ctx.px(radius::MD))
