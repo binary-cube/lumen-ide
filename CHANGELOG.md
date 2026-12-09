@@ -3,6 +3,26 @@
 What changed in each release of Lumen. The full notes of every release, with its downloads,
 are on the [releases page](https://github.com/binary-cube/lumen-ide/releases).
 
+## 1.0.0-beta.45 — 2026-12-10
+
+### New
+
+- **Rust.** `.rs` files are colored, folded and indented, with their own icon. rust-analyzer
+  is offered for download the first time one opens (about 15 MB, once) and then completes,
+  shows what a name is, goes to declarations and finds usages; it uses the Rust you have
+  installed (`cargo`).
+
+### Fixed
+
+- **Languages answered by a server** (C++, Zig, Lua, Rust) now offer Go to Declaration, Find
+  Usages and Rename in the editor's right-click menu once their server is ready.
+- **Comparing files:** the buttons over a comparison no longer overlap the title in a narrow
+  tab: they move under it, and the names shorten. A change's choices in the middle column no
+  longer let the code show through them.
+- **Tabs:** the arrow for hidden tabs no longer shows over the first tab's name.
+- **Dialogs with three buttons** (a project already open in another window) widen to hold
+  them, and stack them in a narrow window: Cancel is no longer cut off.
+
 ## 1.0.0-beta.44 — 2026-12-09
 
 ### Improved
