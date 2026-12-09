@@ -796,8 +796,12 @@ fn a_tab_row_can_bring_its_tab_to_the_front() {
     kernel::scratch::remove_all(&dir);
 }
 
-/// A view whose tab icon changes at its first poll (as a session falling asleep).
-struct Dozing(bool);
+/// A view whose tab icon changes at its first poll once told to doze (as a session falling
+/// asleep): told by the test, so nothing else moves it.
+struct Dozing {
+    asleep: bool,
+    told: Arc<std::sync::atomic::AtomicBool>,
+}
 
 impl ui_workbench::Viewer for Dozing {
     fn in_tab(&self) -> Option<&dyn ui_workbench::InTab> {
@@ -806,15 +810,16 @@ impl ui_workbench::Viewer for Dozing {
 
     fn paint(&mut self, _: ui_workbench::ViewerPaint<'_>) {}
     fn poll(&mut self) -> bool {
-        let changed = !self.0;
-        self.0 = true;
+        let told = self.told.load(std::sync::atomic::Ordering::SeqCst);
+        let changed = told && !self.asleep;
+        self.asleep = told;
         changed
     }
 }
 
 impl ui_workbench::InTab for Dozing {
     fn tab_icon(&self) -> Option<&'static str> {
-        self.0.then_some("moon")
+        self.asleep.then_some("moon")
     }
 }
 
@@ -825,14 +830,20 @@ fn a_hidden_tab_s_new_icon_is_drawn() {
     let mut doc = Document::new("");
     doc.mark_saved(PathBuf::from("/virtual/dozing"));
     let mut tab = Tab::new((doc, LanguageId::PLAIN_TEXT), (wb.code_font.clone(), None));
+    let told = Arc::new(std::sync::atomic::AtomicBool::new(false));
     tab.viewer = Some(TabViewer::new(
-        Box::new(Dozing(false)),
+        Box::new(Dozing { asleep: false, told: Arc::clone(&told) }),
         ("test", ui_workbench::ViewerKind::Replace),
         ViewMode::Preview,
     ));
     wb.push_tab(tab);
     wb.open_file(&dir.join("a.txt")).unwrap();
     paint(&mut wb);
+    // The project's own work (opened just now) settled first: what changes next is the tab's.
+    let settled = kernel::eventually::Wait::up_to(std::time::Duration::from_secs(30))
+        .steady(std::time::Duration::from_millis(300), || wb.poll_viewers());
+    assert!(!settled, "the project's work kept asking for frames");
+    told.store(true, std::sync::atomic::Ordering::SeqCst);
     assert!(wb.poll_viewers(), "its icon changed: a frame");
     assert!(!wb.poll_viewers(), "nothing more");
     kernel::scratch::remove_all(&dir);

@@ -124,6 +124,8 @@ fn editing(text: &mut TextSystem) -> (DiagramView, Scratch) {
     let mut view = DiagramView::open(f.file.clone());
     loaded(&mut view);
     paint(&mut view, text);
+    // Read, or why not (seen once under a loaded gate: the sheet then took no wheel).
+    assert!(view.diagram.is_some(), "not read: {:?}", view.error);
     view.camera = Camera::default();
     paint(&mut view, text);
     (view, f)
