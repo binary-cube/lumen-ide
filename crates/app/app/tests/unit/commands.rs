@@ -71,7 +71,8 @@ fn tab_menu_items_carry_the_document_and_are_grouped() {
     assert!(parsed.contains(&(REVEAL_IN_PROJECT, 2)));
     assert!(parsed.contains(&(TAB_PIN, 2)) && parsed.contains(&(TAB_RENAME, 2)));
     assert_eq!(parsed.len() + 1, all.len(), "all but the comparison carry the document");
-    // Close ›, Split › and Compare with ›: submenus.
+    // Close ›, Split › and Compare with ›: submenus, the comparison one too with a single
+    // tab under it (a tab's title alone doesn't say what the row does).
     let submenus: Vec<&str> = entries
         .iter()
         .filter_map(|e| match e {
@@ -79,7 +80,7 @@ fn tab_menu_items_carry_the_document_and_are_grouped() {
             _ => None,
         })
         .collect();
-    assert_eq!(submenus.len(), 2, "Close and Split; one comparison is inline: {submenus:?}");
+    assert_eq!(submenus.len(), 3, "Close, Split and Compare with: {submenus:?}");
     // A single tab, without a file: "Close" and "Pin Tab".
     let state = TabMenuState {
         count: 1,

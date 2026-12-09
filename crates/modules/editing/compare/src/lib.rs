@@ -146,11 +146,13 @@ impl MenuList for OtherTabs {
         // A tab without a file has nothing to compare.
         let Some(path) = context.path() else { return Vec::new() };
         let tabs = host.tabs();
-        let Some(this) = tabs.iter().find(|t| t.path.as_deref() == Some(path)) else {
+        // Only texts compare: a view running something of its own (an agent, a diagram) isn't
+        // one, neither as this tab nor as the other.
+        let Some(this) = tabs.iter().find(|t| t.text && t.path.as_deref() == Some(path)) else {
             return Vec::new();
         };
         tabs.iter()
-            .filter(|t| t.id != this.id && t.path.is_some())
+            .filter(|t| t.id != this.id && t.text && t.path.is_some())
             .take(OTHER_TABS_SHOWN)
             .map(|t| ListedRow {
                 label: t.title.clone(),

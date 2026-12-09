@@ -59,6 +59,7 @@ impl WorkbenchHost for Workbench {
                 id: t.doc.id(),
                 title: t.title(),
                 path: t.doc.path().map(Path::to_path_buf),
+                text: t.holds_text() && t.doc.path().is_none_or(|p| !is_virtual(p)),
             })
             .collect()
     }

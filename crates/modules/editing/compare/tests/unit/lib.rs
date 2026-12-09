@@ -188,11 +188,16 @@ impl Tabs {
             id: kernel::DocumentId::next(),
             title: title.into(),
             path: path.map(PathBuf::from),
+            text: true,
         };
+        // A view running something of its own (an agent's chat): a path, but no text.
+        let view =
+            workbench_model::TabInfo { text: false, ..tab("hello", Some("/p/chat.view-agent")) };
         Self {
             tabs: vec![
                 tab("A.php", Some("/p/A.php")),
                 tab("untitled", None),
+                view,
                 tab("B.php", Some("/p/lib/B.php")),
             ],
             ..Self::default()
@@ -249,8 +254,8 @@ impl workbench_model::RefactoringHost for Tabs {}
 impl workbench_model::ServicesHost for Tabs {}
 impl workbench_model::SystemHost for Tabs {}
 
-/// A tab's "Compare with ›" lists the other tabs with files; a row compares the two files
-/// (the menu's tab on the left).
+/// A tab's "Compare with ›" lists the other tabs with files' texts (never a view running
+/// something of its own); a row compares the two files (the menu's tab on the left).
 #[test]
 fn a_tab_is_compared_with_another() {
     let mut host = Tabs::new();
@@ -261,6 +266,8 @@ fn a_tab_is_compared_with_another() {
     assert_eq!(rows.iter().map(|r| r.label.as_str()).collect::<Vec<_>>(), ["B.php"]);
     let without = ActionContext::empty(MenuPlace::Tab);
     assert!(OtherTabs.rows(&host, &without).is_empty(), "a tab without a file: nothing");
+    let view = OtherTabs.rows(&host, &on("/p/chat.view-agent"));
+    assert!(view.is_empty(), "a view's tab compares with nothing");
     assert!(OtherTabs.run(&mut host, &rows[0].argument));
     let (input, title) = host.opened.take().expect("compared");
     assert_eq!(title, "A.php ↔ B.php");

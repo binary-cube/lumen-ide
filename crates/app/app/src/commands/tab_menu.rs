@@ -15,7 +15,8 @@ pub fn set_listed(listed: Vec<(&'static str, Option<&'static str>)>) {
     }
 }
 
-/// `items` as submenu `label` (inline when there's one; nothing when there's none).
+/// `items` as submenu `label` (inline when there's one; nothing when there's none): for rows
+/// whose own labels say what they do ("Close Tab").
 pub fn group(
     label: String,
     icon: Option<&'static str>,
@@ -31,6 +32,20 @@ pub fn group(
             .collect(),
         _ => vec![ui_workbench::MenuEntry::Submenu { label, icon, entries }],
     }
+}
+
+/// `items` as submenu `label` however few (nothing when there's none): for rows that only
+/// name what they act on (a tab's title under "Compare with ›"), meaningless alone.
+pub fn submenu(
+    label: String,
+    icon: Option<&'static str>,
+    items: Vec<MenuItem>,
+) -> Vec<ui_workbench::MenuEntry> {
+    let entries = menu_entries(items);
+    if entries.iter().all(|e| matches!(e, ui_workbench::MenuEntry::Separator)) {
+        return Vec::new();
+    }
+    vec![ui_workbench::MenuEntry::Submenu { label, icon, entries }]
 }
 
 /// What a tab's context menu depends on: the tab count and the tab's state.
@@ -107,7 +122,7 @@ pub fn tab_context_menu(
             splits.push(item(SPLIT_MOVE_DOWN, &label(SPLIT_MOVE_DOWN)));
         }
         entries.extend(group(i18n::t("menu.split"), Some("view-split"), splits));
-        entries.extend(group(i18n::t("menu.compare_with"), Some("compare"), compare));
+        entries.extend(submenu(i18n::t("menu.compare_with"), Some("compare"), compare));
     }
     entries.push(Separator);
     let pin = if pinned { localized("command.unpin_tab", "Unpin Tab") } else { label(TAB_PIN) };

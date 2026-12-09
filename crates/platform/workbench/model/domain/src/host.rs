@@ -31,12 +31,15 @@ pub struct ActiveFile {
 }
 
 /// A tab of the window's current editor group, as a menu lists it: its document's identity,
-/// its title and its file (`None`: never saved).
+/// its title, its file (`None`: never saved) and whether it holds that file's text.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TabInfo {
     pub id: kernel::DocumentId,
     pub title: String,
     pub path: Option<PathBuf>,
+    /// Its document is a file's text (the editor, or a preview beside it): never a view
+    /// running something of its own (an agent, a diagram, the Task Manager).
+    pub text: bool,
 }
 
 /// A row of a choice list: icon name, label and a detail under it.
