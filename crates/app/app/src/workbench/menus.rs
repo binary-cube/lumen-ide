@@ -225,6 +225,7 @@ impl Workbench {
                     .iter()
                     .find(|i| i.language().as_str() == language)
                     .is_some_and(|i| i.features().contains(&feature))
+                    || self.server_provides(language, feature)
             }),
             MenuWhen::With(command) => self.item_enabled(command),
         }

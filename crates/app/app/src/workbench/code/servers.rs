@@ -56,6 +56,20 @@ impl Workbench {
         }
     }
 
+    /// A language server answers `feature` for `language`'s files in this project now: names
+    /// resolved and renamed
+    /// ([`code_intelligence::LanguageFeature::NAMES`]) once one of its servers is ready, so
+    /// a language without a built-in engine of its own (one served only) offers them too.
+    pub(in crate::workbench) fn server_provides(
+        &self,
+        language: &str,
+        feature: code_intelligence::LanguageFeature,
+    ) -> bool {
+        self.project.is_some()
+            && code_intelligence::LanguageFeature::NAMES.contains(&feature)
+            && self.servers().is_some_and(|s| s.served(self.data.id, language).uses_server())
+    }
+
     /// Asks the active document's server at `offset` (`None`: no server answers there).
     pub(in crate::workbench) fn ask_server<T>(
         &self,

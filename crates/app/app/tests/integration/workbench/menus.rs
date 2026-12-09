@@ -161,3 +161,45 @@ fn the_conditions_follow_the_file_s_language() {
     assert!(c.wb.menu_when(MenuWhen::With(database_console::RUN), None));
     assert_eq!(c.wb.menu_language().as_deref(), Some("sql"));
 }
+
+/// A language server answering every language: names resolved and renamed by it.
+#[derive(Debug)]
+struct ServesAll;
+
+impl code_intelligence::servers::LanguageServers for ServesAll {
+    fn served(&self, _: kernel::ProjectId, _: &str) -> code_intelligence::servers::Engine {
+        code_intelligence::servers::Engine::Server
+    }
+}
+
+/// A language with no built-in engine of its own (Rust: a grammar and its server only) offers
+/// Go to Declaration, Find Usages and Rename once its server answers, and none of them before.
+#[test]
+fn a_served_language_offers_its_names_once_its_server_answers() {
+    let scratch = kernel::Scratch::new("menu-served");
+    let dir = crate::workbench::canonical(&scratch);
+    std::fs::write(dir.join("main.rs"), "fn main() {}\n").unwrap();
+    let names = ["navigate.definition", "refactor.find_usages", "refactor.rename"];
+    for served in [false, true] {
+        let (mut support, _) = crate::modules::load(&extensions::ModuleSelection::default());
+        if served {
+            support.servers = vec![Arc::new(ServesAll)];
+        }
+        let mut wb = Workbench::new(Arc::new(support), Ports::local());
+        wb.forget_projects();
+        wb.resize(PhysicalSize::new(1200, 800), 1.0);
+        wb.open_project(&dir).unwrap();
+        wb.open_file(&dir.join("main.rs")).unwrap();
+        let menu = editor_menu(&wb);
+        for row in names {
+            assert_eq!(
+                menu.iter().any(|r| r == row),
+                served,
+                "{row} (served: {served}) in {menu:?}"
+            );
+        }
+        // What only a built-in engine does stays out (a type's diagram, a signature changed).
+        assert!(!menu.iter().any(|r| r == "diagram.show" || r == "refactor.change_signature"));
+    }
+    drop(scratch);
+}
