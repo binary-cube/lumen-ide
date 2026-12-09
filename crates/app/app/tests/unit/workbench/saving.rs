@@ -108,3 +108,14 @@ fn the_report_of_our_own_write_is_not_a_change() {
     assert!(!tab.disk_changed);
     assert_eq!(tab.doc.buffer().to_string(), "yx\n");
 }
+
+/// A large text's save (streamed, seconds long) is written on a worker of its own, so a
+/// small file's save never waits behind it.
+#[test]
+fn a_large_text_is_saved_apart_from_the_small_files() {
+    let small = document::SaveContents::Bytes(b"x\n".to_vec());
+    let large = document::SaveContents::Streamed(document::TextBuffer::new("x\n"));
+    assert_ne!(save_pool(&small), save_pool(&large));
+    assert_eq!(save_pool(&small), SAVE_POOL);
+    assert_eq!(save_pool(&large), LARGE_SAVE_POOL);
+}

@@ -206,6 +206,18 @@ fn large_log(name: &str) -> (kernel::Scratch, PathBuf, usize) {
     (held, path, lines)
 }
 
+/// How long a large file's work is waited for: seconds of its own (64 MB read, counted or
+/// written), queued behind the other tests' large files on their pools' one thread while
+/// the process's threads are many.
+const LARGE_WAIT: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// `done` once a large file's work is over ([`LARGE_WAIT`] at most).
+fn large_work(done: impl FnMut() -> bool) -> bool {
+    kernel::eventually::Wait::up_to(LARGE_WAIT)
+        .every(std::time::Duration::from_millis(20))
+        .until(done)
+}
+
 /// The tab of `path`.
 fn tab_of<'a>(wb: &'a Workbench, path: &Path) -> &'a Tab {
     wb.tabs.iter().find(|t| t.doc.path() == Some(path)).expect("its tab")
@@ -226,7 +238,7 @@ fn a_large_file_is_edited_and_saved() {
         document::EditKind::Typing,
     );
     wb.save_tab(i, None).unwrap();
-    assert!(eventually(|| {
+    assert!(large_work(|| {
         wb.poll_saves();
         !tab_of(&wb, &path).doc.is_dirty()
     }));
@@ -255,7 +267,7 @@ fn a_growing_large_file_is_followed() {
         file.write_all(b"one more\nand another\n").unwrap();
     }
     wb.reload_written(std::slice::from_ref(&path));
-    assert!(eventually(|| {
+    assert!(large_work(|| {
         wb.poll_reloads();
         tab_of(&wb, &path).doc.buffer().line_count() == lines + 3
     }));
@@ -277,7 +289,7 @@ fn a_large_file_shows_its_start_then_the_whole() {
     let mut wb = waking_workbench();
     wb.show_file(&path).unwrap();
     let mut saw_start = false;
-    assert!(eventually(|| {
+    assert!(large_work(|| {
         wb.poll_opening();
         let tab = wb.tabs.iter().find(|t| t.doc.path().is_some_and(|p| p.ends_with("big.log")));
         saw_start |= tab.is_some_and(|t| t.partial);
@@ -312,7 +324,7 @@ fn a_large_file_saved_as_is_locked_while_its_written() {
         assert!(workbench_model::WorkbenchHost::busy(&wb, &folder), "its folder is busy");
         assert!(wb.move_file(&target, &folder.join("moved.log")).is_err(), "not moved meanwhile");
     }
-    assert!(eventually(|| {
+    assert!(large_work(|| {
         wb.poll_saves();
         !wb.saving.holds(&target)
     }));
@@ -340,7 +352,7 @@ fn a_large_file_s_start_is_never_saved_and_a_place_waits_for_the_whole() {
     assert!(!wb.save_in_background(i), "refused on its own too");
     let far = lines - 5;
     assert!(wb.open_at(&mut text, (&path, place::Place::Line(far))));
-    assert!(eventually(|| {
+    assert!(large_work(|| {
         wb.poll_opening();
         !tab_of(&wb, &path).partial
     }));
@@ -360,7 +372,7 @@ fn a_large_file_closed_at_its_start_opens_again() {
     let i = wb.tabs.iter().position(|t| t.doc.path() == Some(path.as_path())).unwrap();
     wb.close_tab(i);
     wb.show_file(&path).unwrap();
-    assert!(eventually(|| {
+    assert!(large_work(|| {
         wb.poll_opening();
         wb.tabs.iter().any(|t| t.doc.path() == Some(path.as_path()) && !t.partial)
     }));
@@ -398,7 +410,7 @@ fn a_large_file_saved_twice_at_once_is_unlocked_after_both() {
     assert!(wb.save_in_background_to(i, Some(folder.join("one.log"))));
     assert!(wb.save_in_background_to(i, Some(folder.join("two.log"))));
     assert!(wb.tabs[i].locked(), "locked while they're written");
-    assert!(eventually(|| {
+    assert!(large_work(|| {
         wb.poll_saves();
         !wb.saving.holds_doc(wb.tabs[i].doc.id())
     }));

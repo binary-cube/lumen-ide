@@ -2,7 +2,9 @@
 //! when they're here. The viewer that shows a file is chosen there too (it may read its
 //! start), and a large file (opened over its bytes) first sends its start, shown at once,
 //! its whole document taking that tab's place once its lines are counted — the start is a
-//! prefix of the whole, so the cursor and the scroll stay where they are.
+//! prefix of the whole, so the cursor and the scroll stay where they are. A large file's
+//! whole is read on a worker of its own (`file-open-large`, seconds long), so the small
+//! files shown meanwhile never wait behind it.
 //!
 //! A proxy: a large file's start stands in its tab for the whole until the whole is here
 //! (`Tab::partial`: locked, plain text), then the whole takes its place.
@@ -29,6 +31,10 @@ use crate::workbench::Workbench;
 
 /// The worker files are read on.
 const OPEN_THREAD: &str = "file-open";
+
+/// The worker a large file's whole is read on (its lines counted, seconds long): apart, so
+/// the small files never wait behind it.
+const LARGE_OPEN_THREAD: &str = "file-open-large";
 
 /// The bytes of a large file shown before its lines are counted (whole lines).
 const START_BYTES: usize = 256 * 1024;
@@ -199,12 +205,17 @@ impl Workbench {
         let (tx, read) = std::sync::mpsc::channel();
         let reading = path.clone();
         kernel::work::run(OPEN_THREAD, move || {
-            let sent = |opened| {
+            let sent = move |opened| {
                 if tx.send(opened).is_ok() {
                     waker();
                 }
             };
-            read_file(&reading, (&viewers, &*disk), (started, sent));
+            let Some(provider) = read_file(&reading, (&viewers, &*disk), (started, &sent)) else {
+                return;
+            };
+            kernel::work::run(LARGE_OPEN_THREAD, move || {
+                read_whole(&reading, (&*disk, provider), &sent);
+            });
         });
         let (browsed, overtaken) = (false, false);
         self.opening.push(Opening {
@@ -508,23 +519,39 @@ fn apply_restoring(tab: &mut crate::workbench::Tab, restoring: crate::workbench:
     }
 }
 
+/// The viewers to choose from and the disk a file is read from.
+type ReadWith<'a> = (&'a [Arc<dyn ui_workbench::ViewerProvider>], &'a dyn DocumentStorage);
+
 /// `path` read (on the worker): the viewer showing it chosen, a large file's start sent
-/// first, then the file.
+/// first. `Some`: a large file, its whole still to read with that viewer ([`read_whole`], on
+/// a worker of its own); `None`: it's sent.
 fn read_file(
     path: &Path,
-    (viewers, disk): (&[Arc<dyn ui_workbench::ViewerProvider>], &dyn DocumentStorage),
-    (started, send): (bool, impl Fn(Opened)),
-) {
+    (viewers, disk): ReadWith<'_>,
+    (started, send): (bool, &dyn Fn(Opened)),
+) -> Option<Option<ViewerChoice>> {
     let provider = viewer_for(viewers, path);
+    let replaced = matches!(&provider, Some((_, ui_workbench::ViewerKind::Replace)));
+    let large = !replaced && matches!(probe_text(path, disk), Ok(TextCheck::Large));
+    if !large {
+        read_whole(path, (disk, provider), send);
+        return None;
+    }
+    if !started && let Some(start) = start_of(path, disk) {
+        send(Opened::Start(start));
+    }
+    Some(provider)
+}
+
+/// `path`'s whole read (on the worker) and sent, with the viewer showing it.
+fn read_whole(
+    path: &Path,
+    (disk, provider): (&dyn DocumentStorage, Option<ViewerChoice>),
+    send: &dyn Fn(Opened),
+) {
     if let Some((_, ui_workbench::ViewerKind::Replace)) = &provider {
         send(Opened::Whole(Ok((None, provider))));
         return;
-    }
-    if !started
-        && matches!(probe_text(path, disk), Ok(TextCheck::Large))
-        && let Some(start) = start_of(path, disk)
-    {
-        send(Opened::Start(start));
     }
     let started = kernel::time::now();
     let doc = open_document(path, disk);
@@ -544,3 +571,7 @@ fn start_of(path: &Path, disk: &dyn DocumentStorage) -> Option<Document> {
     doc.set_read_only(true);
     Some(doc)
 }
+
+#[cfg(test)]
+#[path = "../../../tests/unit/workbench/files/opening.rs"]
+mod tests;

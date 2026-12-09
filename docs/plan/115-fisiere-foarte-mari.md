@@ -127,6 +127,15 @@ iar vizualizatorul de alături vine o dată cu el. Ce sare la un rând imediat d
 (navigarea, căutarea, definițiile) rămâne pe `open_file`, sincron, cum era. Sesiunea redeschide
 fișierele mari la fel: începutul îndată, întregul pe worker (`reopen_file`).
 
+**Fișierele mari pe worker-ele lor (2026-12-09):** întregul unui fișier mare se citește pe
+`file-open-large`, iar salvarea lui în flux se scrie pe `file-save-large`, ca fișierele mici
+deschise sau salvate între timp să nu stea la coadă după secundele lui. Motivul a fost măsurat
+la gate: cu firele procesului peste buget, fiecare pool păstrează un singur fir. Pe acel fir o
+salvare de 64 MB a ținut 3–6 s sub încărcare, iar autosave-urile mici așteptau după ea peste
+10 s. Tot de atunci, un pool lăsat de toți cei care îl țineau (al unui proiect închis) își
+oprește îndată firele fără lucru, după joburile din coadă, în loc să le țină 30 s. În binarul de
+teste al aplicației, firele vii au scăzut de la ~606 la ~55.
+
 **115e — editarea și salvarea în flux:** un fișier mare se deschide **deblocat**, ca oricare.
 `PreparedSave.contents` e `Bytes` sau `Streamed(TextBuffer)`: textul mare e scris bucată cu bucată
 (`write_encoded`) prin portul nou `DocumentStorage::write_with`. `fs-local` scrie într-un fișier

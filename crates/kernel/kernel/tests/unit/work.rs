@@ -146,3 +146,51 @@ fn the_sooner_of_two_waits_does_the_work() {
     assert_eq!(rx.recv_timeout(Duration::from_secs(5)), Ok("soon"));
     assert!(rx.recv_timeout(SHORT).is_err(), "only the sooner one ran");
 }
+
+/// A pool let go by everyone ends its idle workers at once, not after its idle time (a
+/// closed project's frees the process's budget), the jobs queued still run first.
+#[test]
+fn a_pool_let_go_ends_its_workers_after_its_queued_jobs() {
+    let pool = Pool::new("test-let-go", 1, Duration::from_secs(600));
+    let (gate_tx, gate_rx) = mpsc::channel::<()>();
+    let (tx, rx) = mpsc::channel();
+    pool.spawn(Priority::Background, None, move || {
+        let _ = gate_rx.recv();
+    });
+    pool.spawn(Priority::Background, None, move || {
+        let _ = tx.send("queued");
+    });
+    let kept = pool.clone();
+    let shared = Arc::downgrade(&pool.shared);
+    drop(pool);
+    assert_eq!(kept.workers(), 1, "still held by a clone: its worker stays");
+    drop(kept);
+    gate_tx.send(()).unwrap();
+    assert_eq!(rx.recv_timeout(Duration::from_secs(5)), Ok("queued"), "the queued job ran");
+    assert!(
+        crate::eventually::until(Duration::from_secs(5), || shared.upgrade().is_none()),
+        "its worker ended long before its idle time"
+    );
+}
+
+/// A cancelled job holding its pool's last handle is let go without the worker locking
+/// itself out (the handle's drop takes the pool's lock).
+#[test]
+fn a_cancelled_job_holding_its_own_pool_lets_it_go() {
+    let pool = Pool::new("test-self-held", 1, Duration::from_secs(600));
+    let (gate_tx, gate_rx) = mpsc::channel::<()>();
+    pool.spawn(Priority::Background, None, move || {
+        let _ = gate_rx.recv();
+    });
+    let cancel = Cancel::new();
+    let held = pool.clone();
+    pool.spawn(Priority::Background, Some(&cancel), move || drop(held));
+    cancel.cancel();
+    let shared = Arc::downgrade(&pool.shared);
+    drop(pool);
+    gate_tx.send(()).unwrap();
+    assert!(
+        crate::eventually::until(Duration::from_secs(5), || shared.upgrade().is_none()),
+        "the worker let the job go and ended"
+    );
+}

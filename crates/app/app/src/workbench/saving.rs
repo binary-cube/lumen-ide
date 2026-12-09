@@ -6,7 +6,9 @@
 //! marked saved (typed on meanwhile: still unsaved against it), the others told
 //! (`FileSaved`). A file has one save at a time: a save asked while one runs (the user's own)
 //! waits for it first; the watcher's report of our own write isn't a change while it runs.
-//! A window closing waits for its saves.
+//! A window closing waits for its saves. A large text (written a piece at a time, seconds
+//! long) goes to a worker of its own, `file-save-large`, so a small file's save never waits
+//! behind it.
 
 use std::collections::HashSet;
 use std::io;
@@ -21,6 +23,22 @@ use workspace::NodeKind;
 
 use super::Workbench;
 use super::tab::text_fingerprint;
+
+/// The worker a file's save is written on.
+const SAVE_POOL: &str = "file-save";
+
+/// The worker a large text's save is written on (streamed, seconds long): apart, so the
+/// small files' saves never wait behind it.
+const LARGE_SAVE_POOL: &str = "file-save-large";
+
+/// The worker `contents` are written on: a large text's apart, so a small file's save never
+/// waits behind its seconds.
+fn save_pool(contents: &document::SaveContents) -> &'static str {
+    match contents {
+        document::SaveContents::Streamed(_) => LARGE_SAVE_POOL,
+        document::SaveContents::Bytes(_) => SAVE_POOL,
+    }
+}
 
 /// The longest a save asked by the user (or a closing window) waits for one under way.
 const WAIT: Duration = Duration::from_secs(10);
@@ -158,7 +176,8 @@ impl Workbench {
         // Its fingerprint taken on the worker (a large text's is gigabytes read).
         let snapshot = tab.doc.buffer().clone();
         let doc = tab.doc.id();
-        if matches!(prepared.contents, document::SaveContents::Streamed(_)) {
+        let large = matches!(prepared.contents, document::SaveContents::Streamed(_));
+        if large {
             // Under another save already (a Save As beside its own): the lock it had before both.
             let before = self.saving.held.iter().find(|h| h.doc == doc).map(|h| h.was_locked);
             let was_locked = before.unwrap_or_else(|| tab.doc.is_read_only());
@@ -169,7 +188,7 @@ impl Workbench {
         self.saving.running.insert(path.clone());
         let (disk, events, tx) =
             (Arc::clone(&self.ports.disk), self.data.events.clone(), self.saving.done.0.clone());
-        kernel::work::run("file-save", move || {
+        kernel::work::run(save_pool(&prepared.contents), move || {
             // What's on disk is still the previous version (the local history keeps it).
             if disk.kind(&path) == Some(NodeKind::File) {
                 events.publish(&document::events::FileWillSave { path: path.clone() });

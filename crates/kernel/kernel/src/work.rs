@@ -93,12 +93,48 @@ struct Shared {
     told_stuck: AtomicBool,
     /// A job too long at [`Priority::Now`] was told (once for the pool).
     told_now: AtomicBool,
+    /// The [`Pool`] handles alive (its workers aside): at none, nobody can give it work
+    /// again, so its idle workers end at once instead of after `idle` (a closed project's
+    /// pool frees the process's budget right away).
+    owners: AtomicUsize,
+}
+
+impl Shared {
+    /// Nobody holds the pool any more: no job can come after the ones queued.
+    fn let_go(&self) -> bool {
+        self.owners.load(Ordering::Acquire) == 0
+    }
 }
 
 /// A bounded pool of named worker threads (see the module's doc).
-#[derive(Clone)]
 pub struct Pool {
     shared: Arc<Shared>,
+}
+
+impl Pool {
+    /// A handle on `shared`, counted among its owners.
+    fn held(shared: Arc<Shared>) -> Self {
+        shared.owners.fetch_add(1, Ordering::AcqRel);
+        Self { shared }
+    }
+}
+
+impl Clone for Pool {
+    fn clone(&self) -> Self {
+        Self::held(Arc::clone(&self.shared))
+    }
+}
+
+impl Drop for Pool {
+    /// The last handle gone: its idle workers told, so they end now (the jobs queued still
+    /// run first).
+    fn drop(&mut self) {
+        if self.shared.owners.fetch_sub(1, Ordering::AcqRel) == 1 {
+            // Under the lock: a worker about to wait sees it, or is woken by it.
+            let _state = self.lock();
+            self.shared.ready.notify_all();
+        }
+    }
 }
 
 impl std::fmt::Debug for Pool {
@@ -183,10 +219,11 @@ impl Pool {
             done: pools::Done::default(),
             told_stuck: AtomicBool::new(false),
             told_now: AtomicBool::new(false),
+            owners: AtomicUsize::new(0),
         };
         let shared = Arc::new(shared);
         pools::register(&shared);
-        Self { shared }
+        Self::held(shared)
     }
 
     pub fn limit(&self) -> usize {
@@ -335,11 +372,12 @@ fn work(shared: &Shared) {
             state.idle += 1;
             let (next, timeout) = shared
                 .ready
-                .wait_timeout_while(state, shared.idle, |s| s.queues.len() == 0)
+                .wait_timeout_while(state, shared.idle, |s| s.queues.len() == 0 && !shared.let_go())
                 .unwrap_or_else(PoisonError::into_inner);
             state = next;
             state.idle -= 1;
-            if timeout.timed_out() && state.queues.len() == 0 {
+            // Idle for long, or let go by everyone: nothing more will come.
+            if (timeout.timed_out() || shared.let_go()) && state.queues.len() == 0 {
                 state.workers -= 1;
                 return;
             }
@@ -351,6 +389,9 @@ fn work(shared: &Shared) {
         drop(state);
         crate::probe::level(shared.name, "waiting", waiting as u64);
         if cancel.is_some_and(|c| c.is_cancelled()) {
+            // Let go here, never under the lock below: what it holds may be the pool's last
+            // handle, whose drop takes the lock.
+            drop(job);
             shared.done.dropped();
             crate::probe::count(shared.name, "dropped", 1);
         } else {

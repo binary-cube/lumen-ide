@@ -160,7 +160,7 @@ pub fn kind(name: &'static str, kind: Kind) {
 /// The pools alive now (the guard's looks).
 pub(super) fn alive() -> Vec<Pool> {
     let all = REGISTRY.locked().all.iter().filter_map(Weak::upgrade).collect::<Vec<_>>();
-    all.into_iter().map(|shared| Pool { shared }).collect()
+    all.into_iter().map(Pool::held).collect()
 }
 
 /// `shared` known among the pools from now on.
