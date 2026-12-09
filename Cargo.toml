@@ -346,7 +346,7 @@ default-members = ["crates/app/app"]
 exclude = ["third_party"]
 
 [workspace.package]
-version = "1.0.0-beta.42"
+version = "1.0.0-beta.43"
 edition = "2024"
 rust-version = "1.99"
 publish = false

@@ -3,6 +3,37 @@
 What changed in each release of Lumen. The full notes of every release, with its downloads,
 are on the [releases page](https://github.com/binary-cube/lumen-ide/releases).
 
+## 1.0.0-beta.43 — 2026-12-09
+
+### New
+
+- **Code templates.** Type an abbreviation and press Tab: its template is written with places
+  for the cursor, Tab moving through them. Templates come with the languages, from your own
+  global folder and from the project's `templates/` folder; completion lists them with a
+  preview of what they write. A window lists them by place and language, edits them, and
+  exports or imports them (a `.toml` dropped on it is imported); Settings → Editor chooses
+  whether Tab and completion use them. A broken template file is shown as a problem on its
+  line.
+
+### Improved
+
+- **Frames are drawn only when something changes.** Every part of the window (a view, a
+  panel, a popup, the caret, the status bar) says while it's drawn whether it moves, waits or
+  loads, so an idle window draws nothing: less CPU and battery at rest. The caret blinks
+  without redrawing the views, and a caret coming back after a while appears in place instead
+  of gliding there.
+
+### Fixed
+
+- **"Compare with ›"** on a tab is always a submenu, even with one tab under it, and lists
+  only tabs holding a file's text: never an agent's chat, a diagram, the Task Manager or
+  another view.
+- **A small file never waits behind a very large one**: opening or saving a file while a file
+  of hundreds of megabytes is read or written no longer queues behind it, and a closed
+  project's background threads end at once.
+- The settings close when a button of theirs opens something as a tab.
+- Lists drawn half until the mouse moved are drawn whole at once.
+
 ## 1.0.0-beta.42 — 2026-12-08
 
 ### New
