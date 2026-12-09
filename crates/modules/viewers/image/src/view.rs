@@ -346,8 +346,14 @@ impl ImageViewer {
 }
 
 impl Viewer for ImageViewer {
-    fn paint(&mut self, ctx: ViewerPaint<'_>) {
-        self.paint_view(ctx);
+    fn paint(&mut self, mut ctx: ViewerPaint<'_>) {
+        self.paint_view(ctx.lend());
+        ui_components::Frames {
+            moving: self.note.animating(kernel::time::now()),
+            at: self.note.next_frame(kernel::time::now()),
+            ..Default::default()
+        }
+        .ask(ctx.scene, "image");
     }
 
     fn poll(&mut self) -> bool {

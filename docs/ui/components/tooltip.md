@@ -41,7 +41,7 @@ the one `Tooltips` and paints it last.
 - The cursor never hides it (`ds::TooltipSpec::pointer`): over the item, the arrow moves to
   the cursor's left (on the item still) and a pill below starts past the cursor's body; with
   no room left below, it goes above the item. It always stays within its bounds.
-- `deadline()` schedules the frame it appears at; `is_animating` while it fades in.
+- `deadline()` is when it appears (after the mouse rests); drawn, it asks for its frames while it fades in.
 
 ## Accessibility
 

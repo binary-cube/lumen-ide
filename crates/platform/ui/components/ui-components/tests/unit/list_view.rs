@@ -1334,3 +1334,28 @@ fn a_drag_given_up_drops_nothing() {
     assert_eq!(list.dragged(), None);
     assert_eq!(list.release(&source).event, None);
 }
+
+/// Rows appearing one after another ask for their own frames while they do; then none.
+#[test]
+fn appearing_rows_ask_for_their_own_frames() {
+    let clock = kernel::time::TestClock::stopped();
+    let source = Names(vec!["alpha", "beta", "gamma"]);
+    let mut list = ListView::<usize>::default();
+    let palette = Palette::dark();
+    let ctx = crate::ds::Ctx::new(&palette, 1.0);
+    let icons = icons::Icons::builtin();
+    let mut text = TextSystem::new();
+    let mut painted = |list: &mut ListView<usize>| {
+        let mut scene = render_api::Scene::default();
+        let mut pen =
+            crate::ds::ScenePen { scene: &mut scene, text: &mut text, icons: &icons, ds: &ctx };
+        list.paint(&mut pen, (Rect::new((0.0, 0.0), (300.0, 84.0)), &source));
+        scene.frame_wish()
+    };
+    assert_eq!(painted(&mut list).due(), None, "still: nothing");
+    list.appear_rows(clock.now());
+    let wish = painted(&mut list);
+    assert_eq!(wish.wished().collect::<Vec<_>>(), [("list-rows", clock.now())]);
+    clock.advance(std::time::Duration::from_secs(5));
+    assert_eq!(painted(&mut list).due(), None, "in place");
+}

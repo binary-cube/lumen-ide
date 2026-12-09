@@ -86,11 +86,10 @@ keys and the mouse read no look).
   bottom edge), `release` → `Released { held, event }` (a drop, or a click's event); `click`
   (`click_with((p, mods), source)`: one its owner routes itself, ⌘ / ⇧ choosing more rows),
   `hover` / `hover_out`, `scroll(dy)`; `drop_target()`.
-- **Motion**: a tree's fold slides its rows (`tree::Unfold`); `is_animating` (a fold
-  sliding, a drag scrolling at an edge) and `next_frame` (the bar fading, a folder under a
-  drag due to open) for its owner's
-  `is_animating` / `frame_deadline`; `frame_deadline()` both in one (now while it moves) for
-  an owner with no `is_animating` of its own to say.
+- **Motion**: a tree's fold slides its rows (`tree::Unfold`); the list asks for its
+  own frames while it's drawn (a fold sliding, a drag scrolling at an edge: now; the bar
+  fading, a folder under a drag due to open, a row rested on: at their time); its owner
+  says nothing of them.
 - **What happened** comes back as a `ListEvent`: `Chosen(key)`, `Opened(key)` (the keyboard
   then handed to what opened), `Toggled(key)` (a tree's folder), `Dropped { from, into }`,
   `Renamed { key, name }` (the owner checks the name and renames), `Created { under, name,
@@ -120,7 +119,7 @@ if self.action.is_none()
 {
     self.action = Some(open(FileOpening::of(path).glance()));
 }
-// and frame_deadline includes the list's next_frame (the rest's due time)
+// (the rest's due time: the list asks for its frame then, and the views are polled)
 ```
 
 A glance never takes the keys from the list, and opens nothing while the provisional tabs

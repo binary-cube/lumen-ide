@@ -168,24 +168,8 @@ impl ui_components::Upkeep for DataView {
         ViewMemory { ram: ram as u64, gpu: 0 }
     }
 
-    fn is_loading(&self) -> bool {
-        self.tables_loading()
-            || self.grid.as_ref().is_some_and(DataGrid::is_loading)
-            || self.panes.as_ref().is_some_and(|panes| panes.host.busy())
-    }
-
     fn working(&self) -> bool {
-        self.is_loading() || self.export.is_some()
-    }
-
-    fn is_animating(&self) -> bool {
-        self.controls.is_animating()
-            || self.panes.as_ref().is_some_and(|panes| panes.host.animating())
-    }
-
-    /// Its parts fading (the scrollbars): a frame when they next change.
-    fn frame_deadline(&self) -> Option<std::time::Instant> {
-        self.controls.next_frame()
+        self.loading() || self.export.is_some()
     }
 
     fn purge(&mut self) {
@@ -292,5 +276,14 @@ impl ui_components::TextEditing for DataView {
 impl ui_components::BesideText for DataView {
     fn keys_in_split(&self) -> bool {
         true
+    }
+}
+
+impl DataView {
+    /// Its tables, rows or a pane being read: a loader turns.
+    pub(super) fn loading(&self) -> bool {
+        self.tables_loading()
+            || self.grid.as_ref().is_some_and(DataGrid::reading)
+            || self.panes.as_ref().is_some_and(|panes| panes.host.busy())
     }
 }

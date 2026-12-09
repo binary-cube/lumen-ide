@@ -3,8 +3,6 @@
 //! is the part's own (a press taken as one click is the shared `OneClick`). Its search
 //! fields' edits are told apart here too ([`edited`]).
 
-use std::time::Instant;
-
 use kernel::{Point, Rect};
 use ui_components::control::{Control, Press};
 use ui_components::{KeyReach, PressMods, Tip, ViewMenuEntry, ViewerCursor, ViewerKey};
@@ -95,12 +93,6 @@ impl Control for Tuned<'_> {
     }
     fn menu(&mut self, p: Point) -> Option<Vec<ViewMenuEntry>> {
         self.part.menu(p)
-    }
-    fn animating(&self) -> bool {
-        self.part.animating()
-    }
-    fn frame_deadline(&self) -> Option<Instant> {
-        self.part.frame_deadline()
     }
 }
 

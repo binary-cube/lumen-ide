@@ -55,13 +55,9 @@ impl ui_components::Selecting for LogFileView {
 }
 
 impl ui_components::Upkeep for LogFileView {
-    fn is_loading(&self) -> bool {
-        self.grid.as_ref().is_some_and(DataGrid::is_loading)
-    }
-
     /// Its reader still walks the file or reads rows asked for.
     fn working(&self) -> bool {
-        self.is_loading()
+        self.grid.as_ref().is_some_and(DataGrid::reading)
     }
 }
 

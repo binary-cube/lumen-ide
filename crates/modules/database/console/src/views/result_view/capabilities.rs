@@ -110,19 +110,11 @@ impl ui_components::Upkeep for ResultView {
         ViewMemory::default()
     }
 
-    fn is_loading(&self) -> bool {
-        self.grid.is_loading()
-            || self.panes.as_ref().is_some_and(crate::views::result_panes::Panes::busy)
-    }
-
     fn working(&self) -> bool {
-        self.is_loading() || self.exporting()
+        self.loading() || self.exporting()
     }
 
-    /// A pane under the grid moves (a chart's transition): frames while it does.
-    fn is_animating(&self) -> bool {
-        self.panes.as_ref().is_some_and(|panes| panes.host.animating())
-    }
+    // A pane under the grid (a chart's transition) asks for its own frames while drawn.
 
     fn purge(&mut self) {
         self.grid.refresh();
@@ -152,5 +144,13 @@ impl ui_components::TextEditing for ResultView {
         let used = self.with_controls(|c, parts| c.key(parts, key, reach)).is_some();
         self.take_grid_action();
         used
+    }
+}
+
+impl ResultView {
+    /// Its rows or a pane being read: a loader turns.
+    pub(super) fn loading(&self) -> bool {
+        self.grid.reading()
+            || self.panes.as_ref().is_some_and(crate::views::result_panes::Panes::busy)
     }
 }

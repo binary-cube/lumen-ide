@@ -56,14 +56,14 @@ impl Viewer for DataView {
         }
     }
 
-    fn paint(&mut self, ctx: ViewerPaint<'_>) {
+    fn paint(&mut self, mut ctx: ViewerPaint<'_>) {
         self.waker.set(ctx.waker.as_ref());
         self.start();
         self.hits.clear();
         self.tips.clear();
-        self.paint_view(ctx);
-        // What its parts want of the frames (a scrollbar's fade, the splitter's).
-        self.with_controls(|c, parts| c.settle(parts));
+        self.paint_view(ctx.lend());
+        let frames = ui_components::Frames { loading: self.loading(), ..Default::default() };
+        frames.ask(ctx.scene, "database-data");
     }
 
     fn poll(&mut self) -> bool {

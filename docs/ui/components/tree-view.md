@@ -53,9 +53,8 @@ a fixed title is a header row (see [list-view](list-view.md)).
   come out from under their folder, the ones a closing folder held go back under it — copied
   once at the fold, only as many as the list's height shows, let go when it settles, so a
   folder at the end of a list slides too, and a source keeping its folds no longer has to
-  list them); its owner hears it as `ListEvent::Toggled` and asks for
-  frames while `is_animating` (or asks `frame_deadline()`: now while it moves, else
-  `next_frame`). A filter or a new listing doesn't slide.
+  list them); its owner hears it as `ListEvent::Toggled`; the tree asks for
+  its frames itself while it's drawn. A filter or a new listing doesn't slide.
 - `click_with((p, mods), source)`: a click its owner routes itself, ⌘ / ⇧ choosing more rows (`ListLook::multi`) — the project tree's panel, with its own search and drag of entries.
 - **The keys of rows a view routes itself**: a view whose clicks are its own hits gives the rows the keyboard with the part `control::RowsLane` — focused when a row is clicked (the row chosen: `list_mut().choose(key)`), it takes ↑ ↓, Home / End, Page Up / Down, → ←, ↵ and letters, and the view hands them to `key` / `typed`; so they never go to a field or a list beside (the Git window's places, the log's branches). `RowsLane::new(&mut asked)` is a tree's lane (`RowsAsked::Key(key, reach)`, `Text`); a `LaneLook` adds what other rows need — `keeps_tab` (Tab written down for the view), `flat` (→ / ← left to the others), `any_text` (a space too: the commit screen's lists, a space staging the file).
 - `folding(key, source)`: a folder its owner folds by its own routing (a click it took

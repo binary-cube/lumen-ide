@@ -15,8 +15,69 @@ impl Workbench {
     }
 
     /// [`Self::paint`], what floats (the overlays, the tooltips) drawn into `floating` when
-    /// given: the window's layer over the pages, drawn over them.
+    /// given: the window's layer over the pages, drawn over them. What the parts drawn wished
+    /// (their own frames) is kept for [`Self::each_frame_asker`].
     pub fn paint_with_floating(
+        &mut self,
+        text: &mut TextSystem,
+        scene: &mut Scene,
+        mut floating: Option<&mut Scene>,
+    ) {
+        // The carets drawn ask for their blink's frames only while this window has the keys
+        // (told for this paint, then back to the default).
+        ui_kit::caret::set_still(!self.window_focused());
+        self.paint_parts(text, scene, floating.as_deref_mut());
+        ui_kit::caret::set_still(false);
+        let mut wish = scene.frame_wish();
+        if let Some(floating) = floating {
+            wish.join(&floating.frame_wish());
+        }
+        // The app's own clocks, said like any part's: a hover card after the mouse rests, an
+        // autosave, a language server's grace, a while without input — a redraw when each is
+        // due, by its name (never a movement, nothing polled for it, even overdue).
+        let clocks = [
+            ("hover", self.hover_deadline()),
+            ("autosave", self.autosave_deadline()),
+            ("served", self.served_deadline()),
+            ("idle", self.idle_deadline()),
+        ];
+        for (by, at) in clocks {
+            if let Some(at) = at {
+                wish.redraw(at, by);
+            }
+        }
+        self.painted_wish = wish;
+        self.painted_at = Some(kernel::time::now());
+    }
+
+    /// What a part drawn after the window's own wished (the diagnostic overlay's tooltip),
+    /// joined to theirs.
+    pub fn join_wish(&mut self, wish: render_api::FrameWish) {
+        self.painted_wish.join(&wish);
+    }
+
+    /// The frames the last frame's parts wished for later (a scrollbar's hold ending, a row
+    /// rested on), each by its name: those wished for now, while drawing, are movements
+    /// ([`Self::each_frame_asker`]), never scheduled here.
+    pub fn later_wishes(&self) -> impl Iterator<Item = (&'static str, std::time::Instant)> + '_ {
+        self.later_told().map(|w| (w.by, w.at))
+    }
+
+    /// The wishes for later with their kinds: a redraw only (a blink, a clock), whatever its
+    /// time, or a part's wish after the paint's end.
+    fn later_told(&self) -> impl Iterator<Item = render_api::Wished> + '_ {
+        let painted = self.painted_at;
+        self.painted_wish.told().filter(move |w| w.redraw || painted.is_some_and(|p| w.at > p))
+    }
+
+    /// When a part waiting on something wished its frame for later (a save due after typing, a
+    /// row rested on): the views are polled then for what it brings. A redraw only (a blink,
+    /// a clock) polls nothing.
+    pub fn poll_due(&self) -> Option<std::time::Instant> {
+        self.later_told().filter(|w| !w.redraw).map(|w| w.at).min()
+    }
+
+    fn paint_parts(
         &mut self,
         text: &mut TextSystem,
         scene: &mut Scene,
@@ -66,6 +127,15 @@ impl Workbench {
         }
         // What a module asks of the region being worked in (Focus mode): the theme's
         // effects stand still meanwhile, if it says so.
+        // A dock opening or closing, a tab's tint changing in sight: their frames, asked while
+        // they're drawn.
+        let now = kernel::time::now();
+        if self.tools.reveal.animating() {
+            scene.want_frame(now, "docks");
+        }
+        if self.tints_moving_in_sight() {
+            scene.want_frame(now, "tab-tints");
+        }
         let emphasis = self.emphasis_request();
         self.chrome.decorations.paused = emphasis.is_some_and(|e| e.pause_effects);
         let keyboard_in_overlay = self.paint_frame(text, scene);

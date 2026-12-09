@@ -344,7 +344,9 @@ pub trait FileView {
     fn set_unsaved(&mut self, _unsaved: bool) {}
 }
 
-/// What a view costs and how it moves ([`Viewer::upkeep`]): the memory it holds and lets go, its work going on, its animations and their frames, what it takes while unseen.
+/// What a view costs ([`Viewer::upkeep`]): the memory it holds and lets go, its work going
+/// on, what it takes while unseen. What it wants of the frames it says while it's drawn
+/// ([`crate::Frames`]).
 pub trait Upkeep {
     /// What it holds now (an estimate it keeps as it goes: asked once a second while the
     /// Task Manager is open).
@@ -358,20 +360,6 @@ pub trait Upkeep {
     /// complete yet.
     fn working(&self) -> bool {
         false
-    }
-    /// Work is going on and a loader turns (a log read, a transfer): frames come at a
-    /// loader's pace (a few a second), not the display's, for as long as it lasts.
-    fn is_loading(&self) -> bool {
-        false
-    }
-    /// An animation is running (a separator's hover): frames are drawn until it ends.
-    fn is_animating(&self) -> bool {
-        false
-    }
-    /// An animation at its own pace (a full-window scene at 30 or 60 frames a second, not
-    /// the display's): when its next frame is due. `None`: none asked.
-    fn frame_deadline(&self) -> Option<std::time::Instant> {
-        None
     }
     /// Unseen (a view behind another of the window at the bottom, or its window hidden), it
     /// still has something to take now (an order from elsewhere: a session put to sleep):

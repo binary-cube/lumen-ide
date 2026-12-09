@@ -1,8 +1,6 @@
 //! Parts that wrap another: one that isn't there, one that may be missing, one pressed as
 //! a single click whatever the series, one shown only sometimes, one read only.
 
-use std::time::Instant;
-
 use kernel::{Point, Rect};
 
 use crate::tools::panel::KeyReach;
@@ -91,12 +89,6 @@ impl<C: Control> Control for Option<C> {
     fn menu(&mut self, p: Point) -> Option<Vec<ViewMenuEntry>> {
         self.as_mut()?.menu(p)
     }
-    fn animating(&self) -> bool {
-        self.as_ref().is_some_and(|c| c.animating())
-    }
-    fn frame_deadline(&self) -> Option<Instant> {
-        self.as_ref()?.frame_deadline()
-    }
 }
 
 /// A part pressed as one click whatever the series (a list choosing on the first press, not
@@ -178,12 +170,6 @@ impl Control for OneClick<'_> {
     }
     fn menu(&mut self, p: Point) -> Option<Vec<ViewMenuEntry>> {
         self.0.menu(p)
-    }
-    fn animating(&self) -> bool {
-        self.0.animating()
-    }
-    fn frame_deadline(&self) -> Option<Instant> {
-        self.0.frame_deadline()
     }
 }
 
@@ -273,12 +259,6 @@ impl Control for Shown<'_> {
     }
     fn menu(&mut self, p: Point) -> Option<Vec<ViewMenuEntry>> {
         self.part.menu(p).filter(|_| self.shown)
-    }
-    fn animating(&self) -> bool {
-        self.shown && self.part.animating()
-    }
-    fn frame_deadline(&self) -> Option<Instant> {
-        self.part.frame_deadline().filter(|_| self.shown)
     }
 }
 
@@ -377,12 +357,6 @@ impl Control for ReadOnly<'_> {
     }
     fn menu(&mut self, p: Point) -> Option<Vec<ViewMenuEntry>> {
         self.part.menu(p)
-    }
-    fn animating(&self) -> bool {
-        self.part.animating()
-    }
-    fn frame_deadline(&self) -> Option<Instant> {
-        self.part.frame_deadline()
     }
 }
 

@@ -39,7 +39,7 @@ the diagram editor's text editing.
 - Text typed and pasted keeps its breaks; `undo` / `redo`, `select_all`, `selected_text`.
 - Wheel: scrolls, never past its ends. Hover: its scrollbar shows on its lane.
 - As a `Control`: `press_with`, `drag`, `release`, `hover`, `cursor` (text), `scroll`,
-  `focusable`, `key`, `text`, `selected_text`, `command`, `frame_deadline`.
+  `focusable`, `key`, `text`, `selected_text`, `command`; its caret and bar ask for their frames while drawn.
 
 ## Accessibility
 

@@ -2,7 +2,6 @@ use super::*;
 use crate::fake::{FakeRepository, commit, entry};
 use ui_components::Selecting;
 use ui_components::TextEditing as _;
-use ui_components::Upkeep;
 use ui_components::ds::Pen;
 
 /// A log of `log`'s commits (Ana's and Bob's), read.
@@ -79,8 +78,8 @@ fn the_text_filters_once_typing_pauses() {
     view.text_input("ch");
     assert_eq!(ids(&view).len(), 3, "not yet");
     let typed = view.bar.typed_at.expect("typed");
-    assert_eq!(view.frame_deadline(), Some(typed + filters::TYPING_PAUSE), "one frame, then");
-    assert!(!view.is_animating(), "no frames meanwhile");
+    assert_eq!(view.frames().at, Some(typed + filters::TYPING_PAUSE), "one frame, then");
+    assert!(!view.frames().moving, "no frames meanwhile");
     view.bar.typed_at = Some(std::time::Instant::now() - filters::TYPING_PAUSE);
     settle(&mut view);
     assert_eq!(ids(&view), ["chat"]);

@@ -497,7 +497,7 @@ impl EditorView {
     }
 
     /// A transition is in progress (scroll strip, preview): frames must be requested.
-    pub fn is_animating(&self) -> bool {
+    pub fn moving(&self) -> bool {
         self.bar_wide.animating() || self.preview.is_some_and(|(_, t)| t.animating())
     }
 
@@ -580,6 +580,14 @@ impl EditorView {
         }
         let (vtrack, wide) = self.paint_scrollbars(&f, scene, palette);
         self.paint_strip_marks((&f, vtrack, wide), (scene, palette));
+        // Its own frames, asked while it's drawn: now while the strip widens or the preview
+        // moves, and when its scrollbars next fade.
+        if self.moving() {
+            scene.want_frame(kernel::time::now(), "editor");
+        }
+        if let Some(at) = self.scrollbar_deadline() {
+            scene.want_frame(at, "editor-scrollbar");
+        }
     }
 
     /// The frame's geometry; fills `self.lines` with the visible rows' document lines.

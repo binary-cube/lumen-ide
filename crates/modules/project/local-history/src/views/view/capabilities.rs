@@ -16,20 +16,7 @@ impl ui_components::Pointing for HistoryView {
     }
 }
 
-impl ui_components::Upkeep for HistoryView {
-    /// Its scrollbar fading, its rows' motion: a frame when either next changes (as they
-    /// said at the paint); one now when "Revert" was just drawn under the mouse.
-    fn frame_deadline(&self) -> Option<std::time::Instant> {
-        if self.under.relit {
-            return Some(kernel::time::now());
-        }
-        let list = self.list.frame_deadline();
-        match (self.controls.next_frame(), list) {
-            (Some(a), Some(b)) => Some(a.min(b)),
-            (a, b) => a.or(b),
-        }
-    }
-}
+impl ui_components::Upkeep for HistoryView {}
 
 impl ui_components::TextEditing for HistoryView {
     /// The revisions: the shared keys (↑ ↓ Home End Page Up / Down, letters); ↵ compares

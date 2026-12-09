@@ -61,6 +61,5 @@ impl CollectionView {
             scale,
         );
         splitter.paint(scene);
-        self.with_controls(|c, parts| c.settle(parts));
     }
 }

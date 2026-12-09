@@ -1,8 +1,6 @@
 //! Scrollbars and separators as controls: a thumb held and dragged, a track pressed, the
 //! wheel over a scrolled area, a divider moved between panels.
 
-use std::time::Instant;
-
 use kernel::{Point, Rect};
 
 use crate::ViewerCursor;
@@ -80,9 +78,7 @@ impl Control for Thumb<'_> {
 
     crate::bar_cursor!();
 
-    fn frame_deadline(&self) -> Option<Instant> {
-        self.bar.next_frame()
-    }
+    // Its frames it asks for itself while it's drawn (`Scene::want_frame`).
 }
 
 /// A scrollbar and the [`crate::ScrollState`] it moves, as one control (as [`Thumb`] for
@@ -118,9 +114,7 @@ impl Control for ScrollThumb<'_> {
 
     crate::bar_cursor!();
 
-    fn frame_deadline(&self) -> Option<Instant> {
-        self.bar.next_frame()
-    }
+    // Its frames it asks for itself while it's drawn (`Scene::want_frame`).
 }
 
 /// A scrolled area with its bar: the bar's thumb held (or the offset jumps where its track
@@ -173,9 +167,7 @@ impl Control for Scrolled<'_> {
         move_to(self.offset, to)
     }
 
-    fn frame_deadline(&self) -> Option<Instant> {
-        self.bar.next_frame()
-    }
+    // Its frames it asks for itself while it's drawn (`Scene::want_frame`).
 }
 
 /// A scrollbar drawn with its own metrics (across a code block, along a column) and the
@@ -266,9 +258,7 @@ impl Control for Divider<'_> {
         })
     }
 
-    fn animating(&self) -> bool {
-        self.splitter.is_animating()
-    }
+    // Its frames it asks for itself while it's drawn (`Scene::want_frame`).
 }
 
 /// A list's own scrollbar (`ListView`'s) as a control, for a view routing its presses by its

@@ -45,7 +45,7 @@ pub fn button(layer: &mut Layer, text: &mut TextSystem, icons: &Icons, ctx: &Ctx
 
 A part with state implements `ui_components::control::Control`: `area`, `press`
 (`Took` / `Held` / `Ignored`), `drag`, `release`, `hover`, `scroll`, `key`, `text`,
-`cursor`, `tooltip`, `menu`, `captures_keys`, `frame_deadline`. It implements what it
+`cursor`, `tooltip`, `menu`, `captures_keys`. It implements what it
 uses; the rest has defaults. Its owner hands it the input through its `Controls` (or a
 host such as `result_pane::PaneHost`) — the owner never re-implements what the part does.
 See [interaction.md](interaction.md).

@@ -249,11 +249,6 @@ impl ProjectSearch {
         self.suggestion_list.cursor_at(p)
     }
 
-    /// When the suggestions' scrollbar next fades.
-    pub fn suggestions_deadline(&self) -> Option<std::time::Instant> {
-        self.has_suggestions().then(|| self.suggestion_list.next_frame()).flatten()
-    }
-
     /// Where the folders suggested were drawn last, all of it and their rows (the tests).
     #[cfg(test)]
     pub(crate) fn suggestions_area(&self) -> Option<(Rect, Rect)> {

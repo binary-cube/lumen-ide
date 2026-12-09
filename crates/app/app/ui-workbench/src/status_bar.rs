@@ -510,6 +510,10 @@ impl StatusBar {
         for sx in separators {
             crate::ds::divider_vertical((layer, &ds), sx, (line_top, line_top + line_h));
         }
+        // The meter's bars gliding to new heights: its own frames, asked while it's drawn.
+        if let Some(at) = self.next_frame() {
+            scene.want_frame(at, "status");
+        }
     }
 }
 

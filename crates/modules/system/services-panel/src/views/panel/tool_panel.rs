@@ -64,7 +64,7 @@ impl ToolPanel for ServicesPanel {
         Some(format!("tree={}", self.tree_width.round()))
     }
 
-    fn paint(&mut self, ctx: ViewerPaint<'_>) {
+    fn paint(&mut self, mut ctx: ViewerPaint<'_>) {
         if !self.waker.is_set() {
             self.waker.set(ctx.waker.as_ref());
         }
@@ -73,7 +73,12 @@ impl ToolPanel for ServicesPanel {
             ui_components::services::set_shown(project, true);
         }
         self.refresh();
-        self.paint_panel(ctx);
+        self.paint_panel(ctx.lend());
+        ui_components::Frames {
+            loading: self.rows.iter().any(|r| r.state == ServiceState::Running),
+            ..Default::default()
+        }
+        .ask(ctx.scene, "services");
     }
 
     fn poll(&mut self) -> bool {
@@ -112,25 +117,6 @@ impl ToolPanel for ServicesPanel {
         for c in &mut self.contributors {
             c.services.purge();
         }
-    }
-
-    fn is_animating(&self) -> bool {
-        let view =
-            self.active_tab().and_then(|id| self.views.get(&id)).is_some_and(|v| v.is_animating());
-        view || self.splitter.is_animating() || self.tree.0.is_animating()
-    }
-
-    /// Its rows' scrollbar fading out.
-    fn frame_deadline(&self) -> Option<std::time::Instant> {
-        self.tree.0.frame_deadline()
-    }
-
-    /// A service running (a statement, a request) or its view loading: the loader's pace.
-    fn is_loading(&self) -> bool {
-        let running = self.rows.iter().any(|r| r.state == ServiceState::Running);
-        let view =
-            self.active_tab().and_then(|id| self.views.get(&id)).is_some_and(|v| v.is_loading());
-        running || view
     }
 
     fn scroll(&mut self, dy: f32) -> bool {

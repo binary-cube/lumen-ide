@@ -29,17 +29,7 @@ impl ui_components::Selecting for PendingList {
     }
 }
 
-impl ui_components::Upkeep for PendingList {
-    /// The files' scrollbar fading: a frame when it next changes.
-    fn frame_deadline(&self) -> Option<std::time::Instant> {
-        self.controls.next_frame()
-    }
-
-    /// What was sent is going: the buttons' spinners turn.
-    fn is_loading(&self) -> bool {
-        self.state().is_some_and(|s| s.sending_any())
-    }
-}
+impl ui_components::Upkeep for PendingList {}
 
 impl ui_components::InTab for PendingList {
     /// A fixed tab of the Remote window (as Git's Log and Changes): never closed.

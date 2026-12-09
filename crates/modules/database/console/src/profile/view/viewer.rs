@@ -28,8 +28,6 @@ impl Viewer for ProfileView {
 
     fn paint(&mut self, ctx: ViewerPaint<'_>) {
         self.paint_view(ctx);
-        // What its parts want of the frames (a splitter's fade).
-        self.with_controls(|c, parts| c.settle(parts));
     }
 
     fn poll(&mut self) -> bool {

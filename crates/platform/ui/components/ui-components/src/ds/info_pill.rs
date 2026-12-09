@@ -125,7 +125,12 @@ pub fn info_pill_moving(
     (area, pill): (Rect, &InfoPill<'_>),
     motion: &mut PillMotion,
 ) -> Rect {
-    paint_pill(pen, (area, pill), Some(motion))
+    let at = paint_pill(pen, (area, pill), Some(&mut *motion));
+    // Gliding to a new text: it asks for its own frames while it's drawn.
+    if motion.animating() {
+        pen.layer.want_frame(kernel::time::now(), "info-pill");
+    }
+    at
 }
 
 fn paint_pill(
@@ -190,7 +195,7 @@ pub struct PillMotion {
 }
 
 impl PillMotion {
-    /// It moves now (its view's `is_animating`).
+    /// It moves now (its view's `moving`).
     pub fn animating(&self) -> bool {
         self.width.is_some_and(|t| t.animating()) || self.appear.is_some_and(|t| t.animating())
     }
@@ -294,13 +299,13 @@ impl PassingNote {
         (strength > 0.0 || fade.fading_in(now)).then_some((text.as_str(), strength))
     }
 
-    /// It fades in or out at `now` (its view's `is_animating`).
+    /// It fades in or out at `now` (its view's `moving`).
     pub fn animating(&self, now: Instant) -> bool {
         let Some((_, Some((fade, _)))) = &self.shown else { return false };
         fade.animating(now, false)
     }
 
-    /// When its view should wake (its `frame_deadline`): the end of its hold, then the end of
+    /// When its view should wake (its `Frames::at`): the end of its hold, then the end of
     /// its fade (the frame where the pill tells its own text again); `None` while it stays,
     /// or once it's gone.
     pub fn next_frame(&self, now: Instant) -> Option<Instant> {

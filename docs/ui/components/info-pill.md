@@ -32,7 +32,7 @@ with `ds::info_pill_moving(pen, (area, &pill), &mut motion)` it moves as its tex
 
 **`PillMotion`** — kept by the view beside its drawing state: the pill's width glides to the
 new text's (`look::LAYOUT`), the new text appearing (`look::FADE`); the first text is shown
-as it is, a new scale taken at once. `animating()` — its view's `is_animating`.
+as it is, a new scale taken at once. `animating()` — moving, for its view's `Frames`.
 
 **`PassingNote`** — kept by the view (in its model or beside its drawing state):
 - `pass(text, now)` — shows, holds (`NOTE_HOLD`, 2.5 s, or `.holding(d)`), fades out;
@@ -54,8 +54,8 @@ The pill tells its text as a `Label` (the note's while it shows).
 ## Cost
 
 One quad and one shaped line per paint. A passing note asks for nothing while it holds: its
-view wakes at the hold's end and at the fade's end (`next_frame`, its `frame_deadline`), and
-says it's animating only while it fades (`animating`, its `is_animating`: frames at the
+view wakes at the hold's end and at the fade's end (`next_frame`, its `Frames::at`), and
+says it moves only while it fades (`animating`, its `Frames::moving`: frames at the
 animations' pace); nothing once it's gone.
 
 ## Example
@@ -68,11 +68,14 @@ self.note.pass(i18n::t("image.saved"), kernel::time::now());
 let pill = ds::InfoPill::new(&info).noted(&self.note, kernel::time::now());
 ds::info_pill_moving(&mut pen, (bounds, &pill), &mut self.pill);
 
-// Its frames: only while the note changes.
-fn frame_deadline(&self) -> Option<Instant> { self.note.next_frame(kernel::time::now()) }
-fn is_animating(&self) -> bool {
-    self.note.animating(kernel::time::now()) || self.pill.animating()
+// Its frames, at the paint's end: only while the note changes.
+let now = kernel::time::now();
+Frames {
+    moving: self.note.animating(now) || self.pill.animating(),
+    at: self.note.next_frame(now),
+    loading: false,
 }
+.ask(ctx.scene, "image");
 ```
 
 ## Don't

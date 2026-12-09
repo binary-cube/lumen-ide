@@ -33,19 +33,7 @@ impl ui_components::Selecting for PropertiesView {
     }
 }
 
-impl ui_components::Upkeep for PropertiesView {
-    fn frame_deadline(&self) -> Option<std::time::Instant> {
-        self.controls.next_frame()
-    }
-
-    /// Reading, measuring, applying or summing: the loader's pace.
-    fn is_loading(&self) -> bool {
-        self.model().reading()
-            || *self.model().measuring.get()
-            || matches!(self.phase(), Phase::Applying(_))
-            || self.sums.is_running()
-    }
-}
+impl ui_components::Upkeep for PropertiesView {}
 
 impl ui_components::InTab for PropertiesView {
     fn closed(&self) -> bool {
@@ -144,5 +132,20 @@ impl ui_components::ModalView for PropertiesView {
     fn subtitle(&self) -> Option<String> {
         (!self.model().place.get().address.is_empty())
             .then(|| self.model().place.get().address.clone())
+    }
+}
+
+impl PropertiesView {
+    /// What it wants of the next frames, told while it's drawn.
+    pub(crate) fn frames(&self) -> ui_components::Frames {
+        ui_components::Frames { loading: self.loading(), ..ui_components::Frames::default() }
+    }
+
+    /// Work goes on: a loader's pace.
+    fn loading(&self) -> bool {
+        self.model().reading()
+            || *self.model().measuring.get()
+            || matches!(self.phase(), Phase::Applying(_))
+            || self.sums.is_running()
     }
 }

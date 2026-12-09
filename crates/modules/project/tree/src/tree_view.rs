@@ -202,11 +202,6 @@ impl ProjectTreeView {
         false
     }
 
-    /// When it next needs a frame: a folder sliding (now), its scrollbar fading.
-    pub fn next_frame(&self) -> Option<std::time::Instant> {
-        self.nodes.frame_deadline()
-    }
-
     /// Starts creating a file / directory in `parent` (which must be expanded).
     pub fn begin_new(&mut self, parent: NodeId, is_dir: bool, tree: &mut FileTree) {
         self.pending = Some(PendingEntry { parent, is_dir, error: false, renaming: None });

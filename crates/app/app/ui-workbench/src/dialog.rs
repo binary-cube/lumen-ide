@@ -202,7 +202,7 @@ impl Dialog {
     }
 
     /// Appearing (only while open: closed, it's gone at once and moves for nobody).
-    pub fn is_animating(&self) -> bool {
+    pub fn moving(&self) -> bool {
         self.is_open() && self.appear.animating()
     }
 

@@ -32,15 +32,7 @@ impl ui_components::Selecting for NotesView {
 }
 
 impl ui_components::Upkeep for NotesView {
-    /// Frames while it downloads (the progress moving).
-    fn is_loading(&self) -> bool {
-        matches!(state::phase(), Phase::Downloading { .. })
-    }
-
-    /// Its scrollbar fading in or out.
-    fn frame_deadline(&self) -> Option<std::time::Instant> {
-        self.read.next_frame()
-    }
+    // Its scrollbar asks for its own frames while it's drawn.
 }
 
 impl ui_components::InTab for NotesView {
@@ -130,5 +122,17 @@ impl ui_components::ModalView for NotesView {
             date = notes.date.as_str(),
             size = i18n::bytes(notes.size)
         ))
+    }
+}
+
+impl NotesView {
+    /// What it wants of the next frames, told while it's drawn.
+    pub(crate) fn frames(&self) -> ui_components::Frames {
+        ui_components::Frames { loading: self.loading(), ..ui_components::Frames::default() }
+    }
+
+    /// Work goes on: a loader's pace.
+    fn loading(&self) -> bool {
+        matches!(state::phase(), Phase::Downloading { .. })
     }
 }

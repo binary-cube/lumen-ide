@@ -54,6 +54,11 @@ impl MenuDrawer {
             self.sub_painted = open_sub;
             self.sub_scroll.reset();
         }
+        // Sliding in or out, widening, a page swapping (started just now too): it asks for its
+        // own frames while it's drawn.
+        if self.moving() {
+            scene.want_frame(kernel::time::now(), "menu-drawer");
+        }
         if open_sub.is_some() {
             self.sub_last_shown = open_sub;
         }

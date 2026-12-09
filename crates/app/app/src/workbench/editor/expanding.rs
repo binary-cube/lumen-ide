@@ -23,10 +23,11 @@ pub(in crate::workbench) struct CursorPlace {
 }
 
 /// Where in its language the cursor is, asked of the language when first needed (a scan of
-/// its text before the cursor), then kept.
+/// its text before the cursor), then kept. The text is a snapshot (no copy): it's read only
+/// if a template asks where the cursor is, never at each Tab in a huge file.
 #[derive(Debug, Clone)]
 pub(in crate::workbench) struct CursorContext {
-    text: Arc<str>,
+    text: document::TextSnapshot,
     /// The language's part of the text (an embedded style sheet's), the cursor in it.
     region: std::ops::Range<usize>,
     head: usize,
@@ -38,9 +39,17 @@ impl code_intelligence::ContextOf for CursorContext {
     fn context(&self) -> Option<&'static str> {
         *self.found.get_or_init(|| {
             let intelligence = self.intelligence.as_ref()?;
-            let text = self.text.get(self.region.clone())?;
-            intelligence.template_context(text, self.head.checked_sub(self.region.start)?)
+            let within = self.head.checked_sub(self.region.start)?;
+            let text = self.text.slice(self.region.clone());
+            intelligence.template_context(&text, within)
         })
+    }
+}
+
+impl CursorPlace {
+    /// The line's text up to the cursor.
+    pub(in crate::workbench) fn line_before(&self) -> &str {
+        &self.line_before
     }
 }
 
@@ -82,7 +91,7 @@ impl Workbench {
             .snapshot()
             .map_or_else(|| tab.syntax.language().clone(), |s| s.language_at(at.min(head)).clone());
         let indent: String = line_before.chars().take_while(|c| *c == ' ' || *c == '\t').collect();
-        let text = tab.text();
+        let text = buffer.snapshot();
         let region = tab
             .syntax
             .snapshot()
@@ -167,12 +176,24 @@ impl Workbench {
             return false;
         };
         let head = place.head;
+        // What another module answered is checked: a `replace` past the line's start or
+        // inside a character puts nothing, a cursor past the text or inside a character goes
+        // to its end.
+        let line = place.line_before();
+        if expansion.replace > line.len() || !line.is_char_boundary(line.len() - expansion.replace)
+        {
+            return false;
+        }
         let start = head - expansion.replace;
+        let within = Some(expansion.cursor)
+            .filter(|c| expansion.text.is_char_boundary(*c))
+            .unwrap_or(expansion.text.len());
+        let cursor = start + within;
         let edited = self.edit(text, |doc| {
             commands::click(doc, (start, false, false));
             commands::click(doc, (head, true, false));
             commands::insert_text(doc, &expansion.text);
-            commands::click(doc, (start + expansion.cursor, false, false));
+            commands::click(doc, (cursor, false, false));
         });
         if edited {
             self.begin_tab_stops(text, (&expansion.places, (start, expansion.text.len())));
@@ -186,3 +207,7 @@ impl code_intelligence::Clipboard for Workbench {
         workbench_model::SystemHost::clipboard_text(self)
     }
 }
+
+#[cfg(test)]
+#[path = "../../../tests/unit/workbench/editor/expanding.rs"]
+mod tests;

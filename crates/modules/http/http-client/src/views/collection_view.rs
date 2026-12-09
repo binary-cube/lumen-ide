@@ -8,12 +8,10 @@
 
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::Instant;
 use ui_components::ModalView;
 use ui_components::Pointing;
 use ui_components::Selecting;
 use ui_components::TextEditing as _;
-use ui_components::Upkeep;
 
 use i18n::t;
 use kernel::{Point, Rect};
@@ -133,9 +131,7 @@ impl Control for TreeSide<'_> {
         self.tree.as_deref_mut()?.menu_at(p, false)
     }
 
-    fn frame_deadline(&self) -> Option<Instant> {
-        self.tree.as_deref()?.frame_deadline()
-    }
+    // Its tree asks for its own frames while it's drawn.
 }
 
 /// The editor of the request chosen as a part of its tab (nothing while none is): a tab's
@@ -214,14 +210,6 @@ impl Control for EditorSide<'_> {
     fn menu(&mut self, p: Point) -> Option<Vec<ViewMenuEntry>> {
         self.editor.as_deref_mut()?.context_menu(p)
     }
-
-    fn animating(&self) -> bool {
-        self.editor.as_deref().is_some_and(|e| e.is_animating())
-    }
-
-    fn frame_deadline(&self) -> Option<Instant> {
-        self.editor.as_deref()?.frame_deadline()
-    }
 }
 
 /// The tree, after the separator among its parts (see [`CollectionView::with_controls`]).
@@ -292,9 +280,7 @@ impl CollectionView {
             if controls.focused().is_none() {
                 controls.focus(&mut parts, Some(TREE_SIDE));
             }
-            let answer = f(controls, &mut parts);
-            controls.settle(&parts);
-            answer
+            f(controls, &mut parts)
         };
         self.take_tree();
         answer
@@ -534,8 +520,6 @@ impl Viewer for CollectionView {
         if let Some(editor) = self.editor() {
             changed |= editor.poll();
         }
-        // What its parts want of the frames now (a write due, a fade).
-        self.with_controls(|c, parts| c.settle(parts));
         changed
     }
 

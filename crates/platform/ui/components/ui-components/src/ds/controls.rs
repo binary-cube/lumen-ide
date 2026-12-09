@@ -216,7 +216,7 @@ pub fn toolbar_button(pen: &mut Pen<'_, '_>, rect: Rect, button: ToolbarButton<'
 }
 
 /// [`toolbar_button`] while its action runs: a spinner in its icon's place, never lit by
-/// the mouse (its view asks for frames while it turns: `Viewer::is_loading`).
+/// the mouse (the spinner asks for its frames while it turns).
 pub fn busy_toolbar_button(pen: &mut Pen<'_, '_>, rect: Rect, button: ToolbarButton<'_>) {
     let Pen { layer, text, icons, ds: ctx } = pen.lend();
     let button = ToolbarButton { hovered: false, ..button };

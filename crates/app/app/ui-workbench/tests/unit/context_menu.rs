@@ -321,3 +321,25 @@ fn a_dangerous_row_is_in_the_danger_color() {
     let entry = crate::ViewMenuEntry::item("remove", "Remove").danger_if(true);
     assert!(matches!(entry, crate::ViewMenuEntry::Item { look, .. } if look.danger));
 }
+
+/// Appearing, the menu asks for its own frames while it's drawn; in place, none.
+#[test]
+fn the_menu_asks_for_its_frames_while_it_appears() {
+    let clock = kernel::time::TestClock::stopped();
+    let mut menu = ContextMenu::default();
+    menu.set_viewport(Rect::new((0.0, 0.0), (800.0, 600.0)), 1.0);
+    menu.open(vec![item("a")], Point::new(10.0, 10.0));
+    let wished = |menu: &mut ContextMenu| {
+        let mut scene = Scene::default();
+        menu.paint(Painter {
+            text: &mut TextSystem::new(),
+            scene: &mut scene,
+            palette: &Palette::dark(),
+            icons: &Icons::builtin(),
+        });
+        scene.frame_wish().wished().map(|(by, _)| by).collect::<Vec<_>>()
+    };
+    assert!(wished(&mut menu).contains(&"context-menu"), "appearing");
+    clock.advance(std::time::Duration::from_secs(2));
+    assert!(!wished(&mut menu).contains(&"context-menu"), "in place");
+}

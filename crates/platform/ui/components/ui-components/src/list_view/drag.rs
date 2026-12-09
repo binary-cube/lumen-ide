@@ -273,7 +273,7 @@ impl<K: Clone + Eq + Hash> ListView<K> {
 
     /// It moves by itself now: a folder sliding open or shut, the rows scrolling under a drag
     /// held near an edge (frames wanted).
-    pub fn is_animating(&self) -> bool {
+    pub fn moving(&self) -> bool {
         let now = kernel::time::now();
         let unfolding = self.unfold.is_some_and(|u| u.animating(now));
         let edge = self.dragging.is_some()
@@ -297,12 +297,18 @@ impl<K: Clone + Eq + Hash> ListView<K> {
         [self.bar.next_frame(), spring, self.resting.due()].into_iter().flatten().min()
     }
 
-    /// When it next needs a frame, for an owner that has no `is_animating` of its own to
-    /// say: now while it moves (a fold sliding, a drag scrolling), else [`Self::next_frame`].
-    pub fn frame_deadline(&self) -> Option<Instant> {
-        if self.is_animating() {
+    /// Its own next frame, its scrollbar's apart (the bar asks for those itself): now while it
+    /// moves, a folder held under a drag opening, the keys' choice resting.
+    pub(super) fn own_frame(&self) -> Option<Instant> {
+        if self.moving() {
             return Some(kernel::time::now());
         }
-        self.next_frame()
+        let spring = self
+            .dragging
+            .as_ref()
+            .and_then(|d| d.held_over.as_ref())
+            .zip(self.look.spring_open)
+            .map(|((_, since), wait)| *since + wait);
+        [spring, self.resting.due()].into_iter().flatten().min()
     }
 }

@@ -170,14 +170,6 @@ impl Viewer for ResultsTab {
         self.view()?.take_action()
     }
 
-    fn upkeep(&self) -> Option<&dyn ui_components::Upkeep> {
-        Some(self)
-    }
-
-    fn upkeep_mut(&mut self) -> Option<&mut dyn ui_components::Upkeep> {
-        Some(self)
-    }
-
     fn placed(&self) -> Option<&dyn ui_components::Placed> {
         Some(self)
     }

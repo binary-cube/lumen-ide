@@ -360,6 +360,10 @@ impl<'a> ProgressBar<'a> {
 
     /// Only the bar, in `track` (its height the bar's: [`Self::thickness`] not used).
     pub fn paint_bar(&self, layer: &mut Layer, ctx: &Ctx<'_>, track: Rect) {
+        // Sweeping by the clock: its frames at a loader's pace, asked while it's drawn.
+        if self.animating() {
+            layer.want_loader("progress");
+        }
         let p = ctx.palette;
         let h = track.size.height;
         let r = self.radius.map_or(h / 2.0, |v| ctx.px(v));

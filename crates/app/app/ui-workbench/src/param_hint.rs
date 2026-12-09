@@ -73,7 +73,7 @@ impl ParamHint {
         self.shown.take().is_some()
     }
 
-    pub fn is_animating(&self) -> bool {
+    pub fn moving(&self) -> bool {
         self.shown.as_ref().is_some_and(|s| s.appear.animating())
     }
 
@@ -87,6 +87,11 @@ impl ParamHint {
         if !bounds.contains(caret.origin) {
             return;
         }
+        // Appearing: it asks for its own frames while it's drawn.
+        if self.moving() {
+            scene.want_frame(kernel::time::now(), "param-hint");
+        }
+
         let px = |v: f32| (v * scale).round();
         let font = Font::new(palette.code_font.clone(), px(palette.code_font_size - 0.5));
         let metrics = text.metrics(&font);

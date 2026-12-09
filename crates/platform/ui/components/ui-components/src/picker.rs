@@ -643,14 +643,8 @@ impl crate::control::Control for Picker {
         Picker::command(self, id)
     }
 
-    /// Appearing: it moves (its host asks for frames while it does).
-    fn animating(&self) -> bool {
-        self.is_animating()
-    }
-
-    fn frame_deadline(&self) -> Option<std::time::Instant> {
-        self.next_frame()
-    }
+    // Its frames (appearing, its scrollbar fading) it asks for itself while it's drawn
+    // (`Scene::want_frame`): its host doesn't ask them again.
 }
 
 #[cfg(test)]

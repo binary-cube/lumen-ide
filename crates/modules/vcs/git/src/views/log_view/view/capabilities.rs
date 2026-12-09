@@ -197,26 +197,6 @@ impl ui_components::Upkeep for LogView {
         self.bar.popup = None;
         self.stale = true;
     }
-
-    /// Its scrollbars fading, a branches' fold sliding.
-    fn is_animating(&self) -> bool {
-        self.controls.is_animating() || self.branch_tree.is_animating()
-    }
-
-    /// Its scrollbars fading in or out: a frame when they next change; the typed filter's
-    /// pause over: one frame then, to apply it (none meanwhile).
-    fn frame_deadline(&self) -> Option<std::time::Instant> {
-        let typed = self.bar.typed_at.map(|t| t + super::super::filters::TYPING_PAUSE);
-        [self.controls.next_frame(), typed, self.branch_tree.next_frame()]
-            .into_iter()
-            .flatten()
-            .min()
-    }
-
-    fn is_loading(&self) -> bool {
-        // The loader turns while something is read.
-        self.reading() || self.details_loading.is_busy() || self.bar.lists_loading.is_busy()
-    }
 }
 
 impl ui_components::InTab for LogView {
@@ -251,5 +231,23 @@ impl ui_components::InTab for LogView {
         } else {
             tr!("git.commits_more", count = count)
         })
+    }
+}
+
+impl LogView {
+    /// What it wants of the next frames, told while it's drawn.
+    pub(crate) fn frames(&self) -> ui_components::Frames {
+        ui_components::Frames {
+            // The filter's typing pause ending: its search runs then.
+            at: self.bar.typed_at.map(|t| t + super::super::filters::TYPING_PAUSE),
+            loading: self.loading(),
+            ..ui_components::Frames::default()
+        }
+    }
+
+    /// Work goes on: a loader's pace.
+    fn loading(&self) -> bool {
+        // The loader turns while something is read.
+        self.reading() || self.details_loading.is_busy() || self.bar.lists_loading.is_busy()
     }
 }

@@ -192,14 +192,14 @@ fn what_a_run_did_is_shown() {
     });
     assert!(b.bar.poll());
     paint(&mut b.bar, 1100.0);
-    assert!(b.bar.enabled(Tool::Stop) && b.bar.is_loading());
+    assert!(b.bar.enabled(Tool::Stop) && b.bar.snapshot.running.is_some());
     assert_eq!(b.bar.status().unwrap().0, i18n::t("console.running"));
     b.manual.run_all();
     assert!(b.bar.poll());
     let (status, error) = b.bar.status().unwrap();
     assert!(!error && status.contains('3'), "{status}");
     assert_eq!(b.bar.marks().0.len(), 1);
-    assert!(!b.bar.is_loading() && !b.bar.enabled(Tool::Stop));
+    assert!(!b.bar.snapshot.running.is_some() && !b.bar.enabled(Tool::Stop));
     assert!(b.consoles.spec(b.bar.console()).unwrap().last_run_ms.is_some());
 }
 

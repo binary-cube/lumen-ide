@@ -1,12 +1,17 @@
 use super::*;
 use text_layout::TextSystem;
 
-fn paint(bar: &mut TabBar, count: usize, active: usize) {
-    paint_pinned(bar, count, active, 0);
+fn paint(bar: &mut TabBar, count: usize, active: usize) -> render_api::FrameWish {
+    paint_pinned(bar, count, active, 0)
 }
 
 /// `count` tabs, the first `pinned` of them pinned.
-fn paint_pinned(bar: &mut TabBar, count: usize, active: usize, pinned: usize) {
+fn paint_pinned(
+    bar: &mut TabBar,
+    count: usize,
+    active: usize,
+    pinned: usize,
+) -> render_api::FrameWish {
     let titles: Vec<String> = (0..count).map(|i| format!("fisier_{i}.php")).collect();
     let tabs: Vec<TabTitle<'_>> = titles
         .iter()
@@ -33,6 +38,7 @@ fn paint_pinned(bar: &mut TabBar, count: usize, active: usize, pinned: usize) {
         icons: &Icons::builtin(),
     };
     bar.paint((&tabs, active), Navigation::default(), painter);
+    scene.frame_wish()
 }
 
 #[test]
@@ -203,4 +209,18 @@ fn a_tab_under_the_pinned_ones_is_out_of_sight() {
         }
     }
     assert!(bar.visible_tab_rect(0).is_some(), "a pinned one stays in sight");
+}
+
+/// A tab opened asks for the bar's frames from the paint that sees it (its growing starts
+/// there), until it has grown; at rest, none.
+#[test]
+fn a_tab_coming_asks_for_its_own_frames() {
+    let clock = kernel::time::TestClock::stopped();
+    let mut bar = TabBar::default();
+    bar.set_bounds(Rect::new((0.0, 0.0), (900.0, 32.0)), 1.0);
+    let asks = |w: render_api::FrameWish| w.wished().any(|(by, _)| by == "tabs");
+    assert!(!asks(paint(&mut bar, 2, 0)), "the first paint doesn't move");
+    assert!(asks(paint(&mut bar, 3, 2)), "a tab coming");
+    clock.advance(std::time::Duration::from_secs(2));
+    assert!(!asks(paint(&mut bar, 3, 2)), "grown");
 }

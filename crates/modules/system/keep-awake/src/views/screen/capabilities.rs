@@ -3,11 +3,7 @@
 
 use super::*;
 
-impl ui_components::Upkeep for ScreenView {
-    fn frame_deadline(&self) -> Option<Instant> {
-        self.next_frame
-    }
-}
+impl ui_components::Upkeep for ScreenView {}
 
 impl ui_components::TextEditing for ScreenView {
     fn text_input(&mut self, _text: &str) -> bool {

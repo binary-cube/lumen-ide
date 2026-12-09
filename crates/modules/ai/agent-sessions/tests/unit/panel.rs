@@ -538,7 +538,7 @@ fn a_pinned_session_comes_first() {
     assert!(panel.menu_command(PIN));
     panel.filter();
     assert_eq!(panel.shown, [1, 0, 2]);
-    assert!(SessionsPanel::default().frame_deadline().is_none(), "at rest: no frames");
+    assert!(!SessionsPanel::default().frames().loading, "at rest: no frames");
 }
 
 /// Folders group the list: a session moved into one is listed under it (set in), the
@@ -742,7 +742,8 @@ fn a_rename_under_the_agents_list() {
 }
 
 /// Paints `panel` `w` × `h` at scale 1.
-fn painted(panel: &mut SessionsPanel, w: f32, h: f32) {
+/// Draws it; what its parts wished while drawn (the frames they ask for themselves).
+fn painted(panel: &mut SessionsPanel, w: f32, h: f32) -> render_api::FrameWish {
     let (palette, icons) = (ui_components::Palette::dark(), icons::Icons::builtin());
     let (mut text, mut scene) = (text_layout::TextSystem::new(), render_api::Scene::default());
     panel.paint(ui_components::ViewerPaint {
@@ -755,6 +756,7 @@ fn painted(panel: &mut SessionsPanel, w: f32, h: f32) {
         focused: true,
         waker: None,
     });
+    scene.frame_wish()
 }
 
 /// How far in from the panel's right edge its scrollbar's lane is pressed.
@@ -777,8 +779,8 @@ fn the_list_scrolls_by_its_thumb() {
     assert!(panel.drag(Point::new(lane.x, lane.y + 60.0)));
     assert!(panel.tree.0.list().offset() > before, "the list followed");
     assert!(panel.release());
-    painted(&mut panel, w, h);
-    assert!(panel.frame_deadline().is_some(), "it fades out after a while");
+    let wish = painted(&mut panel, w, h);
+    assert!(wish.due().is_some(), "its bar asks to fade out after a while");
 }
 
 /// The list's thumb dragged up over the search keeps the bar's cursor, never the field's

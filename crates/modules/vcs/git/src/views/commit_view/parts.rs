@@ -98,9 +98,7 @@ impl Control for MessagePart<'_> {
         true
     }
 
-    fn frame_deadline(&self) -> Option<std::time::Instant> {
-        self.field.next_frame()
-    }
+    // Its scrollbar asks for its own frames while it's drawn.
 }
 
 /// The places' filter (the app's search field): pressed, it takes the focus (the caret

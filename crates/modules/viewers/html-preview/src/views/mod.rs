@@ -152,6 +152,10 @@ impl Viewer for HtmlPreview {
             self.sleep.part().give_waker(waker);
         }
         self.sleep.part().focus(ctx.focused);
+        // Asleep, its picture's copy not made yet: a frame (the renderer makes it then).
+        if self.sleep.copy_waits() {
+            ctx.scene.want_frame(kernel::time::now(), "html-preview");
+        }
         // Asleep or coming back: its picture and its card in its page's place.
         if self.sleep.paint(&mut ctx) {
             return;

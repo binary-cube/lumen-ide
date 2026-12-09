@@ -111,10 +111,10 @@ fn measure_a_heavy_document() {
         .until(|| {
             paint(&mut viewer, &mut text, &mut uploaded);
             peak_ram = peak_ram.max(viewer.memory().ram);
-            !viewer.is_loading()
+            !viewer.frames().loading
         });
     let first = started.elapsed();
-    let settled = !viewer.is_loading();
+    let settled = !viewer.frames().loading;
     // Scrolled through, a screen at a time.
     let height = viewer.layout.as_ref().map_or(0.0, |l| l.height);
     let mut y = 0.0;
@@ -126,7 +126,7 @@ fn measure_a_heavy_document() {
             .until(|| {
                 paint(&mut viewer, &mut text, &mut uploaded);
                 peak_ram = peak_ram.max(viewer.memory().ram);
-                !viewer.is_loading()
+                !viewer.frames().loading
             });
     }
     let total = started.elapsed();
@@ -374,14 +374,14 @@ fn dragging_past_the_bottom_scrolls_and_selects_on() {
     let (mut v, b) = painted(&source);
     v.pointer_down(at_word(&v, b, "Paragraph", 0.0), 1, PLAIN);
     v.drag(Point::new(b.min_x() + 200.0, b.max_y() + 10.0));
-    assert!(v.is_animating());
+    assert!(v.frames().moving);
     let before = v.selected_text().unwrap_or_default().len();
     v.edge_tick = Some(std::time::Instant::now() - std::time::Duration::from_millis(50));
     v.edge_scroll();
     assert!(v.scroll > 0.0);
     assert!(v.selected_text().unwrap_or_default().len() > before);
     v.release();
-    assert!(!v.is_animating());
+    assert!(!v.frames().moving);
 }
 
 #[test]
@@ -429,7 +429,7 @@ fn the_scrollbar_is_dragged_and_takes_the_press_before_the_text() {
         focused: true,
         waker: None,
     });
-    assert!(v.frame_deadline().is_some(), "it fades out after a while");
+    assert!(scene.frame_wish().due().is_some(), "its bar asks to fade out after a while");
 }
 
 #[test]
@@ -520,7 +520,7 @@ fn a_big_text_is_laid_out_off_the_paint_and_nothing_jumps() {
     // The paint didn't wait: the old layout is still the one drawn.
     assert_eq!(viewer.layout.as_ref().map(|l| l.version), shown);
     assert!(viewer.layout_model.model().building.is_some());
-    assert!(viewer.is_loading(), "the app keeps polling while it's built");
+    assert!(viewer.frames().loading, "the app keeps polling while it's built");
     settle(&mut viewer, &mut text, bounds);
     let top = viewer.source_line_at_top().expect("follows");
     assert!((top - line).abs() < 0.05, "{top} vs {line}");
@@ -579,7 +579,7 @@ fn a_settled_document_asks_for_no_more_frames() {
     let waker: std::sync::Arc<dyn Fn() + Send + Sync> = std::sync::Arc::new(|| {});
     paint_woken(&mut viewer, &mut text, bounds, Some(waker.clone()));
     kernel::eventually::surely("still loading", Duration::from_secs(20), || {
-        if !(viewer.is_loading()) {
+        if !(viewer.frames().loading) {
             return true;
         }
         paint_woken(&mut viewer, &mut text, bounds, Some(waker.clone()));
@@ -588,8 +588,8 @@ fn a_settled_document_asks_for_no_more_frames() {
     for _ in 0..3 {
         paint_woken(&mut viewer, &mut text, bounds, Some(waker.clone()));
         assert!(viewer.layout_model.model().building.is_none(), "no build for nothing changed");
-        assert!(!viewer.is_loading(), "nothing loading");
-        assert!(!viewer.is_animating() && viewer.frame_deadline().is_none());
+        assert!(!viewer.frames().loading, "nothing loading");
+        assert!(!viewer.frames().moving && viewer.frames().at.is_none());
     }
 }
 

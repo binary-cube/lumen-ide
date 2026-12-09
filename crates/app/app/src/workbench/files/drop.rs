@@ -400,10 +400,6 @@ impl OverlaySlot for FileDropSlot {
     fn paint(&self, wb: &mut Workbench, text: &mut TextSystem, scene: &mut Scene) {
         wb.paint_file_drop(text, scene);
     }
-
-    fn animating(&self, _wb: &Workbench) -> bool {
-        false
-    }
 }
 
 #[cfg(test)]

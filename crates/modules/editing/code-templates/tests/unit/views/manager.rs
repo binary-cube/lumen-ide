@@ -139,8 +139,31 @@ fn the_templates_are_grouped_by_place_then_language() {
 #[test]
 fn the_list_s_scrollbar_is_beside_its_rows() {
     let store = Arc::new(FakeStore::default());
-    let (view, _) = manager(&store);
+    let (mut view, _) = manager(&store);
     assert_eq!(view.list.list().look().bar_beside, Some(paint::BAR_LANE));
+    // Drawn, the bar's lane ends clear of the separator beside the list (its handle too).
+    let (palette, icons) = (ui_components::Palette::dark(), icons::Icons::builtin());
+    let mut text = text_layout::TextSystem::new();
+    let mut scene = render_api::Scene::default();
+    ui_components::Viewer::paint(
+        &mut view,
+        ui_components::ViewerPaint {
+            bounds: kernel::Rect::new((0.0, 0.0), (1000.0, 700.0)),
+            scale: 1.0,
+            text: &mut text,
+            scene: &mut scene,
+            palette: &palette,
+            icons: &icons,
+            focused: true,
+            waker: None,
+        },
+    );
+    let lane_end = view.list.list().bounds().max_x() + paint::BAR_LANE;
+    let separator = view.edges[0].handle().min_x().min(view.edges[0].bounds().min_x());
+    assert!(
+        lane_end + 6.0 <= separator,
+        "the bar's lane ends at {lane_end}, the separator at {separator}"
+    );
 }
 
 /// The separator beside the list dragged: the list as wide as where it was let go.
@@ -241,10 +264,28 @@ fn a_template_s_languages_are_chosen_among_the_loaded_ones() {
     assert_eq!(choices, expected, "PHP's code in a Blade file isn't offered");
     view.open_languages();
     assert!(view.languages.is_open());
-    assert!(
-        ui_components::Upkeep::is_animating(&view),
-        "the list appearing asks for frames (else it's drawn half until the mouse moves)"
-    );
+    // Drawn while it appears, the list asks for its own frames (else it's drawn half until the
+    // mouse moves): the view doesn't ask for it.
+    let wish = {
+        let (palette, icons) = (ui_components::Palette::dark(), icons::Icons::builtin());
+        let mut text = text_layout::TextSystem::new();
+        let mut scene = render_api::Scene::default();
+        ui_components::Viewer::paint(
+            &mut view,
+            ui_components::ViewerPaint {
+                bounds: kernel::Rect::new((0.0, 0.0), (1000.0, 700.0)),
+                scale: 1.0,
+                text: &mut text,
+                scene: &mut scene,
+                palette: &palette,
+                icons: &icons,
+                focused: true,
+                waker: None,
+            },
+        );
+        scene.frame_wish()
+    };
+    assert!(wish.wished().any(|(by, _)| by == "picker"), "the list asks while it appears");
     assert_eq!(view.controls.focused(), Some(LANGUAGES), "the list has the keys");
     for language in ["php", "css"] {
         view.toggle_language(language.to_owned());

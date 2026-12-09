@@ -186,7 +186,7 @@ impl CodeHover {
         self.shown.as_ref().map(|s| s.rect)
     }
 
-    pub fn is_animating(&self) -> bool {
+    pub fn moving(&self) -> bool {
         self.shown.as_ref().is_some_and(|s| s.appear.animating())
     }
 
@@ -231,15 +231,14 @@ impl CodeHover {
         self.shown.as_mut().is_some_and(|s| s.bar.release())
     }
 
-    /// When its scrollbar next needs a frame (fading in or out); `None` at rest.
-    pub fn frame_deadline(&self) -> Option<Instant> {
-        self.shown.as_ref().and_then(|s| s.bar.next_frame())
-    }
-
     /// Draws the card below the mouse (above it if there is no room), within `bounds`.
     pub fn paint(&mut self, pen: &mut crate::ds::ScenePen<'_, '_>, bounds: Rect) {
         let crate::ds::ScenePen { scene, text, icons, ds } = pen.lend();
         let (palette, scale) = (ds.palette, ds.scale);
+        // Appearing: it asks for its own frames while it's drawn.
+        if self.moving() {
+            scene.want_frame(kernel::time::now(), "code-hover");
+        }
         let Some(shown) = &mut self.shown else { return };
         if shown.layout.as_ref().is_none_or(|l| l.scale != scale) {
             let max_w = (bounds.size.width * 0.7).min(560.0 * scale);

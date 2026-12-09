@@ -893,12 +893,13 @@ fn a_chevron_slides_a_click_chooses_a_double_click_acts() {
     assert!(window.tree.is_expanded(&NodeKey::Source(source.id)));
     // The rows listed again (as the next paint does, without its time): they slide.
     window.with_nodes(|tree, source| tree.shown_len(source));
-    assert!(window.is_animating(), "its rows slide in");
+    // Its tree slides (asking for its own frames while it's drawn), then settles.
+    assert!(window.nodes.moving(), "its rows slide in");
     kernel::eventually::Wait::up_to(std::time::Duration::from_secs(2))
         .saying(|| "the slide never settled".into())
         .surely(|| {
             paint_window(&mut window);
-            !window.is_animating()
+            !window.nodes.moving()
         });
     let tables = NodeKey::Group(source.id, None, Group::Tables);
     let (label, _) = at(&mut window, &tables);

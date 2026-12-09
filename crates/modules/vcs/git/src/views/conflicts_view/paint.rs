@@ -76,7 +76,6 @@ impl ConflictsList {
                     (&message, None),
                 );
             }
-            self.with_controls(|c, parts| c.settle(parts));
             return;
         }
         let queries = self.queries.clone();
@@ -85,6 +84,5 @@ impl ConflictsList {
             (list, ctx.focused),
             queries.as_deref(),
         );
-        self.with_controls(|c, parts| c.settle(parts));
     }
 }

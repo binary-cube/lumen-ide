@@ -368,10 +368,6 @@ impl OverlaySlot for HintSlot {
     fn paint(&self, wb: &mut Workbench, text: &mut TextSystem, scene: &mut Scene) {
         wb.paint_hint(text, scene);
     }
-
-    fn animating(&self, _wb: &Workbench) -> bool {
-        false
-    }
 }
 
 #[cfg(test)]

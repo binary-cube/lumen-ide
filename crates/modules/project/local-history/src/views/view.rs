@@ -386,10 +386,10 @@ impl Viewer for HistoryView {
         ready || read || self.opening.is_busy()
     }
 
-    fn paint(&mut self, ctx: ViewerPaint<'_>) {
-        self.paint_page(ctx);
-        // What its parts want of the frames, as drawn.
-        self.with_controls(|c, parts| c.settle(parts));
+    fn paint(&mut self, mut ctx: ViewerPaint<'_>) {
+        self.paint_page(ctx.lend());
+        ui_components::Frames { moving: self.under.relit, ..Default::default() }
+            .ask(ctx.scene, "local-history");
     }
 
     fn upkeep(&self) -> Option<&dyn ui_components::Upkeep> {

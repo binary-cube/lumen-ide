@@ -482,8 +482,9 @@ impl Viewer for LogView {
         changed
     }
 
-    fn paint(&mut self, ctx: ViewerPaint<'_>) {
-        self.paint_view(ctx)
+    fn paint(&mut self, mut ctx: ViewerPaint<'_>) {
+        self.paint_view(ctx.lend());
+        self.frames().ask(ctx.scene, "git-log");
     }
 
     fn in_tab(&self) -> Option<&dyn ui_components::InTab> {

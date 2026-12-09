@@ -409,7 +409,7 @@ impl Viewer for RequestEditor {
         self.tell(RequestMessage::Open(data.clone()));
     }
 
-    fn paint(&mut self, ctx: ViewerPaint<'_>) {
+    fn paint(&mut self, mut ctx: ViewerPaint<'_>) {
         self.file.set_waker(&ctx.waker);
         if let (Some(data), Some(waker)) = (&self.data, &ctx.waker)
             && !self.waker_known
@@ -418,8 +418,8 @@ impl Viewer for RequestEditor {
             self.waker_known = true;
         }
         self.take_work();
-        self.paint_editor(ctx);
-        self.with_controls(|c, parts| c.settle(parts));
+        self.paint_editor(ctx.lend());
+        self.frames().ask(ctx.scene, "http-request");
     }
 
     fn poll(&mut self) -> bool {

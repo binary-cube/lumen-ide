@@ -2,7 +2,6 @@
 //! method, property…), the name with matched letters highlighted, and the detail on the right.
 //! A longer list scrolls (the wheel, the keys) with a scrollbar hidden at rest.
 
-use std::time::Instant;
 use ui_components::ds::Pen;
 
 use code_intelligence::{CompletionItem, CompletionKind, Visibility};
@@ -203,22 +202,17 @@ impl CompletionPopup {
         self.bar.release()
     }
 
-    /// When it next needs a frame (appearing, its scrollbar fading in or out or its hold
-    /// ending); `None` at rest.
-    pub fn frame_deadline(&self) -> Option<Instant> {
-        if !self.open {
-            return None;
-        }
-        let appearing = self.appear.animating().then(kernel::time::now);
-        [appearing, self.bar.next_frame()].into_iter().flatten().min()
-    }
-
     pub fn paint(&mut self, pen: &mut crate::ds::ScenePen<'_, '_>) {
         let crate::ds::ScenePen { scene, text, icons, ds } = pen.lend();
         let palette = ds.palette;
         if !self.open {
             return;
         }
+        // Appearing: it asks for its own frames while it's drawn.
+        if self.appear.animating() {
+            scene.want_frame(kernel::time::now(), "completion");
+        }
+
         let s = self.scale;
         let px = |v: f32| (v * s).round();
         let line = s.round().max(1.0);

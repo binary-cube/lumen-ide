@@ -579,6 +579,11 @@ impl EdgeScrollbar {
         bar.set_expansion(if bar.is_hovered() || bar.is_dragging() { 1.0 } else { 0.0 });
         bar.set_opacity(opacity);
         bar.paint(scene, self.metrics);
+        // Showing, holding or fading at rest: it asks for its own frames while it's drawn
+        // (whoever holds it).
+        if let Some(at) = self.next_frame_at(now) {
+            scene.want_frame(at, "scrollbar");
+        }
     }
 
     /// What it's painted with at `now`: a scroll (the offset moved) makes it show.

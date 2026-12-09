@@ -56,7 +56,7 @@ fn sits_in_the_bottom_right_corner_of_its_area() {
 fn the_table_changes_at_most_twice_a_second_and_asks_for_no_frames() {
     let mut o = DebugOverlay::new("test".into());
     o.toggle();
-    assert_eq!(o.frame_deadline(), None, "shown: no frames asked for");
+    assert_eq!(o.tooltip_delay(), None, "shown: no frames asked for");
     let start = Instant::now();
     let mut changes = 0;
     for i in 0..125u64 {
@@ -67,7 +67,7 @@ fn the_table_changes_at_most_twice_a_second_and_asks_for_no_frames() {
         if o.refresh(now) {
             changes += 1;
         }
-        assert_eq!(o.frame_deadline(), None, "frame {i}");
+        assert_eq!(o.tooltip_delay(), None, "frame {i}");
     }
     // 2 s of frames: the first table, then one at 0.5 s, 1 s, 1.5 s.
     assert!(changes <= 4, "{changes} changes");
@@ -115,9 +115,9 @@ fn its_close_button_hides_it_and_nothing_else_takes_clicks() {
     let on = middle_of(close);
     assert!(o.hover(on));
     assert!(o.close_hovered());
-    assert!(o.frame_deadline().is_some(), "its tooltip on its way");
+    assert!(o.tooltip_delay().is_some(), "its tooltip on its way");
     assert!(o.click(on));
     assert!(!o.is_visible(), "hidden, as F12");
-    assert_eq!(o.frame_deadline(), None);
+    assert_eq!(o.tooltip_delay(), None);
     assert!(!o.click(on), "hidden: nothing to click");
 }

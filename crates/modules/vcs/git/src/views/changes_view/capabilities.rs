@@ -15,12 +15,7 @@ impl ui_components::Selecting for ChangesList {
     }
 }
 
-impl ui_components::Upkeep for ChangesList {
-    /// The files' scrollbar fading: a frame when it next changes.
-    fn frame_deadline(&self) -> Option<std::time::Instant> {
-        self.controls.next_frame()
-    }
-}
+impl ui_components::Upkeep for ChangesList {}
 
 impl ui_components::InTab for ChangesList {
     /// Opened on demand ("Show Changes"), no longer a fixed tab: closed like any.

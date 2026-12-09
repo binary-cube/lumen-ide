@@ -317,8 +317,9 @@ impl Viewer for TransferReview {
         changed || bar
     }
 
-    fn paint(&mut self, ctx: ViewerPaint<'_>) {
-        self.paint_view(ctx);
+    fn paint(&mut self, mut ctx: ViewerPaint<'_>) {
+        self.paint_view(ctx.lend());
+        self.frames().ask(ctx.scene, "remote-review");
     }
 
     fn upkeep(&self) -> Option<&dyn ui_components::Upkeep> {

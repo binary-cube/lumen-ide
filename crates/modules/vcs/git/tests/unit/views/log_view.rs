@@ -669,7 +669,7 @@ fn a_session_without_a_fixed_tab_gets_it_back_behind_the_one_shown() {
 
 /// Something is still being read in the background (the log, a commit's details, the lists).
 fn busy(view: &LogView) -> bool {
-    ui_components::Upkeep::is_loading(view)
+    view.frames().loading
 }
 
 /// Paints the log in a wide tab.
@@ -1161,7 +1161,7 @@ fn the_branches_pane_lights_its_branch_and_slides_a_fold() {
         generation: view.branch_generation,
     };
     view.branch_tree.shown_len(&source);
-    assert!(view.branch_tree.is_animating(), "the fold slides");
+    assert!(view.branch_tree.moving(), "the fold slides");
 }
 
 /// A branch clicked gives the branches' rows the keys: ↓ moves their choice, never the

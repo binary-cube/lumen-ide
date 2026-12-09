@@ -244,11 +244,13 @@ impl Viewer for RelationsView {
         changed | self.with_controls(|c, parts| c.hover(parts, Some(p)))
     }
 
-    fn paint(&mut self, ctx: ViewerPaint<'_>) {
+    fn paint(&mut self, mut ctx: ViewerPaint<'_>) {
         self.waker.set(ctx.waker.as_ref());
         // Only what's drawn now can be pressed.
         self.filter_shown = false;
-        self.paint_view(ctx);
+        self.paint_view(ctx.lend());
+        ui_components::Frames { loading: self.busy(), ..ui_components::Frames::default() }
+            .ask(ctx.scene, "database-diagram");
     }
 
     fn in_tab(&self) -> Option<&dyn ui_components::InTab> {

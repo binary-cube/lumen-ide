@@ -252,3 +252,25 @@ fn the_list_s_thumb_drags_it() {
     assert!(!dialog.held());
     assert!(!dialog.drag(Point::new(x, top)), "released: nothing follows");
 }
+
+/// Appearing, the dialog asks for its own frames while it's drawn; in place, none.
+#[test]
+fn the_dialog_asks_for_its_frames_while_it_appears() {
+    let clock = kernel::time::TestClock::stopped();
+    let mut dialog = Dialog::default();
+    dialog.set_viewport(Rect::new((0.0, 0.0), (1200.0, 800.0)), 1.0);
+    dialog.open(spec());
+    let wished = |dialog: &mut Dialog| {
+        let mut scene = Scene::default();
+        dialog.paint(Painter {
+            text: &mut TextSystem::new(),
+            scene: &mut scene,
+            palette: &Palette::dark(),
+            icons: &Icons::builtin(),
+        });
+        scene.frame_wish().wished().map(|(by, _)| by).collect::<Vec<_>>()
+    };
+    assert!(wished(&mut dialog).contains(&"dialog"), "appearing");
+    clock.advance(std::time::Duration::from_secs(2));
+    assert!(!wished(&mut dialog).contains(&"dialog"), "in place");
+}

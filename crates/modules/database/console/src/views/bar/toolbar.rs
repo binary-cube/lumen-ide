@@ -8,9 +8,11 @@ impl EditorToolbar for ConsoleBar {
         HEIGHT
     }
 
-    fn paint(&mut self, ctx: ToolbarPaint<'_>) {
+    fn paint(&mut self, mut ctx: ToolbarPaint<'_>) {
         self.refresh();
-        self.paint_bar(ctx);
+        self.paint_bar(ctx.lend());
+        ui_components::Frames { loading: self.snapshot.running.is_some(), ..Default::default() }
+            .ask(ctx.scene, "query-bar");
     }
 
     fn pointer_down(&mut self, p: Point) -> Option<ToolbarAction> {
@@ -49,10 +51,6 @@ impl EditorToolbar for ConsoleBar {
 
     fn poll(&mut self) -> bool {
         self.refresh()
-    }
-
-    fn is_loading(&self) -> bool {
-        self.snapshot.running.is_some()
     }
 
     fn title(&self) -> Option<String> {

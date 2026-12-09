@@ -106,7 +106,7 @@ impl ChoiceMenu {
         self.rows.clear();
     }
 
-    pub fn is_animating(&self) -> bool {
+    pub fn moving(&self) -> bool {
         self.open && self.appear.animating()
     }
 
@@ -218,6 +218,10 @@ impl ChoiceMenu {
         self.rows.clear();
         if !self.open {
             return;
+        }
+        // Appearing: it asks for its own frames while it's drawn.
+        if self.moving() {
+            scene.want_frame(kernel::time::now(), "choice-menu");
         }
         let shown = self.appear.value();
         let ctx = Ctx::new(palette, self.scale).with_opacity(shown);

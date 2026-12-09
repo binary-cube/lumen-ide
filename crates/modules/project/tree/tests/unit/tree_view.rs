@@ -258,19 +258,21 @@ fn a_folder_opening_slides_its_rows_in() {
     let glyph_tops = |scene: &Scene| -> Vec<f32> {
         scene.layers().iter().flat_map(|l| l.glyphs.iter().map(|g| g.origin.y)).collect()
     };
-    painted(&mut view, &mut tree);
-    assert!(view.next_frame().is_none(), "the first paint: no slide");
+    // The frames it asked for itself while drawn (a fold sliding: now).
+    let asks = |scene: &Scene| scene.frame_wish().wished().any(|(by, _)| by == "list");
+    let first = painted(&mut view, &mut tree);
+    assert!(!asks(&first), "the first paint: no slide");
     let app = tree.visible_rows()[1].id;
     assert_eq!(view.click(Point::new(10.0, 31.0), &mut tree), Some(TreeAction::Toggle(app)));
     tree.set_children(app, vec![DirEntry::new("Kernel.php", NodeKind::File)]);
     tree.set_expanded(app, true);
     let opening = painted(&mut view, &mut tree);
-    assert!(view.next_frame().is_some(), "sliding: frames");
+    assert!(asks(&opening), "sliding: frames");
     let clipped = opening.layers().iter().filter(|l| l.clip.is_some_and(|c| c.min_y() > 30.0));
     assert!(clipped.count() >= 1, "the new row drawn only below its folder");
     clock.advance(kernel::anim::look::STANDARD.time);
     let rest = painted(&mut view, &mut tree);
-    assert!(view.next_frame().is_none(), "at rest: no frames");
+    assert!(!asks(&rest), "at rest: no frames");
     let lowest = |s: &Scene| glyph_tops(s).into_iter().fold(f32::MIN, f32::max);
     assert!(lowest(&opening) < lowest(&rest), "the rows below moved down to their place");
 }

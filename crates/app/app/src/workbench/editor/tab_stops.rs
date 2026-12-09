@@ -81,8 +81,20 @@ impl Workbench {
         self.offer_choices(text);
     }
 
+    /// The current place's ranges, every copy selected, when `range` is its first and it's a
+    /// choice written in several places: an option chosen there goes into all of them.
+    pub(in crate::workbench) fn choice_copies(
+        &self,
+        range: &Range<usize>,
+    ) -> Option<document::Selections> {
+        let session = self.tabs.get(self.active)?.tab_stops.as_ref()?;
+        let place = session.stops.current();
+        let mirrored = !place.choices.is_empty() && place.ranges.len() > 1;
+        (mirrored && place.ranges.first() == Some(range)).then(|| session.stops.selections())
+    }
+
     /// The current place's options, when it's a choice, in the completion list (accepted:
-    /// written over the place's text).
+    /// written over the place's text, in every copy of it).
     fn offer_choices(&mut self, text: &mut TextSystem) {
         let Some(session) = self.tabs.get(self.active).and_then(|t| t.tab_stops.as_ref()) else {
             return;

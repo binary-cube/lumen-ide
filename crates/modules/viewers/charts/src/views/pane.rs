@@ -624,9 +624,7 @@ impl Control for ChartPane {
         true
     }
 
-    fn animating(&self) -> bool {
-        self.chart.animating()
-    }
+    // Its chart asks for its own frames while it's drawn.
 
     /// Its open list takes the keys, the text and the commands, whatever has the focus.
     fn captures_keys(&self) -> bool {

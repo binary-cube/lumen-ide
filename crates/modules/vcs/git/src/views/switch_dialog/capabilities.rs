@@ -14,13 +14,7 @@ impl ui_components::Pointing for SwitchDialog {
     }
 }
 
-impl ui_components::Upkeep for SwitchDialog {
-    /// Its operation running shows as loading (its progress at a loader's pace), never as
-    /// motion asking every frame the display could draw.
-    fn is_loading(&self) -> bool {
-        self.write.model().running()
-    }
-}
+impl ui_components::Upkeep for SwitchDialog {}
 
 impl ui_components::InTab for SwitchDialog {
     fn closed(&self) -> bool {
@@ -81,5 +75,17 @@ impl ui_components::ModalView for SwitchDialog {
 
     fn key_hints(&self) -> Vec<(Vec<&'static str>, String)> {
         vec![(vec!["↵"], t("git.switch_stash_go")), (vec!["esc"], t("git.ref_cancel"))]
+    }
+}
+
+impl SwitchDialog {
+    /// What it wants of the next frames, told while it's drawn.
+    pub(crate) fn frames(&self) -> ui_components::Frames {
+        ui_components::Frames { loading: self.loading(), ..ui_components::Frames::default() }
+    }
+
+    /// Work goes on: a loader's pace.
+    fn loading(&self) -> bool {
+        self.write.model().running()
     }
 }

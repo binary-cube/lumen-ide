@@ -480,7 +480,7 @@ fn a_second_click_on_a_field_selects_no_word() {
 #[test]
 fn a_folder_folded_by_its_chevron_slides() {
     use crate::views::sources::Hit;
-    use ui_components::{Upkeep as _, Viewer as _};
+    use ui_components::Viewer as _;
     let p = project("slide");
     let mut view = SourcesView::open(SourcesRequest::new(Arc::clone(&p.sessions)));
     assert!(view.command("ds:top-folder:project"));
@@ -505,6 +505,6 @@ fn a_folder_folded_by_its_chevron_slides() {
         None,
     );
     view.tree.shown_len(&source);
-    assert!(view.is_animating(), "it slides");
+    assert!(view.tree.moving(), "it slides");
     kernel::scratch::remove_all(&p.dir);
 }

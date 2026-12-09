@@ -466,10 +466,13 @@ impl Viewer for PendingList {
         self.with_controls(|c, parts| c.hover(parts, Some(p)))
     }
 
-    fn paint(&mut self, ctx: ViewerPaint<'_>) {
-        self.paint_list(ctx);
-        // What the parts want of the frames, as they were just drawn.
-        self.with_controls(|c, parts| c.settle(parts));
+    fn paint(&mut self, mut ctx: ViewerPaint<'_>) {
+        self.paint_list(ctx.lend());
+        ui_components::Frames {
+            loading: self.state().is_some_and(|s| s.sending_any()),
+            ..Default::default()
+        }
+        .ask(ctx.scene, "remote-pending");
     }
 
     fn in_tab(&self) -> Option<&dyn ui_components::InTab> {

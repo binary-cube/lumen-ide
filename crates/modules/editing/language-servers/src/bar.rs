@@ -570,11 +570,6 @@ impl EditorToolbar for DownloadBar {
         self.resolve()
     }
 
-    fn is_loading(&self) -> bool {
-        // Only an unknown amount sweeps (else the downloads wake it as they go).
-        matches!(self.view, Some(View::Downloading { waiting: true, .. }))
-    }
-
     fn take_action(&mut self) -> Option<ToolbarAction> {
         self.action.take()
     }

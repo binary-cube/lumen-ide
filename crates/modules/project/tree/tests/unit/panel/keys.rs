@@ -187,7 +187,7 @@ fn a_file_rested_on_is_browsed() {
     assert!(key(&mut panel, ViewerKey::Down));
     panel.poll();
     assert!(panel.take_action().is_none(), "keys coming fast: not yet");
-    assert_eq!(panel.frame_deadline(), Some(kernel::time::now() + rest), "a frame then");
+    assert_eq!(panel.resting.due(), Some(kernel::time::now() + rest), "a frame then");
     clock.advance(rest);
     panel.poll();
     assert_eq!(panel.take_action(), glance("index.php"));

@@ -308,7 +308,6 @@ impl Viewer for BranchPicker {
             (anchor, bounds),
             &t("git.branch_search"),
         );
-        self.with_controls(|c, parts| c.settle(parts));
     }
 
     fn take_action(&mut self) -> Option<ViewerAction> {

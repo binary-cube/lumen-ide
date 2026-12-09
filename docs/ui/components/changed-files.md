@@ -53,8 +53,7 @@ pending uploads.
 - The search: fuzzy over names and paths (as Go to File); folders with something found
   stay, what matched lit.
 - `TreePart` as a `Control`: `hit`, `press_with`, `drag`, `release`, `hover`, `scroll`,
-  `focusable`, `key`, `text`, `selected_text`, `command`, `cursor`, `tooltip`,
-  `frame_deadline`; what it opened is written to `event`.
+  `focusable`, `key`, `text`, `selected_text`, `command`, `cursor`, `tooltip`; what it opened is written to `event`.
 
 ## Accessibility
 

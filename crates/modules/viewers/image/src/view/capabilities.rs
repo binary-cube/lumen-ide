@@ -73,16 +73,6 @@ impl ui_components::Upkeep for ImageViewer {
         self.failed = false;
     }
 
-    /// A passing note (the save's): its hold's end and its fade's end.
-    fn frame_deadline(&self) -> Option<std::time::Instant> {
-        self.note.next_frame(kernel::time::now())
-    }
-
-    /// A passing note fading in or out, the bottom pill gliding to its new width.
-    fn is_animating(&self) -> bool {
-        self.note.animating(kernel::time::now()) || self.pill.animating()
-    }
-
     /// The image shown and its small copies: in memory until uploaded, then on the GPU.
     fn memory(&self) -> ui_components::ViewMemory {
         let images = self

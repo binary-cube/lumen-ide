@@ -185,12 +185,12 @@ fn the_saved_message_passes_and_a_failure_stays() {
     viewer.saved(Transform::default(), 70);
     let now = kernel::time::now();
     assert_eq!(viewer.note.at(now).map(|(m, _)| m), Some(i18n::t("image.saved").as_str()));
-    assert!(viewer.frame_deadline().is_some(), "its end is a frame");
+    assert!(viewer.note.next_frame(now).is_some(), "its end is a frame");
     let later = now + std::time::Duration::from_secs(10);
     assert!(viewer.note.at(later).is_none(), "gone: the image told again");
     assert!(viewer.note.next_frame(later).is_none(), "no frame once gone");
 
     viewer.save_failed(&SaveFailure { unsupported: true, error: String::new() });
     assert!(viewer.note.at(later).is_some(), "a failure stays");
-    assert!(viewer.frame_deadline().is_none(), "and asks for no frame");
+    assert!(viewer.note.next_frame(later).is_none(), "and asks for no frame");
 }

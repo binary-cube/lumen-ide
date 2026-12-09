@@ -45,7 +45,8 @@ A `ToolPanel` implements what it uses: `update(&PanelContext)` (the editor's fil
 symbols, cursor, problems), `paint(ViewerPaint)`, `press` / `press_with`, `hover`, `drag`
 / `release`, `scroll`, the text and edit keys, `tooltip_at`, `cursor_at`, `header()`
 (its header's `PanelButton`s) and `header_action`, `menu_at` / `menu_command`, `poll`,
-`frame_deadline`, `memento` (kept between sessions), `purge`.
+`memento` (kept between sessions), `purge`. Its frames it says while it's drawn
+(`ui_components::Frames`).
 
 ## States and interaction
 

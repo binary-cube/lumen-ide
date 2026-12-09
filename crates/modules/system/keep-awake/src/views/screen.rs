@@ -103,8 +103,11 @@ impl Viewer for ScreenView {
         Some(self)
     }
 
-    fn paint(&mut self, ctx: ViewerPaint<'_>) {
-        self.paint_at(ctx, kernel::time::now());
+    fn paint(&mut self, mut ctx: ViewerPaint<'_>) {
+        self.paint_at(ctx.lend(), kernel::time::now());
+        // Its scene's next frame, at its own pace.
+        ui_components::Frames { at: self.next_frame, ..Default::default() }
+            .ask(ctx.scene, "keep-awake");
     }
 
     fn hover(&mut self, _p: Point) -> bool {

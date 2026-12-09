@@ -9,6 +9,10 @@ impl Dialog {
         let Painter { text, scene, palette, icons } = painter;
         self.rects.clear();
         let Some(spec) = self.shown() else { return };
+        // Appearing: it asks for its own frames while it's drawn.
+        if self.moving() {
+            scene.want_frame(kernel::time::now(), "dialog");
+        }
         let spec = &spec;
         let t = self.appear.value();
         let ctx = Ctx::new(palette, self.scale).with_opacity(t);

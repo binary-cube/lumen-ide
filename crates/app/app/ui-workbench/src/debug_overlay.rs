@@ -142,14 +142,11 @@ impl DebugOverlay {
         Some(samples[((samples.len() as f32 * 0.95).ceil() as usize).clamp(1, samples.len()) - 1])
     }
 
-    /// When it needs a frame of its own: only for its ×'s tooltip (appearing, fading in),
-    /// never to measure.
-    pub fn frame_deadline(&self) -> Option<Instant> {
+    /// When its ×'s tooltip is due to show, after the mouse rests on it (a timer, never to
+    /// measure); the tooltip appearing asks for its own frames while it's drawn.
+    pub fn tooltip_delay(&self) -> Option<Instant> {
         if !self.visible {
             return None;
-        }
-        if self.tooltips.is_animating() {
-            return Some(Instant::now());
         }
         self.tooltips.deadline()
     }
@@ -245,6 +242,10 @@ impl DebugOverlay {
         }
         self.viewport = viewport;
         self.refresh(Instant::now());
+        // Its ×'s tooltip, due after the mouse rests on it: a frame then (never to measure).
+        if let Some(at) = self.tooltip_delay() {
+            scene.want_redraw(at, "diagnostic-overlay");
+        }
         let ctx = ds::Ctx::new(palette, scale);
         let label_font = Font::new(FontFamily::SansSerif, ctx.px(11.0));
         let value_font = Font::new(FontFamily::Monospace, ctx.px(11.0));

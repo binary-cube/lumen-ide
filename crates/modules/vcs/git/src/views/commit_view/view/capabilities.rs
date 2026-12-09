@@ -83,23 +83,7 @@ impl ui_components::Placed for CommitView {
     }
 }
 
-impl ui_components::Upkeep for CommitView {
-    fn is_animating(&self) -> bool {
-        self.controls.is_animating()
-            || self.place_tree.is_animating()
-            || self.file_lists.views.iter().any(|v| v.is_animating())
-    }
-
-    /// The panes' scrollbars and the message's fading: a frame when they next change.
-    fn frame_deadline(&self) -> Option<std::time::Instant> {
-        let lists = self.file_lists.views.iter().filter_map(|v| v.next_frame());
-        [self.controls.next_frame(), self.place_tree.next_frame()]
-            .into_iter()
-            .flatten()
-            .chain(lists)
-            .min()
-    }
-}
+impl ui_components::Upkeep for CommitView {}
 
 impl ui_components::InTab for CommitView {
     /// Opened again in another group (split): the same repository.

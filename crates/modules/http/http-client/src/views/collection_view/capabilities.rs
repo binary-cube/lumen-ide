@@ -43,22 +43,7 @@ impl ui_components::Placed for CollectionView {
     }
 }
 
-impl ui_components::Upkeep for CollectionView {
-    /// Its parts' soonest frame (the tree's scrollbar fading, the editor's write due), as
-    /// noted at their last input, paint or poll.
-    fn frame_deadline(&self) -> Option<Instant> {
-        self.controls.next_frame()
-    }
-
-    fn is_loading(&self) -> bool {
-        self.editor.as_ref().is_some_and(|(_, _, e)| e.is_loading())
-    }
-
-    /// The separator or the editor's moving.
-    fn is_animating(&self) -> bool {
-        self.controls.is_animating()
-    }
-}
+impl ui_components::Upkeep for CollectionView {}
 
 impl ui_components::ModalView for CollectionView {
     fn may_close(&mut self) -> bool {

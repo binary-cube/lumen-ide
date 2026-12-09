@@ -29,10 +29,6 @@ impl ui_components::Upkeep for DiagramView {
         let ram = self.scene().map_or(0, |s| s.memory() as u64);
         ui_components::ViewMemory { ram, gpu }
     }
-
-    fn is_loading(&self) -> bool {
-        self.tiles.loading() || self.picture.model().making
-    }
 }
 
 impl ui_components::ModalView for DiagramView {
@@ -46,5 +42,17 @@ impl ui_components::ModalView for DiagramView {
             (vec!["1"], "100%".to_owned()),
             (vec!["⌘C"], i18n::t("markdown.diagram_copy_png")),
         ]
+    }
+}
+
+impl DiagramView {
+    /// What it wants of the next frames, told while it's drawn.
+    pub(crate) fn frames(&self) -> ui_components::Frames {
+        ui_components::Frames { loading: self.loading(), ..ui_components::Frames::default() }
+    }
+
+    /// Work goes on: a loader's pace.
+    fn loading(&self) -> bool {
+        self.tiles.loading() || self.picture.model().making
     }
 }

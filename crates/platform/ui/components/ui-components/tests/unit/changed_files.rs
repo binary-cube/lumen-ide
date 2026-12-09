@@ -116,7 +116,8 @@ fn the_search_takes_the_edit_commands() {
 }
 
 /// `tree` drawn in a 400 × 300 area, with the keys or not.
-fn painted(tree: &mut FilesTree, focused: bool) {
+/// `tree` drawn: what it wished of the frames while drawn.
+fn painted(tree: &mut FilesTree, focused: bool) -> render_api::FrameWish {
     let mut text = text_layout::TextSystem::new();
     let palette = crate::Palette::dark();
     let icons = icons::Icons::builtin();
@@ -128,6 +129,7 @@ fn painted(tree: &mut FilesTree, focused: bool) {
         (area, focused),
         None,
     );
+    scene.frame_wish()
 }
 
 /// Where row `i` was drawn last (past its icon, on its label).
@@ -143,11 +145,9 @@ fn row_point(tree: &FilesTree, i: usize) -> Point {
 fn the_scrollbar_shows_while_scrolled() {
     let mut tree = FilesTree::default();
     tree.set_files((0..80).map(|i| file(&format!("f{i:02}.php"), ChangeState::Modified)).collect());
-    painted(&mut tree, true);
-    assert!(tree.next_frame().is_none(), "no frames at rest");
+    assert!(painted(&mut tree, true).due().is_none(), "no frames at rest");
     assert!(tree.scroll_by(120.0));
-    painted(&mut tree, true);
-    assert!(tree.next_frame().is_some(), "shown: fading in");
+    assert!(painted(&mut tree, true).due().is_some(), "shown: fading in");
 }
 
 /// Several files chosen: ⌘ adds one (the one chosen before counts), ⇧ takes a range, a
@@ -225,8 +225,7 @@ fn a_folder_folds_and_a_file_opens_by_the_mouse() {
     assert_eq!(shown(&tree).len(), 6, "a click beside the chevron only chooses");
     tree.press(at, 2);
     assert_eq!(shown(&tree), ["src/ (3)", "README.md"], "twice: folded");
-    painted(&mut tree, true);
-    assert!(tree.next_frame().is_some(), "sliding");
+    assert!(painted(&mut tree, true).due().is_some(), "sliding");
 }
 
 /// Its search is the app's search field: pressed it has the keys (typed into, ⌘A), its

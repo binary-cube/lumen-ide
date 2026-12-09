@@ -430,13 +430,7 @@ impl ToolPanel for NotesPanel {
         released.held
     }
 
-    fn is_animating(&self) -> bool {
-        self.tree.is_animating()
-    }
-
-    fn frame_deadline(&self) -> Option<std::time::Instant> {
-        self.tree.next_frame()
-    }
+    // Its tree asks for its own frames while it's drawn (a fold sliding, its scrollbar fading).
 
     fn hover(&mut self, p: Point) -> bool {
         self.tree.hover(p)

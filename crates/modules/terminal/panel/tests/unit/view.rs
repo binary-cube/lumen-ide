@@ -733,9 +733,9 @@ fn a_started_program_s_first_output_is_let_run_unseen() {
     let now = std::time::Instant::now();
     view.settling = Some(Settling { started: now, last: now });
     assert!(!view.poll(), "still coming: nothing to draw yet");
-    assert!(view.settling.is_some() && view.is_loading(), "the loader turns (a loader's pace)");
-    assert!(!view.is_animating(), "not every frame the display could draw");
-    assert_eq!(view.frame_deadline(), Some(now + SETTLE_QUIET));
+    assert!(view.settling.is_some() && view.frames().loading, "the loader turns (a loader's pace)");
+    assert!(!view.frames().moving, "not every frame the display could draw");
+    assert_eq!(view.frames().at, Some(now + SETTLE_QUIET));
     let earlier = now - SETTLE_QUIET * 2;
     view.settling = Some(Settling { started: earlier, last: earlier });
     assert!(view.poll(), "quiet: the screen shows");
@@ -765,7 +765,7 @@ fn a_selection_held_past_an_edge_scrolls_the_history() {
     assert!(view.drag_selection(above));
     let now = std::time::Instant::now();
     assert!(!view.auto_scroll(now), "not before its step is due");
-    assert!(view.frame_deadline().is_some(), "a frame asked for the next step");
+    assert!(view.frames().at.is_some(), "a frame asked for the next step");
     assert!(view.auto_scroll(now + AUTO_EVERY));
     view.show_scrolled();
     assert!(view.grid.display_offset >= 4, "scrolled up: {}", view.grid.display_offset);
@@ -777,7 +777,7 @@ fn a_selection_held_past_an_edge_scrolls_the_history() {
     // Back inside: no more steps.
     view.drag_selection(inside);
     assert!(!view.auto_scroll(now + AUTO_EVERY * 10));
-    assert_eq!(view.frame_deadline(), None);
+    assert_eq!(view.frames().at, None);
     // Let go past the edge: nothing scrolls after.
     view.drag_selection(above);
     view.end_selection();

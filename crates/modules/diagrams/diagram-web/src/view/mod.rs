@@ -351,8 +351,9 @@ impl Viewer for DiagramWebView {
         self.open(data.path.clone(), data.events.as_ref());
     }
 
-    fn paint(&mut self, ctx: ViewerPaint<'_>) {
-        self.paint_view(ctx);
+    fn paint(&mut self, mut ctx: ViewerPaint<'_>) {
+        self.paint_view(ctx.lend());
+        self.frames().ask(ctx.scene, "diagram-web");
     }
 
     fn poll(&mut self) -> bool {

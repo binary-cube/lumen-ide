@@ -182,7 +182,7 @@ impl Picker {
 
     /// It moves now (open, appearing): its host asks for frames while it does (else it stays
     /// half drawn until something else draws).
-    pub fn is_animating(&self) -> bool {
+    pub fn moving(&self) -> bool {
         self.open && self.appear.animating()
     }
 

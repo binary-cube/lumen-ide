@@ -18,11 +18,7 @@ impl ui_components::Selecting for RecordingsView {
     }
 }
 
-impl ui_components::Upkeep for RecordingsView {
-    fn is_loading(&self) -> bool {
-        self.store.running() > 0
-    }
-}
+impl ui_components::Upkeep for RecordingsView {}
 
 impl ui_components::TextEditing for RecordingsView {
     fn wants_text(&self) -> bool {
@@ -53,5 +49,17 @@ impl ui_components::TextEditing for RecordingsView {
     /// Pasted into the filter while it has the keys, as typed.
     fn paste(&mut self, text: &str) -> bool {
         self.text_input(text)
+    }
+}
+
+impl RecordingsView {
+    /// What it wants of the next frames, told while it's drawn.
+    pub(crate) fn frames(&self) -> ui_components::Frames {
+        ui_components::Frames { loading: self.loading(), ..ui_components::Frames::default() }
+    }
+
+    /// Work goes on: a loader's pace.
+    fn loading(&self) -> bool {
+        self.store.running() > 0
     }
 }

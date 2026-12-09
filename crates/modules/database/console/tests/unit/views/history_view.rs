@@ -10,7 +10,6 @@ use kernel::sync::Locked;
 use ui_components::Pointing;
 use ui_components::Selecting;
 use ui_components::TextEditing;
-use ui_components::Upkeep;
 use ui_components::{InTab, ModalView};
 use workbench_model::EditorHost as _;
 
@@ -207,7 +206,7 @@ fn the_history_is_read_in_the_background_the_first_time() {
     store.append(s.access.shop, &e).unwrap();
     s.consoles.history().set_store(Arc::clone(&store) as _);
     let (_, mut view) = window(&mut s, "");
-    assert!(view.loading() && view.is_loading());
+    assert!(view.loading() && ui_components::Upkeep::working(&view));
     s.manual.run_all();
     assert!(view.poll());
     assert!(!view.loading());

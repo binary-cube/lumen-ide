@@ -313,11 +313,6 @@ impl Workbench {
         changed
     }
 
-    /// A bar's work is going on (its spinner turns).
-    pub(in crate::workbench) fn toolbars_loading(&self) -> bool {
-        self.shown_tabs().any(|t| t.toolbar.as_ref().is_some_and(|b| b.bar.is_loading()))
-    }
-
     /// The bar of tab `i` lets it close (`false`: it asks first, and closes it itself).
     pub fn toolbar_may_close(&mut self, i: usize) -> bool {
         self.tabs.get_mut(i).and_then(|t| t.toolbar.as_mut()).is_none_or(|t| t.bar.may_close())

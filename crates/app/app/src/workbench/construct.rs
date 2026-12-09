@@ -138,6 +138,8 @@ impl Workbench {
             link: None,
             pointer_text: None,
             tooltips: ui_workbench::Tooltips::default(),
+            painted_wish: render_api::FrameWish::default(),
+            painted_at: None,
             error_tip: None,
             code_hover: ui_workbench::CodeHover::default(),
             typed_insert: None,

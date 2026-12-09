@@ -19,26 +19,44 @@ Part of the project's rules: [index](project-conventions.md). Related: [writing 
   the poll ([the recipe](../../docs/ui/recipes.md#a-view-and-its-model)).
 - **Nothing per frame that could be cached**: parse once per version, read states once per
   change (a generation), build strings once, follow wakers once. Frames only when something
-  changed; an animation asks for the next frame only while it moves (`frame_deadline`,
-  `is_animating`).
+  changed; an animation asks for the next frame only while it moves (it says so while it's
+  drawn, below).
 - **Exists only while used**: views, engines, previews are made when first needed and let go
   when closed or hidden long enough; nothing loaded before it's needed. Memory has budgets
   (e.g. response bodies per project), the oldest let go to disk.
 - **Nothing moves unseen**: a part not drawn now (hidden, a figure the selection lacks, a
   page scrolled away) starts no transition and says it isn't animating (`Chart::forget`
-  when it stops being drawn); `is_animating` is true only while something visibly changes.
+  when it stops being drawn); a frame wished for now only while something visibly changes.
   The app paces an animation's frames by the display: a frame that showed nothing new
   waits a display's frame (`ANIMATION_FLOOR`) before the next, so a part wrongly saying
   it moves costs ~120 frames a second at worst, never an unpaced loop. A test holds it
   where a view updates on a clock (the Task Manager's ticking detail).
-- **Moving is not waiting**: `is_animating` means something visibly changes every frame
-  (a transition, a drag scrolling). Work going on (a worker, a measure, a git operation, a
-  program's first output) is `is_loading` (a loader's pace); a pause to wait out (typing,
-  a save after a change) is a `frame_deadline` (one frame then); a result from a worker
-  wakes the window (its waker), never frames asked until it's here. A worker gone without
-  its answer (`Disconnected`) ends the wait.
-- **What asks for frames is walked in one place** (`Workbench::each_frame_asker`, only
-  what's on screen); a new part is added there by name. A part saying it moves while
+- **One way of asking for frames: while drawn** (plan 120, asked 2026-12-08): every part —
+  a component, a view, a panel, a window over the editor, the app's own — says what it
+  wants in its `paint`, by a static name, and nothing asks it afterwards (no
+  `is_animating` / `frame_deadline` / `is_loading` on a contract: `check-deps` refuses
+  them). Three kinds, merged by name (each its soonest):
+  - **moving**: `Scene::want_frame(now, name)` (`Layer::want_frame`): something visibly
+    changes every frame (a transition, a drag scrolling);
+  - **a frame at a time**: `want_frame(at, name)`: a pause to wait out (typing, a save after
+    a change, a scrollbar's fade); the views are polled when it comes;
+  - **a loader's pace**: `Scene::want_loader(name)` (the spinner and a sweeping progress say
+    it themselves): work going on (a worker, a measure, a program's first output);
+  - **a redraw only**: `want_redraw(at, name)`: a frame with nothing to take and nothing
+    moving (a caret's blink, the app's clocks): never a movement even overdue, the views
+    not polled for it.
+
+  The app's own clocks (a hover card after a pause, an autosave, a language server's grace)
+  are redraws too, said by whoever holds them at the paint; the caret asks on its layer. The
+  pages' clock is read at every frame (a page's frame comes without the window's paint). A component's own
+  state reads as what it says (`moving`, `next_frame`), never as the old question.
+
+  A view says it once at its paint's end with `ui_components::Frames` (`moving`, `at`,
+  `loading`) `.ask(scene, name)`; a component it holds asks for its own, never asked again
+  by the view (one ask for each frame). A result from a worker wakes the window (its
+  waker), never frames asked until it's here; a worker gone (`Disconnected`) ends the wait.
+- **What asked for frames is read in one place** (`Workbench::each_frame_asker`, from the
+  last frame's wishes): a part not drawn asked nothing. A part saying it moves while
   frames show nothing is named in the log (`UnseenMotion`) and by the snapshots
   (`moving: …`; a scene meant to move says `MOVES=1`).
 - **Measure before choosing**, and write the numbers in the commit or the plan.

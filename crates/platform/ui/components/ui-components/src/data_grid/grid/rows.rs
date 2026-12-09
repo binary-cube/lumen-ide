@@ -21,7 +21,7 @@ impl<S: GridSource> DataGrid<S> {
     }
 
     /// Reading something (a loader turns).
-    pub fn is_loading(&self) -> bool {
+    pub fn reading(&self) -> bool {
         self.source.status() == SourceStatus::Loading
     }
 

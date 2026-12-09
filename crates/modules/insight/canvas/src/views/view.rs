@@ -84,8 +84,10 @@ impl Viewer for Canvas {
         action
     }
 
-    fn paint(&mut self, ctx: ViewerPaint<'_>) {
-        self.paint_view(ctx);
+    fn paint(&mut self, mut ctx: ViewerPaint<'_>) {
+        self.paint_view(ctx.lend());
+        ui_components::Frames { loading: self.builder.is_building(), ..Default::default() }
+            .ask(ctx.scene, "canvas");
     }
 
     fn scroll(&mut self, dx: f32, dy: f32) -> bool {

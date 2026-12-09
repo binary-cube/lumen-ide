@@ -32,7 +32,7 @@ impl ui_components::Selecting for SchemaView {
 }
 
 impl ui_components::Upkeep for SchemaView {
-    fn is_loading(&self) -> bool {
+    fn working(&self) -> bool {
         self.work.model().busy()
     }
 }

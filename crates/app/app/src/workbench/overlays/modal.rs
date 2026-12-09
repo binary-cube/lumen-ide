@@ -501,11 +501,6 @@ impl Workbench {
         changed
     }
 
-    /// The window's view shows a loader (work going on).
-    pub(in crate::workbench) fn modal_view_loading(&self) -> bool {
-        self.modal_view.as_ref().is_some_and(|m| m.viewer.is_loading())
-    }
-
     /// A bare view drawing the whole window is open: nothing behind it is drawn.
     /// A popover's view takes the wheel now (the mouse over its list).
     pub(in crate::workbench) fn modal_view_takes_scroll(&self) -> bool {
@@ -514,17 +509,6 @@ impl Workbench {
 
     pub(in crate::workbench) fn modal_view_covers(&self) -> bool {
         self.modal_view.as_ref().is_some_and(|m| m.frame.is_none() && m.viewer.covers_window())
-    }
-
-    /// When the window's view wants its next frame (its own pace).
-    pub fn modal_view_deadline(&self) -> Option<std::time::Instant> {
-        self.modal_view.as_ref()?.viewer.frame_deadline()
-    }
-
-    pub(in crate::workbench) fn modal_view_animating(&self) -> bool {
-        self.modal_view.as_ref().is_some_and(|m| {
-            m.viewer.is_animating() || m.frame.as_ref().is_some_and(|(f, _)| f.is_animating())
-        })
     }
 }
 

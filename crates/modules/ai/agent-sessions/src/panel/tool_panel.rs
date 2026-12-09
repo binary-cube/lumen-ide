@@ -1,7 +1,6 @@
 //! The panel's answers to the app: reading when shown, painting, the pointer, the keys,
 //! the header's buttons, the menus and their commands.
 
-use std::time::Instant;
 use ui_components::ds::ScenePen;
 
 use i18n::t;
@@ -56,10 +55,6 @@ impl ToolPanel for SessionsPanel {
         self.take_read()
     }
 
-    fn is_loading(&self) -> bool {
-        self.reading.model().reading.is_some() && self.read_at.is_none()
-    }
-
     /// Hidden: the read going on given up (asked again when shown).
     fn parked(&mut self) {
         self.reading = reactive::Store::default();
@@ -69,7 +64,7 @@ impl ToolPanel for SessionsPanel {
         // Whether its rows have the keyboard: the app's word (the chosen row's accent).
         self.tree.0.list_mut().cursor_mut().follow_focus(ctx.focused);
         self.paint_panel(&mut ctx);
-        self.with_controls(|c, parts| c.settle(parts));
+        self.frames().ask(ctx.scene, "agent-sessions");
         // The agents' list, over everything, under its field.
         if let Some(anchor) = self.filter_field
             && self.filter_list.is_open()
@@ -500,17 +495,22 @@ impl ToolPanel for SessionsPanel {
         self.action.take()
     }
 
-    /// Its scrollbar fading: a frame when it next changes.
-    fn frame_deadline(&self) -> Option<Instant> {
-        self.tree.0.frame_deadline()
-    }
-
-    /// A folder sliding open or shut, the rows scrolling under a drag at an edge.
-    fn is_animating(&self) -> bool {
-        self.tree.0.is_animating()
-    }
+    // Its tree asks for its own frames while it's drawn (a fold, a drag at an edge, its
+    // scrollbar fading).
 
     fn purge(&mut self) {
         self.read_at = None;
+    }
+}
+
+impl SessionsPanel {
+    /// What it wants of the next frames, told while it's drawn.
+    pub(crate) fn frames(&self) -> ui_components::Frames {
+        ui_components::Frames { loading: self.loading(), ..ui_components::Frames::default() }
+    }
+
+    /// Work goes on: a loader's pace.
+    fn loading(&self) -> bool {
+        self.reading.model().reading.is_some() && self.read_at.is_none()
     }
 }

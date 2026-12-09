@@ -112,12 +112,13 @@ fn a_diagram_opens_and_a_folder_folds() {
     assert!(row(&panel, "login.drawio").is_none());
     panel.click(row(&panel, "Flows").unwrap());
     // Its diagram comes out from under it.
-    assert!(panel.is_animating(), "opening slides");
+    // Its tree slides (asking for its own frames while it's drawn), then settles.
+    assert!(panel.tree.moving(), "opening slides");
     kernel::eventually::Wait::up_to(std::time::Duration::from_secs(2))
         .saying(|| "the folder never finished opening".into())
         .surely(|| {
             paint(&mut panel);
-            !panel.is_animating()
+            !panel.tree.moving()
         });
     assert_eq!(panel.drawn_rows().len(), 4);
     std::fs::write(dir.join("new.drawio"), "<mxfile/>").unwrap();

@@ -38,3 +38,12 @@ fn a_module_draws_no_control_of_its_own() {
     let found = hand_drawn("m.rs", text);
     assert_eq!(found.len(), 2);
 }
+
+/// A trait asking a part for its frames is told; a type's own method of the name isn't.
+#[test]
+fn no_contract_asks_for_frames() {
+    let text = "pub trait Part {\n    fn area(&self) {}\n    fn is_animating(&self) -> bool {\n        false\n    }\n}\nimpl Bar {\n    fn is_animating(&self) -> bool { true }\n}\n";
+    let found = frame_asks("p.rs", text);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(found[0].starts_with("p.rs:3:"));
+}

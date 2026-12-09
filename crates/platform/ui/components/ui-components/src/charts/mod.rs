@@ -526,9 +526,7 @@ impl Control for Chart {
         changed
     }
 
-    fn animating(&self) -> bool {
-        self.motion.moving()
-    }
+    // Its frames it asks for itself while it's drawn (`Scene::want_frame`).
 
     fn cursor(&self, p: Point) -> Option<ViewerCursor> {
         matches!(self.geometry.hit(p), Some(Hit::Legend(_))).then_some(ViewerCursor::Pointer)

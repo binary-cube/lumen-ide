@@ -376,14 +376,40 @@ fn a_path_is_cut_in_the_middle() {
     assert!(last > w * 0.8, "its end kept at the end");
 }
 
-/// Opened, it moves while it appears (its host asks for frames: never left half drawn), as a
-/// part of a view too; appeared, it doesn't.
+/// Opened, it moves while it appears; appeared, it doesn't.
 #[test]
 fn it_moves_while_it_appears() {
     let clock = kernel::time::TestClock::stopped();
     let p = picker(None);
-    assert!(p.is_animating());
-    assert!(crate::control::Control::animating(&p), "as a part of a view");
+    assert!(p.moving());
     clock.advance(crate::anim::look::POPOVER.time);
-    assert!(!p.is_animating());
+    assert!(!p.moving());
+}
+
+/// Drawn while it appears, it asks for its own frames (whoever holds it, even a view that
+/// never asks it); once it's in place it asks for none at once, and closed, nothing.
+#[test]
+fn it_asks_for_its_own_frames_while_it_appears() {
+    let clock = kernel::time::TestClock::stopped();
+    let palette = crate::palette::Palette::dark();
+    let ctx = Ctx::new(&palette, 1.0);
+    let mut text = TextSystem::new();
+    let icons = icons::Icons::builtin();
+    let mut scene = Scene::default();
+    let mut p = picker(None);
+    let place = (Rect::new((10.0, 10.0), (300.0, 30.0)), Rect::new((0.0, 0.0), (800.0, 900.0)));
+    let mut paint = |p: &mut Picker, scene: &mut Scene| {
+        scene.reset(kernel::Rgba::TRANSPARENT);
+        p.paint(&mut ScenePen { scene, text: &mut text, icons: &icons, ds: &ctx }, place, "");
+        // Its own wishes (its search's caret asks for its blink apart).
+        let wish = scene.frame_wish();
+        wish.wished().filter(|(by, _)| *by != "caret").collect::<Vec<_>>()
+    };
+    let appearing = paint(&mut p, &mut scene);
+    assert_eq!(appearing, [("picker", clock.now())], "a frame now");
+    clock.advance(std::time::Duration::from_secs(2));
+    let still = paint(&mut p, &mut scene);
+    assert!(still.iter().all(|(_, due)| *due > clock.now()), "in place: no frame at once");
+    p.close();
+    assert!(paint(&mut p, &mut scene).is_empty(), "closed: nothing");
 }

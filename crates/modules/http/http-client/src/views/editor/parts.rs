@@ -352,9 +352,7 @@ impl Control for SplitPart<'_, '_> {
         self.0.borrow_mut().divider()?.cursor(p)
     }
 
-    fn animating(&self) -> bool {
-        self.0.borrow().splitter.as_ref().is_some_and(|s| s.is_animating())
-    }
+    // Its separator asks for its own frames while it's drawn.
 }
 
 /// The form's fields and the response beside them as a part: under everything (while no

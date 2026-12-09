@@ -76,7 +76,7 @@ preview) is `PageSleep`, kept by the view in place of a bare `SleepPart`:
 | its page made anew by itself | `page_remade()` (one falling asleep stays awake) |
 | paints | `paint(ctx)`: `true` → the picture and the card drew, nothing else |
 | its tab's menu, icon, the commands | `tab_menu()`, `tab_icon()`, `command(id)` → `Woke` / `Sleeps` / `Refused` |
-| a frame for the picture's copy | `copy_waits()` → `frame_deadline` now |
+| a frame for the picture's copy | `copy_waits()` → a frame wished now (`Frames::moving`) |
 
 What keeps it awake (`part().set_veto`), how quiet it is (its `Quiet`) and how its page is made
 again stay the view's.

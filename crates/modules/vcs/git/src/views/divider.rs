@@ -165,10 +165,6 @@ impl Divider {
         self.shown && self.splitter.hover(p)
     }
 
-    pub(crate) fn is_animating(&self) -> bool {
-        self.splitter.is_animating()
-    }
-
     /// The cursor it asks for at `p`, over it or while it's dragged.
     pub(crate) fn cursor(&self, p: Point) -> Option<ViewerCursor> {
         let over = self.splitter.is_dragging() || self.splitter.contains(p);
@@ -224,9 +220,7 @@ impl Control for Grip<'_> {
         self.divider.cursor(p)
     }
 
-    fn animating(&self) -> bool {
-        self.divider.is_animating()
-    }
+    // Its separator asks for its own frames while it's drawn.
 }
 
 #[cfg(test)]

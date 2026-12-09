@@ -1,8 +1,6 @@
 //! A view inside a view as a control: a tab's view with its press, or any view in an area,
 //! the menu it asked for under a button of its own kept for the owner.
 
-use std::time::Instant;
-
 use kernel::{Point, Rect};
 
 use crate::tools::panel::KeyReach;
@@ -97,12 +95,6 @@ impl Control for TabView<'_> {
     }
     fn menu(&mut self, p: Point) -> Option<Vec<ViewMenuEntry>> {
         self.view.context_menu(p)
-    }
-    fn animating(&self) -> bool {
-        self.view.is_animating()
-    }
-    fn frame_deadline(&self) -> Option<Instant> {
-        self.view.frame_deadline()
     }
 }
 
@@ -199,13 +191,5 @@ impl Control for Embedded<'_> {
 
     fn menu(&mut self, p: Point) -> Option<Vec<ViewMenuEntry>> {
         self.view.context_menu(p)
-    }
-
-    fn animating(&self) -> bool {
-        self.view.is_animating()
-    }
-
-    fn frame_deadline(&self) -> Option<Instant> {
-        self.view.frame_deadline()
     }
 }

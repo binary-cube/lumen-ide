@@ -83,14 +83,6 @@ impl Workbench {
         })
     }
 
-    /// A separator is moving (lighting up, going dark).
-    pub(super) fn dividers_animating(&self) -> bool {
-        let tools = &self.tools;
-        [&tools.terminal_splitter, &tools.side_splitter, &tools.splitter]
-            .iter()
-            .any(|s| s.is_animating())
-    }
-
     /// The dock at `edge` back to its default size.
     fn reset_edge(&mut self, edge: Edge) {
         let key = match edge {

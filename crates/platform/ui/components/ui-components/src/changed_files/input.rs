@@ -203,11 +203,6 @@ impl FilesTree {
         }
     }
 
-    /// When it next needs a frame: now while a fold slides, else its scrollbar's (fading).
-    pub fn next_frame(&self) -> Option<std::time::Instant> {
-        self.nodes.frame_deadline()
-    }
-
     /// The tree is under `p` (it scrolls under the wheel).
     pub fn contains(&self, p: Point) -> bool {
         self.list.contains(p) || self.hits.iter().any(|(r, _)| r.contains(p))

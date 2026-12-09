@@ -68,3 +68,30 @@ fn a_copy_let_go_is_taken_by_any_renderer() {
     assert!(!taken.contains(&alive), "a live one, left for its renderer");
     assert!(take_pending_copies(|source| *source == kept).contains(&alive));
 }
+
+/// A frame's wish is the scene's until the next frame: emptied by `reset`.
+#[test]
+fn a_frame_s_wish_goes_with_the_frame() {
+    let now = kernel::time::now();
+    let mut scene = Scene::default();
+    scene.want_frame(now, "picker");
+    assert_eq!(scene.frame_wish().due(), Some(now));
+    scene.reset(Rgba::TRANSPARENT);
+    assert_eq!(scene.frame_wish().due(), None, "the next frame starts with no wish");
+}
+
+/// A part that draws in a layer wishes there: the scene's wish holds it, and a layer used
+/// again in the next frame starts with none.
+#[test]
+fn a_layer_s_wish_is_the_scene_s() {
+    let now = kernel::time::now();
+    let mut scene = Scene::default();
+    scene.want_frame(now + std::time::Duration::from_millis(40), "list");
+    scene.push_layer(None).want_frame(now, "progress");
+    let wish = scene.frame_wish();
+    assert_eq!(wish.due(), Some(now));
+    assert_eq!(wish.wished().map(|(by, _)| by).collect::<Vec<_>>(), ["list", "progress"]);
+    scene.reset(Rgba::TRANSPARENT);
+    scene.push_layer(None);
+    assert_eq!(scene.frame_wish().due(), None, "the layer reused, its wish gone");
+}

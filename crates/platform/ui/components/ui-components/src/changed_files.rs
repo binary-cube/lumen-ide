@@ -600,9 +600,7 @@ impl crate::control::Control for TreePart<'_> {
         self.tree.tooltip_at(p)
     }
 
-    fn frame_deadline(&self) -> Option<std::time::Instant> {
-        self.tree.next_frame()
-    }
+    // Its tree asks for its own frames while it's drawn (`Scene::want_frame`).
 }
 
 #[cfg(test)]

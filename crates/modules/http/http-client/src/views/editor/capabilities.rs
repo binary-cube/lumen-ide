@@ -41,18 +41,7 @@ impl ui_components::Selecting for RequestEditor {
     }
 }
 
-impl ui_components::Upkeep for RequestEditor {
-    /// A request running: its loader turns at a loader's pace — only while its tab shows
-    /// (the app asks the shown views alone; a hidden one is woken when its run ends).
-    fn is_loading(&self) -> bool {
-        self.running().is_some()
-    }
-
-    /// The separator moving (as last drawn).
-    fn is_animating(&self) -> bool {
-        self.controls.is_animating()
-    }
-}
+impl ui_components::Upkeep for RequestEditor {}
 
 impl ui_components::ModalView for RequestEditor {
     fn may_close(&mut self) -> bool {
@@ -88,5 +77,17 @@ impl ui_components::TextEditing for RequestEditor {
 
     fn paste(&mut self, text: &str) -> bool {
         self.text_input(text)
+    }
+}
+
+impl RequestEditor {
+    /// What it wants of the next frames, told while it's drawn.
+    pub(crate) fn frames(&self) -> ui_components::Frames {
+        ui_components::Frames { loading: self.loading(), ..ui_components::Frames::default() }
+    }
+
+    /// Work goes on: a loader's pace.
+    fn loading(&self) -> bool {
+        self.running().is_some()
     }
 }

@@ -100,10 +100,6 @@ impl OverlaySlot for StatusPopoverSlot {
     fn paint(&self, wb: &mut Workbench, text: &mut TextSystem, scene: &mut Scene) {
         wb.paint_status_popover(text, scene);
     }
-
-    fn animating(&self, wb: &Workbench) -> bool {
-        wb.status_popover.is_animating()
-    }
 }
 
 /// The resources pinned: pills in the editor's corner, under everything; their pin unpins
@@ -165,10 +161,6 @@ impl OverlaySlot for ResourcePillsSlot {
 
     fn paint(&self, wb: &mut Workbench, text: &mut TextSystem, scene: &mut Scene) {
         wb.paint_resource_pills(text, scene);
-    }
-
-    fn animating(&self, _wb: &Workbench) -> bool {
-        false
     }
 }
 
@@ -473,11 +465,6 @@ impl Workbench {
             };
             left.push(StatusItem::text(text));
         }
-    }
-
-    /// When the bar next needs a frame (its meter gliding).
-    pub fn status_deadline(&self) -> Option<std::time::Instant> {
-        self.status.next_frame()
     }
 }
 

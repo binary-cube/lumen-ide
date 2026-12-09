@@ -98,10 +98,6 @@ impl ui_components::Upkeep for ProfileView {
     fn memory(&self) -> ViewMemory {
         ViewMemory { ram: std::mem::size_of_val(self.table.rows()) as u64, gpu: 0 }
     }
-
-    fn is_animating(&self) -> bool {
-        self.controls.is_animating()
-    }
 }
 
 impl ui_components::InTab for ProfileView {

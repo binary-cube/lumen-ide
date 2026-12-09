@@ -385,8 +385,9 @@ impl Viewer for ChatView {
         self.take()
     }
 
-    fn paint(&mut self, ctx: ViewerPaint<'_>) {
-        self.paint_view(ctx);
+    fn paint(&mut self, mut ctx: ViewerPaint<'_>) {
+        self.paint_view(ctx.lend());
+        self.frames().ask(ctx.scene, "agent-chat");
     }
 
     fn scroll(&mut self, _dx: f32, dy: f32) -> bool {

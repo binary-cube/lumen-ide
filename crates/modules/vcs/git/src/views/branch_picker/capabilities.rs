@@ -15,11 +15,7 @@ impl ui_components::Selecting for BranchPicker {
     }
 }
 
-impl ui_components::Upkeep for BranchPicker {
-    fn frame_deadline(&self) -> Option<std::time::Instant> {
-        self.controls.next_frame()
-    }
-}
+impl ui_components::Upkeep for BranchPicker {}
 
 impl ui_components::ModalView for BranchPicker {
     fn takes_scroll(&self) -> bool {

@@ -239,10 +239,6 @@ impl EditorToolbar for SqlFileBar {
         }
     }
 
-    fn is_loading(&self) -> bool {
-        matches!(&self.state, State::Attached(bar) if bar.is_loading())
-    }
-
     fn title(&self) -> Option<String> {
         None
     }

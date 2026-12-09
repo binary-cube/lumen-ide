@@ -34,17 +34,24 @@ fn paint(picker: &mut ProjectsPicker, recent: &RecentList) {
 }
 
 /// The list as the empty screen shows it, `height` tall.
-fn paint_in(picker: &mut ProjectsPicker, recent: &RecentList, height: f32) {
+/// Draws it; what it wished while drawn (its list asks for its own frames).
+fn paint_in(
+    picker: &mut ProjectsPicker,
+    recent: &RecentList,
+    height: f32,
+) -> render_api::FrameWish {
     let palette = Palette::dark();
     let ctx = Ctx::new(&palette, 1.0);
+    let mut scene = Scene::default();
     let painter = Painter {
         text: &mut text_layout::TextSystem::new(),
-        scene: &mut Scene::default(),
+        scene: &mut scene,
         palette: &palette,
         icons: &icons::Icons::builtin(),
     };
     picker.rebuild(None, recent);
     picker.paint_content(Rect::new((0.0, 0.0), (800.0, height)), painter, &ctx);
+    scene.frame_wish()
 }
 
 /// The list painted as made last (the caller listed it), tall enough for every row.
@@ -65,7 +72,7 @@ fn paint_listed(picker: &mut ProjectsPicker) {
 fn settle(picker: &mut ProjectsPicker, recent: &RecentList) {
     kernel::eventually::surely("the rows settle", std::time::Duration::from_secs(2), || {
         paint(picker, recent);
-        !picker.is_animating()
+        !picker.moving()
     });
     paint(picker, recent);
 }
@@ -248,18 +255,21 @@ fn a_drag_near_an_edge_scrolls_the_list() {
     let recent = RecentList { model, projects, sessions: Vec::new() };
     let mut picker = ProjectsPicker::default();
     paint_in(&mut picker, &recent, 400.0);
-    assert!(!picker.is_animating());
+    assert!(!picker.moving());
     picker.hit(center(row_of(&picker, "p0")));
     let bottom = Point::new(200.0, picker.list.max_y() - 4.0);
     picker.drag(bottom);
-    assert!(picker.is_animating(), "held at the bottom edge, it keeps scrolling");
-    paint_in(&mut picker, &recent, 400.0);
+    // Held at the bottom edge it keeps scrolling: its list asks for the frames it scrolls in.
+    let asks_now = |wish: &render_api::FrameWish| {
+        wish.wished().any(|(by, at)| by == "list" && at <= kernel::time::now())
+    };
+    assert!(asks_now(&paint_in(&mut picker, &recent, 400.0)), "it scrolls by itself");
     std::thread::sleep(std::time::Duration::from_millis(30));
     paint_in(&mut picker, &recent, 400.0);
     assert!(picker.tree.0.list().offset() > 0.0);
     // Away from the edges, it stops.
     picker.drag(Point::new(200.0, picker.list.min_y() + picker.list.size.height / 2.0));
-    assert!(!picker.is_animating());
+    assert!(!asks_now(&paint_in(&mut picker, &recent, 400.0)), "it stops");
     picker.release();
 }
 

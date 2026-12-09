@@ -53,30 +53,6 @@ impl ui_components::Upkeep for DiagramWebView {
         self.sleep.as_ref().is_some_and(|s| s.part().order_waits())
     }
 
-    fn is_loading(&self) -> bool {
-        // Only an unknown amount sweeps (the download wakes it as it goes); the page loading
-        // turns the loader under it until it's drawn (coming back from a sleep: its card,
-        // still).
-        match self.page_ready() {
-            true => self.page == PageState::Opening && !self.hidden && !self.sleeping(),
-            false => matches!(self.status, Status::Unpacking | Status::Looking),
-        }
-    }
-
-    /// The file's next look (while the tab is shown: its paints).
-    /// The next look at the file, while its tab is seen (a look happens as it paints: a
-    /// hidden tab's would be due forever, a frame asked for at every turn).
-    fn frame_deadline(&self) -> Option<std::time::Instant> {
-        // Asleep, its picture's copy not made yet: a frame (the renderer makes it then; its
-        // page is let go at the one after).
-        if self.copy_waits() {
-            return Some(kernel::time::now());
-        }
-        let doc = self.doc.model();
-        (doc.read_once && !self.hidden)
-            .then(|| doc.looked_at.map_or_else(std::time::Instant::now, |t| t + LOOK_EVERY))
-    }
-
     fn memory(&self) -> ViewMemory {
         let held = self.session().xml().map_or(0, |x| x.len() as u64);
         ViewMemory { ram: held.saturating_mul(2), gpu: 0 }
@@ -135,5 +111,39 @@ impl ui_components::TextEditing for DiagramWebView {
 
     fn text_input(&mut self, _text: &str) -> bool {
         self.wake_by_user()
+    }
+}
+
+impl DiagramWebView {
+    /// What it wants of the next frames, told while it's drawn.
+    pub(crate) fn frames(&self) -> ui_components::Frames {
+        ui_components::Frames {
+            at: self.next_frame(),
+            loading: self.loading(),
+            ..ui_components::Frames::default()
+        }
+    }
+
+    /// A frame at a time of its own.
+    fn next_frame(&self) -> Option<std::time::Instant> {
+        // Asleep, its picture's copy not made yet: a frame (the renderer makes it then; its
+        // page is let go at the one after).
+        if self.copy_waits() {
+            return Some(kernel::time::now());
+        }
+        let doc = self.doc.model();
+        (doc.read_once && !self.hidden)
+            .then(|| doc.looked_at.map_or_else(std::time::Instant::now, |t| t + LOOK_EVERY))
+    }
+
+    /// Work goes on: a loader's pace.
+    fn loading(&self) -> bool {
+        // Only an unknown amount sweeps (the download wakes it as it goes); the page loading
+        // turns the loader under it until it's drawn (coming back from a sleep: its card,
+        // still).
+        match self.page_ready() {
+            true => self.page == PageState::Opening && !self.hidden && !self.sleeping(),
+            false => matches!(self.status, Status::Unpacking | Status::Looking),
+        }
     }
 }

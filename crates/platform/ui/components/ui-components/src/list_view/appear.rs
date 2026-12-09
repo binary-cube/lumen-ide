@@ -42,6 +42,8 @@ impl<K: Clone + Eq + std::hash::Hash> super::ListView<K> {
     pub(crate) fn fade(&self, scene: &mut Scene, mark: SceneMark) {
         let now = kernel::time::now();
         if self.appear.rows_in.animating(now) {
+            // Its own frames while its rows appear, whoever holds it.
+            scene.want_frame(now, "list-rows");
             // Each row's place from the top among those drawn: the rows above it (the pinned
             // ones are drawn last but come first), counted in place, nothing allocated.
             for (r, n) in &self.drawn {

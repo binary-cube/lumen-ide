@@ -24,7 +24,5 @@ impl SearchView {
         let mode = self.mode.clone();
         let painter = Painter { text: ctx.text, scene: ctx.scene, palette, icons };
         self.panel.paint(&mode, &file_icon, painter);
-        // What the panel wants of the frames, as drawn.
-        self.with_controls(|c, parts| c.settle(parts));
     }
 }

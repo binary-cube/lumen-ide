@@ -41,15 +41,23 @@ fn hover_starts_a_short_transition() {
     let clock = kernel::time::TestClock::stopped();
     let mut splitter = Splitter::default();
     splitter.set_bounds(Rect::new((0.0, 0.0), (10.0, 480.0)), 1.0);
-    assert!(!splitter.is_animating());
+    assert!(!splitter.moving());
     assert!(splitter.hover(Point::new(5.0, 100.0)));
-    assert!(splitter.is_animating());
+    assert!(splitter.moving());
     clock.advance(TRANSITION + Duration::from_millis(20));
-    assert!(!splitter.is_animating());
+    assert!(!splitter.moving());
     assert!((splitter.activity(kernel::time::now()) - 1.0).abs() < 1e-6);
     // The exit starts from the current state toward rest.
     assert!(splitter.hover(Point::new(50.0, 100.0)));
-    assert!(splitter.is_animating());
+    assert!(splitter.moving());
+    // Drawn while it moves, it asks for its own frames; at rest, none.
+    let mut scene = render_api::Scene::default();
+    splitter.paint(&mut scene);
+    assert_eq!(scene.frame_wish().wished().collect::<Vec<_>>(), [("splitter", clock.now())]);
+    clock.advance(TRANSITION + Duration::from_millis(20));
+    scene.reset(kernel::Rgba::TRANSPARENT);
+    splitter.paint(&mut scene);
+    assert_eq!(scene.frame_wish().due(), None, "at rest");
 }
 
 #[test]

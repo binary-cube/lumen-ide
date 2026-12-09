@@ -201,12 +201,6 @@ impl ui_components::Upkeep for HtmlPreview {
     fn wants_poll(&self) -> bool {
         self.sleep.part().order_waits()
     }
-
-    /// Asleep, its picture's copy not made yet: a frame (the renderer makes it then; its page
-    /// is let go at the one after).
-    fn frame_deadline(&self) -> Option<std::time::Instant> {
-        self.sleep.copy_waits().then(kernel::time::now)
-    }
 }
 
 impl HtmlPreview {

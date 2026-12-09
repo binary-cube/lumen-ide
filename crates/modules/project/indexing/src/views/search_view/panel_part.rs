@@ -259,13 +259,5 @@ impl Control for PanelPart<'_> {
         Some(Tip::new(rect, path))
     }
 
-    /// Its appearance (a fade, a slight slide).
-    fn animating(&self) -> bool {
-        self.panel.is_animating()
-    }
-
-    /// When the folders suggested's scrollbar next fades.
-    fn frame_deadline(&self) -> Option<std::time::Instant> {
-        self.panel.suggestions_deadline()
-    }
+    // The folders suggested ask for their own frames while drawn (their scrollbar fading).
 }

@@ -196,6 +196,5 @@ impl Compare {
             bar.set_expansion(0.0);
             bar.paint(ctx.scene, metrics);
         }
-        self.with_controls(|c, parts| c.settle(parts));
     }
 }

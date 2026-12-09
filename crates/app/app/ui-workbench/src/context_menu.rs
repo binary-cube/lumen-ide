@@ -155,10 +155,9 @@ impl ContextMenu {
         self.child = None;
     }
 
-    pub fn is_animating(&self) -> bool {
+    pub fn moving(&self) -> bool {
         self.open
-            && (self.appear.animating()
-                || self.child.as_ref().is_some_and(|(_, c)| c.is_animating()))
+            && (self.appear.animating() || self.child.as_ref().is_some_and(|(_, c)| c.moving()))
     }
 
     pub fn set_viewport(&mut self, viewport: Rect, scale: f32) {
@@ -342,6 +341,10 @@ impl ContextMenu {
         self.rows.clear();
         if !self.open {
             return;
+        }
+        // Appearing: it asks for its own frames while it's drawn.
+        if self.appear.animating() {
+            scene.want_frame(kernel::time::now(), "context-menu");
         }
         let shown = self.appear.value();
         let ctx = Ctx::new(palette, self.scale).with_opacity(shown);

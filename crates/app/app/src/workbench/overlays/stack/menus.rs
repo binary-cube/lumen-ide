@@ -98,10 +98,6 @@ impl OverlaySlot for ContextMenuSlot {
             .refresh_switches(&|id| states.iter().find(|(c, _)| *c == id).and_then(|(_, on)| *on));
         wb.context_menu.paint(Painter { text, scene, palette: &wb.palette, icons: &wb.icons });
     }
-
-    fn animating(&self, wb: &Workbench) -> bool {
-        wb.context_menu.is_animating()
-    }
 }
 
 /// A dropdown's list (a bar's): the shared picker under its field — ↑ ↓ move, ↵ takes,
@@ -202,16 +198,8 @@ impl OverlaySlot for DropdownListSlot {
         );
     }
 
-    /// Nothing of its own moves every frame: its scrollbar fades at its own pace.
-    fn animating(&self, _wb: &Workbench) -> bool {
-        false
-    }
-
-    /// Its scrollbar's next change, while it's open (closed, it isn't drawn).
-    fn frame_deadline(&self, wb: &Workbench) -> Option<std::time::Instant> {
-        wb.dropdown_list.is_open().then(|| wb.dropdown_list.next_frame()).flatten()
-    }
-
+    /// Nothing of its own moves: drawn, the list asks for its own frames (appearing, its
+    /// scrollbar fading).
     fn has_input(&self, wb: &Workbench) -> bool {
         wb.dropdown_list.searches()
     }
@@ -285,10 +273,6 @@ impl OverlaySlot for ChoiceMenuSlot {
 
     fn paint(&self, wb: &mut Workbench, text: &mut TextSystem, scene: &mut Scene) {
         wb.choice_menu.paint(Painter { text, scene, palette: &wb.palette, icons: &wb.icons });
-    }
-
-    fn animating(&self, wb: &Workbench) -> bool {
-        wb.choice_menu.is_animating()
     }
 }
 
@@ -386,15 +370,6 @@ impl OverlaySlot for ProjectsMenuSlot {
             &wb.home.recent,
             Painter { text, scene, palette: &wb.palette, icons: &wb.icons },
         );
-    }
-
-    fn animating(&self, wb: &Workbench) -> bool {
-        wb.home.projects_menu.is_animating()
-    }
-
-    /// Its list's scrollbar fading out.
-    fn frame_deadline(&self, wb: &Workbench) -> Option<std::time::Instant> {
-        wb.home.projects_menu.frame_deadline()
     }
 
     fn has_input(&self, _wb: &Workbench) -> bool {

@@ -66,4 +66,4 @@ appearing opacity.
 - `ds::Elevation::Low` (tooltips, pills), `Medium` (popovers, menus), `High` (dialogs,
   the palette): `ds::surface` draws the surface and its shadow.
 - Motion is `anim` (eased values asked each frame only while they move); a component asks
-  for the next frame (`frame_deadline`, `animating`) only while something moves.
+  for the next frame while it's drawn (`Scene::want_frame`) only while something moves.

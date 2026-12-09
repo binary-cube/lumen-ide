@@ -101,3 +101,33 @@ fn its_parts_light_under_the_mouse() {
     assert!(!picker.hover(part), "still on it: nothing new");
     assert!(picker.hover(Point::new(1190.0, 790.0)), "left");
 }
+
+/// Drawn while it appears, it asks for its own frames; in place, none.
+#[test]
+fn it_asks_for_its_own_frames_while_it_appears() {
+    let clock = kernel::time::TestClock::stopped();
+    let mut picker = ColorPicker::default();
+    picker.set_viewport(Rect::new((0.0, 0.0), (1200.0, 800.0)), 1.0);
+    picker.open(
+        Rect::new((40.0, 40.0), (10.0, 10.0)),
+        (Rgba::rgb(0xe5484d), ColorFormat::Hex),
+        &Hex,
+    );
+    let palette = crate::palette::Palette::dark();
+    let mut text = text_layout::TextSystem::new();
+    let icons = icons::Icons::builtin();
+    let mut painted = |picker: &mut ColorPicker| {
+        let mut scene = render_api::Scene::default();
+        picker.paint(Painter {
+            text: &mut text,
+            scene: &mut scene,
+            palette: &palette,
+            icons: &icons,
+        });
+        scene.frame_wish()
+    };
+    let wish = painted(&mut picker);
+    assert_eq!(wish.wished().collect::<Vec<_>>(), [("color-picker", clock.now())]);
+    clock.advance(std::time::Duration::from_secs(2));
+    assert_eq!(painted(&mut picker).due(), None, "in place");
+}

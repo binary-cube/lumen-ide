@@ -1,15 +1,39 @@
 use super::*;
 use render_api::Scene;
 
+/// The caret's own frame, asked on its layer while it's drawn (none while the window hasn't
+/// the keys).
+fn drawn_wants(look: CaretLook, x: f32) -> Option<Instant> {
+    configure(look);
+    let mut scene = Scene::new(Rgba::TRANSPARENT);
+    let layer = scene.push_layer(None);
+    let _ = paint(layer, caret_at(x));
+    scene.frame_wish().wished().find(|(by, _)| *by == "caret").map(|(_, at)| at)
+}
+
+fn caret_at(x: f32) -> CaretPaint {
+    CaretPaint {
+        id: 7,
+        cell: Rect::new((x, 0.0), (8.0, 18.0)),
+        color: Rgba::rgb(0x00ff41),
+        scale: 1.0,
+        shape: None,
+        thickness: None,
+        steady: false,
+    }
+}
+
+/// Solid after input, it asks for its next blink while it's drawn; while the window hasn't
+/// the keys, for nothing.
 #[test]
-fn solid_after_input_and_schedules_a_toggle() {
-    configure(CaretLook::default());
+fn solid_after_input_and_asks_for_its_blink() {
     reset();
     assert!(visible());
-    let next = take_next_frame();
-    assert!(next.is_some_and(|t| t > Instant::now()));
-    // Nothing painted since: no redraw needed.
-    assert_eq!(take_next_frame(), None);
+    let next = drawn_wants(CaretLook::default(), 0.0);
+    assert!(next.is_some_and(|t| t > Instant::now()), "{next:?}");
+    set_still(true);
+    assert_eq!(drawn_wants(CaretLook::default(), 0.0), None, "the window without the keys");
+    set_still(false);
 }
 
 /// Classic: on, then off; smooth: it holds, then fades out and back in; off: always shown.
@@ -44,25 +68,23 @@ fn draws_its_shape_and_asks_frames_only_while_moving() {
         ..CaretLook::default()
     });
     reset();
-    let mut scene = Scene::new(Rgba::TRANSPARENT);
-    let layer = scene.push_layer(None);
-    let caret = |x: f32| CaretPaint {
-        id: 7,
-        cell: Rect::new((x, 0.0), (8.0, 18.0)),
-        color: Rgba::rgb(0x00ff41),
-        scale: 1.0,
-        shape: None,
-        thickness: None,
-        steady: false,
+    let wants = |x: f32| {
+        let mut scene = Scene::new(Rgba::TRANSPARENT);
+        let layer = scene.push_layer(None);
+        let drawn = paint(layer, caret_at(x));
+        let wished = scene.frame_wish().wished().find(|(by, _)| *by == "caret").map(|(_, at)| at);
+        (drawn, wished)
     };
-    assert!(paint(layer, caret(0.0)).is_some());
-    assert_eq!(take_next_frame(), None, "still and not blinking: no frames");
-    let drawn = paint(layer, caret(80.0)).unwrap();
-    assert!(drawn.min_x() < 80.0, "gliding there");
-    assert!(take_next_frame().is_some_and(|t| t <= kernel::time::now() + FRAME));
+    let (drawn, wished) = wants(0.0);
+    assert!(drawn.is_some());
+    assert_eq!(wished, None, "still and not blinking: no frames");
+    let (drawn, wished) = wants(80.0);
+    assert!(drawn.unwrap().min_x() < 80.0, "gliding there");
+    assert!(wished.is_some_and(|t| t <= kernel::time::now()), "moving: now");
     clock.advance(Duration::from_millis(130));
-    assert_eq!(paint(layer, caret(80.0)).unwrap().min_x(), 80.0, "arrived");
-    assert_eq!(take_next_frame(), None, "the trail faded: still again");
+    let (drawn, wished) = wants(80.0);
+    assert_eq!(drawn.unwrap().min_x(), 80.0, "arrived");
+    assert_eq!(wished, None, "the trail faded: still again");
     configure(CaretLook::default());
 }
 
@@ -78,16 +100,38 @@ fn the_caret_rests_after_a_while_and_wakes_on_input() {
     // Just before resting: the next frame is the one at rest at the latest.
     let start = Instant::now() - REST + Duration::from_millis(100);
     EPOCH.with(|e| e.set(Some(start)));
-    let _ = opacity();
-    let next = take_next_frame().expect("one more frame");
+    let next = drawn_wants(CaretLook::default(), 0.0).expect("one more frame");
     assert!(next <= start + REST);
     // At rest: shown, no frame asked for.
     EPOCH.with(|e| e.set(Some(Instant::now() - REST)));
     assert!(visible());
-    assert_eq!(take_next_frame(), None, "no frames at rest");
+    assert_eq!(drawn_wants(CaretLook::default(), 0.0), None, "no frames at rest");
     // The pointer: awake again, blinking.
     assert!(wake());
     assert!(visible());
-    assert!(take_next_frame().is_some());
+    assert!(drawn_wants(CaretLook::default(), 0.0).is_some());
     assert!(!wake(), "already awake: nothing to do");
+}
+
+/// A caret back after a while unseen shows where it is: no glide from where it was last
+/// drawn, nothing moving.
+#[test]
+fn a_caret_back_after_a_while_does_not_glide() {
+    let clock = kernel::time::TestClock::stopped();
+    configure(CaretLook {
+        blink: Blink::Off,
+        motion: Motion::Glide,
+        trail_ms: 100,
+        ..CaretLook::default()
+    });
+    reset();
+    let mut scene = Scene::new(Rgba::TRANSPARENT);
+    let layer = scene.push_layer(None);
+    let _ = paint(layer, caret_at(0.0));
+    clock.advance(FORGET + Duration::from_millis(100));
+    let mut scene = Scene::new(Rgba::TRANSPARENT);
+    let layer = scene.push_layer(None);
+    assert_eq!(paint(layer, caret_at(80.0)).map(|r| r.min_x()), Some(80.0), "in place");
+    assert_eq!(scene.frame_wish().due(), None, "nothing moving");
+    configure(CaretLook::default());
 }

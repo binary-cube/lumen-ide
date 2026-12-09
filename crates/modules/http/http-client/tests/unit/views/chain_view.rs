@@ -5,7 +5,6 @@
 use std::time::Duration;
 
 use super::*;
-use ui_components::Upkeep;
 
 const FILE: &str = "# @name login\nPOST https://e.com/login\n\n###\n# @name me\nGET https://e.com/me\nAuthorization: Bearer {{login.response.body.$.token}}\n\n###\nGET https://e.com/x\n";
 
@@ -47,6 +46,6 @@ fn it_opens_on_a_file_and_follows_its_runs() {
     assert!(view.viewport.fit_pending, "fitted once it's there");
     assert!(view.state_of(0).is_none(), "not run yet");
     assert!(!view.running());
-    assert!(!view.is_loading(), "no frames while nothing runs");
+    assert!(!view.frames().loading, "no frames while nothing runs");
     assert!(!view.poll(), "nothing new: nothing to draw");
 }

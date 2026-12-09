@@ -291,8 +291,9 @@ impl Viewer for RunningView {
         }
     }
 
-    fn paint(&mut self, ctx: ViewerPaint<'_>) {
-        self.paint_view(ctx);
+    fn paint(&mut self, mut ctx: ViewerPaint<'_>) {
+        self.paint_view(ctx.lend());
+        self.frames().ask(ctx.scene, "running-work");
     }
 
     /// The stopping programs' list, by the wheel.

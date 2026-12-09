@@ -259,9 +259,5 @@ mod paint;
 #[path = "../../tests/unit/views/consent.rs"]
 mod tests;
 
-impl ui_components::Upkeep for ConsentView {
-    /// Its length's list appearing.
-    fn is_animating(&self) -> bool {
-        self.picker.is_animating()
-    }
-}
+/// Nothing of its own moves: its length's list asks for its own frames while it's drawn.
+impl ui_components::Upkeep for ConsentView {}

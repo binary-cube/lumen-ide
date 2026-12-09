@@ -48,7 +48,8 @@ fn nodes() -> Nodes {
     ])
 }
 
-fn paint(tree: &mut TreeView<u32>, source: &Nodes, height: f32) {
+/// Draws it; what it wished while drawn (the frames it asks for itself).
+fn paint(tree: &mut TreeView<u32>, source: &Nodes, height: f32) -> render_api::FrameWish {
     let palette = Palette::dark();
     let ctx = crate::ds::Ctx::new(&palette, 1.0);
     let icons = icons::Icons::builtin();
@@ -56,6 +57,13 @@ fn paint(tree: &mut TreeView<u32>, source: &Nodes, height: f32) {
     let mut scene = render_api::Scene::default();
     let mut pen = ScenePen { scene: &mut scene, text: &mut text, icons: &icons, ds: &ctx };
     tree.paint(&mut pen, (Rect::new((0.0, 0.0), (300.0, height)), source));
+    scene.frame_wish()
+}
+
+/// It asked for a frame now, by its name, while drawn.
+fn asks_now(wish: &render_api::FrameWish) -> bool {
+    let now = kernel::time::now();
+    wish.wished().any(|(by, at)| by == "list" && at <= now)
 }
 
 /// A closed folder's insides aren't shown, nested ones too; opened, they are again.
@@ -126,7 +134,7 @@ fn a_click_folds_a_folder_and_opens_a_leaf() {
         .saying(|| "the fold never settled".into())
         .surely(|| {
             paint(&mut tree, &source, 400.0);
-            !tree.is_animating()
+            !tree.moving()
         });
     assert_eq!(tree.key_at(row(2.0), &source), Some(4), "main.rs hidden: lib.rs moved up");
     assert_eq!(tree.click(row(2.0), &source), Some(ListEvent::Opened(4)));
@@ -268,13 +276,15 @@ fn a_fold_slides() {
     let source = nodes();
     let mut tree = TreeView::<u32>::default();
     paint(&mut tree, &source, 400.0);
-    assert!(!tree.is_animating());
+    assert!(!tree.moving());
     tree.toggle(2);
-    paint(&mut tree, &source, 400.0);
-    assert!(tree.is_animating(), "bin closing slides");
+    let sliding = paint(&mut tree, &source, 400.0);
+    assert!(tree.moving(), "bin closing slides");
+    assert!(asks_now(&sliding), "it asks for its own frames while it slides, whoever holds it");
     tree.set_filter("lib");
-    paint(&mut tree, &source, 400.0);
-    assert!(!tree.is_animating(), "a filter doesn't slide");
+    let filtered = paint(&mut tree, &source, 400.0);
+    assert!(!tree.moving(), "a filter doesn't slide");
+    assert!(!asks_now(&filtered), "nothing asked then");
 }
 
 /// A drag held near the bottom scrolls the rows by itself (frames wanted), and stops at the end.
@@ -286,8 +296,8 @@ fn a_drag_near_the_edge_scrolls() {
     let accepts = |_: &u32, _: &DropInto<u32>| true;
     tree.press(Point::new(100.0, 14.0), &source);
     tree.drag(Point::new(100.0, 275.0), &source, &accepts);
-    assert!(tree.is_animating(), "near the bottom: it scrolls");
-    paint(&mut tree, &source, 280.0);
+    assert!(tree.moving(), "near the bottom: it scrolls");
+    assert!(asks_now(&paint(&mut tree, &source, 280.0)), "it asks for the frames it scrolls in");
     kernel::eventually::Wait::up_to(std::time::Duration::from_secs(2))
         .saying(|| "the rows never scrolled".into())
         .surely(|| {
@@ -295,7 +305,7 @@ fn a_drag_near_the_edge_scrolls() {
             tree.list().offset() > 0.0
         });
     tree.release(&source);
-    assert!(!tree.is_animating());
+    assert!(!tree.moving());
 }
 
 /// A tree with its own filter field: letters typed on the rows go into it and filter them,
@@ -377,7 +387,7 @@ fn a_new_node_is_named_under_its_folder() {
     tree.begin_new(item.clone());
     paint(&mut tree, &source, 400.0);
     assert!(!tree.is_folded(&2), "bin opened");
-    assert!(!tree.is_animating(), "at once");
+    assert!(!tree.moving(), "at once");
     assert_eq!(tree.list().new_item(), Some(&item));
     // src, bin, [new], main.rs, lib.rs, README.md
     let field = tree.list().editing_at().expect("its field drawn");
@@ -503,7 +513,7 @@ fn a_folder_folds_by_its_chevron_and_a_source_keeps_its_folds() {
     // The source opens it and lists its rows again: the fold slides all the same.
     source.open = true;
     paint_titled(&mut tree, &source);
-    assert!(tree.is_animating(), "its fold slides");
+    assert!(tree.moving(), "its fold slides");
 }
 
 /// A source keeping its folds, its last folder (`prod`, nothing under it) holding two more.
@@ -575,7 +585,7 @@ fn the_last_folder_slides_both_ways() {
     assert_eq!(tree.click(prod, &source), Some(ListEvent::Toggled(4)));
     source.open = false;
     assert_eq!(tree.shown_len(&source), 4);
-    assert!(tree.is_animating(), "closing slides");
+    assert!(tree.moving(), "closing slides");
     let gone: Vec<u32> = tree.list().ghosts().iter().map(|g| g.key).collect();
     assert_eq!(gone, [5, 6, 7], "its rows kept, to slide back under it");
     paint_last(&mut tree, &source);
@@ -583,7 +593,7 @@ fn the_last_folder_slides_both_ways() {
         .saying(|| "the fold never settled".into())
         .surely(|| {
             paint_last(&mut tree, &source);
-            !tree.is_animating()
+            !tree.moving()
         });
     // Let go at the paint after it settled (it may settle between a paint and the check).
     paint_last(&mut tree, &source);
@@ -591,7 +601,7 @@ fn the_last_folder_slides_both_ways() {
     assert_eq!(tree.click(prod, &source), Some(ListEvent::Toggled(4)));
     source.open = true;
     assert_eq!(tree.shown_len(&source), 7);
-    assert!(tree.is_animating(), "opening slides");
+    assert!(tree.moving(), "opening slides");
 }
 
 /// A fold its owner declines (the folder stays as it was) leaves nothing behind: the rows
@@ -606,11 +616,11 @@ fn a_fold_its_owner_declines_never_slides_later() {
     // Declined: the folder stays open; something else lists the rows again.
     source.relisted += 1;
     assert_eq!(tree.shown_len(&source), 8);
-    assert!(!tree.is_animating(), "nothing folded: nothing slides");
+    assert!(!tree.moving(), "nothing folded: nothing slides");
     assert!(tree.list().ghosts().is_empty(), "no row passes by");
     source.relisted += 1;
     assert_eq!(tree.shown_len(&source), 9);
-    assert!(!tree.is_animating(), "nor at the next listing");
+    assert!(!tree.moving(), "nor at the next listing");
 }
 
 /// A section whose title folds it (open while `open`), with an action on the title.

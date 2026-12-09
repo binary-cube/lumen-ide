@@ -176,19 +176,6 @@ pub trait ToolPanel: Send {
     fn poll(&mut self) -> bool {
         false
     }
-    /// Another frame is needed (an animation, work going on).
-    /// When it next wants a frame at its own pace (a scrollbar fading); `None`: none.
-    fn frame_deadline(&self) -> Option<std::time::Instant> {
-        None
-    }
-    fn is_animating(&self) -> bool {
-        false
-    }
-    /// A loader turns in it (work going on: a statement running): frames at a loader's pace
-    /// (about 20 a second), not the screen's, as [`crate::Viewer::is_loading`].
-    fn is_loading(&self) -> bool {
-        false
-    }
     /// The mouse dragged after a press in it (a scrollbar's thumb). `true`: a redraw.
     fn drag(&mut self, _p: Point) -> bool {
         false

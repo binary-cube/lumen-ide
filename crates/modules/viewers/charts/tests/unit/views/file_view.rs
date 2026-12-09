@@ -1,9 +1,8 @@
 use super::*;
-use ui_components::Upkeep;
 
 fn settled(view: &mut ChartFileView) {
     kernel::eventually::surely("read", std::time::Duration::from_secs(10), || {
-        if !(view.is_loading()) {
+        if !(view.frames().loading) {
             return true;
         }
         view.poll();

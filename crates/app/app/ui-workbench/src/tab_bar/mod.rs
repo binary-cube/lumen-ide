@@ -129,7 +129,7 @@ use look::TabLook;
 
 impl TabBar {
     /// A tab comes or goes at `now` (frames wanted).
-    pub fn is_animating(&self, now: std::time::Instant) -> bool {
+    pub fn moving(&self, now: std::time::Instant) -> bool {
         self.motion.animating(now)
     }
 
@@ -384,7 +384,13 @@ impl TabBar {
         let full = self.strip;
         // A tab coming grows into its room; one gone leaves its room closing.
         let titles: Vec<&str> = tabs.iter().map(|t| t.title).collect();
-        let moving = self.motion.follow(&titles, &widths, kernel::time::now());
+        let now = kernel::time::now();
+        let moving = self.motion.follow(&titles, &widths, now);
+        // A tab coming or going (started just now too) asks for its own frames while the bar
+        // is drawn.
+        if self.moving(now) {
+            scene.want_frame(now, "tabs");
+        }
         let whole = widths.clone();
         let growing = match moving {
             Some(motion::Moving::Growing { at, width, .. }) => {

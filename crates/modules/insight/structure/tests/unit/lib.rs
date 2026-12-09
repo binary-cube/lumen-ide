@@ -22,7 +22,14 @@ fn header_wraps_after_a_space_keeping_colors() {
 }
 
 /// A panel of `rows` outline rows painted `w` × `h` at scale 1.
-pub(crate) fn painted(panel: &mut StructurePanel, rows: usize, w: f32, h: f32) {
+/// Draws it with `rows` rows; what its parts wished while drawn (the frames they ask for
+/// themselves).
+pub(crate) fn painted(
+    panel: &mut StructurePanel,
+    rows: usize,
+    w: f32,
+    h: f32,
+) -> render_api::FrameWish {
     panel.nodes = (0..rows)
         .map(|i| Node {
             label: format!("item{i}"),
@@ -48,6 +55,7 @@ pub(crate) fn painted(panel: &mut StructurePanel, rows: usize, w: f32, h: f32) {
         focused: true,
         waker: None,
     });
+    scene.frame_wish()
 }
 
 /// How far in from the panel's right edge its scrollbar's lane is pressed.
@@ -76,10 +84,10 @@ fn the_outline_scrolls_by_its_thumb() {
     assert!(panel.release(), "the thumb let go");
     // The pointer leaves the bar (on it, the bar stays shown and asks for nothing).
     panel.hover(Point::new(w / 2.0, h / 2.0));
-    painted(&mut panel, 300, w, h);
+    let wish = painted(&mut panel, 300, w, h);
     // Asked in time (a loaded machine may take longer to paint, the bar gone by then).
     if let_go.elapsed() < SHOWN_AFTER / 2 {
-        assert!(panel.frame_deadline().is_some(), "it fades out after a while");
+        assert!(wish.due().is_some(), "its bar asks to fade out after a while");
     }
 }
 

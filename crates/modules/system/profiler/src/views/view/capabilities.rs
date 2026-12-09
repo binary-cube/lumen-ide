@@ -28,16 +28,7 @@ impl ui_components::Pointing for ProfileView {
     }
 }
 
-impl ui_components::Upkeep for ProfileView {
-    fn is_loading(&self) -> bool {
-        self.store.running() > 0
-    }
-
-    /// The timeline appearing or lit under the mouse.
-    fn is_animating(&self) -> bool {
-        self.chart.animating() || self.controls.is_animating()
-    }
-}
+impl ui_components::Upkeep for ProfileView {}
 
 impl ui_components::TextEditing for ProfileView {
     /// The keys: the part's under the mouse that takes them (the flame graph's), else the
@@ -62,5 +53,17 @@ impl ui_components::TextEditing for ProfileView {
         self.scroll = to;
         self.clamp_scroll();
         true
+    }
+}
+
+impl ProfileView {
+    /// What it wants of the next frames, told while it's drawn.
+    pub(crate) fn frames(&self) -> ui_components::Frames {
+        ui_components::Frames { loading: self.loading(), ..ui_components::Frames::default() }
+    }
+
+    /// Work goes on: a loader's pace.
+    fn loading(&self) -> bool {
+        self.store.running() > 0
     }
 }

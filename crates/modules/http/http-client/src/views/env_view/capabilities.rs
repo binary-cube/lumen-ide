@@ -35,12 +35,7 @@ impl ui_components::Selecting for EnvView {
     }
 }
 
-impl ui_components::Upkeep for EnvView {
-    /// The files read or written: its loader's pace (the answer wakes it).
-    fn is_loading(&self) -> bool {
-        self.files.model().unsaved()
-    }
-}
+impl ui_components::Upkeep for EnvView {}
 
 impl ui_components::ModalView for EnvView {
     fn may_close(&mut self) -> bool {
@@ -48,5 +43,17 @@ impl ui_components::ModalView for EnvView {
         self.save();
         self.tell(EnvMessage::SaveNow);
         true
+    }
+}
+
+impl EnvView {
+    /// What it wants of the next frames, told while it's drawn.
+    pub(crate) fn frames(&self) -> ui_components::Frames {
+        ui_components::Frames { loading: self.loading(), ..ui_components::Frames::default() }
+    }
+
+    /// Work goes on: a loader's pace.
+    fn loading(&self) -> bool {
+        self.files.model().unsaved()
     }
 }

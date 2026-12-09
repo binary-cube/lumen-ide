@@ -42,7 +42,6 @@ impl MarkdownViewer {
         let copy = self.copy_button();
         let selected = self.selected();
         let Some(layout) = &self.layout else {
-            self.with_controls(|c, parts| c.settle(parts));
             return;
         };
         let b = ctx.bounds;
@@ -227,7 +226,5 @@ impl MarkdownViewer {
         // The scrollbar (only when the document is taller than the view).
         let (height, scroll) = (layout.height, self.scroll);
         self.vbar.paint(ctx.scene, (palette, ctx.scale), (b, height, scroll));
-        // What the bars want of the frames, for the questions that come before the next one.
-        self.with_controls(|c, parts| c.settle(parts));
     }
 }

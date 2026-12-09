@@ -30,6 +30,10 @@ impl Modal {
         if !self.open {
             return None;
         }
+        // Appearing: it asks for its own frames while it's drawn.
+        if self.moving() {
+            scene.want_frame(kernel::time::now(), "modal");
+        }
         let t = self.appear.value();
         let ctx = Ctx::new(palette, self.scale).with_opacity(t);
         let px = |v: f32| ctx.px(v);

@@ -377,15 +377,10 @@ impl ProjectsPicker {
         self.modal.set_viewport(viewport, scale);
     }
 
-    /// The modal appearing, a fold sliding, a drag held at the list's edge (it scrolls each
-    /// frame).
-    pub fn is_animating(&self) -> bool {
-        self.modal.is_animating() || self.tree.0.is_animating()
-    }
-
-    /// When its list next needs a frame on its own (its scrollbar fading out).
-    pub fn frame_deadline(&self) -> Option<std::time::Instant> {
-        self.tree.0.frame_deadline()
+    /// The modal appearing (its list asks for its own frames while it's drawn: a fold
+    /// sliding, a drag at its edge, its scrollbar fading).
+    pub fn moving(&self) -> bool {
+        self.modal.moving()
     }
 
     /// Whether section `section` is folded.

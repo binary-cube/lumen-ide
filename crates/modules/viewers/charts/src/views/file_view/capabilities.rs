@@ -48,13 +48,12 @@ impl ui_components::Pointing for ChartFileView {
 }
 
 impl ui_components::Upkeep for ChartFileView {
-    fn is_loading(&self) -> bool {
-        self.tables.model().reading() || self.pane.busy()
+    /// Its content still being made (the window's first frame waits for it).
+    fn working(&self) -> bool {
+        self.loading()
     }
 
-    fn is_animating(&self) -> bool {
-        self.pane.animating() || self.picker.is_animating()
-    }
+    // Its pane's chart and its picker ask for their own frames while they're drawn.
 }
 
 impl ui_components::TextEditing for ChartFileView {
@@ -77,5 +76,17 @@ impl ui_components::TextEditing for ChartFileView {
             return true;
         }
         self.pane.key(key, reach)
+    }
+}
+
+impl ChartFileView {
+    /// What it wants of the next frames, told while it's drawn.
+    pub(crate) fn frames(&self) -> ui_components::Frames {
+        ui_components::Frames { loading: self.loading(), ..ui_components::Frames::default() }
+    }
+
+    /// Work goes on: a loader's pace.
+    fn loading(&self) -> bool {
+        self.tables.model().reading() || self.pane.busy()
     }
 }

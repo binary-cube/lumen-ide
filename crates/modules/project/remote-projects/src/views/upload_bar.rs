@@ -172,6 +172,10 @@ impl EditorToolbar for UploadBar {
 
     fn paint(&mut self, ctx: ToolbarPaint<'_>) {
         let Some((_, why)) = self.row.clone() else { return };
+        // Upload widening for its spinner or narrowing back (its spinner asks for itself).
+        if self.busy.animating() {
+            ctx.scene.want_frame(kernel::time::now(), "upload-bar");
+        }
         let ToolbarPaint { bounds: b, scale, text, scene, palette: p, icons } = ctx;
         let ds = Ctx::new(p, scale);
         let px = |v: f32| ds.px(v);
@@ -244,16 +248,6 @@ impl EditorToolbar for UploadBar {
         self.button_at(p)
             .filter(|b| !(*b == Button::Upload && self.sending))
             .map(|_| ViewerCursor::Pointer)
-    }
-
-    /// Its file going: Upload's spinner turns.
-    fn is_loading(&self) -> bool {
-        self.sending
-    }
-
-    /// Upload widening for its spinner, or narrowing back.
-    fn is_animating(&self) -> bool {
-        self.busy.animating()
     }
 
     fn poll(&mut self) -> bool {

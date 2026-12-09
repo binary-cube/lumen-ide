@@ -82,14 +82,6 @@ impl OverlaySlot for CodeHoverSlot {
 
     /// Drawn by the editor, at its place.
     fn paint(&self, _wb: &mut Workbench, _text: &mut TextSystem, _scene: &mut Scene) {}
-
-    fn animating(&self, wb: &Workbench) -> bool {
-        wb.code_hover.is_animating()
-    }
-
-    fn frame_deadline(&self, wb: &Workbench) -> Option<std::time::Instant> {
-        wb.code_hover.frame_deadline()
-    }
 }
 
 pub(in crate::workbench) struct CompletionSlot;
@@ -161,14 +153,6 @@ impl OverlaySlot for CompletionSlot {
 
     /// Drawn by the editor, at its place.
     fn paint(&self, _wb: &mut Workbench, _text: &mut TextSystem, _scene: &mut Scene) {}
-
-    fn animating(&self, _wb: &Workbench) -> bool {
-        false
-    }
-
-    fn frame_deadline(&self, wb: &Workbench) -> Option<std::time::Instant> {
-        wb.completion.frame_deadline()
-    }
 }
 
 /// The parameters' hint over a call: only shown (nothing of it takes the mouse); it goes
@@ -198,8 +182,4 @@ impl OverlaySlot for ParamHintSlot {
 
     /// Drawn by the editor, at its place.
     fn paint(&self, _wb: &mut Workbench, _text: &mut TextSystem, _scene: &mut Scene) {}
-
-    fn animating(&self, wb: &Workbench) -> bool {
-        wb.param_hint.is_animating()
-    }
 }

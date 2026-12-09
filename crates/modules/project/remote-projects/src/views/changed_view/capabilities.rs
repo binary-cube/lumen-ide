@@ -45,7 +45,7 @@ impl ui_components::Selecting for ChangedFiles {
 }
 
 impl ui_components::Upkeep for ChangedFiles {
-    fn is_loading(&self) -> bool {
+    fn working(&self) -> bool {
         self.walk.model().reading
     }
 }

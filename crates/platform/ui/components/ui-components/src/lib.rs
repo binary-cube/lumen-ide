@@ -27,6 +27,7 @@ pub mod drag_card;
 pub mod ds;
 pub mod editor_toolbar;
 pub mod form;
+pub mod frames;
 pub mod hint_card;
 pub mod icicle;
 pub mod level_picker;
@@ -77,6 +78,7 @@ pub use editor_toolbar::{
     EditorState, EditorToolbar, EditorToolbarProvider, MarkState, StatementMark, ToolbarAction,
     ToolbarContext, ToolbarPaint,
 };
+pub use frames::Frames;
 pub use icicle::{Icicle, IcicleCell, IcicleEvent, IcicleLabels, IcicleNode, IciclePaint};
 pub use level_picker::{LEVEL_PICKER_EXTENSION, LevelChoices, LevelClick, LevelPick, LevelPicker};
 pub use log_view::{Log, LogKind, LogLine, LogView};

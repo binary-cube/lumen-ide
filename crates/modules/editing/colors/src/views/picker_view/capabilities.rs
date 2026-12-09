@@ -17,11 +17,8 @@ impl ui_components::Selecting for PickerView {
     }
 }
 
-impl ui_components::Upkeep for PickerView {
-    fn is_animating(&self) -> bool {
-        self.picker.is_animating()
-    }
-}
+/// Nothing of its own moves: its picker asks for its own frames while it's drawn.
+impl ui_components::Upkeep for PickerView {}
 
 impl ui_components::InTab for PickerView {
     fn closed(&self) -> bool {

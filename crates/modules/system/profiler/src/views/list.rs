@@ -195,8 +195,9 @@ impl Viewer for RecordingsView {
         Some(self)
     }
 
-    fn paint(&mut self, ctx: ViewerPaint<'_>) {
-        self.paint_view(ctx);
+    fn paint(&mut self, mut ctx: ViewerPaint<'_>) {
+        self.paint_view(ctx.lend());
+        self.frames().ask(ctx.scene, "profiles");
     }
 
     fn poll(&mut self) -> bool {

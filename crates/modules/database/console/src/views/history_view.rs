@@ -484,8 +484,13 @@ impl Viewer for HistoryView {
         self.refresh()
     }
 
-    fn paint(&mut self, ctx: ViewerPaint<'_>) {
-        self.paint_view(ctx)
+    fn paint(&mut self, mut ctx: ViewerPaint<'_>) {
+        self.paint_view(ctx.lend());
+        ui_components::Frames {
+            loading: ui_components::Upkeep::working(self),
+            ..ui_components::Frames::default()
+        }
+        .ask(ctx.scene, "query-history");
     }
 
     fn click(&mut self, p: Point) -> Option<ViewerAction> {

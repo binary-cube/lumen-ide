@@ -96,29 +96,6 @@ impl ui_components::Upkeep for TerminalView {
     fn wants_poll(&self) -> bool {
         self.sleep.as_ref().is_some_and(ui_components::sleep::SleepPart::order_waits)
     }
-
-    /// Its first output let run: woken when it should be quiet by then.
-    fn frame_deadline(&self) -> Option<std::time::Instant> {
-        let settling = self.settling.map(Settling::ends);
-        // The next step of a selection scrolling past an edge.
-        match (settling, self.auto_next) {
-            (Some(a), Some(b)) => Some(a.min(b)),
-            (a, b) => a.or(b),
-        }
-    }
-
-    /// A part of a line at the bottom waiting for its gesture to end: frames until it snaps.
-    fn is_animating(&self) -> bool {
-        self.grid.display_offset == 0
-            && self.smooth.partial()
-            && self.last_wheel.is_some_and(|at| kernel::time::since(at) < SNAP_AFTER)
-    }
-
-    /// Its loader turning while its first output comes (at a loader's pace, not every frame
-    /// the display could draw; its end wakes it: `frame_deadline`).
-    fn is_loading(&self) -> bool {
-        self.settling.is_some() || self.starting.is_busy()
-    }
 }
 
 impl ui_components::TextEditing for TerminalView {
@@ -251,5 +228,38 @@ impl ui_components::InTab for TerminalView {
     /// "Wake Up" brings its tab to the front first: shown, it starts again.
     fn tab_row_activates(&self, id: &str) -> bool {
         id == crate::WAKE_ACTION
+    }
+}
+
+impl TerminalView {
+    /// What it wants of the next frames, told while it's drawn.
+    pub(crate) fn frames(&self) -> ui_components::Frames {
+        ui_components::Frames {
+            moving: self.moving(),
+            at: self.next_frame(),
+            loading: self.loading(),
+        }
+    }
+
+    /// It moves now (the display's pace).
+    fn moving(&self) -> bool {
+        self.grid.display_offset == 0
+            && self.smooth.partial()
+            && self.last_wheel.is_some_and(|at| kernel::time::since(at) < SNAP_AFTER)
+    }
+
+    /// A frame at a time of its own.
+    fn next_frame(&self) -> Option<std::time::Instant> {
+        let settling = self.settling.map(Settling::ends);
+        // The next step of a selection scrolling past an edge.
+        match (settling, self.auto_next) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        }
+    }
+
+    /// Work goes on: a loader's pace.
+    fn loading(&self) -> bool {
+        self.settling.is_some() || self.starting.is_busy()
     }
 }

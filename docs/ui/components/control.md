@@ -38,7 +38,6 @@ component (`Picker`, `SearchField`, `TextInput`, `MultilineField`, `DataGrid`, `
 | `captures_keys` | `false` | while shown, the keys, text and commands are its own (an open list) |
 | `key` / `char_key` / `text` / `paste` | `false` | with the focus |
 | `selected_text` / `command(id)` | none / `false` | the copy; `select_all`, `cut`, `undo`, `redo` |
-| `animating` / `frame_deadline` | `false` / none | it moves / its next frame |
 
 | `Controls` | Effect |
 |---|---|
@@ -75,7 +74,7 @@ TextInput`.
   `command` likewise (one capturing that doesn't take them passes them on).
 - Wheel: `scroll(parts, p, …)` the topmost there that scrolls; `wheel` (no point) the
   capturing part, else the hovered; `scroll_focused`.
-- `settle(parts)` while painting; read back by `is_animating`, `next_frame`.
+- Frames: none here; each part asks for its own while it's drawn (`Scene::want_frame`).
 - `selected_text_with(part_of)`: the copy asked from `&self`, the view lending its parts.
 
 ## Accessibility

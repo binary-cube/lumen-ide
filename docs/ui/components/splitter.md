@@ -31,7 +31,7 @@ explorer (list and data), the bottom area.
 ## States and interaction
 
 - Hover: the accent grows from the middle toward the ends and the handle turns the accent
-  (ease-out, ~220 ms); reversed on exit. `is_animating` asks for frames meanwhile.
+  (ease-out, ~220 ms); reversed on exit. drawn, it asks for its frames meanwhile.
 - Press on it: `begin_drag`; `drag_to(p)` gives where the line's center goes (its owner
   turns it into a size); `end_drag`.
 - Cursor: resize, across its line.

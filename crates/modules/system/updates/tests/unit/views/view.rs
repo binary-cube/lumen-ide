@@ -3,7 +3,6 @@ use text_layout::TextSystem;
 use ui_components::InTab;
 use ui_components::ModalView;
 use ui_components::Selecting;
-use ui_components::Upkeep;
 
 /// The notes of the version found: only the part written for the app, as lines; the title
 /// and the subtitle say the versions.
@@ -62,7 +61,7 @@ fn its_buttons_close_or_choose() {
     assert!(!buttons[0].enabled && !buttons[1].enabled && buttons[2].enabled);
     assert_eq!(view.modal_status(), None, "its progress under the notes, not twice");
     assert!(state::is_notes_open(), "its notifications wait");
-    assert!(view.is_loading(), "frames while it moves");
+    assert!(view.frames().loading, "frames while it moves");
     assert!(view.command("go") && view.take_action().is_none(), "nothing to press");
     // Ready: the restart, handed to the host.
     let staged = self_update::stage::Staged {

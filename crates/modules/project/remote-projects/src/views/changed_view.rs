@@ -644,8 +644,10 @@ impl Viewer for ChangedFiles {
         self.action.take()
     }
 
-    fn paint(&mut self, ctx: ViewerPaint<'_>) {
-        self.paint_view(ctx);
+    fn paint(&mut self, mut ctx: ViewerPaint<'_>) {
+        self.paint_view(ctx.lend());
+        ui_components::Frames { loading: self.walk.model().reading, ..Default::default() }
+            .ask(ctx.scene, "remote-changes");
     }
 
     fn in_tab(&self) -> Option<&dyn ui_components::InTab> {

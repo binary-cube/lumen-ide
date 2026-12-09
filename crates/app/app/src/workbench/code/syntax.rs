@@ -72,7 +72,7 @@ impl Workbench {
         let Some(tab) = self.tabs.get(self.active) else { return true };
         let parsed = tab.syntax.snapshot().is_some()
             || !self.support.syntax.grammars().contains(tab.syntax.language());
-        let shown = tab.viewer.as_ref().is_none_or(|v| !v.viewer.is_loading());
+        let shown = tab.viewer.as_ref().is_none_or(|v| !v.viewer.working());
         parsed && shown
     }
 

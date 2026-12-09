@@ -10,8 +10,6 @@
 //! the view knows what each one means; nothing that routes names a part. Every method has
 //! a default: a part implements what it uses.
 
-use std::time::Instant;
-
 use kernel::{Point, Rect};
 
 use crate::PressMods;
@@ -177,23 +175,13 @@ pub trait Control {
     fn menu(&mut self, _p: Point) -> Option<Vec<ViewMenuEntry>> {
         None
     }
-
-    /// It's moving (an animation asks for the next frame).
-    fn animating(&self) -> bool {
-        false
-    }
-
-    /// When it next needs a frame at its own pace (a fade).
-    fn frame_deadline(&self) -> Option<Instant> {
-        None
-    }
 }
 
 /// A view's parts' state of use: by their places in the list the view hands each time
 /// (the first one is on top: it's hit first). What a view's read-only questions need (the
-/// cursor and the tooltip where the mouse last was, whether a part moves, when one wants a
-/// frame) is kept from the last [`Self::hover`] and [`Self::settle`], so they're answered
-/// without the parts.
+/// cursor and the tooltip where the mouse last was) is kept from the last [`Self::hover`], so
+/// they're answered without the parts. What a part wants of the frames it asks itself while
+/// it's drawn ([`crate::Frames`], `Scene::want_frame`).
 #[derive(Debug, Clone, Default)]
 pub struct Controls {
     /// A press on no part that takes it leaves the focus where it was (a page with one
@@ -208,9 +196,6 @@ pub struct Controls {
     /// The cursor kept is a bar's ([`Control::owns_cursor`]).
     on_bar: bool,
     tip: Option<Tip>,
-    /// From the last [`Self::settle`]: a part moving, the soonest frame one wants.
-    moving: bool,
-    due: Option<Instant>,
 }
 
 /// The list of a view's parts, the topmost first.
@@ -393,23 +378,6 @@ impl Controls {
         self.tip.clone().filter(|_| self.mouse == Some(p))
     }
 
-    /// Notes what the parts want of the frames (a view calls it as it paints): read back by
-    /// [`Self::is_animating`] and [`Self::next_frame`].
-    pub fn settle(&mut self, parts: &[&mut dyn Control]) {
-        self.moving = Self::animating(parts);
-        self.due = Self::frame_deadline(parts);
-    }
-
-    /// A part was moving at the last [`Self::settle`].
-    pub fn is_animating(&self) -> bool {
-        self.moving
-    }
-
-    /// The soonest frame a part wanted at the last [`Self::settle`].
-    pub fn next_frame(&self) -> Option<Instant> {
-        self.due
-    }
-
     /// The wheel over the part the mouse is over (for a view told no point): `Some(part)`
     /// when it scrolled.
     pub fn scroll_hovered(&mut self, parts: Parts<'_, '_>, (dx, dy): (f32, f32)) -> Option<usize> {
@@ -568,16 +536,6 @@ impl Controls {
             }
             parts[i].menu(p).map(|m| (i, m))
         })
-    }
-
-    /// One of the parts is moving.
-    pub fn animating(parts: &[&mut dyn Control]) -> bool {
-        parts.iter().any(|c| c.animating())
-    }
-
-    /// When a part next needs a frame at its own pace: the soonest.
-    pub fn frame_deadline(parts: &[&mut dyn Control]) -> Option<Instant> {
-        parts.iter().filter_map(|c| c.frame_deadline()).min()
     }
 }
 

@@ -364,7 +364,7 @@ impl StatusPopover {
         self.pin = Some(pin);
     }
 
-    pub fn is_animating(&self) -> bool {
+    pub fn moving(&self) -> bool {
         self.is_open() && self.appear.animating()
     }
 
@@ -376,6 +376,10 @@ impl StatusPopover {
         PopoverLook { palette, icons, scale }: PopoverLook<'_>,
         PopoverSpec { viewport, bar_top, rows, title, pinnable }: PopoverSpec<'_>,
     ) {
+        // Appearing: it asks for its own frames while it's drawn.
+        if self.moving() {
+            scene.want_frame(kernel::time::now(), "status-popover");
+        }
         self.rows.clear();
         self.graphs.clear();
         self.reading = None;

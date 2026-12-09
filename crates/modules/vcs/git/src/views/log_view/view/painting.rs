@@ -217,6 +217,5 @@ impl LogView {
                 b,
             );
         }
-        self.with_controls((true, true), |c, parts| c.settle(parts));
     }
 }

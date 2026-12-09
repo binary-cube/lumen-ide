@@ -228,8 +228,9 @@ impl Viewer for SwitchDialog {
         std::mem::take(&mut self.notes)
     }
 
-    fn paint(&mut self, ctx: ViewerPaint<'_>) {
-        self.paint_view(ctx);
+    fn paint(&mut self, mut ctx: ViewerPaint<'_>) {
+        self.paint_view(ctx.lend());
+        self.frames().ask(ctx.scene, "git-switch");
     }
 
     fn press(&mut self, p: Point, clicks: u32) -> Option<ViewerAction> {

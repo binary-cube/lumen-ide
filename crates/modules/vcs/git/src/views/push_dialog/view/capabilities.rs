@@ -20,11 +20,7 @@ impl ui_components::Selecting for PushDialog {
     }
 }
 
-impl ui_components::Upkeep for PushDialog {
-    fn frame_deadline(&self) -> Option<std::time::Instant> {
-        self.controls.next_frame()
-    }
-}
+impl ui_components::Upkeep for PushDialog {}
 
 impl ui_components::InTab for PushDialog {
     fn closed(&self) -> bool {

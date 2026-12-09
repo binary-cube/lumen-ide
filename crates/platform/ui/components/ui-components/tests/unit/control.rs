@@ -228,10 +228,10 @@ fn an_embedded_view_is_a_control() {
     assert!(inner.asked.is_none(), "taken from the view");
 }
 
-/// What a view asks without its parts (from `&self`) is answered from the last hover and
-/// settle: the cursor and the tooltip where the mouse was, whether a part moves.
+/// What a view asks without its parts (from `&self`) is answered from the last hover: the
+/// cursor and the tooltip where the mouse was.
 #[test]
-fn read_only_questions_are_answered_from_the_last_hover_and_settle() {
+fn read_only_questions_are_answered_from_the_last_hover() {
     struct Lit(Rect);
     impl Control for Lit {
         fn area(&self) -> Option<Rect> {
@@ -240,9 +240,6 @@ fn read_only_questions_are_answered_from_the_last_hover_and_settle() {
         fn cursor(&self, _p: Point) -> Option<ViewerCursor> {
             Some(ViewerCursor::Pointer)
         }
-        fn animating(&self) -> bool {
-            true
-        }
     }
     let mut lit = Lit(Rect::new((0.0, 0.0), (10.0, 10.0)));
     let mut c = Controls::default();
@@ -250,11 +247,9 @@ fn read_only_questions_are_answered_from_the_last_hover_and_settle() {
     {
         let mut parts: [&mut dyn Control; 1] = [&mut lit];
         c.hover(&mut parts, Some(at));
-        c.settle(&parts);
     }
     assert_eq!(c.cursor_at(at), Some(ViewerCursor::Pointer));
     assert_eq!(c.cursor_at(Point::new(6.0, 6.0)), None, "only where the mouse was");
-    assert!(c.is_animating());
 }
 
 /// A part shown only sometimes is never hit while hidden; an open list keeps Tab; the

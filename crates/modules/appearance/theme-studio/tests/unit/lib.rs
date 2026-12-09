@@ -685,16 +685,16 @@ fn the_effects_performance_is_set_and_the_preview_moves_only_when_asked() {
     // The preview: still until the user does something, then moving; still when asked.
     assert!(studio.live.is_some(), "its decorations made");
     studio.last_input = None;
-    assert!(!studio.is_loading(), "no input (or none for a while)");
+    assert!(!studio.animating(), "no input (or none for a while)");
     studio.hover(Point::new(1.0, 1.0));
-    assert!(studio.is_loading());
+    assert!(studio.animating());
     // The window in the background: still; back in front: moving again.
     studio.set_window_focused(false);
-    assert!(!studio.is_loading(), "another program has the keyboard");
+    assert!(!studio.animating(), "another program has the keyboard");
     studio.set_window_focused(true);
-    assert!(studio.is_loading());
+    assert!(studio.animating());
     let _ = click_on(&mut studio, Hit::PreviewMoving(false));
-    assert!(!studio.is_loading());
+    assert!(!studio.animating());
     // Let go (the caches' purge).
     studio.purge();
     assert!(studio.live.is_none());

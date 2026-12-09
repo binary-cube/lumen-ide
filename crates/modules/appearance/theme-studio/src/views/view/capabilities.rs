@@ -19,18 +19,6 @@ impl ui_components::Placed for Studio {
 }
 
 impl ui_components::Upkeep for Studio {
-    /// A part fading (the scrollbar): a frame when it next changes.
-    fn frame_deadline(&self) -> Option<std::time::Instant> {
-        self.controls.next_frame()
-    }
-
-    /// Its effects move (the preview's, a gallery thumbnail under the mouse): frames come at
-    /// a loader's pace (20 a second) while they do, none once the user is idle or chose
-    /// still.
-    fn is_loading(&self) -> bool {
-        self.animating()
-    }
-
     /// What it holds besides its draft: the effects' painters (their art leaves for the GPU).
     fn purge(&mut self) {
         self.live = None;

@@ -22,21 +22,7 @@ impl ui_components::Selecting for SearchView {
     }
 }
 
-impl ui_components::Upkeep for SearchView {
-    fn is_animating(&self) -> bool {
-        self.controls.is_animating()
-    }
-
-    /// A search or every occurrence being found: its loader's pace (the results wake it).
-    fn is_loading(&self) -> bool {
-        self.search.model().busy()
-    }
-
-    /// When a part next needs a frame (the folders suggested's scrollbar fading).
-    fn frame_deadline(&self) -> Option<std::time::Instant> {
-        self.controls.next_frame()
-    }
-}
+impl ui_components::Upkeep for SearchView {}
 
 impl ui_components::InTab for SearchView {
     fn closed(&self) -> bool {
@@ -63,5 +49,17 @@ impl ui_components::TextEditing for SearchView {
 
     fn paste(&mut self, text: &str) -> bool {
         self.with_controls(|c, parts| c.paste(parts, text)).is_some()
+    }
+}
+
+impl SearchView {
+    /// What it wants of the next frames, told while it's drawn.
+    pub(crate) fn frames(&self) -> ui_components::Frames {
+        ui_components::Frames { loading: self.loading(), ..ui_components::Frames::default() }
+    }
+
+    /// Work goes on: a loader's pace.
+    fn loading(&self) -> bool {
+        self.search.model().busy()
     }
 }

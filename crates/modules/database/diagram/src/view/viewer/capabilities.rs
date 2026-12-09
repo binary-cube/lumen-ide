@@ -87,7 +87,7 @@ impl ui_components::Zoomable for RelationsView {
 }
 
 impl ui_components::Upkeep for RelationsView {
-    fn is_loading(&self) -> bool {
+    fn working(&self) -> bool {
         self.busy()
     }
 }

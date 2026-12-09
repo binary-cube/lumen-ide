@@ -4,11 +4,13 @@ use render_api::Scene;
 use text_layout::TextSystem;
 
 /// `popup` painted at scale 1 in the dark theme.
-fn paint(popup: &mut CompletionPopup) {
+/// Draws it; what it wished while drawn (its scrollbar asks for its own frames).
+fn paint(popup: &mut CompletionPopup) -> render_api::FrameWish {
     let (icons, palette) = (icons::Icons::builtin(), Palette::dark());
     let ds = Ctx::new(&palette, 1.0);
     let (mut text, mut scene) = (TextSystem::new(), Scene::default());
     popup.paint(&mut ScenePen { scene: &mut scene, text: &mut text, icons: &icons, ds: &ds });
+    scene.frame_wish()
 }
 
 fn item(label: &str) -> CompletionItem {
@@ -64,19 +66,20 @@ fn scrolling_the_list_shows_its_scrollbar() {
     // Opened on a stopped clock: it appears (frames asked), then rests (none).
     let clock = kernel::time::TestClock::stopped();
     let mut popup = long_popup();
-    assert!(popup.frame_deadline().is_some(), "appearing");
+    let asks = |w: render_api::FrameWish| w.wished().any(|(by, _)| by == "completion");
+    assert!(asks(paint(&mut popup)), "appearing");
     clock.advance(kernel::anim::look::POPOVER.time);
     let now = kernel::time::now();
     assert_eq!(popup.bar.opacity_at(now), 0.0, "hidden at rest");
-    assert_eq!(popup.frame_deadline(), None, "no frames at rest");
+    assert!(paint(&mut popup).due().is_none(), "no frames at rest");
     // Less than a row waits for more; three rows' worth scrolls three.
     assert!(!popup.scroll_by(popup.row_h / 2.0));
     let scrolled = kernel::time::now();
     assert!(popup.scroll_by(popup.row_h * 2.5));
     assert_eq!(popup.first, 3);
-    paint(&mut popup);
+    let wish = paint(&mut popup);
     let painted = kernel::time::now();
-    assert!(popup.frame_deadline().is_some(), "fading in");
+    assert!(wish.wished().any(|(by, _)| by == "scrollbar"), "fading in: its bar asks");
     let later = now + std::time::Duration::from_secs(10);
     // It shows from the paint that saw the scroll (however late it came under load): fully
     // at some moment between the scroll and a while after that paint.

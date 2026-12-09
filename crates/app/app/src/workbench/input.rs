@@ -201,17 +201,10 @@ impl Workbench {
         .is_break()
     }
 
-    /// The active view's loader turns (work going on): frames at a loader's pace.
+    /// A loader turns on screen (work going on): frames at a loader's pace. What was drawn
+    /// says so itself (`Scene::want_loader`).
     pub fn loading(&self) -> bool {
-        self.tool_window_loading()
-            || self
-                .tabs
-                .get(self.active)
-                .and_then(|t| t.viewer.as_ref())
-                .is_some_and(|v| v.viewer.is_loading())
-            || Overlay::ALL.into_iter().any(|o| o.slot().is_open(self) && o.slot().loading(self))
-            || self.toolbars_loading()
-            || self.tools.sides.iter().any(|s| s.panel.is_loading())
+        self.painted_wish.loading()
     }
 
     /// The mouse button was released. `true` if a redraw is needed. What a view decides on

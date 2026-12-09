@@ -54,7 +54,6 @@ impl ChangesList {
                     (&t("git.changes_none"), None),
                 );
             }
-            self.with_controls(|c, parts| c.settle(parts));
             return;
         }
         let queries = self.queries.clone();
@@ -63,6 +62,5 @@ impl ChangesList {
             (list, ctx.focused),
             queries.as_deref(),
         );
-        self.with_controls(|c, parts| c.settle(parts));
     }
 }

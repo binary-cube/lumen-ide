@@ -30,8 +30,12 @@ pub struct Span {
 /// Where `text`'s places, choices and variables are written (those inside another too), in
 /// the order they start; as far as it can be read when it can't all be.
 pub fn spans(text: &str) -> Vec<Span> {
-    let mut reader =
-        Reader { text: &text[..text.len().min(MAX_BODY)], at: 0, counted: 0, spans: Vec::new() };
+    let mut reader = Reader {
+        text: &text[..text.floor_char_boundary(MAX_BODY)],
+        at: 0,
+        counted: 0,
+        spans: Vec::new(),
+    };
     let _ = reader.pieces((0, false));
     let mut spans = reader.spans;
     spans.sort_by_key(|s| s.range.start);

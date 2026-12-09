@@ -164,8 +164,9 @@ impl Viewer for ConnectView {
         changed || bar || rows
     }
 
-    fn paint(&mut self, ctx: ViewerPaint<'_>) {
-        self.paint_view(ctx);
+    fn paint(&mut self, mut ctx: ViewerPaint<'_>) {
+        self.paint_view(ctx.lend());
+        self.frames().ask(ctx.scene, "remote-connect");
     }
 
     fn modal_mut(&mut self) -> Option<&mut dyn ui_components::ModalView> {

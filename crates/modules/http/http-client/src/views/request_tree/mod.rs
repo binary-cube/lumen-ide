@@ -407,10 +407,6 @@ impl RequestTree {
         self.take_read()
     }
 
-    pub fn frame_deadline(&self) -> Option<std::time::Instant> {
-        self.tree.0.frame_deadline()
-    }
-
     pub fn scroll(&mut self, dy: f32) -> bool {
         self.tree.0.list_mut().scroll(dy)
     }

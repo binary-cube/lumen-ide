@@ -46,13 +46,8 @@ impl ui_components::Selecting for SourcesView {
 }
 
 impl ui_components::Upkeep for SourcesView {
-    fn is_loading(&self) -> bool {
-        self.editor.is_none() || self.tester.probe() == Probe::Running
-    }
-
-    /// A list appearing (its dropdown's), the sources' rows scrolling under a drag.
-    fn is_animating(&self) -> bool {
-        self.picker.is_animating() || self.tree.is_animating()
+    fn working(&self) -> bool {
+        self.loading()
     }
 }
 
@@ -145,5 +140,12 @@ impl ui_components::ModalView for SourcesView {
     fn may_close(&mut self) -> bool {
         self.close();
         matches!(self.action, Some(ViewerAction::Close))
+    }
+}
+
+impl SourcesView {
+    /// Reading its editor or testing a connection: a loader turns.
+    pub(super) fn loading(&self) -> bool {
+        self.editor.is_none() || self.tester.probe() == Probe::Running
     }
 }

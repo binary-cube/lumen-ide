@@ -736,9 +736,7 @@ impl crate::control::Control for MultilineField {
         self.edit_command(id).is_some_and(|e| e.used)
     }
 
-    fn frame_deadline(&self) -> Option<std::time::Instant> {
-        self.next_frame()
-    }
+    // Its scrollbar asks for its own frames while it's drawn (`Scene::want_frame`).
 }
 
 /// The few operations the edit commands and the text transforms are made of

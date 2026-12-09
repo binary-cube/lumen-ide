@@ -47,16 +47,8 @@ impl ui_components::Pointing for SizesView {
 }
 
 impl ui_components::Upkeep for SizesView {
-    fn is_loading(&self) -> bool {
-        // The ring's slices being drawn (on a worker) too.
-        self.sizes.model().busy() || self.chart.busy()
-    }
-
-    /// Its ring moving (a transition, a slice lit). Reading and measuring aren't motion: they
-    /// show as loading (`is_loading`: the progress line at a loader's pace).
-    fn is_animating(&self) -> bool {
-        self.chart.animating()
-    }
+    // Its ring asks for its own frames while it's drawn (a transition, a slice lit). Reading
+    // and measuring aren't motion: they show as loading (`Frames::loading`: a loader's pace).
 }
 
 impl ui_components::TextEditing for SizesView {
@@ -76,5 +68,18 @@ impl ui_components::TextEditing for SizesView {
         }
         // At an end: taken all the same (never the tab's hidden document's).
         taken || ui_components::row_keys::is_row_key(key)
+    }
+}
+
+impl SizesView {
+    /// What it wants of the next frames, told while it's drawn.
+    pub(crate) fn frames(&self) -> ui_components::Frames {
+        ui_components::Frames { loading: self.loading(), ..ui_components::Frames::default() }
+    }
+
+    /// Work goes on: a loader's pace.
+    fn loading(&self) -> bool {
+        // The ring's slices being drawn (on a worker) too.
+        self.sizes.model().busy() || self.chart.busy()
     }
 }

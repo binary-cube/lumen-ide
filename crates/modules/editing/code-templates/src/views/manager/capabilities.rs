@@ -46,23 +46,8 @@ impl ui_components::Selecting for ManagerView {
 }
 
 impl ui_components::Upkeep for ManagerView {
-    fn is_loading(&self) -> bool {
-        self.store.running() > 0
-    }
-
-    /// A separator lighting up under the mouse, a language's rows sliding as it folds, a
-    /// list of choices (the languages, the places) appearing.
-    fn is_animating(&self) -> bool {
-        self.edges.iter().any(Splitter::is_animating)
-            || self.list.is_animating()
-            || self.languages.is_animating()
-            || self.places.is_animating()
-    }
-
-    /// The next frame a list of choices asks for (its scrollbar fading).
-    fn frame_deadline(&self) -> Option<std::time::Instant> {
-        [self.languages.next_frame(), self.places.next_frame()].into_iter().flatten().min()
-    }
+    // Nothing of its own moves: its separators, its rows and its lists of choices ask for
+    // their own frames while they're drawn.
 }
 
 impl ui_components::TextEditing for ManagerView {
@@ -121,5 +106,17 @@ impl ui_components::TextEditing for ManagerView {
         let part = self.with_controls(|c, parts| c.paste(parts, text));
         self.after_part(part);
         part.is_some()
+    }
+}
+
+impl ManagerView {
+    /// What it wants of the next frames, told while it's drawn.
+    pub(crate) fn frames(&self) -> ui_components::Frames {
+        ui_components::Frames { loading: self.loading(), ..ui_components::Frames::default() }
+    }
+
+    /// Work goes on: a loader's pace.
+    fn loading(&self) -> bool {
+        self.store.running() > 0
     }
 }

@@ -472,11 +472,6 @@ impl PaneHost {
         self.pane().is_some_and(|pane| pane.command(id))
     }
 
-    /// The pane moves (a transition, something lighting up): a frame is wanted.
-    pub fn animating(&self) -> bool {
-        self.pane_ref().is_some_and(|p| p.animating()) || self.splitter.is_animating()
-    }
-
     /// The divider between the grid and the pane, drawn as every separator (its line, its
     /// handle, lit under the mouse and while dragged): after both, so its handle shows whole.
     pub fn paint_divider(&mut self, scene: &mut render_api::Scene, palette: &crate::Palette) {

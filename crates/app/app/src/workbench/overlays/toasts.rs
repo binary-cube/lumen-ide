@@ -205,9 +205,21 @@ impl Workbench {
         self.poll_notifications();
         self.tick_toasts();
         let place = self.toast_place();
-        let painter =
-            ui_workbench::Painter { text, scene, palette: &self.palette, icons: &self.icons };
+        let painter = ui_workbench::Painter {
+            text,
+            scene: &mut *scene,
+            palette: &self.palette,
+            icons: &self.icons,
+        };
         self.toasts.paint(painter, &self.data.notifications, place);
+        // Its own frames, asked while it's drawn: now while a card comes or goes, then when a
+        // ring or a spinner next steps.
+        if self.data.notifications.transitioning() {
+            scene.want_frame(kernel::time::now(), "toasts");
+        }
+        if let Some(at) = self.toast_deadline() {
+            scene.want_frame(at, "toasts");
+        }
     }
 
     /// When the next frame is needed for the stack (a ring's next step, a spinner's next
@@ -350,12 +362,6 @@ fn ago(elapsed: Duration) -> String {
 pub(in crate::workbench) struct ToastsSlot;
 
 impl OverlaySlot for ToastsSlot {
-    /// A notification's ring or spinner: a frame when it next changes (no faster than about
-    /// 30 a second), none while nothing counts down.
-    fn frame_deadline(&self, wb: &Workbench) -> Option<std::time::Instant> {
-        wb.toast_deadline()
-    }
-
     fn kind(&self, _wb: &Workbench) -> OverlayKind {
         OverlayKind::Popover
     }
@@ -410,10 +416,6 @@ impl OverlaySlot for ToastsSlot {
 
     fn paint(&self, wb: &mut Workbench, text: &mut TextSystem, scene: &mut Scene) {
         wb.paint_toasts(text, scene);
-    }
-
-    fn animating(&self, wb: &Workbench) -> bool {
-        wb.data.notifications.transitioning()
     }
 }
 

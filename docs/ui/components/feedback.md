@@ -43,8 +43,8 @@ an optional fainter line, centered.
 
 **Loading state** — `loading_state(layer, text, ctx, rect, title, detail)`: the empty state
 with a spinner (22 px, the accent) above it, the whole centered. It's for something on its
-way that fills the area (a web page loading under its view, an engine starting). Its view
-says `is_loading` while it shows and stops when what it waits for comes (a page's
+way that fills the area (a web page loading under its view, an engine starting). The
+spinner asks for a loader's pace while it shows (`Scene::want_loader`) and stops when what it waits for comes (a page's
 `WebEvent::Shown`), or when its tab is hidden.
 
 **Tooltip** — `tooltip(layer, text, ctx, anchor, label, shortcut, bounds)`: lines split by
@@ -73,8 +73,8 @@ the first line; an arrow pointing at the anchor. `tooltip_lines` gives the lines
 
 ## States and interaction
 
-- The loader turns by the clock: its view asks for frames while it shows
-  (`Viewer::is_animating` / `is_loading`) and stops when the work is done.
+- The loader turns by the clock: drawn, it asks for a loader's pace itself
+  (`Scene::want_loader`); not drawn when the work is done, it asks nothing.
 - Footer buttons are stateless: the modal keeps the returned areas, tells `hovered` and
   `focused`, and runs the action on a press or on `↵` / Esc.
 - A tooltip is placed, not interacted with; the manager shows it after the shared delay.

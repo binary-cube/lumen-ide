@@ -90,3 +90,28 @@ fn the_pill_glides_to_a_new_text_s_width() {
     assert_eq!(now.size.width, at_three, "taken at once");
     assert!(!motion.animating());
 }
+
+/// Gliding to a new text, it asks for its own frames while it's drawn (whoever holds it).
+#[test]
+fn the_pill_asks_for_its_frames_while_it_glides() {
+    if kernel::anim::still() {
+        return;
+    }
+    let icons = &icons::Icons::builtin();
+    let palette = Palette::dark();
+    let mut text = TextSystem::new();
+    let mut scene = render_api::Scene::default();
+    let area = Rect::new((0.0, 0.0), (2000.0, 800.0));
+    let ctx = Ctx::new(&palette, 2.0);
+    let mut motion = PillMotion::default();
+    let mut drawn = |scene: &mut render_api::Scene, said: &str| {
+        scene.reset(kernel::Rgba::TRANSPARENT);
+        let layer = scene.push_layer(None);
+        let mut pen = Pen { layer, text: &mut text, icons, ds: &ctx };
+        info_pill_moving(&mut pen, (area, &InfoPill::new(said)), &mut motion);
+        scene.frame_wish()
+    };
+    assert_eq!(drawn(&mut scene, "Saved").due(), None, "the first text as it is: nothing");
+    let gliding = drawn(&mut scene, "640 × 480  ·  PNG  ·  12 KB");
+    assert_eq!(gliding.wished().map(|(by, _)| by).collect::<Vec<_>>(), ["info-pill"]);
+}

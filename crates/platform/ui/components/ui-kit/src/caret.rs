@@ -5,10 +5,10 @@
 //!
 //! The caret stays solid while the user types or clicks ([`reset`]) and then blinks, until
 //! nothing happened for [`REST`]: then it rests, shown solid, until input ([`wake`]).
-//! Painters draw through [`paint`] (or ask [`visible`] / [`opacity`]), which records that a
-//! caret is on screen; after the frame the app reads [`take_next_frame`] and asks the
-//! platform for one redraw then: right away while something moves (a fade, a glide, a
-//! trail), else at the next blink — no thread, no frames in between.
+//! Painters draw through [`paint`], which asks the layer for the caret's next frame
+//! (`Layer::want_frame`, named `caret`): right away while something moves (a fade, a glide,
+//! a trail), else at the next blink — no thread, no frames in between. While the window
+//! hasn't the keys ([`set_still`]) a caret asks for none.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -24,8 +24,6 @@ const HALF: Duration = Duration::from_millis(530);
 const FADE: Duration = Duration::from_millis(160);
 /// How long gliding to a new place takes.
 const GLIDE: Duration = Duration::from_millis(90);
-/// A frame, while something moves.
-const FRAME: Duration = Duration::from_millis(16);
 /// A caret not drawn for this long is forgotten (its glide, its trail).
 const FORGET: Duration = Duration::from_secs(2);
 /// After this long without input the caret stops blinking, shown solid: no frames for it
@@ -36,10 +34,9 @@ pub const REST: Duration = Duration::from_secs(15);
 thread_local! {
     /// The last input: blinking restarts from it (caret visible first).
     static EPOCH: Cell<Option<Instant>> = const { Cell::new(None) };
-    /// A caret was painted since the last `take_next_frame`.
-    static SHOWN: Cell<bool> = const { Cell::new(false) };
-    /// Something is moving (a glide, a trail): frames until it ends.
-    static MOVING: Cell<bool> = const { Cell::new(false) };
+    /// The window hasn't the keys: the carets ask for no frames (they don't blink for
+    /// nobody).
+    static STILL: Cell<bool> = const { Cell::new(false) };
     static LOOK: Cell<CaretLook> = Cell::new(CaretLook::default());
     /// Each caret's motion, by its painter's id.
     static TRACKS: RefCell<HashMap<u64, Track>> = RefCell::new(HashMap::new());
@@ -71,6 +68,11 @@ pub fn reset() {
     EPOCH.with(|e| e.set(Some(kernel::time::now())));
 }
 
+/// The window has the keys or not: without them the carets ask for no frames.
+pub fn set_still(still: bool) {
+    STILL.with(|s| s.set(still));
+}
+
 /// The pointer moved or the view scrolled: a caret at rest blinks again (`true`: it was at
 /// rest, a frame is due); a blinking one goes on as it was.
 pub fn wake() -> bool {
@@ -81,9 +83,8 @@ pub fn wake() -> bool {
     resting
 }
 
-/// How visible a caret is in this frame (0–1: blinking; records that a caret is on screen).
+/// How visible a caret is in this frame (0–1: blinking).
 pub fn opacity() -> f32 {
-    SHOWN.with(|s| s.set(true));
     let elapsed = EPOCH.with(Cell::get).map_or(Duration::ZERO, kernel::time::since);
     blink_opacity(look().blink, elapsed)
 }
@@ -138,17 +139,16 @@ pub struct CaretPaint {
 /// rectangle drawn (for what goes over it: a block's character), `None` when hidden.
 pub fn paint(layer: &mut Layer, caret: CaretPaint) -> Option<Rect> {
     let look = look();
-    let alpha = if caret.steady {
-        SHOWN.with(|s| s.set(true));
-        1.0
-    } else {
-        opacity()
-    };
+    let alpha = if caret.steady { 1.0 } else { opacity() };
     let thickness = caret.thickness.unwrap_or(look.width * caret.scale);
     let target = shape_rect(caret.cell, caret.shape.unwrap_or(look.shape), thickness);
     let now = kernel::time::now();
-    let (rect, trail) = TRACKS.with(|tracks| {
+    let (rect, trail, moving) = TRACKS.with(|tracks| {
         let mut tracks = tracks.borrow_mut();
+        if !tracks.contains_key(&caret.id) {
+            // A new caret: the ones not drawn for a while are forgotten first.
+            tracks.retain(|_, track| now.duration_since(track.seen) < FORGET);
+        }
         let track = tracks.entry(caret.id).or_insert_with(|| Track {
             from: target,
             to: target,
@@ -156,6 +156,10 @@ pub fn paint(layer: &mut Layer, caret: CaretPaint) -> Option<Rect> {
             trail: Vec::new(),
             seen: now,
         });
+        if now.duration_since(track.seen) >= FORGET {
+            // Back after a while unseen: it shows where it is, no glide from where it was.
+            *track = Track { from: target, to: target, start: now, trail: Vec::new(), seen: now };
+        }
         track.seen = now;
         if track.to != target {
             // Moved: it glides from where it is now; the place it left joins the trail.
@@ -171,9 +175,7 @@ pub fn paint(layer: &mut Layer, caret: CaretPaint) -> Option<Rect> {
         track.trail.retain(|(_, at)| now.duration_since(*at) < keep);
         track.trail.truncate(12);
         let rect = glide_at(track, now, look.motion);
-        if rect != track.to || !track.trail.is_empty() {
-            MOVING.with(|m| m.set(true));
-        }
+        let moving = rect != track.to || !track.trail.is_empty();
         let trail: Vec<(Rect, f32)> = track
             .trail
             .iter()
@@ -182,8 +184,18 @@ pub fn paint(layer: &mut Layer, caret: CaretPaint) -> Option<Rect> {
                 (*r, (1.0 - age).clamp(0.0, 1.0))
             })
             .collect();
-        (rect, trail)
+        (rect, trail, moving)
     });
+    if !STILL.with(Cell::get)
+        && let Some(at) = next_frame(moving, caret.steady)
+    {
+        // Gliding or fading: it moves; else its blink's next change, a redraw only.
+        if at <= now {
+            layer.want_frame(at, "caret");
+        } else {
+            layer.want_redraw(at, "caret");
+        }
+    }
     // The trail: the places it left, fading (shown even while the blink hides the caret).
     for (r, strength) in trail {
         layer.quad(
@@ -249,17 +261,15 @@ fn fade(color: Rgba, k: f32) -> Rgba {
     color.with_alpha(color.a * k)
 }
 
-/// When the window needs its next frame for the carets, if one was painted since the last
-/// call: soon while something moves (a glide, a trail, a fade), else at the blink's next
-/// change (none when it doesn't blink). Clears the record.
-pub fn take_next_frame() -> Option<Instant> {
-    if !SHOWN.with(|s| s.replace(false)) {
-        return None;
-    }
+/// When a caret drawn now needs its next frame: now while it moves (a glide, a trail), else
+/// at the blink's next change (a fade: frame by frame); none when it doesn't blink or rests.
+fn next_frame(moving: bool, steady: bool) -> Option<Instant> {
     let now = kernel::time::now();
-    TRACKS.with(|t| t.borrow_mut().retain(|_, track| now.duration_since(track.seen) < FORGET));
-    if MOVING.with(|m| m.replace(false)) {
-        return Some(now + FRAME);
+    if moving {
+        return Some(now);
+    }
+    if steady {
+        return None;
     }
     let epoch = EPOCH.with(Cell::get).unwrap_or_else(|| {
         EPOCH.with(|e| e.set(Some(now)));
@@ -280,7 +290,7 @@ pub fn take_next_frame() -> Option<Instant> {
             let into = elapsed % half;
             let fade_from = half - FADE.as_millis();
             if into >= fade_from {
-                Some(now + FRAME)
+                Some(now)
             } else {
                 Some(epoch + Duration::from_millis((elapsed - into + fade_from) as u64))
             }

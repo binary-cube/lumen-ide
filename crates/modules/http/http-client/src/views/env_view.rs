@@ -581,8 +581,9 @@ impl Viewer for EnvView {
         self.tell(EnvMessage::Open(data.clone()));
     }
 
-    fn paint(&mut self, ctx: ViewerPaint<'_>) {
-        self.paint_view(ctx)
+    fn paint(&mut self, mut ctx: ViewerPaint<'_>) {
+        self.paint_view(ctx.lend());
+        self.frames().ask(ctx.scene, "http-environments");
     }
 
     fn poll(&mut self) -> bool {

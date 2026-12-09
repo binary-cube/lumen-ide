@@ -25,6 +25,5 @@ impl PushDialog {
                 "",
             );
         }
-        self.with_controls(|c, parts| c.settle(parts));
     }
 }

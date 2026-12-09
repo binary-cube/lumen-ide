@@ -31,9 +31,16 @@ impl ui_components::Zoomable for ChainView {
     }
 }
 
-impl ui_components::Upkeep for ChainView {
-    /// A request of the chain running: the loader's pace.
-    fn is_loading(&self) -> bool {
+impl ui_components::Upkeep for ChainView {}
+
+impl ChainView {
+    /// What it wants of the next frames, told while it's drawn.
+    pub(crate) fn frames(&self) -> ui_components::Frames {
+        ui_components::Frames { loading: self.loading(), ..ui_components::Frames::default() }
+    }
+
+    /// Work goes on: a loader's pace.
+    fn loading(&self) -> bool {
         self.running()
     }
 }

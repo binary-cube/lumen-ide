@@ -1,7 +1,6 @@
 use super::*;
 use history_fs::DiskHistory;
 use ui_components::TextEditing;
-use ui_components::Upkeep;
 
 use history::application::keep;
 use history::{Retention, RevisionKind};
@@ -172,17 +171,20 @@ fn the_versions_scroll_by_their_thumb() {
     let mut text = text_layout::TextSystem::new();
     let palette = ui_components::Palette::dark();
     let icons = icons::Icons::builtin();
+    // What its parts wished while drawn (its scrollbar asks for its own frames).
     let mut paint = |view: &mut HistoryView| {
+        let mut scene = render_api::Scene::default();
         view.paint(ViewerPaint {
             bounds: Rect::new((0.0, 0.0), (900.0, 600.0)),
             scale: 1.0,
             text: &mut text,
-            scene: &mut render_api::Scene::default(),
+            scene: &mut scene,
             palette: &palette,
             icons: &icons,
             focused: false,
             waker: None,
-        })
+        });
+        scene.frame_wish()
     };
     paint(&mut view);
     // A scroll shows the bar (it hides at rest).
@@ -203,10 +205,9 @@ fn the_versions_scroll_by_their_thumb() {
     assert!(view.list.offset() > before);
     view.release();
     assert!(!view.drag(Point::new(edge, list.min_y() + 200.0)), "let go: not held");
-    // Shown after the scroll, the bar fades at its own pace: the frame it wants is told
-    // through the controls, as the paint left them.
-    paint(&mut view);
-    assert!(view.frame_deadline().is_some(), "the bar's fade asks for a frame");
+    // Shown after the scroll, the bar fades at its own pace: it asks for that frame itself
+    // while it's drawn.
+    assert!(paint(&mut view).due().is_some(), "the bar's fade asks for a frame");
     kernel::scratch::remove_all(&base);
 }
 
@@ -277,7 +278,7 @@ fn revert_shows_on_the_row_under_the_mouse_and_brings_it_back() {
     assert_eq!(view.under.on_button, None, "not drawn yet");
     paint(&mut view);
     assert_eq!(view.under.on_button, view.listed.at(1), "lit once drawn");
-    assert!(view.frame_deadline().is_some());
+    assert!(view.under.relit, "a frame asked to show it");
     // Cleared (the fixed tab without a file): nothing kept of the mouse.
     view.clear(Shown::NoFile);
     assert_eq!((view.under.hovered, view.under.on_button), (None, None));

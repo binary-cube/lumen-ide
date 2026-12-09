@@ -24,13 +24,18 @@ impl Viewer for SchemaView {
         }
     }
 
-    fn paint(&mut self, ctx: ViewerPaint<'_>) {
+    fn paint(&mut self, mut ctx: ViewerPaint<'_>) {
         // Woken by the app's waker (none in a snapshot: the replies are polled anyway).
         let wake = ctx.waker.clone().unwrap_or_else(|| Arc::new(|| {}));
         self.connect(wake);
         self.hits.clear();
         self.tips.clear();
-        self.paint_modal(ctx);
+        self.paint_modal(ctx.lend());
+        ui_components::Frames {
+            loading: self.work.model().busy(),
+            ..ui_components::Frames::default()
+        }
+        .ask(ctx.scene, "database-schema");
     }
 
     fn poll(&mut self) -> bool {

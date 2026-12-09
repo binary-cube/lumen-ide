@@ -23,13 +23,7 @@ impl ui_components::Selecting for StashDialog {
     }
 }
 
-impl ui_components::Upkeep for StashDialog {
-    /// Its operation running shows as loading (its progress at a loader's pace), never as
-    /// motion asking every frame the display could draw.
-    fn is_loading(&self) -> bool {
-        self.write.model().running()
-    }
-}
+impl ui_components::Upkeep for StashDialog {}
 
 impl ui_components::InTab for StashDialog {
     fn closed(&self) -> bool {
@@ -113,5 +107,17 @@ impl ui_components::ModalView for StashDialog {
 
     fn key_hints(&self) -> Vec<(Vec<&'static str>, String)> {
         vec![(vec!["↵"], self.go_label())]
+    }
+}
+
+impl StashDialog {
+    /// What it wants of the next frames, told while it's drawn.
+    pub(crate) fn frames(&self) -> ui_components::Frames {
+        ui_components::Frames { loading: self.loading(), ..ui_components::Frames::default() }
+    }
+
+    /// Work goes on: a loader's pace.
+    fn loading(&self) -> bool {
+        self.write.model().running()
     }
 }

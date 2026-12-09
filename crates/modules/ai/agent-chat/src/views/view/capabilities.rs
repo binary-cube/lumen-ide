@@ -21,8 +21,16 @@ impl ui_components::Selecting for ChatView {
     }
 }
 
-impl ui_components::Upkeep for ChatView {
-    fn is_loading(&self) -> bool {
+impl ui_components::Upkeep for ChatView {}
+
+impl ChatView {
+    /// What it wants of the next frames, told while it's drawn.
+    pub(crate) fn frames(&self) -> ui_components::Frames {
+        ui_components::Frames { loading: self.loading(), ..ui_components::Frames::default() }
+    }
+
+    /// Work goes on: a loader's pace.
+    fn loading(&self) -> bool {
         matches!(self.phase(), Phase::Starting) || self.conversation().running
     }
 }

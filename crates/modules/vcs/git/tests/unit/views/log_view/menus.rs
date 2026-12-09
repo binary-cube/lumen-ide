@@ -226,5 +226,5 @@ fn prepared(view: &mut LogView) -> Option<ViewerAction> {
 
 /// Something is still being read in the background (the log, a commit's details, the lists).
 fn busy(view: &LogView) -> bool {
-    ui_components::Upkeep::is_loading(view)
+    view.frames().loading
 }

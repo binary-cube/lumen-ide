@@ -331,11 +331,16 @@ impl Viewer for TaskManager {
             chart.set_waker(&ctx.waker);
         }
         self.draw(
-            Painter { text: ctx.text, scene: ctx.scene, palette: ctx.palette, icons: ctx.icons },
+            Painter {
+                text: ctx.text,
+                scene: &mut *ctx.scene,
+                palette: ctx.palette,
+                icons: ctx.icons,
+            },
             ctx.bounds,
             ctx.scale,
         );
-        self.with_controls(|c, parts| c.settle(parts));
+        self.frames().ask(ctx.scene, "task-manager");
     }
 
     fn in_tab(&self) -> Option<&dyn ui_components::InTab> {

@@ -188,8 +188,9 @@ impl Viewer for ChartFileView {
         self.tables.drain();
     }
 
-    fn paint(&mut self, ctx: ViewerPaint<'_>) {
-        self.paint_view(ctx);
+    fn paint(&mut self, mut ctx: ViewerPaint<'_>) {
+        self.paint_view(ctx.lend());
+        self.frames().ask(ctx.scene, "chart-file");
     }
 
     fn poll(&mut self) -> bool {

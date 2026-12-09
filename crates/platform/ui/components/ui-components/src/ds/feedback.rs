@@ -180,8 +180,8 @@ pub fn footer_buttons(
 }
 
 /// What a loading indicator shows: a spinner (dots turning), a text, or both; its colors
-/// are the theme's unless given. While one is shown its view keeps asking for frames
-/// (`Viewer::is_animating`), and stops when it's done.
+/// are the theme's unless given. While its spinner is drawn it asks for frames at a loader's
+/// pace itself (`Scene::want_loader`); not drawn, it asks nothing.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Loader<'a> {
     pub text: Option<&'a str>,
@@ -289,7 +289,9 @@ pub fn loader_spinner(
     (x, mid): (f32, f32),
     loader: &Loader<'_>,
 ) {
-    // Eight dots on a circle, the brightest one turning (one step every 90 ms).
+    // Eight dots on a circle, the brightest one turning (one step every 90 ms): its frames
+    // at a loader's pace, asked while it's drawn.
+    layer.want_loader("spinner");
     const DOTS: usize = SPINNER_DOTS;
     let size = ctx.px(loader.size);
     let step = loader.step();
@@ -393,8 +395,8 @@ const LOADING_SPINNER: f32 = 22.0;
 const LOADING_GAP: f32 = 14.0;
 
 /// Something on its way (a page loading, an engine starting): a turning spinner above a
-/// title (and optionally an explanation), centered in `rect`. While it's shown its view
-/// says it's loading (`Viewer::is_loading`: frames at a loader's pace).
+/// title (and optionally an explanation), centered in `rect`. While it's shown its spinner
+/// asks for frames at a loader's pace itself.
 pub fn loading_state(pen: &mut Pen<'_, '_>, rect: Rect, (title, detail): (&str, Option<&str>)) {
     let Pen { layer, text, icons, ds: ctx } = pen.lend();
     let size = ctx.px(LOADING_SPINNER);

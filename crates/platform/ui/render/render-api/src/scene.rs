@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 
 use kernel::{Point, Rect, Rgba};
 
-use crate::{BackdropBlur, Emphasis, GlyphKey};
+use crate::{BackdropBlur, Emphasis, FrameWish, GlyphKey};
 
 /// A complete frame. Coordinates are in **physical pixels**, with the origin at the
 /// top-left corner of the surface.
@@ -25,11 +25,20 @@ pub struct Scene {
     layers: Vec<Layer>,
     /// How many layers in `layers` are used in the current frame.
     active: usize,
+    /// What the parts drawn in this frame want next (emptied with it).
+    wish: FrameWish,
 }
 
 impl Scene {
     pub fn new(clear_color: Rgba) -> Self {
-        Self { clear_color, window_corners: 0.0, emphasis: None, layers: Vec::new(), active: 0 }
+        Self {
+            clear_color,
+            window_corners: 0.0,
+            emphasis: None,
+            layers: Vec::new(),
+            active: 0,
+            wish: FrameWish::default(),
+        }
     }
 
     /// Clears the scene for a new frame, keeping the allocated capacity.
@@ -38,6 +47,35 @@ impl Scene {
         self.window_corners = 0.0;
         self.emphasis = None;
         self.active = 0;
+        self.wish.clear();
+    }
+
+    /// A part drawn in this frame wants a frame at `at` (now: it moves by itself), `by` its
+    /// name: kept only if it's the soonest ([`FrameWish`]).
+    pub fn want_frame(&mut self, at: std::time::Instant, by: &'static str) {
+        self.wish.want(at, by);
+    }
+
+    /// A redraw only at `at` wished by `by` (a blink, a clock: never a movement, nothing to
+    /// poll for: [`FrameWish::redraw`]).
+    pub fn want_redraw(&mut self, at: std::time::Instant, by: &'static str) {
+        self.wish.redraw(at, by);
+    }
+
+    /// Frames at a loader's pace wished by `by` while it's drawn (a spinner, a progress
+    /// sweeping: work going on, not a movement).
+    pub fn want_loader(&mut self, by: &'static str) {
+        self.wish.load(by);
+    }
+
+    /// What the parts drawn in this frame wished, in the scene or in a layer of it (the app
+    /// asks for that frame once it's drawn).
+    pub fn frame_wish(&self) -> FrameWish {
+        let mut wish = self.wish;
+        for layer in self.layers() {
+            wish.join(&layer.wish);
+        }
+        wish
     }
 
     /// The layers pushed so far muted by `emphasis` (but in its kept areas); those pushed
@@ -65,6 +103,7 @@ impl Scene {
         layer.quads.clear();
         layer.images.clear();
         layer.glyphs.clear();
+        layer.wish.clear();
         layer
     }
 
@@ -127,6 +166,28 @@ pub struct Layer {
     pub quads: Vec<Quad>,
     pub images: Vec<ImageInstance>,
     pub glyphs: Vec<GlyphInstance>,
+    /// The frames wished by the parts drawn in it (those that draw in a layer, not the
+    /// scene): joined into the scene's ([`Scene::frame_wish`]).
+    wish: FrameWish,
+}
+
+impl Layer {
+    /// A part drawn in this layer wants a frame at `at` (now: it moves by itself), `by` its
+    /// name ([`Scene::want_frame`] for one that draws in a layer).
+    pub fn want_frame(&mut self, at: std::time::Instant, by: &'static str) {
+        self.wish.want(at, by);
+    }
+
+    /// A redraw only wished by `by` in this layer ([`Scene::want_redraw`]: a caret's blink).
+    pub fn want_redraw(&mut self, at: std::time::Instant, by: &'static str) {
+        self.wish.redraw(at, by);
+    }
+
+    /// Frames at a loader's pace wished by `by` while it's drawn in this layer
+    /// ([`Scene::want_loader`]).
+    pub fn want_loader(&mut self, by: &'static str) {
+        self.wish.load(by);
+    }
 }
 
 /// An image's pixels (RGBA8, non-premultiplied — or a [`mask`](Self::mask): one byte of

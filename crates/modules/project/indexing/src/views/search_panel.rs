@@ -349,11 +349,9 @@ impl ProjectSearch {
         self.clear_hover = false;
     }
 
-    /// The field is empty: recent searches are shown.
-    pub fn is_animating(&self) -> bool {
-        self.open
-            && (self.appear.is_some_and(|a| a.animating())
-                || self.list.0.rows_appearing(kernel::time::now()))
+    /// The panel appearing (its list's rows ask for their own frames while they appear).
+    pub fn moving(&self) -> bool {
+        self.open && self.appear.is_some_and(|a| a.animating())
     }
 
     pub fn showing_recent(&self) -> bool {
@@ -588,6 +586,10 @@ impl ProjectSearch {
         self.enable = Rect::default();
         if !self.open {
             return;
+        }
+        // Appearing: its own frames, asked while it's drawn.
+        if self.moving() {
+            scene.want_frame(kernel::time::now(), "search-panel");
         }
         let f = self.layout(palette, icons);
         let p = f.panel;

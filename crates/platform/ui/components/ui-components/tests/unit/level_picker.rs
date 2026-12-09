@@ -15,7 +15,7 @@ fn choices() -> LevelChoices {
     }
 }
 
-fn painted(picker: &mut LevelPicker, choices: &LevelChoices) {
+fn painted(picker: &mut LevelPicker, choices: &LevelChoices) -> render_api::FrameWish {
     let palette = Palette::dark();
     let mut text = TextSystem::new();
     let mut scene = render_api::Scene::default();
@@ -25,6 +25,7 @@ fn painted(picker: &mut LevelPicker, choices: &LevelChoices) {
         choices,
         Painter { text: &mut text, scene: &mut scene, palette: &palette, icons: &icons },
     );
+    scene.frame_wish()
 }
 
 /// Its filter is the app's search field: typed into, ⌘A selects it, × (a hand over it)
@@ -46,4 +47,21 @@ fn its_filter_is_the_shared_field_with_its_clear_button() {
     assert_eq!(picker.query.text(), "");
     painted(&mut picker, &choices);
     assert_eq!(picker.query.clear_area(), None, "empty: no ×");
+}
+
+/// Drawn while it appears, it asks for its own frames; in place, none.
+#[test]
+fn it_asks_for_its_own_frames_while_it_appears() {
+    let clock = kernel::time::TestClock::stopped();
+    let mut picker = LevelPicker::default();
+    let choices = choices();
+    picker.open(&choices);
+    let wish = painted(&mut picker, &choices);
+    // Its own wishes (a search's caret asks for its blink apart).
+    let own = |wish: &render_api::FrameWish| {
+        wish.wished().filter(|(by, _)| *by != "caret").collect::<Vec<_>>()
+    };
+    assert_eq!(own(&wish), [("level-picker", clock.now())]);
+    clock.advance(std::time::Duration::from_secs(2));
+    assert!(own(&painted(&mut picker, &choices)).is_empty(), "in place");
 }

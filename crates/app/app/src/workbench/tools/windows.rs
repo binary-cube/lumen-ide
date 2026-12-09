@@ -629,21 +629,6 @@ impl Workbench {
         }
     }
 
-    /// When a view next wants a frame at its own pace (a scrollbar fading): the shown
-    /// bottom window's, the side panels', the tabs'.
-    pub fn views_deadline(&self) -> Option<std::time::Instant> {
-        let bottom =
-            self.tools.window().into_iter().flat_map(|w| {
-                w.groups.iter().filter_map(|g| g.active_view()?.viewer.frame_deadline())
-            });
-        let sides = self.tools.sides.iter().filter_map(|s| s.panel.frame_deadline());
-        // The tabs on screen only: one behind another has nothing to show at its time.
-        let tabs = self.shown_tabs().filter_map(|t| t.viewer.as_ref()?.viewer.frame_deadline());
-        // The code editors' scrollbars fading.
-        let editors = self.shown_tabs().filter_map(|t| t.view.scrollbar_deadline());
-        bottom.chain(sides).chain(tabs).chain(editors).min()
-    }
-
     /// For a profile recording only (`kernel::probe`): each part that asks for the next frame
     /// told by its name — moving (an animation: counted now, it draws this frame), or a time
     /// of its own (`asked`: counted once by the frame that comes for it). Nothing is looked at
@@ -662,13 +647,6 @@ impl Workbench {
             }
             std::ops::ControlFlow::Continue(())
         });
-    }
-
-    /// The bottom area's view shows a loader (work going on).
-    pub(in crate::workbench) fn tool_window_loading(&self) -> bool {
-        self.tools.window().is_some_and(|w| {
-            w.groups.iter().any(|g| g.active_view().is_some_and(|v| v.viewer.is_loading()))
-        })
     }
 
     // ─── Layout ───

@@ -14,10 +14,6 @@ impl ui_components::Upkeep for RelaxView {
         ui_components::ViewMemory { ram: self.scene.memory() as u64, gpu: 0 }
     }
 
-    fn frame_deadline(&self) -> Option<Instant> {
-        self.next_frame
-    }
-
     fn purge(&mut self) {
         // Its images are made again at the next frame.
         let info = scene::find(self.scene.id()).unwrap_or(&scene::SCENES[0]);

@@ -74,10 +74,6 @@ impl Control for ListPart<'_> {
         self.shown && Control::keeps_tab(&*self.picker)
     }
 
-    fn frame_deadline(&self) -> Option<std::time::Instant> {
-        Control::frame_deadline(&*self.picker).filter(|_| self.shown)
-    }
-
     fn captures_keys(&self) -> bool {
         self.listing.is_some()
     }

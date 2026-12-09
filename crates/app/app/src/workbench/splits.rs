@@ -107,9 +107,7 @@ impl SplitHandles {
         }
     }
 
-    pub fn animating(&self) -> bool {
-        self.handles.iter().any(Splitter::is_animating)
-    }
+    // Its handles ask for their own frames while they're drawn (lighting up, going dark).
 }
 
 /// Where a dragged tab would go, drawn over a group's area (or the part of it a split

@@ -11,6 +11,10 @@ impl ColorPicker {
         if !self.open {
             return;
         }
+        // Its own frames while it appears, whoever holds it.
+        if self.moving() {
+            scene.want_frame(kernel::time::now(), "color-picker");
+        }
         let t = self.appear.value();
         let ctx = Ctx::new(palette, self.scale).with_opacity(t);
         let px = |v: f32| ctx.px(v);

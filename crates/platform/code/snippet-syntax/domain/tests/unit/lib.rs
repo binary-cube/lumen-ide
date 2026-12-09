@@ -170,3 +170,12 @@ fn where_each_piece_is_written() {
     );
     assert_eq!(spans("ok $1 ${2:broken").len(), 1, "what's read before the fault");
 }
+
+/// A body past the limit, a character of several bytes across it: read up to the character
+/// before, never cut inside one.
+#[test]
+fn a_long_body_is_cut_between_characters() {
+    let text = format!("{}é $1", "a".repeat(MAX_BODY - 1));
+    assert!(!text.is_char_boundary(MAX_BODY), "the limit falls inside `é`");
+    assert!(spans(&text).is_empty(), "read up to the limit");
+}

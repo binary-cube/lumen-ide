@@ -281,8 +281,9 @@ impl Viewer for ProfileView {
         Some(self)
     }
 
-    fn paint(&mut self, ctx: ViewerPaint<'_>) {
-        self.paint_view(ctx);
+    fn paint(&mut self, mut ctx: ViewerPaint<'_>) {
+        self.paint_view(ctx.lend());
+        self.frames().ask(ctx.scene, "profile");
     }
 
     fn poll(&mut self) -> bool {

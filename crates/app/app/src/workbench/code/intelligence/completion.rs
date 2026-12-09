@@ -103,6 +103,9 @@ impl Workbench {
         };
         // The context is cheap; the document's symbols are re-extracted only if needed.
         match intel.context(&source, head).kind {
+            // No code context: a comment, a string, or a language that names none (Markdown,
+            // `.http`): what a server or a framework offers, and the templates (a language
+            // without contexts has its templates anywhere).
             code_intelligence::ContextKind::None => {
                 if let Some(served) = served_items.filter(|s| !s.is_empty()) {
                     return served_alone(self, text, served);
@@ -392,10 +395,17 @@ impl Workbench {
             _ => range,
         };
         let start = range.start;
+        // A choice's option at a place written several times goes into every copy.
+        let copies = self.choice_copies(&range);
         let changed = self.edit(text, |doc| {
             let head = doc.selections().primary().head;
-            commands::click(doc, (range.start, false, false));
-            commands::click(doc, (head.max(range.start), true, false));
+            match copies {
+                Some(copies) => doc.set_selections(copies),
+                None => {
+                    commands::click(doc, (range.start, false, false));
+                    commands::click(doc, (head.max(range.start), true, false));
+                }
+            }
             commands::insert_text(doc, &item.insert);
             for _ in 0..item.cursor_back {
                 commands::move_cursors(doc, Motion::Left, false);

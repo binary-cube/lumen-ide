@@ -58,7 +58,7 @@ impl ui_components::Selecting for HistoryView {
 }
 
 impl ui_components::Upkeep for HistoryView {
-    fn is_loading(&self) -> bool {
+    fn working(&self) -> bool {
         self.entries.is_none() && self.request.is_some()
     }
 }

@@ -38,7 +38,7 @@ impl Viewer for Studio {
         self.pending = None;
     }
 
-    fn paint(&mut self, ctx: ViewerPaint<'_>) {
+    fn paint(&mut self, mut ctx: ViewerPaint<'_>) {
         self.bounds = ctx.bounds;
         self.scale = ctx.scale;
         self.hits.clear();
@@ -46,10 +46,11 @@ impl Viewer for Studio {
         let b = ctx.bounds;
         ctx.scene.push_layer(Some(b)).quad(Quad::filled(b, ctx.palette.editor_background));
         if let (Some(input), Some(draft)) = (self.input().clone(), self.draft().clone()) {
-            self.paint_frame(ctx, &input, &draft);
+            self.paint_frame(ctx.lend(), &input, &draft);
         }
-        // What the parts want of the frames, for the questions before the next one.
-        self.with_controls(|c, parts| c.settle(parts));
+        // Its effects' preview moving: at a loader's pace (cheaper than the display's).
+        let frames = ui_components::Frames { loading: self.animating(), ..Default::default() };
+        frames.ask(ctx.scene, "theme-studio");
     }
 
     fn scroll(&mut self, _dx: f32, dy: f32) -> bool {

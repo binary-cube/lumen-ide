@@ -578,9 +578,7 @@ impl crate::control::Control for ReadText {
         Some(ReadText::menu(self))
     }
 
-    fn frame_deadline(&self) -> Option<std::time::Instant> {
-        self.next_frame()
-    }
+    // Its scrollbar asks for its own frames while it's drawn (`Scene::want_frame`).
 }
 
 #[cfg(test)]

@@ -43,7 +43,7 @@ Every method has a default but `paint`. The ones most views implement:
 | `context_menu(p)` / `take_menu()` | `None` | a right-click's rows / a menu under its own button; rows back as `command(id)` |
 | `wants_text`, `text_input`, `edit_key_with`, `takes_keyboard`, `key_press` | off | a field's text and keys; the whole keyboard (the terminal) |
 | `selected_text`, `select_all`, `paste` | none | the clipboard's side |
-| `poll`, `is_loading`, `is_animating`, `frame_deadline` | none | work coming back, frames only while something moves |
+| `poll` | none | work coming back (its frames: said while it's drawn, `Frames`) |
 | `take_action`, `take_notifications` | none | what it asks for on its own; toasts |
 | `memento`, `restorable` | none | kept between sessions |
 | `takes_files(&[PathBuf])` / `files_dropped(Vec<PathBuf>)` | `None` / nothing | files dragged from the system over its tab: `takes_files` says, from memory only (a name, an extension), whether it takes them and how the drop's card reads (`FilesTaken { icon, title, lines }`); `None` leaves them to the app (opened as tabs). The drop is handed to `files_dropped`, which reads them on a worker, never on the click |
@@ -69,8 +69,8 @@ with (`ds::button`, `Picker`, `DataGrid`, `TreeList`…). A view drawing by hand
 ## Cost
 
 - Made when its tab opens, dropped when it closes; `set_shown(false)` stops its work.
-- Asked each frame only for `paint` and cheap state (`is_animating`, `frame_deadline`);
-  menus and `enabled` read memory only.
+- Asked each frame only for `paint`, which says what it wants of the frames; menus and
+  `enabled` read memory only.
 - A click never reads a file: `deferred::Deferred` or `host.spawn`.
 
 ## Example
@@ -101,9 +101,16 @@ impl ViewerProvider for MarkdownProvider {
 
 ## Moving, loading, waiting
 
-- `is_animating`: something visibly changes every frame (a transition, a drag scrolling);
-  a frame that shows nothing new is a bug, named in the log and by the snapshots.
-- `is_loading`: work goes on (a worker, a measure, a program's first output): a loader's
-  pace.
-- `frame_deadline`: one frame at a moment (a pause after typing, a scrollbar's fade).
+A view says what it wants of the frames at its paint's end, never asked afterwards:
+`ui_components::Frames { moving, at, loading }.ask(ctx.scene, "its-name")`.
+
+- `moving`: something visibly changes every frame (a transition, a drag scrolling); a frame
+  that shows nothing new is a bug, named in the log and by the snapshots.
+- `loading`: work goes on (a worker, a measure, a program's first output): a loader's pace.
+- `at`: one frame at a moment (a pause after typing); the views are polled then.
+- A component the view holds (a list, a tree, a scrollbar, a separator, a list of choices,
+  a chart, a spinner) asks for its own frames while it's drawn (`Scene::want_frame`,
+  `want_loader`): the view says only what moves of its own, never its parts'.
+- `Upkeep::working` says its content isn't complete yet (a comparison's differences): not
+  frames.
 - A worker's result wakes the window; a worker gone (`Disconnected`) ends the wait.

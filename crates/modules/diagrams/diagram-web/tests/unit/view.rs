@@ -18,7 +18,6 @@ fn page_written(view: &mut DiagramWebView) {
 use ui_components::FileView;
 use ui_components::InTab;
 use ui_components::Placed;
-use ui_components::Upkeep;
 
 /// Polls `view` until `done` holds (the workers' results come back), at most a few seconds.
 fn poll_until(view: &mut DiagramWebView, done: impl Fn(&DiagramWebView) -> bool) {
@@ -207,11 +206,11 @@ fn a_hidden_tab_asks_for_no_frames() {
     let mut view = DiagramWebView::default();
     let at = Instant::now() - Duration::from_secs(60);
     view.tell(DocMessage::Test(Box::new(move |doc| doc.pretend_looked(at))));
-    assert!(view.frame_deadline().is_some_and(|due| due <= Instant::now()));
+    assert!(view.frames().at.is_some_and(|due| due <= Instant::now()));
     view.set_shown(false);
-    assert_eq!(view.frame_deadline(), None);
+    assert_eq!(view.frames().at, None);
     view.set_shown(true);
-    assert!(view.frame_deadline().is_some());
+    assert!(view.frames().at.is_some());
 }
 
 /// While the page loads a loader turns under it; once it's drawn (or its tab hidden) it
@@ -223,16 +222,16 @@ fn a_loader_turns_until_the_page_is_drawn() {
     page_written(&mut view);
     view.status = Status::Installed(Arc::from(Path::new("drawio")));
     view.entry = Arc::from("index.html");
-    assert!(view.is_loading(), "loading");
+    assert!(view.frames().loading, "loading");
     view.set_shown(false);
-    assert!(!view.is_loading(), "hidden: no frames for it");
+    assert!(!view.frames().loading, "hidden: no frames for it");
     view.set_shown(true);
     view.web_event(view.page_id + 1, WebEvent::Shown);
-    assert!(view.is_loading(), "another page's news changes nothing");
+    assert!(view.frames().loading, "another page's news changes nothing");
     view.web_event(view.page_id, WebEvent::Shown);
-    assert!(!view.is_loading(), "drawn");
+    assert!(!view.frames().loading, "drawn");
     view.new_page();
-    assert!(view.is_loading(), "made anew: loading again");
+    assert!(view.frames().loading, "made anew: loading again");
 }
 
 /// A page that can't be made (no web engine here) stops the loader for good and says why
@@ -245,11 +244,11 @@ fn a_page_that_cant_be_made_stops_the_loader() {
     view.status = Status::Installed(Arc::from(Path::new("drawio")));
     view.entry = Arc::from("index.html");
     view.web_event(view.page_id, WebEvent::Failed);
-    assert!(!view.is_loading(), "failed: no loader turning forever");
+    assert!(!view.frames().loading, "failed: no loader turning forever");
     assert_eq!(view.page, PageState::Failed, "its explanation painted");
     view.web_event(view.page_id, WebEvent::Shown);
     assert_eq!(view.page, PageState::Shown);
-    assert!(!view.is_loading());
+    assert!(!view.frames().loading);
 }
 
 /// A draw.io tab with its page drawn, as the sleeping knows it (started, quiet).

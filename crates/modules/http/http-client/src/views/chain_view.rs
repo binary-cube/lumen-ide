@@ -350,8 +350,9 @@ impl Viewer for ChainView {
         self.build(Arc::clone(&data.text));
     }
 
-    fn paint(&mut self, ctx: ViewerPaint<'_>) {
-        self.paint_view(ctx);
+    fn paint(&mut self, mut ctx: ViewerPaint<'_>) {
+        self.paint_view(ctx.lend());
+        self.frames().ask(ctx.scene, "http-chain");
     }
 
     /// Its graph got laid out, or its runs changed (a request started or ended).

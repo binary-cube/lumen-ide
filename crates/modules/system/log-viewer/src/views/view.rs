@@ -335,8 +335,13 @@ impl Viewer for LogFileView {
         Some(self)
     }
 
-    fn paint(&mut self, ctx: ViewerPaint<'_>) {
-        self.paint_view(ctx);
+    fn paint(&mut self, mut ctx: ViewerPaint<'_>) {
+        self.paint_view(ctx.lend());
+        ui_components::Frames {
+            loading: ui_components::Upkeep::working(self),
+            ..Default::default()
+        }
+        .ask(ctx.scene, "log-viewer");
     }
 
     fn poll(&mut self) -> bool {

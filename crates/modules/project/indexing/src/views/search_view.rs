@@ -440,8 +440,9 @@ impl Viewer for SearchView {
     }
 
     /// Over the whole window (it centers itself).
-    fn paint(&mut self, ctx: ViewerPaint<'_>) {
-        self.paint_view(ctx);
+    fn paint(&mut self, mut ctx: ViewerPaint<'_>) {
+        self.paint_view(ctx.lend());
+        self.frames().ask(ctx.scene, "search");
     }
 
     /// Outside the panel: nothing (it closes only with esc). A click anywhere but on the

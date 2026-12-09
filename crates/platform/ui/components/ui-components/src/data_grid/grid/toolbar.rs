@@ -135,7 +135,7 @@ impl<S: GridSource> DataGrid<S> {
             Tool::Add | Tool::Delete => self.can_edit(),
             Tool::Revert | Tool::Submit => self.source.pending() > 0,
             Tool::PageSize => true,
-            Tool::Cancel => self.is_loading(),
+            Tool::Cancel => self.reading(),
             _ => true,
         }
     }

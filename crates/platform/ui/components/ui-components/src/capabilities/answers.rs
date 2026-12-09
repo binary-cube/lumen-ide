@@ -269,30 +269,6 @@ impl dyn Viewer + '_ {
         }
     }
 
-    /// [`Upkeep::is_loading`], or what a view without it answers.
-    pub fn is_loading(&self) -> bool {
-        match self.upkeep() {
-            Some(it) => it.is_loading(),
-            None => false,
-        }
-    }
-
-    /// [`Upkeep::is_animating`], or what a view without it answers.
-    pub fn is_animating(&self) -> bool {
-        match self.upkeep() {
-            Some(it) => it.is_animating(),
-            None => false,
-        }
-    }
-
-    /// [`Upkeep::frame_deadline`], or what a view without it answers.
-    pub fn frame_deadline(&self) -> Option<std::time::Instant> {
-        match self.upkeep() {
-            Some(it) => it.frame_deadline(),
-            None => None,
-        }
-    }
-
     /// [`Upkeep::wants_poll`], or what a view without it answers.
     pub fn wants_poll(&self) -> bool {
         match self.upkeep() {

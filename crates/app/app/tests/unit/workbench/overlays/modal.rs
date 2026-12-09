@@ -25,22 +25,28 @@ fn a_view_covering_the_window_hides_what_is_behind_until_esc() {
     };
     let (card, sides) = (wb.card, wb.tools.sides.iter().map(|s| s.id).collect::<Vec<_>>());
     assert!(has_card(&scene, card), "the editor's card drawn");
+    // What the window asks for without it (the app's clocks: a while without input…).
+    let before: Vec<&str> = wb.later_wishes().map(|(by, _)| by).collect();
 
     assert_eq!(wb.run_command(command_model::CommandId("relax.start")), Some(true));
     assert!(wb.modal_open(), "a modal: nothing behind gets anything");
     scene.reset(Rgba::BLACK);
     wb.paint(&mut text, &mut scene);
     assert!(!has_card(&scene, card), "nothing behind it drawn");
-    assert!(wb.modal_view_deadline().is_some(), "it asks its frames at its own pace");
+    // Drawn, it wished its frames at its own pace (nothing behind it wished any).
+    let pace: Vec<&str> =
+        wb.later_wishes().map(|(by, _)| by).filter(|by| !before.contains(by)).collect();
+    assert!(!pace.is_empty(), "it asks its frames at its own pace");
     // Typing goes nowhere behind it.
     wb.type_text(&mut text, "x");
     assert!(wb.modal_open());
 
     wb.edit_key(&mut text, EditKey::Escape);
     assert!(!wb.has_modal_view(), "Esc closed it");
-    assert_eq!(wb.modal_view_deadline(), None, "no frames asked once closed");
     scene.reset(Rgba::BLACK);
     wb.paint(&mut text, &mut scene);
+    let asked = wb.later_wishes().any(|(by, _)| pace.contains(&by));
+    assert!(!asked, "no frames asked once closed");
     assert!(has_card(&scene, wb.card), "the window drawn again");
     assert_eq!(wb.card, card);
     assert_eq!(

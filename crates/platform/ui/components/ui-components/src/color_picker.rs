@@ -108,7 +108,7 @@ impl ColorPicker {
     }
 
     /// Appearing (only while open: closed, it's gone at once and moves for nobody).
-    pub fn is_animating(&self) -> bool {
+    pub fn moving(&self) -> bool {
         self.is_open() && self.appear.animating()
     }
 
@@ -563,9 +563,7 @@ impl crate::control::Control for ColorPart<'_> {
         true
     }
 
-    fn animating(&self) -> bool {
-        self.picker.is_animating()
-    }
+    // Its appearing frames it asks for itself while it's drawn (`Scene::want_frame`).
 }
 
 #[cfg(test)]

@@ -127,19 +127,6 @@ impl ui_components::Upkeep for TaskManager {
         kernel::Purge::purge(&mut self.layouts);
         kernel::Purge::purge(&mut self.plots);
     }
-
-    /// A part moving (the separator's handle easing, a chart appearing or lit), as of the
-    /// last paint.
-    fn is_animating(&self) -> bool {
-        self.controls.is_animating() || self.plots.detail_charts.iter().any(|c| c.animating())
-    }
-
-    /// The first look not come yet: its loader turns.
-    fn is_loading(&self) -> bool {
-        self.subscription.is_some()
-            && self.frame().lines.is_empty()
-            && self.listing.model().look.get().number == 0
-    }
 }
 
 impl ui_components::InTab for TaskManager {
@@ -186,5 +173,19 @@ impl ui_components::TextEditing for TaskManager {
         let pasted = self.with_controls(|c, parts| c.paste(parts, text)).is_some();
         self.filtered();
         pasted
+    }
+}
+
+impl TaskManager {
+    /// What it wants of the next frames, told while it's drawn.
+    pub(crate) fn frames(&self) -> ui_components::Frames {
+        ui_components::Frames { loading: self.loading(), ..ui_components::Frames::default() }
+    }
+
+    /// Work goes on: a loader's pace.
+    fn loading(&self) -> bool {
+        self.subscription.is_some()
+            && self.frame().lines.is_empty()
+            && self.listing.model().look.get().number == 0
     }
 }

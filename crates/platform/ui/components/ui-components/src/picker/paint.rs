@@ -116,6 +116,7 @@ impl Picker {
         if self.shown.is_empty() {
             let none = i18n::t("picker.none");
             ds::empty_state(&mut Pen { layer, text, icons, ds: ctx }, list, (&none, None));
+            self.want_frames(scene);
             return;
         }
         let rows = scene.push_layer(Some(list));
@@ -181,6 +182,15 @@ impl Picker {
             }
         });
         self.bar.paint_in(scene, ctx, (list, content, scroll));
+        self.want_frames(scene);
+    }
+
+    /// Its own frames while it appears, asked as it's drawn (whoever holds it); its
+    /// scrollbar asks for its fading itself.
+    fn want_frames(&self, scene: &mut render_api::Scene) {
+        if self.moving() {
+            scene.want_frame(kernel::time::now(), "picker");
+        }
     }
 
     /// The width its rows need (physical pixels): the longest name, its lead (an avatar or

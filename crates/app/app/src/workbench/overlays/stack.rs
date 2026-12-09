@@ -155,14 +155,6 @@ pub(in crate::workbench) trait OverlaySlot: Sync {
     /// Draws it (called every frame, open or not: a closing one may still fade out).
     fn paint(&self, wb: &mut Workbench, text: &mut TextSystem, scene: &mut Scene);
 
-    fn animating(&self, wb: &Workbench) -> bool;
-
-    /// When it next needs a frame at its own pace (a scrollbar fading in or out), instead
-    /// of frames meanwhile; `None` (the default): nothing of its own counts down.
-    fn frame_deadline(&self, _wb: &Workbench) -> Option<std::time::Instant> {
-        None
-    }
-
     /// It has a text field with the keyboard: it takes the clipboard commands, and the
     /// cursor keys it doesn't use itself (←→, a word, Home / End) move in the field.
     fn has_input(&self, _wb: &Workbench) -> bool {
@@ -198,11 +190,6 @@ pub(in crate::workbench) trait OverlaySlot: Sync {
     fn paste(&self, _wb: &mut Workbench, _text: &mut TextSystem, _line: &str) -> Option<bool> {
         None
     }
-
-    /// Its work isn't done yet (a spinner turns); `false` by default.
-    fn loading(&self, _wb: &Workbench) -> bool {
-        false
-    }
 }
 
 /// The cursor over something clickable or not.
@@ -211,16 +198,6 @@ fn pointer_if(clickable: bool) -> CursorIcon {
 }
 
 impl Workbench {
-    /// When each window over the editor next wants a frame at its own pace (a scrollbar
-    /// fading, a notification's ring, a modal view's scene, a settings card's picture), by
-    /// its name (a profile recording says whose); none at rest.
-    pub fn overlays_due(&self) -> impl Iterator<Item = (&'static str, std::time::Instant)> + '_ {
-        Overlay::ALL
-            .into_iter()
-            .filter(|o| self.overlay_is_open(*o))
-            .filter_map(|o| Some((o.name(), o.slot().frame_deadline(self)?)))
-    }
-
     /// The mouse pressed or the wheel turned at `p`: each window over the editor not under
     /// it is told, open or about to open (a card waiting for its delay goes too).
     pub(in crate::workbench) fn elsewhere(&mut self, p: Point, press: bool) {
@@ -251,29 +228,6 @@ impl Workbench {
 }
 
 impl Overlay {
-    /// Its name where one is said (a profile recording's frame askers).
-    pub(in crate::workbench) fn name(self) -> &'static str {
-        match self {
-            Overlay::CodeHover => "code-hover",
-            Overlay::Completion => "completion",
-            Overlay::ParamHint => "param-hint",
-            Overlay::FileDrop => "file-drop",
-            Overlay::Toasts => "toast",
-            Overlay::Hint => "hint",
-            Overlay::StatusPopover => "status-popover",
-            Overlay::MenuDrawer => "menu-drawer",
-            Overlay::ContextMenu => "context-menu",
-            Overlay::DropdownList => "dropdown-list",
-            Overlay::ChoiceMenu => "choice-menu",
-            Overlay::Dialog => "dialog",
-            Overlay::ModalView => "modal-view",
-            Overlay::About => "about",
-            Overlay::Settings => "settings",
-            Overlay::ProjectsMenu => "projects-menu",
-            Overlay::ResourcePills => "resource-pills",
-        }
-    }
-
     /// The overlay's behavior.
     pub(in crate::workbench) fn slot(self) -> &'static dyn OverlaySlot {
         match self {

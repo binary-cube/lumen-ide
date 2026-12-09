@@ -79,6 +79,23 @@ pub struct ViewerPaint<'a> {
     pub waker: Option<std::sync::Arc<dyn Fn() + Send + Sync>>,
 }
 
+impl ViewerPaint<'_> {
+    /// The same, lent for a part's paint: what's left after it (the scene) stays the
+    /// caller's, to say what the part wants of the next frames ([`crate::frames::Frames`]).
+    pub fn lend(&mut self) -> ViewerPaint<'_> {
+        ViewerPaint {
+            bounds: self.bounds,
+            scale: self.scale,
+            text: self.text,
+            scene: self.scene,
+            palette: self.palette,
+            icons: self.icons,
+            focused: self.focused,
+            waker: self.waker.clone(),
+        }
+    }
+}
+
 impl std::fmt::Debug for ViewerPaint<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("ViewerPaint")

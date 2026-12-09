@@ -15,8 +15,9 @@ impl Viewer for MarkdownViewer {
         Some(self)
     }
 
-    fn paint(&mut self, ctx: ViewerPaint<'_>) {
-        self.paint_view(ctx);
+    fn paint(&mut self, mut ctx: ViewerPaint<'_>) {
+        self.paint_view(ctx.lend());
+        self.frames().ask(ctx.scene, "markdown");
     }
 
     fn scroll(&mut self, dx: f32, dy: f32) -> bool {

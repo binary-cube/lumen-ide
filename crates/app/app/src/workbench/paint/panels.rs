@@ -169,6 +169,10 @@ impl Workbench {
     /// The top bar: the project, the branch, the registered buttons and the window's
     /// controls; full screen, only as far as it's revealed.
     pub(super) fn paint_top_bar(&mut self, text: &mut TextSystem, scene: &mut Scene) {
+        // Sliding in or out (full screen): its own frames, asked while it's drawn.
+        if self.chrome.top_bar_reveal.animating() {
+            scene.want_frame(kernel::time::now(), "top-bar");
+        }
         let current = self.current_project();
         let menu_open = self.home.projects_menu.is_open();
         // Its buttons on the right, as registered (search, settings, on top): a switch's

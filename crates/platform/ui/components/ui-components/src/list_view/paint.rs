@@ -256,6 +256,11 @@ impl<K: Clone + Eq + Hash> ListView<K> {
         }
         self.paint_dragged(pen, source);
         self.fade(pen.scene, mark);
+        // Moving (a fold, a drag at an edge) or due later: it asks for its own frames while
+        // it's drawn, whoever holds it.
+        if let Some(at) = self.own_frame() {
+            pen.scene.want_frame(at, "list");
+        }
     }
 
     /// The row being dragged, by the mouse, over everything.

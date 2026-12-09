@@ -34,20 +34,6 @@ impl ui_components::Placed for ResultsTab {
     }
 }
 
-impl ui_components::Upkeep for ResultsTab {
-    fn frame_deadline(&self) -> Option<std::time::Instant> {
-        self.shown.as_ref()?.1.frame_deadline()
-    }
-
-    fn is_animating(&self) -> bool {
-        self.shown.as_ref().is_some_and(|(_, v)| v.is_animating())
-    }
-
-    fn is_loading(&self) -> bool {
-        self.shown.as_ref().is_some_and(|(_, v)| v.is_loading())
-    }
-}
-
 impl ui_components::TextEditing for ResultsTab {
     fn wants_text(&self) -> bool {
         self.shown.as_ref().is_some_and(|(_, v)| v.wants_text())

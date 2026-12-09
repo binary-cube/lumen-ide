@@ -27,7 +27,5 @@ impl PropertiesView {
                 &search,
             );
         }
-        // What the parts want of the frames, as they were just drawn.
-        self.with_controls(|c, parts| c.settle(parts));
     }
 }

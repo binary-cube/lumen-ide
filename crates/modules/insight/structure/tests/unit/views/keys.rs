@@ -145,7 +145,8 @@ fn painted_with(panel: &mut StructurePanel, nodes: Vec<Node>) {
 }
 
 /// Drawn again with the same outline (as the app draws between two inputs).
-fn repainted(panel: &mut StructurePanel) {
+/// Draws it again; what its parts wished while drawn.
+fn repainted(panel: &mut StructurePanel) -> render_api::FrameWish {
     let (palette, icons) = (ui_components::Palette::dark(), icons::Icons::builtin());
     let (mut text, mut scene) = (crate::TextSystem::new(), crate::Scene::default());
     panel.paint(ui_components::ViewerPaint {
@@ -158,6 +159,7 @@ fn repainted(panel: &mut StructurePanel) {
         focused: true,
         waker: None,
     });
+    scene.frame_wish()
 }
 
 /// A class folds by its chevron (its members hidden) and a click on its row shows it in the
@@ -184,9 +186,10 @@ fn a_class_folds_and_its_fold_follows_it() {
     );
     // → opens it, ← folds it again, ↵ shows it.
     assert!(key(&mut panel, ViewerKey::Right));
-    repainted(&mut panel);
-    // Its slide wants a frame each refresh, told to the app (never left to the mouse).
-    assert!(panel.is_animating(), "the fold slides");
+    let sliding = repainted(&mut panel);
+    // Its slide wants a frame each refresh, asked by the outline itself (never left to the
+    // mouse).
+    assert!(sliding.wished().any(|(by, _)| by == "list"), "the fold slides");
     // Settled at once (listed anew), then counted.
     painted_with(&mut panel, classes());
     assert_eq!(shown(&mut panel), 8, "opened");

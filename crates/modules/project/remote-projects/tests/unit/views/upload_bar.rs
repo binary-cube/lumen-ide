@@ -16,15 +16,15 @@ fn without_a_session_there_is_no_bar() {
 fn upload_makes_room_for_its_spinner_and_gives_it_back_eased() {
     let clock = kernel::time::TestClock::stopped();
     let mut bar = UploadBar::new(ProjectId::new(), PathBuf::from("/p"), "a.php".into());
-    assert!(!bar.is_animating(), "still at first");
+    assert!(!bar.busy.animating(), "still at first");
     assert!(bar.follow_sending(true));
-    assert!(bar.is_loading() && bar.is_animating(), "widening");
+    assert!(bar.sending && bar.busy.animating(), "widening");
     assert!(bar.busy.value() < 1.0);
     assert!(!bar.follow_sending(true), "nothing new");
     clock.advance(ds::BUSY_TRANSITION + std::time::Duration::from_millis(20));
-    assert!(!bar.is_animating(), "it holds");
+    assert!(!bar.busy.animating(), "it holds");
     assert!((bar.busy.value() - 1.0).abs() < f32::EPSILON);
     assert!(bar.follow_sending(false));
-    assert!(!bar.is_loading() && bar.is_animating(), "narrowing back");
+    assert!(!bar.sending && bar.busy.animating(), "narrowing back");
     assert_eq!(bar.busy.target(), 0.0);
 }

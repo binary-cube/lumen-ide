@@ -10,12 +10,7 @@ impl ui_components::Pointing for RunningView {
     }
 }
 
-impl ui_components::Upkeep for RunningView {
-    /// While waiting: a loader's pace, the list following the work.
-    fn is_loading(&self) -> bool {
-        self.waiting() || self.stopping().is_some_and(|s| !s.done())
-    }
-}
+impl ui_components::Upkeep for RunningView {}
 
 impl ui_components::InTab for RunningView {
     fn closed(&self) -> bool {
@@ -94,5 +89,17 @@ impl ui_components::ModalView for RunningView {
 
     fn may_close(&mut self) -> bool {
         self.stopping().is_none()
+    }
+}
+
+impl RunningView {
+    /// What it wants of the next frames, told while it's drawn.
+    pub(crate) fn frames(&self) -> ui_components::Frames {
+        ui_components::Frames { loading: self.loading(), ..ui_components::Frames::default() }
+    }
+
+    /// Work goes on: a loader's pace.
+    fn loading(&self) -> bool {
+        self.waiting() || self.stopping().is_some_and(|s| !s.done())
     }
 }

@@ -98,3 +98,40 @@ fn a_choice_s_options_are_offered_in_the_list() {
     let chosen = wb.tabs[wb.active].doc.selections().primary().range();
     assert_eq!(chosen, 5..8, "the address, moved by the longer choice");
 }
+
+/// A choice written in several places: the option chosen goes into every copy.
+#[test]
+fn a_choice_written_twice_is_chosen_in_both() {
+    let scratch = kernel::Scratch::new("tab-stops-choice-copies");
+    let dir = crate::workbench::canonical(&scratch);
+    let file = dir.join("notes.txt");
+    std::fs::write(&file, "\n").unwrap();
+    let support = crate::modules::load(&extensions::ModuleSelection::default()).0;
+    let mut wb = Workbench::new(Arc::new(support), Ports::local());
+    wb.keep(scratch);
+    wb.forget_projects();
+    wb.resize(PhysicalSize::new(1200, 800), 1.0);
+    wb.open_project(&dir).unwrap();
+    wb.open_file(&file).unwrap();
+    let mut text = TextSystem::new();
+    wb.paint(&mut text, &mut render_api::Scene::default());
+    // `${1|get,set|}Value = ${1}`
+    let choice = ExpansionPlace {
+        ranges: [0..3, 11..14].into_iter().collect(),
+        choices: vec!["get".into(), "set".into()],
+    };
+    let item = CompletionItem {
+        label: "accessor".into(),
+        insert: "getValue = get".into(),
+        cursor_back: "getValue = get".len(),
+        places: Places { places: vec![choice], end: None },
+        ..CompletionItem::default()
+    };
+    let caret = Rect::new((0.0, 0.0), (1.0, 16.0));
+    wb.completion.show((vec![item], String::new()), (caret, caret, 1.0));
+    wb.completion_replace = Some(0..0);
+    assert!(wb.accept_completion(&mut text));
+    wb.completion.move_selection(1);
+    assert!(wb.edit_key(&mut text, EditKey::Enter { shift: false }), "chosen");
+    assert_eq!(&*wb.tabs[wb.active].text(), "setValue = set\n", "in both copies");
+}

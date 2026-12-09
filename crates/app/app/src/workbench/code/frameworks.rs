@@ -494,16 +494,7 @@ impl Workbench {
     }
 }
 
-impl Workbench {
-    /// When the settings' live card wants its next frame (none under a view drawing the
-    /// whole window: the settings aren't drawn then).
-    pub fn settings_card_deadline(&self) -> Option<std::time::Instant> {
-        if self.modal_view_covers() {
-            return None;
-        }
-        self.settings.card_deadline()
-    }
-}
+impl Workbench {}
 
 /// A module's text translated from `[module]` in the locales (`<id>_name` for its name,
 /// `<id>` for its description; the manifest's English otherwise).

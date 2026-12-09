@@ -63,8 +63,8 @@ their names whole (the default).
 - Wheel: its rows scroll; its scrollbar's thumb is dragged (`dragging`).
 - As a `Control`: `area`, `hit` (anywhere while open: a press outside is its own),
   `press`, `drag`, `release`, `hover`, `cursor`, `scroll`, `focusable`, `keeps_tab`, `key`,
-  `text`, `paste`, `selected_text`, `command` (⌘A, ⌘X, ⌘Z on its search),
-  `frame_deadline` (the scrollbar's fade). Its owner reads `take_event()` after each.
+  `text`, `paste`, `selected_text`, `command` (⌘A, ⌘X, ⌘Z on its search); it asks for
+  its frames while drawn (appearing, the scrollbar's fade). Its owner reads `take_event()` after each.
 
 ## Accessibility
 

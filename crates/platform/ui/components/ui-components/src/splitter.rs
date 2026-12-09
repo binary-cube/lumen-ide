@@ -189,7 +189,7 @@ impl Splitter {
     }
 
     /// The hover transition is in progress: the painter must request another frame.
-    pub fn is_animating(&self) -> bool {
+    pub fn moving(&self) -> bool {
         self.transition.is_some_and(|t| !t.done(kernel::time::now()))
     }
 
@@ -273,6 +273,10 @@ impl Splitter {
         let b = self.bounds;
         if b.size.width <= 0.0 || b.size.height <= 0.0 {
             return;
+        }
+        // Lighting up or going out under the mouse: it asks for its own frames while drawn.
+        if self.moving() {
+            scene.want_frame(kernel::time::now(), "splitter");
         }
         // To a screen reader: a separator between panels, dragged to resize them.
         ui_kit::access::node(|| {

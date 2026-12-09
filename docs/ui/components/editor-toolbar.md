@@ -51,7 +51,7 @@ no height once there's nothing to say).
 - What it asks for is a `ToolbarAction`: `View(ViewerAction)`, `Menu { anchor, entries }`
   (a button's dropdown), `List { anchor, rows, chosen }` (the shared picker under a
   field); the row chosen comes back as `command(id)`. `take_action` after a poll or a command.
-- `poll` after a wake (a statement ended); `is_loading` / `is_animating` for frames;
+- `poll` after a wake (a statement ended); its frames said while it's drawn (`Frames`);
   `take_notifications` for toasts.
 - `text_hash` (FNV-1a): a mark shows only while the statement's text is the same.
 

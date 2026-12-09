@@ -120,7 +120,7 @@ impl LevelPicker {
     }
 
     /// Appearing (only while open: closed, it's gone at once and moves for nobody).
-    pub fn is_animating(&self) -> bool {
+    pub fn moving(&self) -> bool {
         self.is_open() && self.appear.animating()
     }
 
@@ -262,6 +262,10 @@ impl LevelPicker {
         self.chips.clear();
         if !self.open {
             return;
+        }
+        // Its own frames while it appears, whoever holds it.
+        if self.moving() {
+            scene.want_frame(kernel::time::now(), "level-picker");
         }
         let t = self.appear.value();
         let ctx = Ctx::new(palette, self.scale).with_opacity(t);

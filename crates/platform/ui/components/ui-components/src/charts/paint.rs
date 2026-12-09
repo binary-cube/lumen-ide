@@ -17,6 +17,11 @@ impl Chart {
         self.parts = look.parts;
         self.motion.asked = look.motion.effective();
         self.motion.settle();
+        // A transition moving, an element lighting up: it asks for its own frames while
+        // it's drawn.
+        if self.drawn() && self.motion.moving() {
+            layer.want_frame(kernel::time::now(), "chart");
+        }
         let Some(data) = self.data.clone() else {
             self.geometry = Geometry::default();
             return;

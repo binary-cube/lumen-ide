@@ -312,22 +312,6 @@ impl ToolPanel for StructurePanel {
         self.bar.set_auto_hiding(true);
         let (b, content) = (self.bounds, self.content_h);
         self.bar.paint(ctx.scene, (ctx.palette, ctx.scale), (b, content, self.scroll.round()));
-        // What the scrollbar wants of the frames (its fade), for the questions before the next.
-        self.with_controls(|c, parts| c.settle(parts));
-    }
-
-    /// Its scrollbar fading, and the outline's next frame (a fold's slide wants every one).
-    fn frame_deadline(&self) -> Option<std::time::Instant> {
-        let outline = self.outline.0.next_frame();
-        match (self.controls.next_frame(), outline) {
-            (Some(a), Some(b)) => Some(a.min(b)),
-            (a, b) => a.or(b),
-        }
-    }
-
-    /// A folder of the outline sliding open or shut: a frame each screen's refresh.
-    fn is_animating(&self) -> bool {
-        self.outline.0.is_animating()
     }
 
     fn drag(&mut self, p: Point) -> bool {

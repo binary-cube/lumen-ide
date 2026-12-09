@@ -73,20 +73,23 @@ fn browsing_the_server_goes_up_and_into_folders() {
 }
 
 /// The view drawn as its modal is (800×700).
-fn painted(view: &mut ConnectView) {
+/// Draws it; what its parts wished while drawn (the frames they ask for themselves).
+fn painted(view: &mut ConnectView) -> render_api::FrameWish {
     let mut text = text_layout::TextSystem::new();
     let palette = ui_components::Palette::dark();
     let icons = icons::Icons::builtin();
+    let mut scene = render_api::Scene::default();
     view.paint(ViewerPaint {
         bounds: Rect::new((0.0, 0.0), (800.0, 700.0)),
         scale: 1.0,
         text: &mut text,
-        scene: &mut render_api::Scene::default(),
+        scene: &mut scene,
         palette: &palette,
         icons: &icons,
         focused: true,
         waker: None,
     });
+    scene.frame_wish()
 }
 
 /// The view drawn with its step scrolled to the end (the tree is under the options).
@@ -181,13 +184,10 @@ fn the_tree_s_checkboxes_and_folders_answer() {
     at_end(&mut view);
     view.click(on_row(&view, 0));
     assert_eq!(view.tree().len(), 2, "closed");
-    painted(&mut view);
-    // Its slide asks the app for frames (now), never waits for the mouse.
-    use ui_components::Upkeep as _;
-    let now = std::time::Instant::now();
-    assert!(
-        view.frame_deadline().is_some_and(|at| at <= now + std::time::Duration::from_millis(5))
-    );
+    // Its slide asks the app for frames (now) while it's drawn, never waits for the mouse.
+    let sliding = painted(&mut view);
+    let now = kernel::time::now();
+    assert!(sliding.wished().any(|(by, at)| by == "list" && at <= now));
     at_end(&mut view);
     view.click(on_row(&view, 0));
     assert!(matches!(requests.try_recv(), Ok(Request::List(dir)) if dir == "/www/shop/vendor"));

@@ -242,7 +242,7 @@ impl MenuDrawer {
         self.sub_swap = Appear::default();
     }
 
-    pub fn is_animating(&self) -> bool {
+    pub fn moving(&self) -> bool {
         self.shown.animating()
             || self.widen.animating()
             || self.swap.animating()

@@ -323,6 +323,18 @@ fn a_chart_not_drawn_never_animates() {
     );
     chart.set_data(Some(data(ChartKind::Bar, ColumnKind::Text)), 10);
     assert!(chart.animating(), "drawn: its new data moves in");
+    // Drawn while it moves, it asks for its own frames (whoever holds it).
+    let mut scene = render_api::Scene::default();
+    let layer = scene.push_layer(None);
+    let icons = icons::Icons::builtin();
+    chart.paint(
+        &mut crate::ds::Pen { layer, text: &mut text, icons: &icons, ds: &ctx },
+        &look,
+        area,
+    );
+    if chart.animating() {
+        assert!(scene.frame_wish().wished().any(|(by, _)| by == "chart"), "it asks while it moves");
+    }
     chart.forget();
     assert!(!chart.animating(), "forgotten: still");
     chart.set_data(Some(data(ChartKind::Bar, ColumnKind::Text)), 11);

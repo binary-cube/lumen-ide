@@ -331,16 +331,7 @@ fn a_shown_markdown_file_stops_loading() {
             if !wb.loading() {
                 return true;
             }
-            why = format!(
-                "tools {} toolbars {} sides {} viewer {:?}",
-                wb.tool_window_loading(),
-                wb.toolbars_loading(),
-                wb.tools.sides.iter().any(|s| s.panel.is_loading()),
-                wb.tabs
-                    .get(wb.active)
-                    .and_then(|t| t.viewer.as_ref())
-                    .map(|v| v.viewer.is_loading()),
-            );
+            why = format!("loaders {:?}", wb.painted_wish.loaders().collect::<Vec<_>>());
             false
         });
     let loading = wb.loading();

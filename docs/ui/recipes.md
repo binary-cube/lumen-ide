@@ -46,7 +46,7 @@ recording view are the example (`crates/modules/system/profiler/src/application/
    it at its poll (`store.drain().changed` → a frame), and reads it at paint
    (`store.model().rows.get()`). Something to do once when a value changes (copy a text,
    hand nodes to a component) is a `Seen` on its stamp.
-5. **`is_loading` is `store.running() > 0`**; nothing per frame: a drain with nothing new is
+5. **Its paint says `Frames { loading: store.running() > 0, .. }`**; nothing per frame: a drain with nothing new is
    one atomic load.
 6. **Tested without a window or a thread**: `Store::run_by(model, Manual)`, then
    `manual.run_all()` and `store.drain()` — the jobs run when the test says, its clock moves

@@ -80,6 +80,18 @@ if let Some(at) = shown.next_frame(now) { ask_frame_at(at) } // none at rest
   nothing of its own for it, as long as it moves through this module.
 - **No frames at rest**: ask only while `animating` / at `next_frame`; a hidden part starts no
   movement (`.claude/rules/performance.md`).
+- **A component asks for its own frames while it's drawn**: `scene.want_frame(at, "name")`
+  in its `paint` (`at`: now while it moves, its `next_frame` for a fade), so it never depends
+  on the view holding it to ask; one drawing in a layer only (a `Pen`) says it there,
+  `layer.want_frame(at, "name")`. The scene keeps each name once with its soonest frame
+  (`render_api::FrameWish`, its layers' joined), emptied with each frame; the app reads it in
+  `each_frame_asker`. Every component that moves by itself does so: the lists and trees (a
+  fold, a drag at an edge, rows appearing), the scrollbars (showing, fading), the separators,
+  the list of choices, the color and level pickers, the tooltip, a chart, an information
+  pill gliding. Its owner never asks for them again: one ask for each frame. A view says
+  what moves of its own the same way, at its paint's end (`ui_components::Frames`). Work
+  going on (a progress sweeping, a spinner) is not motion: `Scene::want_loader`, a loader's
+  pace (the spinner and the sweep say it themselves).
 
 ## Accessibility
 

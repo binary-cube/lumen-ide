@@ -86,3 +86,22 @@ fn a_tooltip_waits_then_moves_at_once() {
     assert!(tips.set(None), "left: hidden");
     assert!(tips.areas().is_empty());
 }
+
+/// Drawn while it appears, a tooltip asks for its own frames; in place, none.
+#[test]
+fn a_tooltip_asks_for_its_own_frames_while_it_appears() {
+    let clock = kernel::time::TestClock::stopped();
+    let (mut text, mut scene, palette) = (TextSystem::new(), Scene::default(), Palette::dark());
+    let window = Rect::new((0.0, 0.0), (800.0, 600.0));
+    let mut tips = Tooltips::default();
+    tips.set(Some(
+        Tip::new(Rect::new((100.0, 100.0), (30.0, 30.0)), "Run").with_delay(Duration::ZERO),
+    ));
+    paint(&mut tips, (&mut text, &mut scene), &palette, window);
+    let wish = scene.frame_wish();
+    assert_eq!(wish.wished().collect::<Vec<_>>(), [("tooltip", clock.now())]);
+    clock.advance(Duration::from_secs(2));
+    scene.reset(kernel::Rgba::TRANSPARENT);
+    paint(&mut tips, (&mut text, &mut scene), &palette, window);
+    assert_eq!(scene.frame_wish().due(), None, "in place");
+}

@@ -24,13 +24,15 @@ impl Viewer for SourcesView {
         }
     }
 
-    fn paint(&mut self, ctx: ViewerPaint<'_>) {
+    fn paint(&mut self, mut ctx: ViewerPaint<'_>) {
         if let Some(waker) = &ctx.waker {
             self.waker = Some(Arc::clone(waker));
         }
         self.hits.clear();
         self.tips.clear();
-        self.paint_modal(ctx);
+        self.paint_modal(ctx.lend());
+        ui_components::Frames { loading: self.loading(), ..ui_components::Frames::default() }
+            .ask(ctx.scene, "data-sources");
     }
 
     fn poll(&mut self) -> bool {

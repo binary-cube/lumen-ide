@@ -455,6 +455,12 @@ pub struct Workbench {
     pointer_text: Option<(DocumentId, usize)>,
     /// The tooltips (a single layer, above everything).
     tooltips: ui_workbench::Tooltips,
+    /// What the parts drawn in the last frame wished (a list appearing asks for its own
+    /// frames: `render_api::FrameWish`), the main scene's and the floating one's joined.
+    /// When that frame was done drawing: a wish stamped before it (now, while drawing) is a
+    /// movement, one after it a frame for later.
+    painted_at: Option<std::time::Instant>,
+    painted_wish: render_api::FrameWish,
     /// The error under the mouse (its index in the tab) and the mouse position, for the tooltip.
     error_tip: Option<(usize, Point)>,
     /// The card explaining the code under the mouse (a signature, a syntax).

@@ -91,7 +91,6 @@ impl CommitView {
         for divider in &self.dividers.0 {
             divider.paint(ctx.scene);
         }
-        self.with_controls(|c, parts| c.settle(parts));
         self.reveal = false;
     }
 }

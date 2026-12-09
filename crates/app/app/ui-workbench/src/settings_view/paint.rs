@@ -9,6 +9,14 @@ use ui_components::ds::ScenePen;
 impl SettingsView {
     pub fn paint(&mut self, model: &SettingsModel, painter: Painter<'_>) {
         let Painter { text, scene, palette, icons } = painter;
+        // A setting found flashing asks for its own frames (its window appearing: the modal's),
+        // a card playing its picture (a scene) its next one at its pace.
+        if self.flash.as_ref().is_some_and(|(_, _, t)| t.animating()) {
+            scene.want_frame(kernel::time::now(), "settings-flash");
+        }
+        if let Some(at) = self.card_deadline() {
+            scene.want_frame(at, "settings-card");
+        }
         self.forget_painted();
         // The entries are only needed while searching.
         let entries = if self.has_query() { self.entries_of(model) } else { Default::default() };

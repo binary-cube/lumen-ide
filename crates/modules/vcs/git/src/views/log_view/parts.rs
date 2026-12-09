@@ -214,9 +214,7 @@ impl Control for FilesSeam<'_> {
         Some(ViewerCursor::ResizeVertical)
     }
 
-    fn animating(&self) -> bool {
-        self.splitter.is_animating()
-    }
+    // Its separator asks for its own frames while it's drawn.
 }
 
 #[cfg(test)]

@@ -130,7 +130,7 @@ impl Tooltips {
 
     /// Appearing: frames must be requested (the wait itself needs only one, see
     /// [`Self::deadline`]).
-    pub fn is_animating(&self) -> bool {
+    pub fn moving(&self) -> bool {
         self.shown.as_ref().is_some_and(|(_, t)| t.animating())
     }
 
@@ -160,6 +160,10 @@ impl Tooltips {
             self.pointer_at = self.pointer;
         }
         let Some((tip, appear)) = &self.shown else { return };
+        // Its own frames while it appears.
+        if appear.animating() {
+            scene.want_frame(kernel::time::now(), "tooltip");
+        }
         let anchor = self.pointing.unwrap_or(tip.anchor);
         let ctx = ds.with_opacity(appear.value());
         let layer = scene.push_layer(None);

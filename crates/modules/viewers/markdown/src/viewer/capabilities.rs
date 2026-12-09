@@ -70,6 +70,11 @@ impl ui_components::Selecting for MarkdownViewer {
 }
 
 impl ui_components::Upkeep for MarkdownViewer {
+    /// Its content still being made (the window's first frame waits for it).
+    fn working(&self) -> bool {
+        self.loading()
+    }
+
     /// Its source and its images.
     fn memory(&self) -> ui_components::ViewMemory {
         let (ram, gpu) = self.drawn.memory();
@@ -90,23 +95,6 @@ impl ui_components::Upkeep for MarkdownViewer {
         self.drawn.clear();
         self.tell_layout(crate::application::layout_build::LayoutMessage::Purge);
         self.layout = None;
-    }
-
-    /// Its images are still being decoded (the app redraws until they're in).
-    fn is_loading(&self) -> bool {
-        self.layout_model.model().loading()
-            || self.drawn.loading()
-            || self.export.as_ref().is_some_and(view::DiagramView::waiting)
-    }
-
-    /// A drag selecting near an edge scrolls on its own; a bar moving.
-    fn is_animating(&self) -> bool {
-        self.edge_speed().is_some() || self.controls.is_animating()
-    }
-
-    /// A bar fading in or out: a frame when it next changes.
-    fn frame_deadline(&self) -> Option<std::time::Instant> {
-        self.controls.next_frame()
     }
 }
 
@@ -173,5 +161,28 @@ impl ui_components::BesideText for MarkdownViewer {
         }
         self.scroll = (y - h / 3.0).clamp(0.0, self.max_scroll());
         true
+    }
+}
+
+impl MarkdownViewer {
+    /// What it wants of the next frames, told while it's drawn.
+    pub(crate) fn frames(&self) -> ui_components::Frames {
+        ui_components::Frames {
+            moving: self.moving(),
+            loading: self.loading(),
+            ..ui_components::Frames::default()
+        }
+    }
+
+    /// It moves now (the display's pace).
+    fn moving(&self) -> bool {
+        self.edge_speed().is_some()
+    }
+
+    /// Work goes on: a loader's pace.
+    fn loading(&self) -> bool {
+        self.layout_model.model().loading()
+            || self.drawn.loading()
+            || self.export.as_ref().is_some_and(view::DiagramView::waiting)
     }
 }

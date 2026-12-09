@@ -388,8 +388,8 @@ impl<K: Clone + Eq + Hash> TreeView<K> {
     }
 
     /// It moves by itself now (a fold sliding, a drag scrolling at an edge).
-    pub fn is_animating(&self) -> bool {
-        self.list.is_animating()
+    pub fn moving(&self) -> bool {
+        self.list.moving()
     }
 
     /// The node chosen from the keys and rested on (see [`ListView::take_rested`]).
@@ -400,11 +400,6 @@ impl<K: Clone + Eq + Hash> TreeView<K> {
     /// When it next wants a frame (see [`ListView::next_frame`]).
     pub fn next_frame(&self) -> Option<std::time::Instant> {
         self.list.next_frame()
-    }
-
-    /// When it next needs a frame, moving or not (see [`ListView::frame_deadline`]).
-    pub fn frame_deadline(&self) -> Option<std::time::Instant> {
-        self.list.frame_deadline()
     }
 
     /// A press at `p` (see [`ListView::press`]).

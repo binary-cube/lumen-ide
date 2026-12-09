@@ -179,3 +179,22 @@ fn a_bar_tells_how_far_it_scrolled() {
     let bar = frame.nodes().iter().find(|n| n.role == ui_kit::access::Role::ScrollBar);
     assert_eq!(bar.and_then(|b| b.value.as_deref()), Some("50%"));
 }
+
+/// Drawn after a scroll, a bar hidden at rest asks for its own frames (fading in, then its
+/// hold's end), whoever holds it; at rest it asks none.
+#[test]
+fn a_bar_asks_for_its_own_frames_while_it_shows() {
+    let _clock = kernel::time::TestClock::stopped();
+    let palette = crate::palette::Palette::dark();
+    let mut e = edge(true);
+    let area = Rect::new((0.0, 0.0), (300.0, 200.0));
+    let mut scene = Scene::default();
+    let mut painted = |e: &mut EdgeScrollbar, offset: f32| {
+        scene.reset(Rgba::TRANSPARENT);
+        e.paint(&mut scene, (&palette, 1.0), (area, 4000.0, offset));
+        scene.frame_wish()
+    };
+    assert_eq!(painted(&mut e, 0.0).due(), None, "at rest: nothing");
+    let scrolled = painted(&mut e, 120.0);
+    assert_eq!(scrolled.wished().map(|(by, _)| by).collect::<Vec<_>>(), ["scrollbar"]);
+}

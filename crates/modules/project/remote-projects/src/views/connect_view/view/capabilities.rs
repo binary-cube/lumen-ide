@@ -21,18 +21,7 @@ impl ui_components::Pointing for ConnectView {
 }
 
 impl ui_components::Upkeep for ConnectView {
-    /// Connecting or downloading: redrawn at the loading pace (its progress), never every
-    /// frame. Also while the kept password is read (it may come before the form had a
-    /// waker to wake it).
-    fn is_loading(&self) -> bool {
-        self.busy() || self.model().reading_secret()
-    }
-
-    /// The picker's, and the step's lists' (a folder of the tree sliding open or shut: now).
-    fn frame_deadline(&self) -> Option<std::time::Instant> {
-        let lists = [self.lists.tree.frame_deadline(), self.lists.listing.frame_deadline()];
-        [self.picker.next_frame()].into_iter().chain(lists).flatten().min()
-    }
+    // Its lists and its picker ask for their own frames while they're drawn.
 }
 
 impl ui_components::TextEditing for ConnectView {
@@ -130,5 +119,17 @@ impl ui_components::ModalView for ConnectView {
             Step::Contents => t("remote.connect"),
         };
         vec![(vec!["tab"], t("remote.hint_next_field")), (vec!["↵"], next.to_lowercase())]
+    }
+}
+
+impl ConnectView {
+    /// What it wants of the next frames, told while it's drawn.
+    pub(crate) fn frames(&self) -> ui_components::Frames {
+        ui_components::Frames { loading: self.loading(), ..ui_components::Frames::default() }
+    }
+
+    /// Work goes on: a loader's pace.
+    fn loading(&self) -> bool {
+        self.busy() || self.model().reading_secret()
     }
 }

@@ -11,11 +11,6 @@ impl ui_components::Pointing for TransferReview {
 }
 
 impl ui_components::Upkeep for TransferReview {
-    /// Planning or applying: redrawn at the loading pace (its progress), never every frame.
-    fn is_loading(&self) -> bool {
-        matches!(self.phase(), Phase::Planning | Phase::Applying)
-    }
-
     fn purge(&mut self) {
         // The copies read for comparing go; the list stays.
         self.tell(ReviewMessage::Purge);
@@ -69,5 +64,17 @@ impl ui_components::TextEditing for TransferReview {
             _ => return false,
         }
         true
+    }
+}
+
+impl TransferReview {
+    /// What it wants of the next frames, told while it's drawn.
+    pub(crate) fn frames(&self) -> ui_components::Frames {
+        ui_components::Frames { loading: self.loading(), ..ui_components::Frames::default() }
+    }
+
+    /// Work goes on: a loader's pace.
+    fn loading(&self) -> bool {
+        matches!(self.phase(), Phase::Planning | Phase::Applying)
     }
 }

@@ -35,7 +35,7 @@ log entry's details. Wrapped, scrolled, selected and copied as in an editor.
 - Commands: `select_all`; the selection copied as text (a point with its `•`, indented,
   blocks on lines of their own).
 - As a `Control`: `hit`, `press_with`, `drag`, `release`, `hover`, `cursor`, `scroll`,
-  `focusable`, `selected_text`, `command`, `menu` (its own), `frame_deadline`.
+  `focusable`, `selected_text`, `command`, `menu` (its own).
 
 ## Accessibility
 

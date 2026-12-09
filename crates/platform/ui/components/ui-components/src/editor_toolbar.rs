@@ -80,6 +80,20 @@ pub struct ToolbarPaint<'a> {
     pub icons: &'a Icons,
 }
 
+impl ToolbarPaint<'_> {
+    /// The same, lent for the bar's paint ([`crate::viewer::ViewerPaint::lend`]).
+    pub fn lend(&mut self) -> ToolbarPaint<'_> {
+        ToolbarPaint {
+            bounds: self.bounds,
+            scale: self.scale,
+            text: self.text,
+            scene: self.scene,
+            palette: self.palette,
+            icons: self.icons,
+        }
+    }
+}
+
 impl std::fmt::Debug for ToolbarPaint<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("ToolbarPaint").field("bounds", &self.bounds).finish_non_exhaustive()
@@ -168,14 +182,6 @@ pub trait EditorToolbar: Send {
     }
     /// After a wake: `true` if it has something new to draw (a statement ended).
     fn poll(&mut self) -> bool {
-        false
-    }
-    /// Work going on (a spinner turns): frames come at a loader's pace.
-    fn is_loading(&self) -> bool {
-        false
-    }
-    /// A transition moving (a button widening for its spinner): frames come until it ends.
-    fn is_animating(&self) -> bool {
         false
     }
     /// The tab's title (`None`: the file's name).

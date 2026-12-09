@@ -67,7 +67,7 @@ impl ui_components::Zoomable for Canvas {
 }
 
 impl ui_components::Upkeep for Canvas {
-    fn is_loading(&self) -> bool {
+    fn working(&self) -> bool {
         self.builder.is_building()
     }
 }

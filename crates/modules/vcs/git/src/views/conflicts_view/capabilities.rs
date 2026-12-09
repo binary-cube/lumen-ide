@@ -15,11 +15,7 @@ impl ui_components::Selecting for ConflictsList {
     }
 }
 
-impl ui_components::Upkeep for ConflictsList {
-    fn frame_deadline(&self) -> Option<std::time::Instant> {
-        self.controls.next_frame()
-    }
-}
+impl ui_components::Upkeep for ConflictsList {}
 
 impl ui_components::InTab for ConflictsList {
     fn panel_key(&self) -> Option<&'static str> {

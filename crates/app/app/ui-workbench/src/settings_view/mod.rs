@@ -400,14 +400,11 @@ impl SettingsView {
         self.modal.set_viewport(viewport, scale);
     }
 
-    /// Something moves: its window appearing, a setting found flashing, a dropdown's list
-    /// appearing. The vectors being
-    /// made aren't: they wake the app when they're here ([`Self::set_waker`]).
-    pub fn is_animating(&self) -> bool {
-        self.modal.is_animating()
-            || self.flash.as_ref().is_some_and(|(_, _, t)| t.animating())
-            // A dropdown's list appearing (drawn half transparent until it's done).
-            || self.picker.is_animating()
+    /// Something moves: its window appearing, a setting found flashing (a dropdown's list
+    /// asks for its own frames while it's drawn). The vectors being made aren't: they wake
+    /// the app when they're here ([`Self::set_waker`]).
+    pub fn moving(&self) -> bool {
+        self.modal.moving() || self.flash.as_ref().is_some_and(|(_, _, t)| t.animating())
     }
 
     /// What wakes the app when work done in the background (the search's vectors) is ready.

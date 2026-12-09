@@ -437,8 +437,10 @@ impl Viewer for ResultView {
         Some(self)
     }
 
-    fn paint(&mut self, ctx: ViewerPaint<'_>) {
-        self.paint_view(ctx);
+    fn paint(&mut self, mut ctx: ViewerPaint<'_>) {
+        self.paint_view(ctx.lend());
+        ui_components::Frames { loading: self.loading(), ..ui_components::Frames::default() }
+            .ask(ctx.scene, "query-result");
     }
 
     fn poll(&mut self) -> bool {

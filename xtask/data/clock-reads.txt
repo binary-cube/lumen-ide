@@ -18,7 +18,7 @@ app/app/src/watchdog.rs 2
 app/app/src/windows.rs 7
 app/app/src/workbench/files/project.rs 3
 app/app/src/workbench/task_data.rs 3
-app/app/ui-workbench/src/debug_overlay.rs 2
+app/app/ui-workbench/src/debug_overlay.rs 1
 app/lsp-server/src/session.rs 3
 kernel/kernel/src/eventually.rs 7
 kernel/kernel/src/probe.rs 1

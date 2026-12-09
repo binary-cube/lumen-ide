@@ -280,10 +280,6 @@ impl OverlaySlot for MenuDrawerSlot {
         }
     }
 
-    fn animating(&self, wb: &Workbench) -> bool {
-        wb.menu_drawer.as_ref().is_some_and(|d| d.is_animating())
-    }
-
     fn has_input(&self, wb: &Workbench) -> bool {
         wb.menu_drawer_open()
     }

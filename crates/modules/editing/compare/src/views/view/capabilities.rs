@@ -91,10 +91,6 @@ impl ui_components::Upkeep for Compare {
     fn working(&self) -> bool {
         self.diffing.model().busy
     }
-
-    fn is_animating(&self) -> bool {
-        self.controls.is_animating()
-    }
 }
 
 impl ui_components::FileView for Compare {

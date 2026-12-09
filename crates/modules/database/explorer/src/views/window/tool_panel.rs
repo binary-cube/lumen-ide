@@ -61,14 +61,7 @@ impl ToolPanel for DatabaseWindow {
         self.stale = true;
     }
 
-    /// A fold sliding.
-    fn is_animating(&self) -> bool {
-        self.nodes.is_animating()
-    }
-
-    fn frame_deadline(&self) -> Option<std::time::Instant> {
-        self.nodes.next_frame()
-    }
+    // Its tree asks for its own frames while it's drawn (a fold sliding, its scrollbar fading).
 
     fn focus_lost(&mut self) {
         self.nodes.list_mut().focus_lost();

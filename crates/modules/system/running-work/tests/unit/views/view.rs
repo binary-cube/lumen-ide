@@ -6,7 +6,6 @@ use ui_components::InTab;
 use ui_components::ModalView;
 use ui_components::Pointing;
 use ui_components::TextEditing;
-use ui_components::Upkeep;
 use workbench_model::resources::ActivityKind;
 use workbench_model::running::ProgramState;
 use workbench_model::running::{StopVia, WorkProgress, grouped};
@@ -68,7 +67,7 @@ fn wait_keeps_the_question_open_following_the_work() {
     assert_eq!(view.buttons(), [Button::Cancel, Button::Wait, Button::Stop]);
     view.answer(CloseAnswer::Wait);
     assert_eq!(told(&mut view), Some(CloseAnswer::Wait));
-    assert!(!view.closed() && view.waiting() && view.is_loading());
+    assert!(!view.closed() && view.waiting() && view.frames().loading);
     assert_eq!(view.buttons(), [Button::Cancel, Button::Stop]);
     // The app gives the work again as it goes: one left now.
     let mut fewer = prompt(1);
@@ -172,11 +171,11 @@ fn while_stopping_nothing_closes_or_answers_it() {
     assert!(!view.command("running.footer.cancel"));
     assert_eq!(view.take_action(), None);
     assert!(!view.closed());
-    assert!(view.is_loading());
+    assert!(view.frames().loading);
     assert_eq!(view.modal_icon(), Some("log-out"));
     // All ended: nothing turns any more (the app goes on by itself).
     view.set_data(&stopping(&[ProgramState::Forced, ProgramState::Ended]));
-    assert!(!view.is_loading());
+    assert!(!view.frames().loading);
     assert!(!view.modal_closable());
 }
 

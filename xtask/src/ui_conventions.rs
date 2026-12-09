@@ -10,7 +10,10 @@
 //! - every component that's a form's part (`impl … Control for`) has tests that press it
 //!   and hover it (its own test file, or its folder's);
 //! - no module draws a control of its own (`fn draw_button`, `fn paint_scrollbar`…): the
-//!   shared one, an option added to it if it lacks something.
+//!   shared one, an option added to it if it lacks something;
+//! - no contract (a trait) asks a part for its frames (`fn is_animating`, `fn frame_deadline`,
+//!   `fn is_loading`…): a part says what it wants while it's drawn (`Scene::want_frame`,
+//!   `ui_components::Frames`, plan 120), one way for all.
 //!
 //! Test code is left out.
 
@@ -22,6 +25,7 @@ use crate::app_sources::{Source, code_of, read_sources};
 pub const NO_PAGE: &[(&str, &str)] = &[
     ("ds", "the design system's tokens and controls: tokens.md, controls.md, button.md…"),
     ("painter", "what a paint is handed (Pen, LayerPainter): an argument, not a component"),
+    ("frames", "what a part wants of the next frames, told while drawn: anim.md, viewer.md"),
     ("scroll_state", "a list's scroll position, used by ScrollThumb: scrollbar.md"),
     ("decorations", "the contract a theme's decorations module fills (theming)"),
     ("services", "the Services window's contribution point (a contract)"),
@@ -37,6 +41,11 @@ const THEMES: &str = "crates/platform/ui/components/ui-components/src/palette.rs
 const HAND_DRAWN: &[&str] =
     &["button", "checkbox", "switch", "scrollbar", "radio", "toggle", "spinner", "keycap", "badge"];
 
+/// The questions a contract may not ask a part about its frames (plan 120): it says them
+/// while it's drawn.
+const FRAME_ASKS: &[&str] =
+    &["is_animating", "animating", "frame_deadline", "is_loading", "loading", "next_frame"];
+
 /// The violations of the rules above under `root`.
 pub fn violations(root: &Path) -> Vec<String> {
     let components = root.join("crates/platform/ui/components/ui-components");
@@ -44,6 +53,11 @@ pub fn violations(root: &Path) -> Vec<String> {
         &std::fs::read_to_string(components.join("src/lib.rs")).unwrap_or_default(),
         &|page| root.join("docs/ui/components").join(page).exists(),
     );
+    for source in read_sources(&root.join("crates")) {
+        if !is_test(&source.path) {
+            found.extend(frame_asks(&format!("crates/{}", source.path), &source.text));
+        }
+    }
     for (dir, prefix) in [
         ("crates/modules", "crates/modules"),
         (
@@ -113,6 +127,50 @@ pub fn loose_colors(path: &str, text: &str) -> Vec<String> {
                  the theme's)",
                 i + 1
             ));
+        }
+    }
+    found
+}
+
+/// A trait asking a part for its frames (`fn is_animating` declared in a `trait … {}`): the
+/// part says them while it's drawn. A type's own method of the name is fine.
+pub fn frame_asks(path: &str, text: &str) -> Vec<String> {
+    let mut found = Vec::new();
+    // The depth of braces, and the depth a trait's body opened at.
+    let (mut depth, mut trait_at) = (0usize, None::<usize>);
+    for (i, line) in text.lines().enumerate() {
+        let code = code_of(line);
+        let opens_trait = {
+            let head = code.trim_start();
+            let head =
+                head.strip_prefix("pub(crate) ").or(head.strip_prefix("pub ")).unwrap_or(head);
+            head.starts_with("trait ")
+        };
+        if opens_trait && trait_at.is_none() {
+            trait_at = Some(depth);
+        }
+        if trait_at.is_some_and(|at| depth == at + 1) {
+            for ask in FRAME_ASKS {
+                if code.contains(&format!("fn {ask}(")) {
+                    found.push(format!(
+                        "{path}:{}: a contract asks a part for its frames (`{ask}`): the part says \
+                         them while it's drawn (`Scene::want_frame`, `ui_components::Frames`)",
+                        i + 1
+                    ));
+                }
+            }
+        }
+        for c in code.chars() {
+            match c {
+                '{' => depth += 1,
+                '}' => {
+                    depth = depth.saturating_sub(1);
+                    if trait_at == Some(depth) {
+                        trait_at = None;
+                    }
+                }
+                _ => {}
+            }
         }
     }
     found

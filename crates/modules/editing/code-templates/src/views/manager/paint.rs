@@ -68,6 +68,10 @@ pub(super) const BAR_LANE: f32 = 12.0;
 /// The room under the last row, so it doesn't touch the card's edge (logical pixels).
 const ROWS_BOTTOM: f32 = 6.0;
 
+/// The room right of the scrollbar's lane, so the bar keeps clear of the separator beside the
+/// list (logical pixels).
+pub(super) const BAR_END: f32 = 12.0;
+
 impl ManagerView {
     /// Draws the view (its [`ui_components::Viewer::paint`]).
     pub(super) fn paint_view(&mut self, ctx: ViewerPaint<'_>) {
@@ -207,7 +211,7 @@ impl ManagerView {
         let rows = Rect::new(
             (area.min_x() + ds.px(ROWS_SIDE), field.max_y() + ds.px(GAP)),
             (
-                area.size.width - ds.px(ROWS_SIDE + BAR_LANE),
+                area.size.width - ds.px(ROWS_SIDE + BAR_LANE + BAR_END),
                 (area.max_y() - field.max_y() - ds.px(GAP) - ds.px(ROWS_BOTTOM)).max(0.0),
             ),
         );

@@ -968,7 +968,15 @@ fn a_ticking_detail_asks_no_animation_frames() {
         record(&mut view, &frame(cpu), at);
         view.take_frame(frame(cpu));
         pen.paint(&mut view, 900.0, 600.0, 1.0);
-        assert!(!view.is_animating(), "second {second}: new values, no animation");
+        let painted = kernel::time::now();
+        let moving: Vec<&str> = pen
+            .scene
+            .frame_wish()
+            .wished()
+            .filter(|(_, at)| *at <= painted)
+            .map(|(by, _)| by)
+            .collect();
+        assert!(moving.is_empty(), "second {second}: new values, no animation: {moving:?}");
     }
 }
 

@@ -98,10 +98,6 @@ impl OverlaySlot for DialogSlot {
         wb.dialogs.dialog.paint(Painter { text, scene, palette: &wb.palette, icons: &wb.icons });
     }
 
-    fn animating(&self, wb: &Workbench) -> bool {
-        wb.dialogs.dialog.is_animating()
-    }
-
     fn has_input(&self, wb: &Workbench) -> bool {
         wb.dialogs.dialog.input.is_some()
     }
@@ -119,11 +115,6 @@ impl OverlaySlot for DialogSlot {
 pub(super) struct ModalViewSlot;
 
 impl OverlaySlot for ModalViewSlot {
-    /// Its view at its own pace (a full-window scene).
-    fn frame_deadline(&self, wb: &Workbench) -> Option<std::time::Instant> {
-        wb.modal_view_deadline()
-    }
-
     fn held(&self, wb: &mut Workbench) -> bool {
         wb.modal_view_dragging()
     }
@@ -197,16 +188,8 @@ impl OverlaySlot for ModalViewSlot {
         wb.paint_modal_view(text, scene);
     }
 
-    fn animating(&self, wb: &Workbench) -> bool {
-        wb.modal_view_animating()
-    }
-
     fn has_input(&self, wb: &Workbench) -> bool {
         wb.modal_view_has_input()
-    }
-
-    fn loading(&self, wb: &Workbench) -> bool {
-        wb.modal_view_loading()
     }
 
     fn selected_text(&self, wb: &Workbench) -> Option<Option<String>> {
@@ -267,10 +250,6 @@ impl OverlaySlot for AboutSlot {
             Painter { text, scene, palette: &wb.palette, icons: &wb.icons },
         );
     }
-
-    fn animating(&self, wb: &Workbench) -> bool {
-        wb.about.is_animating()
-    }
 }
 
 // ─── The app's modals ───
@@ -284,11 +263,6 @@ impl OverlaySlot for SettingsSlot {
 
     fn input_mut<'a>(&self, wb: &'a mut Workbench) -> Option<&'a mut ui_kit::TextInput> {
         Some(wb.settings.query_input_mut())
-    }
-
-    /// A settings card playing its picture (Relax mode's scenes), at its pace.
-    fn frame_deadline(&self, wb: &Workbench) -> Option<std::time::Instant> {
-        wb.settings_card_deadline()
     }
 
     fn held(&self, wb: &mut Workbench) -> bool {
@@ -418,10 +392,6 @@ impl OverlaySlot for SettingsSlot {
             &wb.settings_model,
             Painter { text, scene, palette: &wb.palette, icons: &wb.icons },
         );
-    }
-
-    fn animating(&self, wb: &Workbench) -> bool {
-        wb.settings.is_animating()
     }
 
     fn has_input(&self, _wb: &Workbench) -> bool {

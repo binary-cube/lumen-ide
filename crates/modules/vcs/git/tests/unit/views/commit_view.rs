@@ -4,7 +4,6 @@ use ui_components::InTab;
 use ui_components::Pointing;
 use ui_components::Selecting;
 use ui_components::TextEditing as _;
-use ui_components::Upkeep;
 
 /// The message is a text field of several lines: the app's ⌘A (every line) / ⌘X / ⌘Z reach
 /// it, typing replaces what's selected, ⌥ / Ctrl move by word, ⇧ selects, ↵ breaks a line,
@@ -49,24 +48,27 @@ fn the_files_scrollbar_shows_while_scrolled() {
     let mut text = text_layout::TextSystem::new();
     let palette = ui_components::Palette::dark();
     let icons = icons::Icons::builtin();
+    // What its parts wished while drawn (its scrollbars ask for their own frames).
     let mut paint = |view: &mut CommitView| {
+        let mut scene = render_api::Scene::default();
         view.paint(ViewerPaint {
             bounds: Rect::new((0.0, 0.0), (900.0, 600.0)),
             scale: 1.0,
             text: &mut text,
-            scene: &mut render_api::Scene::default(),
+            scene: &mut scene,
             palette: &palette,
             icons: &icons,
             focused: true,
             waker: None,
         });
+        // The bars' wishes (the message's caret asks for its blink apart).
+        let wish = scene.frame_wish();
+        wish.wished().filter(|(by, _)| *by != "caret").map(|(_, at)| at).min()
     };
-    paint(&mut view);
-    assert!(view.frame_deadline().is_none(), "hidden at rest: no frames");
+    assert!(paint(&mut view).is_none(), "hidden at rest: no frames");
     view.pointer = view.panes[STAGED].origin;
     assert!(view.scroll(0.0, 200.0));
-    paint(&mut view);
-    assert!(view.frame_deadline().is_some(), "shown while scrolled");
+    assert!(paint(&mut view).is_some(), "shown while scrolled");
     assert!(view.file_lists.views[STAGED].offset() > 0.0, "the list scrolled");
 }
 
@@ -934,8 +936,8 @@ fn the_places_are_the_shared_tree_and_a_section_folds_sliding() {
     let rows = view.place_rows.len();
     assert!(view.pick_place(section(&view, "submodules")).is_none());
     assert!(view.place_rows.len() < rows, "folded");
-    paint(&mut view);
-    assert!(view.is_animating(), "its rows slide out");
+    let sliding = paint(&mut view).frame_wish();
+    assert!(sliding.wished().any(|(by, _)| by == "list"), "its rows slide out, asking frames");
     assert!(!view.place_tree.list_mut().scroll(40.0), "all of them fit: nothing to scroll");
 }
 

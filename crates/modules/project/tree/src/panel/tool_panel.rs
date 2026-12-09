@@ -50,6 +50,10 @@ impl ToolPanel for ProjectPanel {
         }
         self.restyle(ctx.palette);
         self.layout(ctx.bounds, ctx.scale);
+        // The chosen row rested on (its preview then): a frame, the panel polled at it.
+        if let Some(at) = self.resting.due() {
+            ctx.scene.want_frame(at, "project-tree");
+        }
         let Some(tree) = &mut self.tree else { return };
         // The panel grown (or rows gone) since the last scroll: kept within the new limit,
         // or the rows above stay hidden until the next scroll.
@@ -416,11 +420,6 @@ impl ToolPanel for ProjectPanel {
         }
         let scale = self.view.scale();
         self.drag_to(p, scale)
-    }
-
-    /// Its scrollbar fading, a row rested on: a frame when it next changes.
-    fn frame_deadline(&self) -> Option<std::time::Instant> {
-        [self.view.next_frame(), self.resting.due()].into_iter().flatten().min()
     }
 
     fn release(&mut self) -> bool {

@@ -52,7 +52,7 @@ impl<S: GridSource> DataGrid<S> {
             editable: self.can_edit(),
             pending: pending > 0,
             cancel: self.source.capabilities().cancel && slow,
-            loading: self.is_loading(),
+            loading: self.reading(),
             range_w: span_shaped.width,
             of_w: of_shaped.as_ref().map(|s| s.width),
             size_w: size_shaped.width + chevron + px(26.0),

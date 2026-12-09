@@ -33,10 +33,10 @@ impl EditorApp {
         // A profile recording's outermost step: what each view drew nests under it.
         let _frame = kernel::probe::time("app", "frame");
         self.count_due_askers(frame_start);
-        // A view's own deadline came (a save due a moment after typing): its work is done
-        // now, by its poll, not only at the next wake — or the frames it asked for would
-        // follow one another until something else woke the loop.
-        if self.workbench.views_deadline().is_some_and(|due| due <= frame_start) {
+        // A part's own frame for later came (a save due a moment after typing, a row rested
+        // on): the views are polled for what it brings now, not only at the next wake — or
+        // the frames it asked for would follow one another until something else woke the loop.
+        if self.workbench.poll_due().is_some_and(|due| due <= frame_start) {
             self.workbench.poll_viewers();
             self.with_text(|wb, text| wb.run_panel_actions(text));
         }
@@ -300,6 +300,8 @@ impl EditorApp {
             let scene = &mut self.frames.scene;
             let painter = ui_workbench::Painter { text, scene, palette, icons };
             self.frames.overlay.paint(painter, (area, viewport, scale));
+            // Drawn after the window's parts: what it wished (its ×'s tooltip) joins theirs.
+            self.workbench.join_wish(self.frames.scene.frame_wish());
         } else {
             self.frames.decoration_frames += 1;
         }
@@ -426,9 +428,7 @@ impl EditorApp {
             window.set_ime_cursor_area(area);
         }
         self.window_state.ime_area = area;
-        // A caret on screen blinks: one redraw when it next turns on / off (only in the
-        // focused window; background windows don't wake up for it).
-        // Each one named: while a profile records, whose time each is is kept, and counted
+        // Each frame asked for named: while a profile records, whose time each is is kept, and counted
         // once by the frame that comes for it (`count_due_askers`).
         let recording = kernel::probe::recording();
         let mut asked: Vec<(&'static str, Instant)> = Vec::new();
@@ -442,47 +442,18 @@ impl EditorApp {
             window.request_redraw_at(at);
             full_due = full_due.min(at);
         };
-        if let Some(at) = ui_kit::caret::take_next_frame()
-            && self.window_state.focused
-        {
-            due("caret", at);
+        // What was wished while drawing, for later (a scrollbar fading, a hover card after
+        // the mouse rests, an autosave, a hidden page let go): one redraw then, by its name
+        // (one already due by now: at once). One wished for now (stamped while painting) is a
+        // movement: `animating` paces it above.
+        for (by, at) in self.workbench.later_wishes() {
+            due(by, at);
         }
-        // The code hover card / a tooltip appears after the mouse rests: one redraw then.
-        if let Some(at) = self.workbench.hover_deadline() {
-            due("hover", at);
-        }
-        if let Some(at) = self.workbench.autosave_deadline() {
-            due("autosave", at);
-        }
-        // A language server's answer waited for: the built-in engine's when its grace ends.
-        if let Some(at) = self.workbench.served_deadline() {
-            due("served", at);
-        }
-        // The status bar's meter gliding to new heights.
-        if let Some(at) = self.workbench.status_deadline() {
-            due("status", at);
-        }
-        if let Some(at) = self.workbench.idle_deadline() {
-            due("idle", at);
-        }
-        // The views at their pace (a scrollbar fading in or out).
-        // (Each view's own is counted under its name by `probe_frame_askers`: not again here.)
-        if let Some(at) = self.workbench.views_deadline() {
-            due(VIEWS, at);
-        }
-        // A hidden page let go when its time's up (its engine holds hundreds of MB).
+        // The pages' own clock, read at every frame (a page's frame comes without the
+        // window's paint, and may change it): a hidden page let go when its time's up (its
+        // engine holds hundreds of MB), a picture waited for.
         if let Some(at) = self.web_views.deadline() {
             due("web-views", at);
-        }
-        // The windows over the editor at theirs, each by its name (a notification's ring, a
-        // popover's scrollbar fading, a modal view's scene, a settings card's picture).
-        for (owner, at) in self.workbench.overlays_due() {
-            due(owner, at);
-        }
-        // The overlay shows what the frames drawn anyway measured (never a frame to measure
-        // itself: idle stays idle); only its ×'s tooltip asks for one.
-        if let Some(at) = self.frames.overlay.frame_deadline() {
-            due("diagnostic-overlay", at);
         }
         if recording {
             self.frames.asked = asked;

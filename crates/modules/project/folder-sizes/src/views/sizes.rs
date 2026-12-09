@@ -443,10 +443,9 @@ impl Viewer for SizesView {
         self.list.0.scroll(dy)
     }
 
-    fn paint(&mut self, ctx: ViewerPaint<'_>) {
-        self.paint_view(ctx);
-        // What its parts want of the frames, as drawn.
-        self.with_controls(|c, parts| c.settle(parts));
+    fn paint(&mut self, mut ctx: ViewerPaint<'_>) {
+        self.paint_view(ctx.lend());
+        self.frames().ask(ctx.scene, "folder-sizes");
     }
 
     fn upkeep(&self) -> Option<&dyn ui_components::Upkeep> {
