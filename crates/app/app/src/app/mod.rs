@@ -43,6 +43,7 @@ mod input;
 mod leftovers;
 mod menu_states;
 mod menus;
+mod pace;
 mod page_input;
 mod projects;
 mod splash;

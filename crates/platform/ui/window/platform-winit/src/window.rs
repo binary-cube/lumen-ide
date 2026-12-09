@@ -106,6 +106,14 @@ impl Window for WinitWindow {
         self.window.request_redraw();
     }
 
+    fn refresh_interval(&self) -> Option<std::time::Duration> {
+        /// Millihertz in a hertz: the display's refresh is told in millihertz.
+        const MILLIHERTZ: f64 = 1_000.0;
+        let millihertz = self.window.current_monitor()?.refresh_rate_millihertz()?;
+        (millihertz > 0)
+            .then(|| std::time::Duration::from_secs_f64(MILLIHERTZ / f64::from(millihertz)))
+    }
+
     fn request_inner_size(&self, size: PhysicalSize) {
         let _ =
             self.window.request_inner_size(winit::dpi::PhysicalSize::new(size.width, size.height));

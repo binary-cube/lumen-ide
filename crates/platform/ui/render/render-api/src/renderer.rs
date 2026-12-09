@@ -165,6 +165,14 @@ pub trait Renderer {
 
     fn resize(&mut self, size: PhysicalSize);
 
+    /// Frames are wanted at the display's pace, but presenting doesn't wait for it (handed
+    /// over at once, the compositor showing the newest at its refresh): the app paces them
+    /// itself. `false`: presenting waits for the display (vsync), or frames are wanted as
+    /// fast as they come (vsync turned off).
+    fn paced_by_app(&self) -> bool {
+        false
+    }
+
     /// GPU memory allocated by the renderer (textures, buffers, surface images), estimated
     /// from the created resources: what's shared with the other windows apart. `None` if
     /// the driver can't estimate it.

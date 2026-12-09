@@ -6,7 +6,9 @@ use super::*;
 impl Renderer for WgpuRenderer {
     fn description(&self) -> String {
         let info = &self.ctx.adapter_info;
-        format!("wgpu / {:?} / {}", info.backend, info.name)
+        // How frames are presented too: whether they wait for the display (`Fifo`) is what
+        // a frame's latency depends on most.
+        format!("wgpu / {:?} / {} / {:?}", info.backend, info.name, self.config.present_mode)
     }
 
     fn purge_caches(&mut self) {
@@ -56,6 +58,10 @@ impl Renderer for WgpuRenderer {
         );
         let window = buffers + surface + drawer.kept_bytes() + drawer.blur_bytes();
         Some(render_api::GpuMemory { shared, window })
+    }
+
+    fn paced_by_app(&self) -> bool {
+        crate::surface::paced_by_app(self.vsync, self.config.present_mode)
     }
 
     fn set_visible(&mut self, visible: bool) {

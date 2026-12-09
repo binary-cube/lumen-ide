@@ -367,6 +367,7 @@ impl EditorApp {
                 }
                 self.frames.overlay.record(frame_start.elapsed(), stats);
                 if !stats.skipped {
+                    self.frames.pace.shown(frame_start);
                     kernel::probe::frame(frame_start.elapsed());
                     record_frame(&stats, self.frames.scene.layers().len());
                 }

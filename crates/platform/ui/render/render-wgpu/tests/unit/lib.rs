@@ -895,3 +895,37 @@ fn the_same_image_in_a_row_is_one_run() {
     assert_eq!(runs, vec![0..3, 3..4, 4..6]);
     assert_eq!(drawer::same_image_runs(&[]).count(), 0);
 }
+
+#[test]
+fn a_composited_window_hands_its_frames_over_at_once() {
+    use crate::surface::present_mode;
+    use wgpu::{Backend, PresentMode};
+    let all = [PresentMode::Fifo, PresentMode::Mailbox, PresentMode::Immediate];
+    let composited = RenderOptions { transparent: true, ..RenderOptions::default() };
+    assert_eq!(present_mode(&all, (&composited, Backend::Dx12)), PresentMode::Mailbox);
+    // Never torn: without mailbox, in sync with the display.
+    let no_mailbox = [PresentMode::Fifo, PresentMode::Immediate];
+    assert_eq!(present_mode(&no_mailbox, (&composited, Backend::Dx12)), PresentMode::Fifo);
+    // Straight to the window, or another API (a transparent layer on Metal): as before.
+    let plain = RenderOptions::default();
+    assert_eq!(present_mode(&all, (&plain, Backend::Dx12)), PresentMode::Fifo);
+    assert_eq!(present_mode(&all, (&composited, Backend::Metal)), PresentMode::Fifo);
+    assert_eq!(present_mode(&all, (&composited, Backend::Vulkan)), PresentMode::Fifo);
+    // Vsync off: the quickest offered.
+    let unsynced = RenderOptions { vsync: false, ..RenderOptions::default() };
+    assert_eq!(present_mode(&all, (&unsynced, Backend::Vulkan)), PresentMode::Mailbox);
+    assert_eq!(present_mode(&no_mailbox, (&unsynced, Backend::Vulkan)), PresentMode::Immediate);
+    assert_eq!(present_mode(&[PresentMode::Fifo], (&unsynced, Backend::Vulkan)), PresentMode::Fifo);
+}
+
+#[test]
+fn only_frames_wanted_in_sync_but_handed_over_at_once_are_paced_by_the_app() {
+    use crate::surface::paced_by_app;
+    use wgpu::PresentMode;
+    assert!(paced_by_app(true, PresentMode::Mailbox));
+    assert!(!paced_by_app(true, PresentMode::Fifo));
+    assert!(!paced_by_app(true, PresentMode::FifoRelaxed));
+    // Vsync turned off: as fast as they come, never held.
+    assert!(!paced_by_app(false, PresentMode::Mailbox));
+    assert!(!paced_by_app(false, PresentMode::Immediate));
+}

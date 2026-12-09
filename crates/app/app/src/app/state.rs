@@ -115,6 +115,8 @@ pub(super) struct Frames {
     pub last_skipped: bool,
     /// Frames moving while nothing changes on screen, followed to be told in the log.
     pub unseen_motion: super::unseen_motion::UnseenMotion,
+    /// The frames paced to the display where presenting doesn't wait for it.
+    pub pace: super::pace::FramePace,
     /// The redraw asked for when the kept frame can go.
     pub kept_frame_check: Option<Instant>,
     /// `EDITOR_DEBUG_RESIZE` diagnostic: how many resizes are left and the frame durations.
@@ -159,6 +161,7 @@ impl Frames {
             pending_input: None,
             last_skipped: false,
             unseen_motion: Default::default(),
+            pace: Default::default(),
             kept_frame_check: None,
             resize_test: std::env::var("EDITOR_DEBUG_RESIZE")
                 .ok()

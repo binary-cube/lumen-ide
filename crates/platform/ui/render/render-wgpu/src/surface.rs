@@ -30,14 +30,8 @@ impl WgpuRenderer {
                 config.alpha_mode = wgpu::CompositeAlphaMode::PostMultiplied;
             }
         }
-        config.present_mode = if options.vsync {
-            wgpu::PresentMode::Fifo
-        } else {
-            [wgpu::PresentMode::Mailbox, wgpu::PresentMode::Immediate]
-                .into_iter()
-                .find(|m| caps.present_modes.contains(m))
-                .unwrap_or(wgpu::PresentMode::Fifo)
-        };
+        config.present_mode =
+            present_mode(&caps.present_modes, (options, adapter.get_info().backend));
         // 1 = two images (one shown, one drawn): an editor's frames are few and quick. The
         // third one exists only while resizing (see `resize`): on Metal, with only two,
         // presenting in sync with the window blocks acquiring the next frame for up to ~1 s;
@@ -238,6 +232,33 @@ pub(crate) fn configure(
         }
     }
     refused.map_or(Ok(()), Err)
+}
+
+/// How a surface presents, of the modes it offers (`offered`):
+/// - through the system's compositor (DX12 through DirectComposition: a transparent window
+///   on DX12), handed over at once ("mailbox"): the compositor shows the newest frame at its
+///   own refresh, so nothing tears, and a frame is drawn with the newest input instead of
+///   waiting a display's frame to be taken, then another to be shown. The app paces those
+///   frames to the display ([`render_api::Renderer::paced_by_app`]);
+/// - elsewhere in sync with the display (`Fifo`), unless vsync is off (`EDITOR_VSYNC=0`);
+/// - `Fifo` too when the one wanted isn't offered (every surface offers it).
+pub(crate) fn present_mode(
+    offered: &[wgpu::PresentMode],
+    (options, backend): (&RenderOptions, wgpu::Backend),
+) -> wgpu::PresentMode {
+    let composited = options.transparent && backend == wgpu::Backend::Dx12;
+    let wanted: &[wgpu::PresentMode] = match (options.vsync, composited) {
+        (true, false) => &[],
+        (true, true) => &[wgpu::PresentMode::Mailbox],
+        (false, _) => &[wgpu::PresentMode::Mailbox, wgpu::PresentMode::Immediate],
+    };
+    wanted.iter().copied().find(|m| offered.contains(m)).unwrap_or(wgpu::PresentMode::Fifo)
+}
+
+/// Frames wanted at the display's pace (`vsync`) but presented without waiting for it
+/// (`mode`): the app paces them. Vsync turned off, they come as fast as they're asked.
+pub(crate) fn paced_by_app(vsync: bool, mode: wgpu::PresentMode) -> bool {
+    vsync && !matches!(mode, wgpu::PresentMode::Fifo | wgpu::PresentMode::FifoRelaxed)
 }
 
 /// Whether `size` changes the surface set up by `config`.

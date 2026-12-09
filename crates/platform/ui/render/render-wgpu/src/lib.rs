@@ -219,6 +219,8 @@ pub struct WgpuRenderer {
     /// Frames are drawn into a kept texture, only where they changed, and copied to the
     /// surface's image: the surface accepts copies and `EDITOR_FULL_REDRAW` isn't set.
     partial: bool,
+    /// Frames are wanted at the display's pace (`RenderOptions::vsync`).
+    vsync: bool,
     /// A capture is being read back (one at a time).
     capturing: Arc<std::sync::atomic::AtomicBool>,
     /// A capture asked while no frame was kept: taken from the next one drawn.
@@ -405,6 +407,7 @@ impl WgpuRenderer {
         Ok(Self {
             drawer,
             partial,
+            vsync: options.vsync,
             capturing: Arc::default(),
             pending_capture: None,
             #[cfg(target_os = "macos")]

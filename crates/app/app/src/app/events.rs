@@ -235,6 +235,16 @@ impl EditorApp {
     }
 
     fn on_redraw_requested(&mut self) -> Control {
+        // Sooner than the display shows frames (presenting doesn't wait for it): at its
+        // refresh, with what came meanwhile.
+        // real time: paced to the display's refresh, against the real start of the last frame.
+        if let Some(window) = self.window.clone()
+            && self.frames.renderer.as_ref().is_some_and(|r| r.paced_by_app())
+            && let Some(at) = self.frames.pace.hold(Instant::now(), || window.refresh_interval())
+        {
+            window.request_redraw_at(at);
+            return Control::Continue;
+        }
         self.render();
         if self.startup.first_frame_logged && self.step_resize_test() {
             return Control::Exit;

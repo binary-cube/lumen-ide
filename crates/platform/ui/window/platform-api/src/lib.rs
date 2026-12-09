@@ -54,6 +54,10 @@ pub trait Window: fmt::Debug {
     fn inner_size(&self) -> PhysicalSize;
     fn scale_factor(&self) -> f64;
     fn request_redraw(&self);
+    /// The time between two refreshes of the display the window is on (`None`: not known).
+    fn refresh_interval(&self) -> Option<std::time::Duration> {
+        None
+    }
     /// How long the computer has gone without input in any program (`None`: not known).
     fn system_idle(&self) -> Option<std::time::Duration> {
         None
