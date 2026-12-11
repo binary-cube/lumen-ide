@@ -10,6 +10,10 @@ are on the [releases page](https://github.com/binary-cube/lumen-ide/releases).
 - **Tables in a short tab** (a database's table over the bottom panel): the line with the
   number of rows no longer covers the WHERE and ORDER BY fields, and the columns' header and
   scrollbar no longer spill over it or onto the divider below the tab.
+- **One blinking caret.** A panel's search field no longer shows its caret while the
+  terminal or the editor has the keys; only the place you type in blinks.
+- **Naming in place** (a new file, folder or note, a rename): clicking elsewhere keeps the name
+  you typed, as Enter would; only Esc gives it up.
 
 ## 1.0.0-beta.45 — 2026-12-10
 
