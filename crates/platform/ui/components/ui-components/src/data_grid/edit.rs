@@ -11,7 +11,7 @@ use super::selection::CellPos;
 use super::source::{
     CellClass, CellRef, CellValue, Editing, GridSource, NEW_ROWS, RowState, Whole,
 };
-use super::text_area::TextArea;
+use crate::multiline::MultilineField;
 use crate::tools::panel::KeyReach;
 use crate::viewer::ViewerKey;
 
@@ -25,14 +25,19 @@ pub(super) struct CellEditor {
     pub error: Option<String>,
 }
 
-/// A long value edited in the large editor.
+/// A long value edited in the large editor: the shared multi-line field (a drag selects, the
+/// wheel and its scrollbar scroll, its lines wrap), in the code font.
 #[derive(Debug)]
 pub(super) struct BigEditor {
     pub place: u64,
     pub col: usize,
-    pub area: TextArea,
+    pub area: MultilineField,
     pub error: Option<String>,
 }
+
+/// The extension a value without a language of its own is written in (plain text: the code
+/// font, uncolored).
+const PLAIN_CODE: &str = "txt";
 
 /// `text` as a value of a column of `class` (`nullable`: an empty number, bool or date is
 /// `NULL`). `Err`: why it isn't one (for the user). The built-in editors' reading (a
@@ -149,8 +154,10 @@ impl<S: GridSource> DataGrid<S> {
             _ => self.value_editors.editor_for(&column).text(&self.source.cell(row, col), &column),
         };
         self.editor = None;
-        self.big =
-            Some(BigEditor { place: cursor.row, col, area: TextArea::new(&text), error: None });
+        let mut area = MultilineField::new(&text);
+        let editor = self.value_editors.editor_for(&column);
+        area.set_code(Some(editor.code(&column).unwrap_or(PLAIN_CODE)));
+        self.big = Some(BigEditor { place: cursor.row, col, area, error: None });
         true
     }
 

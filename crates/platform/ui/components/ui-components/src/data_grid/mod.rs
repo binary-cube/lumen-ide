@@ -26,7 +26,6 @@ pub mod paging;
 mod paint;
 pub mod selection;
 pub mod source;
-pub mod text_area;
 pub mod toolbar;
 pub mod value_editor;
 pub mod xlsx;

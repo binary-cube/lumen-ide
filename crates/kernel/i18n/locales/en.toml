@@ -1305,6 +1305,10 @@ err_conflict = "changed since it was read: {why}"
 err_read_only = "read-only: {why}"
 
 [grid]
+big_cut = "Cut"
+big_copy = "Copy"
+big_paste = "Paste"
+big_select_all = "Select All"
 copy_with = "Copy as {name}"
 tip_extractor = "Data extractor: {name} (what ⌘C, Copy As and Export write)"
 more_extractor = "Data Extractor: {name}"

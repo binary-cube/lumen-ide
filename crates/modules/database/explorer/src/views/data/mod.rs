@@ -527,6 +527,9 @@ impl DataView {
             Some(GridAction::Copy(text)) => {
                 self.action = Some(ViewerAction::Request(AppRequest::CopyText(text)));
             }
+            Some(GridAction::Paste) => {
+                self.action = Some(ViewerAction::Request(AppRequest::Paste));
+            }
             Some(GridAction::Submit) => self.ask_submit(),
             Some(GridAction::Export { format, clipboard }) => {
                 let Some(format) = ExportFormat::find(self.project, &format) else { return };

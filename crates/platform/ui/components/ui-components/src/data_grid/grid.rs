@@ -166,6 +166,8 @@ enum Drag {
     HBar,
     /// Text being selected in a field.
     Field(Field),
+    /// Text being selected in the large editor (or its scrollbar's thumb dragged).
+    Big,
 }
 
 /// What has a tooltip without being clicked: a header's marks, a button that can't be
@@ -201,6 +203,9 @@ enum MenuTarget {
 pub enum GridAction {
     /// This text on the clipboard.
     Copy(String),
+    /// The clipboard's text pasted as ⌘V pastes it, into the grid's text having the keys
+    /// (the large editor's Paste row): the view asks the app.
+    Paste,
     /// The pending changes submitted: shown first, then run.
     Submit,
     /// Every row (the order and filter applied, not just the page) written in `format` (an
@@ -344,8 +349,6 @@ pub struct DataGrid<S: GridSource> {
     keyed: Vec<bool>,
     /// A column (its source index) to fit to its content at the next paint.
     pub(super) fit_pending: Option<usize>,
-    /// A press in the large editor's text, placed at the next paint (it needs the text).
-    pub(super) big_click: Option<Point>,
     action: Option<GridAction>,
     menu_target: Option<MenuTarget>,
     /// The press being handled: its clicks in a row and whether ⇧ was down (a field's
@@ -436,7 +439,6 @@ impl<S: GridSource> DataGrid<S> {
             measure: true,
             keyed: Vec::new(),
             fit_pending: None,
-            big_click: None,
             action: None,
             menu_target: None,
             press_clicks: 1,

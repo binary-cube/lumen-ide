@@ -1305,6 +1305,10 @@ err_conflict = "s-a schimbat de când a fost citit: {why}"
 err_read_only = "doar citire: {why}"
 
 [grid]
+big_cut = "Taie"
+big_copy = "Copiază"
+big_paste = "Lipește"
+big_select_all = "Selectează tot"
 copy_with = "Copiază ca {name}"
 tip_extractor = "Extractorul de date: {name} (ce scriu ⌘C, Copiază ca și Exportul)"
 more_extractor = "Extractorul de date: {name}"

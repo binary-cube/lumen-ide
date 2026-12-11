@@ -4,7 +4,11 @@
 use std::collections::HashMap;
 use std::ops::Range;
 
-use kernel::Rect;
+use kernel::{Point, Rect};
+
+use crate::data_grid::GridPaint;
+use crate::data_grid::grid::Hit;
+use crate::viewer::{PressMods, ViewMenuEntry};
 
 use super::*;
 use crate::data_grid::GridAction;
@@ -341,4 +345,61 @@ fn a_big_value_kept_cut_is_read_whole_before_its_editor_opens() {
     assert!(!g.start_edit(None));
     assert_eq!(g.notice.as_deref(), Some("gone"));
     assert!(g.source.asked_whole >= 3);
+}
+
+/// `g` painted 900 × 600 at scale 1 (the large editor laid out where it's shown).
+fn painted(g: &mut DataGrid<Editable>, text: &mut text_layout::TextSystem) {
+    let mut scene = render_api::Scene::default();
+    let (palette, icons) = (crate::Palette::dark(), icons::Icons::builtin());
+    g.paint(GridPaint {
+        bounds: Rect::new((0.0, 0.0), (900.0, 600.0)),
+        scale: 1.0,
+        text,
+        scene: &mut scene,
+        palette: &palette,
+        icons: &icons,
+    });
+}
+
+#[test]
+fn the_large_editor_scrolls_selects_and_has_its_own_menu() {
+    let mut text = text_layout::TextSystem::new();
+    let mut g = grid();
+    g.source.columns[1].class = CellClass::Text;
+    at(&mut g, 0, 1);
+    assert!(g.start_big());
+    let long: String = (0..80).map(|i| format!("line {i}\n")).collect();
+    g.text_input(&long);
+    painted(&mut g, &mut text);
+    let field = g.hits.iter().find(|(_, h)| *h == Hit::BigArea).map(|(r, _)| *r).unwrap();
+    // The wheel scrolls its text, never the rows under it.
+    let rows_before = g.scroll_y;
+    assert!(g.scroll(0.0, -2000.0), "its text scrolled up");
+    assert_eq!(g.scroll_y, rows_before, "the rows under it stay");
+    painted(&mut g, &mut text);
+    // A drag selects (its text, from its first line).
+    let from = Point::new(field.min_x() + 12.0, field.min_y() + 14.0);
+    assert!(g.press(from, 1, PressMods::default()));
+    g.drag(Point::new(field.min_x() + 120.0, field.min_y() + 60.0));
+    g.release();
+    let selected = g.selected_text().expect("a selection");
+    assert!(selected.starts_with('1') || selected.starts_with('.'), "{selected:?}");
+    // A right-click on it: its own rows; elsewhere over the grid: nothing (not the cells').
+    let rows: Vec<String> = g
+        .context_menu(from)
+        .unwrap()
+        .iter()
+        .filter_map(|e| match e {
+            ViewMenuEntry::Item { id, .. } => Some(id.clone()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(rows, ["grid:big-cut", "grid:big-copy", "grid:big-paste", "grid:big-select-all"]);
+    assert!(g.context_menu(Point::new(4.0, 590.0)).is_none(), "nothing of the cells under it");
+    assert!(g.command("grid:big-copy"));
+    assert_eq!(g.take_action(), Some(GridAction::Copy(selected)));
+    assert!(g.command("grid:big-paste"));
+    assert_eq!(g.take_action(), Some(GridAction::Paste));
+    assert!(g.command("grid:big-select-all"));
+    assert_eq!(g.selected_text().map(|s| s.len()), Some(g.big.as_ref().unwrap().area.text().len()));
 }

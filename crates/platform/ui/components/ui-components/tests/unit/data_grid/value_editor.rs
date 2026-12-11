@@ -150,3 +150,12 @@ fn text_stays_as_typed_and_raw_is_unchecked() {
     assert_eq!(read(&ValueFormat::Raw, " 1.50 ", false), Ok(CellValue::Other(" 1.50 ".into())));
     assert_eq!(read(&ValueFormat::Integer, " -3 ", false), Ok(CellValue::Int(-3)));
 }
+
+#[test]
+fn the_large_editor_colors_json_as_json_and_the_rest_as_plain_text() {
+    let editors = ValueEditors::new(Vec::new(), Vec::new());
+    let json = column("doc", "jsonb", CellClass::Json);
+    let text = column("note", "text", CellClass::Text);
+    assert_eq!(editors.editor_for(&json).code(&json), Some("json"));
+    assert_eq!(editors.editor_for(&text).code(&text), None);
+}

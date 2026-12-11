@@ -5,10 +5,45 @@ use super::*;
 impl<S: GridSource> DataGrid<S> {
     /// The menu of a right click at `p` (`None`: not on the rows or the headers). What's
     /// under it gets selected first, unless it's selected already.
+    /// A row of the large editor's menu: its selection copied (and cut), the clipboard
+    /// pasted into it (asked of the app, as ⌘V), all of it selected. `false`: no editor.
+    fn big_command(&mut self, name: &str) -> bool {
+        let Some(big) = &mut self.big else { return false };
+        match name {
+            "big-copy" | "big-cut" => {
+                let selected = big.area.selected_text().to_owned();
+                if selected.is_empty() {
+                    return false;
+                }
+                if name == "big-cut" {
+                    big.area.edit_command("cut");
+                }
+                self.action = Some(GridAction::Copy(selected));
+            }
+            "big-paste" => self.action = Some(GridAction::Paste),
+            _ => big.area.select_all(),
+        }
+        true
+    }
+
     pub fn context_menu(&mut self, p: Point) -> Option<Vec<ViewMenuEntry>> {
         use i18n::t;
         let item =
             |id: String, key: &str| ViewMenuEntry::item(format!("{MENU_PREFIX}{id}"), t(key));
+        // The large editor over the rows: its text's own menu, nothing of the cells under it.
+        if let Some(big) = &self.big {
+            if !big.area.contains(p) {
+                return None;
+            }
+            let selected = !big.area.selected_text().is_empty();
+            return Some(vec![
+                item("big-cut".into(), "grid.big_cut").with_icon("scissors").disabled_if(!selected),
+                item("big-copy".into(), "grid.big_copy").with_icon("copy").disabled_if(!selected),
+                item("big-paste".into(), "grid.big_paste").with_icon("clipboard"),
+                ViewMenuEntry::Separator,
+                item("big-select-all".into(), "grid.big_select_all"),
+            ]);
+        }
         let caps = self.source.capabilities();
         if self.in_header(p) {
             let (pos, _) = self.column_at(p.x)?;
@@ -179,6 +214,9 @@ impl<S: GridSource> DataGrid<S> {
                 if let Some(text) = self.copy_as(arg) {
                     self.action = Some(GridAction::Copy(text));
                 }
+            }
+            ("big-copy" | "big-cut" | "big-paste" | "big-select-all", _) => {
+                return self.big_command(name);
             }
             // The data extractor chosen (a menu, a snapshot), its popover opened.
             ("extractor", _) => return self.choose_extractor(arg),

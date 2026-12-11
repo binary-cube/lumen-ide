@@ -176,6 +176,9 @@ impl ResultView {
             Some(GridAction::Copy(text)) => {
                 self.action = Some(ViewerAction::Request(AppRequest::CopyText(text)));
             }
+            Some(GridAction::Paste) => {
+                self.action = Some(ViewerAction::Request(AppRequest::Paste));
+            }
             Some(GridAction::Export { format, clipboard }) => {
                 let Some(format) = ExportFormat::find(self.grid.project(), &format) else {
                     return;

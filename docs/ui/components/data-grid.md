@@ -54,9 +54,15 @@ viewer.
   come back as `grid:` commands (`MENU_PREFIX`).
 - Right-click: a cell's menu (quick filters, copy as, edit), a header's (export, hide,
   fit). The toolbar's "…" and page sizes are the app's menu (`take_menu`).
+- The large value editor (⇧↵ on a cell, "Edit in the Large Editor") is the shared
+  `MultilineField` (JSON colored, any other value in the code font): a drag selects, the
+  wheel and its scrollbar scroll its text, its lines wrap. While it's open nothing under it
+  gets the press, the wheel or the cursor; a right-click on its text gives its own menu
+  (Cut, Copy, Paste, Select All: `GridAction::Paste` asks the app for the clipboard),
+  anywhere else none.
 - Tooltips: every toolbar button (with its keys), a header's key and order marks, a
   disabled button's why.
-- What it asks of its view: `take_action()` → `GridAction` (`Copy(text)`, `Submit`, `Export { format, clipboard }`,
+- What it asks of its view: `take_action()` → `GridAction` (`Copy(text)`, `Paste`, `Submit`, `Export { format, clipboard }`,
   `Command(id)`).
 - As a `Control`: `area`, `press_with`, `drag`, `release`, `hover`, `cursor`, `scroll`,
   `focusable`, `keeps_tab`, `key`, `text`, `char_key`, `selected_text`, `command`,

@@ -64,6 +64,12 @@ pub trait ValueEditorProvider: Send + Sync + std::fmt::Debug {
         let _ = column;
         false
     }
+    /// The extension of the language its text is written in, colored as such in the large
+    /// editor (`None`: plain text, in the code font).
+    fn code(&self, column: &EditTarget) -> Option<&str> {
+        let _ = column;
+        None
+    }
     /// `new` is what `old` already was (written the same way or not): nothing changes.
     fn same(&self, old: &CellRef<'_>, new: &CellValue) -> bool {
         old.to_value() == *new
@@ -162,6 +168,13 @@ impl ValueEditorProvider for ValueEditorSpec {
 
     fn large(&self, _column: &EditTarget) -> bool {
         self.large
+    }
+
+    fn code(&self, _column: &EditTarget) -> Option<&str> {
+        match self.format {
+            ValueFormat::Json => Some("json"),
+            _ => None,
+        }
     }
 
     fn same(&self, old: &CellRef<'_>, new: &CellValue) -> bool {

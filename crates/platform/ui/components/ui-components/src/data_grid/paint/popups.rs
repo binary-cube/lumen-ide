@@ -63,29 +63,12 @@ impl<S: GridSource> DataGrid<S> {
             (r.min_x() + px(14.0), r.min_y() + px(46.0)),
             (r.size.width - px(28.0), r.size.height - px(46.0 + 58.0)),
         );
-        layer.quad(
-            Quad::filled(field, p.input_background)
-                .rounded(px(radius::MD))
-                .bordered(ds.line(), p.accent),
-        );
         self.hits.push((field, Hit::BigArea));
-        let font = ds.code_font(-1.0);
-        let line_h = px(20.0);
-        let inner = Rect::new(
-            (field.min_x() + px(10.0), field.min_y() + px(8.0)),
-            (field.size.width - px(20.0), field.size.height - px(16.0)),
-        );
-        let click = self.big_click.take();
-        let text_layer = scene.push_layer(Some(inner));
+        // The shared multi-line field: selected with a drag, scrolled with the wheel and its
+        // scrollbar, its lines wrapped.
         if let Some(big) = &mut self.big {
-            if let Some(at) = click {
-                big.area.click(text, at, (inner, (&font, line_h)));
-            }
-            big.area.paint(
-                (text_layer, text),
-                (inner, (&font, line_h)),
-                ((p.text, p.selection, p.caret), px(1.5).max(1.0)),
-            );
+            let spec = crate::multiline::MultilineSpec::new("").focused(true);
+            big.area.paint(&mut ScenePen { scene, text, icons, ds }, field, spec);
         }
         // The buttons, the keys, an error.
         let layer = scene.push_layer(Some(area));

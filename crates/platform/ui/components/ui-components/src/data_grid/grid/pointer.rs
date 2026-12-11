@@ -89,12 +89,15 @@ impl<S: GridSource> DataGrid<S> {
             self.drag = Some(Drag::HBar);
             return true;
         }
-        // The large editor stays until applied or given up (a press elsewhere does nothing).
-        if self.big.is_some() {
+        // The large editor stays until applied or given up (a press elsewhere does nothing):
+        // its text takes the press first (the caret, a word, a line; its scrollbar).
+        if let Some(big) = &mut self.big {
+            if big.area.press(p, clicks, mods.shift) {
+                self.drag = Some(Drag::Big);
+                return true;
+            }
             return match self.hit(p) {
-                Some(hit @ (Hit::BigApply | Hit::BigCancel | Hit::BigArea)) => {
-                    self.press_hit(hit, p)
-                }
+                Some(hit @ (Hit::BigApply | Hit::BigCancel)) => self.press_hit(hit, p),
                 _ => false,
             };
         }
@@ -257,7 +260,8 @@ impl<S: GridSource> DataGrid<S> {
                 self.commit_big();
             }
             Hit::BigCancel => self.big = None,
-            Hit::BigArea => self.big_click = Some(p),
+            // Its text took the press already (above).
+            Hit::BigArea => {}
         }
         true
     }
@@ -320,6 +324,11 @@ impl<S: GridSource> DataGrid<S> {
         let Some(drag) = self.drag else { return false };
         match drag {
             Drag::Field(field) => self.input_mut(field).extend_to(p.x),
+            Drag::Big => {
+                if let Some(big) = &mut self.big {
+                    big.area.drag(p);
+                }
+            }
             Drag::VBar => {
                 if let Some(offset) = self.vbar.drag(p) {
                     self.scroll_y = offset;
@@ -382,6 +391,11 @@ impl<S: GridSource> DataGrid<S> {
             self.layout_touched();
         }
         match drag {
+            Drag::Big => {
+                if let Some(big) = &mut self.big {
+                    big.area.release();
+                }
+            }
             Drag::VBar => {
                 self.vbar.release();
             }
@@ -416,6 +430,13 @@ impl<S: GridSource> DataGrid<S> {
     /// The mouse over `p`. `true` if what's drawn changes.
     pub fn hover(&mut self, p: Point) -> bool {
         let hover = self.hit(p);
+        // Over the large editor: only its text and buttons (its scrollbar shows on its lane).
+        if let Some(big) = &mut self.big {
+            let bar = big.area.hover(p);
+            let changed = bar || hover != self.hover;
+            self.hover = hover;
+            return changed;
+        }
         let header = if self.in_header(p) { self.column_at(p.x).map(|(pos, _)| pos) } else { None };
         let bar = self.vbar.hover(p) | self.hbar.as_mut().is_some_and(|b| b.hover(p));
         let clear = crate::control::Control::hover(&mut self.find.search, Some(p));
@@ -426,11 +447,21 @@ impl<S: GridSource> DataGrid<S> {
     }
 
     pub fn cursor_at(&self, p: Point) -> Option<ViewerCursor> {
+        // The large editor over the rows: its text and its buttons, nothing of the cells.
+        if self.big.is_some() {
+            return match self.hit(p) {
+                Some(Hit::BigArea) => Some(ViewerCursor::Text),
+                Some(Hit::BigApply | Hit::BigCancel) => Some(ViewerCursor::Pointer),
+                _ => None,
+            };
+        }
         if matches!(self.drag, Some(Drag::Resize { .. })) {
             return Some(ViewerCursor::ResizeHorizontal);
         }
         match self.hit(p) {
-            Some(Hit::Where | Hit::Order | Hit::Find) => return Some(ViewerCursor::Text),
+            Some(Hit::Where | Hit::Order | Hit::Find | Hit::BigArea) => {
+                return Some(ViewerCursor::Text);
+            }
             Some(_) => return Some(ViewerCursor::Pointer),
             None => {}
         }
@@ -517,6 +548,10 @@ impl<S: GridSource> DataGrid<S> {
             self.extract_scroll = (self.extract_scroll + dy).max(0.0);
             // Clamped to its rows at the next paint.
             return (self.extract_scroll - before).abs() > 0.1;
+        }
+        // The large editor over the rows: the wheel scrolls its text, never the rows under it.
+        if let Some(big) = &mut self.big {
+            return big.area.scroll_by(dy);
         }
         let (y, x) = (self.scroll_y, self.scroll_x);
         self.scroll_y = (self.scroll_y + dy).max(0.0);
