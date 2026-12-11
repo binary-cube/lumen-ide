@@ -120,7 +120,8 @@ impl<S: GridSource> DataGrid<S> {
         }
         let rows = self.shown_rows();
         let gutter = self.gutter_width(text, ds, self.page_rows());
-        self.geometry.header = header;
+        // What a click finds: only the header's part inside the area.
+        self.geometry.header = header.intersect(&area).unwrap_or_default();
         self.geometry.body = body;
         self.geometry.gutter = gutter;
         self.geometry.rows = rows;
@@ -434,15 +435,16 @@ impl<S: GridSource> DataGrid<S> {
             (body.min_y(), body.max_y()),
         );
 
-        // The headers.
-        let layer = scene.push_layer(Some(header));
+        // The headers, cut to the table's area (a view too short for a whole header).
+        let in_area = |r: Rect| r.intersect(&area).unwrap_or_default();
+        let layer = scene.push_layer(Some(in_area(header)));
         crate::table::header_band(layer, ds, header);
         let corner = Rect::new((header.min_x(), header.min_y()), (gutter, header.size.height));
-        self.hits.push((corner, Hit::Corner));
-        let layer = scene.push_layer(Some(Rect::new(
+        self.hits.push((in_area(corner), Hit::Corner));
+        let layer = scene.push_layer(Some(in_area(Rect::new(
             (header.min_x() + gutter, header.min_y()),
             (room, header.size.height),
-        )));
+        ))));
         let name_font = crate::table::name_font(ds);
         let type_font = crate::table::subtitle_font(ds);
         let sort = self.query.sort.clone();
@@ -595,8 +597,9 @@ impl<S: GridSource> DataGrid<S> {
 
         // The scrollbars.
         self.vbar.paint(scene, (p, ds.scale), (body, content_h + px(10.0), self.scroll_y));
-        if content_w > room {
-            let thickness = crate::scrollbar::Scrollbar::track_thickness(ds.scale);
+        let thickness = crate::scrollbar::Scrollbar::track_thickness(ds.scale);
+        // The columns' bar only where the rows leave it room (never under the table's edge).
+        if content_w > room && body.size.height >= thickness {
             let track =
                 Rect::new((cells.min_x(), body.max_y() - thickness), (room - thickness, thickness));
             let bar = self.hbar.get_or_insert_with(|| horizontal_bar(p));

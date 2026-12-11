@@ -210,7 +210,11 @@ impl<S: GridSource> DataGrid<S> {
             y = row.max_y();
             ds::divider((layer, &ds), (b.min_x(), b.max_x()), y);
         }
-        let bottom = Rect::new((b.min_x(), b.max_y() - px(BOTTOM_H)), (b.size.width, px(BOTTOM_H)));
+        // At the bottom, never above what's over it: in a view too short for all, it goes
+        // past the edge (cut) instead of over the filters, its faint band never showing
+        // them through it.
+        let bottom_top = (b.max_y() - px(BOTTOM_H)).max(y + ds.line());
+        let bottom = Rect::new((b.min_x(), bottom_top), (b.size.width, px(BOTTOM_H)));
         let area = Rect::new(
             (b.min_x(), y + ds.line()),
             (b.size.width, (bottom.min_y() - y - ds.line()).max(0.0)),

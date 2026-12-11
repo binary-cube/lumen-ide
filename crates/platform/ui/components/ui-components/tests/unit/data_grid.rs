@@ -535,6 +535,62 @@ fn the_toolbar_never_overlaps_and_puts_away_what_doesnt_fit() {
     assert!(g.collapsed_tools().contains(&Tool::Refresh));
 }
 
+/// Where the bottom bar's band was painted, `g` painted 1000 wide and `height` tall.
+fn bottom_band(g: &mut DataGrid<Fake>, text: &mut text_layout::TextSystem, height: f32) -> Rect {
+    let mut scene = render_api::Scene::default();
+    let (palette, icons) = (crate::Palette::dark(), icons::Icons::builtin());
+    g.paint(GridPaint {
+        bounds: Rect::new((0.0, 0.0), (1000.0, height)),
+        scale: 1.0,
+        text,
+        scene: &mut scene,
+        palette: &palette,
+        icons: &icons,
+    });
+    let band = palette.text.with_alpha(crate::ds::BAND_TINT);
+    let bands: Vec<Rect> = scene
+        .layers()
+        .iter()
+        .flat_map(|l| l.quads.iter())
+        .filter(|q| q.color == band && q.bounds.size.width == 1000.0)
+        .map(|q| q.bounds)
+        .filter(|r| (r.size.height - crate::data_grid::grid::BOTTOM_H).abs() < 0.5)
+        .collect();
+    assert_eq!(bands.len(), 1, "one bottom bar: {bands:?}");
+    bands[0]
+}
+
+#[test]
+fn the_bottom_bar_never_covers_the_filters_in_a_short_view() {
+    let mut text = text_layout::TextSystem::new();
+    let mut g = grid(1200, Some(100));
+    let filters = |g: &DataGrid<Fake>| {
+        g.hits.iter().filter(|(_, h)| *h == Hit::Where).map(|(r, _)| r.max_y()).fold(0.0, f32::max)
+    };
+    // Room for all: at the bottom.
+    assert_eq!(bottom_band(&mut g, &mut text, 600.0).max_y(), 600.0);
+    // Too short (the toolbar, the filters and the bar don't fit): under the filters, cut by
+    // the edge, never over them.
+    let band = bottom_band(&mut g, &mut text, 110.0);
+    let below = filters(&g);
+    assert!(below > 0.0, "the WHERE field painted");
+    assert!(band.min_y() >= below, "the bar {band:?} over the filters (to {below})");
+    // Room for the filters and part of the columns' header only: the header and the columns'
+    // bar stay in the table's area, over nothing of the bottom bar, its clicks there too.
+    for height in [150.0, 165.0, 180.0] {
+        let band = bottom_band(&mut g, &mut text, height);
+        let header = g.geometry.header;
+        assert!(header.max_y() <= band.min_y() + 0.5, "the header {header:?} over {band:?}");
+        if let Some(bar) = &g.hbar {
+            let track = bar.track_rect();
+            assert!(
+                track.max_y() <= band.min_y() + 0.5,
+                "the columns' bar {track:?} over {band:?}"
+            );
+        }
+    }
+}
+
 /// The ids of a menu's rows that can be run (greyed-out ones aside), as the app shows them.
 fn runnable(entries: &[ViewMenuEntry]) -> Vec<String> {
     entries
