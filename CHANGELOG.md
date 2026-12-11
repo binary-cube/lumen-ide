@@ -3,6 +3,14 @@
 What changed in each release of Lumen. The full notes of every release, with its downloads,
 are on the [releases page](https://github.com/binary-cube/lumen-ide/releases).
 
+## 1.0.0-beta.46 — 2026-12-11
+
+### Fixed
+
+- **Tables in a short tab** (a database's table over the bottom panel): the line with the
+  number of rows no longer covers the WHERE and ORDER BY fields, and the columns' header and
+  scrollbar no longer spill over it or onto the divider below the tab.
+
 ## 1.0.0-beta.45 — 2026-12-10
 
 ### New

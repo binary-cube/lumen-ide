@@ -9,7 +9,7 @@
   "description": "A fast, native, GPU-rendered code editor and IDE written in Rust, built from modules: PHP, JavaScript, TypeScript, HTML, CSS, SQL and more, with Git, SQL consoles, an HTTP client, a terminal and AI agents built in.",
   "url": "https://binary-cube.github.io/lumen-ide/",
   "downloadUrl": "https://github.com/binary-cube/lumen-ide/releases/latest",
-  "softwareVersion": "1.0.0-beta.45",
+  "softwareVersion": "1.0.0-beta.46",
   "license": "https://opensource.org/licenses/MIT",
   "image": "https://binary-cube.github.io/lumen-ide/og.png",
   "screenshot": "https://binary-cube.github.io/lumen-ide/screenshots/editor-dark.png",
