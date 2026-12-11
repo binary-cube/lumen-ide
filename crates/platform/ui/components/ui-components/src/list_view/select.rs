@@ -35,8 +35,8 @@ impl<K: Clone + Eq + Hash> ListView<K> {
         (p, mods): (Point, PressMods),
         (source, shape): (&S, &dyn Shape),
     ) -> Option<ListEvent<K>> {
-        // A press elsewhere gives up an edit.
-        self.cancel_edit();
+        // A press elsewhere leaves an edit (the name kept, as ↵ would).
+        self.leave_edit();
         let n = self.shown_in(p, shape)?;
         let kind = source.row(shape.source(n)).kind;
         let key = source.key(shape.source(n));

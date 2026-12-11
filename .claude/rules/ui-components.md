@@ -121,6 +121,12 @@ Menus are the app's (`ViewMenuEntry`), modals and overlays the app's frame
   search, a view's — is text there, never a shortcut of what's around it (an image's `b`);
   the app checks it once, for all (`Workbench::typing_in_field`), and a field says it's
   focused through `wants_text`. Only ⌘ / Ctrl shortcuts pass a field.
+- **One caret in the window** (asked 2026-12-10): a field draws its caret only while it has
+  the keys *and* its area has the keyboard (`ViewerPaint::focused`: `typing && ctx.focused`),
+  so a panel's search never blinks beside a terminal or an editor that has them; a row's name
+  typed in a tree takes the keys from its filter field. A name typed in place (a new row, a
+  rename) left by a click elsewhere, a drag or the keyboard going away is kept as ↵ would
+  (`ListView::take_left_edit`); only Esc gives it up, an empty one makes nothing.
 - **Every interaction is in the contract, not only the mouse**: a press and what follows
   it (drag, release: whoever took the press holds the pointer until it's let go), hover
   and the cursor, the wheel, the keys and the text typed (whoever has the focus), a

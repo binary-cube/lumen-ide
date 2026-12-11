@@ -132,7 +132,10 @@ impl Workbench {
                 self.paint_editor_popups(text, scene);
             }
         }
-        self.paint_viewer_and_find(text, scene, editor_focused);
+        // A tab's view has the keyboard only while its group is the current one and the
+        // editor has it (a window over the editor still leaves it its keys' target).
+        let view_focused = focused && self.focus == Focus::Editor;
+        self.paint_viewer_and_find(text, scene, (editor_focused, view_focused));
         self.paint_phases.mark("editor.viewer");
         self.saw_preview_scroll();
         self.paint_toolbar(text, scene);
@@ -202,7 +205,7 @@ impl Workbench {
         &mut self,
         text: &mut TextSystem,
         scene: &mut Scene,
-        editor_focused: bool,
+        (editor_focused, view_focused): (bool, bool),
     ) {
         self.paint_file_corner(text, scene);
         // A preview's bar shows the file's corner buttons too, after its own (the browsers).
@@ -219,7 +222,7 @@ impl Workbench {
             let text_area = tab.view.bounds();
             let rects = paint_viewer(
                 (v, &tab.doc, &extra),
-                ((corner_area, text_area), self.scale),
+                ((corner_area, text_area), (self.scale, view_focused)),
                 (
                     Painter { text, scene, palette, icons: &self.icons },
                     self.waker.as_ref().map(|w| Arc::clone(&w.0)),

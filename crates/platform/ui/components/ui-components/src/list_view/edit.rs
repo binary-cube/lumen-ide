@@ -1,8 +1,9 @@
 //! A row's label edited in its place (a rename): the list keeps the field (`ui_kit::TextInput`,
 //! the shared field's look) and draws it where the label was; while it's open the keys and
 //! the text typed are its, ↵ gives the name typed ([`ListEvent::Renamed`]: the owner checks
-//! it and does the rename), Esc, a press elsewhere, a drag or the keyboard going elsewhere
-//! give it up. A new row is named the same way ([`ListView::begin_new`]): an empty row with
+//! it and does the rename), Esc gives it up. A press elsewhere, a drag or the keyboard going
+//! elsewhere keep the name as ↵ would, for the owner to take ([`ListView::take_left_edit`]);
+//! an empty one is given up. A new row is named the same way ([`ListView::begin_new`]): an empty row with
 //! the field opens in its place — under its folder, the rows after it moved down by one —,
 //! ↵ gives the name typed ([`ListEvent::Created`]: the owner checks it and makes it). A name
 //! the owner refuses as it's typed shows its field's edge in the danger color
@@ -136,6 +137,39 @@ impl<K: Clone + Eq + Hash> ListView<K> {
         self.revealing_new = false;
     }
 
+    /// The edit finished as ↵ finishes it: the name typed (trimmed), the field closed.
+    /// `None`: nothing was edited.
+    pub fn finish_edit(&mut self) -> Option<ListEvent<K>> {
+        let name = self.field.take()?.text().trim().to_owned();
+        let edited = self.editing.take()?;
+        self.edit_error = false;
+        self.revealing_new = false;
+        Some(match edited {
+            Edited::Label(key) => ListEvent::Renamed { key, name },
+            Edited::New(NewItem { under, folder, .. }, _) => {
+                ListEvent::Created { under, name, folder }
+            }
+        })
+    }
+
+    /// The edit left by a press elsewhere, a drag or the keyboard going elsewhere: its name
+    /// kept as ↵ would ([`Self::take_left_edit`]), an empty one given up.
+    pub fn leave_edit(&mut self) {
+        let kept = self.finish_edit().filter(|event| match event {
+            ListEvent::Renamed { name, .. } | ListEvent::Created { name, .. } => !name.is_empty(),
+            _ => false,
+        });
+        if kept.is_some() {
+            self.left_edit = kept;
+        }
+    }
+
+    /// The name kept when the edit was left ([`Self::leave_edit`]), for its owner to check
+    /// and apply as it does ↵'s.
+    pub fn take_left_edit(&mut self) -> Option<ListEvent<K>> {
+        self.left_edit.take()
+    }
+
     /// Text typed while editing (its first line: a name has one). `false`: nothing edited.
     pub fn edit_text(&mut self, text: &str) -> bool {
         let Some(field) = self.field.as_mut() else { return false };
@@ -149,16 +183,7 @@ impl<K: Clone + Eq + Hash> ListView<K> {
         match key {
             ViewerKey::Escape => self.cancel_edit(),
             ViewerKey::Enter => {
-                let name = field.text().trim().to_owned();
-                let Some(edited) = self.editing.take() else { return EditKey::Ignored };
-                self.field = None;
-                self.edit_error = false;
-                return EditKey::Done(match edited {
-                    Edited::Label(key) => ListEvent::Renamed { key, name },
-                    Edited::New(NewItem { under, folder, .. }, _) => {
-                        ListEvent::Created { under, name, folder }
-                    }
-                });
+                return self.finish_edit().map_or(EditKey::Ignored, EditKey::Done);
             }
             ViewerKey::Backspace => field.backspace(false),
             ViewerKey::Delete => field.delete(),

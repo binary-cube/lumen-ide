@@ -81,6 +81,8 @@ impl RequestTree {
 
     /// The shared tree's field opened for `naming`, holding `field`.
     fn restart_naming(&mut self, naming: Naming, field: TextInput) {
+        // The name takes the keys from the search: one caret only.
+        self.typing = false;
         let list = match &naming {
             Naming::NewCollection { parent } => {
                 self.collapsed.remove(&collections::collapse_key(parent));

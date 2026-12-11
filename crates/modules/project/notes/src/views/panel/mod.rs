@@ -342,8 +342,10 @@ impl ToolPanel for NotesPanel {
         used
     }
 
+    /// The keyboard went elsewhere: a name being typed kept as ↵ would.
     fn focus_lost(&mut self) {
         self.tree.list_mut().focus_lost();
+        self.apply_left_edit();
     }
 
     fn takes_keys(&self) -> bool {
@@ -395,16 +397,19 @@ impl ToolPanel for NotesPanel {
 
     fn click(&mut self, p: Point) -> Option<ToolPanelAction> {
         let source = Source::bare(&self.items);
-        let event = self.tree.click(p, &source)?;
-        self.act((event, Opening::Provisional))
+        let event = self.tree.click(p, &source);
+        self.apply_left_edit();
+        self.act((event?, Opening::Provisional))
     }
 
     fn press(&mut self, p: Point, clicks: u32) -> Option<ToolPanelAction> {
         self.pressed_clicks = clicks;
         let source = Source::bare(&self.items);
+        // A press elsewhere keeps the name being typed, as ↵ would.
         if !self.tree.press(p, &source) {
-            self.tree.list_mut().cancel_edit();
+            self.tree.list_mut().leave_edit();
         }
+        self.apply_left_edit();
         self.follow();
         None
     }
@@ -417,12 +422,15 @@ impl ToolPanel for NotesPanel {
         let accepts = |from: &Line, into: &ui_components::list_view::DropInto<Line>| {
             live.as_ref().is_some_and(|l| act::accepts(&l.notes, (from, into)))
         };
-        self.tree.drag(p, &source, &accepts)
+        let moved = self.tree.drag(p, &source, &accepts);
+        self.apply_left_edit();
+        moved
     }
 
     fn release(&mut self) -> bool {
         let source = Source::bare(&self.items);
         let released = self.tree.release(&source);
+        self.apply_left_edit();
         let opening = Opening::of_clicks(std::mem::take(&mut self.pressed_clicks));
         if let Some(action) = released.event.and_then(|e| self.act((e, opening))) {
             self.action = Some(action);
@@ -466,6 +474,15 @@ impl ToolPanel for NotesPanel {
 }
 
 impl NotesPanel {
+    /// The name being typed when it was left (a press elsewhere, a drag, the keyboard gone):
+    /// applied as ↵ applies it.
+    fn apply_left_edit(&mut self) {
+        let Some(event) = self.tree.list_mut().take_left_edit() else { return };
+        if let Some(action) = self.act((event, Opening::Kept)) {
+            self.action = Some(action);
+        }
+    }
+
     /// A note or a folder named in its place, where something new goes.
     /// Its place: the folder a menu named, else beside the row chosen (in the folder it is,
     /// or into the folder chosen); the folder it goes into opened once it's made.

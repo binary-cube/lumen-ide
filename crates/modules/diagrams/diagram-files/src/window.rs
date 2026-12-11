@@ -252,6 +252,17 @@ impl DiagramsPanel {
     }
 }
 
+impl DiagramsPanel {
+    /// The name being typed when it was left (a press elsewhere, a drag, the keyboard gone):
+    /// applied as ↵ applies it.
+    fn apply_left_edit(&mut self) {
+        let Some(event) = self.tree.list_mut().take_left_edit() else { return };
+        if let Some(action) = self.act((event, Opening::Kept)) {
+            self.action = Some(action);
+        }
+    }
+}
+
 impl ToolPanel for DiagramsPanel {
     fn update(&mut self, _ctx: &PanelContext<'_>) {}
 
@@ -350,8 +361,10 @@ impl ToolPanel for DiagramsPanel {
         }
     }
 
+    /// The keyboard went elsewhere: a name being typed kept as ↵ would.
     fn focus_lost(&mut self) {
         self.tree.list_mut().focus_lost();
+        self.apply_left_edit();
     }
 
     /// Clicked into, it takes the keys (its rows move with the arrows).
@@ -422,19 +435,20 @@ impl ToolPanel for DiagramsPanel {
     /// A row clicked: a folder folds (and is where something new goes), a diagram opens.
     fn click(&mut self, p: Point) -> Option<ToolPanelAction> {
         let source = Entries::bare(&self.entries, self.generation);
-        let event = self.tree.click(p, &source)?;
-        self.act((event, Opening::Provisional))
+        let event = self.tree.click(p, &source);
+        self.apply_left_edit();
+        self.act((event?, Opening::Provisional))
     }
 
     /// A row (or the scrollbar): a click once released, a drag if it moves first.
     fn press(&mut self, p: Point, clicks: u32) -> Option<ToolPanelAction> {
         self.pressed_clicks = clicks;
         let source = Entries::bare(&self.entries, self.generation);
-        if self.tree.press(p, &source) {
-            return None;
+        // Below the rows: a name being typed kept as ↵ would, nothing else.
+        if !self.tree.press(p, &source) {
+            self.tree.list_mut().leave_edit();
         }
-        // Below the rows: an edit given up, nothing else.
-        self.tree.list_mut().cancel_edit();
+        self.apply_left_edit();
         None
     }
 
@@ -451,12 +465,15 @@ impl ToolPanel for DiagramsPanel {
             };
             into.is_some_and(|d| !d.starts_with(from) && from.parent() != Some(d.as_path()))
         };
-        self.tree.drag(p, &source, &accepts)
+        let moved = self.tree.drag(p, &source, &accepts);
+        self.apply_left_edit();
+        moved
     }
 
     fn release(&mut self) -> bool {
         let source = Entries::bare(&self.entries, self.generation);
         let released = self.tree.release(&source);
+        self.apply_left_edit();
         let opening = Opening::of_clicks(std::mem::take(&mut self.pressed_clicks));
         if let Some(action) = released.event.and_then(|e| self.act((e, opening))) {
             self.action = Some(action);

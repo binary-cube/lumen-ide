@@ -103,8 +103,8 @@ impl<K: Clone + Eq + Hash> ListView<K> {
         if self.dragging.is_none() && (p.x - pressed.x).abs().max((p.y - pressed.y).abs()) < start {
             return false;
         }
-        // A drag gives up an edit.
-        self.cancel_edit();
+        // A drag leaves an edit (the name kept, as ↵ would).
+        self.leave_edit();
         let (row, held_over) = match self.dragging.take() {
             Some(d) => (d.row, d.held_over),
             None => {

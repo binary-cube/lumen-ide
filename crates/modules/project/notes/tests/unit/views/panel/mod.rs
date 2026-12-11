@@ -112,6 +112,28 @@ fn a_folder_named_in_its_place_is_shown() {
     assert!(labels(&panel).contains(&"Archive".to_owned()), "{:?}", labels(&panel));
 }
 
+/// A folder's name left by a press elsewhere (below the rows) or the keyboard going away is
+/// kept, as ↵ keeps it.
+#[test]
+fn a_folder_named_then_left_is_made() {
+    let (mut panel, runner, _disk, _events) = panel();
+    let live = panel.live.clone().unwrap();
+    panel.header_action("new-folder");
+    panel.text_input("Archive");
+    panel.press(Point::new(50.0, 5000.0), 1);
+    panel.release();
+    assert!(!panel.wants_text(), "the field closed");
+    settle(&live, &runner);
+    panel.poll();
+    assert!(labels(&panel).contains(&"Archive".to_owned()), "{:?}", labels(&panel));
+    panel.header_action("new-folder");
+    panel.text_input("Drafts");
+    panel.focus_lost();
+    settle(&live, &runner);
+    panel.poll();
+    assert!(labels(&panel).contains(&"Drafts".to_owned()), "{:?}", labels(&panel));
+}
+
 #[test]
 fn what_s_made_into_a_folded_folder_opens_it() {
     let (mut panel, runner, _disk, _events) = panel();

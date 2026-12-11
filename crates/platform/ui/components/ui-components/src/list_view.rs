@@ -253,6 +253,9 @@ pub struct ListView<K> {
     /// label's place).
     editing: Option<edit::Edited<K>>,
     field: Option<ui_kit::TextInput>,
+    /// The name kept when the edit was left by a press elsewhere, a drag or the keyboard
+    /// going elsewhere, for its owner to apply ([`Self::take_left_edit`]).
+    left_edit: Option<ListEvent<K>>,
     /// The rows chosen besides the keys' one.
     select: select::Selection<K>,
     /// The row pressed (a click once released, a drag if it moves first), where, with what.
@@ -340,6 +343,7 @@ impl<K: Clone + Eq + Hash> ListView<K> {
             drop_target: None,
             editing: None,
             field: None,
+            left_edit: None,
             select: select::Selection::default(),
             pressed: None,
             dragging: None,
@@ -426,7 +430,7 @@ impl<K: Clone + Eq + Hash> ListView<K> {
     pub fn focus_lost(&mut self) {
         self.cursor.focus_lost();
         self.ahead.reset();
-        self.cancel_edit();
+        self.leave_edit();
     }
 
     /// The folder a row dragged now would go into, lit (`None`: none, or the top level).

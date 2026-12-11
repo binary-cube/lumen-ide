@@ -4,7 +4,9 @@
 //! it or jump to a name ([`Letters`]), Esc empties it and gives the keys back to the rows, a
 //! key the field doesn't use (↑ ↓ ↵) goes on to the rows; its editing commands (⌘A, ⌘X, ⌘Z,
 //! paste) are its own while it has the keys. While it has them the rows' chosen one is grey;
-//! an owner wanting the chosen row edged too turns on `ListLook::keys_edge`.
+//! an owner wanting the chosen row edged too turns on `ListLook::keys_edge`. A row's name
+//! being typed takes the keys from it (one caret only: the name's), and a press on the field
+//! leaves that name as ↵ would (`ListView::leave_edit`).
 
 use std::hash::Hash;
 
@@ -96,14 +98,24 @@ impl<K: Clone + Eq + Hash> TreeView<K> {
         self
     }
 
-    /// Its field has the keys (else the rows).
+    /// Its field has the keys (else the rows, or a row's name being typed).
     pub fn typing(&self) -> bool {
-        self.field.as_ref().is_some_and(FilterField::typing)
+        self.field.as_ref().is_some_and(FilterField::typing) && !self.list.is_editing()
+    }
+
+    /// The keys taken from the field (a row's name is typed now).
+    pub(crate) fn leave_field(&mut self) {
+        if let Some(filter) = self.field.as_mut().filter(|f| f.typing()) {
+            filter.set_typing(false);
+        }
     }
 
     /// Whether its area has the keyboard, as the app says it at each paint: its rows' while
     /// its field doesn't have them.
     pub fn follow_focus(&mut self, focused: bool) {
+        if self.list.is_editing() {
+            self.leave_field();
+        }
         self.focused = focused;
         let typing = self.typing();
         self.list.cursor_mut().follow_focus(focused && !typing);
@@ -124,7 +136,7 @@ impl<K: Clone + Eq + Hash> TreeView<K> {
             (bounds.min_x() + inset, bounds.min_y() + inset),
             ((bounds.size.width - 2.0 * inset).max(0.0), height),
         );
-        let typing = filter.typing() && focused;
+        let typing = filter.typing() && focused && !self.list.is_editing();
         let ScenePen { scene, text, icons, .. } = pen.lend();
         let layer = scene.push_layer(Some(bounds));
         filter.field.paint(
@@ -160,6 +172,8 @@ impl<K: Clone + Eq + Hash> TreeView<K> {
             filter.set_typing(false);
             return false;
         }
+        // A row's name being typed is left as ↵ would leave it.
+        self.list.leave_edit();
         self.list.cursor_mut().focus_lost();
         self.follow_field();
         true
@@ -190,6 +204,9 @@ impl<K: Clone + Eq + Hash> TreeView<K> {
 
     /// Text typed while the field has the keys. `false`: not its.
     pub fn text_input(&mut self, text: &str) -> bool {
+        if self.list.is_editing() {
+            return false;
+        }
         let Some(filter) = self.field.as_mut().filter(|f| f.typing()) else { return false };
         let taken = filter.with_controls(|c, parts| c.text(parts, text)).is_some();
         self.follow_field();
@@ -219,6 +236,9 @@ impl<K: Clone + Eq + Hash> TreeView<K> {
     /// A key for the field (see the module's doc): `true` if it took it; `false` — the rows'
     /// (`TreeView::key`).
     pub fn field_key(&mut self, key: ViewerKey, reach: KeyReach) -> bool {
+        if self.list.is_editing() {
+            return false;
+        }
         let Some(filter) = self.field.as_mut() else { return false };
         if let Some(to_field) = crate::row_keys::tab_between(key, filter.typing()) {
             filter.set_typing(to_field);
@@ -252,6 +272,9 @@ impl<K: Clone + Eq + Hash> TreeView<K> {
     /// An editing command (⌘A, ⌘X, ⌘Z, paste) while the field has the keys. `false`: not
     /// its.
     pub fn field_command(&mut self, id: &str) -> bool {
+        if self.list.is_editing() {
+            return false;
+        }
         let Some(filter) = self.field.as_mut().filter(|f| f.typing()) else { return false };
         if !ui_kit::is_edit_command(id) {
             return false;
@@ -275,7 +298,7 @@ impl<K: Clone + Eq + Hash> TreeView<K> {
 
     /// What's selected in the field while it has the keys (for copy).
     pub fn selected_text(&self) -> Option<String> {
-        let filter = self.field.as_ref().filter(|f| f.typing())?;
+        let filter = self.field.as_ref().filter(|f| f.typing() && !self.list.is_editing())?;
         Control::selected_text(&filter.field)
     }
 

@@ -334,7 +334,8 @@ impl Studio {
         };
         if let Some(r) = place {
             self.hits.push((r, Hit::Search));
-            let focused = self.editing_query();
+            // Its caret only while the view has the keyboard: one caret in the window.
+            let focused = self.editing_query() && ctx.focused;
             self.query.paint(
                 &mut Pen { layer, text, icons, ds: &ds },
                 (r, focused),

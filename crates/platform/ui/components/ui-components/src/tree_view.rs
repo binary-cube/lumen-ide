@@ -237,6 +237,7 @@ impl<K: Clone + Eq + Hash> TreeView<K> {
             self.set_folded(under, false);
             self.sudden = true;
         }
+        self.leave_field();
         self.list.begin_new(item);
     }
 

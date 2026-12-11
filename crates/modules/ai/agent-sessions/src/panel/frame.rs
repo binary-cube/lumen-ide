@@ -14,7 +14,8 @@ impl SessionsPanel {
     /// the keys).
     fn paint_search(&mut self, ctx: &mut ViewerPaint<'_>, ds: &Ctx<'_>) {
         let layer = ctx.scene.push_layer(Some(ctx.bounds));
-        let typing = self.typing();
+        // Its caret only while the panel has the keyboard: one caret in the window.
+        let typing = self.typing() && ctx.focused;
         let placeholder = t("agents.search");
         self.query.paint(
             &mut Pen { layer, text: ctx.text, icons: ctx.icons, ds },

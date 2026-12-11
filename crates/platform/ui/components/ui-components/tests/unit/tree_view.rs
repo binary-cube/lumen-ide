@@ -402,6 +402,78 @@ fn a_new_node_is_named_under_its_folder() {
     assert_eq!(main, Some(56.0), "the row gone, main.rs back");
 }
 
+/// A name being typed is kept as ↵ would keep it when it's left — a click on another row, a
+/// press on the filter field, the keyboard going elsewhere — for its owner to take; an empty
+/// one is given up, and Esc still gives it up.
+#[test]
+fn a_name_left_by_a_click_elsewhere_is_kept() {
+    let source = nodes();
+    let mut tree = TreeView::<u32>::default().with_filter(Filter::default());
+    paint(&mut tree, &source, 400.0);
+    let row = |n: f32| Point::new(100.0, 52.0 + n * 28.0);
+    // A click on another row.
+    let item = NewItem { under: None, folder: true, icon: RowIcon::None, hint: String::new() };
+    tree.begin_new(item.clone());
+    assert!(tree.list_mut().edit_text("docs"));
+    paint(&mut tree, &source, 400.0);
+    tree.press(row(5.0), &source);
+    tree.release(&source);
+    assert!(!tree.list().is_editing());
+    let created = ListEvent::Created { under: None, name: "docs".into(), folder: true };
+    assert_eq!(tree.list_mut().take_left_edit(), Some(created), "kept as ↵");
+    assert_eq!(tree.list_mut().take_left_edit(), None, "taken once");
+    // A press on the filter field.
+    tree.list_mut().begin_edit(4, "lib.rs");
+    assert!(tree.list_mut().edit_text("core.rs"));
+    tree.press(Point::new(100.0, 20.0), &source);
+    assert!(tree.typing(), "the field has the keys");
+    let renamed = ListEvent::Renamed { key: 4, name: "core.rs".into() };
+    assert_eq!(tree.list_mut().take_left_edit(), Some(renamed));
+    // The keyboard gone elsewhere, the name empty: given up.
+    tree.begin_new(item.clone());
+    tree.list_mut().focus_lost();
+    assert!(!tree.list().is_editing());
+    assert_eq!(tree.list_mut().take_left_edit(), None, "nothing typed: nothing made");
+    // Esc: given up.
+    tree.begin_new(item);
+    assert!(tree.list_mut().edit_text("docs"));
+    assert_eq!(tree.list_mut().edit_key(ViewerKey::Escape), EditKey::Taken);
+    tree.list_mut().focus_lost();
+    assert_eq!(tree.list_mut().take_left_edit(), None);
+}
+
+/// One caret only: a row's name begun while the filter field had the keys takes them from
+/// it, so the field neither shows its caret nor takes letters, keys or commands.
+#[test]
+fn a_name_typed_takes_the_keys_from_the_filter() {
+    let source = nodes();
+    let filter = Filter { letters: Letters::Filter, ..Filter::default() };
+    let mut tree = TreeView::<u32>::default().with_filter(filter);
+    tree.follow_focus(true);
+    paint(&mut tree, &source, 400.0);
+    assert!(tree.text_on_rows("s", &source));
+    assert!(tree.typing());
+    tree.begin_new(NewItem {
+        under: None,
+        folder: false,
+        icon: RowIcon::None,
+        hint: String::new(),
+    });
+    assert!(!tree.typing(), "the name has the keys");
+    assert!(!tree.text_input("x"), "letters: the name's");
+    assert!(!tree.field_key(ViewerKey::Left, KeyReach::default()));
+    assert!(!tree.field_command("select_all"));
+    assert_eq!(tree.filter(), "s", "the search unchanged");
+    // A rename begun from the list: the same.
+    tree.list_mut().cancel_edit();
+    assert!(tree.text_on_rows("r", &source));
+    tree.list_mut().begin_edit(5, "README.md");
+    assert!(!tree.typing());
+    tree.follow_focus(true);
+    tree.list_mut().cancel_edit();
+    assert!(!tree.typing(), "the rows have the keys after it");
+}
+
 /// Two lists under their titles, the second with a note: (key, depth, kind) — the first
 /// list's folder (1, holding 2) and a leaf (3), the second's note. The folds are the
 /// source's: folder 1 is open while `open`.

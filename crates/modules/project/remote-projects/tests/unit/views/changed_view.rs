@@ -9,12 +9,10 @@ fn paint_search(view: &mut ChangedFiles) {
     let ctx = Ctx::new(&palette, 1.0);
     let mut layer = render_api::Layer::default();
     let mut text = text_layout::TextSystem::new();
-    view.paint_search(&mut Pen {
-        layer: &mut layer,
-        text: &mut text,
-        icons: &icons::Icons::builtin(),
-        ds: &ctx,
-    });
+    view.paint_search(
+        &mut Pen { layer: &mut layer, text: &mut text, icons: &icons::Icons::builtin(), ds: &ctx },
+        true,
+    );
 }
 
 fn file(path: &str, modified: i64) -> RecentFile {

@@ -576,10 +576,11 @@ fn is_view_of(t: &Tab, extension: &str) -> bool {
 }
 
 /// The tab's viewer (image, preview) and, for previews, the Editor / Split / Preview
-/// switcher in the top-right corner.
+/// switcher in the top-right corner. `focused`: its group is the current one and the editor
+/// has the keyboard (else a terminal's cursor, a field's caret are drawn as without it).
 pub(super) fn paint_viewer(
     (v, doc, extra): (&mut TabViewer, &Document, &[ui_workbench::corner_bar::CornerButton]),
-    ((area, text_area), scale): ((Rect, Rect), f32),
+    ((area, text_area), (scale, focused)): ((Rect, Rect), (f32, bool)),
     (painter, waker): (ui_workbench::Painter<'_>, Option<Arc<dyn Fn() + Send + Sync>>),
 ) -> Vec<Rect> {
     let ui_workbench::Painter { text, scene, palette, icons } = painter;
@@ -612,7 +613,7 @@ pub(super) fn paint_viewer(
                 scene,
                 palette,
                 icons,
-                focused: true,
+                focused,
                 waker,
             });
         }

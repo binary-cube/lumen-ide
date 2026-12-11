@@ -221,7 +221,8 @@ impl ProfileView {
         let fr = Rect::new((x, mid - h / 2.0), (filter_w, h));
         if filter_w > icon_w {
             let placeholder = i18n::t("profile.view.filter");
-            let field = (fr, self.typing);
+            // Its caret only while the view has the keyboard.
+            let field = (fr, self.typing && ctx.focused);
             self.filter.paint(
                 &mut Pen { layer, text: ctx.text, icons: ctx.icons, ds: &ds },
                 field,

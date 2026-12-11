@@ -935,3 +935,43 @@ fn a_link_opened_on_the_release_reaches_the_app() {
     wb.take_viewer_action(&mut TextSystem::new());
     assert!(matches!(wb.take_request(), Some(MouseResult::Open(p)) if p == target));
 }
+
+/// A view that keeps whether it was last drawn with the keyboard.
+struct Keyed(Arc<std::sync::atomic::AtomicBool>);
+
+impl ui_workbench::Viewer for Keyed {
+    fn paint(&mut self, p: ui_workbench::ViewerPaint<'_>) {
+        self.0.store(p.focused, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+/// A tab's view is drawn with the keyboard only while the editor has it: the focus in a side
+/// or a bottom panel draws it without (a terminal's cursor, a field's caret: one caret in the
+/// window), and back in the editor, with it again.
+#[test]
+fn a_tab_s_view_has_the_keyboard_only_while_the_editor_has_it() {
+    let mut wb = workbench();
+    let keyed = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let mut doc = Document::new("");
+    doc.mark_saved(PathBuf::from("/virtual/keyed"));
+    let mut tab = Tab::new((doc, LanguageId::PLAIN_TEXT), (wb.code_font.clone(), None));
+    tab.viewer = Some(TabViewer::new(
+        Box::new(Keyed(Arc::clone(&keyed))),
+        ("test", ui_workbench::ViewerKind::Replace),
+        ViewMode::Preview,
+    ));
+    wb.push_tab(tab);
+    let has_keys = || keyed.load(std::sync::atomic::Ordering::SeqCst);
+    wb.focus = Focus::Editor;
+    paint(&mut wb);
+    assert!(has_keys(), "the editor has the keyboard");
+    wb.focus = Focus::Panel;
+    paint(&mut wb);
+    assert!(!has_keys(), "the bottom panel has it");
+    wb.focus = Focus::Side(ui_workbench::Dock::Left);
+    paint(&mut wb);
+    assert!(!has_keys(), "a side panel has it");
+    wb.focus = Focus::Editor;
+    paint(&mut wb);
+    assert!(has_keys(), "back in the editor");
+}

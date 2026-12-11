@@ -6,11 +6,12 @@ use ui_components::ds::ScenePen;
 
 impl ChangedFiles {
     /// The search and the span's choices above the list (on one line when there's room,
-    /// else the search on its own above them), how many on the right. Returns its height.
+    /// else the search on its own above them), how many on the right (`focused`: the view
+    /// has the keyboard). Returns its height.
     pub(super) fn paint_header(
         &mut self,
         pen: &mut ui_components::ds::Pen<'_, '_>,
-        b: Rect,
+        (b, focused): (Rect, bool),
     ) -> f32 {
         let (layer, text, icons, ds) = (&mut *pen.layer, &mut *pen.text, pen.icons, &pen.ds);
         let p = ds.palette;
@@ -35,7 +36,7 @@ impl ChangedFiles {
         let first_mid = b.min_y() + line_h / 2.0;
         let h = px(28.0);
         self.field = Rect::new((b.min_x() + px(16.0), (first_mid - h / 2.0).round()), (field_w, h));
-        self.paint_search(&mut Pen { layer, text, icons, ds });
+        self.paint_search(&mut Pen { layer, text, icons, ds }, focused);
         let (mut x, mid) = if one_line {
             (self.field.max_x() + px(12.0), first_mid)
         } else {
@@ -86,10 +87,10 @@ impl ChangedFiles {
     }
 
     /// The search field in `self.field`: the app's (pill, magnifier, what's typed, its ×;
-    /// the caret while it has the keys).
-    pub(super) fn paint_search(&mut self, pen: &mut Pen<'_, '_>) {
+    /// the caret while it has the keys and the view the keyboard: one caret in the window).
+    pub(super) fn paint_search(&mut self, pen: &mut Pen<'_, '_>, focused: bool) {
         let Pen { layer, text, icons, ds } = pen.lend();
-        let typing = self.typing();
+        let typing = self.typing() && focused;
         let placeholder = t("remote.changed_search");
         self.query.paint(&mut Pen { layer, text, icons, ds }, (self.field, typing), &placeholder);
     }
@@ -265,7 +266,7 @@ impl ChangedFiles {
         };
         self.make_list(span_rows);
         let mut pen = ui_components::ds::Pen { layer, text: ctx.text, icons: ctx.icons, ds: &ds };
-        let header_h = self.paint_header(&mut pen, b);
+        let header_h = self.paint_header(&mut pen, (b, ctx.focused));
         ds::divider_card((layer, &ds), (b.min_x(), b.max_x()), b.min_y() + header_h);
         self.list =
             Rect::new((b.min_x(), b.min_y() + header_h), (b.size.width, b.size.height - header_h));
