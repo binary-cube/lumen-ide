@@ -3,6 +3,15 @@
 What changed in each release of Lumen. The full notes of every release, with its downloads,
 are on the [releases page](https://github.com/binary-cube/lumen-ide/releases).
 
+## 1.0.0-beta.47 — 2026-12-11
+
+### Fixed
+
+- **A table cell's large editor** (a long value, JSON): its text scrolls with the wheel and
+  its scrollbar, can be selected with the mouse (a drag, a double click on a word), and a
+  right-click on it offers Cut, Copy, Paste and Select All. A right-click no longer opens
+  the table's own menu under it, and a JSON value is colored as JSON.
+
 ## 1.0.0-beta.46 — 2026-12-11
 
 ### Fixed
