@@ -20,7 +20,13 @@ fn found_here() {
     let found = browsers::ordered(finder().installed());
     let took = started.elapsed();
     for b in &found {
-        println!("{}{} ({})", if b.default { "* " } else { "  " }, b.name, b.id);
+        let icon = finder().picture(b).map(|p| p.side);
+        println!("{}{} ({}) icon {icon:?}", if b.default { "* " } else { "  " }, b.name, b.id);
+        // Kept to be looked at, where asked.
+        if let (Some(dir), Some(p)) = (std::env::var_os("ICONS_TO"), finder().picture(b)) {
+            let file = Path::new(&dir).join(format!("{}-{}.rgba", b.id, p.side));
+            std::fs::write(file, p.rgba).expect("written");
+        }
     }
     println!("{} browsers in {took:?}, stamp {}", found.len(), finder().stamp());
 }

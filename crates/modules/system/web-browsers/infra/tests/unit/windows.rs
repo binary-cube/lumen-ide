@@ -37,3 +37,20 @@ fn the_registered_browsers_and_the_default_are_found() {
 fn an_empty_registry_finds_none() {
     assert!(RegistryFinder::new(Table(Vec::new())).installed().is_empty());
 }
+
+/// Looked at by hand: the icons of the programs in `PROGRAMS` (`:` between them), written to
+/// `ICONS_TO`.
+#[test]
+#[ignore = "reads programs given: PROGRAMS=… ICONS_TO=… cargo test -p browsers-system programs_icons -- --ignored --nocapture"]
+fn programs_icons() {
+    let programs = std::env::var("PROGRAMS").unwrap_or_default();
+    for path in programs.split(':').map(std::path::Path::new) {
+        let icon = icon_of(path);
+        println!("{}: {:?}", path.display(), icon.as_ref().map(|p| p.side));
+        if let (Some(dir), Some(p)) = (std::env::var_os("ICONS_TO"), icon) {
+            let name = path.file_name().unwrap_or_default().to_string_lossy();
+            let file = std::path::Path::new(&dir).join(format!("{name}-{}.rgba", p.side));
+            std::fs::write(file, p.rgba).expect("written");
+        }
+    }
+}

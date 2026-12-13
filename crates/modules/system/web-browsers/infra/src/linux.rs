@@ -5,6 +5,7 @@
 
 use std::path::{Path, PathBuf};
 
+use browsers::picture::Picture;
 use browsers::{Browser, BrowserFinder, Program, desktop};
 
 /// The most desktop entries read in one folder (a folder past it is read that far).
@@ -91,6 +92,22 @@ impl BrowserFinder for DesktopFinder {
             }
         }
         found
+    }
+
+    /// The icon its entry names, from the first folder having it (the best size first).
+    fn picture(&self, browser: &Browser) -> Option<Picture> {
+        let entry = self.applications().find_map(|folder| {
+            let (_, path) = entries(&folder).into_iter().find(|(id, _)| *id == browser.id)?;
+            read_entry(&path)
+        })?;
+        let files = entry.icon_files();
+        // An absolute file stays itself joined to any folder.
+        let places = files.iter().flat_map(|file| self.data.iter().map(move |d| d.join(file)));
+        places.filter(|path| path.is_file()).find_map(|path| {
+            // An SVG has its own size: drawn large enough, as wide as the rest at most.
+            let drawn = image_decode::load_untrusted_for_width(&path, crate::ICON_SIDE, 8.0);
+            crate::picture_of(&drawn.ok()?)
+        })
     }
 
     fn stamp(&self) -> u64 {

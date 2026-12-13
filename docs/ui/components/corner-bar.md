@@ -8,9 +8,14 @@ file's text (a page's **Preview**, given by a `FileCornerContribution`).
 
 - The popover's surface (`popup_background` at 94%), rounded (8 px), with the popover's
   border; 22 px from the right edge, 10 px from the top.
+- In a short area it never reaches under its edge: it moves up (2 px from the top at least),
+  then its buttons get shorter (16 px at least); with less room it isn't drawn.
 - Its buttons are the shared ghost buttons (`ds::button`, `ButtonKind::Ghost`, neutral at
   rest), large and 24 px high, side by side, 3 px of room around them. The one that's **on**
   (the mode chosen) is lit.
+- An icon that is a **picture** (`icons::Pictures`: what a module found at run time, an
+  installed browser's own icon) keeps its colors and is drawn a little larger (17 px), never
+  redrawn in the interface's icon style.
 
 ## Use
 

@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 
 use workbench_model::{ActionContext, ListedRow, MenuList, WorkbenchHost};
 
+use crate::application::Shown;
 use crate::{PAGES, Shared};
 
 /// What parts a row's argument: the browser's id (empty: the default), then the page.
@@ -35,23 +36,23 @@ impl MenuList for OpenIn {
 
 /// The rows for `page` given the browsers `listed`: each one, the default marked; and the
 /// system's default by its own way first while it isn't among them (not known yet).
-fn rows_for(listed: &[browsers::Browser], page: &str) -> Vec<ListedRow> {
+fn rows_for(listed: &[Shown], page: &str) -> Vec<ListedRow> {
     let mut rows = Vec::new();
-    if !listed.iter().any(|b| b.default) {
+    if !listed.iter().any(|b| b.browser.default) {
         rows.push(ListedRow {
             label: i18n::t("web_browsers.default"),
             argument: format!("{APART}{page}"),
             icon: None,
         });
     }
-    for browser in listed {
+    for Shown { browser, icon } in listed {
         let label = if browser.default {
             i18n::tr!("web_browsers.is_default", name = browser.name.as_str())
         } else {
             browser.name.clone()
         };
-        let icon = browsers::icons::icon_for(&browser.id, &browser.name);
-        rows.push(ListedRow { label, argument: format!("{}{APART}{page}", browser.id), icon });
+        let argument = format!("{}{APART}{page}", browser.id);
+        rows.push(ListedRow { label, argument, icon: *icon });
     }
     rows
 }

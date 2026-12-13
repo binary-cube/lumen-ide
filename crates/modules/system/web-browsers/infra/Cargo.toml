@@ -11,15 +11,17 @@ doctest = false
 
 [dependencies]
 browsers.workspace = true
+# An icon's file decoded (PNG, SVG, ICO): Linux's, a Windows program's.
+image-decode.workspace = true
 kernel.workspace = true
 process.workspace = true
 tracing.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSURL", "NSArray", "NSBundle"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSURL", "NSArray", "NSBundle", "NSGeometry"] }
 # Links AppKit, whose NSWorkspace answers which applications open a web link.
-objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSWorkspace"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSWorkspace", "NSImage", "NSImageRep", "NSBitmapImageRep", "NSGraphics", "NSGraphicsContext", "objc2-core-foundation"] }
 
 [lints]
 workspace = true

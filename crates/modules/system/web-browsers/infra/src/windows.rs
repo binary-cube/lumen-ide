@@ -3,6 +3,7 @@
 //! the `https` link's chosen program id opens with. The registry is read through a port
 //! ([`Registry`]: `reg query` on Windows), so this is compiled and tested everywhere.
 
+use browsers::picture::Picture;
 use browsers::{Browser, BrowserFinder, Program, registry};
 
 /// Where browsers register themselves.
@@ -81,6 +82,26 @@ impl<R: Registry> BrowserFinder for RegistryFinder<R> {
             })
             .collect()
     }
+
+    /// The icon in its program's file.
+    fn picture(&self, browser: &Browser) -> Option<Picture> {
+        let Program::Command(command) = &browser.program else { return None };
+        icon_of(std::path::Path::new(&browsers::command::program_of(command)?))
+    }
+}
+
+/// The largest program read for its icon (bytes): a browser's is a few megabytes (the rest of
+/// it is beside).
+const LARGEST_PROGRAM: u64 = 64 << 20;
+
+/// The icon of the program at `path`, as the system shows it.
+pub(crate) fn icon_of(path: &std::path::Path) -> Option<Picture> {
+    let about = std::fs::metadata(path).ok()?;
+    if !about.is_file() || about.len() > LARGEST_PROGRAM {
+        return None;
+    }
+    let image = browsers::executable::icon(&std::fs::read(path).ok()?)?;
+    crate::picture_of(&image_decode::decode_fitting(&image, crate::ICON_SIDE).ok()?)
 }
 
 #[cfg(test)]

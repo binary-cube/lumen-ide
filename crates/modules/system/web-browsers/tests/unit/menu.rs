@@ -1,12 +1,13 @@
 use super::*;
 
-fn browser(id: &str, default: bool) -> browsers::Browser {
-    browsers::Browser {
+fn browser(id: &str, default: bool) -> Shown {
+    let browser = browsers::Browser {
         id: id.into(),
         name: id.to_uppercase(),
         program: browsers::Program::Command(id.into()),
         default,
-    }
+    };
+    Shown { icon: browsers::icons::icon_for(id, id), browser }
 }
 
 /// While the browsers aren't known: the system's default alone. Known, with the default among

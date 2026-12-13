@@ -2,4 +2,4 @@
 
 mod known;
 
-pub use known::Known;
+pub use known::{Known, Shown};

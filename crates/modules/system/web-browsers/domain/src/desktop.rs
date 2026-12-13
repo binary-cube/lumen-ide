@@ -13,6 +13,10 @@ pub struct DesktopEntry {
     pub exec: String,
     /// `MimeType`: what it opens.
     pub mime: Vec<String>,
+    /// `Icon`: its icon's name in the icon themes, or its file.
+    pub icon: String,
+    /// `Categories`: what it's filed under.
+    pub categories: Vec<String>,
     /// `Type` is `Application`.
     pub application: bool,
     /// `NoDisplay` or `Hidden`: not one to show.
@@ -20,12 +24,36 @@ pub struct DesktopEntry {
 }
 
 impl DesktopEntry {
-    /// It's a browser to offer: an application shown, with a command, opening web links.
+    /// It's a browser to offer: an application shown, with a command, opening web links, filed
+    /// under the browsers when it says what it is (a terminal or a mail reader taking links
+    /// isn't one).
     pub fn is_browser(&self) -> bool {
         self.application
             && !self.hidden
             && !self.exec.is_empty()
             && self.mime.iter().any(|m| SCHEMES.contains(&m.as_str()))
+            && (self.categories.is_empty() || self.categories.iter().any(|c| c == "WebBrowser"))
+    }
+
+    /// Its icon's files, the best first: absolute, or under a data folder (`share`) — in the
+    /// theme every application puts its own in, then the old folder for them.
+    pub fn icon_files(&self) -> Vec<String> {
+        let icon = self.icon.as_str();
+        if icon.starts_with('/') {
+            return vec![icon.to_owned()];
+        }
+        if icon.is_empty() || icon.contains(['/', '\\']) {
+            return Vec::new();
+        }
+        // An old entry may name it with its extension.
+        let name = [".png", ".svg", ".xpm"].iter().find_map(|e| icon.strip_suffix(e));
+        let name = name.unwrap_or(icon);
+        let sized = |side: u32| format!("icons/hicolor/{side}x{side}/apps/{name}.png");
+        let mut files: Vec<String> = [128, 256, 96, 512, 64].map(sized).to_vec();
+        files.push(format!("icons/hicolor/scalable/apps/{name}.svg"));
+        files.extend([48, 32].map(sized));
+        files.extend(["png", "svg"].map(|e| format!("pixmaps/{name}.{e}")));
+        files
     }
 }
 
@@ -49,16 +77,20 @@ pub fn parse(text: &str) -> Option<DesktopEntry> {
         match key.trim() {
             "Name" => entry.name = value.to_owned(),
             "Exec" => entry.exec = value.to_owned(),
-            "MimeType" => {
-                entry.mime =
-                    value.split(';').filter(|m| !m.is_empty()).map(str::to_owned).collect();
-            }
+            "MimeType" => entry.mime = listed(value),
+            "Icon" => entry.icon = value.to_owned(),
+            "Categories" => entry.categories = listed(value),
             "Type" => entry.application = value == "Application",
             "NoDisplay" | "Hidden" => entry.hidden |= value == "true",
             _ => {}
         }
     }
     found.then_some(entry)
+}
+
+/// A list's values (`a;b;`).
+fn listed(value: &str) -> Vec<String> {
+    value.split(';').filter(|v| !v.is_empty()).map(str::to_owned).collect()
 }
 
 /// The default browser's desktop entry named by a `mimeapps.list` (its `[Default

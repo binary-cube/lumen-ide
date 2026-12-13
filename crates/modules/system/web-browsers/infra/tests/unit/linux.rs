@@ -38,3 +38,35 @@ fn the_browsers_and_the_default_are_found() {
     assert_eq!(found[1].program, Program::Command("/opt/User One %u".into()));
     assert_ne!(finder.stamp(), 0);
 }
+
+/// A browser's own icon: the one its entry names, the best size in any data folder; none
+/// there, none.
+#[test]
+fn a_browser_s_icon_is_the_one_its_entry_names() {
+    let scratch = kernel::Scratch::new("browsers-linux-icons");
+    let (user, system) = (scratch.path().join("user"), scratch.path().join("system"));
+    let write = |path: PathBuf, bytes: &[u8]| {
+        std::fs::create_dir_all(path.parent().expect("a folder")).expect("folder made");
+        std::fs::write(path, bytes).expect("written");
+    };
+    let png = |side: u32, color: [u8; 4]| {
+        let pixels = color.repeat((side * side) as usize);
+        image_decode::encode_png(side, side, pixels).expect("a picture")
+    };
+    let named = |icon: &str| format!("{}Icon={icon}\n", entry("One", true));
+    write(system.join("applications/one.desktop"), named("one").as_bytes());
+    write(system.join("applications/two.desktop"), named("two").as_bytes());
+    write(system.join("applications/three.desktop"), named("three").as_bytes());
+    write(user.join("icons/hicolor/48x48/apps/one.png"), &png(48, [255, 0, 0, 255]));
+    write(system.join("icons/hicolor/128x128/apps/one.png"), &png(128, [0, 0, 255, 255]));
+    let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect width="16" height="16" fill="#00ff00"/></svg>"##;
+    write(system.join("icons/hicolor/scalable/apps/two.svg"), svg.as_bytes());
+    let finder = DesktopFinder { data: vec![user, system], config: Vec::new() };
+    let found = browsers::ordered(finder.installed());
+    let of = |id: &str| finder.picture(found.iter().find(|b| b.id == id).expect("found"));
+    let one = of("one.desktop").expect("its icon");
+    assert_eq!((one.side, &one.rgba[..4]), (128, &[0, 0, 255, 255][..]), "the best size");
+    let two = of("two.desktop").expect("a drawing");
+    assert_eq!((two.side, &two.rgba[..4]), (128, &[0, 255, 0, 255][..]), "drawn large");
+    assert!(of("three.desktop").is_none());
+}

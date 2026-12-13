@@ -7,9 +7,12 @@
 //!
 //! A browser's program is never shown nor logged: only its name is the user's to see.
 
+pub mod bundle;
 pub mod command;
 pub mod desktop;
+pub mod executable;
 pub mod icons;
+pub mod picture;
 pub mod registry;
 
 use std::path::{Path, PathBuf};
@@ -42,6 +45,13 @@ pub enum Program {
 pub trait BrowserFinder: Send + Sync {
     /// The browsers found, in any order ([`ordered`] sorts them).
     fn installed(&self) -> Vec<Browser>;
+
+    /// `browser`'s own icon, as the system shows it (`None`: the system doesn't give one here:
+    /// our mark for it is shown).
+    fn picture(&self, browser: &Browser) -> Option<picture::Picture> {
+        let _ = browser;
+        None
+    }
 
     /// What the list depends on, as a number that changes when it may have changed (the
     /// places applications are installed, the default's setting): a list made for the same

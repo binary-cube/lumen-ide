@@ -35,6 +35,12 @@ fn what_isn_t_a_browser_is_left_out() {
     assert!(!parse(&hidden).expect("an entry").is_browser());
     let link = BROWSER.replace("Type=Application", "Type=Link");
     assert!(!parse(&link).expect("an entry").is_browser());
+    let filed = |under: &str| {
+        let text = BROWSER.replace("Version=1.0", &format!("Categories={under}"));
+        parse(&text).expect("an entry").is_browser()
+    };
+    assert!(filed("Network;WebBrowser;"));
+    assert!(!filed("System;TerminalEmulator;"), "a terminal taking links");
     assert_eq!(parse("[Something Else]\nName=x"), None);
 }
 
@@ -55,4 +61,18 @@ x-scheme-handler/https=web-browser.desktop;second.desktop;
     let http_only = "[Default Applications]\nx-scheme-handler/http=old.desktop\n";
     assert_eq!(default_browser(http_only).as_deref(), Some("old.desktop"));
     assert_eq!(default_browser("[Default Applications]\ntext/html=viewer.desktop\n"), None);
+}
+
+/// An icon's files: the one named, else by its name in the applications' theme, then in the old
+/// folder; a name that would leave the folders gives none.
+#[test]
+fn an_icon_s_files_are_listed_the_best_first() {
+    let files = |icon: &str| DesktopEntry { icon: icon.into(), ..Default::default() }.icon_files();
+    assert_eq!(files("/opt/browser/icon.png"), ["/opt/browser/icon.png"]);
+    let named = files("web-browser");
+    assert_eq!(named[0], "icons/hicolor/128x128/apps/web-browser.png");
+    assert!(named.contains(&"icons/hicolor/scalable/apps/web-browser.svg".to_owned()));
+    assert_eq!(named.last().map(String::as_str), Some("pixmaps/web-browser.svg"));
+    assert_eq!(files("web-browser.png"), named, "its extension aside");
+    assert!(files("").is_empty() && files("../../secret").is_empty());
 }

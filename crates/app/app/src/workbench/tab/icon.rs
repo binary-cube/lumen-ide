@@ -78,6 +78,9 @@ pub(in crate::workbench) fn shared_icons(support: &LanguageSupport) -> Arc<Icons
     for icon in &support.icons {
         icons.register(icon.name, icon.svg);
     }
+    for pictures in &support.icon_pictures {
+        icons.register_pictures(Arc::clone(pictures));
+    }
     for pack in &support.icon_packs {
         icons.register_pack(Arc::clone(pack));
     }

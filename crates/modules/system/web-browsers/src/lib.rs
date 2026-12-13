@@ -54,9 +54,12 @@ impl Module for WebBrowsersModule {
     }
 
     fn activate(&self, ctx: &mut ModuleContext<'_>) -> Result<(), ModuleError> {
+        // Their own icons, among the app's once they're found.
+        let pictures = Arc::<::icons::Pictures>::default();
+        ctx.contribute(Arc::clone(&pictures));
         let known: Shared = Arc::new(Mutex::new(Known::new(
-            Arc::from(browsers_system::finder()),
-            Arc::from(browsers_system::launcher()),
+            (Arc::from(browsers_system::finder()), Arc::from(browsers_system::launcher())),
+            pictures,
         )));
         ctx.contribute(workbench_model::ModuleThreads(&[POOL]));
         for (name, svg) in icons::MARKS {
@@ -85,10 +88,10 @@ impl Module for WebBrowsersModule {
             known.listed().map(|list| {
                 list.iter()
                     .map(|b| BrowserChoice {
-                        id: b.id.clone(),
-                        name: b.name.clone(),
-                        default: b.default,
-                        icon: browsers::icons::icon_for(&b.id, &b.name),
+                        id: b.browser.id.clone(),
+                        name: b.browser.name.clone(),
+                        default: b.browser.default,
+                        icon: b.icon,
                     })
                     .collect()
             })

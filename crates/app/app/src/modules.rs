@@ -34,6 +34,8 @@ pub struct LanguageSupport {
     pub icon_packs: Vec<Arc<dyn icons::IconPack>>,
     /// The file icon sets (colored icons for files and folders), read only once chosen.
     pub file_icon_sets: Vec<Arc<dyn icons::FileIconSet>>,
+    /// The pictures modules find while the app runs, shown as icons (an application's own).
+    pub icon_pictures: Vec<Arc<icons::Pictures>>,
     /// Language intelligence (symbols, completion, definitions).
     pub intelligence: Vec<Arc<dyn LanguageIntelligence>>,
     /// Tab expansions (e.g. Emmet in HTML), the first asked first.
@@ -445,6 +447,7 @@ pub fn load(selection: &ModuleSelection) -> (LanguageSupport, Vec<ModuleReport>)
         icons: contributions.take(),
         icon_packs: contributions.take(),
         file_icon_sets: contributions.take(),
+        icon_pictures: contributions.take(),
         intelligence,
         answers,
         viewers,

@@ -7,6 +7,9 @@
 //! - Linux ([`linux`]): the desktop entries opening web links in the XDG data folders, the
 //!   default from `mimeapps.list`; started by their `Exec`.
 //!
+//! Each browser's own icon too: macOS gives it; on Linux it's the entry's, in the icon theme's
+//! folders; on Windows it's in the program's own file.
+//!
 //! Finding reads the disk, the registry or the system's database: a worker's job, never the
 //! UI thread's. Each finder's stamp says when its list may have changed (the folders
 //! applications are installed in, the default's file), so a list is looked for again only
@@ -107,6 +110,15 @@ fn start(program: &str, args: &[String]) -> Result<(), String> {
         child.wait().map_err(|e| e.to_string())?;
     }
     Ok(())
+}
+
+/// The side an icon is decoded at (pixels): several times a button's, cut to its shape then.
+pub(crate) const ICON_SIDE: u32 = 128;
+
+/// An image decoded, as a browser's picture.
+pub(crate) fn picture_of(image: &image_decode::Decoded) -> Option<browsers::picture::Picture> {
+    let size = (image.width as usize, image.height as usize);
+    browsers::picture::Picture::of(size, &image.pixels)
 }
 
 /// A number made of the modification times of `paths` (missing ones count as none): it

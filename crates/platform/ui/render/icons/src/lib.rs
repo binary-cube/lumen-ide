@@ -19,7 +19,9 @@
 
 mod style;
 pub use style::*;
+mod pictures;
 mod sketch;
+pub use pictures::{Picture, Pictures};
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU8, Ordering};
@@ -64,12 +66,30 @@ pub trait FileIconSet: Send + Sync + std::fmt::Debug {
     fn release(&self) {}
 }
 
-/// A colored icon of a file icon set, given an id when first asked (its drawing parsed on
-/// first draw).
-struct Colored {
-    set: u8,
-    key: &'static str,
-    tree: Mutex<Option<Option<Arc<usvg::Tree>>>>,
+/// A drawing parsed on first draw (`None`: not yet, or let go; `Some(None)`: no drawing).
+type Parsed = Option<Option<Arc<usvg::Tree>>>;
+
+/// A colored icon, given an id when first asked.
+enum Colored {
+    /// A file icon set's (its drawing parsed on first draw).
+    Drawing { set: u8, key: &'static str, tree: Mutex<Parsed> },
+    /// A picture ([`Pictures`]), while the module that found it keeps it.
+    Picture(std::sync::Weak<Picture>),
+}
+
+/// Tells the colored icon looked for.
+type IsIcon<'a> = &'a dyn Fn(&Colored) -> bool;
+
+impl Colored {
+    /// A set's drawing read, let go (of set `of`; `None`: any).
+    fn let_go(&self, of: Option<u8>) {
+        if let Self::Drawing { set, tree, .. } = self
+            && of.is_none_or(|of| of == *set)
+            && let Ok(mut tree) = tree.lock()
+        {
+            *tree = None;
+        }
+    }
 }
 
 /// How an icon is colored where it's drawn: by a language (the theme's color for it), as a
@@ -287,6 +307,8 @@ pub struct Icons {
     file_sets: Vec<Arc<dyn FileIconSet>>,
     file_set: AtomicU8,
     colored: Mutex<Vec<Colored>>,
+    /// The pictures modules find while the app runs.
+    pictures: Vec<Arc<Pictures>>,
     /// The look drawn ([`IconLook`]'s code), shared by every window using the set.
     look: AtomicU8,
 }
@@ -321,8 +343,17 @@ impl Icons {
         id
     }
 
+    /// The icon `name`: a picture found under it ([`Pictures`]), else its drawing.
     pub fn id(&self, name: &str) -> Option<IconId> {
-        self.by_name.get(name).copied()
+        let picture = self.pictures.iter().find_map(|p| p.get(name));
+        picture
+            .and_then(|picture| self.picture_id(&picture))
+            .or_else(|| self.by_name.get(name).copied())
+    }
+
+    /// Registers the pictures a module finds (read as it puts them in).
+    pub fn register_pictures(&mut self, pictures: Arc<Pictures>) {
+        self.pictures.push(pictures);
     }
 
     /// The icon `name`, or the generic file icon if it doesn't exist.
@@ -376,11 +407,7 @@ impl Icons {
                 s.release();
             }
             if let Ok(colored) = self.colored.lock() {
-                for c in colored.iter().filter(|c| c.set == old) {
-                    if let Ok(mut tree) = c.tree.lock() {
-                        *tree = None;
-                    }
-                }
+                colored.iter().for_each(|c| c.let_go(Some(old)));
             }
         }
     }
@@ -426,20 +453,40 @@ impl Icons {
         }
     }
 
-    /// Whether icon `id` is drawn in its own colors (a file icon set's).
+    /// Whether icon `id` is drawn in its own colors (a file icon set's, a picture).
     pub fn is_colored(id: IconId) -> bool {
         id.0 & COLORED != 0
     }
 
     fn colored_id(&self, set: u8, key: &'static str) -> Option<IconId> {
         let mut colored = self.colored.lock().ok()?;
-        if let Some(i) = colored.iter().position(|c| c.set == set && c.key == key) {
+        let is = |c: &Colored| matches!(c, Colored::Drawing { set: s, key: k, .. } if *s == set && *k == key);
+        Self::colored_place((&mut colored, &is), || Colored::Drawing {
+            set,
+            key,
+            tree: Mutex::new(None),
+        })
+    }
+
+    /// The id of `picture` (its own: another one under the same name gets another).
+    fn picture_id(&self, picture: &Arc<Picture>) -> Option<IconId> {
+        let mut colored = self.colored.lock().ok()?;
+        let is = |c: &Colored| matches!(c, Colored::Picture(p) if std::ptr::eq(p.as_ptr(), Arc::as_ptr(picture)));
+        Self::colored_place((&mut colored, &is), || Colored::Picture(Arc::downgrade(picture)))
+    }
+
+    /// The id of the colored icon `is` finds, else of a new one (`make`).
+    fn colored_place(
+        (colored, is): (&mut Vec<Colored>, IsIcon<'_>),
+        make: impl FnOnce() -> Colored,
+    ) -> Option<IconId> {
+        if let Some(i) = colored.iter().position(is) {
             return Some(IconId(COLORED | i as u16));
         }
         if colored.len() >= usize::from(COLORED) - 1 {
             return None;
         }
-        colored.push(Colored { set, key, tree: Mutex::new(None) });
+        colored.push(make());
         Some(IconId(COLORED | (colored.len() - 1) as u16))
     }
 
@@ -447,12 +494,18 @@ impl Icons {
     fn rasterize_colored(&self, index: usize, size: u32) -> Option<RasterizedGlyph> {
         let tree = {
             let colored = self.colored.lock().ok()?;
-            let icon = colored.get(index)?;
-            let mut tree = icon.tree.lock().ok()?;
+            let (set, key, tree) = match colored.get(index)? {
+                Colored::Drawing { set, key, tree } => (*set, *key, tree),
+                Colored::Picture(picture) => {
+                    let data = picture.upgrade()?.scaled(size);
+                    return Some(colored_glyph(size, data));
+                }
+            };
+            let mut tree = tree.lock().ok()?;
             if tree.is_none() {
-                let set = self.file_sets.get(usize::from(icon.set))?;
+                let set = self.file_sets.get(usize::from(set))?;
                 let parsed = set
-                    .svg(icon.key)
+                    .svg(key)
                     .and_then(|svg| usvg::Tree::from_str(&svg, &usvg::Options::default()).ok())
                     .map(Arc::new);
                 *tree = Some(parsed);
@@ -471,14 +524,7 @@ impl Icons {
                 [c.red(), c.green(), c.blue(), c.alpha()]
             })
             .collect();
-        Some(RasterizedGlyph {
-            left: 0,
-            top: size as i32,
-            width: size,
-            height: size,
-            format: GlyphFormat::Color,
-            data,
-        })
+        Some(colored_glyph(size, data))
     }
 
     /// Every look that can be chosen: our styles, then the packs registered.
@@ -552,11 +598,7 @@ impl Icons {
             }
         }
         if let Ok(colored) = self.colored.lock() {
-            for icon in colored.iter() {
-                if let Ok(mut tree) = icon.tree.lock() {
-                    *tree = None;
-                }
-            }
+            colored.iter().for_each(|c| c.let_go(None));
         }
     }
 
@@ -638,6 +680,18 @@ impl Icons {
             format: GlyphFormat::Mask,
             data,
         })
+    }
+}
+
+/// A colored icon's glyph: `data` its RGBA pixels, `size` each way.
+fn colored_glyph(size: u32, data: Vec<u8>) -> RasterizedGlyph {
+    RasterizedGlyph {
+        left: 0,
+        top: size as i32,
+        width: size,
+        height: size,
+        format: GlyphFormat::Color,
+        data,
     }
 }
 

@@ -15,6 +15,13 @@ const RIGHT: f32 = 22.0;
 const TOP: f32 = 10.0;
 /// A button's height (logical pixels).
 const BUTTON_H: f32 = 24.0;
+/// In a short area: the room kept above and under the bar at least, and the shortest a
+/// button gets (its icon still whole); with less, no bar (logical pixels).
+const TOP_LEAST: f32 = 2.0;
+const BUTTON_LEAST: f32 = 16.0;
+/// A picture's size in a button (logical pixels): an application's icon has finer parts than
+/// our drawings, seen a little larger.
+const PICTURE: f32 = 17.0;
 /// The room around the buttons inside the bar (logical pixels).
 const PAD: f32 = 3.0;
 /// The bar's corners (logical pixels).
@@ -41,8 +48,23 @@ pub struct CornerItem {
     pub tooltip: String,
 }
 
+/// How far under an area's top its bar stands and how tall its buttons are, in an area
+/// `height` tall (physical pixels, at `scale`): nearer the top, then shorter, where there
+/// isn't room. `None`: no room for one.
+fn fitted(height: f32, scale: f32) -> Option<(f32, f32)> {
+    let px = |x: f32| (x * scale).round();
+    let (pad, least) = (px(PAD), px(TOP_LEAST));
+    let button = px(BUTTON_H).min((height - 2.0 * (pad + least)).floor());
+    if button < px(BUTTON_LEAST) {
+        return None;
+    }
+    let spare = height - button - 2.0 * pad;
+    Some(((spare / 2.0).floor().clamp(least, px(TOP)), button))
+}
+
 /// The bar over `area`'s top-right with `buttons` in it, left to right: where each was drawn
-/// (what a click or a hover is matched against).
+/// (what a click or a hover is matched against). It never reaches under the area: in a
+/// short one it moves up and gets shorter; none is drawn (no places given) without room.
 pub fn paint(
     (area, scale): (Rect, f32),
     buttons: &[CornerButton],
@@ -50,16 +72,22 @@ pub fn paint(
 ) -> Vec<Rect> {
     let Painter { text, scene, palette, icons } = painter;
     let px = |x: f32| (x * scale).round();
-    let (bh, pad) = (px(BUTTON_H), px(PAD));
+    let Some((top, bh)) = fitted(area.size.height, scale) else { return Vec::new() };
+    let pad = px(PAD);
     let ctx = Ctx::new(palette, scale);
     let specs: Vec<ButtonSpec<'_>> = buttons
         .iter()
         .map(|button| {
-            ButtonSpec::new(ButtonKind::Ghost)
+            let spec = ButtonSpec::new(ButtonKind::Ghost)
                 .icon(button.icon)
                 .rest_tone(Tone::Neutral)
                 .on(button.on)
-                .menu(button.menu)
+                .menu(button.menu);
+            match icons.id(button.icon).is_some_and(icons::Icons::is_colored) {
+                // Never taller than its button (a short area's).
+                true => spec.icon_size(PICTURE.min(bh / scale - 2.0)),
+                false => spec,
+            }
         })
         .collect();
     // An icon alone is a large square; one with its ▾ is as wide as the button says.
@@ -72,10 +100,8 @@ pub fn paint(
         })
         .collect();
     let width = widths.iter().sum::<f32>() + 2.0 * pad;
-    let bar = Rect::new(
-        (area.max_x() - width - px(RIGHT), area.min_y() + px(TOP)),
-        (width, bh + 2.0 * pad),
-    );
+    let bar =
+        Rect::new((area.max_x() - width - px(RIGHT), area.min_y() + top), (width, bh + 2.0 * pad));
     let layer = scene.push_layer(None);
     layer.quad(
         Quad::filled(bar, palette.popup_background.with_alpha(SURFACE_ALPHA))

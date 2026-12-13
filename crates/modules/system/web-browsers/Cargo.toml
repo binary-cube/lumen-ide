@@ -15,6 +15,7 @@ command-model.workspace = true
 contracts.workspace = true
 extensions.workspace = true
 i18n.workspace = true
+icons.workspace = true
 kernel.workspace = true
 languages.workspace = true
 tracing.workspace = true
