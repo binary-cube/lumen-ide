@@ -356,6 +356,12 @@ fn fetcher() -> Arc<dyn Fetch> {
     crate::install::fetcher()
 }
 
+/// Which telling of its progress `received` bytes belong to: the start, the first bytes, then
+/// every 256 KB — drawn again at each, not at every chunk.
+pub(crate) fn told_step(received: u64) -> u64 {
+    if received == 0 { 0 } else { 1 + (received >> 18) }
+}
+
 /// Component `name` installed (here: a background thread), or waited for if it's being
 /// installed already.
 pub fn install(name: &str, wake: Option<&(dyn Fn() + Send + Sync)>) -> Result<Found, FetchError> {
@@ -405,8 +411,8 @@ pub fn install(name: &str, wake: Option<&(dyn Fn() + Send + Sync)>) -> Result<Fo
                 p.waiting = false;
             }
         });
-        // Drawn again every 256 KB, not at every chunk.
-        if received >> 18 != last.swap(received >> 18, Ordering::Relaxed) {
+        let step = told_step(received);
+        if step != last.swap(step, Ordering::Relaxed) {
             changed();
             if let Some(wake) = wake {
                 wake();

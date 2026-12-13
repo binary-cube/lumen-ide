@@ -36,5 +36,9 @@ tracing.workspace = true
 # The clock's date and time, for the `DATE` / `TIME` variables.
 chrono.workspace = true
 
+[dev-dependencies]
+# The clock stopped by a test (an animation caught as it starts).
+kernel = { workspace = true, features = ["test-clock"] }
+
 [lints]
 workspace = true

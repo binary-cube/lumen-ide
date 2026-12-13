@@ -262,6 +262,8 @@ fn a_template_s_languages_are_chosen_among_the_loaded_ones() {
     let unknown = named.iter().filter(|l| !told.contains(l)).cloned();
     let expected: Vec<String> = told.iter().cloned().chain(unknown).collect();
     assert_eq!(choices, expected, "PHP's code in a Blade file isn't offered");
+    // The clock stopped as it opens: still appearing when drawn, however busy the machine.
+    let clock = kernel::time::TestClock::stopped();
     view.open_languages();
     assert!(view.languages.is_open());
     // Drawn while it appears, the list asks for its own frames (else it's drawn half until the
@@ -285,6 +287,7 @@ fn a_template_s_languages_are_chosen_among_the_loaded_ones() {
         );
         scene.frame_wish()
     };
+    drop(clock);
     assert!(wish.wished().any(|(by, _)| by == "picker"), "the list asks while it appears");
     assert_eq!(view.controls.focused(), Some(LANGUAGES), "the list has the keys");
     for language in ["php", "css"] {

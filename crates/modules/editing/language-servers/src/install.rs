@@ -295,7 +295,8 @@ pub fn install(
             }
         });
         // Drawn again every 256 KB, not at every chunk.
-        if received >> 18 != last.swap(received >> 18, Ordering::Relaxed) {
+        let step = crate::downloads::told_step(received);
+        if step != last.swap(step, Ordering::Relaxed) {
             changed();
             if let Some(wake) = wake {
                 wake();

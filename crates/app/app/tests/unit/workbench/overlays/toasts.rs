@@ -61,8 +61,12 @@ fn a_notification_shows_over_a_modal_and_closes_with_its_x() {
     let result = wb.mouse_down(&mut text, (close_of(card), 1), (false, false, false));
     assert_eq!(result, MouseResult::Redraw);
     assert!(wb.overlay_is_open(Overlay::About));
-    settled(&mut wb, &mut text);
-    assert!(wb.data.notifications.is_empty());
+    // Its leaving moves by the frames drawn: slow ones (a busy machine) take it longer.
+    let gone = kernel::eventually::until(Duration::from_secs(10), || {
+        paint(&mut wb, &mut text);
+        wb.data.notifications.is_empty()
+    });
+    assert!(gone, "gone, with nothing else told: {:?}", wb.data.notifications);
     assert!(!wb.overlay_is_open(Overlay::Toasts));
     kernel::scratch::remove_all(&dir);
 }

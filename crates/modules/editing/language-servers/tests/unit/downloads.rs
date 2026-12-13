@@ -217,6 +217,15 @@ fn an_install_of_43h_moves_to_the_shared_folder() {
     assert!(!old.exists());
 }
 
+/// The first bytes are told apart from the start (a bar drawn at 0 moves as they come, not
+/// 256 KB later), then every 256 KB.
+#[test]
+fn the_first_bytes_of_a_download_are_told() {
+    assert_ne!(told_step(0), told_step(1));
+    assert_eq!(told_step(1), told_step((1 << 18) - 1));
+    assert_ne!(told_step(1), told_step(1 << 18));
+}
+
 #[test]
 #[allow(clippy::disallowed_methods)] // two installers at once, on threads of their own
 fn a_second_install_of_the_same_component_waits_for_the_first() {
