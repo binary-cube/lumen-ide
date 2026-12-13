@@ -160,8 +160,8 @@ fn typing_a_hook(typed: &str) -> bool {
 }
 
 /// The files its components are read from: its model made again only when one changes
-/// (not at each save of any file, PHP too).
-const WATCHES: &[&str] = &["**/*.jsx", "**/*.tsx", "**/*.js", "**/*.ts"];
+/// (not at each save of any file, PHP too), or what `.gitignore` leaves out of them does.
+const WATCHES: &[&str] = &["**/*.jsx", "**/*.tsx", "**/*.js", "**/*.ts", "**/.gitignore"];
 
 impl FrameworkSupport for Support {
     fn watches(&self) -> &'static [&'static str] {

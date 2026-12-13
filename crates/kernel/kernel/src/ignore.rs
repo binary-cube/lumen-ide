@@ -72,7 +72,7 @@ impl IgnoreRules {
                 }
             };
             let subject = if rule.anchored { under } else { name };
-            if kernel::paths::glob_match(&rule.pattern, subject) {
+            if crate::paths::glob_match(&rule.pattern, subject) {
                 ignored = !rule.negate;
             }
         }

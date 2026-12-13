@@ -49,6 +49,32 @@ impl ProjectServers {
         });
     }
 
+    /// Entries made or gone, told as such to the servers: which of the two is asked of the
+    /// disk, on a thread of its own (the event comes on the UI's, thousands of paths at once
+    /// while an app writes its data). No server running: nothing asked.
+    pub(super) fn entries_changed(&self, paths: &[PathBuf]) {
+        if self.with(|s| s.servers.is_empty()) {
+            return;
+        }
+        let (me, paths) = (self.me.clone(), paths.to_vec());
+        kernel::work::run(ENTRIES_THREAD, move || {
+            // Closed meanwhile: nobody to tell.
+            if me.strong_count() == 0 {
+                return;
+            }
+            let events = paths
+                .into_iter()
+                .map(|p| {
+                    let event = if p.exists() { FileEvent::Created } else { FileEvent::Deleted };
+                    (p, event)
+                })
+                .collect();
+            if let Some(servers) = me.upgrade() {
+                servers.disk(events);
+            }
+        });
+    }
+
     /// Files changed on disk: each server hears those its patterns name.
     pub(super) fn disk(&self, changes: Vec<(PathBuf, FileEvent)>) {
         let marks = self.marks.get();

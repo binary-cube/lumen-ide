@@ -502,14 +502,15 @@ impl EditorApp {
 
     /// Background work woke the loop: collects what it finished.
     pub(super) fn on_wake(&mut self) {
+        use crate::watchdog::step;
         self.release_if_hidden();
-        let mut changed = self.workbench.poll_syntax();
-        changed |= self.workbench.poll_index();
-        changed |= self.workbench.poll_symbols();
-        changed |= self.workbench.poll_indexer();
-        changed |= self.workbench.poll_fs();
-        changed |= self.workbench.poll_format_reads();
-        changed |= self.workbench.poll_viewers();
+        let mut changed = step("syntax", || self.workbench.poll_syntax());
+        changed |= step("index", || self.workbench.poll_index());
+        changed |= step("symbols", || self.workbench.poll_symbols());
+        changed |= step("indexer", || self.workbench.poll_indexer());
+        changed |= step("fs", || self.workbench.poll_fs());
+        changed |= step("format_reads", || self.workbench.poll_format_reads());
+        changed |= step("viewers", || self.workbench.poll_viewers());
         // Covered, the window draws no frames: its pages followed all the same (after the
         // views took their orders).
         if self.window_state.occluded {
@@ -518,27 +519,27 @@ impl EditorApp {
         // The pages drawn by the app's engine: what they told (a whole frame hands it to
         // their views), or only a frame come (drawn again where it is, the rest kept).
         let pages = self.web_views.poll();
-        changed |= self.workbench.poll_decorations();
-        changed |= self.workbench.poll_jobs();
-        changed |= self.workbench.poll_saves();
-        changed |= self.workbench.poll_entry_changes();
-        changed |= self.workbench.poll_diagnostics();
+        changed |= step("line-marks", || self.workbench.poll_decorations());
+        changed |= step("jobs", || self.workbench.poll_jobs());
+        changed |= step("saves", || self.workbench.poll_saves());
+        changed |= step("entry_changes", || self.workbench.poll_entry_changes());
+        changed |= step("diagnostics", || self.workbench.poll_diagnostics());
         // A list a module's assist made, its data come since (the columns it asked for).
-        changed |= self.workbench.poll_assists();
+        changed |= step("assists", || self.workbench.poll_assists());
         // What the language servers answered (a list, a card, a jump: used at the next frame).
-        changed |= self.workbench.poll_servers();
+        changed |= step("servers", || self.workbench.poll_servers());
         // The active document checked by the project's frameworks (in the background).
-        self.workbench.poll_frameworks();
+        step("frameworks", || self.workbench.poll_frameworks());
         // A large document's selected word searched whole on a worker: its occurrences.
-        changed |= self.workbench.poll_occurrences();
+        changed |= step("occurrences", || self.workbench.poll_occurrences());
         // A large document's find searched whole on a worker: its matches.
-        changed |= self.with_text(|wb, text| wb.poll_find(text)).unwrap_or(false);
-        self.with_text(|wb, text| wb.run_panel_actions(text));
+        changed |= step("find", || self.with_text(|wb, text| wb.poll_find(text))).unwrap_or(false);
+        step("panel-actions", || self.with_text(|wb, text| wb.run_panel_actions(text)));
         // What the active tab's bar asks on its own after its poll (a note made, opened).
         self.with_text(|wb, text| wb.take_toolbar_action(text));
         // Background work finished with a request (a project to open).
         if let Some(request) = self.workbench.take_request() {
-            self.mouse_result(request);
+            step("request", || self.mouse_result(request));
         }
         if let Some(sample) = self.resources.as_ref().and_then(ResourceMonitor::latest) {
             // The window's own memory counts its floating layer's too.

@@ -192,6 +192,27 @@ fn files_changed_on_disk_reach_the_servers_that_watch_them() {
     );
 }
 
+/// Entries heard changed: which are there and which are gone is asked on a worker, then told.
+#[test]
+fn entries_changed_are_told_once_the_disk_was_asked_on_a_worker() {
+    let h = Harness::new(Behaviour::default());
+    let project = Project::open("entries");
+    project.open_doc("a.ts", "typescript", "let a;");
+    ready(&project);
+    let jobs = || {
+        kernel::work::pools()
+            .iter()
+            .find(|p| p.name == crate::projects::ENTRIES_THREAD)
+            .map_or(0, |p| p.jobs)
+    };
+    let before = jobs();
+    let paths = vec![project.root.join("made.ts"), project.root.join("README.md")];
+    project.events.publish(&workspace::events::EntriesChanged { paths });
+    wait("heard", || h.seen(|s| s.watched.iter().any(|w| w.ends_with("/made.ts"))));
+    assert_eq!(h.seen(|s| s.watched.len()), 1, "only what it watches");
+    wait("asked on the worker", || jobs() == before + 1);
+}
+
 #[test]
 fn the_port_answers_through_the_documents_server() {
     let _h = Harness::new(Behaviour::default());

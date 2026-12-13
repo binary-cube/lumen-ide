@@ -224,6 +224,30 @@ fn prepare(active: &Active, background: &Arc<Background>) {
     });
 }
 
+/// Up to this many paths changed are matched against the frameworks' files where they're
+/// told (the UI's thread: a save's model is out of date at once); more, on the worker.
+const MATCHED_NOW: usize = 32;
+
+/// Each of the `active` frameworks watching one of `paths` (`all`: every one) counts the
+/// change, its model made again in the background.
+fn follow_changed(
+    (active, background): (&[Active], &Arc<Background>),
+    (paths, all): (&[&Path], bool),
+) {
+    let relative: Vec<String> = paths
+        .iter()
+        .filter_map(|p| p.strip_prefix(&background.root).ok())
+        .map(|p| p.to_string_lossy().replace('\\', "/"))
+        .collect();
+    for framework in active {
+        let patterns = framework.support.watches();
+        if all || relative.iter().any(|r| code_intelligence::watched(patterns, r)) {
+            framework.own.fetch_add(1, Ordering::Relaxed);
+            prepare(framework, background);
+        }
+    }
+}
+
 /// What follows the project's changes: the paths changed (`true`: every file may have).
 type Changed = Arc<dyn Fn(&[&Path], bool) + Send + Sync>;
 
@@ -398,18 +422,19 @@ impl ProjectFrameworks {
             let (active, background) = (Arc::clone(&self.active), Arc::clone(&background));
             Arc::new(move |paths: &[&Path], all: bool| {
                 let active = active.lock().map(|a| a.clone()).unwrap_or_default();
-                let relative: Vec<String> = paths
-                    .iter()
-                    .filter_map(|p| p.strip_prefix(&background.root).ok())
-                    .map(|p| p.to_string_lossy().replace('\\', "/"))
-                    .collect();
-                for framework in &active {
-                    let patterns = framework.support.watches();
-                    if all || relative.iter().any(|r| code_intelligence::watched(patterns, r)) {
-                        framework.own.fetch_add(1, Ordering::Relaxed);
-                        prepare(framework, &background);
-                    }
+                if active.is_empty() {
+                    return;
                 }
+                if all || paths.len() <= MATCHED_NOW {
+                    return follow_changed((&active, &background), (paths, all));
+                }
+                // Thousands at once (an app writing its data): matched on the worker.
+                let paths: Vec<PathBuf> = paths.iter().map(|p| p.to_path_buf()).collect();
+                let background = Arc::clone(&background);
+                kernel::work::run(FRAMEWORKS_THREAD, move || {
+                    let paths: Vec<&Path> = paths.iter().map(PathBuf::as_path).collect();
+                    follow_changed((&active, &background), (&paths, false));
+                });
             })
         };
         let paths = |on: &Changed| {

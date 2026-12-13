@@ -19,3 +19,13 @@ fn hooks_once_us_is_typed() {
     assert!(!typing_a_hook("u") && !typing_a_hook("x"));
     assert!(!typing_a_hook("ăă") && !typing_a_hook("usă") && !typing_a_hook("uă"));
 }
+
+/// Its components are the files `.gitignore` doesn't leave out: changed (at the root, in a
+/// folder), they're gathered again.
+#[test]
+fn a_gitignore_changed_gathers_the_components_again() {
+    for file in [".gitignore", "assets/.gitignore"] {
+        assert!(code_intelligence::watched(WATCHES, file), "{file}");
+    }
+    assert!(!code_intelligence::watched(WATCHES, "src/Kernel.php"));
+}

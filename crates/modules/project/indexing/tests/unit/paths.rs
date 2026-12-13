@@ -54,3 +54,32 @@ fn paths_listings_and_rebuilds() {
     assert!(paths.peek().is_none());
     kernel::scratch::remove_all(&dir);
 }
+
+/// `.gitignore` saved here or written by another program: the list is made again by its new
+/// rules; another file's save leaves it as it is.
+#[test]
+fn a_gitignore_changed_makes_the_list_again() {
+    let dir = kernel::Scratch::new("paths-gitignore");
+    let root = dir.path().to_path_buf();
+    std::fs::create_dir_all(root.join("data")).unwrap();
+    std::fs::write(root.join("data/run.json"), "").unwrap();
+    std::fs::write(root.join("main.php"), "").unwrap();
+    let events = EventBus::new();
+    let paths = built(&root, &events);
+    let listed = || paths.peek().is_some_and(|all| all.iter().any(|f| f == "data/run.json"));
+    assert!(listed());
+    events.publish(&document::events::FileSaved { path: root.join("main.php") });
+    assert!(!paths.ensure(), "another file: up to date");
+    let again = || {
+        assert!(paths.ensure(), "out of date");
+        kernel::eventually::surely("the rebuild", Duration::from_secs(10), || paths.take_built());
+    };
+    std::fs::write(root.join(".gitignore"), "/data/\n").unwrap();
+    events.publish(&document::events::FileSaved { path: root.join(".gitignore") });
+    again();
+    assert!(!listed(), "left out now");
+    std::fs::write(root.join(".gitignore"), "").unwrap();
+    events.publish(&workspace::events::FilesWritten { paths: vec![root.join(".gitignore")] });
+    again();
+    assert!(listed(), "back");
+}

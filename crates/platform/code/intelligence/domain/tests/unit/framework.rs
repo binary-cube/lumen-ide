@@ -110,3 +110,51 @@ fn an_offset_inside_a_letter_is_moved_to_its_start() {
     let inside = text.find('â').map(|i| i + 1).unwrap_or_default();
     assert_eq!(quoted_at(text, inside), Some(8..14));
 }
+
+/// The whole project walked for its sources: what `.gitignore` leaves out (at the root, in a
+/// folder) isn't even listed — a running app's data, tens of thousands of folders; a folder
+/// asked for by its name is read as it is.
+#[test]
+fn the_whole_project_is_walked_without_what_it_ignores() {
+    let listed = std::cell::RefCell::new(Vec::new());
+    let list = |dir: &std::path::Path| {
+        let dir = dir.to_string_lossy().replace('\\', "/");
+        let dir = dir.trim_end_matches('/').to_owned();
+        listed.borrow_mut().push(dir.clone());
+        let entries: &[(&str, bool)] = match dir.as_str() {
+            "/p" => &[
+                (".gitignore", false),
+                ("App.vue", false),
+                ("assets", true),
+                ("storage", true),
+                ("var", true),
+            ],
+            "/p/assets" => &[(".gitignore", false), ("Card.vue", false), ("built", true)],
+            "/p/storage" => &[("Shelf.vue", false)],
+            "/p/assets/built" => &[("Built.vue", false)],
+            "/p/var" => &[("Run.vue", false), ("runs", true)],
+            _ => &[],
+        };
+        entries.iter().map(|(n, d)| ((*n).to_owned(), *d)).collect()
+    };
+    let read = |path: &std::path::Path| {
+        let path = path.to_string_lossy().replace('\\', "/");
+        match path.as_str() {
+            "/p/.gitignore" => Some("/var/\n".to_owned()),
+            "/p/assets/.gitignore" => Some("/built\n".to_owned()),
+            _ => None,
+        }
+    };
+    let root = std::path::Path::new("/p");
+    let project = Project { root: Some(root), read: &read, list: &list, ..Project::none() };
+    assert_eq!(
+        project.files_under("", &[".vue"], 100),
+        ["App.vue", "assets/Card.vue", "storage/Shelf.vue"]
+    );
+    assert_eq!(
+        *listed.borrow(),
+        ["/p", "/p/storage", "/p/assets"],
+        "the ignored ones never listed"
+    );
+    assert_eq!(project.files_under("var", &[".vue"], 100), ["Run.vue"], "asked by name: read");
+}

@@ -41,6 +41,10 @@ use crate::settings;
 /// How long the editor's changes are gathered before they're sent.
 pub const DEBOUNCE: Duration = Duration::from_millis(25);
 
+/// The worker asking the disk which entries changed are there (one: the batches told in
+/// order).
+pub(crate) const ENTRIES_THREAD: &str = "lsp-entries";
+
 /// A server running for the project.
 pub struct Running {
     /// Its identity (UUID v4): the Task Manager's actions and the log find it by it.
@@ -267,10 +271,7 @@ impl ProjectServers {
                 written.disk(e.paths.iter().map(|p| (p.clone(), FileEvent::Changed)).collect());
             }),
             context.events.subscribe(move |e: &EntriesChanged| {
-                let events = e.paths.iter().map(|p| {
-                    (p.clone(), if p.exists() { FileEvent::Created } else { FileEvent::Deleted })
-                });
-                entries.disk(events.collect());
+                entries.entries_changed(&e.paths);
             }),
             context.events.subscribe(move |e: &EntriesDeleted| {
                 deleted.disk(e.paths.iter().map(|p| (p.clone(), FileEvent::Deleted)).collect());

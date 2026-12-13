@@ -15,6 +15,7 @@ pub mod fuzzy;
 pub mod geometry;
 pub mod hash;
 pub mod id;
+pub mod ignore;
 pub mod memory;
 pub mod paths;
 pub mod probe;

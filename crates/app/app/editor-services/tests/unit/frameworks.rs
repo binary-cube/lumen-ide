@@ -89,6 +89,15 @@ fn a_framework_follows_only_its_files_and_checks_documents_in_the_background() {
     events.publish(&written("src/Controller/Blog.php"));
     assert_eq!(project.active()[0].own(), 1);
     wait("its model made again", || support.prepared.lock().unwrap().last() == Some(&1));
+    // Thousands at once (matched on the worker): none its file, then one that is.
+    let many = |last: &str| {
+        let others = (0..4000).map(|i| root.join(format!("var/run-{i}.json")));
+        workspace::events::FilesWritten { paths: others.chain([root.join(last)]).collect() }
+    };
+    events.publish(&many("public/app.css"));
+    events.publish(&many("src/Controller/Post.php"));
+    wait("counted once", || project.active()[0].own() == 2);
+    wait("its model made once more", || support.prepared.lock().unwrap().last() == Some(&2));
 
     let found = Arc::new(Mutex::new(Vec::new()));
     let heard = Arc::clone(&found);

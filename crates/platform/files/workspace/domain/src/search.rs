@@ -6,7 +6,7 @@ use std::path::Path;
 
 use crate::application::FileSystem;
 use crate::domain::NodeKind;
-use crate::ignore::IgnoreRules;
+use kernel::ignore::IgnoreRules;
 use kernel::paths::{METADATA_DIRS, is_dependency_dir, is_unlisted_dir};
 
 /// A directory that isn't indexed: metadata (and ours), and what modules say isn't listed

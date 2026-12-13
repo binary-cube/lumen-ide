@@ -101,6 +101,7 @@ impl Module for LanguageServersModule {
     fn activate(&self, ctx: &mut ModuleContext<'_>) -> Result<(), ModuleError> {
         // A server's download and install take as long as the network does.
         kernel::work::kind("lsp-install", kernel::work::Kind::Long);
+        kernel::work::limit(projects::ENTRIES_THREAD, 1);
         // The servers' threads (their drivers, readers, writers): their CPU counts here.
         ctx.contribute(workbench_model::ModuleThreads(&["lsp-"]));
         // The projects' Node tools (ESLint, Prettier from their node_modules) run on the

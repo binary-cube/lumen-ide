@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
 
-use workspace::ignore::IgnoreRules;
+use kernel::ignore::IgnoreRules;
 
 /// More paths than this in one event: read anyway (an install, a checkout: not a log).
 pub(crate) const MOST: usize = 64;

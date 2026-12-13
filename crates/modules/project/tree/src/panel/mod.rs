@@ -26,6 +26,9 @@ const FOLDER_RESULTS: usize = 6;
 /// Up to this many folders changed are read again at once (an entry made, a save); more (a
 /// checkout, an install) are read on the listing's thread, the UI not waiting for them.
 const LIST_NOW: usize = 4;
+/// Past this many paths heard at once (an app writing its data), even a few folders are read
+/// on the listing's thread: the disk is busy, a big folder may take it long.
+const HEARD_NOW: usize = 16;
 const FILE_RESULTS: usize = 200;
 
 /// The command its "hide" button runs (its registration's toggle).

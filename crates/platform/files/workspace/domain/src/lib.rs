@@ -6,7 +6,6 @@ pub mod delete;
 pub mod domain;
 pub mod entries;
 pub mod events;
-pub mod ignore;
 pub mod marks;
 pub mod mask;
 pub mod recent;

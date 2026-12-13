@@ -10,7 +10,7 @@ use workspace::{FileTree, NodeId, NodeKind};
 
 use crate::ProjectTreeView;
 
-use super::{Keys, LIST_NOW, Listed, Listing, Opening, ProjectPanel, tree_style};
+use super::{HEARD_NOW, Keys, LIST_NOW, Listed, Listing, Opening, ProjectPanel, tree_style};
 
 impl ProjectPanel {
     /// The project's queries (a new snapshot when the project or its files change): another
@@ -179,7 +179,7 @@ impl ProjectPanel {
         }
         if dirs.is_empty() {
             // Nothing shown changed.
-        } else if dirs.len() <= LIST_NOW && self.in_flight == 0 {
+        } else if dirs.len() <= LIST_NOW && paths.len() <= HEARD_NOW && self.in_flight == 0 {
             let fs = Listed(queries.as_ref());
             for dir in dirs {
                 match workspace::refresh_dir(tree, &dir, &fs) {

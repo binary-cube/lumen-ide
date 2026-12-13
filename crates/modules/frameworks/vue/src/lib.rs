@@ -168,8 +168,8 @@ impl Support {
 }
 
 /// The files its components are: its model made again only when one is made, changed or
-/// removed.
-const WATCHES: &[&str] = &["**/*.vue"];
+/// removed, or what `.gitignore` leaves out of them changes.
+const WATCHES: &[&str] = &["**/*.vue", "**/.gitignore"];
 
 impl FrameworkSupport for Support {
     fn watches(&self) -> &'static [&'static str] {

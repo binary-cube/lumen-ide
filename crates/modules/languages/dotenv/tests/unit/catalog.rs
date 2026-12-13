@@ -79,3 +79,27 @@ fn a_projects_catalog_is_kept_while_it_is_open() {
     drop(kept);
     assert!(of(id).is_none());
 }
+
+/// Files changed in folders nothing asked about (an app's data, thousands at once): what
+/// language they're in isn't even looked for.
+#[test]
+fn files_of_folders_not_followed_cost_nothing() {
+    let dir = TempDir::new("burst");
+    dir.write(".env", "A=1\n");
+    let asked = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let (counted, inner) = (Arc::clone(&asked), language_of());
+    let language_of: LanguageOf = Arc::new(move |path: &Path| {
+        counted.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        inner(path)
+    });
+    let root = dir.path().to_path_buf();
+    let catalog = Catalog::new((root.clone(), language_of), (Arc::default(), Arc::new(|| {})));
+    files_for(&catalog, &root.join("index.php"));
+    wait_until(|| !catalog.busy());
+    let before = asked.load(std::sync::atomic::Ordering::Relaxed);
+    for i in 0..100 {
+        catalog.changed(&root.join(format!("var/run-{i}/out.json")));
+    }
+    assert_eq!(asked.load(std::sync::atomic::Ordering::Relaxed), before);
+    assert!(!catalog.busy());
+}

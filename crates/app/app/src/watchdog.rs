@@ -71,6 +71,37 @@ pub fn exiting() {
 /// from [`SLOW`] for 2 s, before it).
 const EXIT_DEADLINE: Duration = Duration::from_secs(5);
 
+/// Runs `f`, a step of the event being handled (`name`: our code's name for it): one as slow
+/// as a hitch is named in the log, so a blocked `wake` says which of its polls held it.
+pub fn step<R>(name: &'static str, f: impl FnOnce() -> R) -> R {
+    // real time: a measurement of the UI's thread.
+    let started = Instant::now();
+    let done = f();
+    let elapsed = started.elapsed();
+    if elapsed >= HITCH {
+        tracing::info!(step = name, ?elapsed, "a slow step of an event");
+    }
+    done
+}
+
+/// How many hangs' stacks are kept (the newest in `hang.txt`, the ones before numbered).
+#[cfg(any(target_os = "macos", test))]
+const HANGS_KEPT: usize = 4;
+
+/// The hangs' stacks in `dir` moved one back (`hang.txt`, then `hang-1.txt`…, the oldest
+/// dropped): a short hang after a long one doesn't write over what the long one showed.
+#[cfg(any(target_os = "macos", test))]
+fn keep_previous(dir: &std::path::Path) {
+    let file = |n: usize| match n {
+        0 => dir.join("hang.txt"),
+        n => dir.join(format!("hang-{n}.txt")),
+    };
+    for n in (0..HANGS_KEPT - 1).rev() {
+        // None there yet: nothing to move.
+        let _ = std::fs::rename(file(n), file(n + 1));
+    }
+}
+
 /// End of handling the event (on drop).
 pub struct Busy;
 
@@ -126,6 +157,7 @@ fn sample_stacks() {
     #[cfg(target_os = "macos")]
     {
         let Some(dir) = crate::config::config_dir() else { return };
+        keep_previous(&dir);
         let path = dir.join("hang.txt");
         let status = std::process::Command::new("/usr/bin/sample")
             .arg(std::process::id().to_string())
@@ -139,3 +171,7 @@ fn sample_stacks() {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "../tests/unit/watchdog.rs"]
+mod tests;

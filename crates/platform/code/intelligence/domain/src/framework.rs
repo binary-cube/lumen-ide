@@ -265,9 +265,13 @@ pub fn before_string<'a>(text: &'a str, content: &Range<usize>) -> &'a str {
 impl Project<'_> {
     /// The files under `dir` (relative to the project root) whose names end with one of
     /// `suffixes`, as paths relative to `dir` with `/`; hidden directories, `vendor` and
-    /// `node_modules` skipped; at most `limit`.
+    /// `node_modules` skipped; at most `limit`. The whole project (`dir` empty): what its
+    /// `.gitignore` files leave out too — a running app's data (`var/`) may hold tens of
+    /// thousands of folders, none with its sources.
     pub fn files_under(&self, dir: &str, suffixes: &[&str], limit: usize) -> Vec<String> {
         let Some(root) = self.root else { return Vec::new() };
+        let whole = dir.is_empty();
+        let mut ignored = kernel::ignore::IgnoreRules::default();
         let mut out = Vec::new();
         let mut stack = vec![String::new()];
         while let Some(relative) = stack.pop() {
@@ -275,9 +279,18 @@ impl Project<'_> {
                 if relative.is_empty() { root.join(dir) } else { root.join(dir).join(&relative) };
             let mut entries = (self.list)(&path);
             entries.sort();
+            if whole
+                && entries.iter().any(|(name, is_dir)| !is_dir && name == ".gitignore")
+                && let Some(rules) = (self.read)(&path.join(".gitignore"))
+            {
+                ignored.add(&relative, &rules);
+            }
             for (name, is_dir) in entries {
                 let child =
                     if relative.is_empty() { name.clone() } else { format!("{relative}/{name}") };
+                if whole && ignored.is_ignored(&child, is_dir) {
+                    continue;
+                }
                 if is_dir {
                     if !name.starts_with('.') && !kernel::paths::is_dependency_dir(&name) {
                         stack.push(child);

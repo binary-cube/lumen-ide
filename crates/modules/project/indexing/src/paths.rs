@@ -60,6 +60,11 @@ impl std::fmt::Debug for Paths {
     }
 }
 
+/// `path` is a `.gitignore`: it says what the index lists.
+fn is_rules(path: &Path) -> bool {
+    path.file_name().is_some_and(|name| name == ".gitignore")
+}
+
 impl Paths {
     /// The index of `root`'s paths, marked out of date by `events`.
     pub fn new(
@@ -71,6 +76,7 @@ impl Paths {
             let heard = Arc::clone(heard);
             move || heard.stale.store(true, Ordering::Release)
         };
+        let (saved, written) = (stale(&heard), stale(&heard));
         let (changed, deleted, renamed, rescan, ended, remarked) = (
             stale(&heard),
             stale(&heard),
@@ -86,6 +92,17 @@ impl Paths {
             events.subscribe(move |_: &EntriesDeleted| deleted()),
             events.subscribe(move |_: &FileRenamed| renamed()),
             events.subscribe(move |_: &EntriesRescan| rescan()),
+            // What's left out of the list changed: saved here, or written by another program.
+            events.subscribe(move |e: &document::events::FileSaved| {
+                if is_rules(&e.path) {
+                    saved();
+                }
+            }),
+            events.subscribe(move |e: &workspace::events::FilesWritten| {
+                if e.paths.iter().any(|p| is_rules(p)) {
+                    written();
+                }
+            }),
             events.subscribe(move |_: &BulkChangeEnded| ended()),
             events.subscribe(move |_: &workspace::events::PathMarksChanged| remarked()),
             // From scratch: forgotten, built again when asked.

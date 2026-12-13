@@ -158,13 +158,13 @@ impl Catalog {
     /// `path` changed on disk (saved, written, made, removed, renamed): its folder is read
     /// again if `path` is a `.env` file there, or a folder read before.
     pub fn changed(self: &Arc<Self>, path: &Path) {
+        // Its folder first (a look in memory): what the file is (its language) only in one
+        // followed — thousands of others may change at once.
         let known = |p: &Path| self.lock().contains_key(p);
         let folder = if known(path) {
             Some(path.to_path_buf())
-        } else if self.is_env(path) {
-            path.parent().filter(|p| known(p)).map(Path::to_path_buf)
         } else {
-            None
+            path.parent().filter(|p| known(p) && self.is_env(path)).map(Path::to_path_buf)
         };
         if let Some(folder) = folder {
             self.request(folder);
