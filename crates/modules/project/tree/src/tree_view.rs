@@ -124,8 +124,8 @@ pub struct ProjectTreeView {
 pub struct PendingEntry {
     pub parent: NodeId,
     pub is_dir: bool,
-    /// The name is invalid (or already exists): the border is red.
-    pub error: bool,
+    /// Why the name typed can't be (unusable, taken): its field red, this in a tip under it.
+    pub error: Option<String>,
     /// The entry renamed (its row holds the field); `None`: a new entry.
     pub renaming: Option<NodeId>,
 }
@@ -204,7 +204,7 @@ impl ProjectTreeView {
 
     /// Starts creating a file / directory in `parent` (which must be expanded).
     pub fn begin_new(&mut self, parent: NodeId, is_dir: bool, tree: &mut FileTree) {
-        self.pending = Some(PendingEntry { parent, is_dir, error: false, renaming: None });
+        self.pending = Some(PendingEntry { parent, is_dir, error: None, renaming: None });
         let icon = match (is_dir, self.file_icon) {
             (true, _) => RowIcon::Folder { name: "", color: self.style.folder },
             (false, Some(id)) => RowIcon::Icon { id, color: self.style.muted },
@@ -228,7 +228,7 @@ impl ProjectTreeView {
         };
         let mut input = TextInput::new(name);
         input.select(0..stem);
-        self.pending = Some(PendingEntry { parent, is_dir, error: false, renaming: Some(id) });
+        self.pending = Some(PendingEntry { parent, is_dir, error: None, renaming: Some(id) });
         self.reveal(id, tree);
         self.nodes.list_mut().begin_edit_with(id, input);
         true

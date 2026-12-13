@@ -50,6 +50,7 @@ pub mod search_field;
 pub mod services;
 pub mod severity;
 pub mod shortcuts;
+pub mod side_scroll;
 pub mod sleep;
 pub mod slider;
 pub mod snippets;
@@ -97,6 +98,7 @@ pub use services::{
     ServicesContext,
 };
 pub use severity::Level;
+pub use side_scroll::SideScroll;
 pub use slider::{SliderArea, SliderSpec, SliderStyle, slider};
 pub use splitter::{Orientation, Splitter, SplitterStyle};
 pub use text_options::TextOptions;

@@ -87,6 +87,11 @@ pub struct SizesView {
     chart: Chart,
     charted: Option<(reactive::Generation, reactive::Generation)>,
     ring_at: Rect,
+    /// The path gone down, scrolled sideways when it's wider than its room; the measure's
+    /// and the trail's stamps it was last put at its end for; where the mouse was last.
+    path: ui_components::SideScroll,
+    path_for: Option<(reactive::Generation, reactive::Generation)>,
+    pointer: Option<Point>,
     /// The entry its menu was opened on, and what it asks of the app.
     menu_on: Option<(PathBuf, bool)>,
     pending: Option<ViewerAction>,
@@ -417,6 +422,7 @@ impl Viewer for SizesView {
     }
 
     fn hover(&mut self, p: Point) -> bool {
+        self.pointer = Some(p);
         let on_ring = self.ring_at.contains(p).then_some(p);
         let ring = Control::hover(&mut self.chart, on_ring);
         let hover = self.hit(p);
@@ -439,7 +445,11 @@ impl Viewer for SizesView {
         self.with_controls(|c, parts| c.release(parts)).is_some_and(|(_, changed)| changed)
     }
 
-    fn scroll(&mut self, _dx: f32, dy: f32) -> bool {
+    fn scroll(&mut self, dx: f32, dy: f32) -> bool {
+        // Over the path (longer than its room): it, sideways; elsewhere the list.
+        if let Some(moved) = self.pointer.and_then(|p| self.path.wheel(p, (dx, dy))) {
+            return moved;
+        }
         self.list.0.scroll(dy)
     }
 

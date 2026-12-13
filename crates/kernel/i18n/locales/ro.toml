@@ -1152,6 +1152,11 @@ on_disk_detail = "Fă-l editabil în afara editorului (permisiunile, atributul r
 refactor_refused = "{count, plural, one {Un fișier pe care îl schimbă e blocat} few {# fișiere pe care le schimbă sunt blocate} other {# de fișiere pe care le schimbă sunt blocate}} ({names}): nu s-a schimbat nimic. {count, plural, one {Deblochează-l} other {Deblochează-le}} întâi."
 
 [files]
+name_exists = "„{name}” există deja în acest folder"
+name_empty = "Scrie un nume"
+name_unusable = "Un nume nu poate conține < > : \" | ? * și nici nu poate urca cu .."
+rename_unusable = "Un nume nu poate conține / \\ < > : \" | ? *"
+create_failed = "Nu a putut fi creat: {reason}"
 untitled = "Fără titlu"
 untitled_n = "Fără titlu-{n}"
 changed_on_disk = "{name} s-a schimbat pe disc: modificările tale nesalvate rămân (o salvare le scrie peste el)"

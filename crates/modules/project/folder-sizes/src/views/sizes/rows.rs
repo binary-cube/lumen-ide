@@ -23,6 +23,10 @@ const BAR_SHARE: f32 = 0.32;
 const BAR_LEAST: f32 = 60.0;
 const BAR_MOST: f32 = 320.0;
 
+/// The room an entry's name keeps at least (logical pixels): in a narrow list the
+/// decorations that would take it go, the bar first, the size and the share last.
+const NAME_LEAST: f32 = 120.0;
+
 /// The decorations, the first the rightmost: the share, the size, the bar, the button to the
 /// project's tree.
 pub(super) const LOCATE: usize = 3;
@@ -203,6 +207,10 @@ pub(super) struct EntryList(pub(super) ListView<usize>);
 
 impl Default for EntryList {
     fn default() -> Self {
-        Self(ListView::new(ListLook { row_height: ROW_HEIGHT, ..ListLook::default() }))
+        Self(ListView::new(ListLook {
+            row_height: ROW_HEIGHT,
+            label_room: Some(NAME_LEAST),
+            ..ListLook::default()
+        }))
     }
 }

@@ -194,14 +194,24 @@ fn a_new_entry_is_checked_made_and_opened() {
     // Taken: refused, nothing made.
     panel.text_input("index.php");
     panel.edit_key(ViewerKey::Enter);
-    assert!(panel.view.pending().is_some_and(|p| p.error));
+    let refused = |panel: &ProjectPanel| panel.view.pending().and_then(|p| p.error.clone());
+    let taken = i18n::tr!("files.name_exists", name = "index.php");
+    assert_eq!(refused(&panel), Some(taken));
+    assert!(panel.wants_text(), "still being typed");
     // A word erased with ⌥⌫, a free name typed.
     for _ in 0..4 {
         panel.edit_key_with(ViewerKey::Backspace, KeyReach { word: true, extend: false });
     }
     assert!(panel.view.input().is_some_and(|i| i.text().is_empty()));
+    assert_eq!(refused(&panel), None, "nothing typed isn't wrong yet");
+    panel.edit_key(ViewerKey::Enter);
+    assert_eq!(refused(&panel), Some(i18n::t("files.name_empty")), "↵ on it is");
+    panel.text_input("a?.php");
+    assert_eq!(refused(&panel), Some(i18n::t("files.name_unusable")));
+    panel.edit_key_with(ViewerKey::Backspace, KeyReach { word: true, extend: false });
+    panel.view.input_mut().unwrap().set_text("");
     panel.text_input("new.php");
-    assert!(panel.view.pending().is_some_and(|p| !p.error));
+    assert!(panel.view.pending().is_some_and(|p| p.error.is_none()));
     panel.edit_key(ViewerKey::Enter);
     assert!(root.join("new.php").is_file());
     assert!(panel.view.pending().is_none());
@@ -420,6 +430,34 @@ fn many_changed_folders_are_read_in_the_background() {
         false
     });
     assert_eq!(panel.in_flight, 0);
+    kernel::scratch::remove_all(&root);
+}
+
+/// Many files made at once in one open folder (an app writing its data): one folder, still
+/// read on the listing's thread, the poll not waiting for the disk.
+#[test]
+fn a_burst_in_one_folder_is_read_in_the_background() {
+    let (root, mut panel) = project("burst");
+    let events = kernel::EventBus::new();
+    let queries = panel.queries.clone();
+    panel.set_data(&ProjectView {
+        project: Some(kernel::ProjectId::new()),
+        queries,
+        events: events.clone(),
+        indexing: false,
+    });
+    let made: Vec<PathBuf> =
+        (0..HEARD_NOW + 1).map(|i| root.join(format!("run-{i}.txt"))).collect();
+    for file in &made {
+        std::fs::write(file, "").unwrap();
+    }
+    events.publish(&workspace::events::EntriesChanged { paths: made.clone() });
+    panel.poll();
+    assert_eq!(panel.in_flight, 1, "handed to the listing's thread");
+    kernel::eventually::surely("not put in the tree", std::time::Duration::from_secs(10), || {
+        panel.poll();
+        names(&mut panel).iter().filter(|n| n.starts_with("run-")).count() == made.len()
+    });
     kernel::scratch::remove_all(&root);
 }
 

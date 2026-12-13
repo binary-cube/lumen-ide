@@ -1152,6 +1152,11 @@ on_disk_detail = "Make it writable outside the editor (its permissions, the read
 refactor_refused = "{count, plural, one {A file it changes is} other {# files it changes are}} locked ({names}): nothing was changed. Unlock {count, plural, one {it} other {them}} first."
 
 [files]
+name_exists = "“{name}” already exists in this folder"
+name_empty = "Type a name"
+name_unusable = "A name can't hold < > : \" | ? * nor go up with .."
+rename_unusable = "A name can't hold / \\ < > : \" | ? *"
+create_failed = "It couldn't be made: {reason}"
 untitled = "Untitled"
 untitled_n = "Untitled-{n}"
 changed_on_disk = "{name} changed on disk: your unsaved changes are kept (saving writes them over it)"

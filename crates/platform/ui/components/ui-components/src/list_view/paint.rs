@@ -21,6 +21,7 @@ use crate::drag_card;
 use crate::ds::{self, Pen, ScenePen};
 use crate::tree::{self, EntryIcon, EntryLayout, Unfold, entry_icon};
 
+mod field;
 mod parts;
 mod titles;
 #[cfg(test)]
@@ -255,6 +256,7 @@ impl<K: Clone + Eq + Hash> ListView<K> {
             self.bar.paint(pen.scene, (ctx.palette, ctx.scale), (area, content, scroll));
         }
         self.paint_dragged(pen, source);
+        self.paint_refusal(pen);
         self.fade(pen.scene, mark);
         // Moving (a fold, a drag at an edge) or due later: it asks for its own frames while
         // it's drawn, whoever holds it.
@@ -624,54 +626,6 @@ impl<K: Clone + Eq + Hash> ListView<K> {
     /// keeps no room for icons (`ListLook::icon_room`) and the row has none.
     fn label_start(&self, layout: &EntryLayout, (x, icon): (f32, Rect)) -> f32 {
         if self.look.icon_room || icon.size.width > 0.0 { layout.label_x(icon) } else { x }
-    }
-
-    /// The field being edited, in a label's place: from `x`, `room` wide, over the row at
-    /// `top`, `row_h` high (the shared field's look), in the label's `font`.
-    fn paint_field(
-        &mut self,
-        pen: &mut Pen<'_, '_>,
-        ((x, room), (top, row_h)): ((f32, f32), (f32, f32)),
-        font: text_layout::Font,
-    ) {
-        let ctx = pen.ds;
-        let at = Rect::new(
-            (x - ctx.px(FIELD_INSET_X), top + ctx.px(FIELD_INSET_Y)),
-            (room + ctx.px(FIELD_INSET_X), row_h - 2.0 * ctx.px(FIELD_INSET_Y)),
-        );
-        self.editing_at = Some(at);
-        if let Some(field) = &self.field {
-            let style = ds::field_style(ctx, font, self.edit_error);
-            // Fitted to a row: smaller corners, less room before its text.
-            let style = match self.look.snug_field {
-                true => ui_kit::TextInputStyle {
-                    radius: ctx.px(SNUG_RADIUS),
-                    padding: ctx.px(SNUG_PADDING),
-                    ..style
-                },
-                false => style,
-            };
-            let hint = self.new_item().map_or("", |item| item.hint.as_str());
-            field.paint((pen.layer, pen.text), (at, true), (hint, &style));
-        }
-    }
-
-    /// The new row being named, at `top` and `depth`: its icon, its field.
-    fn paint_new(
-        &mut self,
-        pen: &mut Pen<'_, '_>,
-        layout: &EntryLayout,
-        (top, depth): (f32, usize),
-    ) {
-        let Some(item) = self.new_item() else { return };
-        let (icon, folder) = (item.icon, item.folder.then_some(false));
-        let bounds = self.bounds;
-        let x = layout.x(bounds.min_x(), depth);
-        let icon = draw_icon(pen, (layout, (x, top)), ((icon, false), folder));
-        let label_x = self.label_start(layout, (x, icon));
-        let room = (bounds.max_x() - pen.ds.px(RIGHT_PAD) - label_x).max(0.0);
-        let font = pen.ds.ui_font(0.0);
-        self.paint_field(pen, ((label_x, room), (top, self.row_h())), font);
     }
 
     /// Where the line goes if a row dragged would go just before or after the row `is` says (its

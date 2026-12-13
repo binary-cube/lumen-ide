@@ -6,8 +6,8 @@
 //! an empty one is given up. A new row is named the same way ([`ListView::begin_new`]): an empty row with
 //! the field opens in its place — under its folder, the rows after it moved down by one —,
 //! ↵ gives the name typed ([`ListEvent::Created`]: the owner checks it and makes it). A name
-//! the owner refuses as it's typed shows its field's edge in the danger color
-//! ([`ListView::set_edit_error`]).
+//! the owner refuses shows its field in the danger color and why in a tip under it, the
+//! writing going on ([`ListView::set_edit_error`]).
 
 use std::hash::Hash;
 
@@ -58,17 +58,18 @@ impl<K: Clone + Eq + Hash> ListView<K> {
     pub fn begin_edit_with(&mut self, key: K, field: TextInput) {
         self.editing = Some(Edited::Label(key));
         self.field = Some(field);
-        self.edit_error = false;
+        self.edit_error = None;
     }
 
-    /// The name typed refused (`true`: its field's edge in the danger color) or fine again.
-    pub fn set_edit_error(&mut self, error: bool) {
-        self.edit_error = error;
+    /// The name typed refused, and why (`Some`: its field in the danger color, the reason in a
+    /// tip under it while it's so, the keys still the field's), or fine again (`None`).
+    pub fn set_edit_error(&mut self, why: Option<String>) {
+        self.edit_error = why;
     }
 
-    /// The name typed was refused.
-    pub fn edit_error(&self) -> bool {
-        self.edit_error
+    /// Why the name typed was refused (`None`: it wasn't).
+    pub fn edit_error(&self) -> Option<&str> {
+        self.edit_error.as_deref()
     }
 
     /// A new row named in its place (see [`NewItem`]; a tree opens its folder first:
@@ -76,7 +77,7 @@ impl<K: Clone + Eq + Hash> ListView<K> {
     pub fn begin_new(&mut self, item: NewItem<K>) {
         self.editing = Some(Edited::New(item, None));
         self.field = Some(TextInput::new(""));
-        self.edit_error = false;
+        self.edit_error = None;
         self.revealing_new = true;
     }
 
@@ -133,7 +134,7 @@ impl<K: Clone + Eq + Hash> ListView<K> {
     pub fn cancel_edit(&mut self) {
         self.editing = None;
         self.field = None;
-        self.edit_error = false;
+        self.edit_error = None;
         self.revealing_new = false;
     }
 
@@ -142,7 +143,7 @@ impl<K: Clone + Eq + Hash> ListView<K> {
     pub fn finish_edit(&mut self) -> Option<ListEvent<K>> {
         let name = self.field.take()?.text().trim().to_owned();
         let edited = self.editing.take()?;
-        self.edit_error = false;
+        self.edit_error = None;
         self.revealing_new = false;
         Some(match edited {
             Edited::Label(key) => ListEvent::Renamed { key, name },

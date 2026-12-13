@@ -2383,3 +2383,20 @@ fn the_keys_ring_only_around_what_shows_nothing() {
     ring.begin();
     assert_eq!(drawn(&ring), 1, "a new paint starts again");
 }
+
+#[test]
+fn a_button_s_label_is_cut_to_the_width_it_is_given() {
+    let mut text = TextSystem::new();
+    let palette = Palette::dark();
+    let ctx = Ctx::new(&palette, 1.0);
+    let long = "a label much longer than the room its button is given here";
+    for kind in [ButtonKind::Ghost, ButtonKind::Toolbar, ButtonKind::Secondary] {
+        let spec = ButtonSpec::new(kind).icon("plus").label(long).menu(true);
+        let cut = fit_label((&mut text, &ctx), &spec, (26.0, 160.0));
+        assert!(cut.ends_with('…') && cut.len() > 4, "{kind:?}: {cut}");
+        let w = button_width((&mut text, &ctx), &spec.label(&cut), 26.0);
+        assert!(w <= 161.0, "{kind:?}: {w}");
+        let short = spec.label("Add");
+        assert_eq!(fit_label((&mut text, &ctx), &short, (26.0, 160.0)), "Add", "it fits: whole");
+    }
+}

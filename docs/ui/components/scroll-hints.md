@@ -6,7 +6,7 @@ It is not the scrollbar (that's `scrollbar::{Scrollbar, EdgeScrollbar}`): a hint
 the content, beside or without one.
 
 **Where it's used:** the remote connection's review list and wizard, the data grid's
-popups.
+popups, every [side scroll](side-scroll.md) (the folder sizes' path).
 
 ## Anatomy
 
@@ -28,6 +28,7 @@ popups.
 | `axis` | `Axis::Vertical` (top / bottom) or `Axis::Horizontal` (left / right) |
 | `before` | content hidden above / on the left |
 | `after` | content hidden below / on the right |
+| `chip` | the chevron in a translucent round chip (a list's edge); `false`: the chevron alone over a curtain that's whole at the edge, the row sliding under it (a short row: the side scroll) |
 | `background` | what the fade goes into (the area's background token) |
 
 ## States and interaction
@@ -64,3 +65,6 @@ ds::scroll_hints(
 
 - Use it instead of a scrollbar where the content is long: the shared scrollbar, wired
   whole, and the hint only where a bar would crowd a small strip.
+
+Drawn in a layer after the content's text: a layer draws its quads before its glyphs, so a
+fade in the text's own layer would sit under the letters.

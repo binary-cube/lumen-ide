@@ -106,7 +106,7 @@ impl RequestTree {
                 self.edit_in_place(RowKey::Request(file.clone(), *request), field)
             }
         };
-        list.set_edit_error(false);
+        list.set_edit_error(None);
         self.naming = Some(naming);
         self.typing = false;
     }
@@ -159,12 +159,14 @@ impl RequestTree {
             return;
         }
         // Refused at once, from the list read (a name taken, not a folder's name): asked
-        // again on Enter (the field kept, its edge in the danger color), given up when settled.
+        // again on Enter (the field kept, red, why in a tip under it), given up when settled
+        // (told apart).
         if let Some(why) = self.refused(&naming, &typed) {
-            self.action = Some(notice(why));
-            if !settled {
+            if settled {
+                self.action = Some(notice(why));
+            } else {
                 self.restart_naming(naming, field);
-                self.tree.0.list_mut().set_edit_error(true);
+                self.tree.0.list_mut().set_edit_error(Some(why));
             }
             return;
         }

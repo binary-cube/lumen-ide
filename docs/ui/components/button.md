@@ -26,6 +26,9 @@ the Git log's filter pills (`chip`), the top bar's project (`avatar`).
   icon, key cap, chevron and ×; an icon alone is square (`square_button`).
 - `button_size`: the named heights — `SMALL` 22, `COMPACT` 24, `MEDIUM` 26, `LARGE` 28,
   `ROOMY` 30, `SPACIOUS` 32. The icon is about half the height (15 in 28, never under 12).
+- `fit_label((text, ctx), &spec, (height, max))`: its label cut with `…` for a button at
+  most `max` wide. A button draws its label whole: one given less than `button_width`
+  needs this first, or its text runs over what's beside it.
 - `button_label_font(ctx)`: the light kinds' label font, to measure or cut a label before
   giving it.
 

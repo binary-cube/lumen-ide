@@ -243,7 +243,7 @@ fn a_rename_s_field_is_the_shared_field() {
     input.select_all();
     input.insert("main.php");
     assert_eq!(view.input().unwrap().text(), "main.php");
-    view.pending_mut().unwrap().error = true;
+    view.pending_mut().unwrap().error = Some("Taken".into());
     assert_eq!(frame(&mut view, &mut tree).1, palette.danger);
     assert!(view.cancel_new().is_some());
 }

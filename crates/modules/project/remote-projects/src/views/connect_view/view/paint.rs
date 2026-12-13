@@ -86,6 +86,7 @@ impl ConnectView {
                 before: self.scroll > 0.5,
                 after: self.scroll < self.max_scroll - 0.5,
                 background: p.popup_background,
+                chip: true,
             },
         );
         let content = self.max_scroll + body.size.height;

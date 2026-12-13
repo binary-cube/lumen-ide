@@ -25,8 +25,9 @@ impl ProjectTreeView {
         if self.file_icon.is_none() {
             self.file_icon = icons.id("file");
         }
-        let error = self.pending.as_ref().is_some_and(|p| p.error);
+        let error = self.pending.as_ref().and_then(|p| p.error.as_deref());
         if self.nodes.list().edit_error() != error {
+            let error = error.map(str::to_owned);
             self.nodes.list_mut().set_edit_error(error);
         }
         let area = self.rows_area();

@@ -46,35 +46,47 @@ impl ProjectPanel {
         true
     }
 
-    /// The typed name is unusable or taken: its border turns red. A rename may keep the
-    /// entry's own name, or change only its case.
+    /// The typed name is unusable or taken: its field turns red and says why. Nothing typed
+    /// yet isn't wrong (↵ on it is: [`Self::commit_entry`]).
     pub(super) fn validate_entry(&mut self) {
-        let (Some(tree), Some(pending)) = (&self.tree, self.view.pending()) else { return };
-        let Some(input) = self.view.input() else { return };
-        let name = input.text().trim();
-        let error = match pending.renaming {
-            Some(id) => {
-                let own = tree.name(id);
-                let other = name.to_lowercase() != own.to_lowercase();
-                workspace::entries::rename_problem(name)
-                    || (other && tree.path(pending.parent).join(name).exists())
-            }
-            None => {
-                let taken = !name.is_empty() && tree.path(pending.parent).join(name).exists();
-                workspace::entries::name_problem(name) || taken
-            }
-        };
+        let error = self
+            .entry_problem()
+            .filter(|_| self.view.input().is_some_and(|input| !input.text().trim().is_empty()));
         if let Some(pending) = self.view.pending_mut() {
             pending.error = error;
         }
     }
 
+    /// Why the name typed can't be (`None`: it can). A rename may keep the entry's own name,
+    /// or change only its case.
+    fn entry_problem(&self) -> Option<String> {
+        use workspace::entries::{name_problem, rename_problem};
+        let (tree, pending) = (self.tree.as_ref()?, self.view.pending()?);
+        let name = self.view.input()?.text().trim();
+        if name.is_empty() {
+            return Some(i18n::t("files.name_empty"));
+        }
+        let own = pending.renaming.map(|id| tree.name(id));
+        if own.is_some() && rename_problem(name) {
+            return Some(i18n::t("files.rename_unusable"));
+        }
+        if own.is_none() && name_problem(name) {
+            return Some(i18n::t("files.name_unusable"));
+        }
+        let other = own.is_none_or(|own| name.to_lowercase() != own.to_lowercase());
+        (other && tree.path(pending.parent).join(name).exists())
+            .then(|| i18n::tr!("files.name_exists", name = name))
+    }
+
     /// Makes the typed entry, shows it in the tree and opens it (a file); or asks for the
     /// rename typed (the app renames it: its tabs follow, a class's file as a refactoring).
     fn commit_entry(&mut self) {
-        self.validate_entry();
+        let error = self.entry_problem();
+        if let Some(pending) = self.view.pending_mut() {
+            pending.error = error;
+        }
         let (Some(tree), Some(queries)) = (&mut self.tree, &self.queries) else { return };
-        let Some(pending) = self.view.pending().filter(|p| !p.error) else { return };
+        let Some(pending) = self.view.pending().filter(|p| p.error.is_none()) else { return };
         let typed = self.view.input().map(|i| i.text().to_owned()).unwrap_or_default();
         if let Some(id) = pending.renaming {
             let (from, name) = (tree.path(id), typed.trim().to_owned());
@@ -94,7 +106,8 @@ impl ProjectPanel {
             Err(e) => {
                 tracing::warn!(name = %name.trim(), parent = %parent.display(), error = %e, "can't create");
                 if let Some(pending) = self.view.pending_mut() {
-                    pending.error = true;
+                    let reason = e.to_string();
+                    pending.error = Some(i18n::tr!("files.create_failed", reason = reason));
                 }
                 return;
             }

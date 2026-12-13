@@ -303,7 +303,7 @@ pub struct ListView<K> {
     /// The edited row's label place, drawn last.
     editing_at: Option<Rect>,
     /// The name typed is refused (its field's edge in the danger color).
-    edit_error: bool,
+    edit_error: Option<String>,
     /// Where the rows start, when titles are another height than rows.
     tops: heights::Tops,
     /// Where the rows' parts were laid out last (a chevron's place for a click).
@@ -367,7 +367,7 @@ impl<K: Clone + Eq + Hash> ListView<K> {
             afters_drawn: Vec::new(),
             checks_drawn: Vec::new(),
             editing_at: None,
-            edit_error: false,
+            edit_error: None,
             tops: heights::Tops::default(),
             layout: None,
             revealing_new: false,

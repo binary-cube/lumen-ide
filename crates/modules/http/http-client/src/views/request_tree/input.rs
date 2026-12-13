@@ -167,7 +167,7 @@ impl RequestTree {
         if self.naming.is_some() {
             let name: String = text.chars().filter(|c| !c.is_control()).collect();
             let list = self.tree.0.list_mut();
-            list.set_edit_error(false);
+            list.set_edit_error(None);
             return list.edit_text(&name);
         }
         self.typing = true;
@@ -197,7 +197,7 @@ impl RequestTree {
     pub fn edit_command(&mut self, id: &str) -> bool {
         if self.naming.is_some() {
             let list = self.tree.0.list_mut();
-            list.set_edit_error(false);
+            list.set_edit_error(None);
             return list.field_mut().is_some_and(|input| Control::command(input, id));
         }
         if !self.typing || !Control::command(&mut self.filter, id) {
@@ -217,7 +217,7 @@ impl RequestTree {
                 ViewerKey::Enter => self.finish_naming(false),
                 _ => {
                     let list = self.tree.0.list_mut();
-                    list.set_edit_error(false);
+                    list.set_edit_error(None);
                     return list.field_mut().is_some_and(|input| reach.edit(input, key));
                 }
             }

@@ -67,6 +67,8 @@ impl SizesView {
         } else {
             String::new()
         };
+        // Cut to the content's width (a narrow tab).
+        let line = ds::ellipsize(ctx.text, (&line, &small), width);
         if measuring {
             ds::loader(
                 &mut Pen { layer, text: ctx.text, icons: ctx.icons, ds: &ds },
@@ -94,18 +96,33 @@ impl SizesView {
             return;
         }
 
-        // The path gone down: each folder on it goes back there.
+        // The path gone down: each folder on it goes back there. Wider than the content's
+        // room, it scrolls sideways (the shared row: no bar, its edges faded), its last
+        // folder shown first.
         let names = self.crumb_names();
         let crumb_font = ds.ui_font(-0.5);
-        let mut cx = x0;
-        for (depth, name) in names.iter().enumerate() {
+        let shaped: Vec<_> = names.iter().map(|n| ctx.text.shape_line(n, &crumb_font)).collect();
+        let (pad, chevron, gap) = (px(4.0), px(18.0), px(6.0));
+        let content = shaped.iter().map(|s| s.width + gap).sum::<f32>()
+            + chevron * names.len().saturating_sub(1) as f32
+            + 2.0 * pad
+            - gap;
+        let m = self.sizes.model();
+        let path_for = (m.report.stamp(), m.trail.stamp());
+        if self.path_for != Some(path_for) {
+            self.path_for = Some(path_for);
+            self.path.to_end();
+        }
+        let room = Rect::new((x0 - pad, y - px(2.0)), (width + pad, px(24.0)));
+        let mut cx = self.path.lay(room, content) + pad;
+        let layer = ctx.scene.push_layer(Some(room));
+        for (depth, (name, shaped)) in names.iter().zip(&shaped).enumerate() {
             if depth > 0 {
                 let at = Rect::new((cx, y + px(4.0)), (px(12.0), px(12.0)));
                 ui_components::tree::chevron((layer, ctx.icons), at, (false, p.text_muted));
-                cx += px(18.0);
+                cx += chevron;
             }
-            let shaped = ctx.text.shape_line(name, &crumb_font);
-            let r = Rect::new((cx - px(4.0), y - px(2.0)), (shaped.width + px(8.0), px(24.0)));
+            let r = Rect::new((cx - pad, y - px(2.0)), (shaped.width + 2.0 * pad, px(24.0)));
             if depth + 1 < names.len() {
                 // A folder gone through: a link back to it.
                 let spec = ButtonSpec::new(ButtonKind::Ghost)
@@ -113,19 +130,23 @@ impl SizesView {
                     .tone(ds::Tone::Accent)
                     .hovered(self.hover == Some(Hit::Crumb(depth)));
                 ds::button(&mut Pen { layer, text: ctx.text, icons: ctx.icons, ds: &ds }, r, spec);
-                self.hits.push((r, Hit::Crumb(depth)));
+                if let Some(shown) = self.path.shown(r) {
+                    self.hits.push((shown, Hit::Crumb(depth)));
+                }
             } else {
                 draw_text(
                     layer,
                     (
-                        &shaped,
+                        shaped,
                         (cx, ds::optical_baseline(y - px(2.0), px(24.0), &crumb_font)),
                         p.text,
                     ),
                 );
             }
-            cx += shaped.width + px(6.0);
+            cx += shaped.width + gap;
         }
+        self.path.hints(ctx.scene, (ctx.icons, &ds), p.editor_background);
+        let layer = ctx.scene.push_layer(Some(b));
         y += px(40.0);
 
         let Some(node) = self.node().cloned() else { return };

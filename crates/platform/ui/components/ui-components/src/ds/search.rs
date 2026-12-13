@@ -23,14 +23,15 @@ pub fn search_field(
 }
 
 /// A form's text field style (a dialog's, a wizard's) in `font`; `invalid`: its border in
-/// the danger color (what's typed can't be used).
+/// the danger color (what's typed can't be used; `Palette::alarm`: red in a theme without
+/// colors too).
 pub fn field_style(ctx: &Ctx<'_>, font: Font, invalid: bool) -> ui_kit::TextInputStyle {
     let p = ctx.palette;
     ui_kit::TextInputStyle {
         font,
         background: p.input_background,
-        border: if invalid { p.danger } else { p.input_border },
-        border_focused: if invalid { p.danger } else { p.accent },
+        border: if invalid { p.alarm() } else { p.input_border },
+        border_focused: if invalid { p.alarm() } else { p.accent },
         text: p.text,
         placeholder: p.text_muted,
         selection: p.selection,

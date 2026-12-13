@@ -476,12 +476,12 @@ fn a_refused_name_shows_until_the_edit_ends() {
     let mut list = ListView::<usize>::new(ListLook { snug_field: true, ..Default::default() });
     let hint = "New file".to_owned();
     list.begin_new(NewItem { under: None, folder: false, icon: RowIcon::None, hint });
-    list.set_edit_error(true);
+    list.set_edit_error(Some("Taken".into()));
     paint(&mut list, &source);
-    assert!(list.edit_error());
+    assert_eq!(list.edit_error(), Some("Taken"));
     assert_eq!(list.new_item().map(|i| i.hint.as_str()), Some("New file"));
     list.cancel_edit();
-    assert!(!list.edit_error(), "gone with the edit");
+    assert!(list.edit_error().is_none(), "gone with the edit");
     list.begin_edit_with(1, ui_kit::TextInput::new("b"));
     assert_eq!(list.edited(), Some(&1));
     assert_eq!(list.field().map(|f| f.text().to_owned()).as_deref(), Some("b"));
@@ -1358,4 +1358,48 @@ fn appearing_rows_ask_for_their_own_frames() {
     assert_eq!(wish.wished().collect::<Vec<_>>(), [("list-rows", clock.now())]);
     clock.advance(std::time::Duration::from_secs(5));
     assert_eq!(painted(&mut list).due(), None, "in place");
+}
+
+/// Why a name is refused stands in a tip under its field, over the rows, wherever the mouse
+/// is; the field is red even in a theme whose danger color is a black; fine again: neither.
+#[test]
+fn a_refused_name_is_red_and_says_why_under_its_field() {
+    let source = Names(vec!["a", "b", "c", "d"]);
+    let mut list = ListView::<usize>::new(ListLook::default());
+    let palette = Palette {
+        danger: kernel::Rgba::BLACK,
+        accent: kernel::Rgba::BLACK,
+        input_background: kernel::Rgba::WHITE,
+        ..Palette::dark()
+    };
+    let icons = icons::Icons::builtin();
+    let ctx = crate::ds::Ctx::new(&palette, 1.0);
+    let mut text = text_layout::TextSystem::new();
+    let mut drawn = |list: &mut ListView<usize>| {
+        let mut scene = render_api::Scene::default();
+        let mut pen =
+            crate::ds::ScenePen { scene: &mut scene, text: &mut text, icons: &icons, ds: &ctx };
+        list.paint(&mut pen, (Rect::new((0.0, 0.0), (300.0, 200.0)), &source));
+        scene
+    };
+    list.begin_edit(0, "b");
+    let red = |scene: &render_api::Scene| {
+        let quads: Vec<_> = scene.layers().iter().flat_map(|l| &l.quads).collect();
+        quads.iter().any(|q| q.border_color == palette.alarm())
+    };
+    let fine = drawn(&mut list);
+    assert!(!red(&fine));
+    let layers = fine.layers().len();
+    list.set_edit_error(Some("b already exists".into()));
+    let refused = drawn(&mut list);
+    assert!(palette.alarm().to_hsl().1 > 0.5, "a red, not the theme's black");
+    assert!(red(&refused));
+    assert_eq!(refused.layers().len(), layers + 1, "the tip, over the rows");
+    let tip = refused.layers().last().unwrap();
+    let field = list.editing_at().unwrap();
+    assert!(!tip.glyphs.is_empty(), "why");
+    assert!(tip.glyphs.iter().all(|g| g.origin.y > field.max_y()), "under the field");
+    assert!(list.is_editing(), "the writing goes on");
+    list.set_edit_error(None);
+    assert_eq!(drawn(&mut list).layers().len(), layers);
 }

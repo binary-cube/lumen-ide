@@ -207,6 +207,28 @@ pub fn button_width(
     }
 }
 
+/// The label of `spec` cut with `…` so the button it's drawn in is at most `max` wide (its
+/// icon, key, chevron and × keep their room): a button narrower than [`button_width`]
+/// gets this one, or its text runs out of it on both sides.
+pub fn fit_label(
+    (text, ctx): (&mut TextSystem, &Ctx<'_>),
+    spec: &ButtonSpec<'_>,
+    (height, max): (f32, f32),
+) -> String {
+    let label = spec.label.unwrap_or_default();
+    let width = button_width((text, ctx), spec, height);
+    if width <= max {
+        return label.to_owned();
+    }
+    let font = match spec.kind {
+        ButtonKind::Primary | ButtonKind::Danger | ButtonKind::Secondary => button_font(ctx),
+        ButtonKind::Toolbar => toolbar_button_font(ctx),
+        ButtonKind::Ghost | ButtonKind::Soft | ButtonKind::Raised => label_font(ctx, spec),
+    };
+    let around = width - text.shape_line(label, &font).width;
+    ellipsize(text, (label, &font), (max - around).max(0.0))
+}
+
 /// The font of a ghost or soft button's label: what a view measures or cuts a label with
 /// ([`ellipsize`]) before giving it to the button.
 pub fn button_label_font(ctx: &Ctx<'_>) -> Font {

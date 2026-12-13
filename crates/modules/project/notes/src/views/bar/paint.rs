@@ -14,7 +14,8 @@ use super::{NoteBar, Rects, Tool};
 const PART_H: f32 = 26.0;
 const EDGE: f32 = 10.0;
 const GAP: f32 = 6.0;
-/// The widest the title's button grows (logical pixels): past it, cut.
+/// The widest the title's and the page's buttons grow (logical pixels): past it, their
+/// text is cut.
 const TITLE_MAX: f32 = 260.0;
 /// The labels shown on the bar at most (the rest in their menu).
 const BAR_LABELS: usize = 3;
@@ -42,6 +43,8 @@ impl NoteBar {
         // The note: its title.
         let title = self.title_text();
         let spec = ButtonSpec::new(ButtonKind::Ghost).icon("note").label(&title).menu(true);
+        let label = ds::fit_label((pen.text, &ds), &spec, (h, ds.px(TITLE_MAX)));
+        let spec = spec.label(&label);
         let w = ds::button_width((pen.text, &ds), &spec, h).min(ds.px(TITLE_MAX));
         let r = Rect::new((x.round(), (mid - h / 2.0).round()), (w, h));
         let hovered = self.hovered_on(r);
@@ -52,6 +55,8 @@ impl NoteBar {
         // The page's dropdown.
         let stem = self.page.strip_suffix(".md").unwrap_or(&self.page).to_owned();
         let spec = ButtonSpec::new(ButtonKind::Toolbar).icon("file-text").label(&stem).menu(true);
+        let label = ds::fit_label((pen.text, &ds), &spec, (h, ds.px(TITLE_MAX)));
+        let spec = spec.label(&label);
         let w = ds::button_width((pen.text, &ds), &spec, h).min(ds.px(TITLE_MAX));
         let r = Rect::new((x.round(), (mid - h / 2.0).round()), (w, h));
         let hovered = self.hovered_on(r);

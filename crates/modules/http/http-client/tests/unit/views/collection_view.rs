@@ -50,7 +50,7 @@ fn a_name_typed_in_the_tab_s_tree_takes_its_keys() {
     assert_eq!(typed(&view).as_deref(), Some("a/b "));
     assert!(view.key_press(press(PressedKey::Backspace)));
     assert!(view.key_press(press(PressedKey::Enter)));
-    let error = view.tree.as_ref().unwrap().tree.0.list().edit_error();
+    let error = view.tree.as_ref().unwrap().tree.0.list().edit_error().is_some();
     assert!(error, "↵ reached it: not a name, asked again");
     assert!(view.key_press(press(PressedKey::Escape)));
     assert!(typed(&view).is_none(), "Esc gave it up");

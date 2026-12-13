@@ -122,9 +122,9 @@ fn a_collection_is_named_on_its_row_and_kept_when_the_keyboard_goes() {
     assert!(t.text_input("a/b"));
     assert!(key(&mut t, ViewerKey::Enter));
     assert!(t.naming.is_some(), "not a name: asked again");
-    assert!(t.tree.0.list().edit_error(), "marked");
+    assert_eq!(t.tree.0.list().edit_error(), Some(i18n::t("http.bad_name").as_str()), "told why");
     assert_eq!(t.tree.0.list().field().map(|f| f.text().to_owned()).as_deref(), Some("a/b"));
-    assert!(t.take_action().is_some(), "told why");
+    assert!(t.take_action().is_none(), "in its field only");
     assert!(key(&mut t, ViewerKey::Escape));
     assert!(t.naming.is_none() && !t.tree.0.list().is_editing(), "Esc gives it up");
     // Renamed on its own row, its name to be typed over.
@@ -640,8 +640,8 @@ fn a_name_taken_is_refused_at_once() {
     let me = t.rows.iter().position(|r| matches!(r, Row::Request { request: 1, .. })).unwrap();
     assert!(t.rename_row(me) && t.text_input("login"));
     assert!(key(&mut t, ViewerKey::Enter));
-    assert!(t.naming.is_some() && t.tree.0.list().edit_error(), "asked again");
-    assert!(t.take_action().is_some(), "told why");
+    assert!(t.naming.is_some() && t.tree.0.list().edit_error().is_some(), "asked again");
+    assert!(t.take_action().is_none(), "told in its field only");
     assert_eq!(t.listing().files[0].requests[1].label, "me", "nothing shown");
     assert!(key(&mut t, ViewerKey::Escape));
     let users = Naming::Rename { path: "http/users".into() };

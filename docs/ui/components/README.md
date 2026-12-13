@@ -63,6 +63,7 @@ interaction, accessibility, cost, example, don't). Start from [the guide](../REA
 - [tab-strip](tab-strip.md)
 - [splitter](splitter.md)
 - [scrollbar](scrollbar.md)
+- [side-scroll](side-scroll.md)
 - [overflow](overflow.md)
 - [form](form.md)
 - [tools](tools.md)

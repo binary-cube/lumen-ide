@@ -296,6 +296,7 @@ impl<S: GridSource> DataGrid<S> {
                     before: self.extract_scroll > 0.5,
                     after: self.extract_scroll < max_scroll - 0.5,
                     background: p.popup_background,
+                    chip: true,
                 },
             );
         }

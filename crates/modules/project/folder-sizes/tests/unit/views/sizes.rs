@@ -104,11 +104,16 @@ fn measured(entries: usize) -> (SizesView, kernel::Scratch) {
 
 /// The view drawn at 1200×700.
 fn painted(view: &mut SizesView) {
+    painted_at(view, 1200.0);
+}
+
+/// The view drawn `width` wide, 700 tall.
+fn painted_at(view: &mut SizesView, width: f32) {
     let mut text = text_layout::TextSystem::new();
     let palette = ui_components::Palette::dark();
     let icons = icons::Icons::builtin();
     view.paint(ViewerPaint {
-        bounds: Rect::new((0.0, 0.0), (1200.0, 700.0)),
+        bounds: Rect::new((0.0, 0.0), (width, 700.0)),
         scale: 1.0,
         text: &mut text,
         scene: &mut render_api::Scene::default(),
@@ -217,4 +222,68 @@ fn the_entries_scroll_by_the_wheel_and_the_thumb() {
     assert!(view.drag(Point::new(edge, list.min_y() + 120.0)), "the list follows");
     assert!(view.list.0.offset() > 0.0);
     view.release();
+}
+
+/// A path longer than the view's room stays in it: its last folders shown first, the wheel
+/// over it bringing back the first ones (sideways), the list under it left where it was.
+#[test]
+fn a_long_path_scrolls_sideways_from_its_end() {
+    let scratch = kernel::Scratch::new("folder-sizes-path");
+    let root = scratch.path().join("root");
+    let mut deepest = root.clone();
+    for i in 0..12 {
+        deepest = deepest.join(format!("a-rather-long-folder-name-{i:02}"));
+    }
+    std::fs::create_dir_all(&deepest).unwrap();
+    std::fs::write(deepest.join("a.bin"), vec![0u8; 100]).unwrap();
+    let data = SizesData { folder: root, storage: Some(scratch.path().join(".data")) };
+    let mut view = SizesView::new(std::sync::Arc::new(folder_sizes_infra::LocalDisk));
+    view.set_data(&data);
+    wait(&mut view);
+    while view.enter(0) {}
+    assert_eq!(view.crumb_names().len(), 13);
+    painted(&mut view);
+    let crumb = |view: &SizesView, d: usize| {
+        view.hits.iter().find(|(_, h)| *h == Hit::Crumb(d)).map(|(r, _)| *r)
+    };
+    // Its end shown: the folder before the last is there, the first scrolled away; nothing
+    // drawn past the room (the view's 1200 less its margins).
+    let near_end = crumb(&view, 11).expect("the folder before the last, shown");
+    assert!(crumb(&view, 0).is_none(), "the first, scrolled away");
+    assert!(view.hits.iter().all(|(r, _)| r.max_x() <= 1200.0 - 24.0 + 0.5));
+    // The wheel over it brings the start back; the list stays.
+    let over = Point::new(near_end.min_x() + 4.0, near_end.min_y() + near_end.size.height / 2.0);
+    view.hover(over);
+    assert!(view.scroll(0.0, -5000.0));
+    assert_eq!(view.list.0.offset(), 0.0, "the list under it left alone");
+    painted(&mut view);
+    assert!(crumb(&view, 0).is_some(), "the first, back");
+    assert!(crumb(&view, 11).is_none(), "the end, scrolled away now");
+    // Going back up a folder: its end again.
+    assert!(view.edit_key(ViewerKey::Backspace));
+    painted(&mut view);
+    assert!(crumb(&view, 10).is_some() && crumb(&view, 0).is_none());
+}
+
+/// In a narrow tab an entry's name keeps its room: the decorations that would cover it
+/// (the bar first) aren't drawn; wide, they all are.
+#[test]
+fn a_narrow_list_drops_its_bars_before_covering_the_names() {
+    let (mut view, _scratch) = measured(3);
+    let decorations_left = |view: &SizesView| {
+        let list = view.list_at;
+        view.list
+            .0
+            .decorations_drawn()
+            .iter()
+            .map(|(r, ..)| r.min_x() - list.min_x())
+            .fold(f32::MAX, f32::min)
+    };
+    assert!(decorations_left(&view) > 120.0);
+    let all = view.list.0.decorations_drawn().len();
+    painted_at(&mut view, 560.0);
+    assert!(view.list_at.size.width < 300.0, "narrow: {:?}", view.list_at);
+    assert!(view.list.0.decorations_drawn().len() < all, "some left out");
+    // The name's room (its swatch, icon and at least 120 of text) stays clear.
+    assert!(decorations_left(&view) >= 120.0, "{}", decorations_left(&view));
 }

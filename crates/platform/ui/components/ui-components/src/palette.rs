@@ -351,6 +351,19 @@ impl Palette {
         }
     }
 
+    /// The color that says what's typed can't be used: the theme's danger one; in a theme
+    /// without colors (its "red" a black or a grey, as the border of a field in use), a red
+    /// of ours, seen on its ground.
+    pub fn alarm(&self) -> Rgba {
+        /// Below this a color says nothing by itself (HSL saturation).
+        const COLORLESS: f32 = 0.2;
+        if self.danger.to_hsl().1 >= COLORLESS {
+            return self.danger;
+        }
+        let light = self.input_background.luminance() > 0.5;
+        Rgba::rgb(if light { 0xd92d20 } else { 0xf75464 })
+    }
+
     /// A theme's palette. Tokens missing from the theme keep the fallback values from
     /// [`Palette::dark`] / [`Palette::light_fallback`], so an incomplete theme doesn't break the
     /// UI.
