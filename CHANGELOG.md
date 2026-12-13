@@ -3,6 +3,33 @@
 What changed in each release of Lumen. The full notes of every release, with its downloads,
 are on the [releases page](https://github.com/binary-cube/lumen-ide/releases).
 
+## 1.0.0-beta.48 — 2026-12-14
+
+### New
+
+- **The browsers' own icons**, in their colors, in a page's corner and in "Open In ›": read
+  from each browser installed (macOS, Windows, Linux).
+
+### Faster
+
+- **Projects writing many files** (an app filling its data folder with thousands): the window
+  no longer stutters at each wave. The disk is asked about them in the background, and the
+  search for Vue and React components leaves out what `.gitignore` does.
+
+### Fixed
+
+- **A name already taken** for a new file, a folder or a rename: the field turns red (in the
+  Monochrome theme too) and says why in a tip under it, while you go on typing. The same for
+  the names typed in the HTTP requests' list.
+- **The list of browsers** holds only browsers: no terminal that takes links, no copy a tool
+  keeps for its tests.
+- **`.gitignore` changed**: the file search and the components suggested follow it at once.
+- **Sizes**: a long path stays inside the view, scrolled sideways from its last folder, its
+  edges faded where there's more; in a narrow tab the bars no longer cover the names.
+- **Notes**: a long title no longer runs over the buttons beside it.
+- **The Editor / Split / Preview buttons** stay inside a very short editor.
+- **A download's progress** for a language server moves from its first bytes.
+
 ## 1.0.0-beta.47 — 2026-12-11
 
 ### Fixed
