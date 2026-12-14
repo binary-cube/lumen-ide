@@ -4,7 +4,8 @@
 #   ./scripts/clean.sh            what the last full check didn't use (scripts/sweep.sh):
 #                                 the next build stays quick
 #   ./scripts/clean.sh --builds   the checks' and tests' builds emptied (target/debug,
-#                                 check-host, check-windows): the next check builds afresh;
+#                                 check-host, check-windows, check-linux): the next check builds
+#                                 afresh;
 #                                 the release builds (build.sh's) kept
 #   ./scripts/clean.sh --all      everything under target/ (`cargo clean`), the release and
 #                                 Windows builds too
@@ -24,7 +25,7 @@ for arg in "$@"; do
     --all) MODE="all" ;;
     --dry) DRY=1 ;;
     -h | --help)
-        sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'
+        sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'
         exit 0
         ;;
     *)
@@ -49,7 +50,7 @@ sweep)
     ;;
 builds)
     if [ "$DRY" = 1 ]; then
-        du -sh "$TARGET"/debug "$TARGET"/check-host "$TARGET"/check-windows 2>/dev/null || true
+        du -sh "$TARGET"/debug "$TARGET"/check-host "$TARGET"/check-windows "$TARGET"/check-linux 2>/dev/null || true
         echo "(would be removed)"
     else
         "$ROOT/scripts/sweep.sh" --now
