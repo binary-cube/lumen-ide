@@ -321,7 +321,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           version="${GITHUB_REF_NAME#web-engine-v}"
-          gh release create "$GITHUB_REF_NAME" --repo "${{ github.repository }}" --draft --verify-tag \
+          gh release create "$GITHUB_REF_NAME" --repo "${{ github.repository }}" --draft --prerelease --verify-tag \
             --title "Web engine $version" \
             --notes "The web engine $version (Chromium, CEF $CEF_RS_TAG). Checked: run this workflow with publish and $version." \
             dist-engine/*.tar.xz dist-engine/web-engine.json dist-engine/web-engine.json.sig
@@ -367,7 +367,7 @@ jobs:
         run: |
           repo="${{ github.repository }}"
           gh release view web-engine --repo "$repo" >/dev/null 2>&1 \
-            || gh release create web-engine --repo "$repo" --latest=false \
+            || gh release create web-engine --repo "$repo" --prerelease --latest=false \
                  --title "Web engine" --notes "The app's web engine: its packages and their signed list."
           gh release upload web-engine --repo "$repo" --clobber files/*.tar.xz
           gh release upload web-engine --repo "$repo" --clobber files/web-engine.json.sig

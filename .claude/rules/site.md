@@ -27,5 +27,8 @@ app to the public and to search engines. Its plan, with what's done and what isn
   user's or the machine's name; a scene asks only servers started for it, on a free port, never
   a fixed one (a program of the user's may answer there).
 - **Nothing asked of another site** by a page: the fonts and the pictures are served with it.
-- **The version shown** is read from `Cargo.toml`: a release changes nothing in `site/`.
+- **The version shown and downloaded** is the newest one published on GitHub (asked by
+  `pages.yml`; `Cargo.toml`'s in a local build): a release changes nothing in `site/`, and
+  publishing it rebuilds the site. A download names its version (`{{version}}`), never
+  `/releases/latest`: the betas aren't counted there, so it may lead to the web engine.
 - The site goes live at a push on `main`: pushed only when the user says so.

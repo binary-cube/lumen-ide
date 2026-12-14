@@ -8,7 +8,7 @@
         <h1 class="mt-6 font-serif text-4xl font-normal leading-[1.1] tracking-tight sm:text-6xl">A fast, native code editor, written in Rust</h1>
         <p class="mt-6 max-w-xl text-base leading-7 text-muted max-lg:mx-auto sm:text-lg">GPU-rendered and built from small modules. The depth of a full IDE for PHP, the web and many more languages, with the start-up and memory of a native app.</p>
         <div class="mt-9 flex flex-wrap items-center justify-center gap-3 font-sans text-[15px] lg:justify-start">
-          <a target="_blank" rel="noopener" href="https://github.com/binary-cube/lumen-ide/releases/latest" class="inline-flex items-center gap-3 rounded-md bg-ink px-4 py-2.5 font-medium text-page hover:opacity-90">Download Lumen <span class="key !border-page/30 !text-page/70">D</span></a>
+          <a target="_blank" rel="noopener" href="https://github.com/binary-cube/lumen-ide/releases/tag/v{{version}}" class="inline-flex items-center gap-3 rounded-md bg-ink px-4 py-2.5 font-medium text-page hover:opacity-90">Download Lumen <span class="key !border-page/30 !text-page/70">D</span></a>
           <a target="_blank" rel="noopener" href="https://github.com/binary-cube/lumen-ide" class="inline-flex items-center gap-3 rounded-md border border-line bg-raised px-4 py-2.5 text-ink hover:border-faint">Source on GitHub <span class="key">G</span></a>
         </div>
         <p class="mt-5 font-sans text-[13px] text-faint">macOS (Apple Silicon) · Windows · Linux — free, MIT licensed, updates itself</p>
@@ -108,12 +108,12 @@
       <div class="px-4 pb-10 pt-14 sm:px-10">
         <p class="font-mono text-xs uppercase tracking-[0.14em] text-faint"><span class="text-accent">05</span> / Download</p>
         <h2 class="mt-3 font-serif text-3xl tracking-tight sm:text-4xl">Get Lumen</h2>
-        <p class="mt-3 max-w-xl text-[15px] leading-7 text-muted">From the <a target="_blank" rel="noopener" class="text-ink underline decoration-line underline-offset-4 hover:decoration-ink" href="https://github.com/binary-cube/lumen-ide/releases/latest">latest release</a>. After that, Lumen tells you when a new version is out and installs it when you choose.</p>
+        <p class="mt-3 max-w-xl text-[15px] leading-7 text-muted">From the <a target="_blank" rel="noopener" class="text-ink underline decoration-line underline-offset-4 hover:decoration-ink" href="https://github.com/binary-cube/lumen-ide/releases/tag/v{{version}}">latest release</a>. After that, Lumen tells you when a new version is out and installs it when you choose.</p>
       </div>
       <div class="grid border-t border-line sm:grid-cols-3 [&>*]:border-line max-sm:[&>*]:border-b sm:[&>*:not(:last-child)]:border-r">
-        <a target="_blank" rel="noopener" href="https://github.com/binary-cube/lumen-ide/releases/latest" class="block p-6 hover:bg-raised sm:p-10"><h3 class="font-serif text-xl">macOS</h3><p class="mt-3 text-[15px] leading-7 text-muted">Apple Silicon · <span class="text-ink">.zip</span>, then into Applications</p></a>
-        <a target="_blank" rel="noopener" href="https://github.com/binary-cube/lumen-ide/releases/latest" class="block p-6 hover:bg-raised sm:p-10"><h3 class="font-serif text-xl">Windows</h3><p class="mt-3 text-[15px] leading-7 text-muted">x64 · <span class="text-ink">setup.exe</span>, or a <span class="text-ink">.zip</span> with the program alone</p></a>
-        <a target="_blank" rel="noopener" href="https://github.com/binary-cube/lumen-ide/releases/latest" class="block p-6 hover:bg-raised sm:p-10"><h3 class="font-serif text-xl">Linux</h3><p class="mt-3 text-[15px] leading-7 text-muted">x86_64 · <span class="text-ink">.tar.gz</span></p></a>
+        <a href="https://github.com/binary-cube/lumen-ide/releases/download/v{{version}}/lumen-{{version}}-macos-arm64.zip" class="block p-6 hover:bg-raised sm:p-10"><h3 class="font-serif text-xl">macOS</h3><p class="mt-3 text-[15px] leading-7 text-muted">Apple Silicon · <span class="text-ink">.zip</span>, then into Applications</p></a>
+        <a href="https://github.com/binary-cube/lumen-ide/releases/download/v{{version}}/lumen-{{version}}-windows-x64-setup.exe" class="block p-6 hover:bg-raised sm:p-10"><h3 class="font-serif text-xl">Windows</h3><p class="mt-3 text-[15px] leading-7 text-muted">x64 · <span class="text-ink">setup.exe</span>, or a <span class="text-ink">.zip</span> with the program alone</p></a>
+        <a href="https://github.com/binary-cube/lumen-ide/releases/download/v{{version}}/lumen-{{version}}-linux-x86_64.tar.gz" class="block p-6 hover:bg-raised sm:p-10"><h3 class="font-serif text-xl">Linux</h3><p class="mt-3 text-[15px] leading-7 text-muted">x86_64 · <span class="text-ink">.tar.gz</span></p></a>
       </div>
     </div>
   </div>

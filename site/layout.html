@@ -229,7 +229,7 @@
   // D: download, G: the source, each in a new tab (not while typing anywhere).
   document.addEventListener("keydown", function (e) {
     if (e.metaKey || e.ctrlKey || e.altKey || /input|textarea|select/i.test(e.target.tagName)) return;
-    var to = { d: "https://github.com/binary-cube/lumen-ide/releases/latest", g: "https://github.com/binary-cube/lumen-ide" }[e.key.toLowerCase()];
+    var to = { d: "https://github.com/binary-cube/lumen-ide/releases/tag/v{{version}}", g: "https://github.com/binary-cube/lumen-ide" }[e.key.toLowerCase()];
     if (to) window.open(to, "_blank", "noopener");
   });
 </script>

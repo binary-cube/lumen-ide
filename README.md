@@ -8,7 +8,7 @@
 
 GPU-rendered, built from small modules, light on memory, made for macOS, Windows and Linux.
 
-[Website](https://binary-cube.github.io/lumen-ide/) · [Download](https://github.com/binary-cube/lumen-ide/releases/latest) · [Changelog](CHANGELOG.md) · [Discussions](https://github.com/binary-cube/lumen-ide/discussions) · [Contributing](CONTRIBUTING.md)
+[Website](https://binary-cube.github.io/lumen-ide/) · [Download](https://binary-cube.github.io/lumen-ide/download/) · [Changelog](CHANGELOG.md) · [Discussions](https://github.com/binary-cube/lumen-ide/discussions) · [Contributing](CONTRIBUTING.md)
 
 [![CI](https://github.com/binary-cube/lumen-ide/actions/workflows/ci.yml/badge.svg)](https://github.com/binary-cube/lumen-ide/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/binary-cube/lumen-ide?include_prereleases&label=release)](https://github.com/binary-cube/lumen-ide/releases)

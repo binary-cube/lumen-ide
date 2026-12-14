@@ -14,6 +14,10 @@ on:
       - "docs/screenshots/**"
       - "assets/app-icon-256.png"
       - ".github/workflows/pages.yml"
+  # A version published: its downloads on the site (by a run on `main`, below: the site is
+  # deployed only from there).
+  release:
+    types: [published]
   workflow_dispatch:
 
 permissions:
@@ -22,11 +26,22 @@ permissions:
   id-token: write
 
 concurrency:
-  group: pages
+  group: pages-${{ github.event_name == 'release' && 'released' || 'site' }}
   cancel-in-progress: true
 
 jobs:
+  released:
+    if: github.event_name == 'release' && startsWith(github.event.release.tag_name, 'v')
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - run: gh workflow run pages.yml --repo "$GITHUB_REPOSITORY" --ref main
+        env:
+          GH_TOKEN: ${{ github.token }}
+
   build:
+    if: github.event_name != 'release'
     runs-on: ubuntu-latest
     steps:
       # With its history: the day each page last changed, for the sitemap.
@@ -36,7 +51,16 @@ jobs:
       # Every page (the layout around each one's content), the changelog's, the sitemap, the
       # pictures and the icon beside them.
       - name: The site, checked and built
-        run: python3 site/build.py --check && python3 site/build.py _site
+        run: |
+          # The app's newest published version (a tag v…; the web engine's are apart): a draft's
+          # files can't be downloaded yet.
+          RELEASED="$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            --jq '[.[] | select((.draft | not) and (.tag_name | test("^v[0-9]")))] | max_by(.published_at) | .tag_name // ""')"
+          test -n "$RELEASED" || { echo "::error::no published version found"; exit 1; }
+          export RELEASED
+          python3 site/build.py --check && python3 site/build.py _site
+        env:
+          GH_TOKEN: ${{ github.token }}
       # Only the classes the pages use, minified: one small file, no script to build them.
       - name: The styles, compiled
         run: |

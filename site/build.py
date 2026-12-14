@@ -25,6 +25,7 @@ a page and the sitemap come from the pages themselves, so a new page is a new JS
 
 import html
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -99,7 +100,8 @@ def inline(text):
     text = re.sub(r"`([^`]+)`", r'<code class="font-mono text-[13px] text-ink">\1</code>', text)
     text = re.sub(r"\*\*([^*]+)\*\*", r'<b class="font-semibold text-ink">\1</b>', text)
     text = re.sub(
-        r"\[([^\]]+)\]\(([^)]+)\)",
+        # Its text may be a code of its own, whose class holds a `]`.
+        r"\[((?:<code[^>]*>[^<]*</code>|[^\]])+)\]\(([^)]+)\)",
         r'<a class="text-ink underline decoration-line underline-offset-4 hover:decoration-ink" href="\2">\1</a>',
         text,
     )
@@ -130,7 +132,10 @@ def page_html(layout, page, menus):
 
 
 def version():
-    """The app's version, as its workspace says it."""
+    """The version the site shows and downloads: the newest one published (`RELEASED`, asked by
+    the workflow that publishes the site), else the workspace's."""
+    if released := os.environ.get("RELEASED", "").removeprefix("v"):
+        return released
     return re.search(r'(?ms)^\[workspace\.package\].*?^version = "([^"]+)"', (ROOT / "Cargo.toml").read_text(encoding="utf-8"))[1]
 
 
@@ -631,6 +636,11 @@ def problems(out, pages):
             found.append(f"{where}: {text.count('<h1')} main titles, one wanted")
         for left in set(re.findall(r"\{\{[^}]*\}\}", re.sub(r"<code.*?</code>", "", text, flags=re.S))):
             found.append(f"{where}: {left} is left as written")
+        if "](http" in re.sub(r"<(code|pre).*?</\1>", "", text, flags=re.S):
+            found.append(f"{where}: a link is left as written")
+        # The newest release that isn't a beta may be the web engine's, never the app's.
+        if "/releases/latest" in text:
+            found.append(f"{where}: a download from /releases/latest: name the version ({{{{version}}}})")
         for link in set(re.findall(r'(?:href|src)="([^"#:]+)"', text)):
             to = (out / page["path"] / link).resolve()
             if not (to / "index.html" if link.endswith("/") or to.is_dir() else to).exists() and not link.endswith("site.css"):

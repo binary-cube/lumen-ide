@@ -8,14 +8,14 @@
   "title": "Download Lumen for macOS, Windows and Linux — free",
   "description": "Download Lumen, the fast native code editor written in Rust, for macOS on Apple Silicon, Windows x64 and Linux x86_64. Open source; it updates itself.",
   "heading": "Get Lumen",
-  "lead": "Free and open source. Download the file for your system from the [latest release](https://github.com/binary-cube/lumen-ide/releases/latest); after that, Lumen tells you when a new version is out.",
+  "lead": "Free and open source. Download the file for your system from the [latest release](https://github.com/binary-cube/lumen-ide/releases/tag/v{{version}}); after that, Lumen tells you when a new version is out.",
   "modules": [
     "updates"
   ],
   "sections": [
     {
       "title": "macOS (Apple Silicon)",
-      "lead": "`lumen-<version>-macos-arm64.zip`",
+      "lead": "[`lumen-{{version}}-macos-arm64.zip`](https://github.com/binary-cube/lumen-ide/releases/download/v{{version}}/lumen-{{version}}-macos-arm64.zip)",
       "points": [
         "Open the `.zip`: **Lumen.app** appears",
         "Drag it into **Applications**, then open it",
@@ -24,7 +24,7 @@
     },
     {
       "title": "Windows (x64)",
-      "lead": "`lumen-<version>-windows-x64-setup.exe`, or the `.zip`",
+      "lead": "[`lumen-{{version}}-windows-x64-setup.exe`](https://github.com/binary-cube/lumen-ide/releases/download/v{{version}}/lumen-{{version}}-windows-x64-setup.exe), or the [`.zip`](https://github.com/binary-cube/lumen-ide/releases/download/v{{version}}/lumen-{{version}}-windows-x64.zip)",
       "points": [
         "The **installer** adds Lumen to the Start menu, without administrator rights",
         "Or the **.zip**: the program alone, run from any folder",
@@ -33,7 +33,7 @@
     },
     {
       "title": "Linux (x86_64)",
-      "lead": "`lumen-<version>-linux-x86_64.tar.gz`",
+      "lead": "[`lumen-{{version}}-linux-x86_64.tar.gz`](https://github.com/binary-cube/lumen-ide/releases/download/v{{version}}/lumen-{{version}}-linux-x86_64.tar.gz)",
       "points": [
         "**Unpack** it anywhere",
         "Run `./lumen` from the folder"
@@ -64,7 +64,7 @@
     },
     {
       "q": "How do I check the file I downloaded?",
-      "a": "Each release lists its files' SHA-256 in `SHA256SUMS`."
+      "a": "Each release lists its files' SHA-256 in [`SHA256SUMS`](https://github.com/binary-cube/lumen-ide/releases/download/v{{version}}/SHA256SUMS)."
     }
   ],
   "related": [
