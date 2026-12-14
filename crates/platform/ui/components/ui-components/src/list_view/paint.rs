@@ -21,9 +21,11 @@ use crate::drag_card;
 use crate::ds::{self, Pen, ScenePen};
 use crate::tree::{self, EntryIcon, EntryLayout, Unfold, entry_icon};
 
+mod details;
 mod field;
 mod parts;
 mod titles;
+pub(super) use details::Details;
 #[cfg(test)]
 pub(super) use parts::count_text;
 use parts::{Labelled, columns, decorate, label, tags};
@@ -219,7 +221,7 @@ impl<K: Clone + Eq + Hash> ListView<K> {
                 clip: Rect::new((bounds.min_x(), bounds.min_y()), (bounds.size.width, pinned_h)),
             },
         ];
-        self.align_details(pen, (source, shape), &shown);
+        self.align_details(pen, (source, shape));
         let frame = Frame {
             layout: self.layout(ctx, (shape, &shown)),
             columns: columns(pen, (source, shape), [&passes[2].shown, &shown]),
@@ -572,56 +574,6 @@ impl<K: Clone + Eq + Hash> ListView<K> {
         }
     }
 
-    /// Where row `n`'s detail starts from its label, when details line up (`None`: right
-    /// after it).
-    pub(crate) fn detail_column(&self, n: usize) -> Option<f32> {
-        let (from, columns) = (self.details.from, &self.details.columns);
-        n.checked_sub(from).and_then(|k| columns.get(k)).copied().filter(|c| *c > 0.0)
-    }
-
-    /// The details' columns for the rows `shown` (`ListLook::aligned_details`): each run of
-    /// siblings (rows at one level under the same row, an opened one's rows between them
-    /// leaving the run whole), after the widest label among those with a detail. Kept in
-    /// lists reused from frame to frame.
-    fn align_details<S: ListSource<Key = K> + ?Sized>(
-        &mut self,
-        pen: &mut ScenePen<'_, '_>,
-        (source, shape): (&S, &dyn Shape),
-        shown: &Range<usize>,
-    ) {
-        let Details { from, columns, runs, widest, open } = &mut self.details;
-        *from = shown.start;
-        columns.clear();
-        if !self.look.aligned_details {
-            return;
-        }
-        runs.clear();
-        widest.clear();
-        open.clear();
-        for n in shown.clone() {
-            // The runs open at deeper levels end here; this level's goes on, or starts.
-            let depth = shape.depth(n);
-            open.retain(|(d, _)| *d <= depth);
-            let run = match open.last() {
-                Some((d, run)) if *d == depth => *run,
-                _ => {
-                    widest.push(0.0);
-                    open.push((depth, widest.len() - 1));
-                    widest.len() - 1
-                }
-            };
-            runs.push(run);
-            let row = source.row(shape.source(n));
-            if row.detail.is_some() {
-                let font = parts::label_font(pen.ds, &row);
-                widest[run] = widest[run].max(pen.text.shape_line(row.label, &font).width);
-            }
-        }
-        // Never nearer than asked (the gap after the label counted in it).
-        let least = self.look.detail_from.map_or(0.0, |f| pen.ds.px(f) - pen.ds.px(GAP));
-        columns.extend(runs.iter().map(|run| widest[*run].max(least)));
-    }
-
     /// Where a row's label starts: after its icon, or where the icon would be when the list
     /// keeps no room for icons (`ListLook::icon_room`) and the row has none.
     fn label_start(&self, layout: &EntryLayout, (x, icon): (f32, Rect)) -> f32 {
@@ -714,20 +666,4 @@ fn draw_icon(
             Rect::new((r.min_x(), r.min_y()), (0.0, r.size.height))
         }
     }
-}
-
-/// The details' columns (`ListLook::aligned_details`) and what works them out, kept from
-/// frame to frame.
-#[derive(Debug, Default)]
-pub(crate) struct Details {
-    /// The first row in view: `columns`' first.
-    pub(crate) from: usize,
-    /// Each row in view's detail column, from its label.
-    pub(crate) columns: Vec<f32>,
-    /// Each row in view's run of siblings.
-    runs: Vec<usize>,
-    /// Each run's widest label.
-    widest: Vec<f32>,
-    /// The runs still open, by level (the deepest last).
-    open: Vec<(usize, usize)>,
 }

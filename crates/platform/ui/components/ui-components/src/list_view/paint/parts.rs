@@ -374,10 +374,10 @@ pub(super) fn label(
     let labelled = Labelled { cut, after, end: x + width, mid: line.mid, tags_from };
     let Some(detail) = row.detail.filter(|_| !cut) else { return labelled };
     let gap = ctx.px(GAP);
-    // In its siblings' column, unless that leaves it too little room (then after its label).
-    let from = column
-        .filter(|c| room - c - gap >= ctx.px(DETAIL_COLUMN_ROOM))
-        .map_or(width, |c| c.max(width));
+    // In its siblings' column, moved left where that leaves it too little room (a sibling's
+    // very long name); a label passing it has its detail right after it.
+    let furthest = room - gap - ctx.px(DETAIL_COLUMN_ROOM);
+    let from = column.map_or(width, |c| c.min(furthest).max(width));
     let left = room - from - gap;
     if left < ctx.px(DETAIL_MIN) {
         return labelled;

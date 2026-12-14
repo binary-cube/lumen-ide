@@ -81,8 +81,8 @@ pub struct ListLook {
     /// rows' (their tops summed once for the rows shown when they differ).
     pub header_height: f32,
     /// The details of rows next to each other at one level start in one column, after the
-    /// widest of their labels (a table's columns and their types, as in a table); off, each
-    /// right after its label.
+    /// widest of their labels, in view or not (a table's columns and their types, as in a
+    /// table); off, each right after its label.
     pub aligned_details: bool,
     /// The label's room a row's decorations leave at least (logical pixels): one that would
     /// take more isn't shown, nor those after it; `None`: they're always shown, the label cut.
@@ -290,8 +290,7 @@ pub struct ListView<K> {
     /// The rows' decorations drawn last: where, which row (its place among those shown),
     /// which of its decorations (its tags after them: `MOST_DECORATIONS` + the tag's).
     decorations_drawn: Vec<(Rect, usize, usize)>,
-    /// The column each row's detail starts at, from its label (`ListLook::aligned_details`),
-    /// for the rows in view from the first (its place among those shown).
+    /// The column each row's detail starts at, from its label (`ListLook::aligned_details`).
     details: paint::Details,
     /// The labels cut short to fit, drawn last: where, which row (their whole text in a
     /// tooltip).

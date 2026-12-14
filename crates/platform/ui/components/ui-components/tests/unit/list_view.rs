@@ -1319,6 +1319,47 @@ fn an_opened_row_s_detail_stays_in_its_siblings_column() {
     assert!(list.detail_column(1) < beside, "the row inside: its own");
 }
 
+/// Tables, the one with the longest name far below the others.
+struct FarLongest(Vec<String>);
+
+impl ListSource for FarLongest {
+    type Key = usize;
+    fn generation(&self) -> u64 {
+        1
+    }
+    fn len(&self) -> usize {
+        self.0.len()
+    }
+    fn key(&self, i: usize) -> usize {
+        i
+    }
+    fn row(&self, i: usize) -> Row<'_> {
+        Row::new(&self.0[i]).detail("41 rows")
+    }
+}
+
+/// The details' column is the whole list's: it's where the longest name asks from the start,
+/// and scrolling to that name moves nothing.
+#[test]
+fn the_details_column_stays_while_the_list_scrolls() {
+    let mut names: Vec<String> = (0..200).map(|i| format!("item_{i}")).collect();
+    names[150] = "a_much_longer_name_than_the_rest".into();
+    let source = FarLongest(names);
+    let look = ListLook { aligned_details: true, ..Default::default() };
+    let mut list = ListView::<usize>::new(look);
+    paint(&mut list, &source);
+    assert!(list.drawn().iter().all(|(_, n)| *n < 150), "the longest isn't in view");
+    let before = list.detail_column(0);
+    list.key(ViewerKey::End, &source);
+    paint(&mut list, &source);
+    let first = list.drawn()[0].1;
+    assert!(first > 0, "scrolled");
+    assert_eq!(list.detail_column(first), before, "the same column");
+    let font = crate::ds::Ctx::new(&Palette::dark(), 1.0).ui_font(0.0);
+    let longest = TextSystem::new().shape_line(&source.0[150], &font).width;
+    assert_eq!(before, Some(longest), "after the longest name");
+}
+
 /// A drag its owner takes elsewhere (a row let go over a text) is given up: the release that
 /// follows drops nothing.
 #[test]
