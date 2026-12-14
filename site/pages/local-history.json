@@ -1,0 +1,71 @@
+{
+  "slug": "local-history",
+  "group": "project",
+  "order": 2,
+  "nav": "Local history",
+  "icon": "clock",
+  "card": "Every save kept for 30 days, without Git.",
+  "title": "Local history: every save kept, without Git — Lumen",
+  "description": "Lumen keeps a version of each file on every save, for 30 days, with no Git needed. Compare any of them with what you have now, or bring one back.",
+  "heading": "The undo that survives closing the file",
+  "lead": "Every save keeps a version. Deleted the wrong paragraph yesterday? It's still there.",
+  "image": "local-history",
+  "modules": [
+    "local-history"
+  ],
+  "sections": [
+    {
+      "title": "Kept on every save",
+      "lead": "And just before it.",
+      "points": [
+        "The version on disk before the save too, so changes made by **another program** aren't lost",
+        "For 30 days, then removed by themselves",
+        "Outside your project: nothing to ignore in Git"
+      ],
+      "text": [
+        "Git keeps what you decided to commit. Between two commits there are often hours of work, and the version you want back is the one from before lunch."
+      ]
+    },
+    {
+      "title": "Compare or bring back",
+      "lead": "Two clicks.",
+      "points": [
+        "Any version beside the current text",
+        "Brought back as one undo step, not saved until you save",
+        "The list follows the file you're in"
+      ],
+      "text": [
+        "Right-click in the file, or on it in the tree › **Local History › Show History**. Click a version to see it beside what you have now."
+      ]
+    },
+    {
+      "title": "When it has saved the day",
+      "lead": "The usual stories.",
+      "points": [
+        "A block deleted and saved, missed an hour later",
+        "A file changed by a script or another program",
+        "A refactoring that went wrong in a folder without Git",
+        "An `.env` file, which is never committed"
+      ]
+    }
+  ],
+  "faq": [
+    {
+      "q": "Does it replace Git?",
+      "a": "No. It covers what happens between commits, and files that were never in Git."
+    },
+    {
+      "q": "Where is it kept?",
+      "a": "On your computer, in the app's data folder."
+    },
+    {
+      "q": "How much space does it take?",
+      "a": "Versions are compressed, and the ones older than 30 days are removed. Settings shows how much it holds now."
+    }
+  ],
+  "related": [
+    "git",
+    "compare-and-merge",
+    "notes"
+  ]
+}

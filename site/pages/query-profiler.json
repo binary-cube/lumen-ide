@@ -1,0 +1,88 @@
+{
+  "slug": "query-profiler",
+  "group": "data",
+  "order": 2,
+  "nav": "Query profiler",
+  "icon": "flame",
+  "card": "A query's plan as a tree, a diagram or a flame graph, with what would make it faster.",
+  "title": "SQL query profiler: EXPLAIN you can read — Lumen",
+  "description": "See why an SQL query is slow: its plan as a tree, a diagram or a flame graph, what can be optimized, and the index that would help, ready to copy.",
+  "heading": "Why is this query slow?",
+  "lead": "Run a query with its plan and see where the time goes, in plain words, with the index that would help.",
+  "image": "query-tree",
+  "modules": [],
+  "sections": [
+    {
+      "title": "What can be optimized, said plainly",
+      "lead": "Not only numbers.",
+      "points": [
+        "“A full scan keeps few rows”, with the rows read and kept",
+        "The **index** that would help, written for you to copy or run",
+        "The part of the SQL responsible, marked in the console"
+      ],
+      "text": [
+        "A plan is written by the database for the people who make databases. Lumen reads it and says what matters: which step takes most of the time, how many rows it read and threw away, where a sort went to disk because it didn't fit in memory."
+      ]
+    },
+    {
+      "title": "As a diagram",
+      "lead": "The costliest branch in blue.",
+      "points": [
+        "How many rows pass from one step to the next",
+        "The own time of each step, at a glance"
+      ],
+      "image": "query-profile",
+      "text": [
+        "Wide arrows carry many rows. If a million rows go into a step and a hundred come out, the filter came too late."
+      ]
+    },
+    {
+      "title": "As a flame graph",
+      "lead": "The widest steps take the most time.",
+      "points": [
+        "From the whole statement down to each scan",
+        "Click a step for its details"
+      ],
+      "image": "query-flame"
+    },
+    {
+      "title": "Compare two runs",
+      "lead": "Before the index and after.",
+      "points": [
+        "Two profiles side by side, the steps that changed",
+        "A profile exported to share"
+      ]
+    },
+    {
+      "title": "A first look, in three questions",
+      "lead": "They solve most slow queries.",
+      "points": [
+        "Does a step read far more rows than it keeps? An **index** is missing",
+        "Is the estimate far from the real number? The table's **statistics** are old",
+        "Does a sort or a join spill to disk? Read fewer rows or columns before it"
+      ],
+      "text": [
+        "The guide [Find why a query is slow]({{root}}guides/slow-sql-query/) goes through one from start to end."
+      ]
+    }
+  ],
+  "faq": [
+    {
+      "q": "Which databases have profiles?",
+      "a": "PostgreSQL, MySQL, MariaDB and SQLite, each with what its own engine reports."
+    },
+    {
+      "q": "Does Explain run my query?",
+      "a": "Explain alone doesn't. Explain Analyze does, since it measures it."
+    },
+    {
+      "q": "Can I keep a profile?",
+      "a": "A console keeps its last profiles while the project is open, and one can be exported to a file."
+    }
+  ],
+  "related": [
+    "database-client",
+    "csv-and-charts",
+    "task-manager"
+  ]
+}

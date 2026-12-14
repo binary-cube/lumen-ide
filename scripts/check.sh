@@ -3,9 +3,12 @@
 # own target dirs, so nothing waits on another's lock — only metadata: small):
 #
 #   ./scripts/check.sh            fmt, then clippy (host), clippy (Windows), clippy (Linux),
-#                                 tests, check-deps, and the web engine's host (`web-host/`, a
-#                                 project of its own)
+#                                 tests, check-deps, the site's pages, and the web engine's
+#                                 host (`web-host/`, a project of its own)
 #   ./scripts/check.sh -p a -p b  the same, the tests on those packages only
+#
+# The site (site/): its pages built aside and checked — every module on a page, the pictures and
+# links there, the titles and descriptions as a search engine shows them.
 #
 # The web engine's host: its formatting always checked (never rewritten here: it's built by
 # its own workflow); its clippy only where a CEF is already on the machine (`CEF_PATH`, or
@@ -183,6 +186,7 @@ fi
 run tests tests &
 run check-deps check_deps &
 run web-host-fmt web_host_fmt &
+run site python3 "$ROOT/site/build.py" --check &
 CEF="$(local_cef)"
 if [ -n "$CEF" ]; then
     run web-host-clippy clippy_clean "$LOGS/web-host-clippy" web_host_clippy "$CEF" &

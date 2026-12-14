@@ -1,0 +1,76 @@
+{
+  "slug": "guides/make-a-theme",
+  "group": "guides",
+  "order": 9,
+  "nav": "Make your own theme",
+  "icon": "palette",
+  "card": "From a theme you like to one of your own.",
+  "title": "How to make your own editor theme — Lumen guide",
+  "description": "Start from a theme you like, change the interface and code colors with a live preview, add an effect, and save it for one project or for all of them.",
+  "heading": "A theme of your own",
+  "lead": "You don't start from nothing: take the theme closest to what you want and change what bothers you.",
+  "image": "theme-studio",
+  "sections": [
+    {
+      "title": "Open the studio",
+      "lead": "Settings › Appearance › Create a theme…",
+      "points": [
+        "It starts from the theme you use",
+        "Every change shows in the window at once, and in the preview"
+      ]
+    },
+    {
+      "title": "Change the few that matter",
+      "lead": "The rest follows.",
+      "points": [
+        "**Base** and **surface**: the window and its panels",
+        "**Accent**: buttons, the selection, what has the keys",
+        "Then the code: keywords, strings, comments"
+      ],
+      "text": [
+        "Can't find a color? Search for it: the field at the top looks through every setting. An arrow beside a changed one puts it back."
+      ]
+    },
+    {
+      "title": "Check that it can be read",
+      "lead": "Pretty isn't enough.",
+      "points": [
+        "Comments and muted text still readable on every surface",
+        "Try the light variant too, if your theme has one",
+        "Look at an error, a warning and a selected line"
+      ]
+    },
+    {
+      "title": "Add an effect, or don't",
+      "lead": "Under Effects.",
+      "points": [
+        "Snow, stars, rain, a garland: each can be limited to the edges or the panels",
+        "Everything stands still in Focus mode, or when your system asks for less motion"
+      ],
+      "image": "theme-christmas"
+    },
+    {
+      "title": "Save it",
+      "lead": "For this project, or everywhere.",
+      "points": [
+        "**Only this project** is handy to tell projects apart",
+        "The theme is a small text file in your themes folder: copy it to share it"
+      ]
+    }
+  ],
+  "faq": [
+    {
+      "q": "Can I go back?",
+      "a": "Yes: Discard undoes what you haven't saved, and the theme you started from isn't changed."
+    },
+    {
+      "q": "Can I make one without the studio?",
+      "a": "Yes. It's a TOML file; put it in the themes folder and it's listed with the others."
+    }
+  ],
+  "related": [
+    "themes",
+    "accessibility",
+    "guides/getting-started"
+  ]
+}

@@ -1,0 +1,96 @@
+{
+  "slug": "guides/troubleshooting",
+  "group": "guides",
+  "order": 10,
+  "nav": "Troubleshooting",
+  "icon": "wrench",
+  "card": "The first start, completion, memory, the log.",
+  "title": "Troubleshooting and common questions — Lumen editor",
+  "description": "macOS says the app can't be verified, SmartScreen warns, completion is missing, or the editor is busy: what each one means and what to do about it.",
+  "heading": "Something isn't right?",
+  "lead": "The usual ones, with what to do. If yours isn't here, tell us.",
+  "sections": [
+    {
+      "title": "macOS: “could not verify Lumen.app”",
+      "lead": "The app isn't notarized by Apple yet.",
+      "points": [
+        "Click **Done**",
+        "System Settings › Privacy & Security › **Open Anyway**"
+      ],
+      "text": [
+        "It's asked once; updates don't ask again. Or, in a terminal:"
+      ],
+      "code": {
+        "lang": "sh",
+        "text": "xattr -dr com.apple.quarantine /Applications/Lumen.app"
+      }
+    },
+    {
+      "title": "Windows: “Windows protected your PC”",
+      "lead": "The builds aren't signed yet.",
+      "points": [
+        "**More info**, then **Run anyway**"
+      ],
+      "text": [
+        "To be sure the file is ours, compare its SHA-256 with the one in the release's `SHA256SUMS`:"
+      ],
+      "code": {
+        "lang": "powershell",
+        "text": "Get-FileHash .\\lumen-<version>-windows-x64-setup.exe"
+      }
+    },
+    {
+      "title": "No completion in a file",
+      "lead": "Most often it's one of these.",
+      "points": [
+        "The language's server wasn't downloaded: the bar over the file offers it, or Settings › Language servers",
+        "The project is still being indexed: wait for it the first time",
+        "The folder is left out: right-click it › Indexing"
+      ]
+    },
+    {
+      "title": "macOS asks about Documents or Downloads",
+      "lead": "It protects those folders.",
+      "points": [
+        "Click **Allow** so Lumen can read the project there"
+      ]
+    },
+    {
+      "title": "It's using a lot of memory or CPU",
+      "lead": "See which part.",
+      "points": [
+        "Open the [Task Manager]({{root}}task-manager/) from the right side",
+        "A language server on a large project is the usual answer: it can be stopped there",
+        "A terminal's program is counted too"
+      ],
+      "image": "task-manager"
+    },
+    {
+      "title": "Tell us about it",
+      "lead": "With what helps find it.",
+      "points": [
+        "Help › Show Log opens what the app noted; secrets are hidden in it",
+        "Say your system, Lumen's version and the steps that lead to it",
+        "On [GitHub](https://github.com/binary-cube/lumen-ide/issues)"
+      ],
+      "text": [
+        "The log may name your files and folders. Read it before you attach it."
+      ]
+    }
+  ],
+  "faq": [
+    {
+      "q": "How do I start over with the default settings?",
+      "a": "Close Lumen and move its settings file away. It makes a new one at the next start."
+    },
+    {
+      "q": "How do I uninstall it?",
+      "a": "macOS: drag the app to the Trash. Windows: Settings › Apps. Linux: delete its folder."
+    }
+  ],
+  "related": [
+    "download",
+    "guides/getting-started",
+    "privacy"
+  ]
+}

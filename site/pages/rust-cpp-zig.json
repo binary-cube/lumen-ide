@@ -1,0 +1,81 @@
+{
+  "slug": "rust-cpp-zig",
+  "group": "code",
+  "order": 5,
+  "nav": "Rust, C, C++, Zig",
+  "icon": "cpu",
+  "card": "Compiled languages with their own servers, downloaded when you need them.",
+  "title": "Rust, C, C++ and Zig editor — Lumen, native and light",
+  "description": "Edit Rust, C, C++ and Zig in a native editor: colors and folding at once, rust-analyzer, clangd and ZLS downloaded the first time you need them.",
+  "heading": "Native code, in a native editor",
+  "lead": "Lumen is itself written in Rust. Open a source file and it's colored and folded at once; its language server is offered the first time, and downloaded once.",
+  "image": "rust",
+  "modules": [
+    "lang-rust",
+    "lang-cpp",
+    "lang-zig"
+  ],
+  "sections": [
+    {
+      "title": "Rust",
+      "lead": "With rust-analyzer.",
+      "points": [
+        "About 15 MB, downloaded once, when you say so",
+        "Completion, what a name is, declarations and usages",
+        "It uses the Rust you have installed (`cargo`)",
+        "`Cargo.toml` understood too, with Taplo"
+      ],
+      "text": [
+        "rust-analyzer needs to know your project before it answers, which takes a moment on a large workspace. Meanwhile the file is already colored, folds and can be edited. Its memory is listed in the [Task Manager]({{root}}task-manager/), as it's often the largest program on the machine."
+      ]
+    },
+    {
+      "title": "C and C++",
+      "lead": "With clangd.",
+      "points": [
+        "Completion, go to declaration, usages and rename",
+        "The file's structure in a side panel",
+        "Templates, attributes and macros colored"
+      ],
+      "image": "cpp",
+      "text": [
+        "clangd reads `compile_commands.json` to know how each file is compiled. With CMake, ask for it once:"
+      ],
+      "code": {
+        "lang": "sh",
+        "text": "cmake -S . -B build -DCMAKE_EXPORT_COMPILE_COMMANDS=ON\nln -s build/compile_commands.json ."
+      }
+    },
+    {
+      "title": "Zig",
+      "lead": "With ZLS.",
+      "points": [
+        "Completion, go to declaration, usages and rename",
+        "Colors, folding and indentation as you type"
+      ]
+    },
+    {
+      "title": "Build and test",
+      "lead": "In the terminal, beside the code.",
+      "points": [
+        "`cargo test`, `make` or `zig build` in a tab of their own",
+        "A `file:line` in the output is a link: click it and you're there"
+      ]
+    }
+  ],
+  "faq": [
+    {
+      "q": "Are the servers included?",
+      "a": "They're downloaded the first time a project needs one, checked, then kept for every project. Nothing is downloaded without asking."
+    },
+    {
+      "q": "Can I use a server I already have?",
+      "a": "Yes: add it in Settings › Language servers, with its command."
+    }
+  ],
+  "related": [
+    "language-servers",
+    "languages",
+    "performance"
+  ]
+}

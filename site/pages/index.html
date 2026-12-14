@@ -4,7 +4,7 @@
     <div class="relative grid items-center gap-10 overflow-hidden px-4 pb-14 pt-12 sm:px-10 sm:pt-16 lg:grid-cols-[1.05fr_1fr] lg:gap-6 lg:pb-16">
       <div class="glow pointer-events-none absolute inset-0 lg:left-1/2"></div>
       <div class="relative text-center lg:order-1 lg:text-left">
-        <p class="inline-flex items-center gap-2 rounded-full border border-line bg-raised px-3 py-1 font-mono text-xs text-muted"><span class="h-1.5 w-1.5 rounded-full bg-accent"></span>v1.0.0-beta.48 · open source</p>
+        <p class="inline-flex items-center gap-2 rounded-full border border-line bg-raised px-3 py-1 font-mono text-xs text-muted"><span class="h-1.5 w-1.5 rounded-full bg-accent"></span>v{{version}} · open source</p>
         <h1 class="mt-6 font-serif text-4xl font-normal leading-[1.1] tracking-tight sm:text-6xl">A fast, native code editor, written in Rust</h1>
         <p class="mt-6 max-w-xl text-base leading-7 text-muted max-lg:mx-auto sm:text-lg">GPU-rendered and built from small modules. The depth of a full IDE for PHP, the web and many more languages, with the start-up and memory of a native app.</p>
         <div class="mt-9 flex flex-wrap items-center justify-center gap-3 font-sans text-[15px] lg:justify-start">
@@ -14,7 +14,7 @@
         <p class="mt-5 font-sans text-[13px] text-faint">macOS (Apple Silicon) · Windows · Linux — free, MIT licensed, updates itself</p>
       </div>
       <div class="relative mx-auto w-full max-w-[300px] sm:max-w-[400px] lg:order-2 lg:max-w-[460px]">
-        <div class="absolute inset-[8%] rounded-full bg-accent/30 blur-3xl"></div>
+        <div class="halo pointer-events-none absolute -inset-[12%]"></div>
         <img src="{{root}}banner.webp" width="880" height="880" fetchpriority="high" class="relative w-full drop-shadow-2xl" alt="Lumen's artwork: a samurai cat before a red moon, cherry blossoms and a mountain temple">
       </div>
     </div>
@@ -23,10 +23,7 @@
   <!-- The editor -->
   <div class="border-t border-line">
     <div class="marks mx-auto max-w-frame border-x border-line p-3 sm:p-6">
-      <div class="overflow-hidden rounded-lg border border-line bg-raised shadow-2xl shadow-black/20">
-        <img src="{{root}}screenshots/editor-dark.png" width="3200" height="2000" class="hidden w-full dark:block" alt="Lumen with a PHP file open, the project's tree on the left">
-        <img src="{{root}}screenshots/editor-light.png" width="3200" height="2000" class="w-full dark:hidden" alt="Lumen with a PHP file open, the project's tree on the left">
-      </div>
+{{picture:editor}}
     </div>
   </div>
 
@@ -52,98 +49,24 @@
 
   <div class="hatch h-6 border-t border-line"></div>
 
-  <!-- Features: a list on the left, its picture on the right -->
+  <!-- Features: the main ones with their picture, the rest as cards (all from their pages) -->
   <div id="features" class="border-t border-line">
     <div class="marks mx-auto max-w-frame border-x border-line">
       <div class="px-4 pb-10 pt-14 sm:px-10">
         <p class="font-mono text-xs uppercase tracking-[0.14em] text-faint"><span class="text-accent">02</span> / Features</p>
         <h2 class="mt-3 font-serif text-3xl tracking-tight sm:text-4xl">Everything around the code</h2>
-        <p class="mt-3 max-w-xl text-[15px] leading-7 text-muted">One window for the code, its database, its requests, its history and the agents working on it.</p>
+        <p class="mt-3 max-w-xl text-[15px] leading-7 text-muted">One window for the code, its database, its requests, its history and the agents working on it. <a class="text-ink underline decoration-line underline-offset-4 hover:decoration-ink" href="{{root}}features/">See every feature</a>.</p>
       </div>
-      <div class="grid items-center border-t border-line lg:grid-cols-[1fr_1.5fr]">
-        <div class="p-6 sm:p-10 lg:py-14">
-          <p class="font-mono text-xs text-faint">01</p>
-          <h3 class="mt-2 font-serif text-2xl tracking-tight">Code intelligence</h3>
-          <p class="mt-3 text-[15px] leading-7 text-ink/90">Its own engine for PHP, and language servers for the rest.</p>
-          <ul class="mt-4 space-y-2 text-[15px] leading-7 text-muted"><li class="flex gap-3"><span class="mt-[11px] h-px w-3 shrink-0 bg-accent"></span><span>Completion with type inference, definitions, usages and hierarchy</span></li><li class="flex gap-3"><span class="mt-[11px] h-px w-3 shrink-0 bg-accent"></span><span>Signatures, inlay hints and diagnostics, from data for every PHP version</span></li><li class="flex gap-3"><span class="mt-[11px] h-px w-3 shrink-0 bg-accent"></span><span>Web data for CSS, HTML and JavaScript</span></li><li class="flex gap-3"><span class="mt-[11px] h-px w-3 shrink-0 bg-accent"></span><span>Rename, move and change signature, every change previewed</span></li></ul>
-        </div>
-        <div class="relative overflow-hidden border-line p-3 max-lg:border-t sm:p-6 lg:border-l">
-          <div class="glow pointer-events-none absolute inset-0"></div>
-          <div class="relative overflow-hidden rounded-lg border border-line bg-raised shadow-2xl shadow-black/20">
-            <img src="{{root}}screenshots/php-completion.png" width="3200" height="2000" loading="lazy" class="w-full" alt="PHP completion inferred from an expression's type">
-          </div>
-        </div>
+{{rows:php-ide database-client git http-client ai-agents query-profiler}}
+    </div>
+  </div>
+
+  <div class="border-t border-line">
+    <div class="marks mx-auto max-w-frame border-x border-line">
+      <div class="px-4 pb-8 pt-14 sm:px-10">
+        <h2 class="font-serif text-3xl tracking-tight">And there's more</h2>
       </div>
-      <div class="grid items-center border-t border-line lg:grid-cols-[1fr_1.5fr]">
-        <div class="p-6 sm:p-10 lg:py-14 lg:order-2">
-          <p class="font-mono text-xs text-faint">02</p>
-          <h3 class="mt-2 font-serif text-2xl tracking-tight">Databases</h3>
-          <p class="mt-3 text-[15px] leading-7 text-ink/90">Your database beside your code, not in another app.</p>
-          <ul class="mt-4 space-y-2 text-[15px] leading-7 text-muted"><li class="flex gap-3"><span class="mt-[11px] h-px w-3 shrink-0 bg-accent"></span><span>SQL consoles for SQLite, PostgreSQL and MySQL / MariaDB</span></li><li class="flex gap-3"><span class="mt-[11px] h-px w-3 shrink-0 bg-accent"></span><span>Completion from the schema; a grid you can edit, filter and export</span></li><li class="flex gap-3"><span class="mt-[11px] h-px w-3 shrink-0 bg-accent"></span><span>Query plans as a tree, a diagram or a flame graph</span></li><li class="flex gap-3"><span class="mt-[11px] h-px w-3 shrink-0 bg-accent"></span><span>Tables and their keys as a diagram</span></li></ul>
-        </div>
-        <div class="relative overflow-hidden border-line p-3 max-lg:border-t sm:p-6 lg:border-r">
-          <div class="glow pointer-events-none absolute inset-0"></div>
-          <div class="relative overflow-hidden rounded-lg border border-line bg-raised shadow-2xl shadow-black/20">
-            <img src="{{root}}screenshots/sql-console.png" width="3200" height="2000" loading="lazy" class="w-full" alt="An SQL console and its result grid">
-          </div>
-        </div>
-      </div>
-      <div class="grid items-center border-t border-line lg:grid-cols-[1fr_1.5fr]">
-        <div class="p-6 sm:p-10 lg:py-14">
-          <p class="font-mono text-xs text-faint">03</p>
-          <h3 class="mt-2 font-serif text-2xl tracking-tight">Git, HTTP and the terminal</h3>
-          <p class="mt-3 text-[15px] leading-7 text-ink/90">The tools around the code, in the same window.</p>
-          <ul class="mt-4 space-y-2 text-[15px] leading-7 text-muted"><li class="flex gap-3"><span class="mt-[11px] h-px w-3 shrink-0 bg-accent"></span><span>Log and branches, commit, diff and merge, blame, a file's history</span></li><li class="flex gap-3"><span class="mt-[11px] h-px w-3 shrink-0 bg-accent"></span><span><code class="font-mono text-[13px] text-ink">.http</code> files with environments, scripts and a visual editor</span></li><li class="flex gap-3"><span class="mt-[11px] h-px w-3 shrink-0 bg-accent"></span><span>A terminal in tabs or at the bottom</span></li><li class="flex gap-3"><span class="mt-[11px] h-px w-3 shrink-0 bg-accent"></span><span>Remote projects over SFTP / FTP, and local history</span></li></ul>
-        </div>
-        <div class="relative overflow-hidden border-line p-3 max-lg:border-t sm:p-6 lg:border-l">
-          <div class="glow pointer-events-none absolute inset-0"></div>
-          <div class="relative overflow-hidden rounded-lg border border-line bg-raised shadow-2xl shadow-black/20">
-            <img src="{{root}}screenshots/git-log.png" width="3200" height="2000" loading="lazy" class="w-full" alt="The Git log">
-          </div>
-        </div>
-      </div>
-      <div class="grid items-center border-t border-line lg:grid-cols-[1fr_1.5fr]">
-        <div class="p-6 sm:p-10 lg:py-14 lg:order-2">
-          <p class="font-mono text-xs text-faint">04</p>
-          <h3 class="mt-2 font-serif text-2xl tracking-tight">AI agents</h3>
-          <p class="mt-3 text-[15px] leading-7 text-ink/90">Your agents' work, next to the project it touches.</p>
-          <ul class="mt-4 space-y-2 text-[15px] leading-7 text-muted"><li class="flex gap-3"><span class="mt-[11px] h-px w-3 shrink-0 bg-accent"></span><span>Every session of the project, the latest first</span></li><li class="flex gap-3"><span class="mt-[11px] h-px w-3 shrink-0 bg-accent"></span><span>Searched, starred, renamed, continued in a terminal tab</span></li><li class="flex gap-3"><span class="mt-[11px] h-px w-3 shrink-0 bg-accent"></span><span>An MCP server, off until you turn it on, shows agents what's open</span></li></ul>
-        </div>
-        <div class="relative overflow-hidden border-line p-3 max-lg:border-t sm:p-6 lg:border-r">
-          <div class="glow pointer-events-none absolute inset-0"></div>
-          <div class="relative overflow-hidden rounded-lg border border-line bg-raised shadow-2xl shadow-black/20">
-            <img src="{{root}}screenshots/agent-sessions.png" width="3200" height="2000" loading="lazy" class="w-full" alt="The project's agent sessions beside the code">
-          </div>
-        </div>
-      </div>
-      <div class="grid items-center border-t border-line lg:grid-cols-[1fr_1.5fr]">
-        <div class="p-6 sm:p-10 lg:py-14">
-          <p class="font-mono text-xs text-faint">05</p>
-          <h3 class="mt-2 font-serif text-2xl tracking-tight">Task Manager</h3>
-          <p class="mt-3 text-[15px] leading-7 text-ink/90">See what everything costs, as it happens.</p>
-          <ul class="mt-4 space-y-2 text-[15px] leading-7 text-muted"><li class="flex gap-3"><span class="mt-[11px] h-px w-3 shrink-0 bg-accent"></span><span>Memory and CPU of every part of the app, live</span></li><li class="flex gap-3"><span class="mt-[11px] h-px w-3 shrink-0 bg-accent"></span><span>Every program it started, per open project</span></li><li class="flex gap-3"><span class="mt-[11px] h-px w-3 shrink-0 bg-accent"></span><span>Budgets kept for memory, CPU and GPU</span></li></ul>
-        </div>
-        <div class="relative overflow-hidden border-line p-3 max-lg:border-t sm:p-6 lg:border-l">
-          <div class="glow pointer-events-none absolute inset-0"></div>
-          <div class="relative overflow-hidden rounded-lg border border-line bg-raised shadow-2xl shadow-black/20">
-            <img src="{{root}}screenshots/task-manager.png" width="3200" height="2000" loading="lazy" class="w-full" alt="The Task Manager">
-          </div>
-        </div>
-      </div>
-      <div class="grid items-center border-t border-line lg:grid-cols-[1fr_1.5fr]">
-        <div class="p-6 sm:p-10 lg:py-14 lg:order-2">
-          <p class="font-mono text-xs text-faint">06</p>
-          <h3 class="mt-2 font-serif text-2xl tracking-tight">Themes and a theme studio</h3>
-          <p class="mt-3 text-[15px] leading-7 text-ink/90">Make the editor yours.</p>
-          <ul class="mt-4 space-y-2 text-[15px] leading-7 text-muted"><li class="flex gap-3"><span class="mt-[11px] h-px w-3 shrink-0 bg-accent"></span><span>Light and dark themes, and a studio to build your own</span></li><li class="flex gap-3"><span class="mt-[11px] h-px w-3 shrink-0 bg-accent"></span><span>Seasonal decorations and effects</span></li><li class="flex gap-3"><span class="mt-[11px] h-px w-3 shrink-0 bg-accent"></span><span>Diagrams, Markdown, image and CSV viewers</span></li></ul>
-        </div>
-        <div class="relative overflow-hidden border-line p-3 max-lg:border-t sm:p-6 lg:border-r">
-          <div class="glow pointer-events-none absolute inset-0"></div>
-          <div class="relative overflow-hidden rounded-lg border border-line bg-raised shadow-2xl shadow-black/20">
-            <img src="{{root}}screenshots/theme-studio.png" width="3200" height="2000" loading="lazy" class="w-full" alt="The theme studio">
-          </div>
-        </div>
-      </div>
+{{cards:refactoring code-navigation notes remote-projects diagram-editor terminal themes task-manager performance}}
     </div>
   </div>
 
@@ -154,12 +77,12 @@
     <div class="marks mx-auto max-w-frame border-x border-line">
       <div class="px-4 pb-10 pt-14 sm:px-10">
         <p class="font-mono text-xs uppercase tracking-[0.14em] text-faint"><span class="text-accent">03</span> / Languages and frameworks</p>
-        <h2 class="mt-3 font-serif text-3xl tracking-tight sm:text-4xl">Twenty languages, six frameworks</h2>
-        <p class="mt-3 max-w-xl text-[15px] leading-7 text-muted">Each one highlighted and folded, most with a language server behind it, downloaded the first time you need it.</p>
+        <h2 class="mt-3 font-serif text-3xl tracking-tight sm:text-4xl">Twenty-one languages, six frameworks</h2>
+        <p class="mt-3 max-w-xl text-[15px] leading-7 text-muted">Each one highlighted and folded, most with a language server behind it, downloaded the first time you need it. <a class="text-ink underline decoration-line underline-offset-4 hover:decoration-ink" href="{{root}}languages/">What each one brings</a>.</p>
       </div>
       <div class="grid grid-cols-2 border-t border-line text-sm sm:grid-cols-4 lg:grid-cols-6 [&>*]:border-b [&>*]:border-r [&>*]:border-line [&>*]:px-4 [&>*]:py-3.5 sm:[&>*]:px-6">
         <span>PHP</span><span>JavaScript</span><span>TypeScript</span><span>HTML</span><span>CSS</span><span>SCSS</span>
-        <span>SQL</span><span>C / C++</span><span>Zig</span><span>Lua</span><span>Bash</span><span>JSON</span>
+        <span>SQL</span><span>C / C++</span><span>Rust</span><span>Zig</span><span>Lua</span><span>Bash</span><span>JSON</span>
         <span>YAML</span><span>TOML</span><span>Markdown</span><span>Dockerfile</span><span>Blade</span><span>Twig</span>
         <span>.env</span><span>.http</span>
         <span class="text-accent">Laravel</span><span class="text-accent">Symfony</span><span class="text-accent">Yii</span><span class="text-accent">Vue</span><span class="text-accent">React</span><span class="text-accent">htmx</span>
@@ -175,7 +98,7 @@
     <div class="marks mx-auto max-w-frame border-x border-line px-4 py-16 text-center sm:px-10">
       <p class="font-mono text-xs uppercase tracking-[0.14em] text-faint"><span class="text-accent">04</span> / How it's made</p>
       <h2 class="mx-auto mt-3 max-w-2xl font-serif text-3xl tracking-tight sm:text-4xl">Made by people, with the power of AI</h2>
-      <p class="mx-auto mt-4 max-w-2xl text-[15px] leading-7 text-muted">Lumen is written with AI coding agents, guided, reviewed and tested by a human. Every change passes the same gate: formatting, Clippy on two platforms, the tests and the architecture's own rules.</p>
+      <p class="mx-auto mt-4 max-w-2xl text-[15px] leading-7 text-muted">Lumen is written with AI coding agents, guided, reviewed and tested by a human. Every change passes the same gate: formatting, Clippy on three platforms, the tests and the architecture's own rules.</p>
     </div>
   </div>
 

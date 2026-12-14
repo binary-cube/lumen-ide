@@ -1,0 +1,80 @@
+{
+  "slug": "markdown-editor",
+  "group": "data",
+  "order": 6,
+  "nav": "Markdown",
+  "icon": "file-text",
+  "card": "A live preview with Mermaid, math, tables and alerts.",
+  "title": "Markdown editor with live preview and Mermaid — Lumen",
+  "description": "Write Markdown with a live preview beside it: GitHub's tables, task lists, alerts and footnotes, Mermaid diagrams, math and colored code blocks.",
+  "heading": "Markdown as it will be read",
+  "lead": "Your text on the left, the page on the right, moving together. Drawn by the editor itself, without a browser.",
+  "image": "markdown",
+  "modules": [
+    "lang-markdown",
+    "viewer-markdown"
+  ],
+  "sections": [
+    {
+      "title": "GitHub's flavor",
+      "lead": "A README looks here as it does there.",
+      "points": [
+        "Tables, **task lists**, alerts, footnotes, emoji, anchors",
+        "The HTML that READMEs use",
+        "Code blocks colored in their own language, while you write too"
+      ],
+      "text": [
+        "What you write for a README, an issue or a wiki looks the same here:"
+      ],
+      "code": {
+        "lang": "markdown",
+        "text": "> [!NOTE]\n> Prices are kept in cents.\n\n- [x] Cart and discounts\n- [ ] Gift cards\n\n| Folder | Holds |\n|--------|-------|\n| `src/` | The code |"
+      }
+    },
+    {
+      "title": "Diagrams and math",
+      "lead": "Drawn in the preview.",
+      "points": [
+        "**Mermaid**: flowcharts, sequence, class, state and entity diagrams, mind maps, Git graphs, charts",
+        "Formulas",
+        "A table shown as a chart"
+      ],
+      "text": [
+        "A `mermaid` block is drawn as you type. If it has a mistake, the preview says on which line:"
+      ],
+      "code": {
+        "lang": "text",
+        "text": "```mermaid\nflowchart LR\n    A[Cart] --> B{In stock?}\n    B -- yes --> C[Payment]\n    B -- no --> D[Ask for another]\n```"
+      }
+    },
+    {
+      "title": "Easy to move in",
+      "lead": "Headings are the file's structure.",
+      "points": [
+        "Sections folded, headings in the side panel",
+        "⌘-click a link to open the file it points to",
+        "Editor, Split or Preview, remembered per file"
+      ]
+    },
+    {
+      "title": "For a README or a whole handbook",
+      "lead": "Pages that point to each other.",
+      "points": [
+        "Links to other files of the project open with ⌘-click",
+        "Headings give the outline in the side panel, and links to a section work",
+        "Images are shown from the project"
+      ]
+    }
+  ],
+  "faq": [
+    {
+      "q": "Are all Mermaid diagrams supported?",
+      "a": "The common ones. A type that isn't drawn yet says so, instead of showing something wrong."
+    }
+  ],
+  "related": [
+    "notes",
+    "diagram-editor",
+    "csv-and-charts"
+  ]
+}

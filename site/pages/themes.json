@@ -1,0 +1,89 @@
+{
+  "slug": "themes",
+  "group": "app",
+  "order": 1,
+  "nav": "Themes and studio",
+  "icon": "palette",
+  "card": "Light and dark themes, a studio to make yours, icon packs, effects.",
+  "title": "Themes, icon packs and a theme studio — Lumen editor",
+  "description": "Dark, light, true black, monochrome and seasonal themes, a studio to build your own with a live preview, a dozen icon packs and animated effects.",
+  "heading": "Make the editor yours",
+  "lead": "Pick a theme, or build one and watch it change as you go.",
+  "image": "settings",
+  "modules": [
+    "themes-builtin",
+    "theme-studio",
+    "theme-decorations",
+    "file-icons",
+    "icon-packs"
+  ],
+  "sections": [
+    {
+      "title": "The theme studio",
+      "lead": "Every color, with a live preview.",
+      "points": [
+        "Start from any theme; search for any setting",
+        "The interface, the code, the caret, the **effects**",
+        "Saved for one project or for all; a theme is a small file you can share"
+      ],
+      "image": "theme-studio"
+    },
+    {
+      "title": "For every taste",
+      "lead": "Quiet or loud.",
+      "points": [
+        "Cyberpunk, with its neon"
+      ],
+      "image": "theme-cyberpunk",
+      "text": [
+        "Among the themes that come with it: Default Dark and Light, Midnight, Arctic, Ember, Paper, Fjord, Grove, Neon City, Matrix, Cyberpunk, True Black, Monochrome."
+      ]
+    },
+    {
+      "title": "And every season",
+      "lead": "Decorations that come and go.",
+      "points": [
+        "Garlands, snow, leaves, fireworks, or none at all",
+        "They stand still, or stop entirely, if you prefer"
+      ],
+      "image": "theme-christmas"
+    },
+    {
+      "title": "True black",
+      "lead": "For screens that turn black pixels off.",
+      "points": [
+        "Pure black surfaces, the same code colors"
+      ],
+      "image": "theme-black"
+    },
+    {
+      "title": "Icons",
+      "lead": "The interface's and the files'.",
+      "points": [
+        "Our own set in several styles",
+        "**Lucide, Tabler, Phosphor, Material Symbols, Remix, Heroicons** and others",
+        "File icon sets too"
+      ],
+      "image": "icons"
+    }
+  ],
+  "faq": [
+    {
+      "q": "Do effects slow the editor down?",
+      "a": "They're drawn by the graphics card, only while they're on, and stop in Focus mode. Every animation can be turned off."
+    },
+    {
+      "q": "Can each project have its own theme?",
+      "a": "Yes."
+    },
+    {
+      "q": "How do I make my own?",
+      "a": "Follow the guide: [make your own theme]({{root}}guides/make-a-theme/)."
+    }
+  ],
+  "related": [
+    "accessibility",
+    "focus-and-comfort",
+    "performance"
+  ]
+}

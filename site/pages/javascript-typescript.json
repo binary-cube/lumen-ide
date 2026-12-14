@@ -1,0 +1,82 @@
+{
+  "slug": "javascript-typescript",
+  "group": "code",
+  "order": 3,
+  "nav": "JavaScript, TypeScript",
+  "icon": "braces",
+  "card": "JS, TS, React and Vue: completion, structure, usages and refactoring.",
+  "title": "JavaScript and TypeScript editor with React and Vue — Lumen",
+  "description": "A fast, native editor for JavaScript, TypeScript, React and Vue: completion, usages, rename, inlay hints and structure, with or without a server.",
+  "heading": "JavaScript and TypeScript, without the wait",
+  "lead": "Open a project and start reading: colors, structure, usages and completion work at once. The full TypeScript server is one click away, downloaded once.",
+  "image": "typescript",
+  "modules": [
+    "lang-javascript",
+    "fw-react",
+    "fw-vue"
+  ],
+  "sections": [
+    {
+      "title": "Works before any server does",
+      "lead": "A built-in engine, in memory.",
+      "points": [
+        "**Usages** counted over classes, functions and types",
+        "The file's **structure** in a side panel, with where each thing is used",
+        "**Parameter names** shown in calls",
+        "The browser's APIs with their signatures, from MDN's data, the deprecated ones marked",
+        "**Rename** across JavaScript, CSS and HTML"
+      ]
+    },
+    {
+      "title": "The full TypeScript server",
+      "lead": "When you want its checks.",
+      "points": [
+        "Offered the first time you open a file: about 34 MB with Node.js, downloaded **once**",
+        "Completion, errors and quick fixes as TypeScript gives them",
+        "Or keep the built-in engine: your choice, per language"
+      ],
+      "image": "language-servers"
+    },
+    {
+      "title": "React",
+      "lead": "Active when `package.json` has it.",
+      "points": [
+        "Hooks and the API with their signatures, on hover and while you type",
+        "Your own components suggested after `<` in JSX, opened with a click"
+      ],
+      "image": "react"
+    },
+    {
+      "title": "Vue",
+      "lead": "Active when `package.json` has it.",
+      "points": [
+        "`v-if`, `v-for`, `v-model` and the others suggested in templates, with their syntax",
+        "The Composition API with its signatures",
+        "Expressions in templates colored as JavaScript, or TypeScript"
+      ]
+    },
+    {
+      "title": "Formatted and checked by your tools",
+      "lead": "Those in your `node_modules`.",
+      "points": [
+        "**Prettier** to format, **ESLint** to check",
+        "On demand or on save"
+      ]
+    }
+  ],
+  "faq": [
+    {
+      "q": "Does it need Node.js installed?",
+      "a": "No. If you choose the TypeScript server, Lumen brings its own Node.js."
+    },
+    {
+      "q": "Does it work with JSX and TSX?",
+      "a": "Yes, both, with React's hooks and your components completed."
+    }
+  ],
+  "related": [
+    "html-css",
+    "language-servers",
+    "http-client"
+  ]
+}

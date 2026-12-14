@@ -1,0 +1,74 @@
+{
+  "slug": "compare-and-merge",
+  "group": "code",
+  "order": 11,
+  "nav": "Compare and merge",
+  "icon": "compare",
+  "card": "Two files side by side; a third composed from them.",
+  "title": "Compare files and resolve merge conflicts — Lumen",
+  "description": "Compare two files side by side with the changed words lit, compose a new one from both, and resolve Git conflicts in a three-way view, in the editor.",
+  "heading": "See what changed, keep what you want",
+  "lead": "Any two files, side by side, with the words that differ lit inside their lines.",
+  "image": "compare",
+  "modules": [
+    "compare"
+  ],
+  "sections": [
+    {
+      "title": "Compare",
+      "lead": "Files, versions, the clipboard.",
+      "points": [
+        "Another open tab, any file, or what's on the **clipboard**",
+        "A file with its last commit, a version or a branch",
+        "Long lines wrapped, all the differences on a strip"
+      ],
+      "text": [
+        "The two sides stay aligned, so a block added on one side leaves a gap on the other. The strip on the right shows every difference of the file at once, and the arrows in the bar go from one to the next."
+      ],
+      "image": "git-diff"
+    },
+    {
+      "title": "Compose",
+      "lead": "Take from the left, from the right, from both.",
+      "points": [
+        "The result appears in the middle as you choose",
+        "Edit it by hand, then write it where you want"
+      ]
+    },
+    {
+      "title": "Merge conflicts",
+      "lead": "Yours, theirs and the result.",
+      "points": [
+        "What only one side changed is taken already",
+        "Each conflict waits for you; nothing is written until none is left"
+      ],
+      "text": [
+        "Git writes its `<<<<<<<` marks into your file; you don't have to read them. Yours is on the left, theirs on the right, and the result in the middle is what will be saved."
+      ]
+    },
+    {
+      "title": "Where it opens from",
+      "lead": "Wherever you have two versions.",
+      "points": [
+        "A tab's menu › **Compare with ›** another open tab, or the clipboard",
+        "Git: with the last commit, another version or a branch",
+        "[Local history]({{root}}local-history/) and a [remote project]({{root}}remote-projects/)'s copy"
+      ]
+    }
+  ],
+  "faq": [
+    {
+      "q": "Can I compare folders?",
+      "a": "Not folders. A [remote project]({{root}}remote-projects/) does show which files differ from the server."
+    },
+    {
+      "q": "Can I edit while comparing?",
+      "a": "In Compose, yes: the middle is a text you can write in. A version from Git's history is read-only."
+    }
+  ],
+  "related": [
+    "git",
+    "local-history",
+    "remote-projects"
+  ]
+}

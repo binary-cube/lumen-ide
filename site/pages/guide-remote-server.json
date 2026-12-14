@@ -1,0 +1,76 @@
+{
+  "slug": "guides/remote-server",
+  "group": "guides",
+  "order": 8,
+  "nav": "Work on a server",
+  "icon": "cloud",
+  "card": "SFTP or FTP, a local copy, safe uploads.",
+  "title": "Edit files on a server over SFTP or FTP — Lumen guide",
+  "description": "Open a project from a server over SFTP, FTP or FTPS: connect, choose the folder, work on a local copy, upload on save and settle conflicts safely.",
+  "heading": "Edit a site that lives on a server",
+  "lead": "For the projects without a pipeline: change a file, save, it's on the server, and nobody's work is overwritten.",
+  "image": "remote-connection",
+  "sections": [
+    {
+      "title": "Connect",
+      "lead": "File › Open Remote Project…",
+      "points": [
+        "**SFTP** if you have SSH access; FTPS before plain FTP",
+        "A password, a private key or your SSH agent"
+      ],
+      "text": [
+        "The first time, check the server's fingerprint and trust it. If it changes later, Lumen refuses to connect: it's another server, or someone in between."
+      ]
+    },
+    {
+      "title": "Choose the folder and what to bring",
+      "lead": "Not the whole disk.",
+      "points": [
+        "The site's folder, often `public_html` or `/var/www`",
+        "Leave out uploads, caches and `vendor`: they can be excluded"
+      ]
+    },
+    {
+      "title": "Work as in any project",
+      "lead": "The copy is on your disk.",
+      "points": [
+        "Search, completion and Git as usual",
+        "Saving a file uploads it, after a look at the server's copy"
+      ]
+    },
+    {
+      "title": "When someone else changed it",
+      "lead": "You're asked, with both versions.",
+      "points": [
+        "**Compare them**: theirs beside yours",
+        "**Upload mine**, or **Take the server's**",
+        "Or combine the two, then save"
+      ]
+    },
+    {
+      "title": "Keep them in step",
+      "lead": "Remote › Pull, Push, Sync.",
+      "points": [
+        "On a file, a folder or the project",
+        "You see the list of changes before anything moves",
+        "The **Changed** tab shows what's new on the server, and what you haven't uploaded"
+      ],
+      "image": "remote-changes"
+    }
+  ],
+  "faq": [
+    {
+      "q": "Is a deployment pipeline better?",
+      "a": "For a team, usually yes. This is for the sites that don't have one, and for looking at a server quickly."
+    },
+    {
+      "q": "Are my passwords in the project?",
+      "a": "No: in the system's keychain."
+    }
+  ],
+  "related": [
+    "remote-projects",
+    "terminal",
+    "compare-and-merge"
+  ]
+}

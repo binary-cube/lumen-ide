@@ -1,0 +1,17 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}{{ 'article.latest'|trans }}{% endblock %}
+
+{% block body %}
+    <h1>{{ 'article.latest'|trans }}</h1>
+
+    {% for article in articles %}
+        <article>
+            <h2>
+                <a href="{{ path('article_show', {slug: article.slug}) }}">{{ article.title }}</a>
+            </h2>
+        </article>
+    {% else %}
+        <p>{{ 'article.none'|trans }}</p>
+    {% endfor %}
+{% endblock %}

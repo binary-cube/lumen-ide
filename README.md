@@ -18,8 +18,8 @@ GPU-rendered, built from small modules, light on memory, made for macOS, Windows
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 <picture>
-  <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/editor-light.png">
-  <img alt="Lumen: a PHP file open in the editor, the project's tree on the left" src="docs/screenshots/editor-dark.png" width="100%">
+  <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/editor-light.webp">
+  <img alt="Lumen: a PHP file open in the editor, the project's tree on the left" src="docs/screenshots/editor-dark.webp" width="100%">
 </picture>
 
 </div>
@@ -49,6 +49,8 @@ start-up time and memory of a native app.
 
 ## Features
 
+In short; each has its page, with pictures, on the [website](https://binary-cube.github.io/lumen-ide/features/).
+
 ### Code
 
 - **Many languages**: PHP, JavaScript / TypeScript, HTML, CSS / SCSS, SQL, C / C++, Rust,
@@ -62,9 +64,12 @@ start-up time and memory of a native app.
   rust-analyzer, zls, lua-language-server, taplo, Bash, Dockerfile, YAML, CSS, HTML and
   more, downloaded on first use and run per project.
 - **Refactoring**: rename, move, change signature, with a preview of every change.
+- **Find your way**: usages, implementations, class diagrams, the code as a canvas, search in
+  the project by words or by meaning.
+- **Code templates**: an abbreviation and Tab, the languages', yours and the project's.
 - **Frameworks**: Symfony, Laravel, Yii, React, Vue, htmx.
 
-<img alt="PHP completion inferred from the type of an expression" src="docs/screenshots/php-completion.png" width="100%">
+<img alt="PHP completion inferred from the type of an expression" src="docs/screenshots/php-completion-dark.webp" width="100%">
 
 ### Databases
 
@@ -75,12 +80,12 @@ start-up time and memory of a native app.
 - **Relations**: the tables and their keys as a diagram, foreign keys inferred where
   they're missing.
 
-<img alt="An SQL console with its result grid" src="docs/screenshots/sql-console.png" width="100%">
+<img alt="An SQL console with its result grid" src="docs/screenshots/sql-console-dark.webp" width="100%">
 
 <table>
   <tr>
-    <td><img alt="A query's profile as a diagram, with what can be optimized" src="docs/screenshots/query-profile.png"></td>
-    <td><img alt="A database's tables and their relations" src="docs/screenshots/database-relations.png"></td>
+    <td><img alt="A query's profile as a diagram, with what can be optimized" src="docs/screenshots/query-profile-dark.webp"></td>
+    <td><img alt="A database's tables and their relations" src="docs/screenshots/database-relations-dark.webp"></td>
   </tr>
 </table>
 
@@ -93,16 +98,18 @@ start-up time and memory of a native app.
   the files open, the selection, a file's text — through tools the modules offer
   ([docs](docs/mcp-server.md)).
 
-<img alt="The project's agent sessions beside the code" src="docs/screenshots/agent-sessions.png" width="100%">
+<img alt="The project's agent sessions beside the code" src="docs/screenshots/agent-sessions-dark.webp" width="100%">
 
 ### And around the code
 
 - **Git**: log and branches, commit, diff and merge, blame, a file's history.
 - **HTTP client**: `.http` files (the common request-file format) with environments,
   scripts and a visual editor.
+- **Notes** kept with the project: Markdown pages, folders, labels, attachments.
 - **Terminal** in tabs or at the bottom, each project with its own command history.
 - **Remote projects** over SFTP / FTP, **local history**, **diagrams** (draw.io files and
-  class diagrams), **Markdown**, image and CSV viewers, a compare and merge view.
+  class diagrams), **Markdown** with Mermaid, images, CSV files as tables, charts of a query's
+  result, a compare and merge view.
 - **Page preview**: an `.html` file shown as it renders, beside its code, only when you ask
   (the eye in the editor's corner): by the app's own engine (Chromium) or the system's, its
   scripts on or off, reloaded when you save; **Open In** any browser installed on the
@@ -112,11 +119,11 @@ start-up time and memory of a native app.
 
 <table>
   <tr>
-    <td><img alt="The Git log" src="docs/screenshots/git-log.png"></td>
-    <td><img alt="The Task Manager, every open project's parts" src="docs/screenshots/task-manager.png"></td>
+    <td><img alt="The Git log" src="docs/screenshots/git-log-dark.webp"></td>
+    <td><img alt="The Task Manager, every open project's parts" src="docs/screenshots/task-manager-dark.webp"></td>
   </tr>
   <tr>
-    <td colspan="2"><img alt="The theme studio and its effects" src="docs/screenshots/theme-studio.png"></td>
+    <td colspan="2"><img alt="The theme studio and its effects" src="docs/screenshots/theme-studio-dark.webp"></td>
   </tr>
 </table>
 
@@ -267,7 +274,7 @@ Your data stays yours, on your machine:
   anywhere.
 - **The app's log** stays in a folder you choose. Passwords, tokens, keys and cookies are
   hidden before anything is written, and you can turn the log off.
-- **Profiling the app** (coming) only ever starts when you ask for it, after you agree to
+- **Profiling the app** only ever starts when you ask for it, after you agree to
   what it records. It records only the app's own figures (CPU, memory, GPU, frames, its
   threads) and the system's basics (version, cores, graphics). Nothing about you, your
   projects, files, code or connections is recorded. A recording stops by itself after the

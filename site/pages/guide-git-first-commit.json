@@ -1,0 +1,81 @@
+{
+  "slug": "guides/git-first-commit",
+  "group": "guides",
+  "order": 6,
+  "nav": "Commit with care",
+  "icon": "git-commit",
+  "card": "Choose what goes in, line by line, and undo what shouldn't.",
+  "title": "How to commit only some lines with Git — Lumen guide",
+  "description": "Review your changes, stage a file, a hunk or a few lines, write the message, push, and switch branches without losing work, without leaving the editor.",
+  "heading": "Commit exactly what you mean",
+  "lead": "A good commit holds one change. You rarely work that way, so choose its lines afterwards.",
+  "image": "git-commit",
+  "sections": [
+    {
+      "title": "See what changed",
+      "lead": "Before choosing.",
+      "points": [
+        "The bars beside the lines show what you added, changed or removed",
+        "The Git button counts the files changed; it opens the **Commit** tab"
+      ],
+      "text": [
+        "A click on a bar shows the line as it was, and takes the change back if you want."
+      ]
+    },
+    {
+      "title": "Choose what goes in",
+      "lead": "File, hunk or line.",
+      "points": [
+        "Check a file to stage all of it",
+        "**Stage hunk** for one block, **Stage lines** for the ones selected",
+        "What you leave out stays in your files for the next commit"
+      ],
+      "image": "git-diff"
+    },
+    {
+      "title": "Write the message and commit",
+      "lead": "**⌘↵** / Ctrl+Enter.",
+      "points": [
+        "A short first line says what and why",
+        "**Amend** adds to the last commit, if you haven't pushed it yet"
+      ],
+      "code": {
+        "lang": "text",
+        "text": "Pricing: free shipping from 50 €\n\nThe threshold was 75 €, above most orders."
+      }
+    },
+    {
+      "title": "Push, pull, switch",
+      "lead": "Without losing work.",
+      "points": [
+        "⌘⇧K pushes, ⌘T pulls (Ctrl on Windows and Linux)",
+        "Switching with unfinished changes? **Stash and Switch** puts them aside, and Lumen offers them back when you return"
+      ]
+    },
+    {
+      "title": "When there's a conflict",
+      "lead": "It's two people editing the same lines.",
+      "points": [
+        "The files in conflict are listed",
+        "Each opens in three parts: yours, the result, theirs",
+        "Choose, then **Continue**; or **Abort** and everything is as before"
+      ],
+      "image": "compare"
+    }
+  ],
+  "faq": [
+    {
+      "q": "I committed something by mistake. What now?",
+      "a": "If it isn't pushed, amend it. If it is, copy its hash from the log and run `git revert <hash>` in the terminal: that makes a new commit that undoes it."
+    },
+    {
+      "q": "Do I need Git installed?",
+      "a": "To look, no. To commit, push and pull, yes."
+    }
+  ],
+  "related": [
+    "git",
+    "compare-and-merge",
+    "local-history"
+  ]
+}

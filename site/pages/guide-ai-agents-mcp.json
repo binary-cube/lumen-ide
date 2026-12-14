@@ -1,0 +1,85 @@
+{
+  "slug": "guides/ai-agents-mcp",
+  "group": "guides",
+  "order": 7,
+  "nav": "Claude Code and MCP",
+  "icon": "comment",
+  "card": "Sessions in the editor, and tools for the agent.",
+  "title": "Use Claude Code with your editor through MCP — Lumen",
+  "description": "Start and resume Claude Code sessions in Lumen, turn on its MCP server and let the agent see your open files, your selection and Git's status, safely.",
+  "heading": "Let your agent see what you see",
+  "lead": "Claude Code works in a terminal. With the editor's MCP server, it also knows which file you're in and what you selected.",
+  "image": "agent-sessions",
+  "sections": [
+    {
+      "title": "Open a session",
+      "lead": "The robot button, on the left.",
+      "points": [
+        "**+** starts one in a terminal tab",
+        "Past sessions of the project are listed, the latest first: click to resume"
+      ],
+      "text": [
+        "Star the ones you return to, group them in folders, and search them by title."
+      ]
+    },
+    {
+      "title": "Turn on the MCP server",
+      "lead": "Settings › Tools › MCP Server.",
+      "points": [
+        "Switch it **on**",
+        "Press **Configure the agents**",
+        "Start the session again; in Claude Code, `/mcp` shows `editor` connected"
+      ],
+      "image": "mcp-server"
+    },
+    {
+      "title": "Ask for what's on your screen",
+      "lead": "No more pasting paths.",
+      "points": [
+        "“Explain the selected code”",
+        "“Write tests for the file I have open”",
+        "“Open the class that handles the checkout”"
+      ],
+      "text": [
+        "The agent can ask for the selection, the open files, a file's text with its **unsaved changes**, and Git's status. It can open a file at a line."
+      ]
+    },
+    {
+      "title": "Another agent",
+      "lead": "Anything that speaks MCP over HTTP.",
+      "points": [
+        "The address is on the settings page",
+        "Each request needs the token; the editor's `--mcp-headers` option writes the header for agents that can run a command"
+      ],
+      "code": {
+        "lang": "http",
+        "text": "POST http://127.0.0.1:<port>/mcp\nAuthorization: Bearer <token>\nContent-Type: application/json\n\n{ \"jsonrpc\": \"2.0\", \"id\": 1, \"method\": \"tools/list\" }"
+      }
+    },
+    {
+      "title": "How it's kept safe",
+      "lead": "Read this before turning it on.",
+      "points": [
+        "It listens only on **your computer**, never on the network",
+        "The token is in the system's keychain, not in a file",
+        "Paths outside the project are refused",
+        "Today's tools only read and open; one that writes would ask you first"
+      ]
+    }
+  ],
+  "faq": [
+    {
+      "q": "The agent says `editor` failed.",
+      "a": "The editor must be running with the server on. If its port changed, press **Configure the agents** again."
+    },
+    {
+      "q": "Is my code sent anywhere by Lumen?",
+      "a": "No. What the agent reads goes where that agent sends it: to its own service."
+    }
+  ],
+  "related": [
+    "ai-agents",
+    "terminal",
+    "privacy"
+  ]
+}

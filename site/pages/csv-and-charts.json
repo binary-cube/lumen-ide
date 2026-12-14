@@ -1,0 +1,83 @@
+{
+  "slug": "csv-and-charts",
+  "group": "data",
+  "order": 3,
+  "nav": "CSV and charts",
+  "icon": "table",
+  "card": "CSV files as tables; results as bars, lines, pies and more.",
+  "title": "CSV editor and charts from SQL results — Lumen",
+  "description": "Open CSV and TSV files as tables with typed columns, edit and filter them, and turn any query result into a chart you can save as PNG or SVG.",
+  "heading": "Rows you can work with, charts you can show",
+  "lead": "A CSV file opens as a table, beside its text if you want. A query's result becomes a chart in two clicks.",
+  "image": "csv-table",
+  "modules": [
+    "database-csv",
+    "viewer-charts"
+  ],
+  "sections": [
+    {
+      "title": "CSV as a table",
+      "lead": "Types found by themselves.",
+      "points": [
+        "Numbers, dates and booleans recognized",
+        "Cells edited, rows added, all saved in **one step**",
+        "Sorted and filtered, like a database's table",
+        "The text and the table side by side"
+      ],
+      "text": [
+        "The separator, the quotes and the types are found from the file itself. Values that aren't there are shown as `NULL`, not as an empty text, so you can tell them apart."
+      ]
+    },
+    {
+      "title": "Charts from any result",
+      "lead": "Nine kinds.",
+      "points": [
+        "Bars and areas, plain or **stacked**, lines, points, bubbles, a pie, a histogram",
+        "The column on X, the series, how values are summed",
+        "Markdown tables and selected cells can be charted too",
+        "Saved as **PNG or SVG**"
+      ],
+      "text": [
+        "The first text column is taken as X and the first number as the values, so there's a chart to look at from the first click; then choose your own."
+      ],
+      "image": "chart"
+    },
+    {
+      "title": "From a question to a chart",
+      "lead": "For instance: sales by month.",
+      "points": [
+        "Write the query in a [console]({{root}}database-client/)",
+        "Press the chart button over its rows",
+        "Save the picture for your report"
+      ],
+      "code": {
+        "lang": "sql",
+        "text": "SELECT strftime('%Y-%m', placed_at) AS month,\n       SUM(total) AS sales\nFROM orders\nWHERE status = 'paid'\nGROUP BY month\nORDER BY month;"
+      }
+    },
+    {
+      "title": "Take the rows with you",
+      "lead": "In the format the next tool wants.",
+      "points": [
+        "CSV, TSV, JSON, SQL, Markdown, HTML, XML, Excel",
+        "Only the cells you selected, or all the rows"
+      ],
+      "image": "export-formats"
+    }
+  ],
+  "faq": [
+    {
+      "q": "How large can a CSV file be?",
+      "a": "Sorting and filtering work up to 64 MB; larger files are shown in their own order."
+    },
+    {
+      "q": "Can I chart a database query?",
+      "a": "Yes. Any query's result has a chart button, with the column on X and the series yours to choose."
+    }
+  ],
+  "related": [
+    "database-client",
+    "markdown-editor",
+    "performance"
+  ]
+}

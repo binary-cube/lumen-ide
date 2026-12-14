@@ -1,0 +1,79 @@
+{
+  "slug": "configuration-files",
+  "group": "data",
+  "order": 9,
+  "nav": "Docker, YAML, JSON",
+  "icon": "file-code",
+  "card": "Configuration files colored, folded and checked.",
+  "title": "Docker, YAML, TOML and JSON editor — Lumen",
+  "description": "Edit Dockerfiles, compose files, YAML, TOML and JSON with colors, folding and structure, and language servers that know their schemas, on demand.",
+  "heading": "Configuration, without the guesswork",
+  "lead": "The files that run your project get the same care as its code.",
+  "image": "docker",
+  "modules": [
+    "lang-dockerfile",
+    "lang-yaml",
+    "lang-toml",
+    "lang-json"
+  ],
+  "sections": [
+    {
+      "title": "Docker",
+      "lead": "Dockerfiles and compose files.",
+      "points": [
+        "Shell commands inside `RUN` colored as Bash",
+        "Build stages and arguments",
+        "A language server of its own, on demand"
+      ],
+      "text": [
+        "A Dockerfile is several languages at once, and each is shown as what it is:"
+      ],
+      "code": {
+        "lang": "dockerfile",
+        "text": "FROM node:22-alpine AS assets\nWORKDIR /app\nCOPY package.json package-lock.json ./\nRUN npm ci && npm run build      # Bash, colored as Bash\n\nFROM php:8.4-apache\nCOPY --from=assets /app/public/build /var/www/html/public/build"
+      }
+    },
+    {
+      "title": "YAML, TOML, JSON",
+      "lead": "Structure you can see.",
+      "points": [
+        "Folding on keys, lists, objects and arrays",
+        "Servers that know the common files' schemas",
+        "JSON found inside JavaScript and PHP too"
+      ],
+      "text": [
+        "In YAML, a wrong indentation is a wrong meaning. Folding by key and guides at each level show the structure the file really has, not the one you meant."
+      ]
+    },
+    {
+      "title": "Files with their own icon",
+      "lead": "Told apart in the tree at a glance.",
+      "points": [
+        "`composer.json`, `package.json`, `Dockerfile`, lock files and more"
+      ]
+    },
+    {
+      "title": "Where environments meet",
+      "lead": "Values are rarely in one file.",
+      "points": [
+        "`.env` files have [their own help]({{root}}env-files/): secrets, usages, missing keys",
+        "A [remote server's]({{root}}remote-projects/) copy of a file compared with yours"
+      ]
+    }
+  ],
+  "faq": [
+    {
+      "q": "Can it run my containers?",
+      "a": "No. Use the [terminal]({{root}}terminal/) for that: it's in the same window."
+    },
+    {
+      "q": "Does it validate my YAML?",
+      "a": "The syntax, always. With the YAML language server, also against the schemas of well-known files."
+    }
+  ],
+  "related": [
+    "env-files",
+    "languages",
+    "terminal"
+  ]
+}

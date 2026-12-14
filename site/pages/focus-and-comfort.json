@@ -1,0 +1,62 @@
+{
+  "slug": "focus-and-comfort",
+  "group": "app",
+  "order": 4,
+  "nav": "Focus and comfort",
+  "icon": "moon",
+  "card": "Focus mode, calm scenes, a computer that doesn't sleep mid-work.",
+  "title": "Focus mode, relax scenes and keep awake — Lumen editor",
+  "description": "Gray out everything but the part you work in, take a break with a calm scene, and keep the computer awake while a build or an agent is still running.",
+  "heading": "An editor that knows when to be quiet",
+  "lead": "Small things that make long days easier.",
+  "image": "focus-mode",
+  "modules": [
+    "focus-mode",
+    "relax",
+    "keep-awake"
+  ],
+  "sections": [
+    {
+      "title": "Focus mode",
+      "lead": "Only where you work stays in color.",
+      "points": [
+        "The rest of the window turns gray",
+        "Animated effects stand still"
+      ],
+      "text": [
+        "Reading a long file, the tree and the panels are noise. With Focus mode they stay in place, in gray, and take their colors back when the mouse goes over them."
+      ]
+    },
+    {
+      "title": "Relax",
+      "lead": "A pause, in the same window.",
+      "points": [
+        "Stars, waves of light or a ribbon, with a clock if you like",
+        "Started by you, or after a while without input; `esc` brings everything back"
+      ],
+      "image": "relax"
+    },
+    {
+      "title": "Keep awake",
+      "lead": "For work that goes on without you.",
+      "points": [
+        "The computer doesn't sleep while a build, a transfer or an agent runs",
+        "The window dims, so nothing is burned into the screen"
+      ],
+      "text": [
+        "An agent that works for an hour, an upload, a long build: leave the computer and it goes on. It can also turn on by itself only while such work runs."
+      ]
+    }
+  ],
+  "faq": [
+    {
+      "q": "Does Keep awake leave the screen on?",
+      "a": "Only if you ask. By default the screen may turn off or lock; only the sleep is held back."
+    }
+  ],
+  "related": [
+    "themes",
+    "accessibility",
+    "ai-agents"
+  ]
+}

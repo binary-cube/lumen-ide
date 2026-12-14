@@ -55,6 +55,7 @@ Un editor de cod rapid, desenat integral pe placa video, cu organizarea clasică
 | 118 | [Notițe](118-notite.md) | un modul de notițe ale proiectului: Markdown în `.lumen/notes/<uuid>/`, foldere în caiet (drag & drop), culori, etichete, formatare, atașamente lipite inline, referințe relative între pagini, căutare și filtre. **Stare (2026-12-08):** 118a-h, l done; i, j, m parțial; k lăsat |
 | 119 | [Șabloane de cod](119-sabloane-de-cod.md) | o abreviere și Tab pun un șablon cu locuri pentru cursor: ale limbajelor (fiecare modul cu pachetul lui), ale utilizatorului și ale proiectului; fereastra lor, exportul și importul, setările. **Stare (2026-12-08):** 119a-i done |
 | 120 | [Cadrele cerute de componente](120-cadre-cerute-de-componente.md) | o componentă care se animă (o listă de alegere, un tooltip) își cere singură cadrele, printr-un loc al scenei care ține doar cererea cea mai apropiată; aplicația o citește în locul unic de azi. **Stare (2026-12-08):** 120a-k făcute, necomise (un singur fel de a cere cadre: la desenare; întrebările șterse din contracte) |
+| 122 | [Site-ul și documentația](122-site-si-documentatie.md) | toată aplicația prezentată pe site: capturi noi dintr-un proiect demonstrativ, o pagină pentru fiecare funcție, SEO, ghiduri, verificarea că niciun modul nu rămâne nedocumentat; cu bife. **Stare (2026-12-14):** 122a–h făcute, necomise; rămân două capturi (previzualizarea HTML, draw.io) |
 | — | [ADR-uri](adr/) | Deciziile de arhitectură, fiecare cu motivarea ei |
 
 ## Principii (pe scurt)

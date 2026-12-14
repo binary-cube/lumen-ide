@@ -1,87 +1,140 @@
 {
   "slug": "database-client",
-  "title": "SQL client — Lumen, a database IDE for PostgreSQL, MySQL and SQLite",
-  "description": "Lumen's SQL consoles for SQLite, PostgreSQL and MySQL / MariaDB: completion from the schema, an editable result grid, query plans as a tree, a diagram or a flame graph, and table relations as a diagram.",
-  "eyebrow": "SQL client",
+  "group": "data",
+  "order": 1,
+  "nav": "SQL client",
+  "icon": "database",
+  "card": "Consoles, an editable grid and relations for PostgreSQL, MySQL, MariaDB and SQLite.",
+  "title": "SQL client for PostgreSQL, MySQL and SQLite — Lumen",
+  "description": "A database client inside your code editor: SQL consoles that know your schema, an editable grid, exports and table diagrams. Free and open source.",
   "heading": "Your database beside your code",
-  "lead": "SQL consoles for SQLite, PostgreSQL and MySQL / MariaDB, in the editor you write the code in — with completion from your schema and plans you can read.",
+  "lead": "SQL consoles for PostgreSQL, MySQL, MariaDB and SQLite in the editor you write the code in, with completion from your schema and results you can edit.",
   "image": "sql-console",
-  "image_alt": "An SQL console and its result grid",
+  "modules": [
+    "lang-sql",
+    "database-explorer",
+    "database-console",
+    "database-sqlite",
+    "database-postgres",
+    "database-mysql",
+    "database-external",
+    "database-diagram",
+    "data-extractors"
+  ],
   "sections": [
     {
       "title": "Consoles that know your schema",
-      "lead": "Write a query, see its rows.",
+      "lead": "Write a query, see its rows under it.",
       "points": [
-        "Completion of tables, columns and functions **from the schema**",
-        "Parameters, transactions and a **history** of what you ran",
-        "Several statements in a file, each run on its own"
-      ]
+        "Tables, columns, joins and functions **completed from the database**",
+        "Run the statement at the cursor, the selection or the whole script",
+        "**Parameters**, transactions (automatic or manual) and a history of what you ran",
+        "Each console has a connection of its own and is a real `.sql` file"
+      ],
+      "image": "sql-completion",
+      "text": [
+        "A parameter written as `:name` or `?` is asked for when you run the query, and remembered. Autocomplete knows the aliases you gave and suggests a `JOIN` from the foreign keys:"
+      ],
+      "code": {
+        "lang": "sql",
+        "text": "SELECT o.id, c.name, o.total\nFROM orders o\nJOIN customers c ON c.id = o.customer_id   -- suggested whole\nWHERE o.status = :status\n  AND o.placed_at >= :since;"
+      }
     },
     {
       "title": "A grid you can work in",
-      "lead": "Results to read, edit and take elsewhere.",
+      "lead": "Read, filter, change.",
       "points": [
-        "**Edit** cells, add and delete rows, then apply",
-        "**Filter** and sort without writing SQL",
-        "**Export** to CSV, JSON or SQL; chart a selection"
-      ]
+        "**Edit cells**, add, clone and delete rows; they're saved in one transaction, when you say so",
+        "Filter with a `WHERE`, sort by several columns",
+        "The sum, average, minimum and maximum of what you select",
+        "Large values and JSON in an editor of their own"
+      ],
+      "image": "database-table"
     },
     {
-      "title": "Plans you can read",
-      "lead": "Why a query is slow, and what would help.",
+      "title": "Everything in its place",
+      "lead": "Servers, schemas, tables, columns.",
       "points": [
-        "The plan as a **tree**, a **diagram** or a **flame graph**",
-        "What can be optimized, said plainly",
-        "The **index** that would help, ready to create"
+        "Indexes, foreign keys and views in one tree",
+        "Create and change tables in forms, the SQL shown **before it runs**",
+        "Sources colored and grouped; **production** marked in red and confirmed before a write",
+        "Read-only sources that can't be changed by mistake"
       ],
-      "image": "query-profile",
-      "image_alt": "A query's profile as a diagram"
+      "image": "database-tree"
     },
     {
       "title": "Relations as a diagram",
       "lead": "The tables and how they connect.",
       "points": [
-        "Tables and their **keys** drawn as a diagram",
-        "Foreign keys **inferred** where they're missing",
-        "Laid out for you, rearranged by dragging"
+        "Foreign keys drawn column to column",
+        "Relations **inferred** from names where there is no key, for you to accept or set aside",
+        "One table and its neighbors, or the whole schema"
       ],
-      "image": "database-relations",
-      "image_alt": "A database's tables and their relations"
+      "image": "database-relations"
+    },
+    {
+      "title": "Copy and export",
+      "lead": "In the format you need.",
+      "points": [
+        "**CSV, TSV, JSON, SQL INSERT and UPDATE, Markdown, HTML, XML, Excel**",
+        "A `WHERE` made from the selected cells",
+        "Your own formats, from templates kept in the project"
+      ],
+      "text": [
+        "An export of a large table is written as it's read, in the background, so it doesn't have to fit in memory. The formats you make yourself are templates, kept in the project and shared with your team."
+      ]
+    },
+    {
+      "title": "Safe with production",
+      "lead": "Mistakes are cheaper to prevent.",
+      "points": [
+        "A source marked as production is red everywhere, and confirms each write",
+        "An `UPDATE` or `DELETE` without a `WHERE` asks first",
+        "Transactions by hand: look at the result, then commit or roll back"
+      ],
+      "text": [
+        "Start in **Tx: Manual** when you change data by hand: nothing is permanent until you press Commit."
+      ]
+    },
+    {
+      "title": "Tables made in a form",
+      "lead": "The SQL is never a secret.",
+      "points": [
+        "Columns, types, defaults, keys and checks in one window",
+        "**What runs** is written under it, all or nothing"
+      ],
+      "image": "create-table"
     }
   ],
   "faq": [
     {
       "q": "Which databases does it support?",
-      "a": "SQLite, PostgreSQL and MySQL / MariaDB."
+      "a": "PostgreSQL 9.2 and newer, MySQL 5.7 and newer, MariaDB 10.2 and newer, and SQLite. CSV files open as tables too, and a driver of another kind can be installed apart."
     },
     {
       "q": "Where are passwords kept?",
-      "a": "In your system's keychain, never in a file of the project."
+      "a": "In your system's keychain by default, never in a file of the project."
+    },
+    {
+      "q": "Does it connect through SSH?",
+      "a": "Not by itself yet: open the tunnel yourself and point the connection at it. TLS is supported."
     },
     {
       "q": "Is it a separate app?",
-      "a": "No. The SQL consoles are part of the editor, beside your code and your terminal."
+      "a": "No. It's part of the editor, beside your code and your terminal."
     },
     {
-      "q": "Can I edit data in the grid?",
-      "a": "Yes: edit cells, add and delete rows, then apply the changes."
+      "q": "Does it work with MariaDB?",
+      "a": "Yes, from 10.2, and what differs from MySQL is read from the server."
+    },
+    {
+      "q": "How do I start?",
+      "a": "Follow the guide: [connect a database]({{root}}guides/connect-a-database/)."
     }
   ],
   "related": [
-    {
-      "slug": "php-ide",
-      "title": "PHP IDE",
-      "text": "Completion with type inference and refactoring."
-    },
-    {
-      "slug": "http-client",
-      "title": "HTTP client",
-      "text": "Requests in .http files, run from the editor."
-    },
-    {
-      "slug": "ai-agents",
-      "title": "AI agents",
-      "text": "Your agents' sessions beside the project."
-    }
+    "guides/connect-a-database",
+    "query-profiler",
+    "csv-and-charts"
   ]
 }

@@ -1,0 +1,78 @@
+{
+  "slug": "notes",
+  "group": "project",
+  "order": 4,
+  "nav": "Notes",
+  "icon": "notebook",
+  "card": "Markdown notes kept with the project, with folders, labels and attachments.",
+  "title": "Project notes in Markdown, beside the code — Lumen",
+  "description": "Keep notes with your project: Markdown pages, folders, colors, labels, pins and attached images, searched in an instant and kept out of your commits.",
+  "heading": "What you'd put on a sticky note, kept with the project",
+  "lead": "Ideas, checklists, meeting notes: Markdown, in the project they belong to, never in Git's way.",
+  "image": "notes",
+  "modules": [
+    "notes"
+  ],
+  "sections": [
+    {
+      "title": "Organized as you like",
+      "lead": "Drag, color, pin.",
+      "points": [
+        "Folders, eight colors, **labels** and pins",
+        "Search by words, `#label`, `color:red`, `is:pinned`"
+      ],
+      "text": [
+        "Type in the search and the list follows: `#release` shows what has that label, `is:pinned` the pinned ones, and words are looked for in the titles and the text."
+      ]
+    },
+    {
+      "title": "More than a line",
+      "lead": "Each note can have several pages.",
+      "points": [
+        "Written in Markdown, with a [preview]({{root}}markdown-editor/) and a formatting bar",
+        "Links between notes and pages",
+        "Paste an **image** and it's attached"
+      ],
+      "text": [
+        "A note is a Markdown page, so a checklist is just:"
+      ],
+      "code": {
+        "lang": "markdown",
+        "text": "# Release 1.1\n\n- [x] Free shipping from 50 €\n- [ ] Gift cards\n\nSee `src/Pricing/PriceCalculator.php`."
+      }
+    },
+    {
+      "title": "Plain files",
+      "lead": "Yours, readable anywhere.",
+      "points": [
+        "Markdown in the project's own folder",
+        "Deleted notes go to the system's trash"
+      ]
+    },
+    {
+      "title": "What people keep in them",
+      "lead": "Things that don't belong in the code.",
+      "points": [
+        "What's left to do before a release",
+        "Notes from a call with a client",
+        "The commands you always forget",
+        "A screenshot of the bug, pasted"
+      ]
+    }
+  ],
+  "faq": [
+    {
+      "q": "Are notes shared with my team?",
+      "a": "They're kept out of Git by default, so they stay yours."
+    },
+    {
+      "q": "Can I write them outside Lumen?",
+      "a": "Yes. They're Markdown files in the project's `.lumen/notes` folder."
+    }
+  ],
+  "related": [
+    "markdown-editor",
+    "projects",
+    "local-history"
+  ]
+}

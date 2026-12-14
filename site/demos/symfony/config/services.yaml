@@ -1,0 +1,10 @@
+parameters:
+    articles.per_page: 20
+
+services:
+    _defaults:
+        autowire: true
+        autoconfigure: true
+
+    App\:
+        resource: "../src/"

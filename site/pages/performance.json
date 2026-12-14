@@ -1,0 +1,74 @@
+{
+  "slug": "performance",
+  "group": "app",
+  "order": 3,
+  "nav": "Performance",
+  "icon": "zap",
+  "card": "Native, drawn by the GPU, light on memory, at ease with huge files.",
+  "title": "A fast, lightweight code editor written in Rust — Lumen",
+  "description": "Why Lumen is fast: native Rust, drawn by the graphics card, nothing heavy on the window's thread, and files of hundreds of megabytes opened at once.",
+  "heading": "Fast because of how it's built",
+  "lead": "No browser inside, no virtual machine to start. Lumen is a native program that draws its own window.",
+  "modules": [],
+  "sections": [
+    {
+      "title": "Native, from the window to the letters",
+      "lead": "Rust and the graphics card.",
+      "points": [
+        "**Metal, DirectX 12 or Vulkan**, with a software fallback",
+        "Its own text layout; no web page behind the interface"
+      ]
+    },
+    {
+      "title": "The window never waits",
+      "lead": "Disk, Git, network and parsing happen elsewhere.",
+      "points": [
+        "A file is opened and saved in the background",
+        "A frame is drawn only when something **changed**: at rest, the editor draws nothing"
+      ]
+    },
+    {
+      "title": "Huge files",
+      "lead": "Logs, dumps, exports.",
+      "points": [
+        "Up to **4 GB**, opened without loading them into memory",
+        "Edited and saved too, in any encoding",
+        "A growing log is **followed**",
+        "With word wrap, a new width costs about 0.17 ms on a 3 MB file"
+      ]
+    },
+    {
+      "title": "Only what you use",
+      "lead": "Every feature is a module.",
+      "points": [
+        "Loaded when first needed, let go when it isn't",
+        "Turned off without a restart"
+      ],
+      "image": "modules"
+    },
+    {
+      "title": "What it doesn't do",
+      "lead": "Speed is mostly work not done.",
+      "points": [
+        "A folder is read when you open it, not before",
+        "A preview, a diagram or a database session exists while its tab does",
+        "A result is computed once and kept until what it depends on changes"
+      ]
+    }
+  ],
+  "faq": [
+    {
+      "q": "How much memory does it use?",
+      "a": "It depends on what you open, so Lumen shows you: the [Task Manager]({{root}}task-manager/) lists every part."
+    },
+    {
+      "q": "Does it need a powerful graphics card?",
+      "a": "No. Any card that speaks Metal, DirectX 12 or Vulkan will do, and there's a software fallback."
+    }
+  ],
+  "related": [
+    "task-manager",
+    "rust-cpp-zig",
+    "download"
+  ]
+}

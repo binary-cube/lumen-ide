@@ -1,0 +1,67 @@
+{
+  "slug": "env-files",
+  "group": "data",
+  "order": 8,
+  "nav": ".env files",
+  "icon": "key",
+  "card": "Secrets that can be hidden, keys followed through the code.",
+  "title": "Edit .env files safely, with secrets hidden — Lumen",
+  "description": "Lumen can hide the secrets of .env files until you look at them, follows each key through your code, and points out the ones that no file defines.",
+  "heading": "Environment files, taken seriously",
+  "lead": "Most editors treat `.env` as plain text. Lumen knows which values are secret and where each key is used.",
+  "image": "env-hover",
+  "modules": [
+    "lang-dotenv"
+  ],
+  "sections": [
+    {
+      "title": "Secrets can stay hidden",
+      "lead": "Turn it on in Settings › Languages › .env.",
+      "points": [
+        "Passwords, keys and tokens shown as `••••••` until the mouse or the cursor is on them",
+        "A password inside an address (`mysql://user:…@host`) too",
+        "In the card that shows a key's values they're **always** hidden"
+      ]
+    },
+    {
+      "title": "Keys followed through the code",
+      "lead": "From `.env` to where it's read.",
+      "points": [
+        "Go to the definition, find the **usages**, rename everywhere",
+        "Which files set a key, **in the order they're loaded**",
+        "`.env.example` known as documentation, not as a value"
+      ],
+      "text": [
+        "A key is written in `.env` and read somewhere far away: `env('PAYMENT_API_KEY')`, `$_ENV[…]`, `process.env.…`, `%env(…)%`. Lumen joins the two ends, so a rename doesn't leave one behind."
+      ]
+    },
+    {
+      "title": "Checked",
+      "lead": "Small mistakes, found early.",
+      "points": [
+        "Keys used in the code and set nowhere",
+        "Keys no code reads, marked if you ask for it",
+        "Sections folded, as Laravel and Symfony write them"
+      ],
+      "code": {
+        "lang": "sh",
+        "text": "# .env.example — documentation, for the next person\nPAYMENT_API_KEY=\n\n# .env — yours, never committed\nPAYMENT_API_KEY=demo_key_0000"
+      }
+    }
+  ],
+  "faq": [
+    {
+      "q": "Are my secrets stored or sent anywhere?",
+      "a": "No. They're read from your file, shown only to you, and never written to the log."
+    },
+    {
+      "q": "Does it know .env.local and .env.production?",
+      "a": "Yes. The card over a key lists every file that sets it, in the order they're loaded, so you see which one wins."
+    }
+  ],
+  "related": [
+    "laravel-symfony-yii",
+    "privacy",
+    "configuration-files"
+  ]
+}

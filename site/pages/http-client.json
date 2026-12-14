@@ -1,36 +1,79 @@
 {
   "slug": "http-client",
-  "title": "HTTP client — Lumen, requests in .http files run from the editor",
-  "description": "Lumen's HTTP client runs requests from .http files: environments, variables, scripts, a visual editor and the responses shown beside them, all in the editor.",
-  "eyebrow": "HTTP client",
-  "heading": "Requests, run from your files",
-  "lead": "Write requests in `.http` files — the common request-file format — and run them from the editor, with environments, scripts and the responses beside them.",
+  "group": "data",
+  "order": 4,
+  "nav": "HTTP client",
+  "icon": "arrow-left-right",
+  "card": "Requests in .http files, with environments, scripts and a visual editor.",
+  "title": "HTTP client and REST API testing in .http files — Lumen",
+  "description": "Write API requests in .http files and run them from the editor: environments, authentication, scripts, cookies and a visual editor. All kept in Git.",
+  "heading": "Requests that live with your code",
+  "lead": "Write requests in `.http` files, the common request-file format, run them with ⌘↵ and read the response under them.",
+  "image": "http-response",
+  "modules": [
+    "http-client",
+    "lang-http"
+  ],
   "sections": [
     {
-      "title": ".http files",
-      "lead": "Requests that live with the code, in Git.",
+      "title": "A file, not a database",
+      "lead": "Readable, reviewable, in Git.",
       "points": [
-        "The common **request-file format**, readable by other tools",
-        "**Environments** and variables, private ones kept apart",
-        "https by default"
+        "Several requests in a file, each with its ▶",
+        "**Variables and environments**, the private ones kept apart",
+        "**https** when you don't say otherwise",
+        "A request can use another's response: Lumen runs them in order"
+      ],
+      "image": "http-file",
+      "text": [
+        "A request is what you'd say out loud: the method, the address, the headers, the body. Because it's text, a change in your API and the request that tests it are in the same commit."
+      ],
+      "code": {
+        "lang": "http",
+        "text": "### The products in stock\nGET {{base_url}}/products?in_stock=1\nAccept: application/json\n\n### Put one in the cart\nPOST {{base_url}}/cart/items\nAuthorization: Bearer {{token}}\nContent-Type: application/json\n\n{ \"sku\": \"KB-01\", \"quantity\": 2 }"
+      }
+    },
+    {
+      "title": "A visual editor, when you prefer it",
+      "lead": "It writes the same file.",
+      "points": [
+        "Parameters, body, authentication, headers, scripts and notes in tabs",
+        "Form data, files, JSON and GraphQL bodies",
+        "**Basic, Bearer, Digest, API key and OAuth 2.0**"
+      ],
+      "image": "http-editor"
+    },
+    {
+      "title": "Scripts and tests",
+      "lead": "Before and after a request.",
+      "points": [
+        "Keep a token from one response for the next request",
+        "Check the status and the body; the results beside the response"
+      ],
+      "text": [
+        "Scripts are JavaScript, run by Lumen itself. Between `< {%` and `%}` before a request, or `> {%` and `%}` after it:"
+      ],
+      "code": {
+        "lang": "http",
+        "text": "< {%\n  request.variables.set(\"page\", 2);\n%}\nGET {{base_url}}/orders?page={{page}}\n\n> {%\n  client.test(\"Answered\", () => client.assert(response.status === 200, \"not 200\"));\n  client.log(response.body);\n%}"
+      }
+    },
+    {
+      "title": "Bring what you have",
+      "lead": "And take it anywhere.",
+      "points": [
+        "Import a **cURL** command or a **Postman, Insomnia or Bruno** collection",
+        "Copy any request as cURL",
+        "Cookies kept per project"
       ]
     },
     {
-      "title": "Scripts and a visual editor",
-      "lead": "From a single call to a chain of them.",
+      "title": "Read the response",
+      "lead": "However large it is.",
       "points": [
-        "**Scripts** before and after a request, their results kept",
-        "A **visual editor** that writes the same file",
-        "Requests chained, their graph drawn"
-      ]
-    },
-    {
-      "title": "Responses you can read",
-      "lead": "What came back, made readable.",
-      "points": [
-        "JSON, XML and HTML **formatted**",
-        "An HTML response **previewed**",
-        "Responses kept, compared, their memory bounded"
+        "JSON, XML and HTML formatted and colored, an HTML page previewed",
+        "The headers, the raw text and a timeline of where the time went",
+        "Opened in the editor, to search and fold it"
       ]
     }
   ],
@@ -41,24 +84,24 @@
     },
     {
       "q": "Where are secrets kept?",
-      "a": "In private environment files, kept out of version control."
+      "a": "In the private environment file, apart from the one you share. They're hidden wherever they'd be shown."
+    },
+    {
+      "q": "Are my requests sent through a server of yours?",
+      "a": "No. They go straight from your computer."
+    },
+    {
+      "q": "Does it need Node.js for scripts?",
+      "a": "No. Lumen runs them itself."
+    },
+    {
+      "q": "How do I start?",
+      "a": "Follow the guide: [test an API]({{root}}guides/first-http-request/)."
     }
   ],
   "related": [
-    {
-      "slug": "php-ide",
-      "title": "PHP IDE",
-      "text": "Completion with type inference and refactoring."
-    },
-    {
-      "slug": "database-client",
-      "title": "SQL client",
-      "text": "SQLite, PostgreSQL and MySQL beside your code."
-    },
-    {
-      "slug": "html-preview",
-      "title": "HTML preview",
-      "text": "A page rendered beside its code."
-    }
+    "guides/first-http-request",
+    "env-files",
+    "html-preview"
   ]
 }

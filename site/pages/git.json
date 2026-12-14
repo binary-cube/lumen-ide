@@ -1,66 +1,117 @@
 {
   "slug": "git",
-  "title": "Git client — Lumen, a native editor with Git built in",
-  "description": "Git in Lumen: the log and branches, commit, diff and merge, blame and a file's history, built into a fast native editor.",
-  "eyebrow": "Git",
-  "heading": "Git, built in",
-  "lead": "The log, branches, commits, diffs, merges and blame — in the editor, fast on big repositories.",
+  "group": "project",
+  "order": 1,
+  "nav": "Git",
+  "icon": "git-branch",
+  "card": "Log, branches, commits by hunk or line, blame, conflicts.",
+  "title": "Git client built into the editor — Lumen",
+  "description": "Git inside your code editor: the log as a graph, commits by hunk or by line, branches, stash, blame, file history and conflicts resolved in three ways.",
+  "heading": "Git, where you write the code",
+  "lead": "The log, branches, commits, diffs, conflicts and blame, in the window you already have open, fast on big repositories.",
   "image": "git-log",
-  "image_alt": "The Git log",
+  "modules": [
+    "vcs-git"
+  ],
   "sections": [
     {
-      "title": "Log and branches",
-      "lead": "The history, readable.",
+      "title": "Commit exactly what you mean",
+      "lead": "By file, by hunk, by line.",
       "points": [
-        "The **log** as a graph, filtered by author, path or date",
-        "**Branches** and tags: create, switch, merge",
-        "A commit's changes, file by file"
+        "Staged and unstaged files side by side",
+        "**Stage a hunk or a few lines**, discard what you don't want",
+        "Amend the last commit; stash what isn't ready"
+      ],
+      "image": "git-commit",
+      "text": [
+        "Two unrelated changes in one file? Stage the first hunk, commit it, then the rest. Your history stays readable, and each commit can be taken back alone. The guide [Commit with care]({{root}}guides/git-first-commit/) goes through it."
       ]
     },
     {
-      "title": "Commit, diff and merge",
-      "lead": "From a change to a commit.",
+      "title": "The log as a graph",
+      "lead": "Branches and tags in color.",
       "points": [
-        "**Stage** files or hunks, write the message, commit",
-        "**Diffs** side by side, wrapped when you want",
-        "**Merge** conflicts resolved in a three-way view"
+        "Filtered by branch, author, date, path, text or hash",
+        "A commit's files and their changes",
+        "History of a **folder** or of several files at once"
+      ],
+      "text": [
+        "Start from what you're looking for: an author, a path, a word in the message, a date. Right-click a folder in the tree and choose Show History, and the log opens filtered on it."
       ]
     },
     {
-      "title": "Blame and history",
-      "lead": "Who changed a line, and why.",
+      "title": "See the changes",
+      "lead": "Side by side, the words that differ lit.",
       "points": [
-        "**Blame** beside the code",
-        "A **file's history**, each version compared",
-        "Local history too, for what was never committed"
+        "With the last commit, any version or a **branch**",
+        "Changed lines marked beside the code, taken back with a click"
+      ],
+      "image": "git-diff"
+    },
+    {
+      "title": "Who, when, why",
+      "lead": "Blame beside the code.",
+      "points": [
+        "The author and the date of each line, a click to the commit"
+      ],
+      "image": "git-blame"
+    },
+    {
+      "title": "A file's whole story",
+      "lead": "Every commit that touched it.",
+      "points": [
+        "Each version opened or compared"
+      ],
+      "image": "git-file-history"
+    },
+    {
+      "title": "Conflicts, step by step",
+      "lead": "A merge or a rebase that stopped.",
+      "points": [
+        "The files in conflict listed, each [resolved in three ways]({{root}}compare-and-merge/)",
+        "Continue, skip or abort from the same place",
+        "Work in progress **put aside** when you switch branches, and brought back"
+      ]
+    },
+    {
+      "title": "Branches and stashes",
+      "lead": "Change direction without losing your place.",
+      "points": [
+        "Create, rename, switch from the branch's name in the top bar",
+        "Changes in the way? Put aside, and offered back when you return",
+        "Stash everything, only what's staged, or a single file"
+      ]
+    },
+    {
+      "title": "A repository you don't trust",
+      "lead": "Careful by default.",
+      "points": [
+        "A project's own Git settings can run programs on everyday commands",
+        "Lumen shows them and asks before it trusts them"
       ]
     }
   ],
   "faq": [
     {
       "q": "Does it need Git installed?",
-      "a": "It uses the Git on your system for the operations that change a repository."
+      "a": "Not to look: the log, the blame, the history and the changes are read by Lumen itself. To change a repository — commit, switch, stash, fetch, pull, push — it runs the Git on your computer."
     },
     {
       "q": "Is it fast on large repositories?",
-      "a": "Git's work runs in the background; the window never waits for it."
+      "a": "The log is read page by page, in the background; the window never waits for it."
+    },
+    {
+      "q": "Does it work with GitHub, GitLab and others?",
+      "a": "Yes, with any Git server: it uses your Git and the credentials you already have."
+    },
+    {
+      "q": "Can it rebase?",
+      "a": "It guides you through one that stopped: conflicts, continue, skip, abort. Start it from the terminal."
     }
   ],
   "related": [
-    {
-      "slug": "php-ide",
-      "title": "PHP IDE",
-      "text": "Completion with type inference and refactoring."
-    },
-    {
-      "slug": "ai-agents",
-      "title": "AI agents",
-      "text": "Your agents' sessions beside the project."
-    },
-    {
-      "slug": "download",
-      "title": "Download",
-      "text": "For macOS, Windows and Linux."
-    }
+    "guides/git-first-commit",
+    "compare-and-merge",
+    "local-history"
   ]
 }

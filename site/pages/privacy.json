@@ -1,0 +1,72 @@
+{
+  "slug": "privacy",
+  "group": "app",
+  "order": 7,
+  "nav": "Privacy",
+  "icon": "lock",
+  "card": "No telemetry. What it connects to, and why.",
+  "title": "Private by design: an editor without telemetry — Lumen",
+  "description": "Lumen collects nothing about you: no telemetry, no accounts, no crash uploads. Here is everything it connects to, why, and how to turn it off.",
+  "heading": "What you do stays with you",
+  "lead": "No telemetry, no account, no usage statistics, not even anonymous ones.",
+  "modules": [],
+  "sections": [
+    {
+      "title": "What it connects to",
+      "lead": "The whole list.",
+      "points": [
+        "**GitHub**, to look for a new version: can be turned off",
+        "The sources of language servers and tools, **when you ask** for one",
+        "What you set up yourself: databases, servers, requests, agents"
+      ],
+      "text": [
+        "If it's not on this list, it doesn't happen. You can watch it yourself: the [Task Manager]({{root}}task-manager/) shows the network each part uses."
+      ]
+    },
+    {
+      "title": "Where secrets are kept",
+      "lead": "In your system's keychain.",
+      "points": [
+        "Passwords, keys and tokens, never in the project's files",
+        "Hidden in the log, and wherever a value is quoted; in `.env` files too, if you turn it on"
+      ]
+    },
+    {
+      "title": "What stays on your computer",
+      "lead": "Everything else.",
+      "points": [
+        "Your code, history, notes and index",
+        "The MCP server listens only there, and is off until you turn it on",
+        "Its source is open: you can check"
+      ],
+      "text": [
+        "When you report a bug, nothing is attached by itself. A log or a profile is a file on your disk; you read it, and you decide whether to send it."
+      ]
+    },
+    {
+      "title": "If you record a profile",
+      "lead": "Asked each time, in plain words.",
+      "points": [
+        "Only the app's own figures: processor, memory, frames",
+        "Never a file's name, a path, a project or any content",
+        "It stops by itself, and stays on your computer"
+      ],
+      "image": "profiler-consent"
+    }
+  ],
+  "faq": [
+    {
+      "q": "Do I need an account?",
+      "a": "No."
+    },
+    {
+      "q": "Does it work offline?",
+      "a": "Yes. Only what you connect to yourself needs the network."
+    }
+  ],
+  "related": [
+    "env-files",
+    "ai-agents",
+    "download"
+  ]
+}

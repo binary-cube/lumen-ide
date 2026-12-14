@@ -1,0 +1,91 @@
+{
+  "slug": "guides/first-http-request",
+  "group": "guides",
+  "order": 5,
+  "nav": "Test an API",
+  "icon": "arrow-left-right",
+  "card": "A .http file, an environment, a token passed on.",
+  "title": "Test a REST API from .http files — Lumen guide",
+  "description": "Write your first .http file, run a request from the editor, keep addresses and passwords in environments, and pass a token from one request to the next.",
+  "heading": "Your first API request",
+  "lead": "No separate app and no account: requests are text, next to the code they test.",
+  "image": "http-response",
+  "sections": [
+    {
+      "title": "Write a request",
+      "lead": "In a file ending in `.http`.",
+      "points": [
+        "Press the ▶ beside it, or **⌘↵** / Ctrl+Enter",
+        "The response opens under it: status, time, size, headers and the body, formatted"
+      ],
+      "code": {
+        "lang": "http",
+        "text": "### The products in stock\nGET https://api.example.com/products?in_stock=1\nAccept: application/json"
+      }
+    },
+    {
+      "title": "Send something",
+      "lead": "The body after an empty line.",
+      "points": [
+        "`###` separates the requests of a file"
+      ],
+      "code": {
+        "lang": "http",
+        "text": "### Put a product in the cart\nPOST https://api.example.com/cart/items\nContent-Type: application/json\n\n{\n  \"sku\": \"KB-01\",\n  \"quantity\": 2\n}"
+      }
+    },
+    {
+      "title": "Keep addresses apart",
+      "lead": "Environments.",
+      "points": [
+        "**Run with:** › Add Environment to Public File…",
+        "Passwords and tokens go in the **private** file, which Lumen adds to `.gitignore`"
+      ],
+      "text": [
+        "A request then says `{{base_url}}` and you choose where it goes: local, staging or production. The public file is `http-client.env.json`, beside your requests:"
+      ],
+      "code": {
+        "lang": "json",
+        "text": "{\n  \"local\":   { \"base_url\": \"http://localhost:8080\" },\n  \"staging\": { \"base_url\": \"https://staging.example.com\" }\n}"
+      }
+    },
+    {
+      "title": "Sign in once",
+      "lead": "A token kept for the next requests.",
+      "points": [
+        "A script between `> {%` and `%}` runs after the response"
+      ],
+      "text": [
+        "`client.test` writes a check; its result is in the response's Tests tab."
+      ],
+      "code": {
+        "lang": "http",
+        "text": "### Sign in\nPOST {{base_url}}/login\nContent-Type: application/json\n\n{ \"email\": \"{{email}}\", \"password\": \"{{password}}\" }\n\n> {%\n  client.test(\"Signed in\", () => client.assert(response.status === 200));\n  client.global.set(\"token\", response.body.token);\n%}\n\n### My orders\nGET {{base_url}}/orders\nAuthorization: Bearer {{token}}"
+      }
+    },
+    {
+      "title": "Prefer a form?",
+      "lead": "The visual editor writes the same file.",
+      "points": [
+        "Parameters, body, authentication and headers in tabs",
+        "Bring your own: a **cURL** command from the clipboard, or a Postman, Insomnia or Bruno collection"
+      ],
+      "image": "http-editor"
+    }
+  ],
+  "faq": [
+    {
+      "q": "Can my colleagues use these files?",
+      "a": "Yes, with any tool that reads the common `.http` format."
+    },
+    {
+      "q": "Does the https certificate of my local server matter?",
+      "a": "One your system doesn't trust is refused. For a local server, use `http://localhost`, or turn the check off for that environment alone: `\"SSLConfiguration\": { \"verifyHostCertificate\": false }`."
+    }
+  ],
+  "related": [
+    "http-client",
+    "env-files",
+    "guides/connect-a-database"
+  ]
+}

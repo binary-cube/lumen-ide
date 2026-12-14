@@ -1,10 +1,17 @@
 {
   "slug": "download",
-  "title": "Download Lumen — a free, native code editor for macOS, Windows and Linux",
-  "description": "Download Lumen, the fast native code editor written in Rust, for macOS (Apple Silicon), Windows (x64) and Linux (x86_64). Free and open source; it updates itself.",
-  "eyebrow": "Download",
+  "group": "app",
+  "order": 8,
+  "nav": "Download",
+  "icon": "download",
+  "card": "For macOS, Windows and Linux.",
+  "title": "Download Lumen for macOS, Windows and Linux — free",
+  "description": "Download Lumen, the fast native code editor written in Rust, for macOS on Apple Silicon, Windows x64 and Linux x86_64. Open source; it updates itself.",
   "heading": "Get Lumen",
-  "lead": "Free and open source, for macOS, Windows and Linux. Download the file for your system from the [latest release](https://github.com/binary-cube/lumen-ide/releases/latest); after that, Lumen tells you when a new version is out and installs it when you choose.",
+  "lead": "Free and open source. Download the file for your system from the [latest release](https://github.com/binary-cube/lumen-ide/releases/latest); after that, Lumen tells you when a new version is out.",
+  "modules": [
+    "updates"
+  ],
   "sections": [
     {
       "title": "macOS (Apple Silicon)",
@@ -19,7 +26,7 @@
       "title": "Windows (x64)",
       "lead": "`lumen-<version>-windows-x64-setup.exe`, or the `.zip`",
       "points": [
-        "The **installer** puts Lumen in your programs and the Start menu",
+        "The **installer** adds Lumen to the Start menu, without administrator rights",
         "Or the **.zip**: the program alone, run from any folder",
         "Windows may warn the first time: **More info › Run anyway**"
       ]
@@ -29,8 +36,16 @@
       "lead": "`lumen-<version>-linux-x86_64.tar.gz`",
       "points": [
         "**Unpack** it anywhere",
-        "Run `lumen` from the folder",
-        "Updates arrive the same way as on the other systems"
+        "Run `./lumen` from the folder"
+      ]
+    },
+    {
+      "title": "Updates, when you choose",
+      "lead": "Never in the middle of your work.",
+      "points": [
+        "Lumen shows what's new; you decide to update, wait or skip",
+        "Each update is **signed** and checked before it's installed",
+        "It starts again with the windows you had"
       ]
     }
   ],
@@ -40,29 +55,21 @@
       "a": "Yes: free and open source, under the MIT license."
     },
     {
-      "q": "How does it update?",
-      "a": "It checks for a new version, shows what's in it, and installs it when you choose. The check can be turned off."
+      "q": "Is it finished?",
+      "a": "It's in beta: used every day, and still changing. The [changelog]({{root}}changelog/) says what each version brings."
     },
     {
-      "q": "Does it collect data?",
-      "a": "No. There's no telemetry; nothing about how you use it leaves your computer."
+      "q": "Is there a build for Intel Macs?",
+      "a": "Not a ready one. Lumen builds from source on them."
+    },
+    {
+      "q": "How do I check the file I downloaded?",
+      "a": "Each release lists its files' SHA-256 in `SHA256SUMS`."
     }
   ],
   "related": [
-    {
-      "slug": "php-ide",
-      "title": "PHP IDE",
-      "text": "Completion with type inference and refactoring."
-    },
-    {
-      "slug": "database-client",
-      "title": "SQL client",
-      "text": "SQLite, PostgreSQL and MySQL beside your code."
-    },
-    {
-      "slug": "changelog",
-      "title": "Changelog",
-      "text": "What changed in each release."
-    }
+    "php-ide",
+    "performance",
+    "privacy"
   ]
 }

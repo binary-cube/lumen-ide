@@ -1,0 +1,83 @@
+{
+  "slug": "task-manager",
+  "group": "app",
+  "order": 2,
+  "nav": "Task Manager",
+  "icon": "gpu",
+  "card": "What every part of the editor costs, live.",
+  "title": "A Task Manager for your editor: CPU, memory, GPU — Lumen",
+  "description": "See what each part of the editor, each project and each program it started costs in CPU, memory, GPU, network and disk, live, and stop what you want.",
+  "heading": "Know what your editor is doing",
+  "lead": "Most editors leave you guessing which plugin is slow. Lumen shows every part, with its cost, as it happens.",
+  "image": "task-manager",
+  "modules": [
+    "task-manager",
+    "profiler",
+    "log-viewer",
+    "sleep-timer"
+  ],
+  "sections": [
+    {
+      "title": "Every part, accounted for",
+      "lead": "By project or by kind.",
+      "points": [
+        "CPU, memory, GPU, network, disk and threads",
+        "The terminals' programs and the **language servers** too",
+        "The last minute in small graphs; stop a program from here"
+      ],
+      "text": [
+        "If the fan starts, you'll know why in a second: sort by CPU. Often it isn't the editor but something it started for you — a language server, a build in a terminal, an agent."
+      ]
+    },
+    {
+      "title": "Heavy tabs go to sleep",
+      "lead": "If you let them.",
+      "points": [
+        "Agent sessions, diagrams and page previews left alone free their memory",
+        "They wake as you left them"
+      ]
+    },
+    {
+      "title": "Record what it spends",
+      "lead": "To find out why it was busy.",
+      "points": [
+        "A profile of the app itself, **only when you start it**",
+        "No file names, no paths, no content: only the app's own figures",
+        "It stays on your computer"
+      ],
+      "image": "profiler-consent"
+    },
+    {
+      "title": "The app's log, readable",
+      "lead": "As a table, not as text.",
+      "points": [
+        "Filtered, followed live",
+        "Passwords and tokens hidden before anything is written"
+      ]
+    },
+    {
+      "title": "What to do with what you see",
+      "lead": "The usual cases.",
+      "points": [
+        "A language server holds a gigabyte: stop it, it starts again when needed",
+        "A terminal's program is busy: it's yours, see which tab",
+        "The index works after a branch switch: it's done in a moment"
+      ]
+    }
+  ],
+  "faq": [
+    {
+      "q": "Does it measure my program?",
+      "a": "It shows the programs started from the editor. It's not a profiler for your code."
+    },
+    {
+      "q": "Can I see what one project costs?",
+      "a": "Yes: show **This project**, or group by project."
+    }
+  ],
+  "related": [
+    "performance",
+    "privacy",
+    "terminal"
+  ]
+}

@@ -1,0 +1,66 @@
+{
+  "slug": "remote-projects",
+  "group": "project",
+  "order": 6,
+  "nav": "Remote projects",
+  "icon": "cloud",
+  "card": "SFTP and FTP with a local copy, conflicts caught before they happen.",
+  "title": "Edit remote projects over SFTP, FTP and FTPS — Lumen",
+  "description": "Work on a server's files over SFTP, FTP or FTPS from a local copy: uploaded when you save, checked first, with pull, push, sync and conflicts compared.",
+  "heading": "The server's files, at local speed",
+  "lead": "Lumen keeps a local copy, so everything works as in any project. Saving uploads the file, after checking nobody changed it there.",
+  "image": "remote-changes",
+  "modules": [
+    "remote-projects"
+  ],
+  "sections": [
+    {
+      "title": "Connect in three steps",
+      "lead": "The server, the folder, what comes down.",
+      "points": [
+        "**SFTP, FTP, FTPS**",
+        "Password, private key or the SSH agent",
+        "Secrets in the system's keychain; a server whose key changed is **refused**"
+      ],
+      "image": "remote-connection",
+      "text": [
+        "The first time, Lumen shows the server's fingerprint and asks if you trust it. From then on a different one is refused, as it may be someone in between."
+      ]
+    },
+    {
+      "title": "Nothing overwritten by mistake",
+      "lead": "The server is looked at before each upload.",
+      "points": [
+        "Changed there too? The two versions are **compared**, you decide",
+        "Pull, push or sync a file, a folder or the project, reviewed first",
+        "Files that must never be uploaded, left out"
+      ],
+      "text": [
+        "This is what usually goes wrong with file transfer programs: two people edit the same file, and the last to save wins. Here the server's copy is checked before each upload. New to it? Follow the guide: [work on a server]({{root}}guides/remote-server/)."
+      ]
+    },
+    {
+      "title": "What changed lately",
+      "lead": "A timeline of the server's files.",
+      "points": [
+        "The last hour, day or week",
+        "What's already up and what's still to upload"
+      ]
+    }
+  ],
+  "faq": [
+    {
+      "q": "Can I work offline?",
+      "a": "Yes. The local copy is a normal project; upload when you're back."
+    },
+    {
+      "q": "Does it run code on the server?",
+      "a": "No. It transfers files. For commands, use SSH in the terminal."
+    }
+  ],
+  "related": [
+    "terminal",
+    "compare-and-merge",
+    "projects"
+  ]
+}

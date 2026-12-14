@@ -1,0 +1,64 @@
+{
+  "slug": "images-and-files",
+  "group": "app",
+  "order": 5,
+  "nav": "Images and other files",
+  "icon": "view-preview",
+  "card": "Images viewed, rotated and saved; binary files kept out of the way.",
+  "title": "Image viewer in a code editor — Lumen",
+  "description": "Open PNG, JPEG, GIF, WebP, BMP, ICO and SVG images in the editor: zoom, rotate, flip and save them. Binary files open safely, never as garbled text.",
+  "heading": "Not everything is text",
+  "lead": "Images open as images. Files that aren't text say what they are, instead of filling the screen with symbols.",
+  "image": "image-viewer",
+  "modules": [
+    "viewer-image",
+    "binary-files"
+  ],
+  "sections": [
+    {
+      "title": "Images",
+      "lead": "PNG, JPEG, GIF, WebP, BMP, ICO, SVG.",
+      "points": [
+        "Zoom, real size, fit",
+        "Rotate, flip and **save** at the original resolution",
+        "On a checkerboard, dark or light background"
+      ],
+      "text": [
+        "Rotate a photo from a phone, flip an icon, check how a logo looks on a dark background. Each has a key: `+` and `-` zoom, `0` fits, `1` shows the real size, `r` rotates, `h` and `v` flip, `b` changes the background."
+      ]
+    },
+    {
+      "title": "Everything else",
+      "lead": "Videos, archives, programs.",
+      "points": [
+        "Their size, and a button to show them in the file manager",
+        "Never read whole into memory"
+      ],
+      "text": [
+        "Only the first bytes of a file are read to tell what it is, so clicking a video of several gigabytes by mistake costs nothing."
+      ]
+    },
+    {
+      "title": "What opens as what",
+      "lead": "Told apart by itself.",
+      "points": [
+        "`.csv` and `.tsv`: [a table]({{root}}csv-and-charts/)",
+        "`.sqlite`, `.db`: [its tables]({{root}}database-client/)",
+        "`.md`: [a preview]({{root}}markdown-editor/) beside the text",
+        "`.drawio`: [a diagram]({{root}}diagram-editor/)",
+        "A log of hundreds of megabytes: [as text]({{root}}performance/), at once"
+      ]
+    }
+  ],
+  "faq": [
+    {
+      "q": "Can it edit images?",
+      "a": "It rotates and flips them, and saves the result."
+    }
+  ],
+  "related": [
+    "projects",
+    "markdown-editor",
+    "themes"
+  ]
+}

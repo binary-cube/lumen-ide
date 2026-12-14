@@ -10,6 +10,7 @@ on:
     paths:
       - "site/**"
       - "CHANGELOG.md"
+      - "modules.toml"
       - "docs/screenshots/**"
       - "assets/app-icon-256.png"
       - ".github/workflows/pages.yml"
@@ -28,11 +29,14 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
+      # With its history: the day each page last changed, for the sitemap.
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       # Every page (the layout around each one's content), the changelog's, the sitemap, the
       # pictures and the icon beside them.
-      - name: The site, built
-        run: python3 site/build.py _site
+      - name: The site, checked and built
+        run: python3 site/build.py --check && python3 site/build.py _site
       # Only the classes the pages use, minified: one small file, no script to build them.
       - name: The styles, compiled
         run: |

@@ -1,0 +1,29 @@
+{
+  "slug": "guides/keyboard-shortcuts",
+  "group": "guides",
+  "order": 2,
+  "nav": "Keyboard shortcuts",
+  "icon": "keyboard",
+  "card": "Every default shortcut, on macOS, Windows and Linux.",
+  "title": "Keyboard shortcuts — Lumen editor",
+  "description": "The default keyboard shortcuts of Lumen on macOS, Windows and Linux: files, navigation, editing, refactoring, Git, databases, requests and windows.",
+  "heading": "Every shortcut, on one page",
+  "lead": "These are the defaults. Each one can be changed in Settings › Keymap, where you also find ready-made sets that follow other editors' habits.",
+  "shortcuts": true,
+  "sections": [],
+  "faq": [
+    {
+      "q": "How do I change a shortcut?",
+      "a": "Settings › Keymap: choose the command, press the new keys. If they're taken, Lumen says by what."
+    },
+    {
+      "q": "Are there multiple cursors?",
+      "a": "Yes: add one above or below, or select the next occurrence of a word and type in all of them at once."
+    }
+  ],
+  "related": [
+    "guides/getting-started",
+    "code-navigation",
+    "accessibility"
+  ]
+}

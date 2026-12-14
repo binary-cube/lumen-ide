@@ -1,0 +1,71 @@
+{
+  "slug": "code-templates",
+  "group": "code",
+  "order": 10,
+  "nav": "Code templates",
+  "icon": "sparkles",
+  "card": "An abbreviation and Tab: code with places to fill in.",
+  "title": "Code templates and snippets — Lumen editor",
+  "description": "Type an abbreviation, press Tab, and fill in the places. Templates for PHP, JavaScript, HTML, CSS, SQL, Blade and Twig, yours and your project's.",
+  "heading": "Less typing, same code",
+  "lead": "An abbreviation and Tab write the whole template; Tab again takes you through the places to fill in.",
+  "image": "code-templates",
+  "modules": [
+    "code-templates"
+  ],
+  "sections": [
+    {
+      "title": "Ready for nine languages",
+      "lead": "Sixty-four templates to start from.",
+      "points": [
+        "**PHP, JavaScript, HTML, CSS, SCSS, SQL, Markdown, Blade, Twig**",
+        "Suggested in completion, with a preview of what they write",
+        "Only where they make sense"
+      ],
+      "text": [
+        "Type the abbreviation, press Tab. The places to fill in are outlined; Tab goes to the next one, and typing in one that appears twice changes both."
+      ]
+    },
+    {
+      "title": "Yours, and the project's",
+      "lead": "Plain files you can share.",
+      "points": [
+        "Your own, for every project",
+        "The project's, in its folder, for the whole team",
+        "A selection turned into a template",
+        "The nearest wins: project, yours, built-in"
+      ],
+      "text": [
+        "A template is a few lines in a `.toml` file. `$1`, `$2` are the places, `${1:name}` one with a suggestion, `$0` where the cursor ends:"
+      ],
+      "code": {
+        "lang": "php",
+        "text": "// “test” + Tab\npublic function test${1:Something}(): void\n{\n    $0\n}"
+      }
+    },
+    {
+      "title": "A window to manage them",
+      "lead": "Find, edit, try.",
+      "points": [
+        "By language and by place",
+        "Export and import as a file; drop one on the window",
+        "A broken template shows its error on its line"
+      ]
+    }
+  ],
+  "faq": [
+    {
+      "q": "What's the difference from abbreviations in HTML?",
+      "a": "Abbreviations like `ul>li*3` describe markup and are expanded as written. Templates are texts you name, with places to fill in."
+    },
+    {
+      "q": "Can I import the snippets I already have?",
+      "a": "The window imports and exports Lumen's own `.toml` files. Others can be pasted in as a new template."
+    }
+  ],
+  "related": [
+    "html-css",
+    "php-ide",
+    "laravel-symfony-yii"
+  ]
+}

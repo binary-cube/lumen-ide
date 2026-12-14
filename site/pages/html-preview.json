@@ -1,64 +1,73 @@
 {
   "slug": "html-preview",
-  "title": "HTML preview — Lumen, a page rendered beside its code, or in any browser",
-  "description": "Preview an HTML file beside its code in Lumen, by the app's own Chromium engine or the system's, scripts on or off, reloaded when you save — or open it in any browser installed on your computer.",
-  "eyebrow": "HTML preview",
+  "group": "data",
+  "order": 5,
+  "nav": "HTML preview",
+  "icon": "app-window",
+  "card": "A page beside its code, or in any browser you have.",
+  "title": "HTML live preview beside the code, or in any browser — Lumen",
+  "description": "Preview an HTML file beside its code, with Chromium or the system's engine, reloaded when you save, or open it in any browser installed, in one click.",
   "heading": "A page, rendered beside its code",
-  "lead": "Open an `.html` file and your browsers are in its corner. Or preview it right beside the code — by the app's own Chromium engine or the system's — reloaded each time you save.",
+  "lead": "Open an `.html` file and your browsers are in its corner. Or preview it right beside the code, reloaded each time you save.",
+  "image": "browsers",
+  "modules": [
+    "html-preview",
+    "web-browsers",
+    "web-engine-install"
+  ],
   "sections": [
     {
       "title": "Your browsers, one click away",
-      "lead": "In the corner of every page you open.",
+      "lead": "In the corner of every page.",
       "points": [
-        "Each **browser installed** on your computer, with its mark",
+        "Each **browser installed**, with its own icon",
         "One click opens the page in it",
-        "Also in the tab's and the tree's **Open In ›** menu"
+        "Also in the tree's, the tab's and the editor's **Open In ›** menu"
       ]
     },
     {
       "title": "Preview beside the code",
       "lead": "Only when you ask: nothing runs before.",
       "points": [
-        "The app's own **Chromium** engine, or the **system's**",
+        "The app's own **Chromium**, downloaded once, or the **system's** engine",
         "**Scripts** on or off, per page",
-        "**Reloaded** when you save; a reload button for the rest"
+        "**Reloaded** when you save, or by hand"
+      ],
+      "text": [
+        "The page is served from its own folder, so relative links to styles, scripts and images work as they will on the server. Save the file and the page reloads; press ↻ after changing something it doesn't watch."
       ]
     },
     {
       "title": "As a browser would show it",
       "lead": "Its files, and the web it links to.",
       "points": [
-        "Its **stylesheets, scripts and images** from the project",
-        "**CDNs and fonts** from the web load as in a browser",
-        "A link opening a new window goes to your browser"
+        "Stylesheets, scripts and images from the project",
+        "**CDNs and fonts** load as in a browser",
+        "Left alone, a preview can go to sleep and free its memory"
+      ]
+    },
+    {
+      "title": "When is which better?",
+      "lead": "Both are a click away.",
+      "points": [
+        "**Beside the code** while you write: you see each change as you save",
+        "**In a browser** to check another engine, or to use its developer tools"
       ]
     }
   ],
   "faq": [
     {
       "q": "Does the preview need a browser installed?",
-      "a": "No. It uses the app's own engine (downloaded once, on demand) or the system's; your browsers are there to open the page in."
+      "a": "No. It uses the app's own engine, downloaded once when you ask, or the system's."
     },
     {
       "q": "Can I turn scripts off?",
-      "a": "Yes, per page, from the preview's corner: the page reloads without them."
+      "a": "Yes, per page, from the preview's corner."
     }
   ],
   "related": [
-    {
-      "slug": "http-client",
-      "title": "HTTP client",
-      "text": "Requests in .http files, run from the editor."
-    },
-    {
-      "slug": "php-ide",
-      "title": "PHP IDE",
-      "text": "Completion with type inference and refactoring."
-    },
-    {
-      "slug": "download",
-      "title": "Download",
-      "text": "For macOS, Windows and Linux."
-    }
+    "html-css",
+    "http-client",
+    "javascript-typescript"
   ]
 }

@@ -1,0 +1,78 @@
+{
+  "slug": "language-servers",
+  "group": "code",
+  "order": 7,
+  "nav": "Language servers",
+  "icon": "server",
+  "card": "Downloaded when needed, run per project, stopped when unused.",
+  "title": "Language servers (LSP), downloaded when needed — Lumen",
+  "description": "Lumen downloads a language server the first time you need it, runs it per project and stops it when unused. Or keep the built-in engine, or add yours.",
+  "heading": "Language servers that look after themselves",
+  "lead": "No setup, no package manager. A bar over the file says what's available and how big it is; you say yes once.",
+  "image": "language-servers",
+  "modules": [
+    "language-servers"
+  ],
+  "sections": [
+    {
+      "title": "Asked once, downloaded once",
+      "lead": "Nothing is fetched behind your back.",
+      "points": [
+        "What it is and **how large**, before anything is downloaded",
+        "Each download pinned to a version and **checked**",
+        "One copy for every project",
+        "Servers that need Node.js bring their own"
+      ]
+    },
+    {
+      "title": "Only while they're needed",
+      "lead": "One for each project, never more.",
+      "points": [
+        "Started by the first file of their language",
+        "**Stopped** when unused, or when the project closes",
+        "Their memory and CPU shown in the [Task Manager]({{root}}task-manager/)",
+        "The built-in engine answers until the server is ready"
+      ],
+      "text": [
+        "A language server keeps your whole project in memory to answer quickly, so on a large one it can use more than the editor does. Lumen starts it at the first file of its language, and lets it go when the last one is closed for a while."
+      ]
+    },
+    {
+      "title": "Your choice, per language",
+      "lead": "Not all or nothing.",
+      "points": [
+        "The built-in engine, the server, or **both** at once",
+        "Your own server added with its command",
+        "Its options in the settings, its output in the log"
+      ]
+    },
+    {
+      "title": "What each language uses",
+      "lead": "You don't have to choose: this is what's offered.",
+      "points": [
+        "TypeScript and JavaScript: **vtsls** · PHP: **Intelephense** or **Phpactor**",
+        "Rust: **rust-analyzer** · C and C++: **clangd** · Zig: **ZLS** · Lua: **lua-language-server**",
+        "Bash, Dockerfile, YAML, TOML, JSON, HTML, CSS: each its own"
+      ]
+    }
+  ],
+  "faq": [
+    {
+      "q": "Do the servers send usage data?",
+      "a": "Lumen turns off the telemetry of the servers it runs."
+    },
+    {
+      "q": "Where are they kept?",
+      "a": "In the app's own folder, in your user account. Settings › Language servers lists them."
+    },
+    {
+      "q": "What is a language server?",
+      "a": "A program that understands one language and answers an editor's questions about it: what completes here, where is this declared, what's wrong."
+    }
+  ],
+  "related": [
+    "languages",
+    "javascript-typescript",
+    "privacy"
+  ]
+}

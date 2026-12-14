@@ -1,0 +1,85 @@
+{
+  "slug": "code-navigation",
+  "group": "code",
+  "order": 9,
+  "nav": "Navigation and search",
+  "icon": "compass",
+  "card": "Usages, structure, class diagrams, a canvas of the code, search in the project.",
+  "title": "Code navigation, search and class diagrams — Lumen",
+  "description": "Find usages, jump to definitions, see a file's structure, a class as a diagram, the code as a graph, and search a whole project by words or meaning.",
+  "heading": "Find your way through any project",
+  "lead": "Who uses this? Where is it defined? What does it depend on? Each question has an answer a key away.",
+  "image": "code-canvas",
+  "modules": [
+    "structure",
+    "canvas",
+    "diagrams",
+    "indexing"
+  ],
+  "sections": [
+    {
+      "title": "The code as a canvas",
+      "lead": "A file in the middle, the ones that use it on the left, the ones it uses on the right.",
+      "points": [
+        "Lines join **exactly** the function and where it's called",
+        "Functions, files only, or the full code",
+        "Click a file to center it, click code to open it"
+      ],
+      "image": "code-canvas-files"
+    },
+    {
+      "title": "A class and its family",
+      "lead": "Drawn as a diagram, from the cursor.",
+      "points": [
+        "What it extends and implements, its children, what its constructor takes",
+        "Members with their types",
+        "Click one to open it"
+      ],
+      "image": "class-diagram"
+    },
+    {
+      "title": "Find usages",
+      "lead": "Every place, by file.",
+      "points": [
+        "The count is shown above each class and method",
+        "Interfaces lead to their **implementations**",
+        "A panel with the **structure** of the file and where the current method is used"
+      ],
+      "image": "find-usages"
+    },
+    {
+      "title": "Interfaces and who implements them",
+      "lead": "A list, at the cursor.",
+      "points": [
+        "Implementations, type hierarchy, definitions",
+        "↑ ↓ and ↵ to go there, back with a key"
+      ],
+      "image": "php-implementations"
+    },
+    {
+      "title": "Search the project",
+      "lead": "File names and their contents, in one field.",
+      "points": [
+        "Case, whole words, regular expressions, a folder",
+        "**Replace** across files",
+        "Optional **search by meaning**: “where is the email sent”, with a small model that runs on your computer"
+      ],
+      "image": "project-search"
+    }
+  ],
+  "faq": [
+    {
+      "q": "Does it slow down on large projects?",
+      "a": "The index is built in the background and kept on disk; afterwards only what changed is read again."
+    },
+    {
+      "q": "Does searching by meaning send my code anywhere?",
+      "a": "No. The model runs on your computer, and it's off until you turn it on."
+    }
+  ],
+  "related": [
+    "refactoring",
+    "php-ide",
+    "performance"
+  ]
+}

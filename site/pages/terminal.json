@@ -1,0 +1,82 @@
+{
+  "slug": "terminal",
+  "group": "project",
+  "order": 7,
+  "nav": "Terminal",
+  "icon": "terminal",
+  "card": "Your shell in tabs, with a history per project.",
+  "title": "Built-in terminal with a history per project — Lumen",
+  "description": "A fast, GPU-drawn terminal in your editor: tabs and splits, links to files, commands remembered per project, and nothing closed while work still runs.",
+  "heading": "Your shell, one key away",
+  "lead": "At the bottom of the window or in an editor tab, starting in your project's folder, in your theme's colors.",
+  "image": "terminal",
+  "modules": [
+    "terminal-panel",
+    "services-panel",
+    "running-work"
+  ],
+  "sections": [
+    {
+      "title": "The shell you use",
+      "lead": "zsh, bash, fish, PowerShell or any other.",
+      "points": [
+        "Tabs and splits, opened again at the next start",
+        "↑ brings back **this project's** commands",
+        "Links to files open them in the editor"
+      ],
+      "text": [
+        "Press ↑ in a project's terminal and you get the commands of that project, not the ones from yesterday's other work. It can be turned off if you prefer one history for all."
+      ]
+    },
+    {
+      "title": "Services in one place",
+      "lead": "What's running, as a tree.",
+      "points": [
+        "SQL consoles with their results, HTTP requests with their responses",
+        "Each in its own tab, next to the terminal"
+      ]
+    },
+    {
+      "title": "Nothing lost by closing",
+      "lead": "A window that asks first.",
+      "points": [
+        "What still runs is listed: a program, an upload, a query",
+        "Stop and close, **wait** for it to end, or cancel"
+      ],
+      "image": "running-work"
+    },
+    {
+      "title": "Side by side with the code",
+      "lead": "Where you need it.",
+      "points": [
+        "At the bottom, half of the window or all of it",
+        "As an editor tab, beside the file you're working on",
+        "Two or more next to each other: the server, the tests, Git"
+      ]
+    },
+    {
+      "title": "Made for programs, too",
+      "lead": "Not only for commands.",
+      "points": [
+        "`vim`, `htop` and others that draw their own screen",
+        "Mouse and wheel passed on to the programs that ask for them",
+        "Ctrl+V pastes on Windows and Linux; ⌘V on macOS"
+      ]
+    }
+  ],
+  "faq": [
+    {
+      "q": "Which shell does it start on Windows?",
+      "a": "The one you choose in the settings, Git Bash included."
+    },
+    {
+      "q": "Does closing the window stop my server?",
+      "a": "Hiding the terminal doesn't: programs keep running. Quitting Lumen asks first, with the list of what still runs."
+    }
+  ],
+  "related": [
+    "ai-agents",
+    "remote-projects",
+    "task-manager"
+  ]
+}

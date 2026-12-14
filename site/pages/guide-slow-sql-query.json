@@ -1,0 +1,80 @@
+{
+  "slug": "guides/slow-sql-query",
+  "group": "guides",
+  "order": 4,
+  "nav": "Find why a query is slow",
+  "icon": "flame",
+  "card": "Read its plan, add the right index, compare.",
+  "title": "Why is my SQL query slow? Read its plan — Lumen guide",
+  "description": "Find out why an SQL query is slow: run it with its plan, see which step takes the time, add the index that would help and compare the two runs.",
+  "heading": "Why is my query slow?",
+  "lead": "A slow query nearly always reads far more rows than it returns. Here is how to see where, and what to do.",
+  "image": "query-tree",
+  "sections": [
+    {
+      "title": "Run it with its plan",
+      "lead": "Explain, or Explain Analyze.",
+      "points": [
+        "**Explain Plan** asks the database how it would run the query, without running it",
+        "**Explain Analyze** runs it and measures each step"
+      ],
+      "text": [
+        "Use Explain Analyze when you can: the estimates are sometimes wrong, and that is often the problem itself. Careful with an `UPDATE` or a `DELETE`: analyzing one runs it."
+      ]
+    },
+    {
+      "title": "Find the step that costs",
+      "lead": "Not the whole plan: one step.",
+      "points": [
+        "The **tree** shows each step's own time; sort your attention by it",
+        "The **flame graph** shows it at a glance: the widest bar"
+      ],
+      "text": [
+        "Look for a *full scan* that reads a million rows to keep a few thousand. That's the database looking at every row because nothing tells it where to look."
+      ],
+      "image": "query-flame"
+    },
+    {
+      "title": "Add the index that helps",
+      "lead": "Lumen writes it for you.",
+      "points": [
+        "“What can be optimized” names the problem in plain words",
+        "Copy the index, or put it in the console"
+      ],
+      "text": [
+        "An index helps when the filter keeps few of the rows. The columns compared with `=` come first, a range (`>`, `BETWEEN`) last:"
+      ],
+      "code": {
+        "lang": "sql",
+        "text": "-- The query filters by status, then by date:\nCREATE INDEX orders_by_status ON orders (status, created_at);"
+      },
+      "image": "query-profile"
+    },
+    {
+      "title": "Run it again and compare",
+      "lead": "Trust the numbers.",
+      "points": [
+        "Profile the query again",
+        "**Compare** puts the two side by side: what changed, step by step"
+      ],
+      "text": [
+        "If nothing changed, the database didn't use the index. Common reasons: a function around the column (`WHERE DATE(created_at) = …`), a comparison with another type, or a table so small that reading it whole is quicker."
+      ]
+    }
+  ],
+  "faq": [
+    {
+      "q": "Can an index make things worse?",
+      "a": "Each index makes writes a little slower and takes space. Keep the ones your real queries use."
+    },
+    {
+      "q": "Does this work with SQLite?",
+      "a": "Yes. SQLite says less about its steps than PostgreSQL and MySQL do, so the profile shows less too."
+    }
+  ],
+  "related": [
+    "query-profiler",
+    "guides/connect-a-database",
+    "database-client"
+  ]
+}

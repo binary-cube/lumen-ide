@@ -1,0 +1,75 @@
+{
+  "slug": "languages",
+  "group": "code",
+  "order": 6,
+  "nav": "All languages",
+  "icon": "globe",
+  "card": "Twenty-one languages: what each one brings.",
+  "title": "Supported languages — Lumen, a multi-language code editor",
+  "description": "Every language Lumen supports: PHP, JavaScript, TypeScript, HTML, CSS, SQL, Rust, C++, Zig, Lua, Bash, YAML, Docker and more, with what each brings.",
+  "heading": "Twenty-one languages, one editor",
+  "lead": "Each language is a module: colors, folding and indentation built in, and for most of them a language server, downloaded the first time you need it.",
+  "image": "docker",
+  "modules": [
+    "lang-bash",
+    "lang-lua"
+  ],
+  "sections": [
+    {
+      "title": "An engine of our own",
+      "lead": "They work the moment a file opens, nothing to download.",
+      "points": [
+        "**PHP**: type inference, navigation, refactoring, checks",
+        "**HTML, CSS, SCSS, JavaScript, TypeScript**: completion and documentation from MDN's data",
+        "**SQL**: keywords and functions per database, formatting, completion from your schema",
+        "**.env**: keys followed through the code",
+        "**.http**: requests run from the file"
+      ],
+      "text": [
+        "These are the languages you can work in on a plane: nothing to download, nothing to start, the same on every computer."
+      ]
+    },
+    {
+      "title": "With a language server",
+      "lead": "Offered once, downloaded once.",
+      "points": [
+        "**TypeScript and JavaScript** — vtsls",
+        "**Rust** — rust-analyzer · **C, C++** — clangd · **Zig** — ZLS",
+        "**Lua** — lua-language-server · **Bash** — bash-language-server",
+        "**YAML, JSON, TOML, Dockerfile, HTML, CSS** — each with its own",
+        "**PHP** — Intelephense or Phpactor, if you prefer one"
+      ]
+    },
+    {
+      "title": "Languages inside languages",
+      "lead": "Each part is colored and completed as what it is.",
+      "points": [
+        "SQL in PHP strings and heredocs, JSON in JavaScript",
+        "CSS and JavaScript in HTML, Blade, Twig and Vue",
+        "Shell commands in a Dockerfile, code blocks in Markdown",
+        "A request's body in a `.http` file"
+      ],
+      "image": "sql-file"
+    },
+    {
+      "title": "On demand, and then gone",
+      "lead": "Twenty-one languages don't weigh twenty-one times.",
+      "points": [
+        "A language's data is read when you open its first file",
+        "Left unused, it's let go from memory",
+        "One you'll never need can be turned off in Settings › Modules"
+      ]
+    }
+  ],
+  "faq": [
+    {
+      "q": "My language isn't here. Can I still use Lumen?",
+      "a": "Any text file opens and is edited. For a language Lumen knows you can add a server of your own in the settings."
+    }
+  ],
+  "related": [
+    "language-servers",
+    "php-ide",
+    "rust-cpp-zig"
+  ]
+}

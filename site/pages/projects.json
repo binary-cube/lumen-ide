@@ -1,0 +1,76 @@
+{
+  "slug": "projects",
+  "group": "project",
+  "order": 5,
+  "nav": "Projects and files",
+  "icon": "folder-open",
+  "card": "The tree, several projects, folder sizes, what's indexed.",
+  "title": "Project explorer and file management — Lumen",
+  "description": "A quick project tree, several projects with a shortcut each, files browsed in provisional tabs, folder sizes at a glance, and control over the index.",
+  "heading": "Every project where you left it",
+  "lead": "Open a project and its tabs, its terminals and its place come back.",
+  "image": "projects",
+  "modules": [
+    "project-tree",
+    "project-switcher",
+    "path-marks",
+    "folder-sizes"
+  ],
+  "sections": [
+    {
+      "title": "Many projects, one shortcut each",
+      "lead": "A window per project.",
+      "points": [
+        "Recent projects in groups you make",
+        "**⌥⌘1…9** jumps between the ones open",
+        "Each project has its own theme, if you want"
+      ],
+      "text": [
+        "Each project has its own window, so its tabs, terminals and servers don't mix with another's. The number beside its name in the top bar is its shortcut; click it to choose another."
+      ]
+    },
+    {
+      "title": "A tree that keeps up",
+      "lead": "Even with thousands of files written at once.",
+      "points": [
+        "Search by name, type a name to jump to it",
+        "Create, rename, move, copy and paste; drag and drop",
+        "A single click opens a **provisional tab**; a double click keeps it",
+        "`.gitignore` followed at once"
+      ],
+      "text": [
+        "A program that writes thousands of files, like a build or a cache, doesn't hold the window: what changed is read in the background, and what `.gitignore` leaves out is never indexed."
+      ]
+    },
+    {
+      "title": "What takes the space?",
+      "lead": "Folder by folder.",
+      "points": [
+        "A ring and a list of what a folder holds",
+        "Kept with the date it was measured"
+      ],
+      "image": "folder-sizes"
+    },
+    {
+      "title": "Decide what's indexed",
+      "lead": "Folders left out, libraries, generated code.",
+      "points": [
+        "Saved with the project, for the whole team"
+      ],
+      "text": [
+        "A folder of generated code can be marked so: it completes, but its files don't fill the search. Right-click it › **Indexing**."
+      ]
+    }
+  ],
+  "faq": [
+    {
+      "q": "Does a huge node_modules slow it down?",
+      "a": "No. What `.gitignore` leaves out isn't indexed, and the disk is read in the background."
+    }
+  ],
+  "related": [
+    "notes",
+    "code-navigation",
+    "remote-projects"
+  ]
+}

@@ -1,0 +1,85 @@
+{
+  "slug": "laravel-symfony-yii",
+  "group": "code",
+  "order": 2,
+  "nav": "Laravel, Symfony, Yii",
+  "icon": "route",
+  "card": "Routes, views, services and config keys completed and followed; Blade and Twig.",
+  "title": "Laravel and Symfony IDE support — Lumen editor",
+  "description": "Routes, views, config keys, services and translations completed and followed in Laravel, Symfony and Yii projects, with Blade and Twig templates.",
+  "heading": "Your framework, understood",
+  "lead": "Lumen sees what your project uses from `composer.json` and learns its routes, views and services. Nothing to install or to configure.",
+  "image": "laravel-routes",
+  "modules": [
+    "fw-laravel",
+    "fw-symfony",
+    "fw-yii",
+    "lang-blade",
+    "lang-twig"
+  ],
+  "sections": [
+    {
+      "title": "Laravel",
+      "lead": "Found by `composer.json` or `artisan`.",
+      "points": [
+        "**Views**: `view('users.index')`, `@extends`, `@include` suggested from `resources/views` and opened with a click",
+        "**Routes**: the names from `routes/*.php`, with their address on hover",
+        "**Config keys** in `config('app.name')`",
+        "**Blade** colored and folded, with the HTML, CSS, JavaScript and PHP inside it"
+      ],
+      "image": "laravel-blade"
+    },
+    {
+      "title": "Symfony",
+      "lead": "Found by `composer.json` or `bin/console`.",
+      "points": [
+        "**Routes** from `#[Route]` attributes and YAML: completed, renamed everywhere, the missing ones pointed out",
+        "**Services, parameters and translations**: completed, opened, shown with their class, value or text",
+        "`$container->get(X::class)` is an `X` for the completion that follows",
+        "**Twig** templates suggested in `render()`, `extends` and `include`",
+        "Console commands with their descriptions"
+      ],
+      "image": "symfony-routes"
+    },
+    {
+      "title": "Yii 2",
+      "lead": "Found by `composer.json` or the `yii` script.",
+      "points": [
+        "**Views** in `$this->render('…')` suggested from the controller's folder",
+        "A click opens the view's file"
+      ]
+    },
+    {
+      "title": "Templates ready to fill in",
+      "lead": "Type an abbreviation, press Tab.",
+      "points": [
+        "Blade and Twig come with their own [code templates]({{root}}code-templates/)",
+        "Add yours for a project or for all of them"
+      ]
+    },
+    {
+      "title": "See where a name leads",
+      "lead": "Without opening another file.",
+      "points": [
+        "Hover a route for its address, a service for its class, a translation for its text",
+        "⌘-click, or ⌘B, to go there"
+      ],
+      "image": "symfony-twig"
+    }
+  ],
+  "faq": [
+    {
+      "q": "Do I need a plugin?",
+      "a": "No. Each framework is a module of the editor, active only in the projects that use it."
+    },
+    {
+      "q": "Which versions are supported?",
+      "a": "Lumen reads your project's own files — routes, views, configuration — so it follows the version you use. Yii support is for Yii 2."
+    }
+  ],
+  "related": [
+    "php-ide",
+    "html-css",
+    "database-client"
+  ]
+}

@@ -1,0 +1,91 @@
+[
+ {"name": "Files and tabs", "rows": [
+  {"does": "New file", "command": "file.new"},
+  {"does": "Open a file", "command": "file.open"},
+  {"does": "Open a project", "command": "project.open"},
+  {"does": "Save", "command": "file.save"},
+  {"does": "Save as", "command": "file.save_as"},
+  {"does": "Close the tab", "command": "tab.close"},
+  {"does": "Reopen the last closed tab", "command": "tab.reopen_closed"},
+  {"does": "Next tab", "command": "tab.next"},
+  {"does": "Previous tab", "command": "tab.prev"},
+  {"does": "Show the file in the project's tree", "command": "file.reveal_in_project"},
+  {"does": "Copy the file's path", "command": "file.copy_path"},
+  {"does": "New window", "command": "window.new"},
+  {"does": "The list of open projects", "named": "Open Projects…", "keys": ["CmdOrCtrl+Alt+P"]}
+ ]},
+ {"name": "Find your way", "rows": [
+  {"does": "Go to a file by name", "command": "project.search_files"},
+  {"does": "Search in the project", "command": "project.search"},
+  {"does": "Replace in files", "named": "Replace in Files…", "keys": ["CmdOrCtrl+Shift+R"]},
+  {"does": "Find in the file", "command": "find.open"},
+  {"does": "Replace in the file", "command": "find.replace"},
+  {"does": "Next match", "command": "find.next"},
+  {"does": "Previous match", "command": "find.prev"},
+  {"does": "Go to definition", "command": "navigate.definition"},
+  {"does": "Go to implementation", "command": "navigate.implementation"},
+  {"does": "Go to the type's declaration", "command": "navigate.type_declaration"},
+  {"does": "Type hierarchy", "command": "navigate.type_hierarchy"},
+  {"does": "Find usages", "named": "Find Usages", "keys": ["Alt+F7"]},
+  {"does": "Go to line", "command": "navigate.line"},
+  {"does": "Back", "command": "navigate.back"},
+  {"does": "Forward", "command": "navigate.forward"},
+  {"does": "The class as a diagram", "named": "Show Diagram", "keys": ["CmdOrCtrl+Alt+Shift+U"]},
+  {"does": "The code as a canvas", "named": "Dependency Canvas", "keys": ["CmdOrCtrl+Shift+D"]}
+ ]},
+ {"name": "Write code", "rows": [
+  {"does": "Complete", "command": "code.complete"},
+  {"does": "Show the actions for what's at the cursor", "command": "code.show_actions"},
+  {"does": "Comment or uncomment the line", "command": "code.comment"},
+  {"does": "Duplicate the line or the selection", "command": "edit.duplicate"},
+  {"does": "Delete the line", "command": "edit.delete_line"},
+  {"does": "Move the statement up", "command": "code.move_statement_up"},
+  {"does": "Move the statement down", "command": "code.move_statement_down"},
+  {"does": "Move the line up", "command": "code.move_line_up"},
+  {"does": "Move the line down", "command": "code.move_line_down"},
+  {"does": "Select more", "command": "edit.extend_selection"},
+  {"does": "Select less", "command": "edit.shrink_selection"},
+  {"does": "Select the next occurrence too", "command": "edit.select_next_occurrence"},
+  {"does": "Select all occurrences", "command": "edit.select_all_occurrences"},
+  {"does": "Another cursor above", "command": "edit.add_cursor_up"},
+  {"does": "Another cursor below", "command": "edit.add_cursor_down"},
+  {"does": "Surround with a template", "command": "code.surround_with_template"},
+  {"does": "Fold", "command": "code.fold"},
+  {"does": "Unfold", "command": "code.unfold"}
+ ]},
+ {"name": "Refactor", "rows": [
+  {"does": "Rename", "named": "Rename…", "keys": ["Shift+F6"]},
+  {"does": "Change the signature", "named": "Change Signature…", "keys": ["CmdOrCtrl+F6"]},
+  {"does": "Move", "named": "Move…", "keys": ["F6"]},
+  {"does": "Reformat the file", "named": "Reformat File", "keys": ["CmdOrCtrl+Alt+L"]}
+ ]},
+ {"name": "Git", "rows": [
+  {"does": "Show the log", "named": "Show Git Log", "keys": ["Alt+9"]},
+  {"does": "Commit now", "named": "Commit Now", "keys": ["CmdOrCtrl+Enter"]},
+  {"does": "Pull", "named": "Pull", "keys": ["CmdOrCtrl+T"]},
+  {"does": "Push", "named": "Push", "keys": ["CmdOrCtrl+Shift+K"]},
+  {"does": "Take back the change at the cursor", "named": "Revert Change", "keys": ["CmdOrCtrl+Alt+Z"]}
+ ]},
+ {"name": "Databases and requests", "rows": [
+  {"does": "Run the statement", "named": "Execute", "keys": ["CmdOrCtrl+Enter"]},
+  {"does": "Run the whole script", "named": "Execute Script", "keys": ["CmdOrCtrl+Shift+Enter"]},
+  {"does": "Stop it", "named": "Stop Console Statement", "keys": ["CmdOrCtrl+F2"]},
+  {"does": "The console's history", "named": "Query History…", "keys": ["CmdOrCtrl+Alt+E"]},
+  {"does": "Jump to a console", "named": "Jump to Query Console…", "keys": ["CmdOrCtrl+Shift+F10"]},
+  {"does": "Save the rows changed", "named": "Submit Data Changes", "keys": ["CmdOrCtrl+Enter"]},
+  {"does": "Run the HTTP request", "named": "Run HTTP Request", "keys": ["CmdOrCtrl+Enter"]}
+ ]},
+ {"name": "The window", "rows": [
+  {"does": "The project's panel", "command": "view.toggle_project"},
+  {"does": "Structure", "named": "Structure", "keys": ["CmdOrCtrl+7", "Alt+7"]},
+  {"does": "Services", "named": "Services", "keys": ["CmdOrCtrl+8", "Alt+8"]},
+  {"does": "Terminal", "named": "Terminal", "keys": ["Alt+F12", "Ctrl+`"]},
+  {"does": "Only the editor", "command": "view.editor_full"},
+  {"does": "Full screen", "command": "view.full_screen"},
+  {"does": "Word wrap", "command": "view.word_wrap"},
+  {"does": "Another theme", "command": "view.switch_theme"},
+  {"does": "Larger text", "command": "view.zoom_in"},
+  {"does": "Smaller text", "command": "view.zoom_out"},
+  {"does": "Settings", "command": "app.settings"}
+ ]}
+]

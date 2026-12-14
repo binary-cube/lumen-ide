@@ -1,0 +1,63 @@
+{
+  "slug": "accessibility",
+  "group": "app",
+  "order": 6,
+  "nav": "Accessibility",
+  "icon": "keyboard",
+  "card": "Screen readers, the keyboard, a theme without colors.",
+  "title": "Accessibility: screen readers and keyboard — Lumen",
+  "description": "Lumen describes its interface to the system's screen reader, works from the keyboard in every list and tree, and has a theme that doesn't rely on color.",
+  "heading": "For everyone who writes code",
+  "lead": "A native interface drawn from scratch has to say what it shows. Lumen's does.",
+  "image": "theme-monochrome",
+  "modules": [],
+  "sections": [
+    {
+      "title": "Screen readers",
+      "lead": "Through the system's own accessibility.",
+      "points": [
+        "Buttons, lists, trees, tables and fields named, with their place",
+        "The text under the caret in fields and in the editor",
+        "Nothing is computed while no screen reader runs"
+      ],
+      "text": [
+        "Most editors drawn by the graphics card are a blank surface to a screen reader. Lumen tells the system what each thing is, through the accessibility services of macOS, Windows and Linux."
+      ]
+    },
+    {
+      "title": "The keyboard",
+      "lead": "In every list and tree.",
+      "points": [
+        "↑ ↓ Home End Page Up Page Down, ↵ to open, letters to jump",
+        "The area that has the keys is outlined",
+        "Every shortcut can be changed"
+      ],
+      "text": [
+        "Tab goes between a panel's search and its rows. While you type in a field, letters are text: they never trigger a shortcut of what's around it. See [every shortcut]({{root}}guides/keyboard-shortcuts/)."
+      ]
+    },
+    {
+      "title": "Less color, less motion",
+      "lead": "Your choice.",
+      "points": [
+        "**Monochrome**: code told apart by weight and slant",
+        "Animations turned off in the settings",
+        "Text zoomed in the editor"
+      ],
+      "text": [
+        "If your system asks for less motion, animated effects stand still without you doing anything here."
+      ]
+    }
+  ],
+  "faq": [
+    {
+      "q": "Something doesn't work with my screen reader. Where do I say it?",
+      "a": "On [GitHub](https://github.com/binary-cube/lumen-ide/issues), with the name of the screen you were on."
+    }
+  ],
+  "related": [
+    "themes",
+    "focus-and-comfort",
+    "privacy"
+  ]
+}

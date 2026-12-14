@@ -1,0 +1,88 @@
+{
+  "slug": "diagram-editor",
+  "group": "data",
+  "order": 7,
+  "nav": "Diagrams",
+  "icon": "schema",
+  "card": "draw.io files edited inside the editor, offline.",
+  "title": "draw.io diagrams inside your code editor — Lumen",
+  "description": "Keep .drawio diagrams in your project and edit them in a tab with draw.io's own editor, run offline. Plus class and database diagrams made for you.",
+  "heading": "Diagrams that stay with the project",
+  "lead": "A `.drawio` file opens in a tab, edited with draw.io itself, running on your computer without the network.",
+  "modules": [
+    "diagram-editor",
+    "diagram-files",
+    "diagram-web"
+  ],
+  "sections": [
+    {
+      "title": "draw.io in a tab",
+      "lead": "Downloaded once, then offline.",
+      "points": [
+        "About 47 MB, the first time you open a diagram and say so",
+        "The same file: what you draw here opens in draw.io anywhere",
+        "Saved as you go; a change made elsewhere is brought in",
+        "In your theme's colors"
+      ]
+    },
+    {
+      "title": "Your project's diagrams",
+      "lead": "A window that lists them.",
+      "points": [
+        "New, rename, move and group them in folders",
+        "Kept in the project's own folder"
+      ]
+    },
+    {
+      "title": "Diagrams made for you",
+      "lead": "From what's already there.",
+      "points": [
+        "A **class** with its parents, interfaces and dependencies",
+        "A **database's** tables and their relations",
+        "**Mermaid** in Markdown files"
+      ],
+      "image": "class-diagram"
+    },
+    {
+      "title": "Asleep when you're away",
+      "lead": "Optional.",
+      "points": [
+        "A diagram left alone lets its memory go, its picture stays",
+        "It wakes as you left it"
+      ]
+    },
+    {
+      "title": "Why keep diagrams with the code?",
+      "lead": "Because they grow old together.",
+      "points": [
+        "A diagram in the project changes in the same commit as what it describes",
+        "It's reviewed, and its history is in Git",
+        "Nobody has to find which online account it was in"
+      ]
+    },
+    {
+      "title": "A database drawn from itself",
+      "lead": "Always up to date.",
+      "points": [
+        "Tables, keys and how many rows meet on each side",
+        "One table and its neighbors, when the whole is too much"
+      ],
+      "image": "database-relations"
+    }
+  ],
+  "faq": [
+    {
+      "q": "Does draw.io need an account or the internet?",
+      "a": "No. After the download it runs on your computer, offline."
+    },
+    {
+      "q": "Is Lumen affiliated with draw.io?",
+      "a": "No. draw.io is made by JGraph Ltd and draw.io AG, under the Apache 2.0 license; Lumen runs their release."
+    }
+  ],
+  "related": [
+    "code-navigation",
+    "database-client",
+    "markdown-editor"
+  ]
+}

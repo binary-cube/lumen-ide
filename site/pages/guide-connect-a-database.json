@@ -1,0 +1,92 @@
+{
+  "slug": "guides/connect-a-database",
+  "group": "guides",
+  "order": 3,
+  "nav": "Connect a database",
+  "icon": "database",
+  "card": "PostgreSQL, MySQL, MariaDB or SQLite, and the first query.",
+  "title": "How to connect to PostgreSQL, MySQL or SQLite — Lumen",
+  "description": "Add a database to your project in Lumen, test the connection, keep the password in the keychain, run your first query and export its rows.",
+  "heading": "Connect your database and run a query",
+  "lead": "Five minutes from the address of a server to rows you can filter, edit and export.",
+  "image": "database-tree",
+  "sections": [
+    {
+      "title": "Add a data source",
+      "lead": "In the Database window, on the right.",
+      "points": [
+        "Press **+** and choose PostgreSQL, MySQL, MariaDB or SQLite",
+        "For SQLite, or a CSV file, opening the file is enough"
+      ],
+      "text": [
+        "A source can belong to this project or to all of them. Give it a color, and mark the production ones: they show in red, and a write asks first."
+      ]
+    },
+    {
+      "title": "Say where it is",
+      "lead": "The fields, or a URL pasted whole.",
+      "points": [
+        "Host, port, database, user",
+        "Or paste the address your framework already has"
+      ],
+      "code": {
+        "lang": "text",
+        "text": "postgres://store@127.0.0.1:5432/pixel_store\nmysql://store@127.0.0.1:3306/pixel_store"
+      }
+    },
+    {
+      "title": "Choose where the password stays",
+      "lead": "You decide, per source.",
+      "points": [
+        "**In the system keychain**: the usual choice",
+        "Encrypted in the project, only until the project closes, or asked each time"
+      ],
+      "text": [
+        "**Test Connection** says which server answered and how quickly, or why it refused. TLS is under SSH/SSL. A server reached only through SSH needs a tunnel you open yourself:"
+      ],
+      "code": {
+        "lang": "sh",
+        "text": "ssh -L 5433:localhost:5432 you@server.example.com\n# then connect to 127.0.0.1, port 5433"
+      }
+    },
+    {
+      "title": "Run a query",
+      "lead": "Right-click the source › New Query Console.",
+      "points": [
+        "Write it: tables and columns complete from the database",
+        "**⌘↵** / Ctrl+Enter runs the statement at the cursor"
+      ],
+      "code": {
+        "lang": "sql",
+        "text": "SELECT c.name, COUNT(*) AS orders, SUM(o.total) AS spent\nFROM customers c\nJOIN orders o ON o.customer_id = c.id\nWHERE o.status = 'paid'\nGROUP BY c.name\nORDER BY spent DESC\nLIMIT 20;"
+      },
+      "image": "sql-completion"
+    },
+    {
+      "title": "Work with the rows",
+      "lead": "The result is a table you can use.",
+      "points": [
+        "Filter, sort, see the sum of what you select",
+        "Double-click a cell to change it, then **⌘↵** to save",
+        "Copy or export as CSV, JSON, SQL, Excel and others",
+        "Turn it into a [chart]({{root}}csv-and-charts/)"
+      ],
+      "image": "database-table"
+    }
+  ],
+  "faq": [
+    {
+      "q": "Can I make sure nothing is changed by mistake?",
+      "a": "Yes: mark the source **Read-only**. Lumen then refuses edits and structure changes through it."
+    },
+    {
+      "q": "Where are my queries kept?",
+      "a": "Each console is a `.sql` file in the project's own folder, with its history."
+    }
+  ],
+  "related": [
+    "guides/slow-sql-query",
+    "database-client",
+    "csv-and-charts"
+  ]
+}

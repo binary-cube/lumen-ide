@@ -1,0 +1,80 @@
+{
+  "slug": "html-css",
+  "group": "code",
+  "order": 4,
+  "nav": "HTML, CSS, SCSS",
+  "icon": "palette",
+  "card": "Tags and properties from web standards data, abbreviations, a color picker, htmx.",
+  "title": "HTML, CSS and SCSS editor with a color picker — Lumen",
+  "description": "Write HTML, CSS and SCSS faster: completion from MDN data, abbreviations expanded with Tab, a color picker in the margin, htmx attributes explained.",
+  "heading": "HTML and CSS, quick to write",
+  "lead": "Completion and documentation from MDN's open data, abbreviations that become markup, and every color one click from a picker.",
+  "image": "scss",
+  "modules": [
+    "lang-html",
+    "lang-css",
+    "lang-scss",
+    "emmet",
+    "colors",
+    "fw-htmx"
+  ],
+  "sections": [
+    {
+      "title": "Completion with its documentation",
+      "lead": "From MDN's data, part of the app.",
+      "points": [
+        "Tags, attributes, properties and values, the **deprecated** ones marked",
+        "Custom properties (`--accent`) found, renamed and followed",
+        "CSS and JavaScript inside HTML treated as what they are",
+        "SCSS: nesting, mixins and variables colored and folded"
+      ]
+    },
+    {
+      "title": "Abbreviations, then Tab",
+      "lead": "`ul>li*3>a` becomes the whole list.",
+      "points": [
+        "`div.card#main`, `a[href]`, `form>input:email`, `lorem10`",
+        "The cursor lands where you'd write next",
+        "A whole document from `!` or `doc`"
+      ],
+      "code": {
+        "lang": "html",
+        "text": "<!-- ul.menu>li*3>a -->\n<ul class=\"menu\">\n    <li><a href=\"\"></a></li>\n    <li><a href=\"\"></a></li>\n    <li><a href=\"\"></a></li>\n</ul>"
+      }
+    },
+    {
+      "title": "Colors you can see",
+      "lead": "A swatch beside each line that has one.",
+      "points": [
+        "Click it for the **picker**: hex, RGB and HSL, with transparency",
+        "The color is written back the way it was written",
+        "Also in PHP and JavaScript strings"
+      ],
+      "image": "color-picker"
+    },
+    {
+      "title": "htmx",
+      "lead": "Active in the projects that use it.",
+      "points": [
+        "`hx-*` attributes and their values suggested, for version 2 or 4",
+        "Each one's syntax on hover",
+        "`hx-on:` handlers colored as JavaScript"
+      ]
+    }
+  ],
+  "faq": [
+    {
+      "q": "Can I preview the page?",
+      "a": "Yes, beside the code or in any browser you have: see [HTML preview]({{root}}html-preview/)."
+    },
+    {
+      "q": "Does it format CSS?",
+      "a": "With your project's tools: Prettier to format, Stylelint to check."
+    }
+  ],
+  "related": [
+    "html-preview",
+    "javascript-typescript",
+    "code-templates"
+  ]
+}

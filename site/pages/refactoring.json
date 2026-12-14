@@ -1,0 +1,87 @@
+{
+  "slug": "refactoring",
+  "group": "code",
+  "order": 8,
+  "nav": "Refactoring and checks",
+  "icon": "wand",
+  "card": "Rename, move and change signatures with a preview; your project's formatters and linters.",
+  "title": "Refactoring: rename, move, change signature — Lumen",
+  "description": "Rename symbols, move classes and change signatures with every place previewed first, and undo it all at once. PHP, JavaScript, CSS and HTML.",
+  "heading": "Change it everywhere, without surprises",
+  "lead": "You see every place a change reaches before anything is written. What Lumen isn't sure of, it shows and leaves to you.",
+  "image": "change-signature",
+  "modules": [
+    "refactoring",
+    "quality"
+  ],
+  "sections": [
+    {
+      "title": "Rename",
+      "lead": "Classes, methods, properties, variables, CSS classes.",
+      "points": [
+        "Across **PHP, JavaScript, CSS and HTML** at once",
+        "The preview follows the new name as you type it",
+        "Sure places chosen already, unsure ones left for you"
+      ],
+      "image": "rename",
+      "text": [
+        "Search and replace changes every `total` it finds; a rename changes the one you mean. Lumen follows the type behind each call, so `$cart->total()` changes and `$order->total()` doesn't. Where it can't be sure, the place is listed but not ticked."
+      ]
+    },
+    {
+      "title": "Change a signature",
+      "lead": "Parameters added, removed, reordered.",
+      "points": [
+        "Names, types and defaults edited in a form",
+        "For a new parameter, the **value for the calls that exist**",
+        "Every call updated, each one in the list"
+      ]
+    },
+    {
+      "title": "Move",
+      "lead": "A class to another folder.",
+      "points": [
+        "Its namespace and its uses follow",
+        "Dragged in the tree, or from the menu"
+      ]
+    },
+    {
+      "title": "Formatters and linters",
+      "lead": "The ones your project uses.",
+      "points": [
+        "**PHP CS Fixer, Pint, PHP_CodeSniffer, PHPStan**",
+        "**Prettier, ESLint, Stylelint**",
+        "A file or the whole project, on demand or **on save**",
+        "What they find is shown on its line",
+        "SQL has a formatter built in"
+      ],
+      "text": [
+        "They run in your project's version, with your project's rules, so nobody's editor formats differently from the others."
+      ]
+    },
+    {
+      "title": "Before and after",
+      "lead": "A safe habit for a large change.",
+      "points": [
+        "Commit first, so the refactoring is a commit of its own",
+        "Read the preview: it's the list of files you'd review anyway",
+        "Run the tests; if something's off, undo all of it at once"
+      ]
+    }
+  ],
+  "faq": [
+    {
+      "q": "Can I undo a refactoring?",
+      "a": "Yes: the whole of it at once, however many files it touched."
+    },
+    {
+      "q": "Does it work for every language?",
+      "a": "The built-in refactorings are for PHP, JavaScript, CSS and HTML. With a language server, rename works for its language too."
+    }
+  ],
+  "related": [
+    "php-ide",
+    "code-navigation",
+    "git"
+  ]
+}

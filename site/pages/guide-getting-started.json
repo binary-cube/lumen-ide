@@ -1,0 +1,90 @@
+{
+  "slug": "guides/getting-started",
+  "group": "guides",
+  "order": 1,
+  "nav": "Getting started",
+  "icon": "compass",
+  "card": "Install, open a project, learn five keys.",
+  "title": "Getting started with Lumen, a native code editor",
+  "description": "Install Lumen, open your first project and learn the few keys you'll use all day: go to a file, search, complete, find usages and open the terminal.",
+  "heading": "Your first five minutes",
+  "lead": "From the download to writing code, without setting anything up.",
+  "image": "editor",
+  "sections": [
+    {
+      "title": "Install it",
+      "lead": "One file, no account.",
+      "points": [
+        "Get the file for your system from [Download]({{root}}download/)",
+        "On macOS, drag **Lumen.app** into Applications; on Windows run the installer; on Linux unpack and run `./lumen`"
+      ],
+      "text": [
+        "The first time, macOS and Windows may ask you to confirm: the steps are on the download page, and in [Troubleshooting]({{root}}guides/troubleshooting/)."
+      ]
+    },
+    {
+      "title": "Open a project",
+      "lead": "Any folder is one.",
+      "points": [
+        "⌘⇧O, or Ctrl+Shift+O: choose the folder",
+        "Or from a terminal, the folder and even a file to open"
+      ],
+      "text": [
+        "Lumen reads the project in the background: you can work at once, and completion and usages get complete as the index is built. What `.gitignore` leaves out isn't indexed. Next time, the project opens with its tabs and terminals where you left them."
+      ],
+      "code": {
+        "lang": "sh",
+        "text": "# macOS\n/Applications/Lumen.app/Contents/MacOS/lumen ~/work/pixel-store\n\n# Linux, from its folder\n./lumen ~/work/pixel-store README.md"
+      }
+    },
+    {
+      "title": "Five keys for every day",
+      "lead": "The rest can wait.",
+      "points": [
+        "**⌘P** / Ctrl+P: go to a file by name",
+        "**⌘⇧F** / Ctrl+Shift+F: search in the whole project",
+        "**⌘B** / Ctrl+B: go to the definition; ⌘[ brings you back",
+        "**Alt+F7**: who uses this",
+        "**Alt+F12**: the terminal"
+      ],
+      "text": [
+        "Used to another editor's keys? Settings › Keymap has ready-made sets, and every shortcut can be changed. See [all the shortcuts]({{root}}guides/keyboard-shortcuts/)."
+      ],
+      "image": "project-search"
+    },
+    {
+      "title": "Let it help with your language",
+      "lead": "Some languages offer a server.",
+      "points": [
+        "PHP, HTML, CSS, JavaScript and SQL work at once",
+        "For TypeScript, Rust, C++ and others, a bar over the file offers the **language server**, with its size: say yes once"
+      ],
+      "image": "language-servers"
+    },
+    {
+      "title": "Make it yours",
+      "lead": "Two minutes well spent.",
+      "points": [
+        "Settings (⌘,) › Appearance: a theme, light or dark",
+        "Settings › Editor: the font, its size, word wrap",
+        "Turn off the modules you don't need: Settings › Modules"
+      ],
+      "image": "settings"
+    }
+  ],
+  "faq": [
+    {
+      "q": "Do I need to create a project file?",
+      "a": "No. Lumen keeps what it needs in a `.lumen` folder inside the project."
+    },
+    {
+      "q": "Can I open a single file?",
+      "a": "Yes: ⌘O, or Ctrl+O. Projects bring search, usages and Git."
+    }
+  ],
+  "related": [
+    "guides/keyboard-shortcuts",
+    "guides/connect-a-database",
+    "php-ide"
+  ]
+}
