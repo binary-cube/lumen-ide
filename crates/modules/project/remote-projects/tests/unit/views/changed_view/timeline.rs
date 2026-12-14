@@ -28,7 +28,7 @@ fn the_files_come_under_their_days() {
 /// Every word typed, in any case, somewhere in the path.
 #[test]
 fn a_search_needs_every_word_in_the_path() {
-    let path = "admin/Draw/body.categorii.php".to_lowercase();
+    let path = "src/Draw/body.categories.php".to_lowercase();
     assert!(matches(&path, &words("")));
     assert!(matches(&path, &words("DRAW categ")));
     assert!(matches(&path, &words("  .php  ")));

@@ -509,7 +509,15 @@ fn break_word(
             .rfind('/')
             .map(|i| from + i + 1)
             .filter(|&cut| cut < glyph.start && shaped.x_at(cut) - left >= max_text / 2.0);
-        let cut = slash.unwrap_or(glyph.start);
+        let mut cut = slash.unwrap_or(glyph.start);
+        // Alone, a piece may be a little wider than inside its word (the letters' places are
+        // rounded to pixels): its last character goes on the next row then.
+        while text.shape_line(&word[from..cut], font).width > max_text {
+            match word[from..cut].char_indices().next_back() {
+                Some((last, _)) if last > 0 => cut = from + last,
+                _ => break,
+            }
+        }
         pieces.push(word[from..cut].to_owned());
         (from, left) = (cut, shaped.x_at(cut));
     }

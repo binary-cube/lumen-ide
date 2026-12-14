@@ -696,16 +696,16 @@ impl ChangedFiles {
     fn show_sample(&mut self, sample: &Sample) {
         let now = now();
         let paths = [
-            "admin/assets/ai/analyze/image/studio/css/image-studio.css",
-            "admin/assets/ai/analyze/image/studio/js/components/generate-wizard.js",
-            "admin/draw/body.web/analyze/image/views/generate/step-progress.php",
-            "admin/.htaccess",
-            "admin/draw/body.categorii.php",
-            "admin/control/api/ai/analyze/image-studio/README.md",
-            "class/DB/table.ProdusImagine.php",
-            "admin/control/api/ai/analyze/image-studio/src/Api/ApiUrls.php",
-            "admin/control/api/ai/analyze/image-studio/src/Jobs/JobService.php",
-            "admin/draw/body.web/analyze/image/studio.php",
+            "public/build/shop.css",
+            "assets/components/ProductCard.tsx",
+            "src/Pricing/PriceCalculator.php",
+            "public/.htaccess",
+            "src/Pricing/PercentOff.php",
+            "docs/pricing.md",
+            "src/Catalog/ProductRepository.php",
+            "src/Order/OrderStatus.php",
+            "src/Order/Checkout.php",
+            "templates/checkout/summary.html",
             "public/index.php",
             "composer.json",
         ];

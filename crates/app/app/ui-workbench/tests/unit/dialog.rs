@@ -101,7 +101,7 @@ fn a_long_path_in_the_message_breaks_after_its_slashes() {
     let font = Ctx::new(&palette, 1.0).ui_font(0.0);
     let strong = font.clone().with_weight(text_layout::Font::SEMIBOLD);
     let mut text = TextSystem::new();
-    let path = "admin/control/api/components/ai/analyze/image-studio/aaa/generate.php";
+    let path = "src/Http/Controllers/Api/Catalog/product-images/aaa/generate.php";
     let message = format!("**{path}** was deleted here; the server still has it.");
     let rows = wrap_message((&message, (&font, &strong)), (260.0, &mut text));
     assert!(rows.len() >= 3, "{rows:?}");
@@ -122,7 +122,7 @@ fn a_long_title_wraps_and_a_long_name_breaks() {
     let palette = Palette::dark();
     let font = Ctx::new(&palette, 1.0).ui_font(1.5);
     let mut text = TextSystem::new();
-    let title = "Discard the changes in Implementare_identificare_completa_a_clientului_nou.txt?";
+    let title = "Discard the changes in Notes_about_everything_to_check_before_the_release.txt?";
     let rows = wrap_title((title, &font), (260.0, &mut text));
     assert!(rows.len() >= 3, "{rows:?}");
     for row in &rows {
@@ -138,7 +138,7 @@ fn listing(n: usize, viewport: Rect) -> Dialog {
     dialog.set_viewport(viewport, 1.0);
     let mut spec = spec();
     spec.list =
-        (0..n).map(|i| format!("admin/control/api/components/image-studio/f{i}.php")).collect();
+        (0..n).map(|i| format!("src/Http/Controllers/Api/product-images/f{i}.php")).collect();
     dialog.open(spec);
     dialog.paint(Painter {
         text: &mut TextSystem::new(),

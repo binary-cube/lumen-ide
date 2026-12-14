@@ -573,7 +573,7 @@ impl Steps<'_> {
     /// The question before deleting many files on the server: their common folder once,
     /// then each in a list that scrolls.
     pub(super) fn delete_many_dialog(&mut self) {
-        let folder = "admin/control/api/components/ai/analyze/image-studio";
+        let folder = "src/Http/Controllers/Api/Catalog/product-images";
         let names =
             ["README.md", "api.php", "bootstrap.php", "config/config.php", "config/defaults.php"];
         let list: Vec<String> = (0..33)
