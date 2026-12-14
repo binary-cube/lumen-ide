@@ -14,14 +14,15 @@
 #
 # What a check used: the hashes of every unit cargo built or found fresh (its JSON messages,
 # saved by check.sh under target/.sweep/run). In each profile directory of the checks
-# (target/debug, target/check-host/debug, target/check-windows/{,x86_64-pc-windows-gnu/}debug):
+# (target/debug, target/check-host/debug, target/check-windows/{,x86_64-pc-windows-gnu/}debug,
+# target/check-linux/{,x86_64-unknown-linux-gnu/}debug):
 #
 # - deps/, .fingerprint/, build/: an entry whose hash the last full check didn't use and
 #   that nothing touched since it began (your own `cargo test -p …` since then stays);
 # - incremental/: a crate's cache untouched since the last full check began and for 3 hours,
 #   and whose objects no unit of that check links (macOS; elsewhere, one not built lately
 #   compiles once without it when it's changed); none at all where the checks build without
-#   them (check-host, check-windows: CARGO_INCREMENTAL=0);
+#   them (check-host, check-windows, check-linux: CARGO_INCREMENTAL=0);
 # - deps/*.rcgu.o (macOS keeps a unit's object files beside it for its debug information,
 #   under new names at every build): those no longer in a cache kept — an older build's.
 #
@@ -43,12 +44,14 @@ LIMIT_GB="${EDITOR_TARGET_LIMIT_GB:-40}"
 KEEP_INCREMENTAL_MIN="${EDITOR_SWEEP_INCREMENTAL_MIN:-180}"
 
 # The checks' own builds (never build.sh's).
-BUILDS=("$TARGET/debug" "$TARGET/check-host" "$TARGET/check-windows")
+BUILDS=("$TARGET/debug" "$TARGET/check-host" "$TARGET/check-windows" "$TARGET/check-linux")
 PROFILES=("$TARGET/debug" "$TARGET/check-host/debug" "$TARGET/check-windows/debug"
-    "$TARGET/check-windows/x86_64-pc-windows-gnu/debug")
+    "$TARGET/check-windows/x86_64-pc-windows-gnu/debug" "$TARGET/check-linux/debug"
+    "$TARGET/check-linux/x86_64-unknown-linux-gnu/debug")
 # Built without incremental compilation (check.sh): their caches are never read again.
 NO_INCREMENTAL=("$TARGET/check-host/debug" "$TARGET/check-windows/debug"
-    "$TARGET/check-windows/x86_64-pc-windows-gnu/debug")
+    "$TARGET/check-windows/x86_64-pc-windows-gnu/debug" "$TARGET/check-linux/debug"
+    "$TARGET/check-linux/x86_64-unknown-linux-gnu/debug")
 
 mkdir -p "$SWEEP"
 if [ "$(uname)" = "Darwin" ]; then

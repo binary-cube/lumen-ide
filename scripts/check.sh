@@ -2,8 +2,9 @@
 # The checks before a commit, run in parallel (each in its own job; the clippy ones in their
 # own target dirs, so nothing waits on another's lock — only metadata: small):
 #
-#   ./scripts/check.sh            fmt, then clippy (host), clippy (Windows), tests, check-deps,
-#                                 and the web engine's host (`web-host/`, a project of its own)
+#   ./scripts/check.sh            fmt, then clippy (host), clippy (Windows), clippy (Linux),
+#                                 tests, check-deps, and the web engine's host (`web-host/`, a
+#                                 project of its own)
 #   ./scripts/check.sh -p a -p b  the same, the tests on those packages only
 #
 # The web engine's host: its formatting always checked (never rewritten here: it's built by
@@ -16,12 +17,15 @@
 # once a full check passed. The clippy jobs build without incremental caches (each change
 # is checked once there: they'd only take room).
 #
-# Clippy for Windows looks only at the crates with code or dependencies of their own for a
+# Clippy for Windows and for Linux look only at the crates with code or dependencies of their own for a
 # platform (`cfg(windows)`, `cfg(unix)`, `[target.…]`), found anew each run: the rest is the
 # same code on every system, already checked by the host's clippy.
 #
 # Each job's output goes to target/checks/<job>.log; the end shows which passed.
 # Windows clippy needs the target x86_64-pc-windows-gnu and MinGW-w64 (see build.sh).
+# Linux clippy needs the target x86_64-unknown-linux-gnu and no C compiler (scripts/stub-cc.sh
+# stands for it: nothing is linked); without the target it says "skipped", and on Linux the
+# host's is the same check.
 
 set -uo pipefail
 # The tools where they're installed, when the shell didn't put them on the path: cargo,
@@ -51,15 +55,14 @@ FULL=1
 cargo fmt --all || { echo "fmt failed"; exit 1; }
 
 # The crates with platform-specific code or dependencies.
-WINDOWS=()
+PLATFORM=()
 # Their tests too: a test using a function of one system only fails to build on the other.
 # Any `cfg` naming a system, however nested (`cfg(not(target_os = "macos"))`, `cfg(any(…))`).
 for dir in $( (grep -rlE 'cfg!?\(([a-z_]+\()*(windows|unix|target_os|target_family)' crates --include='*.rs' \
         | sed -E 's#(crates/([^/]+/)*[^/]+)/(src|tests)/.*#\1#';
-    grep -l '^\[target\.' crates/*/Cargo.toml crates/*/*/Cargo.toml crates/*/*/*/Cargo.toml \
-        | xargs -n1 dirname) | sort -u); do
+    grep -rl '^\[target\.' crates --include=Cargo.toml | xargs -n1 dirname) | sort -u); do
     name=$(grep -m1 '^name' "$dir/Cargo.toml" | sed -E 's/name = "(.*)"/\1/')
-    WINDOWS+=("-p" "$name")
+    PLATFORM+=("-p" "$name")
 done
 
 # Each job with how long it took (what to look at when the check gets slow).
@@ -109,8 +112,25 @@ clippy_host() {
 
 clippy_windows() {
     CARGO_INCREMENTAL=0 CARGO_TARGET_DIR="$ROOT/target/check-windows" \
-        cargo clippy "${WINDOWS[@]}" --all-targets --target x86_64-pc-windows-gnu \
+        cargo clippy "${PLATFORM[@]}" --all-targets --target x86_64-pc-windows-gnu \
         --message-format=json-render-diagnostics >"$RUN/clippy-windows.json"
+}
+
+# What only Linux builds (its window's frame, its accessibility, its dependencies): else a
+# break there is first seen when a release is built.
+LINUX=x86_64-unknown-linux-gnu
+clippy_linux() {
+    local stub="$ROOT/scripts/stub-cc.sh"
+    CC_x86_64_unknown_linux_gnu="$stub" CXX_x86_64_unknown_linux_gnu="$stub" \
+        AR_x86_64_unknown_linux_gnu="$stub" PKG_CONFIG_ALLOW_CROSS=1 \
+        CARGO_INCREMENTAL=0 CARGO_TARGET_DIR="$ROOT/target/check-linux" \
+        cargo clippy "${PLATFORM[@]}" --all-targets --target "$LINUX" \
+        --message-format=json-render-diagnostics >"$RUN/clippy-linux.json"
+}
+
+# Whether Rust's library for Linux is here.
+has_linux() {
+    [ -d "$(rustc --print sysroot)/lib/rustlib/$LINUX/lib" ]
 }
 
 # The web engine's host: formatted as the workspace is (checked, not rewritten).
@@ -153,6 +173,13 @@ check_deps() {
 
 run clippy-host clippy_clean "$LOGS/clippy-host" clippy_host &
 run clippy-windows clippy_clean "$LOGS/clippy-windows" clippy_windows &
+if [ "$(uname)" != Linux ]; then
+    if has_linux; then
+        run clippy-linux clippy_clean "$LOGS/clippy-linux" clippy_linux &
+    else
+        echo "skipped clippy-linux  (rustup target add $LINUX to check it)"
+    fi
+fi
 run tests tests &
 run check-deps check_deps &
 run web-host-fmt web_host_fmt &

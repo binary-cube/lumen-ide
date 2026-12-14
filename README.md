@@ -226,7 +226,7 @@ The working rules for humans and agents are in [`CLAUDE.md`](CLAUDE.md) and
 Issues and ideas are welcome. Before a pull request, run the same gate the project uses:
 
 ```sh
-./scripts/check.sh   # rustfmt, Clippy for the host and Windows, the tests, check-deps
+./scripts/check.sh   # rustfmt, Clippy for the host, Windows and Linux, the tests, check-deps
 ```
 
 ## Roadmap

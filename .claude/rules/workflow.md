@@ -7,7 +7,7 @@ Part of the project's rules: [index](project-conventions.md). Related: [writing 
 - **A plan over many parts keeps their list** (asked 2026-12-01): every module (or part) it
   touches, in a table in the plan, with what each needs and its state; one is marked `done`
   only after its step's gate, so none is left out.
-- **Gate before every commit**: `./scripts/check.sh` (fmt, clippy host + Windows, tests,
+- **Gate before every commit**: `./scripts/check.sh` (fmt, clippy host + Windows + Linux, tests,
   check-deps, and web-host's fmt and clippy where a CEF is there) must give only `ok`
   lines (a `skipped` web-host clippy is fine without a CEF); run it in the background. One commit per step, a
   descriptive message (title, then what changed and why), ending with the
