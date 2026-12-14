@@ -79,6 +79,9 @@ DESCRIPTION = (110, 160)
 # The app's modules that need no page, each with why.
 NO_PAGE = {}
 
+# Where each "Download" button leads: the release of the version the site shows.
+RELEASE = "https://github.com/binary-cube/lumen-ide/releases/tag/v{{version}}"
+
 # The files copied as they are, beside the pages.
 COPIED = ["banner.webp", "icon.png", "og.png", "robots.txt", "404.html", "google8cc57e524d48b11a.html", "fonts"]
 
@@ -198,7 +201,7 @@ def feature(data, others):
           <h1 class="mt-5 font-serif text-4xl font-normal leading-[1.1] tracking-tight sm:text-5xl">{esc(data["heading"])}</h1>
           <p class="mt-6 max-w-2xl text-base leading-7 text-muted sm:text-lg">{inline(data["lead"])}</p>
           <div class="mt-8 flex flex-wrap gap-3 text-[15px]">
-            <a href="{{{{root}}}}download/" class="inline-flex items-center gap-3 rounded-md bg-ink px-4 py-2.5 font-medium text-page hover:opacity-90">Download Lumen <span class="key !border-page/30 !text-page/70">D</span></a>
+            <a target="_blank" rel="noopener" href="{RELEASE}" class="inline-flex items-center gap-3 rounded-md bg-ink px-4 py-2.5 font-medium text-page hover:opacity-90">Download Lumen <span class="key !border-page/30 !text-page/70">D</span></a>
             <a target="_blank" rel="noopener" href="https://github.com/binary-cube/lumen-ide" class="inline-flex items-center gap-3 rounded-md border border-line bg-raised px-4 py-2.5 text-ink hover:border-faint">Source on GitHub <span class="key">G</span></a>
           </div>
         </div>
@@ -436,7 +439,7 @@ def panel(id, name, about, pages):
         <div class="mt-6 flex items-center gap-4 rounded-lg border border-line bg-page px-5 py-4">
           <img src="{{{{root}}}}icon.png" alt="" width="36" height="36" class="h-9 w-9 rounded-md">
           <div class="flex-1"><p class="text-[15px] font-medium text-ink">Free and open source</p><p class="text-[13px] text-faint">For macOS, Windows and Linux. No account, no telemetry.</p></div>
-          <a href="{{{{root}}}}download/" class="rounded-md bg-ink px-4 py-2 text-sm font-medium text-page hover:opacity-90">Download Lumen</a>
+          <a target="_blank" rel="noopener" href="{RELEASE}" class="rounded-md bg-ink px-4 py-2 text-sm font-medium text-page hover:opacity-90">Download Lumen</a>
         </div>
       </div>
     </div>
