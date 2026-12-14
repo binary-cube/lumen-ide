@@ -141,5 +141,8 @@ fn a_kept_program_is_seen_to_end() {
     assert_eq!(still_running(&mut system, &both), [true, false]);
     program.kill().unwrap();
     program.wait().unwrap();
-    assert_eq!(still_running(&mut system, &both[..1]), [false]);
+    // The system may list a program for a moment after it ended.
+    kernel::eventually::surely("the ended program gone", Duration::from_secs(10), || {
+        still_running(&mut system, &both[..1]) == [false]
+    });
 }
