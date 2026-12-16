@@ -108,8 +108,6 @@ body { background: rgb(var(--page)); color: rgb(var(--ink)); }
   color: rgb(var(--muted));
 }
 .glow { background: radial-gradient(60% 60% at 50% 40%, rgb(var(--accent) / 0.16), transparent 70%); }
-details.menu > summary::-webkit-details-marker { display: none; }
-details.menu[open] > summary { color: rgb(var(--ink)); }
 /* The light behind the artwork: a gradient, not a blur drawn again at each frame. */
 .halo { background: radial-gradient(closest-side, rgb(var(--accent) / 0.32) 45%, transparent); }
 /* A picture's shadow: small enough to be cheap while the page scrolls. */
@@ -126,5 +124,29 @@ details.menu[open] > summary { color: rgb(var(--ink)); }
 .mega-row:hover { color: rgb(var(--ink)); }
 .mega-row.on, .mega-row:focus-visible { background: rgb(var(--raised)); border-left-color: rgb(var(--accent)); color: rgb(var(--ink)); outline: none; }
 .mega-row.on .mega-icon { color: rgb(var(--accent)); border-color: rgb(var(--accent) / 0.4); }
+/* A small screen's menu: a drawer from the right, the page dimmed behind it and held still. */
+.drawer {
+  position: fixed; inset: 0 0 0 auto; margin: 0; padding: 0; width: min(24rem, 90vw);
+  height: 100vh; height: 100dvh; max-width: none; max-height: none; overflow: hidden; outline: none;
+}
+.drawer[open] { animation: drawer 0.22s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.drawer.closing { animation: drawer 0.16s ease-in reverse forwards; }
+.drawer::backdrop { background: rgb(0 0 0 / 0.5); animation: dim 0.22s ease-out; }
+.drawer.closing::backdrop { opacity: 0; transition: opacity 0.16s; }
+html:has(.drawer[open]) { overflow: hidden; }
+.drawer .chevron { width: 14px; height: 14px; color: rgb(var(--faint)); transition: transform 0.18s; }
+.drawer-group[aria-expanded="true"] .chevron { transform: rotate(180deg); }
+/* A group's pages: folded they take no room and no keys. */
+.drawer-fold { display: grid; grid-template-rows: 0fr; visibility: hidden; transition: grid-template-rows 0.18s ease-out, visibility 0.18s; }
+.drawer-group[aria-expanded="true"] + .drawer-fold { grid-template-rows: 1fr; visibility: visible; }
+.drawer-row:hover, .drawer-row:active { color: rgb(var(--ink)); }
+.drawer-row.on, .drawer-row:active, .drawer-row:focus-visible { background: rgb(var(--raised)); border-left-color: rgb(var(--accent)); color: rgb(var(--ink)); outline: none; }
+.drawer-row.on .mega-icon { color: rgb(var(--accent)); border-color: rgb(var(--accent) / 0.4); }
+.drawer-group:focus-visible { outline: 2px solid rgb(var(--accent)); outline-offset: -2px; }
+@keyframes drawer { from { transform: translateX(100%); } }
+@keyframes dim { from { opacity: 0; } }
 @keyframes mega { from { opacity: 0; transform: translateY(-4px); } }
-@media (prefers-reduced-motion: reduce) { .mega-panel.fresh { animation: none; } .mega .chevron { transition: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .mega-panel.fresh, .drawer[open], .drawer::backdrop { animation: none; }
+  .mega .chevron, .drawer .chevron, .drawer-fold { transition: none; }
+}

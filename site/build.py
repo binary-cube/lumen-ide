@@ -125,7 +125,6 @@ def page_html(layout, page, menus):
         ("{{structured}}", page.get("structured", "")),
         ("{{menu}}", menus["bar"]),
         ("{{panels}}", menus["panels"]),
-        ("{{menu_small}}", menus["small"]),
         ("{{footer}}", menus["footer"]),
         ("{{content}}", page["content"]),
     ]:
@@ -453,10 +452,24 @@ def pointed_at(features):
                         "image": p.get("image")} for p in features}
 
 
+def searched(features):
+    """What the drawer's search reads of each page: its name, then its lines, the line it's
+    presented with first, its sections' titles after it (`titles` of them), then all it says."""
+    def lines(p):
+        said = [p["lead"]]
+        for s in p["sections"]:
+            said += [s["lead"], *s["points"], *s.get("text", [])]
+        for asked in p["faq"]:
+            said += [asked["q"], asked["a"]]
+        return [p["card"], *[s["title"] for s in p["sections"]], *said]
+    return [{"slug": p["slug"], "name": p["nav"], "titles": len(p["sections"]),
+             "lines": [plain(line).replace("{{version}}", version()) for line in lines(p) if line]} for p in features]
+
+
 def menus(features):
-    """The header's menus (a group each; one for a small screen) and the footer's lists."""
+    """The header's menus (a group each; a small screen's drawer is made from their panels, by
+    the layout's script) and the footer's lists."""
     link = '<a href="{{{{root}}}}{slug}/" class="{look}">{nav}</a>'
-    row = "block rounded px-3 py-1.5 text-muted hover:bg-page hover:text-ink"
 
     def links(id, look):
         return "".join(link.format(slug=esc(p["slug"]), nav=esc(p["nav"]), look=look) for p in features if p["group"] == id)
@@ -464,9 +477,8 @@ def menus(features):
     bar = "".join(f'''<a href="{{{{root}}}}{GROUP_PAGES[id][0]}" class="mega hidden items-center gap-1.5 rounded px-3 py-1.5 hover:text-ink lg:flex" data-panel="menu-{id}" aria-expanded="false" aria-controls="menu-{id}">{esc(name)}<svg class="chevron h-3 w-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></a>
       ''' for id, name, _ in GROUPS)
     panels = "".join(panel(id, name, about, [p for p in features if p["group"] == id]) for id, name, about in GROUPS)
-    small = "".join(f'<a href="{{{{root}}}}{GROUP_PAGES[id][0]}" class="block px-3 pb-1 pt-3 font-mono text-xs uppercase tracking-[0.14em] text-faint hover:text-ink">{esc(name)}</a>{links(id, row)}' for id, name, _ in GROUPS)
     footer = "".join(f'<div><a href="{{{{root}}}}{GROUP_PAGES[id][0]}" class="font-mono text-xs uppercase tracking-[0.14em] hover:text-ink">{esc(name)}</a><div class="mt-3 space-y-2">{links(id, "block hover:text-ink")}</div></div>' for id, name, _ in GROUPS)
-    return {"bar": bar, "panels": panels, "small": small, "footer": footer}
+    return {"bar": bar, "panels": panels, "footer": footer}
 
 
 def changed(*files):
@@ -608,6 +620,7 @@ def build(out):
         shutil.copy2(shot, shots / shot.name)
     shutil.copy2(ROOT / "assets" / "app-icon-256.png", out / "app-icon-256.png")
     (out / "menu.json").write_text(json.dumps(pointed_at(features), ensure_ascii=False), encoding="utf-8")
+    (out / "search.json").write_text(json.dumps(searched(features), ensure_ascii=False), encoding="utf-8")
     (out / "sitemap.xml").write_text(sitemap(pages), encoding="utf-8")
     return pages
 

@@ -207,6 +207,10 @@ Un commit pe pas sau pe grup de pagini, cu id-ul lui (`122c: …`). Site-ul se p
 - **Meniul** (cerut pe parcurs): un panou lat la hover, cu paginile grupului și prezentarea celei de sub
   mouse, pregătită dinainte (un rând răspunde în sub 4 ms); clicul duce la pagina grupului (`code/`,
   `data-and-web/`, `project/`, `editor/`, `guides/`). 53 de pagini în total.
+- **Meniul pe ecrane mici** (cerut 2026-12-16): un sertar din dreapta (`<dialog>`), în rama paginii (linii,
+  romburi), făcut la prima deschidere din panourile de mai sus: grupurile se deschid și se închid, cel al
+  paginii citite e deschis; căutarea citește textul tuturor paginilor (`search.json`, 77 KB, 27 comprimat,
+  adus doar la deschiderea sertarului). Fără script, butonul duce la `features/`.
 
 ## Lăsat
 
