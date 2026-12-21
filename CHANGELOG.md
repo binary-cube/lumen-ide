@@ -3,7 +3,7 @@
 What changed in each release of Lumen. The full notes of every release, with its downloads,
 are on the [releases page](https://github.com/binary-cube/lumen-ide/releases).
 
-## Unreleased
+## 1.0.0-beta.49 — 2026-12-21
 
 ### New
 
@@ -18,6 +18,7 @@ are on the [releases page](https://github.com/binary-cube/lumen-ide/releases).
   project, or with no project open: before, it changed only once the window was taken again,
   or, with no project, never.
 - **The databases' list**: the rows' count no longer moves while the list scrolls.
+- **A dialog's long title** broken in the middle of a word stays inside the dialog.
 
 ## 1.0.0-beta.48 — 2026-12-14
 
