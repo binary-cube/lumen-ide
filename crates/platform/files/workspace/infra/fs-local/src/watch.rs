@@ -24,6 +24,15 @@ impl FileWatching for LocalWatching {
     ) -> Option<Box<dyn FileWatcher>> {
         TreeWatcher::start(root, dirs, wake).map(|w| Box::new(w) as Box<dyn FileWatcher>)
     }
+
+    fn watch_files(
+        &self,
+        files: &[PathBuf],
+        wake: Arc<dyn Fn() + Send + Sync>,
+    ) -> Option<Box<dyn FileWatcher>> {
+        crate::files_watch::FilesWatcher::start(files, wake)
+            .map(|w| Box::new(w) as Box<dyn FileWatcher>)
+    }
 }
 
 /// Paths kept between two looks (each once); past this many (a checkout, an install), they're

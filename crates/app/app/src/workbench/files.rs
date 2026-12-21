@@ -9,6 +9,7 @@ pub(super) mod listing;
 pub(super) mod locking;
 pub(super) mod moving;
 pub(super) mod opening;
+pub(super) mod outside;
 pub(super) mod place;
 mod project;
 pub(super) mod recent_writes;

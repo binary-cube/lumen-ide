@@ -59,8 +59,16 @@ fn read_again(
 }
 
 impl Workbench {
-    /// Applies the changes on disk to the tree (files created, deleted, renamed).
+    /// Applies the changes on disk: to the tree (files created, deleted, renamed), and to the
+    /// tabs of the files written — the project's and those outside it; the files read again
+    /// for them applied, with a project or without.
     pub fn poll_fs(&mut self) -> bool {
+        let outside = self.poll_outside_files();
+        outside | self.poll_project_fs() | self.poll_reloads()
+    }
+
+    /// The project's watcher heard: the tree, the entries' followers and the tabs told.
+    fn poll_project_fs(&mut self) -> bool {
         let (Some(watcher), Some(tree)) = (&self.tree_watcher, &mut self.project) else {
             return false;
         };
@@ -106,7 +114,7 @@ impl Workbench {
                 .collect::<Vec<_>>();
             looked.extend(open.into_iter().filter(|p| !own.contains(p)));
         }
-        changed | self.reload_written(&looked) | self.reload_written(&own) | self.poll_reloads()
+        changed | self.reload_written(&looked) | self.reload_written(&own)
     }
 
     /// The open tabs of files changed on disk: reloaded (their cursors kept) when they have

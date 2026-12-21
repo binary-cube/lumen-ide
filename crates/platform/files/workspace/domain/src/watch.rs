@@ -16,6 +16,18 @@ pub trait FileWatching: std::fmt::Debug + Send + Sync {
         dirs: WatchedDirs,
         wake: Arc<dyn Fn() + Send + Sync>,
     ) -> Option<Box<dyn FileWatcher>>;
+
+    /// Watches `files` alone (files open outside any project watched): their writes heard
+    /// ([`FileWatcher::drain_written`]; one replaced by another renamed over it too), nothing
+    /// else; once it watches, [`FileWatcher::take_rescan`] says so once. `None` (the default): they
+    /// can't be watched here.
+    fn watch_files(
+        &self,
+        _files: &[PathBuf],
+        _wake: Arc<dyn Fn() + Send + Sync>,
+    ) -> Option<Box<dyn FileWatcher>> {
+        None
+    }
 }
 
 /// The folders a watcher treats apart.

@@ -243,6 +243,8 @@ impl Workbench {
         // The project's files as its language servers should have them, and what they said.
         self.announce_documents();
         self.paint_phases.mark("announce");
+        // The files open outside the project heard on their own.
+        self.watch_outside_files();
         self.use_server_answers(text);
         self.paint_phases.mark("server_answers");
         self.refresh_assisted_completion(text);

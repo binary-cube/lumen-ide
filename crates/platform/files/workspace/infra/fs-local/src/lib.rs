@@ -1,7 +1,9 @@
 //! Adapter for the local file system: reading directories and files, atomic save, moving
-//! entries, watching a project ([`watch`]) or a folder outside one, shared ([`folder_watch`]).
+//! entries, watching a project ([`watch`]), a folder outside one, shared ([`folder_watch`]),
+//! or the files open outside one ([`files_watch`]).
 
 pub mod entries;
+pub mod files_watch;
 pub mod folder_watch;
 mod large;
 mod own_saves;

@@ -151,6 +151,7 @@ impl Workbench {
             last_edit: None,
             lock_hint: None,
             tree_watcher: None,
+            outside_watcher: None,
             completion: CompletionPopup::default(),
             completion_replace: None,
             completion_assist: None,

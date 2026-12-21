@@ -486,6 +486,9 @@ pub struct Workbench {
     lock_hint: Option<std::time::Instant>,
     /// Watches files created / deleted / renamed, for the tree.
     tree_watcher: Option<Box<dyn workspace::FileWatcher>>,
+    /// Watches the files open outside the project (or with none open): their writes, for
+    /// their tabs ([`files::outside`]).
+    outside_watcher: Option<files::outside::OutsideWatch>,
     completion: CompletionPopup,
     /// The text replaced by the chosen suggestion.
     completion_replace: Option<std::ops::Range<usize>>,

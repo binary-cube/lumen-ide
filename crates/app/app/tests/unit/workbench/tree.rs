@@ -886,3 +886,57 @@ fn a_rescan_reads_again_every_open_folder() {
     assert!(until(&mut wb, |wb| find_row(wb, &b).is_none()), "gone from the open folder");
     kernel::scratch::remove_all(&dir);
 }
+
+/// The text of the tab of `path`, if one is open.
+fn text_of(wb: &Workbench, path: &Path) -> Option<String> {
+    wb.tabs.iter().find(|t| t.doc.path() == Some(path)).map(|t| t.doc.buffer().text())
+}
+
+/// A file outside the project, opened: its tab follows what another program writes to it
+/// (in place, or another file put over it), as a project's file does, though the project's
+/// watcher never hears it; closed, it's watched no more.
+#[test]
+fn a_file_outside_the_project_follows_its_writes() {
+    let (mut wb, dir) = opened("outside-writes", support());
+    let outside = kernel::Scratch::new("outside-file");
+    let file = crate::workbench::canonical(outside.path()).join("e.txt");
+    std::fs::write(&file, "one").unwrap();
+    wb.open_file(&file).unwrap();
+    paint(&mut wb);
+    std::fs::write(&file, "two, written in place").unwrap();
+    assert!(until(&mut wb, |wb| text_of(wb, &file).as_deref() == Some("two, written in place")));
+    let copy = file.with_file_name("copy.tmp");
+    std::fs::write(&copy, "three, put over it").unwrap();
+    std::fs::rename(&copy, &file).unwrap();
+    assert!(until(&mut wb, |wb| text_of(wb, &file).as_deref() == Some("three, put over it")));
+    let i = wb.tabs.iter().position(|t| t.doc.path() == Some(file.as_path())).unwrap();
+    wb.close_tab(i);
+    paint(&mut wb);
+    assert!(wb.outside_watcher.is_none(), "let go with its tab");
+    kernel::scratch::remove_all(&dir);
+}
+
+/// With no project open, an open file follows what another program writes to it, and what
+/// changed while the window was away shows when it's back.
+#[test]
+fn without_a_project_open_files_follow_their_writes() {
+    let mut wb = Workbench::new(Arc::new(support()), Ports::local());
+    wb.forget_projects();
+    wb.resize(PhysicalSize::new(1200, 800), 1.0);
+    // Read on a worker as in the app, applied at the poll.
+    wb.set_waker(Arc::new(|| {}));
+    let outside = kernel::Scratch::new("no-project-file");
+    let file = crate::workbench::canonical(outside.path()).join("e.txt");
+    std::fs::write(&file, "one").unwrap();
+    wb.open_file(&file).unwrap();
+    paint(&mut wb);
+    std::fs::write(&file, "two, written by another").unwrap();
+    assert!(until(&mut wb, |wb| text_of(wb, &file).as_deref() == Some("two, written by another")));
+    // Unheard (the watcher gone): the window taken again reads it.
+    wb.outside_watcher = None;
+    std::fs::write(&file, "three, while away").unwrap();
+    let later = std::time::SystemTime::now() + std::time::Duration::from_secs(5);
+    std::fs::File::options().write(true).open(&file).unwrap().set_modified(later).unwrap();
+    wb.check_open_files();
+    assert!(until(&mut wb, |wb| text_of(wb, &file).as_deref() == Some("three, while away")));
+}
