@@ -49,6 +49,10 @@ fn contributes_its_button_above_focus_modes_its_command_and_its_page() {
     let rows =
         menu.rows_in(&workbench_model::ActionContext::empty(MenuPlace::ToolStrip), &|_| true);
     assert_eq!(rows.first(), Some(&MenuRow::Command(TOGGLE, &[MenuPlace::ToolStrip])));
+    // The lengths are one choice under it, every one of them, in their order.
+    let Some(MenuRow::Choices(lengths)) = rows.get(1) else { panic!("the lengths' choice") };
+    let ids: Vec<CommandId> = lengths.rows.iter().map(|(id, _)| *id).collect();
+    assert_eq!(ids, LENGTHS.map(|(id, ..)| id));
     assert_eq!(rows.last(), Some(&MenuRow::Command(SETTINGS, &[MenuPlace::ToolStrip])));
 }
 

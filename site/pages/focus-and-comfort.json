@@ -41,10 +41,11 @@
       "lead": "For work that goes on without you.",
       "points": [
         "The computer doesn't sleep while a build, a transfer or an agent runs",
-        "The window dims, so nothing is burned into the screen"
+        "The window dims, so nothing is burned into the screen",
+        "On non-stop, for 30 minutes to 4 hours, or between two hours you set: then it turns itself off"
       ],
       "text": [
-        "An agent that works for an hour, an upload, a long build: leave the computer and it goes on. It can also turn on by itself only while such work runs."
+        "An agent that works for an hour, an upload, a long build: leave the computer and it goes on. It can also turn on by itself only while such work runs. Turned on for a while (30 minutes, 1, 2 or 4 hours, from its button's menu) or between two hours of the day (22:00 to 07:00, once or every day), it turns itself off when the time is up, and the computer sleeps again as its own settings say."
       ]
     }
   ],

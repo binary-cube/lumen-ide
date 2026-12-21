@@ -41,6 +41,29 @@ fn rows_follow_the_place_and_what_is_enabled() {
 
 /// The rows by section and order (equal: as contributed), a separator between sections,
 /// "New" and "Compare" as submenus; another place's and disabled ones left out.
+/// A choice shows while one of its commands is enabled, in its places only.
+#[test]
+fn choices_show_while_one_of_them_is_enabled() {
+    static CHOICES: MenuChoices = MenuChoices {
+        label_key: "x.length",
+        icon: "clock",
+        places: &[MenuPlace::ToolStrip],
+        rows: &[(A, "x.a"), (B, "x.b")],
+    };
+    let menu = MenuContribution {
+        id: "x",
+        label_key: "x.menu",
+        icon: "clock",
+        places: &[MenuPlace::ToolStrip, MenuPlace::Editor],
+        rows: vec![MenuRow::Command(C, EVERYWHERE), MenuRow::Choices(&CHOICES)],
+    };
+    let strip = ActionContext::empty(MenuPlace::ToolStrip);
+    assert_eq!(menu.rows_in(&strip, &|id| id == A).len(), 1, "C disabled, the choice shown");
+    assert_eq!(menu.rows_in(&strip, &|id| id == C).len(), 1, "no choice enabled: hidden");
+    assert_eq!(menu.rows_in(&ActionContext::empty(MenuPlace::Editor), &|_| true).len(), 1);
+    assert_eq!(MenuRow::Choices(&CHOICES).command(), None);
+}
+
 #[test]
 fn context_items_are_arranged_by_section() {
     const EDITOR: &[MenuPlace] = &[MenuPlace::Editor];

@@ -65,8 +65,8 @@ pub use idle::{IdleAction, IdleWatch};
 pub use indexing::{IndexContext, IndexProvider, ProjectIndex};
 pub use loaded::{Loaded, LoadedData};
 pub use menus::{
-    Arranged, ContextMenuItem, EVERYWHERE, ListedMenuItems, ListedRow, MenuContribution, MenuList,
-    MenuPlace, MenuRow, MenuSection, MenuWhen, arrange,
+    Arranged, ContextMenuItem, EVERYWHERE, ListedMenuItems, ListedRow, MenuChoices,
+    MenuContribution, MenuList, MenuPlace, MenuRow, MenuSection, MenuWhen, arrange,
 };
 pub use needs::{Needs, TargetKind, TargetKindSpec, kinds};
 pub use notifications::{

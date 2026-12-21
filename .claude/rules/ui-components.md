@@ -284,7 +284,9 @@ Menus are the app's (`ViewMenuEntry`), modals and overlays the app's frame
   its group — the same in every menu.
 - **Menus are the app's one component** (`ViewMenuEntry` → the context menu); what a menu
   needs that it lacks is added to it (a greyed-out row, a ✓ at the end, a color dot, a
-  removal in the danger color: `RowLook`), never drawn by a module. A row shown greyed out
+  removal in the danger color: `RowLook`), never drawn by a module. A choice among
+  several commands (a length, a mode) is one `MenuRow::Choices`: a submenu whose rows are
+  the choices, a ✓ on the one in force — never a switch on each. A row shown greyed out
   is one the user should know exists but can't use here (an agent not hosted yet, one not installed); a row with no
   partner at all stays hidden (`presence`).
 - **A menu under a view's own button** ("Export ▾", a card's "⋮"): the view keeps it and

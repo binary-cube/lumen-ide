@@ -420,6 +420,14 @@ Database › | database
   database.data_sources | Data Sources and Drivers… |  | database
 Keep awake › | coffee
   keep_awake.toggle | Keep Awake |  | coffee
+  Keep Awake For › | clock
+    keep_awake.non_stop | Non-Stop |  | 
+    keep_awake.for_30m | 30 Minutes |  | 
+    keep_awake.for_1h | 1 Hour |  | 
+    keep_awake.for_2h | 2 Hours |  | 
+    keep_awake.for_4h | 4 Hours |  | 
+    keep_awake.between | Between the Set Hours |  | 
+  ---
   keep_awake.while_working | Keep Awake Only While Work Runs |  | activity
   keep_awake.screen | Keep the Screen On Too |  | monitor
   keep_awake.scene | Full-Screen Scene Instead of Dimming |  | moon

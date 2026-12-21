@@ -307,9 +307,11 @@ impl Workbench {
         }
         menu.rows_in(&context, &|id| self.command_enabled(id))
             .into_iter()
-            .map(|row| match row.command() {
-                None => MenuEntry::Separator,
-                Some(id) => MenuEntry::Item {
+            .map(|row| match row {
+                workbench_model::MenuRow::Separator => MenuEntry::Separator,
+                workbench_model::MenuRow::Choices(choices) => self.choice_entries(choices),
+                workbench_model::MenuRow::Command(id, _)
+                | workbench_model::MenuRow::Needs(id, _) => MenuEntry::Item {
                     id: id.0.to_owned(),
                     label: crate::commands::label(id),
                     shortcut: crate::commands::shortcut_label(id),
@@ -319,6 +321,27 @@ impl Workbench {
                 },
             })
             .collect()
+    }
+
+    /// A choice among commands as its submenu: the enabled ones, the one in force checked.
+    fn choice_entries(&self, choices: &workbench_model::MenuChoices) -> MenuEntry {
+        let entries = choices
+            .rows
+            .iter()
+            .filter(|(id, _)| self.command_enabled(*id))
+            .map(|&(id, label_key)| MenuEntry::Item {
+                id: id.0.to_owned(),
+                label: i18n::t(label_key),
+                shortcut: crate::commands::shortcut_label(id),
+                icon: None,
+                on: None,
+                look: ui_workbench::RowLook {
+                    checked: self.command_switched(id) == Some(true),
+                    ..Default::default()
+                },
+            })
+            .collect();
+        MenuEntry::Submenu { label: i18n::t(choices.label_key), icon: Some(choices.icon), entries }
     }
 
     /// Tool window `id`, as registered.

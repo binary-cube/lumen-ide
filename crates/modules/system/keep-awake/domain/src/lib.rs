@@ -3,11 +3,13 @@
 //! let go when the [`SleepHold`] is dropped — and by the system when the process ends), and
 //! the policy around it ([`policy`]): when a hold is wanted, and what the screen does while
 //! it's kept awake and nobody touches anything (dimmed, something moving so that nothing
-//! burns in).
+//! burns in) — and for how long it's kept awake once turned on ([`span`]).
 
 pub mod policy;
+pub mod span;
 
 pub use policy::{Mode, ScreenCare, wants_hold};
+pub use span::{DayTime, Length, Now, Phase, Span};
 
 /// What a hold keeps awake: the computer always; `screen`: its screen too (it doesn't turn
 /// off nor lock while held — the user's choice, off by default).

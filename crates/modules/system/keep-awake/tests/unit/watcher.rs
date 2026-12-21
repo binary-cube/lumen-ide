@@ -6,11 +6,11 @@ fn the_hold_follows_the_mode_and_the_work() {
     let keeper = crate::keeper::keeper();
     follow(Mode::WhileWorking).unwrap();
     assert!(!keeper.is_held(), "nothing runs yet");
-    step(true);
+    step(Mode::WhileWorking, true);
     assert!(keeper.is_held(), "work runs: kept awake");
-    step(true);
+    step(Mode::WhileWorking, true);
     assert!(keeper.is_held());
-    step(false);
+    step(Mode::WhileWorking, false);
     assert!(!keeper.is_held(), "the work ended: it may sleep");
     follow(Mode::Always).unwrap();
     assert!(keeper.is_held());
@@ -26,9 +26,9 @@ fn a_look_of_an_older_mode_does_nothing() {
     follow(Mode::Off).unwrap();
     // The generation now (other tests may move it: read right before the looks).
     let current = GENERATION.load(Ordering::Acquire);
-    look(current.wrapping_sub(1), &|| true);
+    look(current.wrapping_sub(1), Mode::WhileWorking, &|| true);
     assert!(!keeper.is_held(), "an older mode's look never acts");
-    look(current, &|| true);
+    look(current, Mode::WhileWorking, &|| true);
     let moved = GENERATION.load(Ordering::Acquire) != current;
     assert!(keeper.is_held() || moved, "the current mode's look takes the hold");
     follow(Mode::Off).unwrap();

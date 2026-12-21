@@ -3,6 +3,22 @@
 What changed in each release of Lumen. The full notes of every release, with its downloads,
 are on the [releases page](https://github.com/binary-cube/lumen-ide/releases).
 
+## Unreleased
+
+### New
+
+- **Keep awake for a while**: non-stop, for 30 minutes, 1, 2 or 4 hours (its button's menu),
+  or between two hours of the day you set (22:00 to 07:00), once or every day. When the time
+  is up it turns itself off, and the computer sleeps as its own settings say; while it waits
+  for its hours, the status bar says from when.
+
+### Fixed
+
+- **A file written by another program** shows what it holds now when it's open outside the
+  project, or with no project open: before, it changed only once the window was taken again,
+  or, with no project, never.
+- **The databases' list**: the rows' count no longer moves while the list scrolls.
+
 ## 1.0.0-beta.48 — 2026-12-14
 
 ### New

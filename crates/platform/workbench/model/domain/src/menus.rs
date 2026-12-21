@@ -53,15 +53,31 @@ pub enum MenuRow {
     Command(CommandId, &'static [MenuPlace]),
     /// A command, shown wherever the menu's context gives what it needs (plan 108).
     Needs(CommandId, crate::Needs),
+    /// Commands choosing one value among several, shown as a submenu.
+    Choices(&'static MenuChoices),
     Separator,
 }
 
+/// Commands choosing one value among several (a length, a mode), shown as a submenu whose
+/// rows are the choices: the one in force (its handler's `switched`) has a ✓ at its end,
+/// never a switch, so a choice reads as one.
+#[derive(Debug, PartialEq, Eq)]
+pub struct MenuChoices {
+    /// The submenu's label, translated with `t(label_key)`.
+    pub label_key: &'static str,
+    pub icon: &'static str,
+    pub places: &'static [MenuPlace],
+    /// Each choice's command and its row's label key: shorter than the command's name, the
+    /// submenu's label saying the rest ("Keep Awake For › 1 Hour").
+    pub rows: &'static [(CommandId, &'static str)],
+}
+
 impl MenuRow {
-    /// Its command (`None`: a separator).
+    /// Its command (`None`: a separator, or choices: [`MenuRow::Choices`]).
     pub fn command(&self) -> Option<CommandId> {
         match *self {
             Self::Command(id, _) | Self::Needs(id, _) => Some(id),
-            Self::Separator => None,
+            Self::Choices(_) | Self::Separator => None,
         }
     }
 }
@@ -103,6 +119,10 @@ impl MenuContribution {
                 }
                 MenuRow::Command(id, places) => places.contains(&place) && enabled(id),
                 MenuRow::Needs(id, needs) => needs.met_by(context) && enabled(id),
+                MenuRow::Choices(choices) => {
+                    choices.places.contains(&place)
+                        && choices.rows.iter().any(|(id, _)| enabled(*id))
+                }
             };
             if !shown {
                 continue;

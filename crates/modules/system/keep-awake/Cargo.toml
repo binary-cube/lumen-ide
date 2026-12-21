@@ -23,6 +23,7 @@ languages.workspace = true
 settings-model.workspace = true
 power.workspace = true
 power-system.workspace = true
+chrono.workspace = true
 tracing.workspace = true
 
 [features]

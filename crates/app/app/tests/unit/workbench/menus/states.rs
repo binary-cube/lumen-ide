@@ -287,3 +287,46 @@ fn a_views_tab_gets_its_domains_own_actions() {
     assert!(labels.contains(&label), "{labels:?}");
     kernel::scratch::remove_all(&dir);
 }
+
+/// A choice among commands is a submenu of its rows, never switches: the ones in force (their
+/// handlers' `switched`) checked, the others not. No module named: every menu holding a
+/// choice is looked at.
+#[test]
+fn a_choice_is_a_submenu_with_the_one_in_force_checked() {
+    let mut wb = workbench();
+    let menus = Arc::clone(&wb.support);
+    let mut seen = 0;
+    for menu in &menus.menus {
+        let choices: Vec<_> = menu
+            .rows
+            .iter()
+            .filter_map(|row| match row {
+                workbench_model::MenuRow::Choices(choices) => Some(*choices),
+                _ => None,
+            })
+            .collect();
+        if choices.is_empty() {
+            continue;
+        }
+        let entries = wb.tool_menu_entries(menu.id).expect("its menu");
+        for choice in choices {
+            let label = i18n::t(choice.label_key);
+            let Some(ui_workbench::MenuEntry::Submenu { entries: rows, .. }) = entries.iter().find(
+                |e| matches!(e, ui_workbench::MenuEntry::Submenu { label: l, .. } if *l == label),
+            ) else {
+                panic!("{label}: a submenu");
+            };
+            assert_eq!(rows.len(), choice.rows.len(), "{label}: every choice");
+            for (row, (id, key)) in rows.iter().zip(choice.rows) {
+                let ui_workbench::MenuEntry::Item { id: row_id, label, on, look, .. } = row else {
+                    panic!("{label}: a row");
+                };
+                assert_eq!((row_id.as_str(), label.clone()), (id.0, i18n::t(key)));
+                assert_eq!(*on, None, "{row_id}: no switch");
+                assert_eq!(look.checked, wb.command_switched(*id) == Some(true), "{row_id}");
+            }
+            seen += 1;
+        }
+    }
+    assert!(seen > 0, "some module offers a choice");
+}

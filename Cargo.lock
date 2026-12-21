@@ -5560,6 +5560,7 @@ dependencies = [
 name = "keep-awake"
 version = "0.0.0"
 dependencies = [
+ "chrono",
  "command-model",
  "contracts",
  "extensions",
