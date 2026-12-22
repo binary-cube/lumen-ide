@@ -11,7 +11,11 @@ fn opened(name: &str, support: LanguageSupport) -> (Workbench, PathBuf) {
 }
 
 /// [`opened`], through `ports`.
-fn opened_with(name: &str, support: LanguageSupport, ports: Ports) -> (Workbench, PathBuf) {
+pub(in crate::workbench) fn opened_with(
+    name: &str,
+    support: LanguageSupport,
+    ports: Ports,
+) -> (Workbench, PathBuf) {
     let scratch = kernel::Scratch::new(&format!("tree-{name}"));
     let dir = scratch.to_path_buf();
     std::fs::create_dir_all(dir.join("src")).unwrap();
@@ -58,12 +62,15 @@ fn row(wb: &mut Workbench, path: &Path) -> Point {
     find_row(wb, path).unwrap_or_else(|| panic!("{} isn't shown", path.display()))
 }
 
-fn support() -> LanguageSupport {
+pub(in crate::workbench) fn support() -> LanguageSupport {
     crate::modules::load(&extensions::ModuleSelection::default()).0
 }
 
 /// Waits (a few seconds at most) for `done`, the app's loop polling meanwhile.
-fn until(wb: &mut Workbench, done: impl Fn(&mut Workbench) -> bool) -> bool {
+pub(in crate::workbench) fn until(
+    wb: &mut Workbench,
+    done: impl Fn(&mut Workbench) -> bool,
+) -> bool {
     // Long: with every test running, macOS delivers the disk's events late (up to ~50 s).
     until_for(wb, std::time::Duration::from_secs(60), done)
 }

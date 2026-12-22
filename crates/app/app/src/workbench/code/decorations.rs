@@ -52,6 +52,19 @@ impl Workbench {
         }
     }
 
+    /// A project without a repository looks for one again (in the background), unless a
+    /// search is under way: one may have been made since (`git init`, a clone into the
+    /// folder). Found, it's used as if found at the start ([`Self::use_repository`]).
+    fn look_for_repository_again(&mut self) {
+        if self.data.git.is_some() || self.data.repository_search.is_some() {
+            return;
+        }
+        let Some(root) = self.project.as_ref().map(|p| p.root_path().to_path_buf()) else {
+            return;
+        };
+        self.open_repository(&root);
+    }
+
     /// The project's repository looked for already (found or not).
     #[cfg(any(test, feature = "snapshot"))]
     pub fn repository_known(&self) -> bool {
@@ -117,11 +130,17 @@ impl Workbench {
     }
 
     /// Takes what the decorators found in the background; after a change inside the
-    /// repository's own folder, they look again (a new `HEAD`, another branch). `true` if a
+    /// repository's own folder, they look again (a new `HEAD`, another branch), and a
+    /// project without a repository looks for one (`git init` since it opened). `true` if a
     /// redraw is needed.
     pub fn poll_decorations(&mut self) -> bool {
         let found = self.take_repository();
         let vcs = self.tree_watcher.as_ref().is_some_and(|w| w.take_vcs_changed());
+        // A repository's folder heard where none was found (`git init` after the project
+        // opened): it's looked for again.
+        if vcs {
+            self.look_for_repository_again();
+        }
         if self.data.decorations.is_empty() {
             return found;
         }
@@ -151,8 +170,11 @@ impl Workbench {
     /// after a change heard in its folder, and as the window takes the focus — another
     /// program (SourceTree, the terminal) may have switched the branch or left a rebase,
     /// and its folder may be out of the watched tree, or its events dropped. Cheap: `HEAD`
-    /// and a few state files read. `true` if something shown changed.
+    /// and a few state files read. A project without a repository looks for one again
+    /// (made meanwhile: `git init`, a clone), in the background. `true` if something shown
+    /// changed.
     pub fn refresh_vcs(&mut self) -> bool {
+        self.look_for_repository_again();
         let mut changed = false;
         for decorations in &mut self.data.decorations {
             changed |= decorations.vcs_changed();
@@ -220,3 +242,7 @@ impl Workbench {
             })
     }
 }
+
+#[cfg(test)]
+#[path = "../../../tests/unit/workbench/code/decorations.rs"]
+mod tests;

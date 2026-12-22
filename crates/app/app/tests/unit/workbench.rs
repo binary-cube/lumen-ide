@@ -739,6 +739,7 @@ pub(super) struct FakeWatching {
     changed: Arc<std::sync::Mutex<Vec<PathBuf>>>,
     written: Arc<std::sync::Mutex<Vec<PathBuf>>>,
     rescan: Arc<std::sync::atomic::AtomicBool>,
+    vcs: Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl FakeWatching {
@@ -750,6 +751,11 @@ impl FakeWatching {
     /// A file written.
     pub(super) fn written(&self, path: &Path) {
         self.written.lock().unwrap().push(path.to_path_buf());
+    }
+
+    /// Something changed inside a repository's own folder (`.git`).
+    pub(super) fn vcs_changed(&self) {
+        self.vcs.store(true, std::sync::atomic::Ordering::Relaxed);
     }
 
     /// Watching just started (what changed before may have been missed).
@@ -783,7 +789,7 @@ impl workspace::FileWatcher for FakeWatching {
     }
 
     fn take_vcs_changed(&self) -> bool {
-        false
+        self.vcs.swap(false, std::sync::atomic::Ordering::Relaxed)
     }
 }
 

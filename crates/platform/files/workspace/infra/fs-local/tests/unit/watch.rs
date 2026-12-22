@@ -156,6 +156,35 @@ fn reading_the_repository_is_not_a_change_of_it() {
     kernel::scratch::remove_all(&dir);
 }
 
+/// A repository made in a watched project (`git init`): its folder appearing is a change of
+/// the repository, heard apart (the app looks for it then), never one of the project's
+/// entries; the loop is woken.
+#[test]
+fn a_repository_folder_made_is_heard_as_the_repository_s() {
+    use notify::event::CreateKind;
+    use std::sync::atomic::AtomicUsize;
+    let scratch = kernel::Scratch::new("tree-watch-git-init");
+    let dir = scratch.to_path_buf();
+    let dirs = WatchedDirs { vcs: vec![".git"], own: Vec::new() };
+    let woken = Arc::new(AtomicUsize::new(0));
+    let count = Arc::clone(&woken);
+    let (watcher, hear) = TreeWatcher::hearing(
+        &dir,
+        dirs,
+        Arc::new(move || {
+            count.fetch_add(1, Ordering::SeqCst);
+        }),
+    );
+    std::fs::create_dir_all(dir.join(".git")).unwrap();
+    let made = |kind, path: PathBuf| Ok(notify::Event::new(EventKind::Create(kind)).add_path(path));
+    hear(made(CreateKind::Folder, dir.join(".git")));
+    hear(made(CreateKind::File, dir.join(".git").join("HEAD")));
+    assert!(watcher.take_vcs_changed(), "the repository's folder made");
+    assert!(woken.load(Ordering::SeqCst) > 0, "the loop woken");
+    assert!(watcher.drain_changed().is_empty(), "no entry of the project's");
+    assert!(watcher.drain_written().is_empty());
+}
+
 /// The app's own folder never wakes the loop by what the app does there: its caches and
 /// indexes written, and anything read in it (Linux hears reads), are heard by no one; only
 /// the user's files kept there (the consoles') count, and only when written.

@@ -322,7 +322,7 @@ impl Workbench {
 
 #[cfg(test)]
 #[path = "../../tests/unit/workbench/tree.rs"]
-mod tests;
+pub(super) mod tests;
 
 /// The large text `tab` holds (over its file) and its format, for its file read again.
 fn held_large(
