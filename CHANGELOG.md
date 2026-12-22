@@ -3,6 +3,16 @@
 What changed in each release of Lumen. The full notes of every release, with its downloads,
 are on the [releases page](https://github.com/binary-cube/lumen-ide/releases).
 
+## 1.0.0-beta.51 — 2026-12-22
+
+### Fixed
+
+- **The HTTP client's scripts** run in an engine with its memory-safety fixes of November
+  (a known use-after-free among them, RUSTSEC-2026-0709): a request file from someone else
+  is safer to run.
+- **A script that runs out of memory** in its promises says so ("out of memory") instead of
+  ending as if it had succeeded.
+
 ## 1.0.0-beta.50 — 2026-12-22
 
 ### Fixed
