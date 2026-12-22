@@ -10,8 +10,8 @@ are on the [releases page](https://github.com/binary-cube/lumen-ide/releases).
 - **The HTTP client's scripts** run in an engine with its memory-safety fixes of November
   (a known use-after-free among them, RUSTSEC-2026-0709): a request file from someone else
   is safer to run.
-- **A script that runs out of memory** in its promises says so ("out of memory") instead of
-  ending as if it had succeeded.
+- **A script that runs out of memory** so far that not even an error can be made (its
+  promises filling it) says so ("out of memory") instead of ending as if it had succeeded.
 
 ## 1.0.0-beta.50 — 2026-12-22
 
