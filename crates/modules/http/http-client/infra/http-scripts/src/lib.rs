@@ -105,30 +105,38 @@ fn evaluate(program: &str) -> Result<String, String> {
     // What the prelude can't do in JavaScript, given natively: hashes, HMACs, waiting — no
     // more (nothing reaches the disk, the network, the app).
     context.with(|ctx| natives(&ctx, started)).map_err(|e| e.to_string())?;
-    let said = |ctx: &rquickjs::Ctx<'_>, e: rquickjs::Error| match e {
-        rquickjs::Error::Exception => {
-            let thrown = ctx.catch();
-            let text = thrown
-                .as_exception()
-                .map(|ex| ex.message().unwrap_or_default())
-                .or_else(|| thrown.as_string().and_then(|s| s.to_string().ok()))
-                .unwrap_or_else(|| "the script threw".to_owned());
-            if started.elapsed() > LONGEST {
-                format!("stopped after {} s", LONGEST.as_secs())
-            } else {
-                text
-            }
+    // What was thrown, said: its message, or the time or the memory it ran out of (the engine
+    // throws `null` when it can't even make an error).
+    let told = |thrown: rquickjs::Value<'_>| {
+        if started.elapsed() > LONGEST {
+            return format!("stopped after {} s", LONGEST.as_secs());
         }
+        if thrown.is_null() {
+            return format!("out of memory ({} MB)", MEMORY / (1024 * 1024));
+        }
+        thrown
+            .as_exception()
+            .map(|ex| ex.message().unwrap_or_default())
+            .or_else(|| thrown.as_string().and_then(|s| s.to_string().ok()))
+            .unwrap_or_else(|| "the script threw".to_owned())
+    };
+    let said = |ctx: &rquickjs::Ctx<'_>, e: rquickjs::Error| match e {
+        rquickjs::Error::Exception => told(ctx.catch()),
         other => other.to_string(),
     };
     context.with(|ctx| ctx.eval::<(), _>(program).map_err(|e| said(&ctx, e)))?;
     // What it left waiting (a promise's `then`, an `await`, a timer) done before its results
     // are read, the timers in the order they're due.
     for _ in 0..1000 {
-        while runtime.is_job_pending() {
-            if started.elapsed() > LONGEST || runtime.execute_pending_job().is_err() {
-                break;
-            }
+        // A job fails only when it runs out of time or memory (what a `then` throws rejects
+        // its promise instead): that ends the script, said as a throw is.
+        if runtime.is_job_pending() {
+            context.with(|ctx| {
+                ctx.drain_jobs().map_err(|failed| match failed.into_value(&ctx) {
+                    Ok(thrown) => told(thrown),
+                    Err(e) => e.to_string(),
+                })
+            })?;
         }
         let more =
             context.with(|ctx| ctx.eval::<bool, _>("__runTimer()").map_err(|e| said(&ctx, e)))?;

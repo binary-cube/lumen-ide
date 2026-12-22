@@ -11,7 +11,7 @@ doctest = false
 [dependencies]
 http-requests.workspace = true
 serde_json.workspace = true
-rquickjs = { version = "=0.14.0", default-features = false }
+rquickjs = { version = "=0.15.0", default-features = false }
 # JWT signed with keys (RS*, PS*, ES*): the same ring the requests' TLS already brings.
 ring = "0.17"
 

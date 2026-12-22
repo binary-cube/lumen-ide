@@ -104,6 +104,40 @@ fn a_script_that_never_ends_is_stopped() {
     assert!(started.elapsed() < LONGEST + Duration::from_secs(3));
 }
 
+/// Promises that never stop making more (each job short) are stopped, and said: they fill
+/// the engine's memory first (each waits on the next).
+#[test]
+fn promises_that_never_end_are_stopped_and_said() {
+    let mut run = ScriptRun::default();
+    let started = Instant::now();
+    let script = "function again() { return Promise.resolve().then(again); } again();";
+    QuickJs::new().run((script, Phase::Before), (&request(), None), &mut run);
+    assert!(run.error.as_deref().is_some_and(|e| e.contains("memory")), "{:?}", run.error);
+    assert!(started.elapsed() < LONGEST + Duration::from_secs(3));
+}
+
+/// Promises that never end without growing (each made afresh): stopped by the time.
+#[test]
+fn promises_that_never_end_in_little_memory_are_stopped_in_time() {
+    let mut run = ScriptRun::default();
+    let started = Instant::now();
+    let script = "function again() { Promise.resolve().then(again); } again();";
+    QuickJs::new().run((script, Phase::Before), (&request(), None), &mut run);
+    assert!(run.error.as_deref().is_some_and(|e| e.contains("stopped")), "{:?}", run.error);
+    assert!(started.elapsed() < LONGEST + Duration::from_secs(3));
+}
+
+/// What a `then` throws rejects its promise: the script goes on, no error of its own.
+#[test]
+fn a_throw_in_a_then_is_no_failure_of_the_script() {
+    let mut run = ScriptRun::default();
+    let script = "Promise.resolve().then(() => { throw new Error('x'); }).catch(() => \
+                  client.global.set('caught', 'yes'));";
+    QuickJs::new().run((script, Phase::Before), (&request(), None), &mut run);
+    assert_eq!(run.error, None);
+    assert_eq!(run.globals.get("caught").map(String::as_str), Some("yes"));
+}
+
 #[test]
 fn a_script_that_throws_keeps_what_it_logged_and_tested() {
     let mut run = ScriptRun::default();
