@@ -281,6 +281,10 @@ snapshot = ["agent-chat/snapshot", "database-explorer?/snapshot", "remote-projec
 # The system's allocator on Windows too, instead of mimalloc (to compare them).
 system-allocator = []
 
+# The open files' limit raised at startup (`open_files.rs`).
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
 # mimalloc on Windows only (see `main.rs`).
 [target.'cfg(windows)'.dependencies]
 mimalloc.workspace = true

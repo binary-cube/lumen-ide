@@ -523,6 +523,7 @@ dependencies = [
  "language-servers",
  "languages",
  "left-behind",
+ "libc",
  "libmimalloc-sys",
  "local-history",
  "log-viewer",

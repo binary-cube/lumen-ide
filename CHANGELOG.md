@@ -3,6 +3,18 @@
 What changed in each release of Lumen. The full notes of every release, with its downloads,
 are on the [releases page](https://github.com/binary-cube/lumen-ide/releases).
 
+## Unreleased
+
+### Fixed
+
+- **A repository made in an open project** (`git init`, a clone into its folder) is found
+  at once, or when the window is taken again: its branch shows beside the project's name,
+  and the Git window, the changes and the gutter's marks follow it. Before, only reopening
+  the project did.
+- **Many terminals open**: the app may hold far more files open at once, so a terminal (a
+  file, a connection) no longer fails to start with "Too many open files" after a day's
+  terminals in several windows (macOS gives a program started from the Dock 256).
+
 ## 1.0.0-beta.49 — 2026-12-21
 
 ### New

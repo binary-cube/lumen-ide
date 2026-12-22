@@ -38,6 +38,7 @@ mod logs;
 mod module_manager;
 mod modules;
 mod motion_settings;
+mod open_files;
 mod over;
 mod peers;
 mod ports;
@@ -203,6 +204,14 @@ fn main() -> anyhow::Result<()> {
         if let Err(why) = installed {
             tracing::warn!(%why, "the log's filter couldn't be read: info used");
         }
+    }
+    // Enough open files for many terminals, servers and windows (the launcher gives few).
+    match open_files::raise() {
+        Ok(Some(raised)) => {
+            tracing::info!(from = raised.from, to = raised.to, "the open files' limit raised");
+        }
+        Ok(None) => {}
+        Err(error) => tracing::warn!(%error, "can't raise the open files' limit"),
     }
 
     startup::mark("logging ready");
