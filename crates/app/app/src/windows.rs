@@ -4,8 +4,9 @@
 //!   themes, the GPU (device, glyph atlas, textures), the semantic model.
 //! - **Isolated per window / project:** the workbench (tabs, documents), the indexer and
 //!   `<project dir>/`, terminals, watchers, the render surface.
-//! - **Error isolation:** a panic while handling an event closes only its window;
-//!   the others keep going.
+//! - **Error isolation:** a panic while handling an event touches only its window: it's made
+//!   again with its project and says so (closed if it falls again soon); the others keep
+//!   going.
 
 use std::collections::HashMap;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -18,6 +19,7 @@ use crate::app::{EditorApp, Shared};
 use crate::modules::LanguageSupport;
 use crate::workbench::{Ports, Workbench};
 
+mod closing;
 mod reloading;
 
 pub struct AppWindows {
@@ -62,6 +64,8 @@ pub struct AppWindows {
     /// The windows whose app couldn't start again after the modules were applied: closed
     /// at their next event.
     orphaned: Vec<WindowId>,
+    /// The windows that fell lately, and when: one falling again so soon is closed.
+    fallen: Vec<(WindowId, std::time::Instant)>,
 }
 
 impl AppWindows {
@@ -91,6 +95,7 @@ impl AppWindows {
             reloading: None,
             reopening: Vec::new(),
             orphaned: Vec::new(),
+            fallen: Vec::new(),
         }
     }
 
@@ -214,18 +219,13 @@ impl Application for AppWindows {
         }
         let app = &mut self.windows[i].1;
         let started = std::time::Instant::now();
-        let mut crashed = false;
-        let control = catch_unwind(AssertUnwindSafe(|| app.event(event))).unwrap_or_else(|_| {
-            tracing::error!(?id, "the window crashed; closing it, the others stay open");
-            crashed = true;
-            Control::Close
-        });
-        let control = match control {
-            Control::Close => self.window_closed(i, (started, crashed)),
+        let control = match catch_unwind(AssertUnwindSafe(|| app.event(event))) {
+            Ok(Control::Close) => self.window_closed(i, (started, false)),
             // Quitting the app: each window closes its documents (asking about changes); if one
             // cancels, the app stays open.
-            Control::Exit => self.quit_asked(i),
-            Control::Continue => Control::Continue,
+            Ok(Control::Exit) => self.quit_asked(i),
+            Ok(Control::Continue) => Control::Continue,
+            Err(_) => self.window_fell(i, started),
         };
         self.share_everywhere();
         for (_, app) in &mut self.windows {
@@ -294,31 +294,6 @@ impl AppWindows {
         };
         hand(told, &mut self.windows, handing);
     }
-
-    /// The window `i` closing while others stay: what its project's programs started (an
-    /// agent's helper detached into its own group would outlive it), taken while it still
-    /// hangs together under them (macOS, as [`leaving`]). Nothing when the same project is
-    /// open in another window, nor for a window with no project; a project open inside its
-    /// folder keeps what ran there; the programs themselves end with the window as before.
-    fn project_leaving(&self, i: usize) -> Option<process::descendants::Descendants> {
-        if !cfg!(target_os = "macos") {
-            return None;
-        }
-        let root = self.windows.get(i)?.1.project_root()?;
-        let others: Vec<std::path::PathBuf> = self
-            .windows
-            .iter()
-            .enumerate()
-            .filter(|(j, _)| *j != i)
-            .filter_map(|(_, (_, app))| app.project_root())
-            .collect();
-        if others.contains(&root) {
-            return None;
-        }
-        let programs = left_behind::project_programs(&root, &others);
-        let left = process::descendants::Descendants::under(&programs);
-        (!left.is_empty()).then_some(left)
-    }
 }
 
 /// How long a closed project's helpers have, once asked, to end by themselves.
@@ -364,43 +339,6 @@ fn stop_leaving(left: &process::descendants::Descendants) {
 const REOPEN_PAUSE: std::time::Duration = std::time::Duration::from_millis(300);
 
 impl AppWindows {
-    /// The window `i` closed (`crashed`: by a panic; `started`: when its event began): its
-    /// going timed (its parts are what a slow close comes from), what its programs detached
-    /// stopped on a thread of its own, and the last one ending the session as it should
-    /// (unless it crashed: the session stays marked as ended badly).
-    fn window_closed(
-        &mut self,
-        i: usize,
-        (started, crashed): (std::time::Instant, bool),
-    ) -> Control {
-        // A window's going is timed: its parts are what a slow close comes from.
-        let asked = started.elapsed();
-        let gone = std::time::Instant::now();
-        let project_leaving = if self.windows.len() == 1 {
-            self.leaving = leaving();
-            None
-        } else {
-            self.project_leaving(i)
-        };
-        self.windows.remove(i);
-        // Its window gone (its terminals closed): what its programs detached is
-        // stopped, on a thread of its own.
-        if let Some(left) = project_leaving {
-            stop_project_leaving(left);
-        }
-        if asked + gone.elapsed() >= std::time::Duration::from_millis(100) {
-            tracing::info!(?asked, dropped = ?gone.elapsed(), "a window's close was slow");
-        }
-        self.shared.windows.set(self.windows.len());
-        self.windows_changed = true;
-        // The last window closed: the app quits as it should (unless it crashed: the
-        // session stays marked as ended badly).
-        if self.windows.is_empty() && !crashed {
-            self.sessions.end();
-        }
-        Control::Close
-    }
-
     /// Quitting the app, asked from the window `i`: each window closes its documents (asking
     /// about changes); if one cancels, the app stays open (an update asked for: not now).
     fn quit_asked(&mut self, i: usize) -> Control {

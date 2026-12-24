@@ -5,24 +5,19 @@ făcute se șterg.
 
 ## Următorul (cerut)
 
-- **Prioritate mare (cerut 2026-12-24): o fereastră care cade nu dispare fără niciun cuvânt.**
+- **Prioritate mare (cerut 2026-12-24): o fereastră care cade nu dispare fără niciun cuvânt — făcut.**
   Pe 24 decembrie, la 10:24, o fereastră s-a închis singură la câteva secunde după ce se
-  deschisese un proiect. În jurnal: o oprire (`panic`) în biblioteca ce așază textul
-  (`cosmic-text`, `shape.rs:1359`), la desenul ferestrei de commit a git-ului, apoi „the window
-  crashed; closing it, the others stay open”. Nu era niciun raport de crash: procesul a mers mai
-  departe, cu celelalte 9 ferestre.
-  - **Cauza, reparată:** un rând de text cu un separator de paragraf în el (`U+2029`, `U+0085`,
-    `U+001C–1E`: biblioteca desparte rândurile doar la `\r` și `\n`), urmat de cuvinte scrise de
-    la dreapta la stânga. Algoritmul de direcție vede două paragrafe care merg în direcții
-    diferite, iar biblioteca se oprește. Acum `text-layout` așază fiecare rând ca un singur
-    paragraf: separatorul devine un spațiu de aceeași lungime în octeți, deci cursorul și
-    selecția rămân pe aceleași poziții. Testul
-    `a_paragraph_break_inside_a_line_is_shaped_in_place` pica înainte.
-  - **De făcut:** când o fereastră cade, ea se închide fără să spună nimic utilizatorului.
-    Trebuie să se redeschidă cu proiectul ei, cum se redeschide după o actualizare, și să spună
-    într-o notificare că s-a redeschis după o eroare, cu un link la jurnal. Un singur loc, în
-    `windows.rs`, la „the window crashed”. Ca să nu intre într-o buclă, o fereastră care cade
-    din nou în scurt timp nu se mai redeschide.
+  deschisese un proiect: o oprire (`panic`) în biblioteca ce așază textul (`cosmic-text`), la
+  desenul ferestrei de commit, apoi „the window crashed; closing it”.
+  - **Cauza, reparată** (`b49f08029`): un separator de paragraf în rând (`U+2029`, `U+0085`,
+    `U+001C–1E`) urmat de cuvinte de la dreapta la stânga; `text-layout` așază acum fiecare rând
+    ca un singur paragraf.
+  - **Fereastra care cade se face din nou pe loc** (`windows/closing.rs`): fereastra de sistem
+    rămâne, primește o aplicație nouă (ca la „Apply now” al modulelor), își redeschide
+    proiectul (cu tab-urile) sau fișierele după primul cadru, iar o notificare spune ce s-a
+    întâmplat, cu un buton spre folderul jurnalului. Programele proiectului ei se opresc ca la o
+    închidere. Una care cade din nou într-un minut se închide ca înainte (altfel o eroare care
+    revine ar intra în buclă); la fel una fără fereastră de sistem.
 
 - **Rămase după fixurile din 2026-12-08 (cerut: „sa le ai notate pe todo”).**
   - **Teste instabile noi la gate**, pe lângă cele de mai jos: `app

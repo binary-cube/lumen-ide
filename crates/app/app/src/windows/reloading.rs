@@ -18,7 +18,7 @@ use crate::workbench::Workbench;
 
 /// A window waiting for the new load: its id, its system window, what it reopens (its
 /// project, else its files), what drew into it (kept for the next app).
-type Kept = (WindowId, Arc<dyn Window>, Vec<PathBuf>, crate::app::Drawing);
+pub(super) type Kept = (WindowId, Arc<dyn Window>, Vec<PathBuf>, crate::app::Drawing);
 
 /// A load on its way, and the windows waiting for it.
 pub(super) struct Waiting {
@@ -47,7 +47,7 @@ pub(super) fn projects_leaving(roots: &[PathBuf]) -> Option<process::descendants
 
 /// What a window reopens once it's made again: its project (its tabs with it), else the
 /// files it had open.
-fn reopened(held: &workspace::sessions::SessionWindow) -> Vec<PathBuf> {
+pub(super) fn reopened(held: &workspace::sessions::SessionWindow) -> Vec<PathBuf> {
     match &held.project {
         Some(project) => vec![project.clone()],
         None => held.files.clone(),
@@ -122,41 +122,46 @@ impl AppWindows {
         self.shared.take_load(themes, Arc::clone(&support.syntax));
         support.manager.start();
         self.support = Arc::clone(&support);
-        for (id, window, reopen, drawing) in windows {
-            let workbench = Workbench::new(Arc::clone(&support), self.ports.clone());
-            let mut app = match EditorApp::new(workbench, Rc::clone(&self.shared)) {
-                Ok(app) => app,
-                Err(e) => {
-                    tracing::error!(error = %e, "a window couldn't start again");
-                    self.orphaned.push(id);
-                    window.request_redraw();
-                    continue;
-                }
-            };
-            app.take_drawing(drawing);
-            // The menu bar has the new load's commands.
-            window.set_menus(crate::commands::menus());
-            let redraw = Arc::clone(&window);
-            let opened = catch_unwind(AssertUnwindSafe(|| app.window_opened(window)));
-            match opened {
-                Ok(()) => self.windows.push((id, app)),
-                Err(_) => {
-                    tracing::error!("a window crashed starting again");
-                    self.orphaned.push(id);
-                    redraw.request_redraw();
-                    continue;
-                }
-            }
-            // What it had reopened once the window has shown itself made again (never the
-            // old picture kept while a project opens).
-            if !reopen.is_empty() {
-                self.reopening.push((id, reopen));
-            }
-            redraw.request_redraw();
+        for kept in windows {
+            self.make_again(kept);
         }
         self.shared.windows.set(self.windows.len());
         self.windows_changed = true;
         tracing::info!(windows = self.windows.len(), "the windows made again");
+    }
+
+    /// A system window given an app made from the load in use (its drawing handed over),
+    /// reopening `reopen` after its first frame. `false`: it couldn't start (closed at its
+    /// next event).
+    pub(super) fn make_again(&mut self, (id, window, reopen, drawing): Kept) -> bool {
+        let workbench = Workbench::new(Arc::clone(&self.support), self.ports.clone());
+        let mut app = match EditorApp::new(workbench, Rc::clone(&self.shared)) {
+            Ok(app) => app,
+            Err(e) => {
+                tracing::error!(error = %e, "a window couldn't start again");
+                self.orphaned.push(id);
+                window.request_redraw();
+                return false;
+            }
+        };
+        app.take_drawing(drawing);
+        // The menu bar has the load's commands.
+        window.set_menus(crate::commands::menus());
+        let redraw = Arc::clone(&window);
+        if catch_unwind(AssertUnwindSafe(|| app.window_opened(window))).is_err() {
+            tracing::error!("a window crashed starting again");
+            self.orphaned.push(id);
+            redraw.request_redraw();
+            return false;
+        }
+        self.windows.push((id, app));
+        // What it had reopened once the window has shown itself made again (never the
+        // old picture kept while a project opens).
+        if !reopen.is_empty() {
+            self.reopening.push((id, reopen));
+        }
+        redraw.request_redraw();
+        true
     }
 
     /// Window `id` drew its first frame made again: what it had reopened (its project with

@@ -43,6 +43,10 @@ unexpected = "Unexpected syntax"
 invalid = "Invalid syntax"
 line = "Line {line}"
 
+[window]
+fell = "This window hit an error and was opened again"
+fell_detail = "Its project and files are back; what happened is written in the log."
+
 [keys]
 choose = "navigate"
 open = "open"

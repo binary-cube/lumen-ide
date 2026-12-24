@@ -43,6 +43,10 @@ unexpected = "Sintaxă neașteptată"
 invalid = "Sintaxă invalidă"
 line = "Linia {line}"
 
+[window]
+fell = "Fereastra a dat de o eroare și a fost deschisă din nou"
+fell_detail = "Proiectul și fișierele ei sunt la loc; ce s-a întâmplat e scris în jurnal."
+
 [keys]
 choose = "navighează"
 open = "deschide"

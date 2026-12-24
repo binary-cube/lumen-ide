@@ -7,6 +7,9 @@ are on the [releases page](https://github.com/binary-cube/lumen-ide/releases).
 
 ### Fixed
 
+- **A window that hits an error is opened again in place**, with its project and its files,
+  and says so (a button leads to the log's folder); only one that falls again within a
+  minute is closed.
 - **A window no longer closes on a line of text with a paragraph separator** (an invisible
   character some tools write inside a line) followed by right-to-left words, as in the commit
   window: the separator shows as a space.
