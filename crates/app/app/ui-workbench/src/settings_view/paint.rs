@@ -7,6 +7,13 @@ use crate::ds::space;
 use ui_components::Painter;
 use ui_components::ds::ScenePen;
 
+/// A settings' page (logical pixels): its inset, the room kept under its end, a row revealed
+/// is kept this far from the edges; one logical pixel (the scrollbar is drawn at the scale).
+const PAGE_PAD: f32 = 28.0;
+const PAGE_FOOT: f32 = 24.0;
+const REVEAL_MARGIN: f32 = 24.0;
+const LOGICAL_PIXEL: f32 = 1.0;
+
 impl SettingsView {
     pub fn paint(&mut self, model: &SettingsModel, painter: Painter<'_>) {
         let Painter { text, scene, palette, icons } = painter;
@@ -32,7 +39,7 @@ impl SettingsView {
         let (content, ctx) = (shown.content, shown.ctx(palette));
         self.paint_search_field(&mut ScenePen { scene, text, icons, ds: &ctx });
         let layer = scene.push_layer(Some(content));
-        let pad = ctx.px(28.0);
+        let pad = ctx.px(PAGE_PAD);
         let x0 = content.min_x() + pad;
         let width = content.size.width - 2.0 * pad;
         self.content = content;
@@ -45,10 +52,10 @@ impl SettingsView {
                 &sections,
                 SectionArea { layer, text, icons, ctx: &ctx, x0, top: y, width },
             );
-            self.clamp_scroll(ctx.px(24.0));
+            self.clamp_scroll(ctx.px(PAGE_FOOT));
             // No cards among the results: their previews let go.
             self.paint_card_pictures((scene, text), (palette, ctx.scale));
-            self.paint_bar(scene, palette, ctx.px(1.0));
+            self.paint_bar(scene, palette, ctx.px(LOGICAL_PIXEL));
             return;
         }
         let active = self.active();
@@ -58,7 +65,7 @@ impl SettingsView {
         let y = if banded { y + ctx.px(APPLY_BAND_ROOM) } else { y };
         let area = SectionArea { layer, text, icons, ctx: &ctx, x0, top: y, width };
         self.paint_page(model, active, area);
-        self.clamp_scroll(ctx.px(24.0));
+        self.clamp_scroll(ctx.px(PAGE_FOOT));
         self.paint_revealed(layer, &ctx);
         if banded {
             self.paint_apply_band(
@@ -68,7 +75,7 @@ impl SettingsView {
         }
         // The cards' pictures, over the content's layer (the modules push their own).
         self.paint_card_pictures((scene, text), (palette, ctx.scale));
-        self.paint_bar(scene, palette, ctx.px(1.0));
+        self.paint_bar(scene, palette, ctx.px(LOGICAL_PIXEL));
         self.paint_open_picker(&mut ScenePen { scene, text, icons, ds: &ctx });
     }
 
@@ -239,7 +246,7 @@ impl SettingsView {
             && let Some(r) = flashed
         {
             let view = self.content;
-            let margin = ctx.px(24.0);
+            let margin = ctx.px(REVEAL_MARGIN);
             if r.min_y() < view.min_y() + margin || r.max_y() > view.max_y() - margin {
                 self.scroll += r.min_y() - (view.min_y() + view.size.height / 3.0);
                 self.limit_scroll();

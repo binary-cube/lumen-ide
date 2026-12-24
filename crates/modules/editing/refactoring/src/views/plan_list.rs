@@ -105,6 +105,28 @@ pub struct PlanList {
 const BAR_GAP: f32 = 4.0;
 /// A place's line under the mouse: its fill's alpha of the text.
 const PLACE_HOVER: f32 = 0.04;
+/// The places' list (logical pixels): a row, above the first; a row's checkbox and its text
+/// (a read-only list's text, without one); a file rename's room kept after its label; a
+/// place's indent, its ground's start and inset, its branch before it, its line number's
+/// gutter and the room around it.
+const ROW_H: f32 = 30.0;
+const LIST_TOP: f32 = 6.0;
+const CHECK_X: f32 = 6.0;
+const TEXT_X: f32 = 32.0;
+const READ_ONLY_X: f32 = 8.0;
+const RENAME_ROOM: f32 = 40.0;
+const PLACE_INDENT: f32 = 28.0;
+const PLACE_GROUND_X: f32 = 26.0;
+const PLACE_GROUND_INSET: f32 = 2.0;
+const BRANCH_BEFORE: f32 = 10.0;
+const NUMBER_GUTTER: f32 = 40.0;
+const NUMBER_GAP: f32 = 10.0;
+/// The changed name's mark in a place's line (logical pixels: its room around the name, its
+/// inset in the row, its corners; its fill of the accent).
+const MARK_PAD: f32 = 2.0;
+const MARK_INSET: f32 = 5.0;
+const MARK_RADIUS: f32 = 4.0;
+const MARK_FILL: f32 = 0.18;
 
 impl PlanList {
     /// "3 places in 2 files · 1 unsure", or that it's still searching.
@@ -188,7 +210,7 @@ impl PlanList {
         self.hits.clear();
         let px = |v: f32| ds.px(v);
         let (x0, width) = (area.min_x(), area.size.width);
-        let row_h = px(30.0);
+        let row_h = px(ROW_H);
         let mut y = area.min_y();
         let layer = scene.push_layer(Some(area));
         if !plan.files.is_empty() && !self.read_only {
@@ -200,7 +222,7 @@ impl PlanList {
             y += row_h + px(space::XS);
         }
         ds::Divider::across((x0, x0 + width), y).paint((layer, ds));
-        y += px(6.0);
+        y += px(LIST_TOP);
         let list = Rect::new((x0, y), (width, (area.max_y() - y).max(0.0)));
         let rows = Self::rows(plan);
         let content = rows.len() as f32 * row_h;
@@ -246,11 +268,15 @@ impl PlanList {
         let total: usize = plan.files.iter().map(|f| f.occurrences.len()).sum();
         let mid = y + row_h / 2.0;
         let state = Check::of(plan.chosen().0, total);
-        ds::checkbox(&mut Pen { layer, text, icons, ds }, (x0 + px(6.0), mid), (state, true));
+        ds::checkbox(&mut Pen { layer, text, icons, ds }, (x0 + px(CHECK_X), mid), (state, true));
         let label = text.shape_line(&t("refactor.all_places"), &font);
         draw_text(
             layer,
-            (&label, (x0 + px(32.0), ds::optical_baseline(y, row_h, &font)), ds.palette.text_muted),
+            (
+                &label,
+                (x0 + px(TEXT_X), ds::optical_baseline(y, row_h, &font)),
+                ds.palette.text_muted,
+            ),
         );
         self.hits.push((row, Hit::All));
     }
@@ -270,7 +296,7 @@ impl PlanList {
         let visible = Rect::new((x0, top), (width, row_h)).intersect(&list).unwrap_or_default();
         let r = &plan.renames[i];
         let state = if r.chosen { Check::On } else { Check::Off };
-        ds::checkbox(&mut Pen { layer, text, icons, ds }, (x0 + px(6.0), mid), (state, true));
+        ds::checkbox(&mut Pen { layer, text, icons, ds }, (x0 + px(CHECK_X), mid), (state, true));
         let label = if r.from.parent() == r.to.parent() {
             tr!(
                 "refactor.rename_file",
@@ -286,10 +312,10 @@ impl PlanList {
             };
             tr!("refactor.move_file", from = shown(&r.from).as_str(), to = shown(&r.to).as_str())
         };
-        let label = ds::ellipsize(text, (&label, font), width - px(40.0));
+        let label = ds::ellipsize(text, (&label, font), width - px(RENAME_ROOM));
         let shaped = text.shape_line(&label, font);
         let baseline = ds::optical_baseline(top, row_h, font);
-        draw_text(layer, (&shaped, (x0 + px(32.0), baseline), ds.palette.text));
+        draw_text(layer, (&shaped, (x0 + px(TEXT_X), baseline), ds.palette.text));
         self.hits.push((visible, Hit::Check(Row::Rename(i))));
     }
 
@@ -310,11 +336,15 @@ impl PlanList {
         let chosen = file.occurrences.iter().filter(|o| o.chosen).count();
         let state = Check::of(chosen, file.occurrences.len());
         if !self.read_only {
-            ds::checkbox(&mut Pen { layer, text, icons, ds }, (x0 + px(6.0), mid), (state, true));
+            ds::checkbox(
+                &mut Pen { layer, text, icons, ds },
+                (x0 + px(CHECK_X), mid),
+                (state, true),
+            );
         }
         let strong = font.clone().with_weight(Font::SEMIBOLD);
         let name = text.shape_line(&kernel::paths::file_name(&file.path), &strong);
-        let nx = x0 + if self.read_only { px(8.0) } else { px(32.0) };
+        let nx = x0 + if self.read_only { px(READ_ONLY_X) } else { px(TEXT_X) };
         draw_text(layer, (&name, (nx, ds::optical_baseline(top, row_h, &strong)), p.text));
         let count = file.occurrences.len().to_string();
         let right = x0 + width - px(space::XS);
@@ -348,32 +378,32 @@ impl PlanList {
         let Lines { x0, width, row_h, list, ref code, .. } = *lines;
         let mid = top + row_h / 2.0;
         let o = &plan.files[i].occurrences[j];
-        let indent = x0 + px(28.0);
+        let indent = x0 + px(PLACE_INDENT);
         let shade = Rect::new(
-            (indent + px(26.0), top + px(2.0)),
-            (x0 + width - indent - px(26.0), row_h - px(space::XS)),
+            (indent + px(PLACE_GROUND_X), top + px(PLACE_GROUND_INSET)),
+            (x0 + width - indent - px(PLACE_GROUND_X), row_h - px(space::XS)),
         );
         ds::RowHighlight::new(false, self.hover == Some(Hit::Show(i, j)))
             .radius(radius::SM)
             .hover(ds::HoverFill::Faint(PLACE_HOVER))
             .paint(layer, ds, shade);
         let check = if self.read_only {
-            Rect::new((indent - px(10.0), mid), (0.0, 0.0))
+            Rect::new((indent - px(BRANCH_BEFORE), mid), (0.0, 0.0))
         } else {
             let state = if o.chosen { Check::On } else { Check::Off };
             ds::checkbox(
                 &mut Pen { layer, text, icons, ds },
-                (indent + px(6.0), mid),
+                (indent + px(CHECK_X), mid),
                 (state, true),
             )
         };
         let number = text.shape_line(&(o.line + 1).to_string(), code);
-        let lx = check.max_x() + px(10.0);
-        let gutter = px(40.0);
+        let lx = check.max_x() + px(NUMBER_GAP);
+        let gutter = px(NUMBER_GUTTER);
         let baseline = ds::optical_baseline(top, row_h, code);
         draw_text(
             layer,
-            (&number, (lx + gutter - number.width - px(10.0), baseline), p.text_muted),
+            (&number, (lx + gutter - number.width - px(NUMBER_GAP), baseline), p.text_muted),
         );
         let tx = lx + gutter;
         let right = if o.certainty == Certainty::Uncertain {
@@ -439,10 +469,12 @@ fn paint_line(
     let flat: String = replacement.split_whitespace().collect::<Vec<_>>().join(" ");
     let flat = ds::ellipsize(text, (&flat, font), (x + room - nx).max(0.0));
     let name = text.shape_line(&flat, font);
-    let pad = ds.px(2.0);
-    let mark =
-        Rect::new((nx - pad, top + ds.px(5.0)), (name.width + pad * 2.0, height - ds.px(10.0)));
-    layer.quad(Quad::filled(mark, p.accent.with_alpha(0.18)).rounded(ds.px(4.0)));
+    let pad = ds.px(MARK_PAD);
+    let mark = Rect::new(
+        (nx - pad, top + ds.px(MARK_INSET)),
+        (name.width + pad * 2.0, height - ds.px(MARK_INSET * 2.0)),
+    );
+    layer.quad(Quad::filled(mark, p.accent.with_alpha(MARK_FILL)).rounded(ds.px(MARK_RADIUS)));
     draw_text(layer, (&name, (nx, baseline), p.text));
     let ax = nx + name.width;
     let after = ds::ellipsize(text, (after, font), (x + room - ax).max(0.0));

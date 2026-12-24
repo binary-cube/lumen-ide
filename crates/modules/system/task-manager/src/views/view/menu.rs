@@ -22,6 +22,17 @@ use crate::views::layout::{ColumnId, PageLayout, Tool, present};
 
 /// The room kept after a menu row's label, before its note (logical pixels).
 const LABEL_END: f32 = 10.0;
+/// The popover (logical pixels): its least width, its inset above and below, a row's room
+/// besides its label and note, a row and a heading, between groups, a row's text start, a
+/// note's inset from the row's end.
+const POPOVER_LEAST_W: f32 = 200.0;
+const POPOVER_PAD: f32 = 6.0;
+const ROW_ROOM: f32 = 56.0;
+const ROW_H: f32 = 30.0;
+const HEADING_H: f32 = 26.0;
+const GROUP_GAP: f32 = 6.0;
+const ROW_TEXT_X: f32 = 14.0;
+const NOTE_RIGHT: f32 = 10.0;
 
 /// The sorting columns offered by "Sort by…".
 const SORTS: [Column; 7] = [
@@ -146,14 +157,14 @@ impl TaskManager {
         ((font, heading_font, note_font), (row_h, heading_h)): ((&Font, &Font, &Font), (f32, f32)),
     ) -> (f32, f32) {
         let px = |v: f32| ds.px(v);
-        let mut width = px(200.0);
-        let mut height = px(12.0);
+        let mut width = px(POPOVER_LEAST_W);
+        let mut height = px(POPOVER_PAD * 2.0);
         for &action in &self.menu {
             let (label, _, note) = self.menu_label(action, page);
             let heading = matches!(action, MenuAction::Heading(_));
             let f = if heading { heading_font } else { font };
             let note_w = note.map_or(0.0, |n| text.shape_line(n, note_font).width + px(space::MD));
-            width = width.max(text.shape_line(label, f).width + note_w + px(56.0));
+            width = width.max(text.shape_line(label, f).width + note_w + px(ROW_ROOM));
             height += if heading { heading_h } else { row_h };
         }
         (width, height)
@@ -169,7 +180,7 @@ impl TaskManager {
         let font = ds.ui_font(type_scale::FIELD);
         let heading_font = ds.ui_font(type_scale::SMALL).with_weight(Font::SEMIBOLD);
         let note_font = ds.ui_font(type_scale::SMALL);
-        let (row_h, heading_h) = (px(30.0), px(26.0));
+        let (row_h, heading_h) = (px(ROW_H), px(HEADING_H));
         let (width, height) = self.popover_size(
             pen.text,
             (page, ds),
@@ -177,7 +188,7 @@ impl TaskManager {
         );
         let bounds = page.bounds;
         let width = width.min(bounds.size.width - px(space::LG));
-        let gap = px(6.0);
+        let gap = px(GROUP_GAP);
         let x = (anchor.max_x() - width).clamp(
             bounds.min_x() + px(space::SM),
             (bounds.max_x() - width - px(space::SM)).max(bounds.min_x()),
@@ -189,7 +200,7 @@ impl TaskManager {
         ds::surface((layer, ds), rect, (Elevation::Medium, radius::MD));
         self.hits.push((rect, Hit::PopoverArea));
         let layer = pen.scene.push_layer(Some(rect));
-        let mut y = rect.min_y() + px(6.0);
+        let mut y = rect.min_y() + px(POPOVER_PAD);
         for i in 0..self.menu.len() {
             let action = self.menu[i];
             if let MenuAction::Heading(_) = action {
@@ -203,7 +214,7 @@ impl TaskManager {
                     layer,
                     (
                         &pen.text.shape_line(label, &heading_font),
-                        (rect.min_x() + px(14.0), base),
+                        (rect.min_x() + px(ROW_TEXT_X), base),
                         p.text_muted,
                     ),
                 );
@@ -217,7 +228,8 @@ impl TaskManager {
             let hit = Hit::Menu(action);
             self.hits.push((row, hit));
             let (label, checked, note) = self.menu_label(action, page);
-            let note_w = note.map_or(0.0, |n| pen.text.shape_line(n, &note_font).width + px(10.0));
+            let note_w =
+                note.map_or(0.0, |n| pen.text.shape_line(n, &note_font).width + px(LABEL_END));
             let spec = ds::CheckRowSpec::new(label, checked == Some(true), self.hover == Some(hit))
                 .active(self.menu_at == Some(i))
                 .untinted()
@@ -231,7 +243,7 @@ impl TaskManager {
                 super::table::right_text(
                     (layer, pen.text),
                     (note, &note_font, p.text_muted),
-                    (row.max_x() - px(10.0), nb),
+                    (row.max_x() - px(NOTE_RIGHT), nb),
                 );
             }
             y += row_h;

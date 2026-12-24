@@ -79,16 +79,23 @@ pub struct Metrics {
     pub status_min: f32,
 }
 
+/// The bar's metrics (logical pixels): a chevron, between parts, a divider's room, the
+/// status's least width.
+const CHEVRON: f32 = 16.0;
+const GAP: f32 = 2.0;
+const DIVIDER: f32 = 7.0;
+const STATUS_MIN: f32 = 64.0;
+
 impl Metrics {
     /// At `px` (logical → physical, rounded).
     pub fn new(px: impl Fn(f32) -> f32) -> Self {
         Self {
-            pad: px(8.0),
+            pad: px(ui_components::ds::space::SM),
             button: px(ui_components::ds::button_size::LARGE),
-            chevron: px(16.0),
-            gap: px(2.0),
-            divider: px(7.0),
-            status_min: px(64.0),
+            chevron: px(CHEVRON),
+            gap: px(GAP),
+            divider: px(DIVIDER),
+            status_min: px(STATUS_MIN),
         }
     }
 }

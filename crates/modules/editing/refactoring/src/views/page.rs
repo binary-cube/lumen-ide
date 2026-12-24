@@ -13,6 +13,20 @@ use crate::views::plan_list::PlanList;
 
 /// The list's height the page scrolls for (logical pixels): "every place" and a few rows.
 pub const MIN_LIST: f32 = 150.0;
+/// The previews' page (logical pixels), the same in each: the keys' footer, above the
+/// content, the column's width at most (a narrow page, a wide one: a table of parameters, a
+/// list of usages) and its room on both sides together; the title's row and the middle of
+/// what's on it (the badge, `esc`); a field's row; a note's line and the room it takes.
+pub const FOOTER_H: f32 = 40.0;
+pub const PAGE_TOP: f32 = 28.0;
+pub const NARROW_W: f32 = 860.0;
+pub const WIDE_W: f32 = 920.0;
+pub const PAGE_MARGINS: f32 = 48.0;
+pub const HEAD_H: f32 = 48.0;
+pub const HEAD_MID: f32 = 14.0;
+pub const FIELD_ROW_H: f32 = 46.0;
+pub const NOTE_H: f32 = 20.0;
+pub const NOTE_ROOM: f32 = 22.0;
 
 #[derive(Debug, Default)]
 pub struct PageScroll {

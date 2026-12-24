@@ -500,7 +500,8 @@ impl TaskManager {
         let scope: [&str; 2] = [&labels.scope[0], &labels.scope[1]];
         let grouping: Vec<&str> = self.grouping_labels();
         let pill = |text: &mut TextSystem, label: &str| {
-            (text.shape_line(label, &ds.ui_font(type_scale::SECONDARY)).width + ds.px(30.0)).round()
+            (text.shape_line(label, &ds.ui_font(type_scale::SECONDARY)).width + ds.px(LABEL_ROOM))
+                .round()
         };
         self.texts.tools = ToolWidths {
             scope: ds::segmented_width(text, ds, &scope),
@@ -524,6 +525,9 @@ impl TaskManager {
 }
 
 use std::sync::Arc;
+
+/// A chooser's label's room besides its text (logical pixels).
+const LABEL_ROOM: f32 = 30.0;
 
 /// What a pool's thread row adds: its kind, and while it works, its jobs.
 pub(super) fn pool_said(pool: &kernel::work::PoolStats) -> String {

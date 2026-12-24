@@ -37,6 +37,10 @@ use ui_kit::draw_text;
 
 use crate::outgoing::{Rows, Why};
 
+/// The header (logical pixels) and its switch's width.
+const HEADER_H: f32 = 44.0;
+const SWITCH_W: f32 = 36.0;
+
 /// The extension of the view (in the Remote tool window).
 pub const EXTENSION: &str = "view-remote-pending";
 
@@ -546,7 +550,7 @@ impl PendingList {
                 let label = tr!("remote.upload_selected", count = chosen);
                 right = self.header_button(pen, (Button::Chosen, label, false), (right, top, h));
             }
-            right -= px(8.0);
+            right -= px(space::SM);
         }
         // "Upload on save": the switch, its label before it.
         let small = ds.ui_font(type_scale::SECONDARY);
@@ -554,7 +558,7 @@ impl PendingList {
         let lit = self.hover == Some(Button::Switch);
         let mid = b.min_y() + header_h / 2.0;
         let on = state.with_shown(|s| *s.auto_upload.get());
-        let toggle = ds::switch((&mut *pen.layer, ds), (right - px(36.0), mid), (on, lit));
+        let toggle = ds::switch((&mut *pen.layer, ds), (right - px(SWITCH_W), mid), (on, lit));
         let label_x = toggle.min_x() - px(space::SM) - label.width;
         let label_base = ds::optical_baseline(b.min_y(), header_h, &small);
         let color = if lit { p.text } else { p.text_muted };
@@ -610,7 +614,7 @@ impl PendingList {
             return;
         };
         // The header: the title; on the right "Upload all", "Upload N files", the switch.
-        let header_h = px(44.0);
+        let header_h = px(HEADER_H);
         let head = Rect::new((b.min_x(), b.min_y()), (b.size.width, header_h));
         self.paint_pending_header(
             &mut Pen { layer, text: ctx.text, icons: ctx.icons, ds: &ds },

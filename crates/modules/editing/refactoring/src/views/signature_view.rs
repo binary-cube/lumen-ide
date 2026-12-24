@@ -24,6 +24,20 @@ use crate::views::param_fields::{NAME, ParamFields, ParamRow, VALUE};
 use crate::views::plan_list::{Places, PlanList};
 use ui_components::ds::Pen;
 
+use crate::views::page::HEAD_MID;
+
+/// The signature's line (of the text's color).
+const SIGNATURE_FILL: f32 = 0.035;
+/// The parameters' table (logical pixels): a row's buttons, a row and its field, the column
+/// headings' line and their nudge right, the room after the rows; a field's caret.
+const BUTTONS_W: f32 = 96.0;
+const PARAM_ROW_H: f32 = 36.0;
+const PARAM_FIELD_H: f32 = 30.0;
+const HEADINGS_H: f32 = 24.0;
+const HEADING_NUDGE: f32 = 2.0;
+const TABLE_END: f32 = 6.0;
+const CARET_W: f32 = 1.5;
+
 /// The extension of the view's virtual tab.
 pub const EXTENSION: &str = "view-signature";
 
@@ -371,13 +385,13 @@ impl SignatureView {
         ds::Badge::new(&name).tone(Tone::Accent).paint(
             &mut Pen { layer, text, icons, ds },
             bx,
-            y + px(14.0),
+            y + px(HEAD_MID),
         );
         let hovered = self.hover == Some(Hit::Close);
         let cap = ds::keycap(
             &mut Pen { layer, text, icons, ds },
             ("esc", hovered),
-            (x0 + page.width, y + px(14.0)),
+            (x0 + page.width, y + px(HEAD_MID)),
         );
         self.hits.push((cap, Hit::Close));
     }
@@ -391,7 +405,7 @@ impl SignatureView {
         let button_w = ds::primary_width(text, ds, &[&t("refactor.apply")]);
         let line = Rect::new((x0, y), (width - button_w - px(space::MD), px(ds::BUTTON_H)));
         layer.quad(
-            Quad::filled(line, p.text.with_alpha(0.035))
+            Quad::filled(line, p.text.with_alpha(SIGNATURE_FILL))
                 .rounded(px(radius::MD))
                 .bordered(ds.line(), p.border),
         );
@@ -423,8 +437,8 @@ impl SignatureView {
         let p = ds.palette;
         let px = |v: f32| ds.px(v);
         let Page { x0, ref small, .. } = *page;
-        let buttons_w = px(96.0);
-        let gap = px(8.0);
+        let buttons_w = px(BUTTONS_W);
+        let gap = px(space::SM);
         let cols_w = page.width - buttons_w;
         let widths = [0.28, 0.24, 0.24, 0.24].map(|f: f32| (cols_w * f - gap).floor());
         let labels = [
@@ -433,19 +447,29 @@ impl SignatureView {
             t("refactor.param_default"),
             t("refactor.param_value"),
         ];
-        let mut table =
-            Table { x0, cols_w, gap, widths, top: y, row_h: px(36.0), field_h: px(30.0) };
+        let mut table = Table {
+            x0,
+            cols_w,
+            gap,
+            widths,
+            top: y,
+            row_h: px(PARAM_ROW_H),
+            field_h: px(PARAM_FIELD_H),
+        };
         for (c, label) in labels.iter().enumerate() {
             let shaped = text.shape_line(label, small);
-            draw_text(layer, (&shaped, (table.col_x(c) + px(2.0), y + small.size), p.text_muted));
+            draw_text(
+                layer,
+                (&shaped, (table.col_x(c) + px(HEADING_NUDGE), y + small.size), p.text_muted),
+            );
         }
-        y += px(24.0);
+        y += px(HEADINGS_H);
         table.top = y;
         let names: Vec<String> = self.rows.iter().map(|r| r.new.param().name.clone()).collect();
         for i in 0..self.rows.len() {
             self.paint_param_row(Pen { layer, text, icons, ds }, (page, &table), (&names, i));
         }
-        y += self.rows.len() as f32 * table.row_h + px(6.0);
+        y += self.rows.len() as f32 * table.row_h + px(TABLE_END);
         // + Add parameter
         let add_label = t("refactor.param_add");
         let add = ButtonSpec::new(ButtonKind::Ghost)
@@ -458,7 +482,7 @@ impl SignatureView {
         let add_rect = Rect::new((x0, y), (add_w, add_h));
         ds::button(&mut Pen { layer, text, icons: page.icons, ds }, add_rect, add);
         self.hits.push((add_rect, Hit::Add));
-        y + px(36.0)
+        y + px(PARAM_ROW_H)
     }
 
     /// Parameter `i`'s row: its fields (an existing one's value a dash: the calls keep their
@@ -484,8 +508,8 @@ impl SignatureView {
             caret: p.caret,
             radius: px(radius::SM),
             border_width: ds.line(),
-            padding: px(8.0),
-            caret_width: px(1.5).max(1.0),
+            padding: px(space::SM),
+            caret_width: px(CARET_W).max(1.0),
             lead: 0.0,
             trail: 0.0,
         };

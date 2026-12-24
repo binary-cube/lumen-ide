@@ -4,6 +4,37 @@ use super::*;
 use ui_components::ds::space;
 use ui_components::ds::type_scale;
 
+/// The columns' table (logical pixels): its heads (their line nudged right, the room they
+/// take), a column's field, a tick's cell and its column, a remove button's width; a column's
+/// details (stored's chooser, its place after the type).
+const HEADS_H: f32 = 20.0;
+const HEAD_NUDGE: f32 = 2.0;
+const HEADS_ROOM: f32 = 26.0;
+const COLUMN_FIELD_H: f32 = 30.0;
+const TICK_H: f32 = 24.0;
+const TICK_W: f32 = 40.0;
+const REMOVE_W: f32 = 30.0;
+const STORED_W: f32 = 84.0;
+const STORED_X: f32 = 28.0;
+/// The keys (logical pixels): "add" (its lead, the room it takes), a key's field and the room
+/// its arrow takes, between a key alone's three fields.
+const ADD_KEY_LEAD: f32 = 6.0;
+const ADD_KEY_ROOM: f32 = 36.0;
+const KEY_FIELD_H: f32 = 30.0;
+const KEY_ARROW_ROOM: f32 = 28.0;
+const KEY_GAP: f32 = 32.0;
+/// The indexes (logical pixels): the room after them, a column's text start, the room kept for
+/// its order and its hit, its order's place, a name's least room; an order's arrow (its icon,
+/// its place).
+const INDEX_FOOT: f32 = 14.0;
+const INDEX_TEXT_X: f32 = 28.0;
+const INDEX_ORDER_ROOM: f32 = 160.0;
+const INDEX_HIT_ROOM: f32 = 140.0;
+const ORDER_X: f32 = 150.0;
+const NAME_LEAST: f32 = 40.0;
+const ARROW_ICON: f32 = 14.0;
+const ARROW_X: f32 = 7.0;
+
 impl SchemaView {
     /// A new table: its name, its columns as rows, the chosen column's details, its keys.
     pub(super) fn paint_create(
@@ -22,7 +53,7 @@ impl SchemaView {
         let half = ((width - px(space::LG)) / 2.0).floor();
         self.group(pen, (Text::TableName, (x0, *y, half)), (&t("schema.table_name"), ""));
         if sqlite {
-            let mid = *y + px(22.0) + px(FIELD_H) / 2.0;
+            let mid = *y + px(FIELD_TOP) + px(FIELD_H) / 2.0;
             self.tick_box(
                 pen,
                 (Tick::WithoutRowid, &t("schema.without_rowid")),
@@ -36,14 +67,14 @@ impl SchemaView {
         *y += px(TITLE_H);
         let grid = ColumnGrid::of((x0, width), ds);
         self.paint_column_heads(pen, &grid, *y);
-        *y += px(26.0);
+        *y += px(HEADS_ROOM);
         for i in 0..count {
             if !self.paint_column_row(pen, (i, &grid), (x0, width, *y)) {
                 break;
             }
             *y += px(ROW_H);
         }
-        *y += px(12.0);
+        *y += px(space::MD);
         self.paint_column_details(pen, (x0, width, count), y);
         self.paint_keys(pen, (x0, width, keys), y);
     }
@@ -64,20 +95,27 @@ impl SchemaView {
             let shaped = pen.text.shape_line(&label.to_uppercase(), &head);
             draw_text(
                 pen.layer,
-                (&shaped, (x + px(2.0), ds::optical_baseline(y, px(20.0), &head)), p.text_muted),
+                (
+                    &shaped,
+                    (x + px(HEAD_NUDGE), ds::optical_baseline(y, px(HEADS_H), &head)),
+                    p.text_muted,
+                ),
             );
         }
         let spelled = TICK_TIPS.map(t);
         for (i, label) in ["NN", "PK", "AI", "UQ"].iter().enumerate() {
             let shaped = pen.text.shape_line(label, &head);
             let cx = ticks_x + i as f32 * tick_w + tick_w / 2.0;
-            let cell = Rect::new((ticks_x + i as f32 * tick_w, y), (tick_w, px(20.0)));
+            let cell = Rect::new((ticks_x + i as f32 * tick_w, y), (tick_w, px(HEADS_H)));
             self.tips.push((cell, spelled[i].clone()));
             draw_text(
                 pen.layer,
                 (
                     &shaped,
-                    ((cx - shaped.width / 2.0).round(), ds::optical_baseline(y, px(20.0), &head)),
+                    (
+                        (cx - shaped.width / 2.0).round(),
+                        ds::optical_baseline(y, px(HEADS_H), &head),
+                    ),
                     p.text_muted,
                 ),
             );
@@ -96,7 +134,7 @@ impl SchemaView {
         let px = |v: f32| ds.px(v);
         let (cols, ticks_x, tick_w) = (grid.cols, grid.ticks_x, grid.tick_w);
         let (name_w, type_w, default_w) = (grid.name_w, grid.type_w, grid.default_w);
-        let field_h = px(30.0);
+        let field_h = px(COLUMN_FIELD_H);
         let spelled = TICK_TIPS.map(t);
         let row = Rect::new((x0 - px(space::SM), y), (width + px(space::LG), px(ROW_H)));
         let chosen = self.selected == i;
@@ -127,7 +165,7 @@ impl SchemaView {
                 self.tick_box(pen, (tick, ""), (((cx - px(space::SM)).round(), mid), on));
                 let cell = Rect::new(
                     (ticks_x + j as f32 * tick_w, mid - px(space::MD)),
-                    (tick_w, px(24.0)),
+                    (tick_w, px(TICK_H)),
                 );
                 self.tips.push((cell, spelled[j].clone()));
             }
@@ -155,7 +193,7 @@ impl SchemaView {
             .and_then(|f| f.columns.get(i))
             .map(|c| c.name.text().trim().to_owned())
             .unwrap_or_default();
-        let third = ((width - px(32.0)) / 3.0).floor();
+        let third = ((width - px(space::LG * 2.0)) / 3.0).floor();
         let label = |key: &str| {
             if name.is_empty() { t(key) } else { format!("{} · {name}", t(key)) }
         };
@@ -172,8 +210,8 @@ impl SchemaView {
         let gx = x0 + 2.0 * (third + px(space::LG));
         let stored = self.form.as_ref().and_then(|f| f.columns.get(i)).is_some_and(|c| c.stored);
         self.label(pen, (gx, *y), &t("schema.column_generated"));
-        let stored_w = px(84.0);
-        let r = Rect::new((gx, *y + px(22.0)), (third - stored_w, px(FIELD_H)));
+        let stored_w = px(STORED_W);
+        let r = Rect::new((gx, *y + px(FIELD_TOP)), (third - stored_w, px(FIELD_H)));
         self.input(pen, (Text::Generated(i), r), (&t("schema.optional"), false));
         let mid = r.min_y() + r.size.height / 2.0;
         self.tick_box(
@@ -206,10 +244,11 @@ impl SchemaView {
             .tone(Tone::Accent)
             .hovered(self.hover == Some(Hit::AddKey));
         let h = px(button_size::LARGE);
-        let r = Rect::new((x0 - px(6.0), *y), (ds::button_width((pen.text, ds), &spec, h), h));
+        let r =
+            Rect::new((x0 - px(ADD_KEY_LEAD), *y), (ds::button_width((pen.text, ds), &spec, h), h));
         ds::button(&mut Pen { layer: pen.layer, text: pen.text, icons: pen.icons, ds }, r, spec);
         self.hits.push((r, Hit::AddKey));
-        *y += px(36.0);
+        *y += px(ADD_KEY_ROOM);
     }
 
     /// A foreign key's row: its columns → the table and its columns, the actions (× to
@@ -233,10 +272,10 @@ impl SchemaView {
             return;
         }
         // One line: columns → table (columns), on delete, on update, ×.
-        let h = px(30.0);
+        let h = px(KEY_FIELD_H);
         let fy = *y + (px(ROW_H) - h) / 2.0;
-        let remove_w = px(30.0);
-        let flex = width - remove_w - px(space::XL) - 3.0 * px(8.0) - px(28.0);
+        let remove_w = px(REMOVE_W);
+        let flex = width - remove_w - px(space::XL) - 3.0 * px(space::SM) - px(KEY_ARROW_ROOM);
         let w = [0.22, 0.2, 0.2, 0.19, 0.19].map(|s: f32| (flex * s).floor());
         let mut x = x0;
         self.dropdown(
@@ -246,7 +285,7 @@ impl SchemaView {
         );
         x += w[0];
         self.arrow(pen, (x, fy), h);
-        x += px(28.0);
+        x += px(KEY_ARROW_ROOM);
         self.dropdown(
             pen,
             (Choice::KeyTarget(k), Rect::new((x, fy), (w[1], h))),
@@ -264,7 +303,7 @@ impl SchemaView {
         x += w[3] + px(space::SM);
         let upd = format!("{} {on_update}", t("schema.on_update_short"));
         self.dropdown(pen, (Choice::OnUpdate(k), Rect::new((x, fy), (w[4], h))), (&upd, ""));
-        let at = (x0 + width - px(28.0), *y + px(ROW_H) / 2.0);
+        let at = (x0 + width - px(KEY_ARROW_ROOM), *y + px(ROW_H) / 2.0);
         let r = ds::square_button(pen.ds, at, ds::button_size::MEDIUM);
         self.icon_button(pen, ("x", r), (Hit::RemoveKey(k), t("schema.tip_remove_key")));
         *y += px(ROW_H) + px(space::SM);
@@ -285,12 +324,12 @@ impl SchemaView {
         ((x0, width), y): ((f32, f32), &mut f32),
     ) {
         let px = |v: f32| pen.ds.px(v);
-        let third = ((width - px(64.0)) / 3.0).floor();
+        let third = ((width - px(KEY_GAP * 2.0)) / 3.0).floor();
         let h = px(FIELD_H);
         self.label(pen, (x0, *y), &t("schema.key_columns"));
-        self.label(pen, (x0 + third + px(32.0), *y), &t("schema.key_table"));
-        self.label(pen, (x0 + 2.0 * (third + px(32.0)), *y), &t("schema.key_references"));
-        let fy = *y + px(22.0);
+        self.label(pen, (x0 + third + px(KEY_GAP), *y), &t("schema.key_table"));
+        self.label(pen, (x0 + 2.0 * (third + px(KEY_GAP)), *y), &t("schema.key_references"));
+        let fy = *y + px(FIELD_TOP);
         self.dropdown(
             pen,
             (Choice::KeyColumns(k), Rect::new((x0, fy), (third, h))),
@@ -299,19 +338,22 @@ impl SchemaView {
         self.arrow(pen, (x0 + third, fy), h);
         self.dropdown(
             pen,
-            (Choice::KeyTarget(k), Rect::new((x0 + third + px(32.0), fy), (third, h))),
+            (Choice::KeyTarget(k), Rect::new((x0 + third + px(KEY_GAP), fy), (third, h))),
             (target, &t("schema.choose")),
         );
         self.dropdown(
             pen,
-            (Choice::KeyReferences(k), Rect::new((x0 + 2.0 * (third + px(32.0)), fy), (third, h))),
+            (
+                Choice::KeyReferences(k),
+                Rect::new((x0 + 2.0 * (third + px(KEY_GAP)), fy), (third, h)),
+            ),
             (references, &t("schema.choose")),
         );
         *y += px(GROUP_H);
         let half = ((width - px(space::LG)) / 2.0).floor();
         self.label(pen, (x0, *y), &t("schema.on_delete"));
         self.label(pen, (x0 + half + px(space::LG), *y), &t("schema.on_update"));
-        let fy = *y + px(22.0);
+        let fy = *y + px(FIELD_TOP);
         self.dropdown(pen, (Choice::OnDelete(k), Rect::new((x0, fy), (half, h))), (on_delete, ""));
         self.dropdown(
             pen,
@@ -335,7 +377,7 @@ impl SchemaView {
         let chosen = form.index_columns.clone();
         let half = ((width - px(space::LG)) / 2.0).floor();
         self.group(pen, (Text::IndexName, (x0, *y, half)), (&t("schema.index_name"), ""));
-        let mid = *y + px(22.0) + px(FIELD_H) / 2.0;
+        let mid = *y + px(FIELD_TOP) + px(FIELD_H) / 2.0;
         self.tick_box(
             pen,
             (Tick::IndexUnique, &t("schema.unique")),
@@ -358,7 +400,7 @@ impl SchemaView {
             self.paint_index_column(pen, (name, &chosen, (cx, cy)), (cell_w, &font));
         }
         *y += per_list as f32 * px(LIST_H);
-        *y += px(14.0);
+        *y += px(INDEX_FOOT);
         self.group(
             pen,
             (Text::Where, (x0, *y, width)),
@@ -392,19 +434,21 @@ impl SchemaView {
             .hovered(hovered)
             .paint(&mut Pen { layer: pen.layer, text: pen.text, icons: pen.icons, ds }, (cx, mid));
         let order_right = cx + cell_w;
-        let room = cell_w - px(28.0) - px(160.0);
-        let shown = ds::ellipsize(pen.text, (name, font), room.max(px(40.0)));
+        let room = cell_w - px(INDEX_TEXT_X) - px(INDEX_ORDER_ROOM);
+        let shown = ds::ellipsize(pen.text, (name, font), room.max(px(NAME_LEAST)));
         let shaped = pen.text.shape_line(&shown, font);
         draw_text(
             pen.layer,
             (
                 &shaped,
-                (cx + px(28.0), ds::optical_baseline(r.min_y(), r.size.height, font)),
+                (cx + px(INDEX_TEXT_X), ds::optical_baseline(r.min_y(), r.size.height, font)),
                 p.text,
             ),
         );
-        self.hits
-            .push((Rect::new((r.min_x(), r.min_y()), (cell_w - px(140.0), r.size.height)), hit));
+        self.hits.push((
+            Rect::new((r.min_x(), r.min_y()), (cell_w - px(INDEX_HIT_ROOM), r.size.height)),
+            hit,
+        ));
         if let Some(at) = place {
             // Its place in the index, and its order (a click flips it).
             let number = format!("{}", at + 1);
@@ -416,7 +460,7 @@ impl SchemaView {
                 .centered()
                 .paint(
                     &mut Pen { layer: pen.layer, text: pen.text, icons: pen.icons, ds },
-                    order_right - px(150.0),
+                    order_right - px(ORDER_X),
                     mid,
                 );
             let desc = chosen[at].1;
@@ -445,8 +489,9 @@ impl SchemaView {
     pub(super) fn arrow(&self, pen: &mut Pen<'_, '_>, (x, top): (f32, f32), h: f32) {
         let ds = pen.ds;
         if let Some(id) = pen.icons.id("arrow-right") {
-            let s = ds.px(14.0);
-            let at = Rect::new(((x + ds.px(7.0)).round(), (top + (h - s) / 2.0).round()), (s, s));
+            let s = ds.px(ARROW_ICON);
+            let at =
+                Rect::new(((x + ds.px(ARROW_X)).round(), (top + (h - s) / 2.0).round()), (s, s));
             ui_kit::draw_icon((pen.layer, pen.icons), (id, at, ds.palette.text_muted));
         }
     }
@@ -495,13 +540,13 @@ impl SchemaView {
             .as_ref()
             .and_then(|f| f.columns.first())
             .map_or((false, false), |c| (c.not_null, c.stored));
-        let mid = *y + px(22.0) + px(FIELD_H) / 2.0;
+        let mid = *y + px(FIELD_TOP) + px(FIELD_H) / 2.0;
         let right =
             self.tick_box(pen, (Tick::NotNull(0), &t("schema.not_null")), ((x1, mid), not_null));
         self.tick_box(
             pen,
             (Tick::Stored(0), &t("schema.stored")),
-            ((right + px(28.0), mid), stored),
+            ((right + px(STORED_X), mid), stored),
         );
         *y += px(GROUP_H);
     }
@@ -520,8 +565,8 @@ struct ColumnGrid {
 impl ColumnGrid {
     fn of((x0, width): (f32, f32), ds: &ds::Ctx<'_>) -> Self {
         let px = |v: f32| ds.px(v);
-        let tick_w = px(40.0);
-        let remove_w = px(30.0);
+        let tick_w = px(TICK_W);
+        let remove_w = px(REMOVE_W);
         let fixed = 4.0 * tick_w + remove_w + px(space::XL);
         let flex = width - fixed;
         let (name_w, type_w, default_w) =

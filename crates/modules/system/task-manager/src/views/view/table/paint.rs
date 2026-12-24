@@ -6,6 +6,55 @@ use ui_components::ds::ScenePen;
 use ui_components::ds::space;
 use ui_components::ds::type_scale;
 
+/// The paused band over the table (logical pixels): its height, "Resume" at most this wide and
+/// its inset, the band's text inset; its ground (of the warning color).
+const PAUSED_BAND_H: f32 = 30.0;
+const RESUME_MAX_W: f32 = 110.0;
+const RESUME_INSET: f32 = 3.0;
+const BAND_TEXT_PAD: f32 = 10.0;
+const PAUSED_FILL: f32 = 0.10;
+/// The table's ground (of the text's color).
+const TABLE_FILL: f32 = 0.025;
+/// The keyboard's ring, inset in its row; a group's chevron (logical pixels).
+const CURSOR_INSET: f32 = 1.5;
+const CHEVRON: f32 = 12.0;
+/// A group's header (logical pixels): the room its name keeps from the row's end (not in a
+/// table), its text after the chevron.
+const NAME_END_ROOM: f32 = 90.0;
+const HEADER_TEXT_X: f32 = 18.0;
+/// Nothing listed (logical pixels): its middle at most this far down, its text's band above
+/// it and its height, its button below it and its height.
+const EMPTY_MID_MAX: f32 = 120.0;
+const EMPTY_UP: f32 = 30.0;
+const EMPTY_H: f32 = 40.0;
+const EMPTY_BUTTON_DOWN: f32 = 14.0;
+const EMPTY_BUTTON_H: f32 = 30.0;
+/// A cell's bar of its share (above the row's bottom, its height), a trend's inset in its row
+/// (logical pixels).
+const TRACK_UP: f32 = 6.0;
+const TRACK_H: f32 = 2.0;
+const TREND_INSET: f32 = 7.0;
+/// A row's texts (logical pixels): between a name and what follows it, the second line's top
+/// and the room it leaves, the first line in two lines' mode.
+const NAME_GAP: f32 = 10.0;
+const SECOND_LINE_TOP: f32 = 22.0;
+const SECOND_LINE_ROOM: f32 = 26.0;
+const FIRST_LINE_H: f32 = 26.0;
+/// A part's icon and its place; a process's tree guide and its text; an operation's place and
+/// its icon, between its state and its detail, the detail and the progress shown only with
+/// this much room (logical pixels).
+const PART_ICON: f32 = 14.0;
+const PART_ICON_X: f32 = 18.0;
+const GUIDE_X: f32 = 14.0;
+const PROCESS_X: f32 = 44.0;
+const OPERATION_X: f32 = 26.0;
+const OPERATION_ICON: f32 = 13.0;
+const STATE_GAP: f32 = 14.0;
+const DETAIL_LEAST: f32 = 60.0;
+const PROGRESS_LEAST: f32 = 40.0;
+/// An operation that's settled: its icon, quieter (of its color).
+const SETTLED_ICON: f32 = 0.7;
+
 impl TaskManager {
     pub(in crate::views::view) fn paint_table(
         &mut self,
@@ -19,23 +68,25 @@ impl TaskManager {
         let mut rows = page.rows;
         // Paused: a thin band over the rows, with "Resume".
         if self.paused() {
-            let band_h = px(30.0);
+            let band_h = px(PAUSED_BAND_H);
             let band = Rect::new((rows.min_x(), rows.min_y()), (rows.size.width, band_h));
             let layer = pen.scene.push_layer(Some(band));
-            layer.quad(Quad::filled(band, p.warning.with_alpha(0.10)).rounded(px(radius::SM)));
+            layer.quad(
+                Quad::filled(band, p.warning.with_alpha(PAUSED_FILL)).rounded(px(radius::SM)),
+            );
             let font = ds.ui_font(type_scale::SECONDARY);
             let resume_w =
-                ds::primary_width(pen.text, ds, &[&self.texts.labels.resume]).min(px(110.0));
+                ds::primary_width(pen.text, ds, &[&self.texts.labels.resume]).min(px(RESUME_MAX_W));
             let button = Rect::new(
-                (band.max_x() - resume_w - px(space::XS), band.min_y() + px(3.0)),
-                (resume_w, band_h - px(6.0)),
+                (band.max_x() - resume_w - px(space::XS), band.min_y() + px(RESUME_INSET)),
+                (resume_w, band_h - px(RESUME_INSET * 2.0)),
             );
             let base = ds::optical_baseline(band.min_y(), band_h, &font);
-            let room = (button.min_x() - band.min_x() - px(20.0)).max(0.0);
+            let room = (button.min_x() - band.min_x() - px(BAND_TEXT_PAD * 2.0)).max(0.0);
             ds::draw_ellipsized(
                 (layer, pen.text),
                 (&self.texts.labels.paused, &font, p.text),
-                ((band.min_x() + px(10.0), base), room),
+                ((band.min_x() + px(BAND_TEXT_PAD), base), room),
             );
             let hovered = self.hover == Some(Hit::Resume);
             ds::secondary_button(
@@ -52,7 +103,7 @@ impl TaskManager {
         // The table's surface: rounded as the cards around it, without an edge.
         if let Some(table) = page.table {
             let layer = pen.scene.push_layer(Some(table));
-            layer.quad(Quad::filled(table, p.text.with_alpha(0.025)).rounded(px(radius::MD)));
+            layer.quad(Quad::filled(table, p.text.with_alpha(TABLE_FILL)).rounded(px(radius::MD)));
         }
         if let Some(header) = page.header {
             self.paint_header(pen, page, header);
@@ -95,7 +146,7 @@ impl TaskManager {
                 item: i,
             };
             if cursor == Some(i) {
-                self.cursor_rect = inset(area.rect, px(1.5)).intersect(&rows);
+                self.cursor_rect = inset(area.rect, px(CURSOR_INSET)).intersect(&rows);
             }
             // Every second row tinted and the lines between its columns, as every table's
             // (a group's header and an operation span the row: neither).
@@ -110,7 +161,7 @@ impl TaskManager {
                 Item::Group { key, title, cpu_text, memory_text, running, open, .. } => {
                     let hit = Hit::Group(*key);
                     let lit = self.hover == Some(hit);
-                    let r = inset(area.rect, px(1.5));
+                    let r = inset(area.rect, px(CURSOR_INSET));
                     tree::highlight(
                         layer,
                         r,
@@ -121,10 +172,10 @@ impl TaskManager {
                         ds::RowHighlight::new(false, false).radius(radius::SM).keyed(true).paint(
                             layer,
                             ds,
-                            inset(area.rect, px(1.0)),
+                            inset(area.rect, px(ROW_INSET)),
                         );
                     }
-                    let s = px(12.0);
+                    let s = px(CHEVRON);
                     let x = area.rect.min_x() + px(space::SM);
                     let at = Rect::new((x, top + (row_h - s) / 2.0), (s, s));
                     tree::chevron((layer, icons), at, (*open, p.text_muted));
@@ -135,9 +186,9 @@ impl TaskManager {
                             .columns
                             .get(ColumnId::Name)
                             .map_or(area.rect.max_x(), |(x, w)| x + w),
-                        _ => area.rect.max_x() - px(90.0),
+                        _ => area.rect.max_x() - px(NAME_END_ROOM),
                     };
-                    let tx = x + px(18.0);
+                    let tx = x + px(HEADER_TEXT_X);
                     ds::draw_ellipsized(
                         (layer, pen.text),
                         (title, &font, p.text),
@@ -233,13 +284,13 @@ impl TaskManager {
                 let x = (rows.min_x() + (rows.size.width - w) / 2.0).round();
                 ds::loader(
                     &mut Pen { layer, text: pen.text, icons, ds },
-                    (x, rows.min_y() + (rows.size.height / 2.0).min(px(120.0))),
+                    (x, rows.min_y() + (rows.size.height / 2.0).min(px(EMPTY_MID_MAX))),
                     &loader,
                 );
             } else {
-                let mid = rows.min_y() + (rows.size.height / 2.0).min(px(120.0));
+                let mid = rows.min_y() + (rows.size.height / 2.0).min(px(EMPTY_MID_MAX));
                 let message =
-                    Rect::new((rows.min_x(), mid - px(30.0)), (rows.size.width, px(40.0)));
+                    Rect::new((rows.min_x(), mid - px(EMPTY_UP)), (rows.size.width, px(EMPTY_H)));
                 ds::empty_state(
                     &mut Pen { layer, text: pen.text, icons, ds },
                     message,
@@ -247,8 +298,11 @@ impl TaskManager {
                 );
                 let w = ds::primary_width(pen.text, ds, &[&self.texts.labels.clear_filter]);
                 let button = Rect::new(
-                    ((rows.min_x() + (rows.size.width - w) / 2.0).round(), mid + px(14.0)),
-                    (w, px(30.0)),
+                    (
+                        (rows.min_x() + (rows.size.width - w) / 2.0).round(),
+                        mid + px(EMPTY_BUTTON_DOWN),
+                    ),
+                    (w, px(EMPTY_BUTTON_H)),
                 );
                 let hovered = self.hover == Some(Hit::ClearFilter);
                 ds::secondary_button(
@@ -378,7 +432,7 @@ impl TaskManager {
             ColumnId::Cpu => {
                 // A fine bar under the number: its share of the busiest.
                 if (line.threads > 0 || !line.processes.is_empty()) && line.cpu > 0.0 {
-                    let track = Rect::new((x, top + row_h - px(6.0)), (w, px(2.0)));
+                    let track = Rect::new((x, top + row_h - px(TRACK_UP)), (w, px(TRACK_H)));
                     cpu_bar(line.cpu / part.highest, p)
                         .fill_alpha(PART_CPU_ALPHA)
                         .track_alpha(TRACK_ALPHA)
@@ -427,7 +481,7 @@ impl TaskManager {
             return;
         };
         let (top, row_h) = (area.rect.min_y(), area.rect.size.height);
-        let rect = Rect::new((x, top + px(7.0)), (w, row_h - px(14.0)));
+        let rect = Rect::new((x, top + px(TREND_INSET)), (w, row_h - px(TREND_INSET * 2.0)));
         let key = part.generation.wrapping_mul(0x9E37_79B9_7F4A_7C15)
             ^ ((area.item as u64) << 40)
             ^ model.stamp.0
@@ -470,7 +524,7 @@ impl TaskManager {
                 p.text,
             ),
         );
-        let room = (right - mw - px(10.0) - name_x).max(0.0);
+        let room = (right - mw - px(NAME_GAP) - name_x).max(0.0);
         let (w, cut) = ds::draw_ellipsized(
             (pen.layer, pen.text),
             (&part.line.name, &font, p.text),
@@ -481,7 +535,11 @@ impl TaskManager {
         }
         if page.list_mode == ListMode::TwoLines && !part.others.is_empty() {
             let small = ds.ui_font(type_scale::LABEL);
-            let b = ds::optical_baseline(top + px(22.0), row_h - px(26.0), &small);
+            let b = ds::optical_baseline(
+                top + px(SECOND_LINE_TOP),
+                row_h - px(SECOND_LINE_ROOM),
+                &small,
+            );
             ds::draw_ellipsized(
                 (pen.layer, pen.text),
                 (part.others, &small, p.text_muted),
@@ -510,15 +568,16 @@ impl TaskManager {
         let x0 = area.rect.min_x() + px(space::SM);
         // Its chevron (when it started programs), its group's icon, its name.
         let has_programs = !line.processes.is_empty();
-        let chevron = Rect::new((x0, top + (row_h - px(space::MD)) / 2.0), (px(12.0), px(12.0)));
+        let chevron =
+            Rect::new((x0, top + (row_h - px(space::MD)) / 2.0), (px(CHEVRON), px(CHEVRON)));
         if has_programs {
             let open = self.state().expanded.contains(&line.key);
             tree::chevron((pen.layer, pen.icons), chevron, (open, p.text_muted));
         }
-        let icon = px(14.0);
-        let icon_x = x0 + px(18.0);
+        let icon = px(PART_ICON);
+        let icon_x = x0 + px(PART_ICON_X);
         let first_line = match page.list_mode {
-            ListMode::TwoLines => px(26.0),
+            ListMode::TwoLines => px(FIRST_LINE_H),
             _ => row_h,
         };
         if let Some(id) = pen.icons.id(group_icon(line.group)) {
@@ -565,9 +624,9 @@ impl TaskManager {
         self.row_background((pen.layer, ds), area, false);
         self.push_row_hit(area, Hit::Row(area.item));
         // A guide from its part.
-        let gx = area.rect.min_x() + px(14.0);
+        let gx = area.rect.min_x() + px(GUIDE_X);
         tree::guides(pen.layer, (0..1, |_| gx), ((top, row_h), ds.line(), p.indent_guide));
-        let x = area.rect.min_x() + px(44.0);
+        let x = area.rect.min_x() + px(PROCESS_X);
         let font = ds.code_font(-1.5);
         let base = ds::optical_baseline(top, row_h, &font);
         let mono = ds.code_font(-1.0);
@@ -586,7 +645,8 @@ impl TaskManager {
                     let value = match column {
                         ColumnId::Cpu => {
                             if cpu > 0.0 {
-                                let track = Rect::new((cx, top + row_h - px(6.0)), (w, px(2.0)));
+                                let track =
+                                    Rect::new((cx, top + row_h - px(TRACK_UP)), (w, px(TRACK_H)));
                                 cpu_bar(cpu / highest, p)
                                     .fill_alpha(PROCESS_CPU_ALPHA)
                                     .fill_only()
@@ -608,7 +668,7 @@ impl TaskManager {
                 ds::draw_ellipsized(
                     (pen.layer, pen.text),
                     (&texts.name, &font, muted),
-                    ((x, base), (right - w - px(10.0) - x).max(0.0)),
+                    ((x, base), (right - w - px(NAME_GAP) - x).max(0.0)),
                 );
             }
         }
@@ -638,13 +698,13 @@ impl TaskManager {
             Some(Outcome::Failed(_)) => p.danger,
             Some(Outcome::Stopped) => p.warning,
         };
-        let x0 = area.rect.min_x() + px(26.0);
-        let s = px(13.0);
+        let x0 = area.rect.min_x() + px(OPERATION_X);
+        let s = px(OPERATION_ICON);
         if let Some(id) = pen.icons.id(kind_icon(a.kind)) {
             let at = Rect::new((x0, top + (row_h - s) / 2.0), (s, s));
             ui_kit::draw_icon(
                 (pen.layer, pen.icons),
-                (id, at, if a.running() { color } else { color.with_alpha(0.7) }),
+                (id, at, if a.running() { color } else { color.with_alpha(SETTLED_ICON) }),
             );
         }
         let right = area.rect.max_x() - px(EDGE);
@@ -668,31 +728,22 @@ impl TaskManager {
         );
         // Its kind and how much, after the subject when there's room.
         let small = ds.ui_font(type_scale::LABEL);
-        let detail_x = name_x + w + px(10.0);
-        let room = right - state_w - px(14.0) - detail_x;
-        if room > px(60.0) {
+        let detail_x = name_x + w + px(NAME_GAP);
+        let room = right - state_w - px(STATE_GAP) - detail_x;
+        if room > px(DETAIL_LEAST) {
             let b = ds::optical_baseline(top, row_h, &small);
-            let (kw, _) = ds::draw_ellipsized(
-                (pen.layer, pen.text),
-                (&operation.kind, &small, p.text_muted),
-                ((detail_x, b), room),
-            );
-            let px_ = detail_x + kw + px(space::SM);
-            if right - state_w - px(14.0) - px_ > px(40.0) {
-                ds::draw_ellipsized(
-                    (pen.layer, pen.text),
-                    (&operation.progress, &small, p.text_muted),
-                    ((px_, b), right - state_w - px(14.0) - px_),
-                );
-            }
+            let end = right - state_w - px(STATE_GAP);
+            paint_kind_and_progress(pen, operation, ((detail_x, b), end));
         }
         let fraction = match (outcome, a.total) {
             (Some(Outcome::Done), _) => 1.0,
             (_, Some(total)) if total > 0 => (a.done as f32 / total as f32).clamp(0.0, 1.0),
             _ => 0.0,
         };
-        let track =
-            Rect::new((name_x, top + row_h - px(space::XS)), ((right - name_x).max(0.0), px(2.0)));
+        let track = Rect::new(
+            (name_x, top + row_h - px(space::XS)),
+            ((right - name_x).max(0.0), px(TRACK_H)),
+        );
         ds::ProgressBar::of(fraction)
             .color(color)
             .fill_alpha(if a.running() { RUNNING_ALPHA } else { SETTLED_ALPHA })
@@ -700,5 +751,29 @@ impl TaskManager {
             .min_fill(0.0)
             .radius(BAR_RADIUS)
             .paint_bar(pen.layer, ds, track);
+    }
+}
+
+/// An operation's kind after its subject, then how far it got when there's room before `end`.
+fn paint_kind_and_progress(
+    pen: &mut Pen<'_, '_>,
+    operation: &OperationRow,
+    ((x, base), end): ((f32, f32), f32),
+) {
+    let ds = pen.ds;
+    let px = |v: f32| ds.px(v);
+    let small = ds.ui_font(type_scale::LABEL);
+    let (kw, _) = ds::draw_ellipsized(
+        (pen.layer, pen.text),
+        (&operation.kind, &small, ds.palette.text_muted),
+        ((x, base), end - x),
+    );
+    let progress_x = x + kw + px(space::SM);
+    if end - progress_x > px(PROGRESS_LEAST) {
+        ds::draw_ellipsized(
+            (pen.layer, pen.text),
+            (&operation.progress, &small, ds.palette.text_muted),
+            ((progress_x, base), end - progress_x),
+        );
     }
 }

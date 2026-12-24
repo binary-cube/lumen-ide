@@ -44,6 +44,9 @@ pub(super) const NUDGE: f32 = 3.0;
 const NEAR: f32 = 5.0;
 /// A handle's side (logical pixels).
 const HANDLE: f32 = 8.0;
+/// An alignment guide, and the shape whose text is edited (of the accent).
+const GUIDE_INK: f32 = 0.7;
+const EDITED_FILL: f32 = 0.12;
 
 impl DiagramView {
     /// Physical pixels per diagram unit now.
@@ -418,7 +421,7 @@ impl DiagramView {
                             Rect::new((sheet.min_x(), s.y), (sheet.size.width, line))
                         }
                     };
-                    layer.quad(Quad::filled(guide, accent.with_alpha(0.7)));
+                    layer.quad(Quad::filled(guide, accent.with_alpha(GUIDE_INK)));
                 }
             }
             Some(Gesture::Resize { handle, from, to, .. }) => {
@@ -437,7 +440,7 @@ impl DiagramView {
                     (from.x.min(to.x), from.y.min(to.y)),
                     ((from.x - to.x).abs(), (from.y - to.y).abs()),
                 );
-                layer.quad(Quad::filled(r, accent.with_alpha(0.12)));
+                layer.quad(Quad::filled(r, accent.with_alpha(EDITED_FILL)));
                 outline(layer, r, line);
             }
             _ => {}

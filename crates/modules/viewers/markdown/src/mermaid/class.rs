@@ -10,6 +10,12 @@ use super::graph::{self, End, Graph, Outline};
 use super::scene::{Anchor, HeadKind, Line, Scene, Seg, Text};
 use super::{Look, Measure, label_texts, text_size};
 
+use super::FRAME_STROKE;
+
+/// A class card's header ground and its border (of the stroke).
+const HEAD_FILL: f32 = 0.16;
+const CARD_STROKE: f32 = 0.8;
+
 const ROW: f32 = 1.45;
 const PAD: f32 = 12.0;
 
@@ -179,7 +185,7 @@ fn draw_class(
     scene.path(
         vec![Seg::Move(Point::new(r.min_x(), split)), Seg::Line(Point::new(r.max_x(), split))],
         None,
-        Some(Line::solid(stroke.with_alpha(0.6), 1.0)),
+        Some(Line::solid(stroke.with_alpha(FRAME_STROKE), 1.0)),
     );
     y += 6.0;
     member_rows(scene, (&c.methods, &widths[c.attributes.len()..]), (at, y));
@@ -233,14 +239,14 @@ fn member_rows(
 pub fn card_frame(scene: &mut Scene, (r, header): (Rect, f32), (fill, stroke): (Rgba, Rgba)) {
     scene.rect((r, 4.0), (Some(fill), None));
     let head = Rect::new((r.min_x(), r.min_y()), (r.size.width, header));
-    scene.path(top_rounded(head, 4.0), Some(stroke.with_alpha(0.16)), None);
+    scene.path(top_rounded(head, 4.0), Some(stroke.with_alpha(HEAD_FILL)), None);
     scene.path(
         vec![
             Seg::Move(Point::new(r.min_x(), r.min_y() + header)),
             Seg::Line(Point::new(r.max_x(), r.min_y() + header)),
         ],
         None,
-        Some(Line::solid(stroke.with_alpha(0.8), 1.0)),
+        Some(Line::solid(stroke.with_alpha(CARD_STROKE), 1.0)),
     );
     scene.rect((r, 4.0), (None, Some(Line::solid(stroke, 1.3))));
 }

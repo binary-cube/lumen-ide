@@ -27,6 +27,15 @@ use crate::runs::Runs;
 
 /// The bar's height (logical pixels).
 const HEIGHT: f32 = 34.0;
+/// The bar (logical pixels): between its buttons, the divider after them (its place, half its
+/// height, the room after it); the environment's chip (its height, its room besides the
+/// value).
+const BUTTON_GAP: f32 = 2.0;
+const DIVIDER_X: f32 = 6.0;
+const DIVIDER_HALF: f32 = 9.0;
+const AFTER_DIVIDER: f32 = 14.0;
+const CHIP_H: f32 = 26.0;
+const CHIP_ROOM: f32 = 44.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Tool {
@@ -313,11 +322,14 @@ impl EditorToolbar for HttpBar {
                 .hovered(self.hover == Some(tool));
             ds::button(&mut Pen { layer, text, icons, ds: &ds }, r, spec);
             self.hits.push((r, tool));
-            x = r.max_x() + px(2.0);
+            x = r.max_x() + px(BUTTON_GAP);
         }
-        ds::Divider::down((x + px(6.0)).round(), (mid - px(9.0), mid + px(9.0)))
-            .paint((layer, &ds));
-        x += px(14.0);
+        ds::Divider::down(
+            (x + px(DIVIDER_X)).round(),
+            (mid - px(DIVIDER_HALF), mid + px(DIVIDER_HALF)),
+        )
+        .paint((layer, &ds));
+        x += px(AFTER_DIVIDER);
         let font = ds.ui_font(type_scale::SECONDARY);
         let label = text.shape_line(&t("http.run_with"), &font);
         draw_text(
@@ -331,8 +343,10 @@ impl EditorToolbar for HttpBar {
         x += label.width + px(space::SM);
         let value = self.environment_label();
         let value_w = text.shape_line(&value, &font.clone().with_weight(Font::NORMAL)).width;
-        let field =
-            Rect::new((x, (mid - px(13.0)).round()), ((value_w + px(44.0)).ceil(), px(26.0)));
+        let field = Rect::new(
+            (x, (mid - px(CHIP_H / 2.0)).round()),
+            ((value_w + px(CHIP_ROOM)).ceil(), px(CHIP_H)),
+        );
         let spec = ds::DropdownSpec {
             value: &value,
             open: false,

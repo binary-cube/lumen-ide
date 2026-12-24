@@ -92,6 +92,17 @@ Part of the project's rules: [index](project-conventions.md). Related: [modules]
     `reactive`.
   - A view found with its state as loose fields is moved onto its model, like any other bug
     of the architecture.
+  - **A view needs no model when it waits for nothing** (plan 123, D7): it draws what it's
+    given or what's in memory (a color's swatches, a list of shells, a preview's page), its
+    state the drawing's own. Two kinds of work look like waiting but aren't the view's
+    state, so they ask for no model either:
+    - work that isn't the view's: a process's service (keeping awake, the update checks), a
+      command's background job (`host.spawn`), a settings block's action (a `Pending` in
+      the block);
+    - a live stream the view drives at every frame and key (a terminal's PTY session, a
+      log's reader behind its grid source, said `// a stream:`), its start one `Pending`.
+    The day such a view waits for a read, a worker or an answer of its own, it gets its
+    model: the exception is what it does now, not what it is.
 - **Settings** only through `Setting<T>` and the settings service; **caches** from
   `kernel::cache`; **ids** that never repeat are UUID v4.
 - **A port fails with a `kernel::Failure`** (`kind` + `detail`, plan 123g), never a

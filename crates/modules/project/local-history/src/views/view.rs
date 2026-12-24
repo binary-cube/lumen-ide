@@ -20,6 +20,19 @@ use i18n::{t, tr};
 use kernel::{Point, Rect};
 use render_api::Quad;
 use rows::{Listed, REVERT, VersionList, VersionRows};
+
+/// The page's sizes (logical pixels): its column at most this wide, its room on both sides
+/// together, above its title.
+const PAGE_W: f32 = 860.0;
+const PAGE_MARGINS: f32 = 48.0;
+const PAGE_TOP: f32 = 28.0;
+/// The title's line, the file's badge in its middle, and the explanation's line with the room
+/// it takes.
+const TITLE_H: f32 = 48.0;
+const BADGE_MID: f32 = 14.0;
+const SUMMARY_H: f32 = 20.0;
+const SUMMARY_ROOM: f32 = 34.0;
+
 use text_layout::Font;
 use ui_components::control::{Control, Controls, ListBar};
 use ui_components::ds::{self, Ctx, ScenePen, Tone, radius};
@@ -430,9 +443,9 @@ impl HistoryView {
         let b = ctx.bounds;
         let layer = ctx.scene.push_layer(Some(b));
         layer.quad(Quad::filled(b, p.editor_background).rounded(px(radius::CARD)));
-        let width = px(860.0).min(b.size.width - px(48.0));
+        let width = px(PAGE_W).min(b.size.width - px(PAGE_MARGINS));
         let x0 = (b.min_x() + (b.size.width - width) / 2.0).round();
-        let mut y = b.min_y() + px(28.0);
+        let mut y = b.min_y() + px(PAGE_TOP);
 
         // The title, the file.
         let title_font = ds.ui_font(type_scale::DISPLAY_SM).with_weight(Font::SEMIBOLD);
@@ -443,14 +456,17 @@ impl HistoryView {
             ds::Badge::new(&data.path).tone(Tone::Accent).paint(
                 &mut Pen { layer, text: ctx.text, icons: ctx.icons, ds: &ds },
                 bx,
-                y + px(14.0),
+                y + px(BADGE_MID),
             );
         }
-        y += px(48.0);
+        y += px(TITLE_H);
         let small = ds.ui_font(type_scale::SECONDARY);
         let summary = ctx.text.shape_line(&t("history.explain"), &small);
-        draw_text(layer, (&summary, (x0, ds::optical_baseline(y, px(20.0), &small)), p.text_muted));
-        y += px(34.0);
+        draw_text(
+            layer,
+            (&summary, (x0, ds::optical_baseline(y, px(SUMMARY_H), &small)), p.text_muted),
+        );
+        y += px(SUMMARY_ROOM);
 
         self.area = Rect::new((x0, y), (width, (b.max_y() - y - px(space::LG)).max(0.0)));
         if self.revisions.is_empty() {

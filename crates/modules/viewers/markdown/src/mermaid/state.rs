@@ -12,6 +12,9 @@ use super::graph::{self, End, Graph, Outline};
 use super::scene::{self, HeadKind, Line, Scene, Seg};
 use super::{Look, Measure, label_texts, text_size};
 
+/// A state's border (of the stroke).
+const STATE_STROKE: f32 = 0.7;
+
 pub fn layout(d: &StateDiagram, look: &Look, measure: &mut dyn Measure) -> Scene {
     let size = look.size;
     let across = d.direction.horizontal();
@@ -231,7 +234,7 @@ fn draw_state(
                         Seg::Line(Point::new(r.max_x(), split)),
                     ],
                     None,
-                    Some(Line::solid(stroke.with_alpha(0.7), 1.0)),
+                    Some(Line::solid(stroke.with_alpha(STATE_STROKE), 1.0)),
                 );
                 let body = Rect::new((r.min_x(), split), (r.size.width, r.max_y() - split));
                 label_texts(

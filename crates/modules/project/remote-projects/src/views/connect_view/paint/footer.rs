@@ -5,6 +5,14 @@ use ui_components::ModalView;
 use ui_components::ds::ScenePen;
 use ui_components::ds::type_scale;
 
+/// The saving's note above its line and the room it takes; the footer's folder (the room its
+/// badge keeps, after the label), the status's room (logical pixels).
+const NOTE_UP: f32 = 6.0;
+const NOTE_ROOM: f32 = 22.0;
+const FOLDER_BADGE_ROOM: f32 = 32.0;
+const FOLDER_BADGE_GAP: f32 = 10.0;
+const STATUS_ROOM: f32 = 30.0;
+
 impl ConnectView {
     /// Where the project is kept: its name and label, the local folder, where the
     /// connection and its secrets are saved.
@@ -16,21 +24,21 @@ impl ConnectView {
     ) {
         let Column { x0, width } = column;
         let px = |v: f32| pen.ds.px(v);
-        let gap = px(12.0);
+        let gap = px(PAIR_GAP);
         let half = (width - gap) / 2.0;
         self.field(pen.lend(), Field::Name, ((x0, *y), half));
         self.field(pen.lend(), Field::Label, ((x0 + half + gap, *y), half));
-        *y += px(72.0);
+        *y += px(FIELD_STEP);
         self.field(pen.lend(), Field::Local, ((x0, *y), width));
-        *y += px(72.0);
+        *y += px(FIELD_STEP);
         // Editing: why the local copy stays where it is.
         if self.editing() {
             let small = pen.ds.ui_font(type_scale::SECONDARY);
             let note = ds::ellipsize(pen.text, (&t("remote.local_fixed"), &small), width);
             let shaped = pen.text.shape_line(&note, &small);
-            let base = ds::optical_baseline(*y - px(6.0), px(18.0), &small);
+            let base = ds::optical_baseline(*y - px(NOTE_UP), px(LABEL_H), &small);
             draw_text(pen.layer, (&shaped, (x0, base), pen.ds.palette.text_muted));
-            *y += px(22.0);
+            *y += px(NOTE_ROOM);
         }
         let saved_in =
             [(SavedIn::Project, "remote.saved_project"), (SavedIn::Global, "remote.saved_global")]
@@ -169,7 +177,7 @@ impl ConnectView {
             ),
         );
         let path = self.value(Field::Path);
-        let room = (right - x0 - label.width - px(32.0)).max(0.0);
+        let room = (right - x0 - label.width - px(FOLDER_BADGE_ROOM)).max(0.0);
         let path = ds::ellipsize(pen.text, (&path, &mono), room);
         ds::Badge::new(&path)
             .color(p.text)
@@ -179,7 +187,7 @@ impl ConnectView {
             .size(ds::BadgeSize::Custom(SELECTED_CHIP_H))
             .pad(SELECTED_CHIP_PAD)
             .radius(radius::SM)
-            .paint(pen, x0 + label.width + px(10.0), mid);
+            .paint(pen, x0 + label.width + px(FOLDER_BADGE_GAP), mid);
     }
 
     /// What's happening (a loader while working, the download's progress).
@@ -207,8 +215,11 @@ impl ConnectView {
             } else {
                 message
             };
-            let shown =
-                ds::ellipsize(pen.text, (&shown, &ds.ui_font(type_scale::FIELD)), room - px(30.0));
+            let shown = ds::ellipsize(
+                pen.text,
+                (&shown, &ds.ui_font(type_scale::FIELD)),
+                room - px(STATUS_ROOM),
+            );
             ds::loader(pen, (x0, mid), &ds::Loader::with_text(&shown));
         } else {
             let small = ds.ui_font(type_scale::SECONDARY);

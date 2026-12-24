@@ -25,6 +25,9 @@ use crate::format::{self, Kind};
 use crate::runs::{Outcome, RunId, Runs};
 use reactive::Store;
 
+/// Between the status line's parts (logical pixels).
+const STATUS_GAP: f32 = 14.0;
+
 /// Its status row's height: the request editor's tabs' beside it, so their lines meet.
 pub const STATUS: f32 = 38.0;
 /// The mark at a wrapped row's end (its line goes on below).
@@ -171,7 +174,7 @@ impl ResponseView {
                 let f = if bold { font.clone().with_weight(Font::SEMIBOLD) } else { font.clone() };
                 let shaped = text.shape_line(s, &f);
                 draw_text(layer, (&shaped, (x.round(), mid_base), color));
-                x += shaped.width + px(14.0);
+                x += shaped.width + px(STATUS_GAP);
             };
         match self.shown() {
             Shown::Running => word(layer, text, &t("http.running"), p.text_muted, false),

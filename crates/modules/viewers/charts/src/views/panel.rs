@@ -26,6 +26,20 @@ const OPTION_H: f32 = 28.0;
 const LABEL_W: f32 = 84.0;
 /// A kind's button, the panel's and the bar's (logical pixels).
 const KIND: f32 = ds::button_size::MEDIUM;
+/// Between the kinds' buttons at least, after their row, above the options (logical pixels).
+const KIND_GAP_LEAST: f32 = 2.0;
+const KINDS_GAP: f32 = 10.0;
+const OPTIONS_TOP: f32 = 6.0;
+/// Between the series' buttons, a field's height (logical pixels).
+const SERIES_GAP: f32 = 2.0;
+const FIELD_H: f32 = 26.0;
+/// The bar (logical pixels): its start's inset, the settings button from its end, between
+/// its buttons, the note after its title and the room it keeps before the buttons.
+const BAR_PAD: f32 = 10.0;
+const GEAR_RIGHT: f32 = 6.0;
+const BUTTON_GAP: f32 = 2.0;
+const NOTE_GAP: f32 = 10.0;
+const NOTE_END: f32 = 6.0;
 
 /// A field of the series.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -237,8 +251,8 @@ pub(crate) fn paint_panel(
     pen.button(close, spec_close, PanelHit::Close);
     y += row;
     // The kinds, a button each.
-    let gap =
-        ((w - side * ChartKind::ALL.len() as f32) / (ChartKind::ALL.len() - 1) as f32).max(px(2.0));
+    let gap = ((w - side * ChartKind::ALL.len() as f32) / (ChartKind::ALL.len() - 1) as f32)
+        .max(px(KIND_GAP_LEAST));
     for (i, kind) in ChartKind::ALL.iter().copied().enumerate() {
         let r = Rect::new((x0 + i as f32 * (side + gap), y), (side, side));
         let spec_kind = ButtonSpec::new(ButtonKind::Ghost)
@@ -247,9 +261,9 @@ pub(crate) fn paint_panel(
             .hovered(pen.hover == Some(PanelHit::Kind(kind)));
         pen.button(r, spec_kind, PanelHit::Kind(kind));
     }
-    y += side + px(10.0);
+    y += side + px(KINDS_GAP);
     ds::Divider::across((x0, x0 + w), y.round()).paint((pen.layer, ctx));
-    y += px(8.0);
+    y += px(space::SM);
     // The series: a button each, one more to add, the chosen one's removal.
     if many_series(spec.kind) {
         paint_series_row(pen, (spec, current), (x0, w, y));
@@ -260,9 +274,9 @@ pub(crate) fn paint_panel(
     // The options for its kind.
     let options = options_for(spec.kind);
     if !options.is_empty() {
-        y += px(4.0);
+        y += px(space::XS);
         ds::Divider::across((x0, x0 + w), y.round()).paint((pen.layer, ctx));
-        y += px(6.0);
+        y += px(OPTIONS_TOP);
     }
     paint_options(pen, spec, (x0, &mut y));
     // At its foot, as the shared link-like button: one more series.
@@ -296,7 +310,7 @@ fn paint_series_row(
             .on(i == current)
             .hovered(pen.hover == Some(PanelHit::Series(i)));
         pen.button(r, chip, PanelHit::Series(i));
-        x += side + px(2.0);
+        x += side + px(SERIES_GAP);
     }
     if spec.series.len() < MAX_SERIES {
         let r = Rect::new((x, top), (side, side));
@@ -335,7 +349,7 @@ fn paint_fields(
             pen.layer,
             (&label, (x0, ds::optical_baseline(*y, row, &label_font)), p.text_muted),
         );
-        let h = px(26.0);
+        let h = px(FIELD_H);
         let r = Rect::new((x0 + px(LABEL_W), *y + (row - h) / 2.0), (w - px(LABEL_W), h));
         let value = field_value(&series, field);
         let none = matches!(field, Field::X | Field::Group) && value.is_empty();
@@ -417,7 +431,7 @@ pub(crate) fn paint_bar(
     let px = |v: f32| ctx.px(v);
     let font = ctx.ui_font(type_scale::SECONDARY);
     let shaped = pen.text.shape_line(note, &font);
-    let mut x = rect.min_x() + px(10.0);
+    let mut x = rect.min_x() + px(BAR_PAD);
     // Preparing (on a worker): the shared spinner before what it says.
     if working {
         let mid = rect.min_y() + rect.size.height / 2.0;
@@ -435,28 +449,29 @@ pub(crate) fn paint_bar(
     );
     let side = px(KIND);
     let mid = rect.min_y() + rect.size.height / 2.0;
-    let gear = Rect::new((rect.max_x() - px(6.0) - side, (mid - side / 2.0).round()), (side, side));
+    let gear =
+        Rect::new((rect.max_x() - px(GEAR_RIGHT) - side, (mid - side / 2.0).round()), (side, side));
     let spec = ButtonSpec::new(ButtonKind::Ghost)
         .icon("settings")
         .on(settings_on)
         .hovered(pen.hover == Some(PanelHit::Settings));
     pen.button(gear, spec, PanelHit::Settings);
-    let mut right = gear.min_x() - px(2.0);
+    let mut right = gear.min_x() - px(BUTTON_GAP);
     if can_export {
         let save = Rect::new((right - side, gear.min_y()), (side, side));
         let spec = ButtonSpec::new(ButtonKind::Ghost)
             .icon("download")
             .hovered(pen.hover == Some(PanelHit::Export));
         pen.button(save, spec, PanelHit::Export);
-        right = save.min_x() - px(2.0);
+        right = save.min_x() - px(BUTTON_GAP);
     }
     if let Some((label, hit)) = fetch {
         let h = px(ds::button_size::SMALL);
         let spec =
             ButtonSpec::new(ButtonKind::Soft).round().label(label).hovered(pen.hover == Some(hit));
         let w = ds::button_width((pen.text, ctx), &spec, h);
-        let left = (x + shaped.width + px(10.0)).max(rect.min_x());
-        if left + w < right - px(6.0) {
+        let left = (x + shaped.width + px(NOTE_GAP)).max(rect.min_x());
+        if left + w < right - px(NOTE_END) {
             let r = Rect::new((left, (mid - h / 2.0).round()), (w, h));
             pen.button(r, spec, hit);
         }

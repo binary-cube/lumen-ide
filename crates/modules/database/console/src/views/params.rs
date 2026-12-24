@@ -41,6 +41,9 @@ use ui_kit::{TextInput, TextInputStyle, draw_icon, draw_text};
 use workbench_model::WorkbenchHost;
 
 use crate::views::field::KeyField;
+use crate::views::source_line::{CODE_ROW, FOOTER_H};
+
+use crate::views::field::{CARET_W, DISABLED_FILL, FIELD_PADDING};
 
 /// The modal's virtual extension (its view's kind).
 pub const EXTENSION: &str = "view-console-params";
@@ -297,15 +300,13 @@ impl std::fmt::Debug for ParamsView {
 pub const ROWS: usize = 6;
 /// A parameter's row (logical pixels).
 const ROW_H: f32 = 46.0;
-/// The source's row, the header of the list, the footer (logical pixels).
+/// The source's row, the header of the list (logical pixels).
 const SOURCE_H: f32 = 42.0;
 const HEAD_H: f32 = 26.0;
-const FOOTER_H: f32 = 64.0;
 /// The focused parameter's row: its fill's alpha of the accent.
 const FOCUS_FILL: f32 = 0.06;
-/// The statements' box: its lines, their height (logical pixels).
+/// The statements' box: its lines.
 pub const CODE_LINES: std::ops::RangeInclusive<usize> = 1..=8;
-const CODE_ROW: f32 = 21.0;
 
 impl ParamsView {
     /// The entries as edited (their texts from the fields).
@@ -451,7 +452,7 @@ impl ParamsView {
         let p = ds.palette;
         TextInputStyle {
             font: ds.code_font(-0.5),
-            background: if enabled { p.input_background } else { p.text.with_alpha(0.03) },
+            background: if enabled { p.input_background } else { p.text.with_alpha(DISABLED_FILL) },
             border: if wrong { p.danger } else { p.input_border },
             border_focused: if wrong { p.danger } else { p.accent },
             text: if enabled { p.text } else { p.text_muted },
@@ -460,8 +461,8 @@ impl ParamsView {
             caret: p.caret,
             radius: ds.px(radius::MD),
             border_width: ds.line(),
-            padding: ds.px(10.0),
-            caret_width: ds.px(1.5).max(1.0),
+            padding: ds.px(FIELD_PADDING),
+            caret_width: ds.px(CARET_W).max(1.0),
             lead: 0.0,
             trail: 0.0,
         }

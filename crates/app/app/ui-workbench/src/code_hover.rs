@@ -252,12 +252,12 @@ impl CodeHover {
         let x = at.x.min(bounds.max_x() - w - px(space::SM)).max(bounds.min_x() + px(space::XS));
         // Below the mouse, else above; when it fits on neither side, on the roomier one, as
         // high as it has room for (then it scrolls).
-        let below = (bounds.max_y() - px(space::XS) - (at.y + px(20.0))).max(0.0);
+        let below = (bounds.max_y() - px(space::XS) - (at.y + px(BELOW_POINTER))).max(0.0);
         let above = (at.y - px(space::MD) - (bounds.min_y() + px(space::XS))).max(0.0);
         let fits = |room: f32| content_h.min(px(MAX_H)) <= room;
         let on_below = fits(below) || (!fits(above) && below >= above);
         let h = content_h.min(px(MAX_H)).min(if on_below { below } else { above }).round();
-        let y = if on_below { at.y + px(20.0) } else { at.y - px(space::MD) - h };
+        let y = if on_below { at.y + px(BELOW_POINTER) } else { at.y - px(space::MD) - h };
         let card = Rect::new((x.round(), y.round()), (w, h));
         shown.max_scroll = (content_h - h).max(0.0);
         shown.scroll = shown.scroll.min(shown.max_scroll);
@@ -300,8 +300,8 @@ impl CodeHover {
         }
         if shown.max_scroll > 0.0 {
             let lane = Rect::new(
-                (card.min_x(), card.min_y() + px(6.0)),
-                (card.size.width - px(2.0), card.size.height - px(space::MD)),
+                (card.min_x(), card.min_y() + px(BAR_TOP)),
+                (card.size.width - px(BAR_RIGHT), card.size.height - px(space::MD)),
             );
             // The lane is the card less its corners: the content as much less, so the
             // offsets the bar gives back (a press, a drag) are the card's.
@@ -496,7 +496,7 @@ struct Columns {
 impl<'a> Builder<'a> {
     fn new(((max_w, scale), (ts, palette)): ((f32, f32), (&mut TextSystem, &'a Palette))) -> Self {
         let px = |v: f32| (v * scale).round();
-        let pad = px(14.0);
+        let pad = px(HOVER_PAD);
         let code_font = code_font(palette, scale);
         let ui = Font::new(palette.ui_font.clone(), (palette.ui_font_size * scale).round());
         let small =
@@ -504,8 +504,8 @@ impl<'a> Builder<'a> {
         let chip_font =
             Font::new(palette.code_font.clone(), ((palette.code_font_size - 1.0) * scale).round());
         let (cm, um) = (ts.metrics(&code_font), ts.metrics(&ui));
-        let code_h = (cm.ascent + cm.descent + px(5.0)).round();
-        let ui_h = (um.ascent + um.descent + px(5.0)).round();
+        let code_h = (cm.ascent + cm.descent + px(LINE_EXTRA)).round();
+        let ui_h = (um.ascent + um.descent + px(LINE_EXTRA)).round();
         Self {
             palette,
             scale,
@@ -537,14 +537,14 @@ impl<'a> Builder<'a> {
         let px = |v: f32| (v * scale).round();
         let y = self.y;
         let mut x = pad;
-        let size = px(16.0);
+        let size = px(KIND_BADGE);
         if let Some(kind) = kind {
             let (letter, color) = crate::completion_popup::badge(*kind, palette);
             let top = y + (ui_h - size) / 2.0;
             self.ops.push(Op::Fill {
                 rect: Rect::new((x, top), (size, size)),
-                color: color.with_alpha(0.22),
-                radius: px(4.0),
+                color: color.with_alpha(KIND_FILL),
+                radius: px(KIND_RADIUS),
             });
             let badge_font = Font::new(palette.code_font.clone(), (10.5 * scale).round())
                 .with_weight(Font::SEMIBOLD);
@@ -570,10 +570,10 @@ impl<'a> Builder<'a> {
             color: palette.accent,
         });
         if let Some(subtitle) = &card.subtitle {
-            let room = (pad + self.inner - x - px(10.0)).max(0.0);
+            let room = (pad + self.inner - x - px(TITLE_GAP)).max(0.0);
             let shown = ds::ellipsize(ts, (&one_line(subtitle), &self.small), room);
             let shaped = ts.shape_line(&shown, &self.small);
-            x += px(10.0);
+            x += px(TITLE_GAP);
             self.ops.push(Op::Text {
                 x,
                 baseline,
@@ -592,11 +592,11 @@ impl<'a> Builder<'a> {
         let code_panel = self.ops.len();
         self.ops.push(Op::Fill {
             rect: Rect::default(),
-            color: self.palette.text.with_alpha(0.05),
-            radius: self.px(8.0),
+            color: self.palette.text.with_alpha(BLOCK_FILL),
+            radius: self.px(BLOCK_RADIUS),
         });
-        self.y += self.px(8.0);
-        let (x, room) = (self.pad + self.px(10.0), self.inner - self.px(20.0));
+        self.y += self.px(BLOCK_GAP);
+        let (x, room) = (self.pad + self.px(BLOCK_INSET), self.inner - self.px(BLOCK_INSET * 2.0));
         for line in card.code.lines() {
             for row in wrap_code((line, &card.extension, room), (&self.code_font, ts, self.palette))
             {
@@ -612,15 +612,15 @@ impl<'a> Builder<'a> {
                 self.y += self.code_h;
             }
         }
-        self.y += self.px(8.0);
-        self.widest += self.px(20.0);
+        self.y += self.px(BLOCK_GAP);
+        self.widest += self.px(BLOCK_INSET * 2.0);
         (code_panel, code_top, self.y)
     }
 
     /// The doc comment's summary.
     fn doc(&mut self, card: &HoverCard, ts: &mut TextSystem) {
         let Some(doc) = card.doc.as_deref().filter(|d| !d.is_empty()) else { return };
-        self.y += self.px(8.0);
+        self.y += self.px(BLOCK_GAP);
         for paragraph in doc.lines() {
             for line in flow((paragraph, self.inner, self.inner), (&self.ui, ts)) {
                 let shaped = ts.shape_line(&line, &self.ui);
@@ -633,7 +633,7 @@ impl<'a> Builder<'a> {
                 });
                 self.y += self.ui_h;
             }
-            self.y += self.px(4.0);
+            self.y += self.px(space::XS);
         }
     }
 
@@ -643,7 +643,7 @@ impl<'a> Builder<'a> {
             return;
         }
         let (palette, pad) = (self.palette, self.pad);
-        self.y += self.px(8.0);
+        self.y += self.px(BLOCK_GAP);
         let y = self.y;
         let pill_h = self.px(NOTE_H);
         let mut x = pad;
@@ -652,7 +652,7 @@ impl<'a> Builder<'a> {
             let badge = CardBadge::note(one_line(note).into_owned(), tone, self.small.clone());
             let w = badge.badge().width(ts, &Ctx::new(palette, self.scale));
             self.ops.push(Op::Badge { x, mid: y + pill_h / 2.0, badge });
-            x += w + self.px(6.0);
+            x += w + self.px(NOTE_GAP);
         }
         self.widest = self.widest.max(x - pad);
         self.y += pill_h;
@@ -698,13 +698,13 @@ impl<'a> Builder<'a> {
         };
         self.ops.push(Op::Fill {
             rect: Rect::new(
-                (pad - self.px(4.0), separator_y),
-                (w - 2.0 * pad + self.px(8.0), (scale).round().max(1.0)),
+                (pad - self.px(RULE_OVERHANG), separator_y),
+                (w - 2.0 * pad + self.px(RULE_OVERHANG * 2.0), (scale).round().max(1.0)),
             ),
             color: self.palette.border,
             radius: 0.0,
         });
-        Layout { scale, size: (w, (self.y + pad - self.px(6.0)).round()), ops: self.ops }
+        Layout { scale, size: (w, (self.y + pad - self.px(FOOT_TRIM)).round()), ops: self.ops }
     }
 }
 
@@ -717,8 +717,8 @@ fn code_fill(
     let inset = pad - px(space::XS);
     Op::Fill {
         rect: Rect::new((inset, top), (card_w - 2.0 * inset, bottom - top)),
-        color: palette.text.with_alpha(0.05),
-        radius: px(8.0),
+        color: palette.text.with_alpha(BLOCK_FILL),
+        radius: px(BLOCK_RADIUS),
     }
 }
 
@@ -734,6 +734,28 @@ const NOTE_PAD: f32 = 8.0;
 const CODE_FILL: f32 = 0.06;
 const CODE_RADIUS: f32 = 5.0;
 const CODE_PAD: f32 = 6.0;
+/// The hover card (logical pixels): below the pointer, its inset, what a line takes besides
+/// its font, its scrollbar's lane (below the top, from the right); its title (the kind's
+/// badge, its corners, the gap after it; its ground of the kind's color); a block of code
+/// (its corners, the gap around it, its inset; its ground of the text's color); between
+/// notes; the rule over the notes reaching past the inset; trimmed off the last block's
+/// bottom.
+const BELOW_POINTER: f32 = 20.0;
+const HOVER_PAD: f32 = 14.0;
+const LINE_EXTRA: f32 = 5.0;
+const BAR_TOP: f32 = 6.0;
+const BAR_RIGHT: f32 = 2.0;
+const KIND_BADGE: f32 = 16.0;
+const KIND_RADIUS: f32 = 4.0;
+const KIND_FILL: f32 = 0.22;
+const TITLE_GAP: f32 = 10.0;
+const BLOCK_RADIUS: f32 = 8.0;
+const BLOCK_GAP: f32 = 8.0;
+const BLOCK_INSET: f32 = 10.0;
+const BLOCK_FILL: f32 = 0.05;
+const NOTE_GAP: f32 = 6.0;
+const RULE_OVERHANG: f32 = 4.0;
+const FOOT_TRIM: f32 = 6.0;
 
 /// A badge of the card, kept with its layout: its text, its color (its fill made from it,
 /// or its own), its font, its height (logical), its corners (`None`: a pill), its padding.

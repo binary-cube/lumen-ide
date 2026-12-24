@@ -12,11 +12,32 @@ pub(super) const HEIGHT: f32 = 600.0;
 /// A label's column.
 pub(super) const LABEL_W: f32 = 112.0;
 pub(super) const ROW_H: f32 = 30.0;
+/// The properties (logical pixels): their inset; the head's icon and the room after it; a
+/// fact's button height, between facts and after them, after the "recursive" box, the octal
+/// field; a permission bit's column, its line and step, its hit (its lead, its width); the
+/// failures (above them, a failure's line, its text's line, its detail below it).
+const PAD: f32 = 20.0;
+const HEAD_ICON: f32 = 28.0;
+const HEAD_GAP: f32 = 14.0;
+const FACT_BUTTON_H: f32 = 26.0;
+const FACT_GAP: f32 = 6.0;
+const FACTS_FOOT: f32 = 10.0;
+const RECURSIVE_GAP: f32 = 10.0;
+const OCTAL_W: f32 = 90.0;
+const BIT_COL: f32 = 72.0;
+const BIT_LINE_H: f32 = 22.0;
+const BIT_ROOM: f32 = 24.0;
+const BIT_HIT_LEAD: f32 = 6.0;
+const BIT_HIT_W: f32 = 36.0;
+const FAILURES_TOP: f32 = 10.0;
+const FAILURE_LINE: f32 = 40.0;
+const FAILURE_TEXT_H: f32 = 20.0;
+const FAILURE_DETAIL_DOWN: f32 = 18.0;
 
 impl PropertiesView {
     pub(super) fn paint_body(&mut self, pen: &mut Pen<'_, '_>, b: Rect, focused: bool) {
         let px = |v: f32| pen.ds.px(v);
-        let pad = px(20.0);
+        let pad = px(PAD);
         let (x0, x1) = (b.min_x() + pad, b.max_x() - pad);
         self.footer_top = b.max_y();
         if self.paint_waiting(&mut pen.lend(), b) {
@@ -62,7 +83,7 @@ impl PropertiesView {
         let px = |v: f32| ds.px(v);
         let strong = ds.ui_font(type_scale::HEADING_XS).with_weight(Font::SEMIBOLD);
         let mut y = b.min_y() + px(space::MD);
-        let s = px(28.0);
+        let s = px(HEAD_ICON);
         if let Some(id) = icons.id(self.icon()) {
             ui_kit::draw_icon((pen.layer, icons), (id, Rect::new((x0, y), (s, s)), p.accent));
         }
@@ -93,9 +114,9 @@ impl PropertiesView {
             pen.layer,
             (&shaped, (x0 + s + px(space::MD), ds::optical_baseline(y, s, &strong)), p.text),
         );
-        y += s + px(14.0);
+        y += s + px(HEAD_GAP);
         ds::Divider::across((x0, x1), y).paint((pen.layer, ds));
-        y += px(8.0);
+        y += px(space::SM);
         y
     }
 
@@ -119,7 +140,7 @@ impl PropertiesView {
                 t("remote.props_measure")
             };
             let w = ds::primary_width(pen.text, ds, &[&label]);
-            let h = px(26.0);
+            let h = px(FACT_BUTTON_H);
             let r = Rect::new((x1 - w, y + (px(ROW_H) - h) / 2.0), (w, h));
             ds::secondary_button(
                 &mut pen.lend(),
@@ -131,16 +152,16 @@ impl PropertiesView {
             if *self.model().measuring.get() {
                 let loader = ds::Loader { size: 12.0, ..ds::Loader::default() };
                 ds::loader(&mut pen.lend(), (right - px(space::MD), y + px(ROW_H) / 2.0), &loader);
-                right -= px(20.0);
+                right -= px(PAD);
             }
         }
         rows.value((pen.layer, pen.text), (y, &self.size_text(), right));
         y += px(ROW_H);
         rows.label((pen.layer, pen.text), (y, &t("remote.props_modified")));
         rows.value((pen.layer, pen.text), (y, &self.modified_text(), x1));
-        y += px(ROW_H) + px(6.0);
+        y += px(ROW_H) + px(FACT_GAP);
         ds::Divider::across((x0, x1), y).paint((pen.layer, ds));
-        y += px(10.0);
+        y += px(FACTS_FOOT);
         // The owner and the group.
         for choice in [Choice::Owner, Choice::Group] {
             let key = match choice {
@@ -168,9 +189,9 @@ impl PropertiesView {
             self.anchors.push((Pick::Account(choice), r));
             y += px(ROW_H) + px(space::SM);
         }
-        y += px(4.0);
+        y += px(space::XS);
         ds::Divider::across((x0, x1), y).paint((pen.layer, ds));
-        y += px(12.0);
+        y += px(space::MD);
         y
     }
 
@@ -193,14 +214,14 @@ impl PropertiesView {
             let note = ds::ellipsize(pen.text, (&note, &font), x1 - x0);
             let shaped = pen.text.shape_line(&note, &font);
             draw_text(pen.layer, (&shaped, (x0, ds::optical_baseline(y, px(ROW_H), &font)), muted));
-            self.paint_recursive(&mut pen.lend(), x0, y + px(ROW_H) + px(10.0));
+            self.paint_recursive(&mut pen.lend(), x0, y + px(ROW_H) + px(RECURSIVE_GAP));
             return;
         };
         let enabled = self.model().loaded.get().as_ref().is_some_and(|l| l.caps.chmod);
         y = self.paint_bits(pen, &rows, (y, &edit, enabled));
-        y += px(8.0);
+        y += px(space::SM);
         rows.label((pen.layer, pen.text), (y, &t("remote.props_octal")));
-        let field = Rect::new((vx, y), (px(90.0), px(ROW_H)));
+        let field = Rect::new((vx, y), (px(OCTAL_W), px(ROW_H)));
         let style = ds::field_style(ds, ds.code_font(-0.5), self.octal_invalid());
         let placeholder =
             if edit.octal().is_none() { t("remote.props_mixed") } else { String::new() };
@@ -239,14 +260,17 @@ impl PropertiesView {
         let p = ds.palette;
         let px = |v: f32| ds.px(v);
         let (font, vx, muted) = (rows.font, rows.vx, p.text_muted);
-        let col = px(72.0);
+        let col = px(BIT_COL);
         let heads = ["remote.props_read", "remote.props_write", "remote.props_execute"];
         for (i, key) in heads.iter().enumerate() {
             let shaped = pen.text.shape_line(&t(key), font);
             let cx = vx + col * i as f32;
-            draw_text(pen.layer, (&shaped, (cx, ds::optical_baseline(y, px(22.0), font)), muted));
+            draw_text(
+                pen.layer,
+                (&shaped, (cx, ds::optical_baseline(y, px(BIT_LINE_H), font)), muted),
+            );
         }
-        y += px(24.0);
+        y += px(BIT_ROOM);
         let classes = [
             (Class::Owner, "remote.props_class_owner"),
             (Class::Group, "remote.props_class_group"),
@@ -270,7 +294,7 @@ impl PropertiesView {
                 let bit = Bit::Access(class, access);
                 let x = vx + col * i as f32;
                 let r = ds::checkbox(&mut pen.lend(), (x, mid), (check(edit.state(bit)), enabled));
-                let area = Rect::new((r.min_x() - px(6.0), y), (px(36.0), px(ROW_H)));
+                let area = Rect::new((r.min_x() - px(BIT_HIT_LEAD), y), (px(BIT_HIT_W), px(ROW_H)));
                 if enabled {
                     self.hits.push((area, Hit::Bit(bit)));
                 }
@@ -329,27 +353,34 @@ fn paint_failures(pen: &mut Pen<'_, '_>, body: Rect, failed: &[(String, String)]
     let ds = pen.ds;
     let px = |v: f32| ds.px(v);
     let p = ds.palette;
-    let x0 = body.min_x() + px(20.0);
-    let width = body.size.width - px(40.0);
+    let x0 = body.min_x() + px(PAD);
+    let width = body.size.width - px(PAD * 2.0);
     let title = tr!("remote.props_refused", count = failed.len());
     let mut y = ds::section_title(pen, (x0, body.min_y() + px(space::LG)), (&title, None));
-    y += px(10.0);
+    y += px(FAILURES_TOP);
     let mono = ds.code_font(-1.0);
     let small = ds.ui_font(type_scale::SECONDARY);
-    let line_h = px(40.0);
+    let line_h = px(FAILURE_LINE);
     let fits = ((body.max_y() - y) / line_h).floor().max(1.0) as usize;
     let shown = if failed.len() > fits { fits - 1 } else { failed.len() };
     for (path, why) in &failed[..shown] {
         if !path.is_empty() {
             let path = ds::ellipsize_path(pen.text, (&format!("/{path}"), &mono), width);
             let shaped = pen.text.shape_line(&path, &mono);
-            draw_text(pen.layer, (&shaped, (x0, ds::optical_baseline(y, px(20.0), &mono)), p.text));
+            draw_text(
+                pen.layer,
+                (&shaped, (x0, ds::optical_baseline(y, px(FAILURE_TEXT_H), &mono)), p.text),
+            );
         }
         let why = ds::ellipsize(pen.text, (why, &small), width);
         let shaped = pen.text.shape_line(&why, &small);
         draw_text(
             pen.layer,
-            (&shaped, (x0, ds::optical_baseline(y + px(18.0), px(20.0), &small)), p.danger),
+            (
+                &shaped,
+                (x0, ds::optical_baseline(y + px(FAILURE_DETAIL_DOWN), px(FAILURE_TEXT_H), &small)),
+                p.danger,
+            ),
         );
         y += line_h;
     }
@@ -358,7 +389,7 @@ fn paint_failures(pen: &mut Pen<'_, '_>, body: Rect, failed: &[(String, String)]
         let shaped = pen.text.shape_line(&more, &small);
         draw_text(
             pen.layer,
-            (&shaped, (x0, ds::optical_baseline(y, px(20.0), &small)), p.text_muted),
+            (&shaped, (x0, ds::optical_baseline(y, px(FAILURE_TEXT_H), &small)), p.text_muted),
         );
     }
 }

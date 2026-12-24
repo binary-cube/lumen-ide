@@ -6,6 +6,14 @@ use ui_workbench::ds::space;
 use ui_workbench::ds::type_scale;
 use ui_workbench::tab_strip::{self, PillTab, TabSlot};
 
+/// A tool window's header (logical pixels): its title's start and icon, a button's side, the
+/// gap before "+", after the last button.
+const TITLE_X: f32 = 14.0;
+const TITLE_ICON: f32 = 15.0;
+const TOOL_BUTTON: f32 = 24.0;
+const PLUS_GAP: f32 = 2.0;
+const BUTTONS_END: f32 = 10.0;
+
 impl Workbench {
     /// The window's card: each group's header (the window's name on the first, the views
     /// as tabs, "+", hide on the top right one) and its view, the separators between them.
@@ -157,9 +165,9 @@ impl Workbench {
         let tool = self.tool(id);
         let name = tool.map(|t| t.title()).unwrap_or_default();
         let shaped = text.shape_line(&name, &strong);
-        let mut x = b.min_x() + px(14.0);
+        let mut x = b.min_x() + px(TITLE_X);
         if let Some(icon) = tool.and_then(|t| self.look.icons.id(t.icon())) {
-            let s = px(15.0);
+            let s = px(TITLE_ICON);
             let at = Rect::new((x, (header.mid - s / 2.0).round()), (s, s));
             draw_icon((layer, &self.look.icons), (icon, at, palette.accent));
             x += s + px(space::SM);
@@ -277,14 +285,15 @@ impl Workbench {
                     .hovered(header.hover == Some(hit));
                 ds::button(&mut Pen { layer, text, icons: &self.look.icons, ds: &ctx }, at, spec);
             };
-        let size = px(24.0);
+        let size = px(TOOL_BUTTON);
         if self.tool_new_command().is_some() {
-            let plus = Rect::new((x + px(2.0), mid - size / 2.0), (size, size));
+            let plus = Rect::new((x + px(PLUS_GAP), mid - size / 2.0), (size, size));
             lit_button(layer, plus, ToolHit::New(g), "plus", false);
             hits.push((plus, ToolHit::New(g)));
         }
         if hide {
-            let at = Rect::new((b.max_x() - px(10.0) - size, mid - size / 2.0), (size, size));
+            let at =
+                Rect::new((b.max_x() - px(BUTTONS_END) - size, mid - size / 2.0), (size, size));
             lit_button(layer, at, ToolHit::Hide, "minus", false);
             hits.push((at, ToolHit::Hide));
             // Before it: the window's options, all the height (its icon says which way a

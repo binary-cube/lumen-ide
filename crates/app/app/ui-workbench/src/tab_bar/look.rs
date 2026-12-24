@@ -54,10 +54,10 @@ impl<'a> TabLook<'a> {
             font,
             strong,
             baseline,
-            padding: px(12.0),
-            icon: px(15.0),
-            close_size: px(15.0),
-            gap: px(7.0),
+            padding: px(TAB_PAD),
+            icon: px(TAB_ICON),
+            close_size: px(CLOSE_SIZE),
+            gap: px(TAB_GAP),
         }
     }
 
@@ -87,7 +87,7 @@ impl<'a> TabLook<'a> {
 
     /// A mark's size (the padlock, ↗), and its room after the title (with the gap before).
     pub(super) fn mark_size(&self) -> f32 {
-        self.px(11.0)
+        self.px(MARK)
     }
 
     pub(super) fn mark_width(&self) -> f32 {
@@ -137,13 +137,15 @@ impl<'a> TabLook<'a> {
         let (color, b) = (self.palette.warning, self.bounds);
         let tab = Rect::new((rect.min_x(), b.min_y()), (rect.size.width, b.size.height));
         layer.quad(Quad::filled(tab, color.with_alpha(if lit { 0.08 } else { 0.05 })));
-        let line = self.px(2.0);
+        let line = self.px(INDICATOR_H);
         let top = Rect::new(
-            (rect.min_x() + self.px(4.0), b.min_y()),
-            (rect.size.width - self.px(8.0), line),
+            (rect.min_x() + self.px(INDICATOR_INSET), b.min_y()),
+            (rect.size.width - self.px(INDICATOR_INSET * 2.0), line),
         );
         let alpha = if lit { 0.95 } else { 0.55 };
-        layer.quad(Quad::filled(top, color.with_alpha(color.a * alpha)).rounded(self.px(1.0)));
+        layer.quad(
+            Quad::filled(top, color.with_alpha(color.a * alpha)).rounded(self.px(INDICATOR_RADIUS)),
+        );
     }
 
     /// A tab tinted to draw the eye: a soft rounded fill in `color`, `amount` of its full
@@ -156,11 +158,44 @@ impl<'a> TabLook<'a> {
     ) {
         let (b, inset) = (self.bounds, self.px(TINT_INSET));
         let fill = Rect::new(
-            (rect.min_x() + self.px(2.0), b.min_y() + inset),
-            (rect.size.width - self.px(4.0), (b.size.height - 2.0 * inset).max(0.0)),
+            (rect.min_x() + self.px(TINT_SIDE_INSET), b.min_y() + inset),
+            (
+                rect.size.width - self.px(TINT_SIDE_INSET * 2.0),
+                (b.size.height - 2.0 * inset).max(0.0),
+            ),
         );
         let alpha = color.a * TINT_FILL * amount.clamp(0.0, 1.0);
         layer.quad(Quad::filled(fill, color.with_alpha(alpha)).rounded(self.px(TINT_RADIUS)));
+    }
+
+    /// A tab's ground: what's outside the project marked, its tint, and its underline
+    /// (the accent on the active tab, subtle under the cursor).
+    fn paint_ground(&self, layer: &mut render_api::Layer, tab: &TabTitle<'_>, slot: TabSlot) {
+        let (palette, b, rect) = (self.palette, self.bounds, slot.rect);
+        let (is_active, hovered) = (slot.active, slot.hovered);
+        // The underline: accent on the active tab, subtle under the cursor.
+        let underline = self.px(INDICATOR_H);
+        let under = Rect::new(
+            (rect.min_x() + self.px(INDICATOR_INSET), b.max_y() - underline),
+            (rect.size.width - self.px(INDICATOR_INSET * 2.0), underline),
+        );
+        if tab.outside {
+            self.paint_outside(layer, rect, is_active || hovered);
+        }
+        if let Some((color, amount)) = tab.tint.filter(|(_, amount)| *amount > 0.0) {
+            self.paint_tint(layer, rect, (color, amount));
+        }
+        if is_active {
+            layer.quad(
+                Quad::filled(under, palette.tab_active_indicator)
+                    .rounded(self.px(INDICATOR_RADIUS)),
+            );
+        } else if hovered {
+            layer.quad(
+                Quad::filled(under, palette.text.with_alpha(UNDER_INK))
+                    .rounded(self.px(INDICATOR_RADIUS)),
+            );
+        }
     }
 
     /// A tab: its underline, file icon, title and right slot.
@@ -180,23 +215,7 @@ impl<'a> TabLook<'a> {
             if tab.provisional { told.value(i18n::t("access.tab_provisional")) } else { told }
         });
         let (tab_top, tab_h, icon) = (b.min_y(), b.size.height, self.icon);
-        // The underline: accent on the active tab, subtle under the cursor.
-        let underline = self.px(2.0);
-        let under = Rect::new(
-            (rect.min_x() + self.px(4.0), b.max_y() - underline),
-            (rect.size.width - self.px(8.0), underline),
-        );
-        if tab.outside {
-            self.paint_outside(layer, rect, is_active || hovered);
-        }
-        if let Some((color, amount)) = tab.tint.filter(|(_, amount)| *amount > 0.0) {
-            self.paint_tint(layer, rect, (color, amount));
-        }
-        if is_active {
-            layer.quad(Quad::filled(under, palette.tab_active_indicator).rounded(self.px(1.0)));
-        } else if hovered {
-            layer.quad(Quad::filled(under, palette.text.with_alpha(0.14)).rounded(self.px(1.0)));
-        }
+        self.paint_ground(layer, tab, slot);
         let mut label_x = rect.min_x() + self.padding;
         if let Some((id, color)) = tab.icon {
             let r = Rect::new((label_x, (tab_top + (tab_h - icon) / 2.0).round()), (icon, icon));
@@ -279,3 +298,16 @@ const ACCENT_DOT: f32 = 7.0;
 const ACCENT_RING: f32 = 1.5;
 /// The dot of a tab with unsaved changes (logical pixels).
 const DIRTY_DOT: f32 = 7.0;
+/// A tab (logical pixels): its inset, its icon, its ×, between its parts, a mark's side; its
+/// indicator line (its height, its inset from the tab's sides, its corners; when the group
+/// isn't in focus, of the text's color), a tint's inset from the tab's sides.
+const TAB_PAD: f32 = 12.0;
+const TAB_ICON: f32 = 15.0;
+const CLOSE_SIZE: f32 = 15.0;
+const TAB_GAP: f32 = 7.0;
+const MARK: f32 = 11.0;
+const INDICATOR_H: f32 = 2.0;
+const INDICATOR_INSET: f32 = 4.0;
+const INDICATOR_RADIUS: f32 = 1.0;
+const UNDER_INK: f32 = 0.14;
+const TINT_SIDE_INSET: f32 = 2.0;

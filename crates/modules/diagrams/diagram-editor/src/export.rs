@@ -17,6 +17,9 @@ use crate::drawing::{Drawing, Theme};
 const MARGIN: f32 = 10.0;
 /// The PNG's scale (its pixels per diagram unit): sharp on a high-density screen.
 pub const PNG_SCALE: f32 = 2.0;
+/// The picture's ground, whole (a PNG's ground has no transparency here).
+const OPAQUE: f32 = 1.0;
+
 /// The PNG's largest side (pixels): a bigger page is exported smaller.
 const MAX_SIDE: f32 = 8192.0;
 
@@ -164,7 +167,7 @@ pub fn png(
     let side = |v: f32| (v * k).ceil().clamp(1.0, MAX_SIDE) as u32;
     let (w, h) = (side(size.0), side(size.1));
     // The background, opaque everywhere (what's drawn over it stays opaque).
-    let [r, g, b, _] = background.unwrap_or(Rgba::WHITE).with_alpha(1.0).to_rgba8();
+    let [r, g, b, _] = background.unwrap_or(Rgba::WHITE).with_alpha(OPAQUE).to_rgba8();
     let mut pixels: Vec<u8> = [r, g, b, 255].repeat((w as usize) * (h as usize));
     // The shapes, tile by tile (as the view makes them), moved by the margin: each tile's
     // masks composed as soon as it's made, then let go (never the whole page's at once).

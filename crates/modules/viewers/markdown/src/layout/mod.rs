@@ -19,6 +19,9 @@ mod images;
 mod lines;
 
 pub use images::{DECODE_THREAD, ImageCache, ImageSizes};
+/// A line one logical pixel wide, at least one physical pixel (a border, a rule, a hairline).
+pub(crate) const HAIRLINE: f32 = 1.0;
+
 pub(crate) use images::{Probe, Stamp, decode_width};
 
 /// A drawn element (coordinates relative to the document).

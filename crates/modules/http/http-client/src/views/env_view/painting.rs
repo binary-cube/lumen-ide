@@ -5,6 +5,21 @@ use ui_components::ds::Pen;
 use ui_components::ds::space;
 use ui_components::ds::type_scale;
 
+use crate::views::parts::{CELL_GAP, CELL_INSET, PAD};
+
+/// The environments' tabs (logical pixels): their row, a tab's name field's inset, its room
+/// around the text and its least width, its inset in the row.
+const TABS_H: f32 = 38.0;
+const TAB_FIELD_PAD: f32 = 6.0;
+const TAB_TEXT_ROOM: f32 = 28.0;
+const TAB_LEAST: f32 = 120.0;
+const TAB_INSET: f32 = 5.0;
+/// The variables (logical pixels): below the tabs, a row's tail (its secret's switch and
+/// buttons), a checkbox's label after it.
+const BELOW_TABS: f32 = 10.0;
+const TAIL_W: f32 = 130.0;
+const CHECK_GAP: f32 = 6.0;
+
 impl EnvView {
     /// How the environments' view is drawn.
     pub(super) fn paint_view(&mut self, ctx: ViewerPaint<'_>) {
@@ -75,7 +90,7 @@ impl EnvView {
             pen.layer,
             (
                 &shaped,
-                (bar.min_x() + px(14.0), ds::optical_baseline(bar.min_y(), bar.size.height, &font)),
+                (bar.min_x() + px(PAD), ds::optical_baseline(bar.min_y(), bar.size.height, &font)),
                 p.text_muted,
             ),
         );
@@ -94,20 +109,22 @@ impl EnvView {
         let px = |v: f32| ds.px(v);
         let font = ds.ui_font(type_scale::BODY);
         let b = bar;
-        let tabs = Rect::new((b.min_x(), bar.max_y()), (b.size.width, px(38.0)));
+        let tabs = Rect::new((b.min_x(), bar.max_y()), (b.size.width, px(TABS_H)));
         ds::Divider::across((tabs.min_x(), tabs.max_x()), tabs.max_y())
             .paint((&mut *pen.layer, ds));
-        let mut x = tabs.min_x() + px(14.0);
+        let mut x = tabs.min_x() + px(PAD);
         let mut style = ds::field_style(ds, font.clone(), true);
-        style.padding = px(6.0);
+        style.padding = px(TAB_FIELD_PAD);
         let tabs_mid = tabs.min_y() + tabs.size.height / 2.0;
         for (i, name) in self.names.iter().enumerate() {
             // Its name being typed: a field in its place.
             if let Some((_, input)) = self.renaming.as_ref().filter(|(r, _)| *r == i) {
                 let typed = pen.text.shape_line(input.text(), &font).width;
-                let w = (typed + px(28.0)).max(px(120.0));
-                let field =
-                    Rect::new((x, tabs.min_y() + px(5.0)), (w, tabs.size.height - px(10.0)));
+                let w = (typed + px(TAB_TEXT_ROOM)).max(px(TAB_LEAST));
+                let field = Rect::new(
+                    (x, tabs.min_y() + px(TAB_INSET)),
+                    (w, tabs.size.height - px(TAB_INSET * 2.0)),
+                );
                 input.paint((&mut *pen.layer, &mut *pen.text), (field, focused), ("", &style));
                 hits.push((field, Hit::Tab(i)));
                 x = field.max_x() + px(space::XS);
@@ -142,10 +159,14 @@ impl EnvView {
         let ds = pen.ds;
         let (p, px) = (ds.palette, |v: f32| ds.px(v));
         let VarGrid { area, name_w, tail, row_h, style, focus } = *grid;
-        let name_r = Rect::new((area.min_x(), y + px(1.0)), (name_w, row_h - px(2.0)));
+        let name_r =
+            Rect::new((area.min_x(), y + px(CELL_INSET)), (name_w, row_h - px(CELL_INSET * 2.0)));
         let value_r = Rect::new(
-            (name_r.max_x() + px(6.0), y + px(1.0)),
-            ((area.size.width - tail - name_w - px(6.0)).max(0.0), row_h - px(2.0)),
+            (name_r.max_x() + px(CELL_GAP), y + px(CELL_INSET)),
+            (
+                (area.size.width - tail - name_w - px(CELL_GAP)).max(0.0),
+                row_h - px(CELL_INSET * 2.0),
+            ),
         );
         line.name.paint(
             (&mut *pen.layer, &mut *pen.text),
@@ -169,14 +190,14 @@ impl EnvView {
             (
                 &label,
                 (
-                    check.max_x() + px(6.0),
+                    check.max_x() + px(CHECK_GAP),
                     ds::optical_baseline(y, row_h, &ds.ui_font(type_scale::SECONDARY)),
                 ),
                 p.text_muted,
             ),
         );
         let private = (
-            Rect::new((check.min_x(), y), (check.size.width + px(6.0) + label.width, row_h)),
+            Rect::new((check.min_x(), y), (check.size.width + px(CHECK_GAP) + label.width, row_h)),
             Hit::Private(i),
         );
         // Removing it: in the danger color under the mouse.
@@ -206,8 +227,8 @@ impl EnvView {
         let ds = pen.ds;
         let px = |v: f32| ds.px(v);
         let area = Rect::new(
-            (b.min_x() + px(14.0), tabs.max_y() + px(10.0)),
-            (b.size.width - px(28.0), (b.max_y() - tabs.max_y() - px(14.0)).max(0.0)),
+            (b.min_x() + px(PAD), tabs.max_y() + px(BELOW_TABS)),
+            (b.size.width - px(PAD * 2.0), (b.max_y() - tabs.max_y() - px(PAD)).max(0.0)),
         );
         let mut style = ds::field_style(ds, ds.code_font(-0.5), false);
         style.background = Rgba::TRANSPARENT;
@@ -215,7 +236,7 @@ impl EnvView {
         // Between the table's lines: no frame of its own, typed in or not.
         style.border_focused = Rgba::TRANSPARENT;
         let row_h = px(ROW);
-        let tail = px(130.0);
+        let tail = px(TAIL_W);
         let name_w = ((area.size.width - tail) * 0.4).round();
         let focus = if focused { self.focus } else { None };
         let rows = self.lines.get(self.tab).map_or(0, Vec::len);

@@ -17,6 +17,8 @@ const ROW_GAP: f32 = 1.0;
 /// The room between the panel's edge and the rows' area (logical pixels): their highlights
 /// line up with the sections' cards.
 const ROWS_INSET: f32 = 4.0;
+/// The room after the outline, before what follows it (logical pixels).
+const SECTION_GAP: f32 = 18.0;
 
 /// The outline's tree: its rows chosen, hovered, moved through with the keys.
 #[derive(Debug)]
@@ -100,7 +102,7 @@ impl StructurePanel {
     ) -> (f32, Option<Rect>) {
         let (icons, ctx) = (pen.icons, pen.ds);
         let (b, px) = (self.bounds, |v: f32| ctx.px(v));
-        y += px(18.0);
+        y += px(SECTION_GAP);
         let layer = pen.scene.push_layer(Some(b));
         let mut title = ds::Pen { layer, text: pen.text, icons, ds: ctx };
         y = section(&mut title, (s.x0, y), &s.titles[3]);

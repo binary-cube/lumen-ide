@@ -5,6 +5,24 @@ use ui_components::ds::Pen;
 use ui_components::ds::space;
 use ui_components::ds::type_scale;
 
+/// The jump list (logical pixels): its room on both sides together; its head (the title above
+/// the middle and its line, the subject below it and its line); a row (its icon, its text's
+/// start, its label's top and line, the matched line's top and height, its detail's top and
+/// line).
+const MARGINS: f32 = 32.0;
+const TITLE_UP: f32 = 17.0;
+const TITLE_H: f32 = 18.0;
+const SUBJECT_DOWN: f32 = 1.0;
+const SUBJECT_H: f32 = 16.0;
+const ROW_ICON: f32 = 16.0;
+const ROW_TEXT_X: f32 = 28.0;
+const LABEL_TOP: f32 = 7.0;
+const LABEL_H: f32 = 18.0;
+const MATCH_TOP: f32 = 27.0;
+const MATCH_H: f32 = 20.0;
+const DETAIL_TOP: f32 = 28.0;
+const DETAIL_H: f32 = 16.0;
+
 impl JumpView {
     /// How the jump's list is drawn.
     pub(super) fn paint_view(&mut self, ctx: ViewerPaint<'_>) {
@@ -18,7 +36,7 @@ impl JumpView {
         let rows = self.rows();
         let shown = rows.min(VISIBLE);
         let pad = px(space::SM);
-        let width = px(WIDTH).min(v.size.width - px(32.0));
+        let width = px(WIDTH).min(v.size.width - px(MARGINS));
         let field_h = px(FIELD_H) + px(space::SM) * 2.0;
         let height = px(HEADER_H) + field_h + pad + shown as f32 * px(ROW_H) + pad + px(FOOTER_H);
         let x = (v.min_x() + (v.size.width - width) / 2.0).max(v.min_x() + px(space::LG));
@@ -96,7 +114,11 @@ impl JumpView {
         let shaped = pen.text.shape_line(&t("console.jump_title"), &title_font);
         draw_text(
             pen.layer,
-            (&shaped, (tx, ds::optical_baseline(mid - px(17.0), px(18.0), &title_font)), p.text),
+            (
+                &shaped,
+                (tx, ds::optical_baseline(mid - px(TITLE_UP), px(TITLE_H), &title_font)),
+                p.text,
+            ),
         );
         let small = pen.ds.ui_font(type_scale::SECONDARY);
         let subject =
@@ -104,7 +126,11 @@ impl JumpView {
         let shaped = pen.text.shape_line(&subject, &small);
         draw_text(
             pen.layer,
-            (&shaped, (tx, ds::optical_baseline(mid + px(1.0), px(16.0), &small)), p.text_muted),
+            (
+                &shaped,
+                (tx, ds::optical_baseline(mid + px(SUBJECT_DOWN), px(SUBJECT_H), &small)),
+                p.text_muted,
+            ),
         );
         ds::Divider::across((panel.min_x(), panel.max_x()), panel.min_y() + px(HEADER_H))
             .paint((pen.layer, pen.ds));
@@ -123,8 +149,6 @@ impl JumpView {
         let px = |x: f32| pen.ds.px(x);
         let (top, row_h) = (rect.min_y(), rect.size.height);
         let label_font = pen.ds.ui_font(type_scale::BODY);
-        let detail_font = pen.ds.code_font(-1.5);
-        let code_font = pen.ds.code_font(-1.5);
         let inner = rect.min_x() + px(space::MD);
         let (icon, name, detail, name_lit, line) = if row == 0 {
             ("plus", t("console.new_console"), data.source_name.clone(), Vec::new(), None)
@@ -140,59 +164,23 @@ impl JumpView {
             )
         };
         if let Some(id) = pen.icons.id(icon) {
-            let s = px(16.0);
+            let s = px(ROW_ICON);
             let color = if chosen { p.accent } else { p.text_muted };
             draw_icon(
                 (pen.layer, pen.icons),
                 (id, Rect::new((inner, (top + (row_h - s) / 2.0).round()), (s, s)), color),
             );
         }
-        let text_x = inner + px(28.0);
+        let text_x = inner + px(ROW_TEXT_X);
         let right = rect.max_x() - px(space::MD);
         // A console's own buttons, while it's chosen or under the mouse.
         let right = self.paint_row_buttons(pen, (row, top, row_h), (chosen, right));
         // The name, what matched in it in bold and the accent's color.
         let shown_name = ds::ellipsize(pen.text, (&name, &label_font), right - text_x);
-        let base = ds::optical_baseline(top + px(7.0), px(18.0), &label_font);
+        let base = ds::optical_baseline(top + px(LABEL_TOP), px(LABEL_H), &label_font);
         let nx = paint_lit_name(pen, (&shown_name, &name_lit), (text_x, base));
         // Under it: the line of its text that matched (lit), else its last run.
-        match line {
-            Some((line, lit)) => {
-                crate::views::listing::lit_code(
-                    pen,
-                    ((&line, &code_font), &lit),
-                    ((text_x, right), (top + px(27.0), px(20.0))),
-                );
-                // Its last run at the right of the name.
-                let shaped = pen.text.shape_line(&detail, &detail_font);
-                if nx + px(space::LG) + shaped.width < right {
-                    draw_text(
-                        pen.layer,
-                        (
-                            &shaped,
-                            (
-                                (right - shaped.width).round(),
-                                ds::optical_baseline(top + px(7.0), px(18.0), &detail_font),
-                            ),
-                            p.text_muted,
-                        ),
-                    );
-                }
-            }
-            None => {
-                let detail =
-                    ds::ellipsize_middle(pen.text, (&detail, &detail_font), right - text_x);
-                let shaped = pen.text.shape_line(&detail, &detail_font);
-                draw_text(
-                    pen.layer,
-                    (
-                        &shaped,
-                        (text_x, ds::optical_baseline(top + px(28.0), px(16.0), &detail_font)),
-                        if chosen { p.code_text } else { p.text_muted },
-                    ),
-                );
-            }
-        }
+        paint_row_detail(pen, (line, &detail), ((text_x, right), (top, nx), chosen));
     }
 
     /// A console's own buttons (delete, rename), right to left from `right`, while it's
@@ -279,4 +267,59 @@ fn paint_lit_name(
         nx += shaped.width;
     }
     nx
+}
+
+/// A console's line that matched, and where in it.
+type MatchedLine = (String, Vec<std::ops::Range<usize>>);
+
+/// Under a row's name: the line of its text that matched (lit), its last run at the name's
+/// right when there's room; else its last run under the name.
+fn paint_row_detail(
+    pen: &mut Pen<'_, '_>,
+    (line, detail): (Option<MatchedLine>, &str),
+    ((text_x, right), (top, nx), chosen): ((f32, f32), (f32, f32), bool),
+) {
+    let p = pen.ds.palette;
+    let px = |x: f32| pen.ds.px(x);
+    let detail_font = pen.ds.code_font(-1.5);
+    let code_font = pen.ds.code_font(-1.5);
+    match line {
+        Some((line, lit)) => {
+            crate::views::listing::lit_code(
+                pen,
+                ((&line, &code_font), &lit),
+                ((text_x, right), (top + px(MATCH_TOP), px(MATCH_H))),
+            );
+            // Its last run at the right of the name.
+            let shaped = pen.text.shape_line(detail, &detail_font);
+            if nx + px(space::LG) + shaped.width < right {
+                draw_text(
+                    pen.layer,
+                    (
+                        &shaped,
+                        (
+                            (right - shaped.width).round(),
+                            ds::optical_baseline(top + px(LABEL_TOP), px(LABEL_H), &detail_font),
+                        ),
+                        p.text_muted,
+                    ),
+                );
+            }
+        }
+        None => {
+            let detail = ds::ellipsize_middle(pen.text, (detail, &detail_font), right - text_x);
+            let shaped = pen.text.shape_line(&detail, &detail_font);
+            draw_text(
+                pen.layer,
+                (
+                    &shaped,
+                    (
+                        text_x,
+                        ds::optical_baseline(top + px(DETAIL_TOP), px(DETAIL_H), &detail_font),
+                    ),
+                    if chosen { p.code_text } else { p.text_muted },
+                ),
+            );
+        }
+    }
 }

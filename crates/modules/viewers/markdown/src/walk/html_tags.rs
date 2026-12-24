@@ -86,8 +86,8 @@ impl Walk<'_> {
                 self.align.push(align);
                 if let Some(level) = name.strip_prefix('h').and_then(|l| l.parse::<u8>().ok()) {
                     self.block = Block::Heading(level.clamp(1, 6));
-                    if self.b.y > self.b.px(30.0) {
-                        self.b.y += self.b.px(8.0);
+                    if self.b.y > self.b.px(TOP_ZONE) {
+                        self.b.y += self.b.px(space::SM);
                     }
                 }
             }
@@ -179,7 +179,7 @@ impl Walk<'_> {
         self.flow_body(x0, color);
         let right = self.b.right;
         self.b.hits.push((Rect::new((x0, top), (right - x0, self.b.y - top)), Hit::Fold(index)));
-        self.b.y += self.b.px(4.0);
+        self.b.y += self.b.px(space::XS);
         if !open {
             self.skip = Some(Skip::Details { nesting: 0 });
         }

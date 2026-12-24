@@ -27,6 +27,37 @@ const FOLDER_CHIP_H: f32 = 28.0;
 const FOLDER_CHIP_PAD: f32 = 10.0;
 const SELECTED_CHIP_H: f32 = 26.0;
 const SELECTED_CHIP_PAD: f32 = 9.0;
+/// The suggestions under a field (logical pixels): a row, its icon, its text's start, its
+/// inset, the dimmed part shown only with this much room.
+const SUGGESTION_ROW: f32 = 30.0;
+const SUGGESTION_ICON: f32 = 15.0;
+const SUGGESTION_TEXT_X: f32 = 32.0;
+const SUGGESTION_PAD: f32 = 10.0;
+const DIM_LEAST: f32 = 40.0;
+/// A field (logical pixels): its button's inset, its icon and the room kept for it; a
+/// read-only one's ground (of the text's color).
+const FIELD_BUTTON_INSET: f32 = 6.0;
+const FIELD_ICON: f32 = 16.0;
+const FIELD_ICON_ROOM: f32 = 24.0;
+const READ_ONLY_FILL: f32 = 0.03;
+/// The choices' label's room and their step; the port's width (logical pixels).
+const CHOICES_LABEL_ROOM: f32 = 24.0;
+const CHOICES_STEP: f32 = 46.0;
+const PORT_W: f32 = 110.0;
+/// The host key's card (logical pixels: its height and step; its ground and border of the
+/// accent).
+const KEY_CARD_H: f32 = 40.0;
+const KEY_CARD_STEP: f32 = 52.0;
+const KEY_CARD_FILL: f32 = 0.08;
+const KEY_CARD_EDGE: f32 = 0.4;
+/// A mode's card, the room after them; the transfers' step; an option's row, its label after
+/// the checkbox, its step (logical pixels).
+const MODE_CARD_H: f32 = 92.0;
+const MODES_FOOT: f32 = 20.0;
+const TRANSFERS_STEP: f32 = 48.0;
+const OPTION_H: f32 = 28.0;
+const OPTION_GAP: f32 = 10.0;
+const OPTION_STEP: f32 = 36.0;
 
 /// A quiet icon button beside a field or a row (the shared ghost one): muted at rest, lit
 /// under the mouse.
@@ -37,7 +68,7 @@ fn quiet_icon(icon: &str) -> ButtonSpec<'_> {
 impl ConnectView {
     pub(super) fn style(&self, ds: &Ctx<'_>) -> TextInputStyle {
         TextInputStyle {
-            padding: ds.px(12.0),
+            padding: ds.px(space::MD),
             ..ds::field_style(ds, ds.ui_font(type_scale::BODY), false)
         }
     }
@@ -52,7 +83,7 @@ impl ConnectView {
         let p = ds.palette;
         let px = |v: f32| ds.px(v);
         let field = self.completed_field;
-        let row_h = px(30.0);
+        let row_h = px(SUGGESTION_ROW);
         let list = Rect::new(
             (field.min_x(), field.max_y() + px(space::XS)),
             (field.size.width, self.suggestions.len() as f32 * row_h + px(space::SM)),
@@ -70,7 +101,7 @@ impl ConnectView {
                 .radius(radius::SM)
                 .paint(layer, ds, r);
             if let Some(id) = icons.id("folder") {
-                let s = px(15.0);
+                let s = px(SUGGESTION_ICON);
                 ui_kit::draw_icon(
                     (layer, icons),
                     (
@@ -86,10 +117,10 @@ impl ConnectView {
             let (parent, name) =
                 path.rsplit_once(['/', std::path::MAIN_SEPARATOR]).unwrap_or(("", path));
             let shaped = pen.text.shape_line(name, &font);
-            let x = r.min_x() + px(32.0);
+            let x = r.min_x() + px(SUGGESTION_TEXT_X);
             draw_text(layer, (&shaped, (x, ds::optical_baseline(r.min_y(), row_h, &font)), p.text));
-            let room = r.max_x() - px(10.0) - (x + shaped.width + px(10.0));
-            if room > px(40.0) {
+            let room = r.max_x() - px(SUGGESTION_PAD) - (x + shaped.width + px(SUGGESTION_PAD));
+            if room > px(DIM_LEAST) {
                 let shown = ds::ellipsize_start(pen.text, (parent, &mono), room);
                 let dim = pen.text.shape_line(&shown, &mono);
                 draw_text(
@@ -97,7 +128,7 @@ impl ConnectView {
                     (
                         &dim,
                         (
-                            r.max_x() - px(10.0) - dim.width,
+                            r.max_x() - px(SUGGESTION_PAD) - dim.width,
                             ds::optical_baseline(r.min_y(), row_h, &mono),
                         ),
                         p.text_muted,
@@ -145,7 +176,7 @@ impl ConnectView {
             self.completed_field = r;
             let size = px(button_size::MEDIUM);
             let browse = Rect::new(
-                (r.max_x() - size - px(6.0), r.min_y() + (field_h - size) / 2.0),
+                (r.max_x() - size - px(FIELD_BUTTON_INSET), r.min_y() + (field_h - size) / 2.0),
                 (size, size),
             );
             let spec = quiet_icon("folder-open").hovered(self.hover == Some(Hit::Browse));
@@ -164,10 +195,10 @@ impl ConnectView {
         let label = text.shape_line(&t(key), &label_font);
         draw_text(
             layer,
-            (&label, (x, ds::optical_baseline(y, px(18.0), &label_font)), p.text_muted),
+            (&label, (x, ds::optical_baseline(y, px(LABEL_H), &label_font)), p.text_muted),
         );
-        let field_h = px(38.0);
-        let r = Rect::new((x, y + px(22.0)), (w, field_h));
+        let field_h = px(FIELD_H);
+        let r = Rect::new((x, y + px(FIELD_TOP)), (w, field_h));
         // Editing: the kept password is never shown; empty, it stays.
         let kept = t("remote.secret_kept");
         let placeholder = match f {
@@ -183,17 +214,17 @@ impl ConnectView {
         let focused = self.focused() == f && !self.on_list && !fixed;
         let mut style = self.style(ds);
         if icon.is_some() {
-            style.lead = px(24.0);
+            style.lead = px(FIELD_ICON_ROOM);
         }
         if self.invalid() == Some(f) {
             (style.border, style.border_focused) = (p.danger, p.danger);
         }
         if fixed {
-            (style.background, style.text) = (p.text.with_alpha(0.03), p.text_muted);
+            (style.background, style.text) = (p.text.with_alpha(READ_ONLY_FILL), p.text_muted);
         }
         self.input(f).paint((layer, text), (r, focused), (placeholder, &style));
         if let Some(id) = icon.and_then(|name| icons.id(name)) {
-            let s = px(16.0);
+            let s = px(FIELD_ICON);
             let at = Rect::new(
                 ((r.min_x() + px(space::MD)).round(), (r.min_y() + (field_h - s) / 2.0).round()),
                 (s, s),
@@ -223,9 +254,13 @@ impl ConnectView {
         let shaped = text.shape_line(label, &label_font);
         draw_text(
             layer,
-            (&shaped, (x0, ds::optical_baseline(*y, px(18.0), &label_font)), ds.palette.text_muted),
+            (
+                &shaped,
+                (x0, ds::optical_baseline(*y, px(LABEL_H), &label_font)),
+                ds.palette.text_muted,
+            ),
         );
-        *y += px(24.0);
+        *y += px(CHOICES_LABEL_ROOM);
         // One of a few, side by side (a segmented control).
         let names: Vec<&str> = options.iter().map(|(name, _, _)| name.as_str()).collect();
         let selected = options.iter().position(|(_, on, _)| *on).unwrap_or(0);
@@ -238,7 +273,7 @@ impl ConnectView {
         for (r, (_, _, hit)) in rects.into_iter().zip(options) {
             self.hits.push((r, hit));
         }
-        *y += px(46.0);
+        *y += px(CHOICES_STEP);
     }
 
     pub(super) fn paint_connection(&mut self, pen: Pen<'_, '_>, column: Column, y: &mut f32) {
@@ -261,15 +296,15 @@ impl ConnectView {
             })
             .collect();
         self.choices(Pen { layer, text, icons, ds }, (x0, y), (&t("remote.protocol"), protocols));
-        let gap = px(12.0);
-        let port_w = px(110.0);
+        let gap = px(PAIR_GAP);
+        let port_w = px(PORT_W);
         self.field(Pen { layer, text, icons, ds }, Field::Host, ((x0, *y), width - port_w - gap));
         self.field(
             Pen { layer, text, icons, ds },
             Field::Port,
             ((x0 + width - port_w, *y), port_w),
         );
-        *y += px(72.0);
+        *y += px(FIELD_STEP);
         if self.form_choices().protocol == Protocol::Sftp {
             let auths = [
                 (AuthKind::Password, "remote.auth_password"),
@@ -290,12 +325,12 @@ impl ConnectView {
                 ((x0 + half + gap, *y), half),
             );
         }
-        *y += px(72.0);
+        *y += px(FIELD_STEP);
         if self.form_choices().auth == AuthKind::Key
             && self.form_choices().protocol == Protocol::Sftp
         {
             self.field(Pen { layer, text, icons, ds }, Field::Key, ((x0, *y), width));
-            *y += px(72.0);
+            *y += px(FIELD_STEP);
         }
         // An unknown server: its fingerprint and "Trust".
         if let Some(fingerprint) = self.model().unknown.get().clone() {
@@ -303,17 +338,21 @@ impl ConnectView {
             let mono = ds.code_font(-1.0);
             let shown = ds::ellipsize(text, (&fingerprint, &mono), width - px(space::XL));
             let shaped = text.shape_line(&shown, &mono);
-            let card = Rect::new((x0, *y), (width, px(40.0)));
+            let card = Rect::new((x0, *y), (width, px(KEY_CARD_H)));
             layer.quad(
-                Quad::filled(card, p.accent.with_alpha(0.08))
+                Quad::filled(card, p.accent.with_alpha(KEY_CARD_FILL))
                     .rounded(px(radius::MD))
-                    .bordered(ds.line(), p.accent.with_alpha(0.4)),
+                    .bordered(ds.line(), p.accent.with_alpha(KEY_CARD_EDGE)),
             );
             draw_text(
                 layer,
-                (&shaped, (x0 + px(space::MD), ds::optical_baseline(*y, px(40.0), &mono)), p.text),
+                (
+                    &shaped,
+                    (x0 + px(space::MD), ds::optical_baseline(*y, px(KEY_CARD_H), &mono)),
+                    p.text,
+                ),
             );
-            *y += px(52.0);
+            *y += px(KEY_CARD_STEP);
         }
     }
 
@@ -330,12 +369,16 @@ impl ConnectView {
         let label = text.shape_line(&t("remote.mode"), &fonts.small);
         draw_text(
             layer,
-            (&label, (x0, ds::optical_baseline(*y, px(18.0), &fonts.small)), ds.palette.text_muted),
+            (
+                &label,
+                (x0, ds::optical_baseline(*y, px(LABEL_H), &fonts.small)),
+                ds.palette.text_muted,
+            ),
         );
-        *y += px(26.0);
-        let gap = px(12.0);
+        *y += px(LABEL_ROOM);
+        let gap = px(PAIR_GAP);
         let card_w = ((width - gap) / 2.0).floor();
-        let card_h = px(92.0);
+        let card_h = px(MODE_CARD_H);
         for (i, (mode, title, detail)) in [
             (Mode::Mirror, "remote.mode_mirror", "remote.mode_mirror_detail"),
             (Mode::OnDemand, "remote.mode_on_demand", "remote.mode_on_demand_detail"),
@@ -357,7 +400,7 @@ impl ConnectView {
             );
             self.hits.push((card, hit));
         }
-        *y += card_h + px(20.0);
+        *y += card_h + px(MODES_FOOT);
     }
 
     /// Transfers at once: as in the settings (their value shown), or this connection's.
@@ -391,9 +434,9 @@ impl ConnectView {
             let label = text.shape_line(&t(key), small);
             draw_text(
                 layer,
-                (&label, (x0, ds::optical_baseline(*y, px(18.0), small)), ds.palette.text_muted),
+                (&label, (x0, ds::optical_baseline(*y, px(LABEL_H), small)), ds.palette.text_muted),
             );
-            *y += px(26.0);
+            *y += px(LABEL_ROOM);
             let mut x = x0;
             let options = std::iter::once(None).chain(choices.into_iter().map(Some));
             for option in options {
@@ -415,7 +458,7 @@ impl ConnectView {
                 self.hits.push((r, hit));
                 x = r.max_x() + px(space::SM);
             }
-            *y += px(48.0);
+            *y += px(TRANSFERS_STEP);
         }
     }
 
@@ -432,7 +475,7 @@ impl ConnectView {
         let p = ds.palette;
         let px = |v: f32| ds.px(v);
         let font = &fonts.ui;
-        let row = Rect::new((x0, *y), (width, px(28.0)));
+        let row = Rect::new((x0, *y), (width, px(OPTION_H)));
         let state = if on { Check::On } else { Check::Off };
         let mid = row.min_y() + row.size.height / 2.0;
         let check = ds::checkbox(&mut Pen { layer, text, icons, ds }, (x0, mid), (state, true));
@@ -443,15 +486,15 @@ impl ConnectView {
             (
                 &label,
                 (
-                    check.max_x() + px(10.0),
+                    check.max_x() + px(OPTION_GAP),
                     ds::optical_baseline(row.min_y(), row.size.height, font),
                 ),
                 if lit { p.text } else { p.text_muted },
             ),
         );
-        let hit_w = check.max_x() + px(10.0) + label.width - x0;
+        let hit_w = check.max_x() + px(OPTION_GAP) + label.width - x0;
         self.hits.push((Rect::new((x0, row.min_y()), (hit_w, row.size.height)), hit));
-        *y += px(36.0);
+        *y += px(OPTION_STEP);
     }
 }
 

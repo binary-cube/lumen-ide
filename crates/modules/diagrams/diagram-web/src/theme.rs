@@ -9,6 +9,11 @@ use kernel::Rgba;
 use serde_json::{Value, json};
 use ui_components::Palette;
 
+/// A color made whole (draw.io takes no translucent ones).
+const OPAQUE: f32 = 1.0;
+/// The selection's tint over the panel (of the accent).
+const SELECTED_TINT: f32 = 0.22;
+
 /// The colors taken from a palette, as `#rrggbb` (opaque: a translucent one is laid on what
 /// it's drawn over).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -39,7 +44,7 @@ pub struct Theme {
 
 /// `color` laid on `under` (its alpha used up).
 fn opaque(color: Rgba, under: Rgba) -> Rgba {
-    under.mix(color.with_alpha(1.0), color.a.clamp(0.0, 1.0)).with_alpha(1.0)
+    under.mix(color.with_alpha(OPAQUE), color.a.clamp(0.0, 1.0)).with_alpha(OPAQUE)
 }
 
 impl Theme {
@@ -72,7 +77,7 @@ impl Theme {
             text: hex(p.text, bg),
             muted: hex(p.text_muted, bg),
             accent: hex(p.accent, bg),
-            selected: opaque(p.accent.with_alpha(0.22), panel).to_hex(),
+            selected: opaque(p.accent.with_alpha(SELECTED_TINT), panel).to_hex(),
             hover: hex(p.hover_background, panel),
             field: hex(p.input_background, panel),
             field_border: hex(p.input_border, panel),

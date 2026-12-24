@@ -41,6 +41,11 @@ use crate::history::Histories;
 use crate::runtime::Runtime;
 use crate::views::field::SearchPart;
 
+use crate::views::source_line::BUTTON_GAP;
+
+/// The room the "clear all?" question keeps before its buttons (logical pixels).
+const QUESTION_GAP: f32 = 14.0;
+
 /// The modal's virtual extension (its view's kind).
 pub const EXTENSION: &str = "view-console-history";
 
@@ -412,7 +417,7 @@ impl HistoryView {
         let yes = t("console.history_clear_yes");
         let bw = ds::primary_width(pen.text, ds, &[&cancel, &yes]);
         let y = Rect::new((row.max_x() - bw, row.min_y()), (bw, row.size.height));
-        let n = Rect::new((y.min_x() - px(10.0) - bw, row.min_y()), (bw, row.size.height));
+        let n = Rect::new((y.min_x() - px(BUTTON_GAP) - bw, row.min_y()), (bw, row.size.height));
         ds::secondary_button(pen, (n, &cancel), (true, self.hover == Some(Hit::ClearNo)));
         ds::danger_button(pen, (y, &yes), (true, self.hover == Some(Hit::ClearYes)));
         self.hits.push((n, Hit::ClearNo));
@@ -425,7 +430,7 @@ impl HistoryView {
         let shown = ds::ellipsize(
             pen.text,
             (&message, &font),
-            (n.min_x() - px(14.0) - row.min_x()).max(0.0),
+            (n.min_x() - px(QUESTION_GAP) - row.min_x()).max(0.0),
         );
         let shaped = pen.text.shape_line(&shown, &font);
         draw_text(

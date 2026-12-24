@@ -63,12 +63,12 @@ impl Walk<'_> {
                 let room = self.b.right - x0;
                 let w = (f.scene.width * s).round();
                 let x = x0 + ((room - w) / 2.0).max(0.0);
-                self.b.y += self.b.px(6.0);
+                self.b.y += self.b.px(MATH_GAP);
                 let at = kernel::Point::new(x, self.b.y);
                 self.b.formula(&f, at);
                 let h = (f.scene.height * s).round();
                 self.b.whole(Rect::new((x, self.b.y), (w, h)), format!("$${}$$", tex.trim()));
-                self.b.y += (f.scene.height * s).round() + self.b.px(6.0);
+                self.b.y += (f.scene.height * s).round() + self.b.px(MATH_GAP);
             }
             None => {
                 // Being set: a line of room meanwhile.

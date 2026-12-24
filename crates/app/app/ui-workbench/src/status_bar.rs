@@ -352,7 +352,7 @@ impl StatusBar {
         let px = |v: f32| look.px(v);
         let mut hits = Hits { actions: &mut self.actions, tips: &mut self.tips, hover: self.hover };
         let mut x = bounds.max_x() - look.padding;
-        let line_h = px(14.0);
+        let line_h = px(TIP_LINE_H);
         let line_top = (bounds.min_y() + (bounds.size.height - line_h) / 2.0).round();
         let mut separators = Vec::new();
         for (k, item) in right.iter().enumerate().rev() {
@@ -511,7 +511,7 @@ impl<'p> ItemLook<'p> {
         let ds = crate::ds::Ctx::new(palette, s);
         let meter = crate::ds::Meter::default();
         let bar_h = meter.bar_height(&ds);
-        let pill_h = px(20.0);
+        let pill_h = px(PILL_H);
         let pill_top = (bounds.min_y() + (bounds.size.height - pill_h) / 2.0).round();
         // Every item's text on the same baseline as a clickable item's (a button's label).
         let baseline = crate::ds::optical_baseline(pill_top, pill_h, &font);
@@ -521,10 +521,10 @@ impl<'p> ItemLook<'p> {
             palette,
             ds,
             font,
-            padding: px(14.0),
-            gap: px(18.0),
+            padding: px(ITEMS_PAD),
+            gap: px(ITEM_GAP),
             icon_size,
-            icon_gap: px(6.0),
+            icon_gap: px(ICON_GAP),
             icon_top: (bounds.min_y() + (bounds.size.height - icon_size) / 2.0).round(),
             pill_h,
             pill_top,
@@ -616,6 +616,13 @@ const ITEM_PAD: f32 = 6.0;
 const ITEM_ICON: f32 = 14.0;
 /// A clickable item's corners (logical pixels).
 const ITEM_RADIUS: f32 = 5.0;
+/// The status bar (logical pixels): a pill, its items' inset, between items, after an icon, a
+/// tip's line.
+const PILL_H: f32 = 20.0;
+const ITEMS_PAD: f32 = 14.0;
+const ITEM_GAP: f32 = 18.0;
+const ICON_GAP: f32 = 6.0;
+const TIP_LINE_H: f32 = 14.0;
 
 /// A clickable item as the shared button in `pill` (a meter: its back alone): its icon (in
 /// its own color) and its text in the bar's font and muted color, lit under the mouse in the

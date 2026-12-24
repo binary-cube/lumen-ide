@@ -5,6 +5,14 @@ use ui_components::ds::Pen;
 use ui_components::ds::space;
 use ui_components::ds::type_scale;
 
+/// The export's bar (logical pixels): the time's icon, its text's start and end room, between
+/// parts, between buttons.
+const TIME_ICON: f32 = 13.0;
+const TIME_TEXT_X: f32 = 22.0;
+const TIME_END: f32 = 6.0;
+const PART_GAP: f32 = 10.0;
+const BUTTON_GAP: f32 = 2.0;
+
 impl ResultView {
     /// Where every row goes: the system's "Save As", at the console's folder, the result's
     /// name with the format's extension filled in.
@@ -196,16 +204,16 @@ impl ResultView {
         let total = view.execution + view.fetching;
         let label = millis(total);
         let shaped = pen.text.shape_line(&label, &font);
-        let s = px(13.0);
+        let s = px(TIME_ICON);
         if let Some(id) = pen.icons.id("clock") {
             let ir = Rect::new(((x + px(space::XS)).round(), (mid - s / 2.0).round()), (s, s));
             draw_icon((pen.layer, pen.icons), (id, ir, p.text_muted));
         }
         let base = ds::optical_baseline(bar.min_y(), bar.size.height, &font);
-        draw_text(pen.layer, (&shaped, ((x + px(22.0)).round(), base), p.text_muted));
-        let w = px(22.0) + shaped.width + px(6.0);
+        draw_text(pen.layer, (&shaped, ((x + px(TIME_TEXT_X)).round(), base), p.text_muted));
+        let w = px(TIME_TEXT_X) + shaped.width + px(TIME_END);
         self.hits.push((Rect::new((x, bar.min_y()), (w, bar.size.height)), Hit::Time));
-        x + w + px(10.0)
+        x + w + px(PART_GAP)
     }
 
     /// What to know of the rows, as a pill between `x` and `right` (when there's room for it:
@@ -214,7 +222,7 @@ impl ResultView {
         let Some((note, _)) = self.note() else { return };
         let ds = pen.ds;
         let px = |v: f32| ds.px(v);
-        let room = (right - px(10.0) - x).max(0.0);
+        let room = (right - px(PART_GAP) - x).max(0.0);
         let h = px(button_size::SMALL);
         let hovered = self.hover == Some(Hit::Note);
         let note_spec = |label| {
@@ -262,21 +270,21 @@ impl ResultView {
                 }
                 ds::button(&mut Pen { layer, text: ctx.text, icons: ctx.icons, ds: &ds }, r, spec);
                 self.hits.push((r, hit));
-                x += side + px(2.0);
+                x += side + px(BUTTON_GAP);
             }
             ds::Divider::down(
                 (x + px(space::XS)).round(),
                 (mid - px(space::SM), mid + px(space::SM)),
             )
             .paint((layer, &ds));
-            x += px(10.0);
+            x += px(PART_GAP);
         }
         // How long it took.
         let mut pen = Pen { layer: &mut *layer, text: &mut *ctx.text, icons: ctx.icons, ds: &ds };
         x = self.paint_time(&mut pen, (x, bar));
         // The export, at the right; the panes offered left of it.
         let export = button(bar.max_x() - px(space::SM) - side);
-        let mut right = export.min_x() - px(2.0);
+        let mut right = export.min_x() - px(BUTTON_GAP);
         if let Some(panes) = &self.panes {
             let hovered = match self.hover {
                 Some(Hit::Pane(i)) => Some(i),

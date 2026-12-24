@@ -5,6 +5,9 @@ use super::*;
 use ui_components::ds::space;
 use ui_components::ds::type_scale;
 
+/// A note's line (logical pixels).
+const NOTE_LINE_H: f32 = 19.0;
+
 impl SourcesView {
     pub(super) fn label(
         &self,
@@ -15,7 +18,7 @@ impl SourcesView {
         let ds = pen.ds;
         let font = ds.ui_font(type_scale::SECONDARY);
         let shaped = pen.text.shape_line(label, &font);
-        let base = ds::optical_baseline(y, ds.px(18.0), &font);
+        let base = ds::optical_baseline(y, ds.px(LABEL_H), &font);
         draw_text(pen.layer, (&shaped, (x, base), ds.palette.text_muted));
         if let Some(error) = error {
             let room = (width - shaped.width - ds.px(space::LG)).max(0.0);
@@ -81,7 +84,7 @@ impl SourcesView {
         let shaped = pen.text.shape_line(title, &font);
         draw_text(
             pen.layer,
-            (&shaped, (x, ds::optical_baseline(y, pen.ds.px(22.0), &font)), pen.ds.palette.text),
+            (&shaped, (x, ds::optical_baseline(y, pen.ds.px(TITLE_H), &font)), pen.ds.palette.text),
         );
     }
 
@@ -94,7 +97,7 @@ impl SourcesView {
     ) -> f32 {
         let ds = pen.ds;
         let font = ds.ui_font(type_scale::SECONDARY);
-        let line_h = ds.px(19.0);
+        let line_h = ds.px(NOTE_LINE_H);
         let mut lines: Vec<String> = Vec::new();
         let mut line = String::new();
         for word in text.split(' ') {
@@ -188,7 +191,7 @@ impl SourcesView {
     ) -> f32 {
         let ds = pen.ds;
         let px = |v: f32| ds.px(v);
-        let mid = y + px(14.0);
+        let mid = y + px(CHECK_MID);
         let state = if on { Check::On } else { Check::Off };
         let hovered = enabled && self.hover.as_ref() == Some(&hit);
         let check = ds::Checkbox::new(state)
@@ -201,13 +204,13 @@ impl SourcesView {
         let color = if enabled { ds.palette.text } else { ds.palette.text_muted };
         draw_text(
             pen.layer,
-            (&shaped, (lx, ds::optical_baseline(mid - px(10.0), px(20.0), &font)), color),
+            (&shaped, (lx, ds::optical_baseline(mid - px(TEXT_H / 2.0), px(TEXT_H), &font)), color),
         );
         if enabled {
             self.hits.push((
                 Rect::new(
                     (x - px(space::XS), mid - px(space::MD)),
-                    (lx + shaped.width - x + px(space::SM), px(24.0)),
+                    (lx + shaped.width - x + px(space::SM), px(CHECK_HIT_H)),
                 ),
                 hit,
             ));

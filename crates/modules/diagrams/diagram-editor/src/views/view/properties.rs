@@ -19,6 +19,19 @@ use ui_kit::{TextInput, draw_text};
 use super::DiagramView;
 use super::parts::Asked;
 
+/// The properties (logical pixels): the controls' start and least width, the rows' start and
+/// top, a label's baseline below its row's top, a heading's row, a number's field, the
+/// swatches below their label and their row.
+const CONTROL_X: f32 = 96.0;
+const CONTROL_LEAST: f32 = 40.0;
+const ROWS_X: f32 = 14.0;
+const ROWS_TOP: f32 = 10.0;
+const LABEL_BASE: f32 = 14.0;
+const HEADING_H: f32 = 24.0;
+const NUMBER_W: f32 = 120.0;
+const SWATCHES_DOWN: f32 = 32.0;
+const SWATCH_ROW_H: f32 = 48.0;
+
 /// The panel's width (logical pixels).
 pub(super) const WIDTH: f32 = 240.0;
 const ROW_H: f32 = 34.0;
@@ -354,13 +367,13 @@ impl DiagramView {
         layer.quad(Quad::filled(area, p.sidebar_background));
         ds::Divider::down(area.min_x(), (area.min_y(), area.max_y())).paint((layer, &ds));
         self.props.hits.clear();
-        let control_x = area.min_x() + px(96.0);
+        let control_x = area.min_x() + px(CONTROL_X);
         let mut rows = Rows {
             pen: &mut Pen { layer, text: ctx.text, icons: ctx.icons, ds: &ds },
-            x0: area.min_x() + px(14.0),
+            x0: area.min_x() + px(ROWS_X),
             control_x,
-            control_w: (area.max_x() - px(space::MD) - control_x).max(px(40.0)),
-            y: area.min_y() + px(10.0),
+            control_w: (area.max_x() - px(space::MD) - control_x).max(px(CONTROL_LEAST)),
+            y: area.min_y() + px(ROWS_TOP),
             typing: self.props.typing.as_ref().map(|(n, _)| *n),
             hits: Vec::new(),
         };
@@ -453,8 +466,11 @@ impl Rows<'_, '_, '_> {
         let (p, px) = (ds.palette, |v: f32| ds.px(v));
         let font = ds.ui_font(type_scale::LABEL).with_weight(text_layout::Font::SEMIBOLD);
         let shaped = self.pen.text.shape_line(&t(key).to_uppercase(), &font);
-        draw_text(self.pen.layer, (&shaped, (self.x0, (self.y + px(14.0)).round()), p.text_muted));
-        self.y += px(24.0);
+        draw_text(
+            self.pen.layer,
+            (&shaped, (self.x0, (self.y + px(LABEL_BASE)).round()), p.text_muted),
+        );
+        self.y += px(HEADING_H);
     }
 
     /// A row's label, beside its control.
@@ -474,7 +490,7 @@ impl Rows<'_, '_, '_> {
         self.label(key);
         let rect = Rect::new(
             (self.control_x, self.y + px(space::XS)),
-            (self.control_w.min(px(120.0)), px(ROW_H - 8.0)),
+            (self.control_w.min(px(NUMBER_W)), px(ROW_H - 8.0)),
         );
         let shown = view
             .number(n)
@@ -493,7 +509,7 @@ impl Rows<'_, '_, '_> {
                 caret: p.caret,
                 radius: 0.0,
                 border_width: 0.0,
-                padding: px(4.0),
+                padding: px(space::XS),
                 caret_width: ds.scale.max(1.0),
                 lead: 0.0,
                 trail: 0.0,
@@ -518,15 +534,15 @@ impl Rows<'_, '_, '_> {
         let (p, px) = (ds.palette, |v: f32| ds.px(v));
         let font = ds.ui_font(type_scale::SECONDARY);
         let shaped = self.pen.text.shape_line(&t(key), &font);
-        draw_text(self.pen.layer, (&shaped, (self.x0, (self.y + px(14.0)).round()), p.text));
+        draw_text(self.pen.layer, (&shaped, (self.x0, (self.y + px(LABEL_BASE)).round()), p.text));
         let areas = ds::swatch_row(
             (&mut *self.pen.layer, ds),
-            (self.x0, self.y + px(32.0)),
+            (self.x0, self.y + px(SWATCHES_DOWN)),
             (swatches, chosen(swatches, value)),
         );
         self.hits
             .extend(areas.into_iter().zip(swatches).map(|(r, s)| (r, Prop::Swatch(style_key, *s))));
-        self.y += px(48.0);
+        self.y += px(SWATCH_ROW_H);
     }
 
     /// A switch's row: on or off, `prop` when pressed.

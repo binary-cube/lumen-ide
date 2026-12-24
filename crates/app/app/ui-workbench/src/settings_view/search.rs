@@ -226,9 +226,9 @@ impl SettingsView {
             &mut Pen { layer, text, icons, ds: ctx },
             (x0, top, width),
             (&title, None),
-        ) + px(14.0);
+        ) + px(RESULTS_TOP);
         if self.results.is_empty() {
-            let area = Rect::new((x0, y), (width, px(120.0)));
+            let area = Rect::new((x0, y), (width, px(EMPTY_H)));
             ds::empty_state(
                 &mut Pen { layer, text, icons, ds: ctx },
                 area,
@@ -238,7 +238,7 @@ impl SettingsView {
         }
         let font = ctx.ui_font(type_scale::BODY);
         let small = ctx.ui_font(type_scale::SECONDARY);
-        let row_h = px(54.0);
+        let row_h = px(RESULT_H);
         // To a screen reader: a list of the settings found, each a row naming the setting
         // (its page and its detail read under it), the one under the keys chosen.
         let found = self.results.len();
@@ -248,7 +248,8 @@ impl SettingsView {
         });
         for (slot, &index) in self.results.iter().enumerate() {
             let entry = &entries[index];
-            let r = Rect::new((x0 - px(10.0), y), (width + px(20.0), row_h));
+            let r =
+                Rect::new((x0 - px(RESULT_OUTSET), y), (width + px(RESULT_OUTSET * 2.0), row_h));
             let section = sections.iter().find(|s| s.id == entry.section);
             paint_result(
                 (&mut *layer, &mut *text, icons),
@@ -277,41 +278,44 @@ fn paint_result(
     });
     ds::RowHighlight::new(selected, false).radius(RESULT_RADIUS).paint(layer, ctx, r);
     if let Some(id) = section.and_then(|s| icons.id(s.icon)) {
-        let size = px(16.0);
+        let size = px(RESULT_ICON);
         ui_kit::draw_icon(
             (layer, icons),
             (
                 id,
-                Rect::new((r.min_x() + px(14.0), r.min_y() + (row_h - size) / 2.0), (size, size)),
+                Rect::new(
+                    (r.min_x() + px(RESULT_ICON_X), r.min_y() + (row_h - size) / 2.0),
+                    (size, size),
+                ),
                 ctx.fade(palette.accent),
             ),
         );
     }
-    let tx = r.min_x() + px(42.0);
+    let tx = r.min_x() + px(RESULT_TEXT_X);
     let shaped = text.shape_line(&entry.title, font);
     draw_text(
         layer,
         (
             &shaped,
-            (tx, ds::optical_baseline(r.min_y() + px(7.0), px(20.0), font)),
+            (tx, ds::optical_baseline(r.min_y() + px(TITLE_TOP), px(TEXT_H), font)),
             ctx.fade(palette.text),
         ),
     );
     if let Some(section) = section {
         ds::Badge::new(section.label).tone(ds::Tone::Neutral).paint(
             &mut Pen { layer, text, icons, ds: ctx },
-            tx + shaped.width + px(10.0),
-            r.min_y() + px(17.0),
+            tx + shaped.width + px(PATH_GAP),
+            r.min_y() + px(PATH_MID),
         );
     }
     if !entry.detail.is_empty() {
-        let detail = ds::ellipsize(text, (&entry.detail, small), r.size.width - px(60.0));
+        let detail = ds::ellipsize(text, (&entry.detail, small), r.size.width - px(DETAIL_ROOM));
         let shaped = text.shape_line(&detail, small);
         draw_text(
             layer,
             (
                 &shaped,
-                (tx, ds::optical_baseline(r.min_y() + px(28.0), px(20.0), small)),
+                (tx, ds::optical_baseline(r.min_y() + px(DETAIL_TOP), px(TEXT_H), small)),
                 ctx.fade(palette.text_muted),
             ),
         );
@@ -436,3 +440,20 @@ fn entries_shape(model: &SettingsModel) -> u64 {
 
 /// A search result's corners while chosen (logical pixels).
 const RESULT_RADIUS: f32 = 10.0;
+/// The settings' search results (logical pixels): below the title, an empty search's area,
+/// a result's row and how far it reaches past the column, its icon (its side, from the left),
+/// its text's start, its title's top and a text's line, the page's path after it (the gap,
+/// its middle), its detail (its top, the room it keeps).
+const RESULTS_TOP: f32 = 14.0;
+const EMPTY_H: f32 = 120.0;
+const RESULT_H: f32 = 54.0;
+const RESULT_OUTSET: f32 = 10.0;
+const RESULT_ICON: f32 = 16.0;
+const RESULT_ICON_X: f32 = 14.0;
+const RESULT_TEXT_X: f32 = 42.0;
+const TITLE_TOP: f32 = 7.0;
+const TEXT_H: f32 = 20.0;
+const PATH_GAP: f32 = 10.0;
+const PATH_MID: f32 = 17.0;
+const DETAIL_TOP: f32 = 28.0;
+const DETAIL_ROOM: f32 = 60.0;

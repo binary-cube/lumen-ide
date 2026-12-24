@@ -44,13 +44,32 @@ fn list_row(selected: bool, hovered: bool) -> ds::RowHighlight {
 
 /// A named color's round swatch's side (logical pixels).
 const SWATCH: f32 = 20.0;
+/// The form's parts (logical pixels), shared by its pages: a field below its label, a label's
+/// line, a title's, a text's line beside a check, a check row's middle below its top and its
+/// hit's height, the step to the next check, the port's field.
+const FIELD_TOP: f32 = 22.0;
+const LABEL_H: f32 = 18.0;
+const TITLE_H: f32 = 22.0;
+const TEXT_H: f32 = 20.0;
+const CHECK_MID: f32 = 14.0;
+const CHECK_HIT_H: f32 = 24.0;
+const CHECK_STEP: f32 = 30.0;
+const PORT_W: f32 = 120.0;
+/// A field's text inset and caret; the divider nudged left onto the edge; the form's
+/// scrolled content kept this short of the bar (logical pixels); a disabled field's ground (of
+/// the text's color).
+const FIELD_PADDING: f32 = 10.0;
+const CARET_W: f32 = 1.5;
+const DIVIDER_NUDGE: f32 = 1.0;
+const SCROLL_INSET: f32 = 6.0;
+const DISABLED_FILL: f32 = 0.03;
 
 impl SourcesView {
     fn style(ds: &Ctx<'_>, enabled: bool) -> TextInputStyle {
         let p = ds.palette;
         TextInputStyle {
             font: ds.ui_font(type_scale::FIELD),
-            background: if enabled { p.input_background } else { p.text.with_alpha(0.03) },
+            background: if enabled { p.input_background } else { p.text.with_alpha(DISABLED_FILL) },
             border: p.input_border,
             border_focused: p.accent,
             text: if enabled { p.text } else { p.text_muted },
@@ -59,8 +78,8 @@ impl SourcesView {
             caret: p.caret,
             radius: ds.px(radius::MD),
             border_width: ds.line(),
-            padding: ds.px(10.0),
-            caret_width: ds.px(1.5).max(1.0),
+            padding: ds.px(FIELD_PADDING),
+            caret_width: ds.px(CARET_W).max(1.0),
             lead: 0.0,
             trail: 0.0,
         }
@@ -104,11 +123,11 @@ impl SourcesView {
         self.paint_rows(&mut ScenePen { scene, text, icons, ds: &ds }, list);
         {
             let layer = scene.push_layer(Some(b));
-            let x = left.max_x() + px(PAD) - px(1.0);
+            let x = left.max_x() + px(PAD) - px(DIVIDER_NUDGE);
             ds::Divider::down(x, (body.min_y(), body.max_y())).paint((layer, &ds));
         }
         // The selected source, on the right.
-        let x0 = left.max_x() + px(2.0 * PAD);
+        let x0 = left.max_x() + px(PAD * 2.0);
         let width = b.max_x() - px(PAD) - x0;
         let right = Rect::new(
             (x0, body.min_y() + px(space::LG)),
@@ -190,7 +209,7 @@ impl SourcesView {
             (
                 Rect::new(
                     (form.min_x(), form.min_y()),
-                    (form.size.width + px(PAD) - px(6.0), form.size.height),
+                    (form.size.width + px(PAD) - px(SCROLL_INSET), form.size.height),
                 ),
                 content,
                 offset,

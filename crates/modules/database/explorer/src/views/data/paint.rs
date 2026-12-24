@@ -23,6 +23,49 @@ const HEADER_H: f32 = 52.0;
 const ROW_H: f32 = 32.0;
 /// The space over the list's first row: centered in the grid toolbar's band beside it.
 const LIST_TOP: f32 = (ui_components::data_grid::TOOLBAR_HEIGHT - ROW_H) / 2.0;
+/// The strip between the list and the data (logical pixels).
+const SEPARATOR_STRIP: f32 = 8.0;
+/// The banners above the data (logical pixels): "save first" and an export's heights, their
+/// middle nudged up, their icon and its place, their text's start and least room and its line,
+/// a button's height, the export's progress along the bottom; their grounds (of the accent, of
+/// the warning color).
+const SAVE_FIRST_H: f32 = 34.0;
+const EXPORT_H: f32 = 40.0;
+const BANNER_NUDGE: f32 = 1.0;
+const BANNER_ICON: f32 = 14.0;
+const BANNER_ICON_X: f32 = 14.0;
+const BANNER_TEXT_X: f32 = 38.0;
+const BANNER_TEXT_LEAST: f32 = 40.0;
+const BANNER_LINE_H: f32 = 20.0;
+const BANNER_BUTTON_H: f32 = 26.0;
+const SAVE_FIRST_ROOM: f32 = 60.0;
+const PROGRESS_H: f32 = 3.0;
+const EXPORT_FILL: f32 = 0.07;
+const SAVE_FIRST_FILL: f32 = 0.10;
+/// The tables' list (logical pixels): its empty text below the top, a row's inset, its icon
+/// and place, its text's start and the room it leaves, a count's gap and its right inset; the
+/// head (its icon, its text's start and room, its count's inset); its ground (of the text's
+/// color).
+const EMPTY_TEXT_DOWN: f32 = 22.0;
+const ROW_INSET: f32 = 6.0;
+const ROW_ICON: f32 = 14.0;
+const ROW_ICON_X: f32 = 10.0;
+const ROW_TEXT_X: f32 = 32.0;
+const ROW_TEXT_ROOM: f32 = 40.0;
+const COUNT_GAP: f32 = 10.0;
+const COUNT_RIGHT_ROW: f32 = 10.0;
+const HEAD_ICON: f32 = 15.0;
+const HEAD_TEXT_X: f32 = 40.0;
+const HEAD_TEXT_ROOM: f32 = 46.0;
+const COUNT_RIGHT: f32 = 14.0;
+const LIST_FILL: f32 = 0.015;
+/// The table's title (logical pixels): its icon, after it, the least room for the name, the
+/// room a badge needs, after the tabs' buttons.
+const TITLE_ICON: f32 = 16.0;
+const TITLE_GAP: f32 = 10.0;
+const TITLE_LEAST: f32 = 24.0;
+const BADGE_ROOM: f32 = 80.0;
+const TABS_GAP: f32 = 2.0;
 
 impl DataView {
     pub(super) fn paint_view(&mut self, ctx: ViewerPaint<'_>) {
@@ -49,7 +92,7 @@ impl DataView {
             let list = Rect::new((b.min_x(), b.min_y()), (width, b.size.height));
             self.list_area = list;
             self.paint_list((scene, text), (icons, &ds), list);
-            let strip = px(8.0);
+            let strip = px(SEPARATOR_STRIP);
             self.splitter.set_style(SplitterStyle::from_palette(p));
             self.splitter.set_bounds(
                 Rect::new(
@@ -70,14 +113,14 @@ impl DataView {
         self.paint_header((layer, text), (icons, &ds), header);
         let mut top = header.max_y();
         if self.is_text() && self.unsaved {
-            let banner = Rect::new((right.min_x(), top), (right.size.width, px(34.0)));
+            let banner = Rect::new((right.min_x(), top), (right.size.width, px(SAVE_FIRST_H)));
             let layer = scene.push_layer(Some(banner));
             paint_save_first((layer, text), (icons, &ds), banner);
             top = banner.max_y();
         }
         // An export running: how far, and its Cancel.
         if self.export.is_some() {
-            let banner = Rect::new((right.min_x(), top), (right.size.width, px(40.0)));
+            let banner = Rect::new((right.min_x(), top), (right.size.width, px(EXPORT_H)));
             let layer = scene.push_layer(Some(banner));
             self.paint_export((layer, text), (icons, &ds), banner);
             top = banner.max_y();
@@ -172,43 +215,23 @@ impl DataView {
         let Some(export) = &self.export else { return };
         let p = ds.palette;
         let px = |v: f32| ds.px(v);
-        layer.quad(Quad::filled(banner, p.accent.with_alpha(0.07)));
+        layer.quad(Quad::filled(banner, p.accent.with_alpha(EXPORT_FILL)));
         ds::Divider::across((banner.min_x(), banner.max_x()), banner.max_y() - ds.line())
             .paint((layer, ds));
-        let mid = banner.min_y() + banner.size.height / 2.0 - px(1.0);
-        let s = px(14.0);
+        let mid = banner.min_y() + banner.size.height / 2.0 - px(BANNER_NUDGE);
+        let s = px(BANNER_ICON);
         if let Some(id) = icons.id("download") {
-            let ir = Rect::new((banner.min_x() + px(14.0), (mid - s / 2.0).round()), (s, s));
+            let ir =
+                Rect::new((banner.min_x() + px(BANNER_ICON_X), (mid - s / 2.0).round()), (s, s));
             ui_kit::draw_icon((layer, icons), (id, ir, p.accent));
         }
         let request = export.request();
         let rows = export.rows();
-        let target = match &request.target {
-            crate::export::Target::File(path) => kernel::paths::file_name(path),
-            crate::export::Target::Clipboard => i18n::t("database.export_clipboard"),
-        };
-        let line = if export.cancelling() {
-            i18n::t("database.export_cancelling")
-        } else {
-            i18n::tr!(
-                "database.exporting",
-                table = request.table.name.as_str(),
-                file = target.as_str()
-            )
-        };
-        let count = match request.total {
-            Some(total) => i18n::tr!(
-                "database.export_rows_of",
-                done = grouped(rows),
-                count = total,
-                total = grouped(total)
-            ),
-            None => i18n::tr!("database.export_rows", count = rows, rows = grouped(rows)),
-        };
+        let (line, count) = export_texts(export);
         // Cancel on the right.
         let label = i18n::t("database.export_cancel");
         let bw = (text.shape_line(&label, &ds::button_font(ds)).width + px(space::XL)).round();
-        let bh = px(26.0);
+        let bh = px(BANNER_BUTTON_H);
         let button =
             Rect::new((banner.max_x() - bw - px(space::MD), (mid - bh / 2.0).round()), (bw, bh));
         let hovered = self.hover == Some(Hit::ExportCancel);
@@ -223,30 +246,38 @@ impl DataView {
         let font = ds.ui_font(type_scale::SECONDARY);
         let muted = ds.ui_font(type_scale::LABEL);
         let count_shaped = text.shape_line(&count, &muted);
-        let room =
-            button.min_x() - px(space::LG) - (banner.min_x() + px(38.0)) - count_shaped.width;
-        let line = ds::ellipsize(text, (&line, &font), room.max(px(40.0)));
+        let room = button.min_x()
+            - px(space::LG)
+            - (banner.min_x() + px(BANNER_TEXT_X))
+            - count_shaped.width;
+        let line = ds::ellipsize(text, (&line, &font), room.max(px(BANNER_TEXT_LEAST)));
         let shaped = text.shape_line(&line, &font);
-        let x = banner.min_x() + px(38.0);
+        let x = banner.min_x() + px(BANNER_TEXT_X);
         draw_text(
             layer,
-            (&shaped, (x, ds::optical_baseline(mid - px(10.0), px(20.0), &font)), p.text),
+            (
+                &shaped,
+                (x, ds::optical_baseline(mid - px(BANNER_LINE_H / 2.0), px(BANNER_LINE_H), &font)),
+                p.text,
+            ),
         );
         draw_text(
             layer,
             (
                 &count_shaped,
                 (
-                    x + shaped.width + px(10.0),
-                    ds::optical_baseline(mid - px(10.0), px(20.0), &muted),
+                    x + shaped.width + px(COUNT_GAP),
+                    ds::optical_baseline(mid - px(BANNER_LINE_H / 2.0), px(BANNER_LINE_H), &muted),
                 ),
                 p.text_muted,
             ),
         );
         // The bar along the bottom (a sweep while the total isn't known).
         let fraction = request.total.filter(|t| *t > 0).map(|t| rows as f32 / t as f32);
-        let bar =
-            Rect::new((banner.min_x(), banner.max_y() - px(3.0)), (banner.size.width, px(3.0)));
+        let bar = Rect::new(
+            (banner.min_x(), banner.max_y() - px(PROGRESS_H)),
+            (banner.size.width, px(PROGRESS_H)),
+        );
         ds::ProgressBar::from(fraction).paint_bar(layer, ds, bar);
     }
 
@@ -259,7 +290,7 @@ impl DataView {
         let p = ds.palette;
         let px = |v: f32| ds.px(v);
         let layer = scene.push_layer(Some(list));
-        layer.quad(Quad::filled(list, p.text.with_alpha(0.015)));
+        layer.quad(Quad::filled(list, p.text.with_alpha(LIST_FILL)));
         // Its title: the file, and how many tables.
         let head = Rect::new((list.min_x(), list.min_y()), (list.size.width, px(HEADER_H)));
         self.paint_list_head((layer, text), (icons, ds), (list, head));
@@ -269,22 +300,24 @@ impl DataView {
             (list.size.width, (list.max_y() - head.max_y()).max(0.0)),
         );
         let row_h = px(ROW_H);
-        let content = self.data.model().tables.get().len() as f32 * row_h + px(2.0 * LIST_TOP);
+        let content = self.data.model().tables.get().len() as f32 * row_h + px(LIST_TOP * 2.0);
         self.list_max = (content - rows.size.height).max(0.0);
         self.list_scroll = self.list_scroll.clamp(0.0, self.list_max);
         let layer = scene.push_layer(Some(rows));
         if self.tables_loading() && self.data.model().tables.get().is_empty() {
             ds::loader(
                 &mut Pen { layer, text, icons, ds },
-                (rows.min_x() + px(space::LG), rows.min_y() + px(22.0)),
+                (rows.min_x() + px(space::LG), rows.min_y() + px(EMPTY_TEXT_DOWN)),
                 &ds::Loader::default(),
             );
         }
         // The first row centered in the band of the grid's toolbar beside it.
         let mut y = rows.min_y() + px(LIST_TOP) - self.list_scroll;
         for (i, info) in self.data.model().tables.get().iter().enumerate() {
-            let r =
-                Rect::new((rows.min_x() + px(6.0), y), (rows.size.width - px(space::MD), row_h));
+            let r = Rect::new(
+                (rows.min_x() + px(ROW_INSET), y),
+                (rows.size.width - px(space::MD), row_h),
+            );
             y += row_h;
             if r.max_y() < rows.min_y() || r.min_y() > rows.max_y() {
                 continue;
@@ -316,7 +349,7 @@ impl DataView {
         let p = ds.palette;
         let px = |v: f32| ds.px(v);
         let title_font = ds.ui_font(type_scale::FIELD).with_weight(Font::SEMIBOLD);
-        let s = px(15.0);
+        let s = px(HEAD_ICON);
         if let Some(id) = icons.id("table") {
             ui_kit::draw_icon(
                 (layer, icons),
@@ -338,17 +371,17 @@ impl DataView {
             i18n::tr!("database.tables_count", count = self.data.model().tables.get().len());
         let small = ds.ui_font(type_scale::LABEL);
         let count_shaped = text.shape_line(&count, &small);
-        let room = head.size.width - px(46.0) - count_shaped.width - px(14.0);
+        let room = head.size.width - px(HEAD_TEXT_ROOM) - count_shaped.width - px(COUNT_RIGHT);
         let name = ds::ellipsize_middle(text, (&name, &title_font), room.max(0.0));
         let shaped = text.shape_line(&name, &title_font);
         let base = ds::optical_baseline(head.min_y(), head.size.height, &title_font);
-        draw_text(layer, (&shaped, (head.min_x() + px(40.0), base), p.text));
+        draw_text(layer, (&shaped, (head.min_x() + px(HEAD_TEXT_X), base), p.text));
         if !self.tables_loading() {
             draw_text(
                 layer,
                 (
                     &count_shaped,
-                    ((head.max_x() - px(14.0) - count_shaped.width).round(), base),
+                    ((head.max_x() - px(COUNT_RIGHT) - count_shaped.width).round(), base),
                     p.text_muted,
                 ),
             );
@@ -406,7 +439,7 @@ impl DataView {
                 (layer, text, icons, ds),
                 (left_of_tabs - px(space::SM), mid, side),
                 (hovered, &mut hits),
-            ) + px(2.0);
+            ) + px(TABS_GAP);
             self.hits.extend(hits.into_iter().map(|(r, i)| (r, Hit::Pane(i))));
         }
         // "Jump to Query Console…", before Data / Structure (a source writing SQL).
@@ -439,20 +472,20 @@ impl DataView {
         let mid = header.min_y() + header.size.height / 2.0;
         let Some(info) = self.table().cloned() else { return };
         let mut x = header.min_x() + px(space::LG);
-        let s = px(16.0);
+        let s = px(TITLE_ICON);
         let icon = if info.kind == TableKind::View { "view" } else { "table" };
         if let Some(id) = icons.id(icon) {
             ui_kit::draw_icon(
                 (layer, icons),
                 (id, Rect::new((x, (mid - s / 2.0).round()), (s, s)), p.text_muted),
             );
-            x += s + px(10.0);
+            x += s + px(TITLE_GAP);
         }
         let font = ds.ui_font(type_scale::HEADING_SM).with_weight(Font::SEMIBOLD);
         // The name cut before it reaches Data / Structure (the badges only where they fit
         // after it).
         let room = left_of_tabs - x - px(space::MD);
-        if room < px(24.0) {
+        if room < px(TITLE_LEAST) {
             return;
         }
         let full = info.table.to_string();
@@ -468,7 +501,7 @@ impl DataView {
             layer,
             (&shaped, (x, ds::optical_baseline(header.min_y(), header.size.height, &font)), p.text),
         );
-        x += shaped.width + px(10.0);
+        x += shaped.width + px(TITLE_GAP);
         let kind = if self.is_text() {
             i18n::t("database.kind_file")
         } else if info.kind == TableKind::View {
@@ -476,7 +509,7 @@ impl DataView {
         } else {
             i18n::t("database.kind_table")
         };
-        if x + px(80.0) < left_of_tabs {
+        if x + px(BADGE_ROOM) < left_of_tabs {
             let r = ds::Badge::new(&kind).tone(Tone::Neutral).paint(
                 &mut Pen { layer, text, icons, ds },
                 x,
@@ -485,7 +518,7 @@ impl DataView {
             x = r.max_x() + px(space::SM);
         }
         let read_only = self.data.model().opened().is_some_and(|o| o.worker.source().read_only);
-        if read_only && x + px(80.0) < left_of_tabs {
+        if read_only && x + px(BADGE_ROOM) < left_of_tabs {
             ds::Badge::new(&i18n::t("database.read_only")).tone(Tone::Accent).paint(
                 &mut Pen { layer, text, icons, ds },
                 x,
@@ -503,27 +536,33 @@ fn paint_save_first(
 ) {
     let p = ds.palette;
     let px = |v: f32| ds.px(v);
-    layer.quad(Quad::filled(banner, p.warning.with_alpha(0.10)));
+    layer.quad(Quad::filled(banner, p.warning.with_alpha(SAVE_FIRST_FILL)));
     ds::Divider::across((banner.min_x(), banner.max_x()), banner.max_y() - ds.line())
         .paint((layer, ds));
-    let s = px(14.0);
+    let s = px(BANNER_ICON);
     if let Some(id) = icons.id("alert") {
         let ir = Rect::new(
-            (banner.min_x() + px(14.0), (banner.min_y() + (banner.size.height - s) / 2.0).round()),
+            (
+                banner.min_x() + px(BANNER_ICON_X),
+                (banner.min_y() + (banner.size.height - s) / 2.0).round(),
+            ),
             (s, s),
         );
         ui_kit::draw_icon((layer, icons), (id, ir, p.warning));
     }
     let font = ds.ui_font(type_scale::SECONDARY);
-    let line =
-        ds::ellipsize(text, (&i18n::t("database.save_first"), &font), banner.size.width - px(60.0));
+    let line = ds::ellipsize(
+        text,
+        (&i18n::t("database.save_first"), &font),
+        banner.size.width - px(SAVE_FIRST_ROOM),
+    );
     let shaped = text.shape_line(&line, &font);
     draw_text(
         layer,
         (
             &shaped,
             (
-                banner.min_x() + px(38.0),
+                banner.min_x() + px(BANNER_TEXT_X),
                 ds::optical_baseline(banner.min_y(), banner.size.height, &font),
             ),
             p.text,
@@ -544,30 +583,63 @@ fn paint_table_row(
     let font = ds.ui_font(type_scale::FIELD);
     let small = ds.ui_font(type_scale::LABEL);
     let icon = if info.kind == TableKind::View { "view" } else { "table" };
-    let s = px(14.0);
+    let s = px(ROW_ICON);
     if let Some(id) = icons.id(icon) {
         let color = if selected { p.accent } else { p.text_muted };
         ui_kit::draw_icon(
             (layer, icons),
             (
                 id,
-                Rect::new((r.min_x() + px(10.0), (r.min_y() + (row_h - s) / 2.0).round()), (s, s)),
+                Rect::new(
+                    (r.min_x() + px(ROW_ICON_X), (r.min_y() + (row_h - s) / 2.0).round()),
+                    (s, s),
+                ),
                 color,
             ),
         );
     }
-    let count_w = count.map_or(0.0, |c| text.shape_line(c, &small).width + px(10.0));
-    let room = r.size.width - px(40.0) - count_w;
+    let count_w = count.map_or(0.0, |c| text.shape_line(c, &small).width + px(COUNT_GAP));
+    let room = r.size.width - px(ROW_TEXT_ROOM) - count_w;
     let name = info.table.to_string();
     let name = ds::ellipsize(text, (&name, &font), room.max(0.0));
     let shaped = text.shape_line(&name, &font);
     let base = ds::optical_baseline(r.min_y(), row_h, &font);
-    draw_text(layer, (&shaped, (r.min_x() + px(32.0), base), p.text));
+    draw_text(layer, (&shaped, (r.min_x() + px(ROW_TEXT_X), base), p.text));
     if let Some(count) = count {
         let shaped = text.shape_line(count, &small);
         draw_text(
             layer,
-            (&shaped, ((r.max_x() - px(10.0) - shaped.width).round(), base), p.text_muted),
+            (
+                &shaped,
+                ((r.max_x() - px(COUNT_RIGHT_ROW) - shaped.width).round(), base),
+                p.text_muted,
+            ),
         );
     }
+}
+
+/// What an export running says: what it writes where (or that it's being cancelled), and how
+/// many rows it wrote (of how many, when known).
+fn export_texts(export: &crate::export::Export) -> (String, String) {
+    let request = export.request();
+    let rows = export.rows();
+    let target = match &request.target {
+        crate::export::Target::File(path) => kernel::paths::file_name(path),
+        crate::export::Target::Clipboard => i18n::t("database.export_clipboard"),
+    };
+    let line = if export.cancelling() {
+        i18n::t("database.export_cancelling")
+    } else {
+        i18n::tr!("database.exporting", table = request.table.name.as_str(), file = target.as_str())
+    };
+    let count = match request.total {
+        Some(total) => i18n::tr!(
+            "database.export_rows_of",
+            done = grouped(rows),
+            count = total,
+            total = grouped(total)
+        ),
+        None => i18n::tr!("database.export_rows", count = rows, rows = grouped(rows)),
+    };
+    (line, count)
 }

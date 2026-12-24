@@ -70,6 +70,16 @@ impl SearchOption {
 
 pub use indexing_domain::exact::ExactState;
 
+/// The panel (logical pixels): its width at most, the room it leaves on both sides together,
+/// the field's row, the footer, a row opened under the field (replace, the scope), how far
+/// it comes down from while it appears.
+const PANEL_W: f32 = 720.0;
+const PANEL_MARGINS: f32 = 48.0;
+const FIELD_ROW_H: f32 = 60.0;
+const FOOTER_H: f32 = 42.0;
+const OPTION_ROW_H: f32 = 50.0;
+const APPEAR_DROP: f32 = 10.0;
+
 /// What the user can do in the panel.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ProjectSearchAction {
@@ -646,14 +656,14 @@ impl ProjectSearch {
         let ctx = Ctx::new(palette, self.scale).with_opacity(shown);
         let px = |v: f32| ctx.px(v);
         let v = self.viewport;
-        let width = px(720.0).min(v.size.width - px(48.0));
-        let field_h = px(60.0);
-        let footer_h = px(42.0);
+        let width = px(PANEL_W).min(v.size.width - px(PANEL_MARGINS));
+        let field_h = px(FIELD_ROW_H);
+        let footer_h = px(FOOTER_H);
         let recent = self.showing_recent();
         // A file listed by its name: a row of one line, as the recent searches'.
-        let row_h = if recent || self.listing { px(38.0) } else { px(56.0) };
-        let folder_h = px(38.0);
-        let header_h = px(28.0);
+        let row_h = if recent || self.listing { px(results::ROW) } else { px(results::TWO_LINES) };
+        let folder_h = px(results::ROW);
+        let header_h = px(results::TITLE);
         // The scrolled rows (recent searches or files) and the fixed folder rows above them.
         let (count, visible) = self.scrolled();
         let rows = count.min(visible);
@@ -670,7 +680,7 @@ impl ProjectSearch {
         // The list as tall whatever it shows (empty, the recent searches, a few results,
         // a file pattern's files): the results' height, so the window never jumps as one
         // types — taller only when folders over the results need it.
-        let full = VISIBLE as f32 * px(56.0) + px(space::SM) * 2.0;
+        let full = VISIBLE as f32 * px(results::TWO_LINES) + px(space::SM) * 2.0;
         let list_h = if rows + folders == 0 {
             full
         } else {
@@ -680,13 +690,13 @@ impl ProjectSearch {
                 + px(space::SM) * 2.0;
             needed.max(full)
         };
-        let scope_h = if self.scope_open { px(50.0) } else { 0.0 };
-        let replace_h = if self.replace_open { px(50.0) } else { 0.0 };
+        let scope_h = if self.scope_open { px(OPTION_ROW_H) } else { 0.0 };
+        let replace_h = if self.replace_open { px(OPTION_ROW_H) } else { 0.0 };
         let height = field_h + replace_h + scope_h + list_h + footer_h;
         self.panel = Rect::new(
             (
                 (v.min_x() + (v.size.width - width) / 2.0).round(),
-                (v.min_y() + v.size.height * 0.14 + (1.0 - shown) * px(10.0)).round(),
+                (v.min_y() + v.size.height * 0.14 + (1.0 - shown) * px(APPEAR_DROP)).round(),
             ),
             (width, height),
         );

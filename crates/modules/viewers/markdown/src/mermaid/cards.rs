@@ -17,6 +17,12 @@ use super::graph::{self, Graph, Outline};
 use super::scene::{self, Anchor, HeadKind, Line, Scene, Seg};
 use super::{Look, Measure, label_texts, text_size};
 
+use super::FRAME_STROKE;
+
+/// A C4 person's figure, and an element's detail (of the ink).
+const PERSON_INK: f32 = 0.85;
+const DETAIL_INK: f32 = 0.8;
+
 /// Which of the three a [`BoxGraph`] is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
@@ -249,7 +255,7 @@ fn requirement(scene: &mut Scene, (c, r): (&Card, Rect), look: &Look) {
     }
     scene.polyline(
         &[Point::new(r.min_x(), y), Point::new(r.max_x(), y)],
-        Line::solid(look.stroke.with_alpha(0.6), 1.0),
+        Line::solid(look.stroke.with_alpha(FRAME_STROKE), 1.0),
     );
     y += 4.0;
     for l in &c.lines {
@@ -289,7 +295,7 @@ fn c4(scene: &mut Scene, (n, c): (&BoxNode, &Card), (r, look): (Rect, &Look)) {
         // A person's head and shoulders, over its words.
         let cx = r.center().x;
         let head = Rect::new((cx - 7.0, y - 4.0), (14.0, 14.0));
-        scene.path(scene::ellipse(head), Some(ink.with_alpha(0.85)), None);
+        scene.path(scene::ellipse(head), Some(ink.with_alpha(PERSON_INK)), None);
         let mut segs = vec![Seg::Move(Point::new(cx - 13.0, y + 22.0))];
         segs.push(Seg::Cubic(
             Point::new(cx - 13.0, y + 10.0),
@@ -297,7 +303,7 @@ fn c4(scene: &mut Scene, (n, c): (&BoxNode, &Card), (r, look): (Rect, &Look)) {
             Point::new(cx + 13.0, y + 22.0),
         ));
         segs.push(Seg::Close);
-        scene.path(segs, Some(ink.with_alpha(0.85)), None);
+        scene.path(segs, Some(ink.with_alpha(PERSON_INK)), None);
         y += 24.0;
     }
     let h = height(&c.title, size);
@@ -308,7 +314,7 @@ fn c4(scene: &mut Scene, (n, c): (&BoxNode, &Card), (r, look): (Rect, &Look)) {
         label_texts(
             scene,
             (k, Point::new(r.center().x, y + h / 2.0)),
-            (small, ink.with_alpha(0.8), false),
+            (small, ink.with_alpha(DETAIL_INK), false),
         );
         y += h + 2.0;
     }
@@ -661,7 +667,10 @@ fn kanban_card(
 ) {
     let size = look.size;
     let small = size * 0.8;
-    scene.rect((card, 6.0), (Some(look.fill), Some(Line::solid(look.stroke.with_alpha(0.6), 1.0))));
+    scene.rect(
+        (card, 6.0),
+        (Some(look.fill), Some(Line::solid(look.stroke.with_alpha(FRAME_STROKE), 1.0))),
+    );
     let priority =
         node.meta.iter().find(|(k, _)| k == "priority").map(|(_, v)| v.to_ascii_lowercase());
     let stripe = match priority.as_deref() {

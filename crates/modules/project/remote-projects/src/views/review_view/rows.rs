@@ -6,6 +6,29 @@ use ui_components::ds::ScenePen;
 use ui_components::ds::space;
 use ui_components::ds::type_scale;
 
+/// The review's rows (logical pixels): "check all" (its line, its label after the box), a
+/// row's right edge, an action's room besides its label and between actions, a reason's
+/// badge's room, the checkbox's and the icon's columns, the path's least room, a row and a
+/// conflict's, a row's inset, its icon; applying (its text's room kept, half its height, its
+/// bar); the list's ground (of the editor's).
+const CHECK_ALL_H: f32 = 30.0;
+const CHECK_GAP: f32 = 10.0;
+const ROW_RIGHT: f32 = 14.0;
+const ACTION_ROOM: f32 = 28.0;
+const ACTION_GAP: f32 = 6.0;
+const BADGE_ROOM: f32 = 14.0;
+const CHECK_COL: f32 = 18.0;
+const ICON_COL: f32 = 38.0;
+const PATH_LEAST: f32 = 160.0;
+const ROW_H: f32 = 38.0;
+const CONFLICT_ROW_H: f32 = 70.0;
+const ROW_INSET: f32 = 1.0;
+const ICON: f32 = 15.0;
+const APPLYING_ROOM: f32 = 30.0;
+const APPLYING_HALF: f32 = 9.0;
+const APPLYING_BAR_H: f32 = 4.0;
+const LIST_GROUND: f32 = 0.5;
+
 impl TransferReview {
     /// "Select all" and "All removals" (when there are any) from `x0`, on the line at `top`:
     /// checked, unchecked or partly, as the rows they stand for. Only while reviewing.
@@ -13,7 +36,7 @@ impl TransferReview {
         let Pen { layer, text, icons, ds } = pen;
         let p = ds.palette;
         let px = |v: f32| ds.px(v);
-        let (line_h, font) = (px(30.0), ds.ui_font(type_scale::FIELD));
+        let (line_h, font) = (px(CHECK_ALL_H), ds.ui_font(type_scale::FIELD));
         let mid = top + line_h / 2.0;
         let enabled = *self.phase() == Phase::Review;
         let removals = self.checked_of(Reach::Removals);
@@ -27,7 +50,7 @@ impl TransferReview {
             }
             let label = format!("{} ({on} / {all})", t(key));
             let shaped = text.shape_line(&label, &font);
-            let w = px(8.0) + px(space::LG) + px(10.0) + shaped.width + px(space::MD);
+            let w = px(space::SM) + px(space::LG) + px(CHECK_GAP) + shaped.width + px(space::MD);
             let r = Rect::new((x, top), (w.round(), line_h));
             let hovered = enabled && self.hover == Some(hit);
             ds::RowHighlight::new(false, hovered)
@@ -42,7 +65,7 @@ impl TransferReview {
                 layer,
                 (
                     &shaped,
-                    (check.max_x() + px(10.0), ds::optical_baseline(top, line_h, &font)),
+                    (check.max_x() + px(CHECK_GAP), ds::optical_baseline(top, line_h, &font)),
                     color,
                 ),
             );
@@ -92,7 +115,7 @@ impl TransferReview {
         if *self.phase() == Phase::Applying {
             scene
                 .push_layer(Some(list))
-                .quad(Quad::filled(list, p.editor_background.with_alpha(0.5)));
+                .quad(Quad::filled(list, p.editor_background.with_alpha(LIST_GROUND)));
         }
         self.bar.paint(scene, (p, ds.scale), (list, content, self.scroll.round()));
     }
@@ -109,34 +132,34 @@ impl TransferReview {
         let px = |v: f32| ds.px(v);
         let font = ds.ui_font(type_scale::FIELD);
         let badge_font = ds.ui_font(type_scale::LABEL);
-        let right = x0 + width - px(14.0);
+        let right = x0 + width - px(ROW_RIGHT);
         let (server_label, mine_label, compare_label) =
             (t("remote.take_server"), t("remote.take_mine"), t("remote.compare"));
         let pill = |text: &mut text_layout::TextSystem, label: &str| {
-            (text.shape_line(label, &ds.ui_font(type_scale::BODY)).width + px(28.0)).round()
+            (text.shape_line(label, &ds.ui_font(type_scale::BODY)).width + px(ACTION_ROOM)).round()
         };
         let compare_w = text.shape_line(&compare_label, &font).width + px(space::LG);
         let controls_w = pill(text, &server_label)
-            + px(6.0)
+            + px(ACTION_GAP)
             + pill(text, &mine_label)
             + px(space::MD)
             + compare_w;
         let widest_reason = self
             .rows()
             .iter()
-            .map(|r| text.shape_line(&reason(&r.change).0, &badge_font).width + px(14.0))
+            .map(|r| text.shape_line(&reason(&r.change).0, &badge_font).width + px(BADGE_ROOM))
             .fold(0.0_f32, f32::max);
         let any_conflict = self.rows().iter().any(|r| r.change.conflict);
         // Narrow: a conflict's controls go under its path (two lines a row), nothing past
         // the edge.
-        let path_x = x0 + px(space::SM) + px(18.0) + px(38.0);
+        let path_x = x0 + px(space::SM) + px(CHECK_COL) + px(ICON_COL);
         let one_line = path_x
-            + px(160.0)
+            + px(PATH_LEAST)
             + widest_reason
             + px(space::LG)
             + if any_conflict { controls_w + px(space::LG) } else { 0.0 }
             <= right;
-        let row_h = if one_line || !any_conflict { px(38.0) } else { px(70.0) };
+        let row_h = if one_line || !any_conflict { px(ROW_H) } else { px(CONFLICT_ROW_H) };
         RowLayout {
             column,
             list,
@@ -151,7 +174,7 @@ impl TransferReview {
             path_x,
             one_line,
             row_h,
-            line_h: px(38.0),
+            line_h: px(ROW_H),
         }
     }
 
@@ -167,7 +190,7 @@ impl TransferReview {
         let row = &self.review.model().rows.get()[i];
         let top = rows.list.min_y() + i as f32 * rows.row_h - self.scroll.round();
         let mid = top + line_h / 2.0;
-        let r = Rect::new((x0, top + px(1.0)), (width, rows.row_h - px(2.0)));
+        let r = Rect::new((x0, top + px(ROW_INSET)), (width, rows.row_h - px(ROW_INSET * 2.0)));
         // The whole line: selected in the accent, under the mouse in a light tint.
         let lit =
             matches!(self.hover, Some(Hit::Check(h) | Hit::Take(h, _) | Hit::Compare(h)) if h == i);
@@ -192,7 +215,7 @@ impl TransferReview {
             Action::DeleteLocal | Action::DeleteRemote => p.vcs_deleted,
         };
         if let Some(id) = icons.id(action_icon(row.change.action)) {
-            let s = px(15.0);
+            let s = px(ICON);
             let ir = Rect::new((check.max_x() + px(space::MD), mid - s / 2.0), (s, s));
             ui_kit::draw_icon((layer, icons), (id, ir, color));
         }
@@ -200,7 +223,7 @@ impl TransferReview {
         let on_line = row.change.conflict && rows.one_line;
         let controls_x = if on_line { right - rows.controls_w } else { right };
         let (why, tone) = reason(&row.change);
-        let reason_w = text.shape_line(&why, badge_font).width + px(14.0);
+        let reason_w = text.shape_line(&why, badge_font).width + px(BADGE_ROOM);
         let reason_right = if on_line { controls_x - px(space::LG) } else { right };
         ds::Badge::new(&why).tone(tone).paint_right(
             &mut Pen { layer, text, icons, ds },
@@ -251,11 +274,12 @@ impl TransferReview {
                 ds::ChoiceSpec { x, mid, label, selected: on, hovered: self.hover == Some(hit) },
             );
             push_row_hit(&mut self.hits, (pill, rows.list), hit);
-            x = pill.max_x() + px(6.0);
+            x = pill.max_x() + px(ACTION_GAP);
         }
         if row.texts.is_some() && workbench_model::presence::compare() {
             let link_h = px(button_size::LARGE);
-            let link = Rect::new((x + px(6.0), mid - link_h / 2.0), (rows.compare_w, link_h));
+            let link =
+                Rect::new((x + px(ACTION_GAP), mid - link_h / 2.0), (rows.compare_w, link_h));
             let spec = ButtonSpec::new(ButtonKind::Ghost)
                 .label(&rows.compare_label)
                 .tone(Tone::Accent)
@@ -364,9 +388,12 @@ impl TransferReview {
         } else {
             None
         };
-        let label = ds::ellipsize(pen.text, (&label, &small), room - px(30.0));
-        ds::loader(&mut pen.lend(), (x0, mid - px(9.0)), &ds::Loader::with_text(&label));
-        let bar = Rect::new((x0, mid + px(9.0)), ((room - px(space::MD)).max(0.0), px(4.0)));
+        let label = ds::ellipsize(pen.text, (&label, &small), room - px(APPLYING_ROOM));
+        ds::loader(&mut pen.lend(), (x0, mid - px(APPLYING_HALF)), &ds::Loader::with_text(&label));
+        let bar = Rect::new(
+            (x0, mid + px(APPLYING_HALF)),
+            ((room - px(space::MD)).max(0.0), px(APPLYING_BAR_H)),
+        );
         ds::ProgressBar::from(fraction).paint_bar(&mut *pen.layer, ds, bar);
     }
 }

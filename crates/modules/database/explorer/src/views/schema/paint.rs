@@ -42,6 +42,33 @@ const INDEX_HOVER: f32 = 0.04;
 /// A column's place in the index: its badge's accent alpha and the room beside its number.
 const PLACE_FILL: f32 = 0.16;
 const PLACE_PAD: f32 = 3.0;
+/// A field's caret; a field below its label; a label's line (logical pixels).
+const CARET_W: f32 = 1.5;
+const FIELD_TOP: f32 = 22.0;
+const LABEL_H: f32 = 18.0;
+/// The modal's lines and strips (logical pixels): a line (a strip's, the preview's), a
+/// strip's text below its top, its icon (nudged right) and the room it takes; a checkbox's
+/// label after it; a strip's ground (of its tone).
+const LINE_H: f32 = 22.0;
+const STRIP_TOP: f32 = 6.0;
+const STRIP_ICON: f32 = 14.0;
+const STRIP_ICON_NUDGE: f32 = 1.0;
+const STRIP_ICON_ROOM: f32 = 26.0;
+const CHECK_GAP: f32 = 10.0;
+const STRIP_FILL: f32 = 0.10;
+/// What runs (logical pixels): its label's line and the room it takes, its card's least
+/// height.
+const RUNS_LABEL_H: f32 = 20.0;
+const RUNS_LABEL_ROOM: f32 = 24.0;
+const RUNS_CARD_LEAST: f32 = 40.0;
+/// The preview (logical pixels): its text's inset across, a character's width as wrapped, its
+/// chrome besides its lines; the form's least height; the confirmation's text room.
+const PREVIEW_PAD_X: f32 = 14.0;
+const CHAR_W: f32 = 8.0;
+const PREVIEW_CHROME: f32 = 38.0;
+const FORM_LEAST: f32 = 44.0;
+const CONFIRM_TEXT_ROOM: f32 = 40.0;
+
 /// The NN / PK / AI / UQ columns' names spelled out (their headers' and boxes' tooltips).
 const TICK_TIPS: [&str; 4] =
     ["schema.tip_not_null", "schema.tip_primary", "schema.tip_auto", "schema.tip_unique"];
@@ -178,7 +205,7 @@ impl SchemaView {
             radius: ds.px(radius::MD),
             border_width: ds.line(),
             padding: ds.px(if small { 9.0 } else { 12.0 }),
-            caret_width: ds.px(1.5).max(1.0),
+            caret_width: ds.px(CARET_W).max(1.0),
             lead: 0.0,
             trail: 0.0,
         }
@@ -231,8 +258,9 @@ impl SchemaView {
             Some(Ok(Some(plan))) => plan.rewritten.clone(),
             _ => Vec::new(),
         };
-        let line_h = px(22.0);
-        let strip = |lines: usize| if lines == 0 { 0.0 } else { px(12.0) + lines as f32 * line_h };
+        let line_h = px(LINE_H);
+        let strip =
+            |lines: usize| if lines == 0 { 0.0 } else { px(space::MD) + lines as f32 * line_h };
         let failed_h = if self.failed_text().is_some() { strip(1) } else { 0.0 };
         let danger_h = strip(dangers.len());
         let confirm_h = if dangers.is_empty() { 0.0 } else { px(CONFIRM_H) };
@@ -302,12 +330,12 @@ impl SchemaView {
             layer,
             (
                 &shaped,
-                (x0, ds::optical_baseline(y + px(space::XS), px(20.0), &small)),
+                (x0, ds::optical_baseline(y + px(space::XS), px(RUNS_LABEL_H), &small)),
                 p.text_muted,
             ),
         );
-        y += px(24.0);
-        let card = Rect::new((x0, y), (width, (card_bottom - y).max(px(40.0))));
+        y += px(RUNS_LABEL_ROOM);
+        let card = Rect::new((x0, y), (width, (card_bottom - y).max(px(RUNS_CARD_LEAST))));
         self.preview_area = card;
         self.paint_preview((scene, text, ds), card, sql);
         card
@@ -318,7 +346,7 @@ impl SchemaView {
     fn form_height(&self, (avail, width, line_h): (f32, f32, f32), ds: &Ctx<'_>) -> f32 {
         let px = |v: f32| ds.px(v);
         // Wrapped at about 8 logical pixels a character.
-        let per_line = ((width - px(28.0)) / px(8.0)).max(20.0);
+        let per_line = ((width - px(PREVIEW_PAD_X * 2.0)) / px(CHAR_W)).max(20.0);
         let lines: f32 = self
             .preview_lines()
             .0
@@ -326,9 +354,9 @@ impl SchemaView {
             .map(|l| (l.chars().count() as f32 / per_line).ceil().max(1.0))
             .sum();
         let lines = lines.clamp(2.0, 8.0);
-        let preview_need = px(38.0) + lines * line_h + px(space::LG);
+        let preview_need = px(PREVIEW_CHROME) + lines * line_h + px(space::LG);
         let extent = px(self.form_extent());
-        let preview_min = px(38.0) + 2.0 * line_h + px(space::LG);
+        let preview_min = px(PREVIEW_CHROME) + 2.0 * line_h + px(space::LG);
         // A form that fits beside a few lines of what runs is shown whole (what runs
         // scrolls); a larger one shares the room.
         if extent <= avail - preview_min {
@@ -336,7 +364,7 @@ impl SchemaView {
         } else {
             extent.min((avail - preview_need).max(avail * 0.5))
         }
-        .max(px(44.0))
+        .max(px(FORM_LEAST))
     }
 
     /// The form in `form_area`, scrolled within it: its hits and anchors kept inside it, its
@@ -423,10 +451,10 @@ impl SchemaView {
     ) {
         let ds = pen.ds;
         let px = |v: f32| ds.px(v);
-        pen.layer.quad(Quad::filled(r, tone.with_alpha(0.10)).rounded(px(radius::MD)));
+        pen.layer.quad(Quad::filled(r, tone.with_alpha(STRIP_FILL)).rounded(px(radius::MD)));
         let font = ds.ui_font(type_scale::FIELD);
-        let line_h = px(22.0);
-        let mut y = r.min_y() + px(6.0);
+        let line_h = px(LINE_H);
+        let mut y = r.min_y() + px(STRIP_TOP);
         for (i, line) in lines.iter().enumerate() {
             let last = confirm && i + 1 == lines.len();
             let mid = y + line_h / 2.0;
@@ -442,12 +470,12 @@ impl SchemaView {
                     Rect::new((r.min_x(), y), (r.size.width, line_h)),
                     Hit::Tick(Tick::Confirm),
                 ));
-                x = check.max_x() + px(10.0);
+                x = check.max_x() + px(CHECK_GAP);
             } else if let Some(id) = pen.icons.id(if i == 0 { icon } else { "minus" }) {
-                let s = px(14.0);
-                let at = Rect::new((x + px(1.0), (mid - s / 2.0).round()), (s, s));
+                let s = px(STRIP_ICON);
+                let at = Rect::new((x + px(STRIP_ICON_NUDGE), (mid - s / 2.0).round()), (s, s));
                 ui_kit::draw_icon((pen.layer, pen.icons), (id, at, tone));
-                x += px(26.0);
+                x += px(STRIP_ICON_ROOM);
             }
             let room = r.max_x() - px(space::MD) - x;
             let shown = ds::ellipsize(pen.text, (line, &font), room.max(0.0));
@@ -489,11 +517,11 @@ impl SchemaView {
                 .bordered(ds.line(), p.border),
         );
         let inner = Rect::new(
-            (card.min_x() + px(14.0), card.min_y() + px(space::SM)),
-            (card.size.width - px(28.0), card.size.height - px(space::LG)),
+            (card.min_x() + px(PREVIEW_PAD_X), card.min_y() + px(space::SM)),
+            (card.size.width - px(PREVIEW_PAD_X * 2.0), card.size.height - px(space::LG)),
         );
         let (lines, muted) = self.preview_lines();
-        let line_h = px(22.0);
+        let line_h = px(LINE_H);
         let font = if sql && !muted { ds.code_font(-1.0) } else { ds.ui_font(type_scale::FIELD) };
         let metrics = text.metrics(&font);
         let space = text.shape_line(" ", &font).width;
@@ -552,7 +580,11 @@ impl SchemaView {
         let px = |v: f32| ds.px(v);
         let mid = r.min_y() + r.size.height / 2.0;
         let font = ds.ui_font(type_scale::FIELD);
-        let label = ds::ellipsize(pen.text, (&t("schema.confirm"), &font), r.size.width - px(40.0));
+        let label = ds::ellipsize(
+            pen.text,
+            (&t("schema.confirm"), &font),
+            r.size.width - px(CONFIRM_TEXT_ROOM),
+        );
         let state = if *self.work.model().confirmed.get() { Check::On } else { Check::Off };
         let check = ds::checkbox(
             &mut Pen { layer: pen.layer, text: pen.text, icons: pen.icons, ds },
@@ -560,7 +592,7 @@ impl SchemaView {
             (state, true),
         );
         let shaped = pen.text.shape_line(&label, &font);
-        let lx = check.max_x() + px(10.0);
+        let lx = check.max_x() + px(CHECK_GAP);
         let base = ds::optical_baseline(r.min_y(), r.size.height, &font);
         draw_text(pen.layer, (&shaped, (lx, base), ds.palette.danger));
         let hit = Rect::new(

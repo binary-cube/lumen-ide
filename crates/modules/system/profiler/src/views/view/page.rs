@@ -22,6 +22,32 @@ use ui_components::table;
 /// The page's widest column, its padding, the gap between its blocks (logical pixels).
 pub const MAX_W: f32 = 1240.0;
 pub const PAD: f32 = 28.0;
+/// The header (logical pixels): its height, its buttons' height and their place below its
+/// top, the metadata's baseline below it.
+const HEADER_H: f32 = 56.0;
+const HEADER_BUTTON_H: f32 = 32.0;
+const HEADER_BUTTON_TOP: f32 = 6.0;
+const META_BASE: f32 = 46.0;
+/// A section's title (logical pixels): its line, the room before its detail.
+const TITLE_H: f32 = 28.0;
+const TITLE_DETAIL_GAP: f32 = 10.0;
+/// A card (logical pixels): its inside's inset; a finding's icon, the first one's place below
+/// the card's top, its text's start, its detail below its line.
+const CARD_PAD: f32 = 14.0;
+const FINDING_ICON: f32 = 16.0;
+const FINDINGS_TOP: f32 = 6.0;
+const FINDING_TEXT_X: f32 = 42.0;
+const FINDING_DETAIL_DOWN: f32 = 19.0;
+/// The timeline (logical pixels): its axis, the room above and below its lanes.
+const AXIS_H: f32 = 24.0;
+const TIMELINE_PAD: f32 = 10.0;
+/// A table's cell (logical pixels): its label's width at most, the room after it.
+const CELL_LABEL_W: f32 = 110.0;
+const CELL_GAP: f32 = 10.0;
+/// A card's ground and a table's (of the text's color).
+const CARD_FILL: f32 = 0.025;
+const TABLE_FILL: f32 = 0.02;
+
 const GAP: f32 = 22.0;
 /// A table's row, a finding's row, a metric card, the timeline (logical pixels).
 const ROW_H: f32 = 30.0;
@@ -147,15 +173,17 @@ impl Page<'_, '_> {
     pub fn header(&mut self, title: &str, meta: &str) {
         let ds = self.ds;
         let p = ds.palette;
-        let h = self.px(56.0);
+        let h = self.px(HEADER_H);
         let (copy, reveal) = (t("profiler.copy_summary"), t("profiler.reveal"));
         let bw = ds::primary_width(self.text, ds, &[&copy, &reveal]);
-        let bh = self.px(32.0);
-        let reveal_r = Rect::new((self.x + self.width - bw, self.y + self.px(6.0)), (bw, bh));
-        let copy_r = Rect::new((reveal_r.min_x() - self.px(8.0) - bw, reveal_r.min_y()), (bw, bh));
+        let bh = self.px(HEADER_BUTTON_H);
+        let reveal_r =
+            Rect::new((self.x + self.width - bw, self.y + self.px(HEADER_BUTTON_TOP)), (bw, bh));
+        let copy_r =
+            Rect::new((reveal_r.min_x() - self.px(space::SM) - bw, reveal_r.min_y()), (bw, bh));
         let (hover_copy, hover_reveal) =
             (self.hover == Some(Hit::Copy), self.hover == Some(Hit::Reveal));
-        let (x, y, room) = (self.x, self.y, copy_r.min_x() - self.x - self.px(16.0));
+        let (x, y, room) = (self.x, self.y, copy_r.min_x() - self.x - self.px(space::LG));
         let text = &mut *self.text;
         let layer = self.scene.push_layer(Some(self.clip));
         let big = ds.ui_font(type_scale::DISPLAY_XL).with_weight(Font::SEMIBOLD);
@@ -168,7 +196,7 @@ impl Page<'_, '_> {
         ds::draw_ellipsized(
             (layer, text),
             (meta, &small, p.text_muted),
-            ((x, y + ds.px(46.0)), room),
+            ((x, y + ds.px(META_BASE)), room),
         );
         ds::secondary_button(
             &mut Pen { layer, text, icons: self.icons, ds },
@@ -199,20 +227,20 @@ impl Page<'_, '_> {
         );
         if !detail.is_empty() {
             let small = ds.ui_font(type_scale::LABEL);
-            let dx = x + drawn + ds.px(10.0);
+            let dx = x + drawn + ds.px(TITLE_DETAIL_GAP);
             ds::draw_ellipsized(
                 (layer, text),
                 (detail, &small, ds.palette.text_muted),
                 ((dx, y + ds.px(space::LG)), (width - drawn).max(0.0)),
             );
         }
-        self.y += self.px(28.0);
+        self.y += self.px(TITLE_H);
     }
 
     /// A card's surface (as the page's others: rounded, its edge).
     fn card(layer: &mut Layer, ds: &Ctx<'_>, r: Rect) {
         layer.quad(
-            Quad::filled(r, ds.palette.text.with_alpha(0.025))
+            Quad::filled(r, ds.palette.text.with_alpha(CARD_FILL))
                 .rounded(ds.px(radius::MD))
                 .bordered(ds.line(), ds.palette.card_border),
         );
@@ -231,8 +259,8 @@ impl Page<'_, '_> {
         Self::card(layer, ds, r);
         let font = ds.ui_font(type_scale::FIELD);
         let small = ds.ui_font(type_scale::LABEL);
-        let s = ds.px(16.0);
-        let mut y = r.min_y() + ds.px(6.0);
+        let s = ds.px(FINDING_ICON);
+        let mut y = r.min_y() + ds.px(FINDINGS_TOP);
         let calm = [(
             ui_components::severity::Level::Info,
             t("profiler.nothing_stands_out"),
@@ -242,22 +270,23 @@ impl Page<'_, '_> {
             if rows.is_empty() { &calm } else { rows };
         for (i, (level, sentence, advice)) in shown.iter().enumerate() {
             if i > 0 {
-                ds::Divider::across((r.min_x() + ds.px(14.0), r.max_x() - ds.px(14.0)), y)
+                ds::Divider::across((r.min_x() + ds.px(CARD_PAD), r.max_x() - ds.px(CARD_PAD)), y)
                     .paint((layer, ds));
             }
             let color = if rows.is_empty() { ds::Tone::Success.color(p) } else { level.color(p) };
             let name = if rows.is_empty() { "check" } else { level.icon() };
             let first = y + ds.px(FINDING_H) / 2.0;
             if let Some(id) = icons.id(name) {
-                let at = Rect::new((r.min_x() + ds.px(14.0), (first - s / 2.0).round()), (s, s));
+                let at =
+                    Rect::new((r.min_x() + ds.px(CARD_PAD), (first - s / 2.0).round()), (s, s));
                 ui_kit::draw_icon((layer, icons), (id, at, color));
             }
-            let tx = r.min_x() + ds.px(42.0);
-            let room = r.max_x() - tx - ds.px(14.0);
+            let tx = r.min_x() + ds.px(FINDING_TEXT_X);
+            let room = r.max_x() - tx - ds.px(CARD_PAD);
             let base = ds::optical_baseline(y, ds.px(FINDING_H), &font);
             ds::draw_ellipsized((layer, text), (sentence, &font, p.text), ((tx, base), room));
             if !advice.is_empty() {
-                let base = base + ds.px(19.0);
+                let base = base + ds.px(FINDING_DETAIL_DOWN);
                 let line = format!("→ {advice}");
                 ds::draw_ellipsized(
                     (layer, text),
@@ -273,7 +302,7 @@ impl Page<'_, '_> {
     /// The figures: a metric card each, its chart under its value.
     pub fn cards(&mut self, cards: &[Card<'_>]) {
         let ds = self.ds;
-        let gap = self.px(12.0);
+        let gap = self.px(space::MD);
         let n = cards.len().max(1) as f32;
         let w = ((self.width - gap * (n - 1.0)) / n).floor();
         let h = self.px(CARD_H);
@@ -305,12 +334,15 @@ impl Page<'_, '_> {
     pub fn timeline(&mut self, chart: &mut Chart, look: &ChartLook, lanes: usize) {
         let ds = self.ds;
         let lane = self.px(TIMELINE_H) / lanes.max(1) as f32;
-        let axis_h = self.px(24.0);
-        let h = lane * lanes.max(1) as f32 + axis_h + self.px(20.0);
+        let axis_h = self.px(AXIS_H);
+        let h = lane * lanes.max(1) as f32 + axis_h + self.px(TIMELINE_PAD * 2.0);
         let r = Rect::new((self.x, self.y), (self.width, h));
         let area = Rect::new(
-            (r.min_x() + self.px(14.0), r.min_y() + self.px(10.0)),
-            ((r.size.width - self.px(28.0)).max(1.0), (h - self.px(20.0)).max(1.0)),
+            (r.min_x() + self.px(CARD_PAD), r.min_y() + self.px(TIMELINE_PAD)),
+            (
+                (r.size.width - self.px(CARD_PAD * 2.0)).max(1.0),
+                (h - self.px(TIMELINE_PAD * 2.0)).max(1.0),
+            ),
         );
         let layer = self.scene.push_layer(Some(self.clip));
         Self::card(layer, ds, r);
@@ -345,7 +377,7 @@ impl Page<'_, '_> {
         {
             let layer = self.scene.push_layer(Some(self.clip));
             layer.quad(
-                Quad::filled(r, p.text.with_alpha(0.02))
+                Quad::filled(r, p.text.with_alpha(TABLE_FILL))
                     .rounded(ds.px(radius::MD))
                     .bordered(ds.line(), p.card_border),
             );
@@ -438,7 +470,7 @@ impl Page<'_, '_> {
             ds::draw_ellipsized(
                 (layer, self.text),
                 (&none, &font, ds.palette.text_muted),
-                ((r.min_x() + ds.px(14.0), base), r.size.width),
+                ((r.min_x() + ds.px(CARD_PAD), base), r.size.width),
             );
         }
         self.y += h + self.px(GAP);
@@ -476,10 +508,10 @@ fn paint_cell(
             );
         }
         Cell::Bar(share, said, color) => {
-            let label_w = ds.px(110.0).min(room * 0.45);
+            let label_w = ds.px(CELL_LABEL_W).min(room * 0.45);
             let track = Rect::new(
                 (left, top + row_h * 0.38),
-                ((room - label_w - ds.px(10.0)).max(0.0), row_h * 0.24),
+                ((room - label_w - ds.px(CELL_GAP)).max(0.0), row_h * 0.24),
             );
             ds::ProgressBar::of(*share)
                 .tone(*color)

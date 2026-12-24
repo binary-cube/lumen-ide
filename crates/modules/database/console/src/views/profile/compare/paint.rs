@@ -6,6 +6,40 @@ use ui_components::ds::Pen;
 use ui_components::ds::space;
 use ui_components::ds::type_scale;
 
+/// The comparison's head (logical pixels): its two lines' middles, a line and a big one, a
+/// side's icon, the swap's icon and the room it takes, a tool's room besides its label, the
+/// time's icon and its room, after a part, between chips and pills, a row's end.
+const LINE1_MID: f32 = 19.0;
+const LINE2_MID: f32 = 52.0;
+const LINE_H: f32 = 22.0;
+const BIG_LINE_H: f32 = 28.0;
+const SIDE_ICON: f32 = 14.0;
+const SWAP_ICON: f32 = 12.0;
+const SWAP_ROOM: f32 = 18.0;
+const TOOL_ROOM: f32 = 14.0;
+const TIME_ICON: f32 = 14.0;
+const TIME_ICON_ROOM: f32 = 22.0;
+const AFTER_GAP: f32 = 10.0;
+const CHIP_GAP: f32 = 6.0;
+const PILL_GAP: f32 = 14.0;
+const ROW_END: f32 = 10.0;
+/// The findings compared (logical pixels): their head's icon and text, above the sections, a
+/// section's row, its text's start and the room after it, a row's inset, its icon, its text's
+/// start and the room it leaves.
+const HEAD_ICON: f32 = 13.0;
+const HEAD_TEXT_X: f32 = 32.0;
+const FINDINGS_TOP: f32 = 6.0;
+const SECTION_ROW_H: f32 = 26.0;
+const SECTION_TEXT_X: f32 = 30.0;
+const SECTION_FOOT: f32 = 6.0;
+const ROW_INSET: f32 = 6.0;
+const ROW_ICON: f32 = 12.0;
+const ROW_TEXT_X: f32 = 44.0;
+const ROW_TEXT_ROOM: f32 = 52.0;
+/// The head's ground and the findings' head's (of the text's color).
+const HEAD_FILL: f32 = 0.018;
+const FINDINGS_HEAD_FILL: f32 = 0.025;
+
 impl CompareView {
     pub fn paint(&mut self, whole: Rect, scale: f32, painter: Painter<'_>) {
         let Painter { text, scene, palette: p, icons } = painter;
@@ -56,15 +90,15 @@ impl CompareView {
         let px = |v: f32| ds.px(v);
         let layer = scene.push_layer(Some(r));
         layer.quad(Quad::filled(r, p.editor_background));
-        layer.quad(Quad::filled(r, p.text.with_alpha(0.018)));
+        layer.quad(Quad::filled(r, p.text.with_alpha(HEAD_FILL)));
         ds::Divider::across((r.min_x(), r.max_x()), r.max_y() - ds.line()).paint((layer, ds));
         let mut pen = Pen { layer, text, icons, ds };
         // Line one: the two sides, the shape's badge, swap and close.
-        let mid1 = (r.min_y() + px(19.0)).round();
+        let mid1 = (r.min_y() + px(LINE1_MID)).round();
         let x = self.paint_sides(&mut pen, (r, mid1));
         self.paint_head_tools(&mut pen, (r, mid1, x));
         // Line two: the statement's time, then its other figures.
-        let mid2 = (r.min_y() + px(52.0)).round();
+        let mid2 = (r.min_y() + px(LINE2_MID)).round();
         let x = self.paint_time(&mut pen, (r, mid2));
         self.paint_figures(&mut pen, (r, mid2, x));
         let Pen { layer, text, icons, .. } = pen;
@@ -86,7 +120,7 @@ impl CompareView {
         let strong = ds.ui_font(type_scale::SECONDARY).with_weight(Font::SEMIBOLD);
         let mut x = r.min_x() + px(space::MD);
         if let Some(id) = pen.icons.id("compare") {
-            let s = px(14.0);
+            let s = px(SIDE_ICON);
             draw_icon(
                 (pen.layer, pen.icons),
                 (id, Rect::new((x.round(), (mid1 - s / 2.0).round()), (s, s)), p.text_muted),
@@ -99,7 +133,7 @@ impl CompareView {
             pen.layer,
             (
                 &shaped,
-                (x.round(), ds::optical_baseline(mid1 - px(11.0), px(22.0), &strong)),
+                (x.round(), ds::optical_baseline(mid1 - px(LINE_H / 2.0), px(LINE_H), &strong)),
                 p.text,
             ),
         );
@@ -125,10 +159,10 @@ impl CompareView {
                 i18n::t("profile.compare.other_tip")
             };
             self.hits.push((chip, CHit::Info, Some(tip)));
-            x = chip.max_x() + px(6.0);
+            x = chip.max_x() + px(CHIP_GAP);
             if i == 0 {
                 if let Some(id) = pen.icons.id("arrow-right") {
-                    let s = px(12.0);
+                    let s = px(SWAP_ICON);
                     draw_icon(
                         (pen.layer, pen.icons),
                         (
@@ -138,7 +172,7 @@ impl CompareView {
                         ),
                     );
                 }
-                x += px(18.0);
+                x += px(SWAP_ROOM);
             }
         }
         x
@@ -181,7 +215,7 @@ impl CompareView {
                 i18n::t("profile.compare.shape_same_tip"),
             )
         };
-        let bw = pen.text.shape_line(&shape, &small).width + px(14.0);
+        let bw = pen.text.shape_line(&shape, &small).width + px(TOOL_ROOM);
         if right - bw > x + px(space::SM) {
             let b = ds::Badge::new(&shape).tone(tone).paint_right(pen, right - px(space::XS), mid1);
             self.hits.push((b, CHit::Info, Some(tip)));
@@ -202,20 +236,20 @@ impl CompareView {
         if let (Some(a), Some(b)) = (main.before, main.after) {
             let big = ds.ui_font(type_scale::HEADING_LG).with_weight(Font::SEMIBOLD);
             let before = pen.text.shape_line(&figure(a, time), &big);
-            let base = ds::optical_baseline(mid2 - px(14.0), px(28.0), &big);
+            let base = ds::optical_baseline(mid2 - px(BIG_LINE_H / 2.0), px(BIG_LINE_H), &big);
             draw_text(pen.layer, (&before, (x.round(), base), p.text_muted));
             x += before.width + px(space::SM);
             if let Some(id) = pen.icons.id("arrow-right") {
-                let sz = px(14.0);
+                let sz = px(TIME_ICON);
                 draw_icon(
                     (pen.layer, pen.icons),
                     (id, Rect::new((x.round(), (mid2 - sz / 2.0).round()), (sz, sz)), p.text_muted),
                 );
             }
-            x += px(22.0);
+            x += px(TIME_ICON_ROOM);
             let after = pen.text.shape_line(&figure(b, time), &big);
             draw_text(pen.layer, (&after, (x.round(), base), p.text));
-            x += after.width + px(10.0);
+            x += after.width + px(AFTER_GAP);
             let trend = main.trend(true);
             let change = change_text(&main);
             let label = match trend {
@@ -241,7 +275,7 @@ impl CompareView {
             }
             let pill = badge.paint(pen, x.round(), mid2);
             self.hits.push((pill, CHit::Info, Some(delta_tip(&main, time))));
-            x = pill.max_x() + px(14.0);
+            x = pill.max_x() + px(PILL_GAP);
         }
         x
     }
@@ -284,7 +318,7 @@ impl CompareView {
             if let Some(icon) = trend_icon(trend) {
                 badge = badge.icon(pen.icons, icon).icon_size(FIGURE_ICON);
             }
-            if x + badge.width(pen.text, ds) > r.max_x() - px(10.0) {
+            if x + badge.width(pen.text, ds) > r.max_x() - px(ROW_END) {
                 break;
             }
             let chip = badge.paint(pen, x.round(), mid2);
@@ -293,7 +327,7 @@ impl CompareView {
                 CHit::Info,
                 Some(format!("{label}: {value} ({})", change_text(&d))),
             ));
-            x = chip.max_x() + px(6.0);
+            x = chip.max_x() + px(CHIP_GAP);
         }
     }
 
@@ -316,11 +350,11 @@ impl CompareView {
             layer,
             (
                 &ls,
-                (x.round(), ds::optical_baseline(mid - px(11.0), px(22.0), &small)),
+                (x.round(), ds::optical_baseline(mid - px(LINE_H / 2.0), px(LINE_H), &small)),
                 p.text_muted,
             ),
         );
-        x += ls.width + px(10.0);
+        x += ls.width + px(AFTER_GAP);
         let f = &self.diff.findings;
         let titles = |report: &ProfileReport, list: &[usize]| -> String {
             list.iter()
@@ -361,13 +395,13 @@ impl CompareView {
                 .icon_color(c)
                 .size(ds::BadgeSize::Custom(CHIP_H))
                 .pad(CHIP_PAD);
-            if x + badge.width(text, ds) > r.max_x() - px(10.0) {
+            if x + badge.width(text, ds) > r.max_x() - px(ROW_END) {
                 break;
             }
             let chip = badge.paint(&mut Pen { layer, text, icons, ds }, x.round(), mid);
             let tip = if tip.is_empty() { i18n::t("profile.compare.none") } else { tip };
             self.hits.push((chip, CHit::Info, Some(tip)));
-            x = chip.max_x() + px(6.0);
+            x = chip.max_x() + px(CHIP_GAP);
         }
     }
 
@@ -385,7 +419,7 @@ impl CompareView {
             (area.min_x(), area.min_y()),
             (area.size.width, px(ui_components::tree_table::HEADER_H)),
         );
-        layer.quad(Quad::filled(head, p.text.with_alpha(0.025)));
+        layer.quad(Quad::filled(head, p.text.with_alpha(FINDINGS_HEAD_FILL)));
         ds::Divider::across((head.min_x(), head.max_x()), head.max_y() - ds.line())
             .paint((layer, ds));
         paint_findings_head(&mut Pen { layer, text, icons, ds }, head);
@@ -428,7 +462,7 @@ impl CompareView {
                 None,
             ),
         ];
-        let mut y = head.max_y() + px(6.0);
+        let mut y = head.max_y() + px(FINDINGS_TOP);
         let mut pen = Pen { layer, text, icons, ds };
         for section in sections {
             let Some(next) = self.paint_section(&mut pen, section, (area, y)) else { break };
@@ -447,7 +481,7 @@ impl CompareView {
         let ds = pen.ds;
         let p = ds.palette;
         let px = |v: f32| ds.px(v);
-        let row_h = px(26.0);
+        let row_h = px(SECTION_ROW_H);
         let small = ds.ui_font(type_scale::LABEL);
         if y + row_h > area.max_y() {
             return None;
@@ -456,7 +490,7 @@ impl CompareView {
         let label = i18n::tr!(key, count = list.len() as i64);
         let ls = pen.text.shape_line(&label, &small.clone().with_weight(Font::SEMIBOLD));
         if let Some(id) = pen.icons.id(icon) {
-            let s = px(12.0);
+            let s = px(ROW_ICON);
             draw_icon(
                 (pen.layer, pen.icons),
                 (
@@ -473,7 +507,10 @@ impl CompareView {
             pen.layer,
             (
                 &ls,
-                ((area.min_x() + px(30.0)).round(), ds::optical_baseline(y, row_h, &small)),
+                (
+                    (area.min_x() + px(SECTION_TEXT_X)).round(),
+                    ds::optical_baseline(y, row_h, &small),
+                ),
                 color,
             ),
         );
@@ -485,7 +522,7 @@ impl CompareView {
                 (
                     &none,
                     (
-                        (area.min_x() + px(30.0)).round(),
+                        (area.min_x() + px(SECTION_TEXT_X)).round(),
                         ds::optical_baseline(y - px(space::XS), row_h, &small),
                     ),
                     p.text_muted,
@@ -500,7 +537,7 @@ impl CompareView {
             self.paint_finding_row(pen, (finding, own, ink.is_none()), (area, y, row_h));
             y += row_h;
         }
-        y += px(6.0);
+        y += px(SECTION_FOOT);
         Some(y)
     }
 
@@ -516,7 +553,8 @@ impl CompareView {
         let p = ds.palette;
         let px = |v: f32| ds.px(v);
         let font = ds.ui_font(type_scale::SECONDARY);
-        let row = Rect::new((area.min_x() + px(6.0), y), (area.size.width - px(space::MD), row_h));
+        let row =
+            Rect::new((area.min_x() + px(ROW_INSET), y), (area.size.width - px(space::MD), row_h));
         let hovered = own.is_some_and(|i| self.hover == Some(CHit::Finding(i)));
         ds::RowHighlight::new(false, hovered)
             .hover(ds::HoverFill::Tree)
@@ -524,7 +562,7 @@ impl CompareView {
             .paint(pen.layer, ds, row);
         let l = level(finding.severity);
         if let Some(id) = pen.icons.id(l.icon()) {
-            let s = px(12.0);
+            let s = px(ROW_ICON);
             draw_icon(
                 (pen.layer, pen.icons),
                 (
@@ -538,13 +576,17 @@ impl CompareView {
             );
         }
         let t = analysis::texts(finding);
-        let room = row.size.width - px(52.0);
+        let room = row.size.width - px(ROW_TEXT_ROOM);
         let shown = ds::ellipsize(pen.text, (&t.title, &font), room);
         let ts = pen.text.shape_line(&shown, &font);
         let tc: Rgba = if kept { p.text_muted } else { p.text };
         draw_text(
             pen.layer,
-            (&ts, ((row.min_x() + px(44.0)).round(), ds::optical_baseline(y, row_h, &font)), tc),
+            (
+                &ts,
+                ((row.min_x() + px(ROW_TEXT_X)).round(), ds::optical_baseline(y, row_h, &font)),
+                tc,
+            ),
         );
         let tip = format!("{} · {}\n{}", analysis::severity(finding.severity), t.title, t.why);
         let hit = own.map_or(CHit::Info, CHit::Finding);
@@ -559,7 +601,7 @@ fn paint_findings_head(pen: &mut Pen<'_, '_>, head: Rect) {
     let px = |v: f32| ds.px(v);
     let head_font = ds.ui_font(type_scale::FIELD).with_weight(Font::SEMIBOLD);
     if let Some(id) = pen.icons.id("lightbulb") {
-        let s = px(13.0);
+        let s = px(HEAD_ICON);
         let mid = head.min_y() + head.size.height / 2.0;
         draw_icon(
             (pen.layer, pen.icons),
@@ -580,7 +622,7 @@ fn paint_findings_head(pen: &mut Pen<'_, '_>, head: Rect) {
         (
             &shaped,
             (
-                (head.min_x() + px(32.0)).round(),
+                (head.min_x() + px(HEAD_TEXT_X)).round(),
                 ds::optical_baseline(head.min_y(), head.size.height, &head_font),
             ),
             p.text,

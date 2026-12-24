@@ -50,10 +50,12 @@ mod lists;
 mod owner;
 mod paint;
 mod rows;
+mod sizes;
 mod steps;
 mod suggestions;
 mod view;
 use owner::Account;
+use sizes::*;
 
 /// The extension of the wizard's tab.
 pub const EXTENSION: &str = "view-remote-connect";

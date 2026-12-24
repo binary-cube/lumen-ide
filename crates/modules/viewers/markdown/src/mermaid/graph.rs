@@ -15,6 +15,9 @@ use ui_components::diagram::layered::{self, EdgeSpec, Options};
 use super::scene::{self, HeadKind, Line, Scene};
 use super::{Look, Measure, label_texts, text_size};
 
+/// An edge's label's ground, over the line under it (of the background).
+const LABEL_GROUND: f32 = 0.92;
+
 /// What a line ends at: a box, or a whole group.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum End {
@@ -144,7 +147,7 @@ pub fn draw(
     }
     for (text, r, color, boxed) in texts {
         if boxed {
-            scene.rect((r, 3.0), (Some(look.background.with_alpha(0.92)), None));
+            scene.rect((r, 3.0), (Some(look.background.with_alpha(LABEL_GROUND)), None));
         }
         let s = if boxed { size * 0.92 } else { size * 0.85 };
         label_texts(scene, (&text, r.center()), (s, color, false));

@@ -3,6 +3,19 @@
 
 use super::*;
 
+/// The profile's bar, as drawn and as its widths are counted (logical pixels): between its
+/// parts, between its tools, a tool's icon trimmed, the drawer's button's room besides its
+/// icon, a badge's room besides its label, the filter's width (and narrowed), the statement
+/// shown only with this much room.
+const BAR_GAP: f32 = 6.0;
+const TOOL_GAP: f32 = 2.0;
+const ICON_TRIM: f32 = 2.0;
+const DRAWER_EXTRA: f32 = 22.0;
+const BADGE_ROOM: f32 = 14.0;
+const FILTER_W: f32 = 190.0;
+const FILTER_NARROW_W: f32 = 130.0;
+const STATEMENT_LEAST: f32 = 120.0;
+
 /// The badges shown, their widths, and whether the profile ran (their tips say it).
 type ShownBadges<'a> = (&'a [(String, Tone, Hit)], &'a [f32], bool);
 
@@ -67,7 +80,7 @@ impl ProfileView {
         let ds = pen.ds;
         let px = |v: f32| ds.px(v);
         let p = ds.palette;
-        if room <= px(120.0) {
+        if room <= px(STATEMENT_LEAST) {
             return;
         }
         let code = ds.code_font(-1.5);
@@ -134,7 +147,7 @@ impl ProfileView {
             }
             let r = ds::Badge::new(label).tone(*tone).paint_right(pen, right, mid);
             self.hits.push((r, hit.clone(), Some(badge_tip(hit, analyze))));
-            right = r.min_x() - px(6.0);
+            right = r.min_x() - px(BAR_GAP);
         }
         right
     }
@@ -160,7 +173,7 @@ impl ProfileView {
         // What the left needs; what's dropped when the room is short.
         let small = ds.ui_font(type_scale::LABEL);
         let badge_w = |text: &mut text_layout::TextSystem, l: &str| {
-            text.shape_line(l, &small).width + px(14.0) + px(6.0)
+            text.shape_line(l, &small).width + px(BADGE_ROOM) + px(BAR_GAP)
         };
         let mode_labels: Vec<String> = ProfileMode::ALL.iter().map(|m| m.label()).collect();
         let mode_refs: Vec<&str> = mode_labels.iter().map(String::as_str).collect();
@@ -195,7 +208,7 @@ impl ProfileView {
         let tools = (2 + usize::from(services)) as f32 * icon_w;
         let room = bar.size.width - px(space::LG);
         let BarFit { filter_w, show_badges, more, tools } =
-            fit_bar((fixed, tools, icon_w), &badge_ws, (room, (px(190.0), px(130.0))));
+            fit_bar((fixed, tools, icon_w), &badge_ws, (room, (px(FILTER_W), px(FILTER_NARROW_W))));
         // The badges, from the right, never over what's on the left.
         let left_end = bar.min_x() + widths.left(&ds, (filter_w, tools));
         let mut pen = Pen { layer: &mut *layer, text: &mut *ctx.text, icons: ctx.icons, ds: &ds };
@@ -214,23 +227,23 @@ impl ProfileView {
         // Compare ▾.
         let tip = i18n::t("profile.compare.button_tip");
         let r = self.bar_button(&mut pen, at(x, compare_w), (compare_spec, Hit::Compare, tip));
-        x = r.max_x() + px(6.0);
+        x = r.max_x() + px(BAR_GAP);
         // The filter.
         let fr = at(x, filter_w);
         self.paint_filter(&mut pen, (fr, filter_w > icon_w), ctx.focused);
-        x = fr.max_x() + px(6.0);
+        x = fr.max_x() + px(BAR_GAP);
         // The tools.
         for (hit, icon, tip) in bar_tools(more, services) {
             let spec = ButtonSpec::new(ButtonKind::Ghost)
                 .icon(icon)
                 .hovered(self.hover.as_ref() == Some(&hit));
-            let r = self.bar_button(&mut pen, at(x, icon_w - px(2.0)), (spec, hit, tip));
-            x = r.max_x() + px(2.0);
+            let r = self.bar_button(&mut pen, at(x, icon_w - px(ICON_TRIM)), (spec, hit, tip));
+            x = r.max_x() + px(TOOL_GAP);
         }
         // Export ▾.
         let tip = i18n::t("profile.view.export_tip");
         let er = at(x + px(space::XS), export_w);
-        x = self.bar_button(&mut pen, er, (export_spec, Hit::Export, tip)).max_x() + px(6.0);
+        x = self.bar_button(&mut pen, er, (export_spec, Hit::Export, tip)).max_x() + px(BAR_GAP);
         // The panel's drawer.
         if drawer {
             let count =
@@ -242,12 +255,16 @@ impl ProfileView {
                 .on(self.drawer_open)
                 .hovered(self.hover == Some(Hit::Drawer));
             let tip = i18n::t("profile.view.drawer_tip");
-            let r = self.bar_button(&mut pen, at(x, icon_w + px(22.0)), (spec, Hit::Drawer, tip));
-            x = r.max_x() + px(6.0);
+            let r = self.bar_button(
+                &mut pen,
+                at(x, icon_w + px(DRAWER_EXTRA)),
+                (spec, Hit::Drawer, tip),
+            );
+            x = r.max_x() + px(BAR_GAP);
         }
         // The statement, between them.
-        let room = right - px(space::SM) - (x + px(6.0));
-        self.paint_statement(&mut pen, (x + px(6.0), room, bar), &set.statement);
+        let room = right - px(space::SM) - (x + px(BAR_GAP));
+        self.paint_statement(&mut pen, (x + px(BAR_GAP), room, bar), &set.statement);
     }
 }
 
@@ -358,7 +375,7 @@ impl BarWidths {
         let px = |v: f32| ds.px(v);
         self.switcher
             + self.compare
-            + px(6.0)
+            + px(BAR_GAP)
             + self.export
             + px(space::LG)
             + if self.drawer { self.icon + px(space::XL) } else { 0.0 }
@@ -371,13 +388,13 @@ impl BarWidths {
             + self.switcher
             + px(space::SM)
             + self.compare
-            + px(6.0)
+            + px(BAR_GAP)
             + filter
-            + px(6.0)
+            + px(BAR_GAP)
             + tools
             + px(space::XS)
             + self.export
-            + px(6.0)
-            + if self.drawer { self.icon + px(28.0) } else { 0.0 }
+            + px(BAR_GAP)
+            + if self.drawer { self.icon + px(DRAWER_EXTRA + BAR_GAP) } else { 0.0 }
     }
 }

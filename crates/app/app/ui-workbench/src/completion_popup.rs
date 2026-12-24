@@ -216,9 +216,9 @@ impl CompletionPopup {
         let s = self.scale;
         let px = |v: f32| (v * s).round();
         let look = ListLook::new(text, (palette, s));
-        self.row_h = px(26.0);
+        self.row_h = px(ROW_H);
         let rows = self.items.len().min(VISIBLE);
-        let footer_h = px(28.0);
+        let footer_h = px(FOOTER_H);
         self.rect = self.place(text, &look, (rows, footer_h));
         let r = self.rect;
 
@@ -270,22 +270,24 @@ impl CompletionPopup {
         let (font, small) = (&look.font, &look.small);
         let widest = self.items.iter().take(40).map(|i| {
             let label = text.shape_line(&i.label, font).width;
-            let detail =
-                i.detail.as_deref().map_or(0.0, |d| text.shape_line(d, small).width.min(px(220.0)));
+            let detail = i
+                .detail
+                .as_deref()
+                .map_or(0.0, |d| text.shape_line(d, small).width.min(px(DETAIL_MAX_W)));
             label + detail
         });
         let content = widest.fold(0.0_f32, f32::max);
-        let width = (content + px(70.0))
-            .clamp(px(280.0), px(560.0))
+        let width = (content + px(POPUP_EXTRA))
+            .clamp(px(POPUP_MIN_W), px(POPUP_MAX_W))
             .min(self.viewport.size.width - px(space::LG));
         let height = rows as f32 * self.row_h + 2.0 * look.pad + footer_h;
-        let mut x = self.anchor.x - px(30.0);
+        let mut x = self.anchor.x - px(ANCHOR_LEFT);
         x = x
             .min(self.viewport.max_x() - width - px(space::SM))
             .max(self.viewport.min_x() + px(space::XS));
-        let below = self.anchor.y + px(2.0);
+        let below = self.anchor.y + px(CARET_GAP);
         let y = if below + height > self.viewport.max_y() {
-            self.anchor.y - self.caret_height - height - px(2.0)
+            self.anchor.y - self.caret_height - height - px(CARET_GAP)
         } else {
             below
         };
@@ -308,10 +310,10 @@ impl ListLook {
         let px = |v: f32| (v * s).round();
         let font = Font::new(palette.code_font.clone(), px(palette.code_font_size));
         let small = Font::new(palette.ui_font.clone(), px(palette.ui_font_size - 1.0));
-        let badge_font = Font::new(palette.ui_font.clone(), px(10.0)).with_weight(Font::BOLD);
+        let badge_font = Font::new(palette.ui_font.clone(), px(BADGE_FONT)).with_weight(Font::BOLD);
         let metrics = text.metrics(&font);
         let small_metrics = text.metrics(&small);
-        Self { font, small, badge_font, metrics, small_metrics, pad: px(4.0) }
+        Self { font, small, badge_font, metrics, small_metrics, pad: px(space::XS) }
     }
 }
 
@@ -330,8 +332,8 @@ fn paint_footer(
         (i18n::t("keys.choose"), i18n::t("keys.insert"), i18n::t("keys.close"));
     let hints: &[KeyHint<'_>] = &[(&["↑", "↓"], &choose), (&["↵"], &insert), (&["esc"], &close)];
     let row = Rect::new(
-        (foot.min_x() + px(10.0), foot.min_y() + line),
-        (foot.size.width - px(20.0), footer_h - line),
+        (foot.min_x() + px(FOOTER_INSET), foot.min_y() + line),
+        (foot.size.width - px(FOOTER_INSET * 2.0), footer_h - line),
     );
     paint_key_hints((layer, text), (hints, row, &palette.key_hints(s)));
 }
@@ -373,7 +375,7 @@ impl ShownItem<'_> {
             .baseline(ds::BadgeBaseline::Metrics)
             .paint(
                 &mut Pen { layer, text, icons, ds: ctx },
-                row_rect.min_x() + px(6.0),
+                row_rect.min_x() + px(KIND_X),
                 top + row_h / 2.0,
             );
         // Member visibility: a small dot over the badge corner (green public, yellow
@@ -403,7 +405,7 @@ impl ShownItem<'_> {
         }
         // The detail, right-aligned inside the row: cut with "…" where it doesn't fit.
         let room = row_rect.max_x() - px(space::SM) - (x + px(space::LG));
-        if let Some(detail) = item.detail.as_deref().filter(|_| room > px(24.0)) {
+        if let Some(detail) = item.detail.as_deref().filter(|_| room > px(DETAIL_LEAST)) {
             let detail = crate::ds::ellipsize(text, (detail, &look.small), room);
             let shaped = text.shape_line(&detail, &look.small);
             let dx = row_rect.max_x() - px(space::SM) - shaped.width;
@@ -461,6 +463,22 @@ const KIND_FILL: f32 = 0.22;
 /// A member's visibility: a dot on its badge's corner and its ring (logical pixels).
 const VISIBILITY_DOT: f32 = 7.0;
 const VISIBILITY_RING: f32 = 1.0;
+/// The completion list (logical pixels): a row, its footer (and its text's inset), its width
+/// (its limits, what it takes besides the content, a detail's most), how far it starts left
+/// of the caret, its gap from the caret's line; a row's kind badge (its place, its font), the
+/// least room a detail is shown in.
+const ROW_H: f32 = 26.0;
+const FOOTER_H: f32 = 28.0;
+const FOOTER_INSET: f32 = 10.0;
+const POPUP_MIN_W: f32 = 280.0;
+const POPUP_MAX_W: f32 = 560.0;
+const POPUP_EXTRA: f32 = 70.0;
+const DETAIL_MAX_W: f32 = 220.0;
+const ANCHOR_LEFT: f32 = 30.0;
+const CARET_GAP: f32 = 2.0;
+const KIND_X: f32 = 6.0;
+const BADGE_FONT: f32 = 10.0;
+const DETAIL_LEAST: f32 = 24.0;
 
 #[cfg(test)]
 #[path = "../tests/unit/completion_popup.rs"]

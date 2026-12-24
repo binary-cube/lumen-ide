@@ -5,6 +5,12 @@ use ui_components::ds::Pen;
 use ui_components::ds::space;
 use ui_components::ds::{ButtonKind, ButtonSpec, Tone};
 
+/// "Clear recent searches" (logical pixels): its place from the panel's right, below its
+/// header's top. The footer's "enable" link's hit, begun this much before its text.
+const CLEAR_RIGHT: f32 = 22.0;
+const CLEAR_TOP: f32 = 2.0;
+const ENABLE_LEAD: f32 = 6.0;
+
 impl ProjectSearch {
     /// "Clear all" at the right of the recent searches' header (`top`): a quiet link,
     /// lit under the mouse.
@@ -17,10 +23,10 @@ impl ProjectSearch {
         let ctx = &f.ctx;
         let px = |v: f32| ctx.px(v);
         let shaped = text.shape_line(&t("search.clear_recent"), &fonts.small);
-        let right = f.panel.max_x() - px(22.0);
-        let pad = px(8.0);
+        let right = f.panel.max_x() - px(CLEAR_RIGHT);
+        let pad = px(space::SM);
         let area = Rect::new(
-            (right - shaped.width - pad, top + px(2.0)),
+            (right - shaped.width - pad, top + px(CLEAR_TOP)),
             (shaped.width + pad * 2.0, f.header_h - px(space::XS)),
         );
         let label = t("search.clear_recent");
@@ -211,7 +217,7 @@ impl ProjectSearch {
                     ),
                 );
                 self.enable = Rect::new(
-                    (x - px(6.0), foot.min_y()),
+                    (x - px(ENABLE_LEAD), foot.min_y()),
                     (shaped.width + px(space::MD), footer_h),
                 );
                 return;

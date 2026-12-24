@@ -455,6 +455,8 @@ impl Workbench {
 
 /// The room between a view's button and the menu it opens under it (logical pixels).
 const MENU_UNDER_GAP: f32 = 4.0;
+/// A view's loading bar along its top (logical pixels).
+const LOADING_BAR_H: f32 = 2.0;
 
 /// Where a menu asked for under `anchor` opens (its top left corner).
 pub(super) fn menu_under(anchor: Rect, scale: f32) -> Point {
@@ -634,8 +636,10 @@ pub(super) fn paint_viewer(
         }
         // The view's color (its data source's): a thin strip along its top.
         if let Some(accent) = v.viewer.accent(palette) {
-            let strip =
-                Rect::new((v.bounds.min_x(), v.bounds.min_y()), (v.bounds.size.width, px(2.0)));
+            let strip = Rect::new(
+                (v.bounds.min_x(), v.bounds.min_y()),
+                (v.bounds.size.width, px(LOADING_BAR_H)),
+            );
             scene.push_layer(None).quad(Quad::filled(strip, accent));
         }
         if live.is_some() {

@@ -9,6 +9,12 @@ use kernel::{Point, Rect, Rgba};
 use super::scene::{self, Anchor, Line, Scene, Seg, Text};
 use super::{Look, Measure, label_texts, text_size};
 
+use super::FRAME_STROKE;
+
+/// A Gantt's section band (of its series' color), a task done (of the muted color).
+const SECTION_BAND: f32 = 0.07;
+const DONE_FILL: f32 = 0.35;
+
 pub(crate) fn text(
     (at, s): (Point, &str),
     (size, color, bold): (f32, Rgba, bool),
@@ -152,7 +158,7 @@ fn paint_sections(
     for (i, t) in g.tasks.iter().enumerate() {
         let y = top + i as f32 * row;
         let s = t.section.unwrap_or(0);
-        let band = look.series[s % look.series.len()].with_alpha(0.07);
+        let band = look.series[s % look.series.len()].with_alpha(SECTION_BAND);
         scene.rect((Rect::new((0.0, y), (left + width, row)), 0.0), (Some(band), None));
     }
     for (s, name) in g.sections.iter().enumerate() {
@@ -196,7 +202,7 @@ fn paint_time_axis(
         .clone()
         .unwrap_or_else(|| if step < DAY { "%H:%M".into() } else { "%Y-%m-%d".into() });
     let mut t = (t0 / step).ceil() * step;
-    let grid = Line::solid(look.group_stroke.with_alpha(0.6), 1.0);
+    let grid = Line::solid(look.group_stroke.with_alpha(FRAME_STROKE), 1.0);
     while t <= t1 + 1.0 {
         let tx = x(t);
         scene.path(
@@ -227,7 +233,7 @@ fn paint_task(
     let base = look.series[s % look.series.len()];
     let crit = look.series[5];
     let (fill, stroke) = if task.done {
-        (look.muted.with_alpha(0.35), look.muted)
+        (look.muted.with_alpha(DONE_FILL), look.muted)
     } else if task.crit {
         (crit.mix(look.background, 0.25), crit)
     } else if task.active {

@@ -24,6 +24,15 @@ pub const MAX_FILES: usize = 50;
 pub const MAX_PROJECTS: usize = 10;
 /// The items asked of the disk at most (a drop of thousands): the rest are skipped.
 const MAX_LOOKED_AT: usize = 1000;
+/// The card shown while files are dragged over the window (logical pixels): its inset, its
+/// icon, its title's and a line's height, its least width, the room it keeps from the
+/// window's sides.
+const DROP_PAD: f32 = 24.0;
+const DROP_ICON: f32 = 28.0;
+const DROP_TITLE_H: f32 = 24.0;
+const DROP_LINE_H: f32 = 20.0;
+const DROP_MIN_W: f32 = 280.0;
+const DROP_MARGINS: f32 = 32.0;
 
 /// What a dropped item is on disk.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -324,13 +333,15 @@ impl Workbench {
         let body_font = ctx.ui_font(type_scale::BODY);
         let title = text.shape_line(&shown.title, &title_font);
         let lines: Vec<_> = shown.lines.iter().map(|l| text.shape_line(l, &body_font)).collect();
-        let pad = ctx.px(24.0);
-        let icon = ctx.px(28.0);
-        let gap = ctx.px(12.0);
-        let title_h = ctx.px(24.0);
-        let line_h = ctx.px(20.0);
+        let pad = ctx.px(DROP_PAD);
+        let icon = ctx.px(DROP_ICON);
+        let gap = ctx.px(ds::space::MD);
+        let title_h = ctx.px(DROP_TITLE_H);
+        let line_h = ctx.px(DROP_LINE_H);
         let widest = lines.iter().map(|l| l.width).fold(title.width, f32::max);
-        let w = (widest + 2.0 * pad).max(ctx.px(280.0)).min(window.size.width - ctx.px(32.0));
+        let w = (widest + 2.0 * pad)
+            .max(ctx.px(DROP_MIN_W))
+            .min(window.size.width - ctx.px(DROP_MARGINS));
         let h = pad + icon + gap + title_h + line_h * lines.len() as f32 + pad;
         let card = Rect::new(
             (

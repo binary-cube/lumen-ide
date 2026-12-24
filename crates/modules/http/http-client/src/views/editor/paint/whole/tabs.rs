@@ -6,6 +6,47 @@ use ui_components::ds::radius;
 use ui_components::ds::space;
 use ui_components::ds::type_scale;
 
+/// The tabs' forms (logical pixels): a field's height and the row it takes, a kind's chooser,
+/// a label's column beside its field, below the chooser, a caption's baseline below its top.
+const FIELD_H: f32 = 32.0;
+const FIELD_ROW_H: f32 = 42.0;
+const KIND_W: f32 = 220.0;
+const LABEL_W: f32 = 160.0;
+const BELOW_KIND: f32 = 10.0;
+const CAPTION_BASE: f32 = 14.0;
+/// The URL's preview (logical pixels): its height, its caption's and its URL's baselines, its
+/// copy button (from the right, below the top, its side); its ground (of the text's color).
+const PREVIEW_H: f32 = 58.0;
+const PREVIEW_CAPTION_BASE: f32 = 18.0;
+const PREVIEW_URL_BASE: f32 = 42.0;
+const COPY_RIGHT: f32 = 40.0;
+const COPY_TOP: f32 = 14.0;
+const COPY_SIDE: f32 = 30.0;
+const PREVIEW_FILL: f32 = 0.04;
+/// The headers (logical pixels): above their rows, a cell's text inset; the app's own, dimmed
+/// (of the muted color).
+const ROWS_GAP: f32 = 6.0;
+const CELL_PAD: f32 = 10.0;
+const AUTOMATIC_INK: f32 = 0.7;
+/// The scripts (logical pixels): the room their two captions take, the first's top, the
+/// second caption's baseline and the second's top, below the first.
+const SCRIPTS_CAPTIONS: f32 = 48.0;
+const SCRIPT_TOP: f32 = 22.0;
+const SECOND_CAPTION_BASE: f32 = 20.0;
+const SECOND_SCRIPT_TOP: f32 = 28.0;
+/// The settings (logical pixels): a checkbox's label after it and its row, a setting's label
+/// column and its field, a note below its row.
+const CHECK_GAP: f32 = 10.0;
+const CHECK_ROW_H: f32 = 38.0;
+const SETTING_LABEL_W: f32 = 220.0;
+const SETTING_FIELD_W: f32 = 160.0;
+const NOTE_DOWN: f32 = 6.0;
+/// The docs (logical pixels): the mode's switch above them, the preview's top; GraphQL's two
+/// halves, the room between them.
+const DOCS_MODE_H: f32 = 40.0;
+const DOCS_TOP: f32 = 18.0;
+const HALVES_GAP: f32 = 6.0;
+
 impl RequestEditor {
     /// The Params tab's content.
     pub(super) fn paint_params(&mut self, pen: TabPen<'_, '_>) {
@@ -15,41 +56,17 @@ impl RequestEditor {
         let Some(form) = self.form.as_mut() else { return };
         let layer = scene.top_layer();
         // The URL as it goes, and copying it.
-        let preview = Rect::new((content.min_x(), content.min_y()), (content.size.width, px(58.0)));
-        layer.quad(
-            Quad::filled(preview, p.text.with_alpha(0.04))
-                .rounded(px(radius::SM))
-                .bordered(ds.line(), p.card_border),
+        let hovered = self.hover == Some(Hit::CopyUrl);
+        let (preview, copy_r) = paint_url_preview(
+            &mut ui_components::ds::Pen { layer: &mut *layer, text: &mut *text, icons, ds },
+            (content, form.url.text(), &code),
+            hovered,
         );
-        let small = ds.ui_font(type_scale::LABEL).with_weight(Font::SEMIBOLD);
-        let caption = text.shape_line(&t("http.url_preview"), &small);
-        draw_text(
-            layer,
-            (&caption, (preview.min_x() + px(space::MD), preview.min_y() + px(18.0)), p.text_muted),
-        );
-        let copy_r = Rect::new(
-            (preview.max_x() - px(40.0), preview.min_y() + px(14.0)),
-            (px(30.0), px(30.0)),
-        );
-        let shown = ds::ellipsize(
-            text,
-            (form.url.text(), &code),
-            copy_r.min_x() - preview.min_x() - px(space::XL),
-        );
-        let shaped = text.shape_line(&shown, &code);
-        draw_text(
-            layer,
-            (&shaped, (preview.min_x() + px(space::MD), preview.min_y() + px(42.0)), p.text),
-        );
-        let spec = ButtonSpec::new(ButtonKind::Ghost)
-            .icon("copy")
-            .rest_tone(Tone::Neutral)
-            .hovered(self.hover == Some(Hit::CopyUrl));
-        ds::button(&mut ui_components::ds::Pen { layer, text, icons, ds }, copy_r, spec);
         hits.push((copy_r, Hit::CopyUrl));
+        let small = ds.ui_font(type_scale::LABEL).with_weight(Font::SEMIBOLD);
         let caption_y = preview.max_y() + px(space::MD);
         let caption = text.shape_line(&t("http.query_params"), &small);
-        draw_text(layer, (&caption, (content.min_x(), caption_y + px(14.0)), p.text_muted));
+        draw_text(layer, (&caption, (content.min_x(), caption_y + px(CAPTION_BASE)), p.text_muted));
         let actions_y = caption_y + px(space::XL);
         // Add and Delete All while the rows show, Bulk Edit (or back) at the end.
         let mut actions: Vec<Action> = match self.bulk {
@@ -99,7 +116,7 @@ impl RequestEditor {
             ((content, self.hover), &table_actions(Table::Headers)),
             (&mut *hits, &mut *tips),
         );
-        let mut y = actions.max_y() + px(6.0);
+        let mut y = actions.max_y() + px(ROWS_GAP);
         // The app's own, dimmed.
         for (name, value) in form.automatic_headers() {
             let n = text.shape_line(&name, &font);
@@ -107,14 +124,18 @@ impl RequestEditor {
             let base = ds::optical_baseline(y, px(ROW), &font);
             draw_text(
                 layer,
-                (&n, (content.min_x() + px(10.0), base), p.text_muted.with_alpha(0.7)),
+                (
+                    &n,
+                    (content.min_x() + px(CELL_PAD), base),
+                    p.text_muted.with_alpha(AUTOMATIC_INK),
+                ),
             );
             draw_text(
                 layer,
                 (
                     &v,
-                    (content.min_x() + content.size.width * 0.4 + px(10.0), base),
-                    p.text_muted.with_alpha(0.7),
+                    (content.min_x() + content.size.width * 0.4 + px(CELL_PAD), base),
+                    p.text_muted.with_alpha(AUTOMATIC_INK),
                 ),
             );
             y += px(ROW);
@@ -134,7 +155,7 @@ impl RequestEditor {
         let px = |v: f32| ds.px(v);
         let Some(form) = self.form.as_mut() else { return };
         let layer = scene.top_layer();
-        let kind_r = Rect::new((content.min_x(), content.min_y()), (px(220.0), px(32.0)));
+        let kind_r = Rect::new((content.min_x(), content.min_y()), (px(KIND_W), px(FIELD_H)));
         ds::dropdown(
             &mut ui_components::ds::Pen { layer, text, icons, ds },
             kind_r,
@@ -150,8 +171,8 @@ impl RequestEditor {
         hits.push((kind_r, Hit::BodyKind));
         *anchor = kind_r;
         let area = Rect::new(
-            (content.min_x(), kind_r.max_y() + px(10.0)),
-            (content.size.width, (content.max_y() - kind_r.max_y() - px(10.0)).max(0.0)),
+            (content.min_x(), kind_r.max_y() + px(BELOW_KIND)),
+            (content.size.width, (content.max_y() - kind_r.max_y() - px(BELOW_KIND)).max(0.0)),
         );
         match form.body_kind {
             BodyKind::None => ds::empty_state(
@@ -170,7 +191,7 @@ impl RequestEditor {
                 ((focus, self.hover), &mut *hits),
             ),
             BodyKind::File => {
-                let r = Rect::new((area.min_x(), area.min_y()), (area.size.width, px(32.0)));
+                let r = Rect::new((area.min_x(), area.min_y()), (area.size.width, px(FIELD_H)));
                 form.file.paint(
                     (layer, text),
                     (r, focus == Some(Focus::File)),
@@ -206,7 +227,7 @@ impl RequestEditor {
         let px = |v: f32| ds.px(v);
         let Some(form) = self.form.as_mut() else { return };
         let layer = scene.top_layer();
-        let kind_r = Rect::new((content.min_x(), content.min_y()), (px(220.0), px(32.0)));
+        let kind_r = Rect::new((content.min_x(), content.min_y()), (px(KIND_W), px(FIELD_H)));
         ds::dropdown(
             &mut ui_components::ds::Pen { layer, text, icons, ds },
             kind_r,
@@ -239,13 +260,13 @@ impl RequestEditor {
                 layer,
                 (
                     &shaped,
-                    (content.min_x(), ds::optical_baseline(y, px(32.0), &font)),
+                    (content.min_x(), ds::optical_baseline(y, px(FIELD_H), &font)),
                     p.text_muted,
                 ),
             );
             let r = Rect::new(
-                (content.min_x() + px(160.0), y),
-                ((content.size.width - px(160.0)).max(0.0), px(32.0)),
+                (content.min_x() + px(LABEL_W), y),
+                ((content.size.width - px(LABEL_W)).max(0.0), px(FIELD_H)),
             );
             if let Some(input) = form.auth.get(i) {
                 input.paint(
@@ -255,13 +276,13 @@ impl RequestEditor {
                 );
             }
             hits.push((r, Hit::Field(Focus::Auth(i))));
-            y += px(42.0);
+            y += px(FIELD_ROW_H);
         }
         if form.auth_kind == AuthKind::ApiKey {
             let label =
                 t(if form.key_in_query { "http.auth_in_query" } else { "http.auth_in_header" });
             let w = ds::toolbar_button_width(text, ds, &label);
-            let r = Rect::new((content.min_x() + px(160.0), y), (w, px(ds::TOOLBAR_BUTTON_H)));
+            let r = Rect::new((content.min_x() + px(LABEL_W), y), (w, px(ds::TOOLBAR_BUTTON_H)));
             let spec = ButtonSpec::new(ButtonKind::Toolbar)
                 .label(&label)
                 .icon("arrow-right")
@@ -272,7 +293,7 @@ impl RequestEditor {
         if form.auth_kind == AuthKind::OAuth2 {
             let note =
                 text.shape_line(&t("http.auth_oauth2_note"), &ds.ui_font(type_scale::SECONDARY));
-            draw_text(layer, (&note, (content.min_x(), y + px(14.0)), p.text_muted));
+            draw_text(layer, (&note, (content.min_x(), y + px(CAPTION_BASE)), p.text_muted));
         }
     }
 
@@ -284,16 +305,24 @@ impl RequestEditor {
         let Some(form) = self.form.as_mut() else { return };
         let layer = scene.top_layer();
         let small = ds.ui_font(type_scale::SECONDARY).with_weight(Font::SEMIBOLD);
-        let half = ((content.size.height - px(48.0)) / 2.0).max(0.0);
+        let half = ((content.size.height - px(SCRIPTS_CAPTIONS)) / 2.0).max(0.0);
         let c1 = text.shape_line(&t("http.script_before"), &small);
-        draw_text(layer, (&c1, (content.min_x(), content.min_y() + px(14.0)), p.text_muted));
-        let pre =
-            Rect::new((content.min_x(), content.min_y() + px(22.0)), (content.size.width, half));
+        draw_text(
+            layer,
+            (&c1, (content.min_x(), content.min_y() + px(CAPTION_BASE)), p.text_muted),
+        );
+        let pre = Rect::new(
+            (content.min_x(), content.min_y() + px(SCRIPT_TOP)),
+            (content.size.width, half),
+        );
         let c2 = text.shape_line(&t("http.script_after"), &small);
-        draw_text(layer, (&c2, (content.min_x(), pre.max_y() + px(20.0)), p.text_muted));
+        draw_text(
+            layer,
+            (&c2, (content.min_x(), pre.max_y() + px(SECOND_CAPTION_BASE)), p.text_muted),
+        );
         let post = Rect::new(
-            (content.min_x(), pre.max_y() + px(28.0)),
-            (content.size.width, (content.max_y() - pre.max_y() - px(28.0)).max(0.0)),
+            (content.min_x(), pre.max_y() + px(SECOND_SCRIPT_TOP)),
+            (content.size.width, (content.max_y() - pre.max_y() - px(SECOND_SCRIPT_TOP)).max(0.0)),
         );
         hits.push((pre, Hit::Field(Focus::Area(Area::Pre))));
         hits.push((post, Hit::Field(Focus::Area(Area::Post))));
@@ -349,20 +378,20 @@ impl RequestEditor {
                 layer,
                 (
                     &shaped,
-                    (check.max_x() + px(10.0), ds::optical_baseline(y, px(32.0), &font)),
+                    (check.max_x() + px(CHECK_GAP), ds::optical_baseline(y, px(FIELD_H), &font)),
                     p.text,
                 ),
             );
             hits.push((
                 Rect::new(
                     (content.min_x(), y),
-                    (check.max_x() - content.min_x() + px(10.0) + shaped.width, px(32.0)),
+                    (check.max_x() - content.min_x() + px(CHECK_GAP) + shaped.width, px(FIELD_H)),
                 ),
                 Hit::Toggle(setting),
             ));
-            y += px(38.0);
+            y += px(CHECK_ROW_H);
         }
-        y += px(8.0);
+        y += px(space::SM);
         for (focus, key) in [
             (Focus::Timeout, "http.setting_timeout"),
             (Focus::ConnectTimeout, "http.setting_connect_timeout"),
@@ -372,11 +401,14 @@ impl RequestEditor {
                 layer,
                 (
                     &shaped,
-                    (content.min_x(), ds::optical_baseline(y, px(32.0), &font)),
+                    (content.min_x(), ds::optical_baseline(y, px(FIELD_H), &font)),
                     p.text_muted,
                 ),
             );
-            let r = Rect::new((content.min_x() + px(220.0), y), (px(160.0), px(32.0)));
+            let r = Rect::new(
+                (content.min_x() + px(SETTING_LABEL_W), y),
+                (px(SETTING_FIELD_W), px(FIELD_H)),
+            );
             let input = if focus == Focus::Timeout { &form.timeout } else { &form.connect_timeout };
             input.paint(
                 (layer, text),
@@ -384,10 +416,13 @@ impl RequestEditor {
                 (&t("http.setting_default"), &ds::field_style(ds, code.clone(), false)),
             );
             hits.push((r, Hit::Field(focus)));
-            y += px(42.0);
+            y += px(FIELD_ROW_H);
         }
         let note = text.shape_line(&t("http.setting_units"), &ds.ui_font(type_scale::LABEL));
-        draw_text(layer, (&note, (content.min_x() + px(220.0), y + px(6.0)), p.text_muted));
+        draw_text(
+            layer,
+            (&note, (content.min_x() + px(SETTING_LABEL_W), y + px(NOTE_DOWN)), p.text_muted),
+        );
     }
 
     /// The Docs tab's content.
@@ -414,11 +449,11 @@ impl RequestEditor {
             hits.push((r, Hit::DocsMode(i == 1)));
         }
         let area = Rect::new(
-            (content.min_x(), content.min_y() + px(40.0)),
-            (content.size.width, (content.size.height - px(40.0)).max(0.0)),
+            (content.min_x(), content.min_y() + px(DOCS_MODE_H)),
+            (content.size.width, (content.size.height - px(DOCS_MODE_H)).max(0.0)),
         );
         if self.docs_preview {
-            let mut y = area.min_y() + px(18.0);
+            let mut y = area.min_y() + px(DOCS_TOP);
             for line in form.docs.text().lines() {
                 let (line, f) = match line.strip_prefix("# ") {
                     Some(heading) => {
@@ -455,7 +490,7 @@ fn paint_graphql(
 ) {
     let px = |v: f32| pen.ds.px(v);
     let half = (area.size.height * 0.62).round();
-    let q = Rect::new((area.min_x(), area.min_y()), (area.size.width, half - px(6.0)));
+    let q = Rect::new((area.min_x(), area.min_y()), (area.size.width, half - px(HALVES_GAP)));
     let v = Rect::new(
         (area.min_x(), q.max_y() + px(space::MD)),
         (area.size.width, (area.max_y() - q.max_y() - px(space::MD)).max(0.0)),
@@ -474,4 +509,52 @@ fn paint_graphql(
         v,
         field("{ \"variables\": … }", focus == Some(Focus::Area(Area::Variables))),
     );
+}
+
+/// The URL as it goes in `content`'s top, and its copy button (`hovered`): where the preview
+/// and the button are.
+fn paint_url_preview(
+    pen: &mut ui_components::ds::Pen<'_, '_>,
+    (content, url, code): (Rect, &str, &Font),
+    hovered: bool,
+) -> (Rect, Rect) {
+    let ds = pen.ds;
+    let p = ds.palette;
+    let px = |v: f32| ds.px(v);
+    let preview =
+        Rect::new((content.min_x(), content.min_y()), (content.size.width, px(PREVIEW_H)));
+    pen.layer.quad(
+        Quad::filled(preview, p.text.with_alpha(PREVIEW_FILL))
+            .rounded(px(radius::SM))
+            .bordered(ds.line(), p.card_border),
+    );
+    let small = ds.ui_font(type_scale::LABEL).with_weight(Font::SEMIBOLD);
+    let caption = pen.text.shape_line(&t("http.url_preview"), &small);
+    draw_text(
+        pen.layer,
+        (
+            &caption,
+            (preview.min_x() + px(space::MD), preview.min_y() + px(PREVIEW_CAPTION_BASE)),
+            p.text_muted,
+        ),
+    );
+    let copy_r = Rect::new(
+        (preview.max_x() - px(COPY_RIGHT), preview.min_y() + px(COPY_TOP)),
+        (px(COPY_SIDE), px(COPY_SIDE)),
+    );
+    let shown =
+        ds::ellipsize(pen.text, (url, code), copy_r.min_x() - preview.min_x() - px(space::XL));
+    let shaped = pen.text.shape_line(&shown, code);
+    draw_text(
+        pen.layer,
+        (
+            &shaped,
+            (preview.min_x() + px(space::MD), preview.min_y() + px(PREVIEW_URL_BASE)),
+            p.text,
+        ),
+    );
+    let spec =
+        ButtonSpec::new(ButtonKind::Ghost).icon("copy").rest_tone(Tone::Neutral).hovered(hovered);
+    ds::button(pen, copy_r, spec);
+    (preview, copy_r)
 }

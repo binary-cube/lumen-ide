@@ -53,7 +53,7 @@ impl Studio {
         let mut y = area.header.max_y();
         if open {
             let inner = Column { ds, x0: col.x0 + px(space::MD), w: col.w - px(space::XL) };
-            y = self.paint_effect_sections((pen, &inner), (draft, base), (i, y)) + px(8.0);
+            y = self.paint_effect_sections((pen, &inner), (draft, base), (i, y)) + px(space::SM);
         }
         let card = Rect::new((col.x0, top), (col.w, y - top));
         let dragging = self.drag.is_some_and(|d| d.layer == i);

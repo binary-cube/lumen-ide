@@ -3,6 +3,21 @@
 
 use super::*;
 
+/// A task's box (logical pixels): its side, its room before the text, its corners, the check's
+/// inset in it, its border when not done, its hit's room around it.
+const TASK_BOX: f32 = 15.0;
+const TASK_GAP: f32 = 7.0;
+const TASK_RADIUS: f32 = 4.0;
+const TASK_CHECK_INSET: f32 = 2.0;
+const TASK_EDGE: f32 = 1.5;
+const TASK_HIT_PAD: f32 = 4.0;
+/// A callout's icon (logical pixels); a quote's bar (its least height, its width; its ink of
+/// the accent when the quote has no color of its own).
+const CALLOUT_ICON: f32 = 16.0;
+const QUOTE_LEAST: f32 = 8.0;
+const QUOTE_BAR_W: f32 = 3.0;
+const QUOTE_BAR_INK: f32 = 0.55;
+
 impl Walk<'_> {
     /// Text of a list item without a paragraph (a "tight" list), if there is any.
     pub(super) fn flush_item(&mut self) {
@@ -15,7 +30,7 @@ impl Walk<'_> {
         }
         let color = self.text_color();
         self.flow_body(x0, color);
-        self.b.y += self.b.px(2.0);
+        self.b.y += self.b.px(TIGHT_GAP);
     }
 
     pub(super) fn item_start(&mut self) {
@@ -50,7 +65,7 @@ impl Walk<'_> {
                 } else {
                     b.palette.accent
                 };
-                let x = x0 - width - b.px(8.0);
+                let x = x0 - width - b.px(space::SM);
                 // Copied with the item, indented as deep as its list.
                 let copy = format!("{}{marker} ", "  ".repeat(depth.saturating_sub(1)));
                 b.blocks += 1;
@@ -61,15 +76,15 @@ impl Walk<'_> {
                 b.items.push(Item::Text { x, baseline, text: marker, font, color });
             }
             Marker::Task(done, range) => {
-                let side = b.px(15.0);
+                let side = b.px(TASK_BOX);
                 let rect = Rect::new(
-                    (x0 - side - b.px(7.0), (b.y + (line_h - side) / 2.0).round()),
+                    (x0 - side - b.px(TASK_GAP), (b.y + (line_h - side) / 2.0).round()),
                     (side, side),
                 );
-                let radius = b.px(4.0);
+                let radius = b.px(TASK_RADIUS);
                 if done {
                     b.items.push(Item::Rect { rect, color: b.palette.accent, radius });
-                    let inset = b.px(2.0);
+                    let inset = b.px(TASK_CHECK_INSET);
                     let icon = Rect::new(
                         (rect.min_x() + inset, rect.min_y() + inset),
                         (side - 2.0 * inset, side - 2.0 * inset),
@@ -77,11 +92,11 @@ impl Walk<'_> {
                     let color = b.palette.editor_background;
                     b.items.push(Item::Icon { rect: icon, name: "check", color });
                 } else {
-                    let width = b.px(1.5).max(1.0);
+                    let width = b.px(TASK_EDGE).max(1.0);
                     let color = b.palette.text_muted;
                     b.items.push(Item::Border { rect, color, width, radius });
                 }
-                let pad = b.px(4.0);
+                let pad = b.px(TASK_HIT_PAD);
                 let area = Rect::new(
                     (rect.min_x() - pad, rect.min_y() - pad),
                     (side + 2.0 * pad, side + 2.0 * pad),
@@ -120,7 +135,7 @@ impl Walk<'_> {
         let color = alert.color(b.palette);
         let size = b.body;
         let line_h = (size * 1.6).round();
-        let icon_side = b.px(16.0);
+        let icon_side = b.px(CALLOUT_ICON);
         let icon =
             Rect::new((x0, (b.y + (line_h - icon_side) / 2.0).round()), (icon_side, icon_side));
         b.items.push(Item::Icon { rect: icon, name: alert.icon(), color });
@@ -139,7 +154,7 @@ impl Walk<'_> {
         b.flow(
             &spans,
             Run {
-                x0: x0 + icon_side + b.px(8.0),
+                x0: x0 + icon_side + b.px(space::SM),
                 x1: b.right,
                 size,
                 weight: Font::SEMIBOLD,
@@ -155,25 +170,28 @@ impl Walk<'_> {
                 self.skip = Some(Skip::Block { depth: 0 });
             }
         }
-        self.b.y += self.b.px(4.0);
+        self.b.y += self.b.px(space::XS);
     }
 
     pub(super) fn quote_end(&mut self) {
         self.flush_paragraph(false);
         self.callout_line = false;
-        let x = self.indent() - self.b.px(18.0);
+        let x = self.indent() - self.b.px(QUOTE_INDENT);
         let gap = self.gap();
         let Some(quote) = self.quotes.pop() else { return };
         let b = &mut self.b;
-        let bottom = (b.y - gap + b.px(2.0)).max(quote.start + b.px(8.0));
+        let bottom = (b.y - gap + b.px(TIGHT_GAP)).max(quote.start + b.px(QUOTE_LEAST));
         let color = match quote.alert {
             Some(alert) => alert.color(b.palette),
-            None => b.palette.accent.with_alpha(0.55),
+            None => b.palette.accent.with_alpha(QUOTE_BAR_INK),
         };
         b.items.push(Item::Rect {
-            rect: Rect::new((x.max(b.left), quote.start), (b.px(3.0), bottom - quote.start)),
+            rect: Rect::new(
+                (x.max(b.left), quote.start),
+                (b.px(QUOTE_BAR_W), bottom - quote.start),
+            ),
             color,
-            radius: b.px(1.5),
+            radius: b.px(QUOTE_BAR_W / 2.0),
         });
     }
 }

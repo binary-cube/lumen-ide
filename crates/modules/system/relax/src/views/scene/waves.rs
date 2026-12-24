@@ -13,6 +13,9 @@ use render_api::{ImageData, Quad, Scene};
 use super::{Camera, RelaxScene, SceneColors, dot, rand, smoothstep, sprite};
 use crate::views::art;
 
+/// The sun's alpha over the sky.
+const SUN_ALPHA: f32 = 0.9;
+
 pub const ID: &str = "waves";
 
 /// The lattice at density 1: rows (in depth) and columns.
@@ -230,7 +233,7 @@ impl RelaxScene for Waves {
             dot(low, (b.min_x() + x * w, sy), (size * self.scale, star.with_alpha(alpha)));
         }
         let disc = 0.085 * h;
-        let sun_color = colors.warm.mix(Rgba::WHITE, 0.25).with_alpha(0.9);
+        let sun_color = colors.warm.mix(Rgba::WHITE, 0.25).with_alpha(SUN_ALPHA);
         let sun_y = horizon - disc * 0.55;
         low.quad(
             Quad::filled(

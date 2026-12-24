@@ -27,6 +27,9 @@ use workbench_model::Notification;
 use crate::consoles::Consoles;
 use crate::views::bar::{ConsoleBar, HEIGHT};
 
+/// The detached file's icon (logical pixels).
+const DETACHED_ICON: f32 = 14.0;
+
 /// The Attach button's height, and the line of text beside it (logical pixels).
 const ATTACH_H: f32 = 26.0;
 
@@ -154,7 +157,7 @@ impl SqlFileBar {
         let font = ds.ui_font(type_scale::SECONDARY);
         let State::Detached(state) = &mut self.state else { return };
         let mut x = b.min_x() + px(space::MD);
-        let s = px(14.0);
+        let s = px(DETACHED_ICON);
         if let Some(id) = icons.id("database") {
             draw_icon(
                 (layer, icons),

@@ -93,6 +93,22 @@ const ROW_LIT: f32 = 0.14;
 const PILL_DOT: f32 = 7.0;
 /// The room each pill's figure keeps (so the pills don't move as values change).
 const PILL_ROOM: &str = "9999 MB";
+/// The pills over the rows (logical pixels): their height, their inset, between their parts,
+/// the room before the split and its line (its inset above and below, its width; of the muted
+/// color).
+const PILL_H: f32 = 24.0;
+const PILL_PAD: f32 = 10.0;
+const PILL_GAP: f32 = 6.0;
+const SPLIT: f32 = 8.0;
+const SPLIT_INSET: f32 = 6.0;
+const SPLIT_W: f32 = 1.0;
+const SPLIT_INK: f32 = 0.4;
+/// The rows (logical pixels): between a label and its value, the header's pin nudged right; a
+/// row with no action's text and a graph's guide (of the text's color).
+const LABEL_GAP: f32 = 32.0;
+const PIN_NUDGE: f32 = 3.5;
+const PASSIVE_TEXT: f32 = 0.85;
+const GUIDE_INK: f32 = 0.35;
 
 /// An item's window (see the module's doc).
 #[derive(Debug, Default)]
@@ -285,26 +301,26 @@ impl StatusPopover {
         let font = ctx.ui_font(type_scale::SECONDARY);
         let mono =
             text_layout::Font::new(palette.code_font.clone(), px(palette.ui_font_size - 1.5));
-        let h = px(24.0);
-        let gap = px(4.0);
+        let h = px(PILL_H);
+        let gap = px(space::XS);
         let dot = px(PILL_DOT);
         let room = text.shape_line(PILL_ROOM, &mono).width;
         let figure = |text: &mut TextSystem, v: &str| text.shape_line(v, &mono).width.max(room);
         // The bar between a pill's two values, and the space on each side of it.
-        let split = px(8.0);
+        let split = px(SPLIT);
         // Their widths first: they end at the corner, the pin last.
         let widths: Vec<f32> = pills
             .iter()
             .map(|p| {
                 let more = p.more.as_deref().map_or(0.0, |m| split * 2.0 + figure(text, m));
-                px(10.0)
+                px(PILL_PAD)
                     + dot
-                    + px(6.0)
+                    + px(PILL_GAP)
                     + text.shape_line(&p.label, &font).width
-                    + px(6.0)
+                    + px(PILL_GAP)
                     + figure(text, &p.value)
                     + more
-                    + px(10.0)
+                    + px(PILL_PAD)
             })
             .collect();
         let pin_w = h;
@@ -324,14 +340,14 @@ impl StatusPopover {
             let r = Rect::new((x, top), (w.round(), h));
             face(layer, r);
             self.shapes.push((r, h / 2.0));
-            let mut cx = r.min_x() + px(10.0);
+            let mut cx = r.min_x() + px(PILL_PAD);
             let center = Point::new(cx + dot / 2.0, top + h / 2.0);
             ds::dot((layer, &ctx), (center, PILL_DOT), pill.color);
-            cx += dot + px(6.0);
+            cx += dot + px(PILL_GAP);
             let label = text.shape_line(&pill.label, &font);
             let base = ds::optical_baseline(top, h, &font);
             draw_text(layer, (&label, (cx.round(), base), ctx.fade(palette.text_muted)));
-            cx += label.width + px(6.0);
+            cx += label.width + px(PILL_GAP);
             // The figures right-aligned in their room: the digits stay put.
             let value = text.shape_line(&pill.value, &mono);
             let width = figure(text, &pill.value);
@@ -340,10 +356,10 @@ impl StatusPopover {
             cx += width;
             if let Some(more) = &pill.more {
                 let bar = Rect::new(
-                    ((cx + split).round(), top + px(6.0)),
-                    (px(1.0).max(1.0), h - px(space::MD)),
+                    ((cx + split).round(), top + px(SPLIT_INSET)),
+                    (px(SPLIT_W).max(1.0), h - px(space::MD)),
                 );
-                layer.quad(Quad::filled(bar, ctx.fade(palette.text_muted.with_alpha(0.4))));
+                layer.quad(Quad::filled(bar, ctx.fade(palette.text_muted.with_alpha(SPLIT_INK))));
                 cx += split * 2.0;
                 let value = text.shape_line(more, &mono);
                 let width = figure(text, more);
@@ -422,7 +438,7 @@ impl StatusPopover {
         let inner = if series {
             label_w + px(space::LG) + px(GRAPH_W) + px(space::LG) + value_w
         } else {
-            label_w + px(32.0) + value_w
+            label_w + px(LABEL_GAP) + value_w
         };
         let width = (inner + px(PAD) * 2.0 + px(space::LG)).max(px(WIDTH_MIN));
         let header = if title.is_some() || pinnable { px(HEADER_H) } else { 0.0 };
@@ -461,8 +477,10 @@ impl StatusPopover {
             }
             if pinnable {
                 let side = px(ds::button_size::SMALL);
-                let button =
-                    Rect::new((right - side + px(3.5), top + (header - side) / 2.0), (side, side));
+                let button = Rect::new(
+                    (right - side + px(PIN_NUDGE), top + (header - side) / 2.0),
+                    (side, side),
+                );
                 // Pinned: lit in the accent (as a pressed button), plain otherwise.
                 let spec = ds::ButtonSpec::new(ds::ButtonKind::Ghost)
                     .icon("pin")
@@ -505,8 +523,11 @@ impl StatusPopover {
                     let x = left + icon_slot;
                     draw_text(layer, (&shaped, (x, baseline), ctx.fade(palette.text_muted)));
                     let shaped = text.shape_line(value, value_font);
-                    let color =
-                        if action.is_some() { palette.text } else { palette.text.with_alpha(0.85) };
+                    let color = if action.is_some() {
+                        palette.text
+                    } else {
+                        palette.text.with_alpha(PASSIVE_TEXT)
+                    };
                     draw_text(layer, (&shaped, (right - shaped.width, baseline), ctx.fade(color)));
                     top += h;
                 }
@@ -549,7 +570,10 @@ impl StatusPopover {
                             (m.x.round(), graph.min_y()),
                             (ctx.line(), graph.size.height),
                         );
-                        layer.quad(Quad::filled(guide, ctx.fade(palette.text.with_alpha(0.35))));
+                        layer.quad(Quad::filled(
+                            guide,
+                            ctx.fade(palette.text.with_alpha(GUIDE_INK)),
+                        ));
                         let value = format(reading.value);
                         let ago = reading.ago * (*step).max(1) as usize;
                         let said = if ago == 0 {

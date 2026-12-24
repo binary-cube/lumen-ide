@@ -326,7 +326,7 @@ impl Dialog {
             layer.quad(
                 Quad::filled(outer, Rgba::TRANSPARENT)
                     .rounded(px(radius::MD) + ring + gap)
-                    .bordered(ring, ctx.fade(ctx.palette.accent.with_alpha(0.55))),
+                    .bordered(ring, ctx.fade(ctx.palette.accent.with_alpha(BUTTON_RING))),
             );
         }
         let button =
@@ -544,9 +544,9 @@ struct ListLayout {
 impl ListLayout {
     /// `entries` listed (at most [`LIST_ROWS`] in sight), with their folder's row or not.
     fn new((entries, folder): (usize, bool), (line_h, ctx): (f32, &Ctx<'_>)) -> Self {
-        let (row_h, inset) = (ctx.px(24.0), ctx.px(4.0));
+        let (row_h, inset) = (ctx.px(LIST_ROW_H), ctx.px(ds::space::XS));
         let rows = entries.min(LIST_ROWS);
-        let gap = ctx.px(8.0);
+        let gap = ctx.px(ds::space::SM);
         let above = if entries == 0 || !folder { 0.0 } else { gap + line_h };
         let box_h = if rows == 0 { 0.0 } else { rows as f32 * row_h + 2.0 * inset };
         Self { rows, row_h, inset, gap, above, box_h }
@@ -596,9 +596,9 @@ fn paint_icon(
     let (card, pad, icon_box) = (geo.card, geo.pad, geo.icon_box);
     let tone = spec.tone.color(ctx.palette);
     let ic = Rect::new((card.min_x() + pad, card.min_y() + pad), (icon_box, icon_box));
-    layer.quad(Quad::filled(ic, ctx.fade(tone.with_alpha(0.12))).rounded(px(radius::MD)));
+    layer.quad(Quad::filled(ic, ctx.fade(tone.with_alpha(ICON_FILL))).rounded(px(radius::MD)));
     if let Some(id) = icons.id(spec.icon) {
-        let size = px(19.0);
+        let size = px(ICON);
         let r = Rect::new(
             (ic.min_x() + (icon_box - size) / 2.0, ic.min_y() + (icon_box - size) / 2.0),
             (size, size),
@@ -625,7 +625,7 @@ fn paint_message(
         let shaped = text.shape_line(row, &style.title);
         draw_text(layer, (&shaped, (card.min_x() + geo.text_x, y.round()), ctx.fade(palette.text)));
     }
-    y += tm.descent + ctx.px(6.0);
+    y += tm.descent + ctx.px(MESSAGE_GAP);
     for row in rows {
         let mut x = card.min_x() + geo.text_x;
         for (word, bold) in row {
@@ -646,11 +646,27 @@ fn paint_message(
 /// Where the text field (e.g. for the new name) goes, below the message (`y`).
 fn field_rect(y: f32, geo: &Geometry, ctx: &Ctx<'_>) -> Rect {
     let px = |v: f32| ctx.px(v);
-    Rect::new((geo.card.min_x() + geo.text_x, (y + px(10.0)).round()), (geo.max_text, px(36.0)))
+    Rect::new(
+        (geo.card.min_x() + geo.text_x, (y + px(FIELD_TOP)).round()),
+        (geo.max_text, px(INPUT_H)),
+    )
 }
 
 /// The field's border: the accent, a little faded (it always has the keys).
 const FIELD_BORDER: f32 = 0.7;
+/// A dialog's parts (logical pixels): a list's row, its icon, below the message, its field
+/// (below the text, its height, its text's inset, its caret); the default button's ring (of
+/// the accent), the icon's ground (of its tone), the footer's (of the text's color).
+const LIST_ROW_H: f32 = 24.0;
+const ICON: f32 = 19.0;
+const MESSAGE_GAP: f32 = 6.0;
+const FIELD_TOP: f32 = 10.0;
+const INPUT_H: f32 = 36.0;
+const FIELD_PADDING: f32 = 10.0;
+const CARET_W: f32 = 1.5;
+const BUTTON_RING: f32 = 0.55;
+const ICON_FILL: f32 = 0.12;
+const FOOTER_FILL: f32 = 0.025;
 
 /// The text field (the shared input on the editor's background, its border in the accent),
 /// on its own layer clipped to the `field` box.
@@ -673,8 +689,8 @@ fn paint_input(
         caret: ctx.fade(palette.caret),
         radius: px(radius::SM + 1.0),
         border_width: ctx.line(),
-        padding: px(10.0),
-        caret_width: px(1.5).max(1.0),
+        padding: px(FIELD_PADDING),
+        caret_width: px(CARET_W).max(1.0),
         lead: 0.0,
         trail: 0.0,
     };
@@ -697,7 +713,7 @@ fn paint_footer<'s>(geo: &Geometry, scene: &'s mut Scene, ctx: &Ctx<'_>) -> &'s 
         (card.size.width - 2.0 * inset, card.size.height - inset),
     );
     footer_layer.quad(
-        Quad::filled(shape, ctx.fade(ctx.palette.text.with_alpha(0.025)))
+        Quad::filled(shape, ctx.fade(ctx.palette.text.with_alpha(FOOTER_FILL)))
             .rounded(ctx.px(radius::LG + 2.0) - inset),
     );
     let layer = scene.push_layer(Some(card));

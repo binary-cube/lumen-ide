@@ -33,6 +33,15 @@ use workbench_model::Notification;
 use crate::report::language_name;
 use crate::{catalog, downloads, settings};
 
+/// The bar's ground (of its state's color).
+const BAR_TINT: f32 = 0.07;
+/// Its sizes (logical pixels): a button's height, the state's icon, a text line, the progress's
+/// track along its bottom.
+const BUTTON_H: f32 = 26.0;
+const ICON: f32 = 14.0;
+const LINE_H: f32 = 16.0;
+const TRACK_H: f32 = 2.0;
+
 /// The command saving the built-in engine for the active file's language.
 pub const USE_BUILT_IN: &str = "lsp.use_built_in";
 
@@ -450,13 +459,13 @@ impl EditorToolbar for DownloadBar {
             View::Failed { .. } => p.warning,
             _ => p.accent,
         };
-        layer.quad(Quad::filled(b, tint.with_alpha(0.07)));
+        layer.quad(Quad::filled(b, tint.with_alpha(BAR_TINT)));
         ds::Divider::across((b.min_x(), b.max_x()), b.max_y() - ds.line()).paint((layer, &ds));
         let mid = (b.min_y() + b.size.height / 2.0).round();
         let font = ds.ui_font(type_scale::SECONDARY);
         // The buttons, from the right.
         let button_font = ds::button_font(&ds);
-        let h = px(26.0);
+        let h = px(BUTTON_H);
         let mut right = b.max_x() - px(space::MD);
         let mut buttons = Vec::new();
         for button in self.button_list().into_iter().rev() {
@@ -476,7 +485,7 @@ impl EditorToolbar for DownloadBar {
         self.buttons = buttons;
         // The icon and the text, cut to what's left.
         let mut x = b.min_x() + px(space::MD);
-        let s = px(14.0);
+        let s = px(ICON);
         let icon = match &view {
             View::Failed { offline: true, .. } => "cloud",
             View::Failed { .. } => "circle-alert",
@@ -498,7 +507,7 @@ impl EditorToolbar for DownloadBar {
             true => vec![whole],
             false => wrap_in_two(&whole, |s| text.shape_line(s, &font).width <= room),
         };
-        let line_h = px(16.0);
+        let line_h = px(LINE_H);
         let top = mid - line_h * lines.len() as f32 / 2.0;
         for (i, part) in lines.iter().enumerate() {
             let shown = ds::ellipsize(text, (part, &font), room);
@@ -508,7 +517,8 @@ impl EditorToolbar for DownloadBar {
         }
         // The progress, along its bottom.
         if let View::Downloading { received, total, waiting, .. } = view {
-            let track = Rect::new((b.min_x(), b.max_y() - px(2.0)), (b.size.width, px(2.0)));
+            let track =
+                Rect::new((b.min_x(), b.max_y() - px(TRACK_H)), (b.size.width, px(TRACK_H)));
             let fraction = (!waiting && total > 0).then(|| received as f32 / total as f32);
             ds::ProgressBar::from(fraction).paint_bar(layer, &ds, track);
         }

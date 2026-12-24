@@ -18,6 +18,22 @@ use super::{DataView, Hit};
 
 /// The focused row: its fill's alpha of the accent.
 const FOCUS_FILL: f32 = 0.14;
+/// The structure (logical pixels): above it, its room on both sides together and its least
+/// width; a section's title's room and its baseline, the room it takes besides its rows, its
+/// "add" button nudged up; a focused row's mark; a key's icon and the room after it; a
+/// section's card and its head (of the text's color).
+const STRUCTURE_TOP: f32 = 20.0;
+const STRUCTURE_MARGINS: f32 = 48.0;
+const STRUCTURE_LEAST: f32 = 200.0;
+const SECTION_TITLE_ROOM: f32 = 32.0;
+const TITLE_BASE: f32 = 18.0;
+const SECTION_CHROME: f32 = 56.0;
+const ADD_UP: f32 = 2.0;
+const FOCUS_MARK_W: f32 = 3.0;
+const KEY_ICON: f32 = 12.0;
+const KEY_ICON_GAP: f32 = 6.0;
+const CARD_FILL: f32 = 0.015;
+const HEAD_FILL: f32 = 0.025;
 
 /// A section of the structure.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -236,21 +252,23 @@ impl DataView {
         let row_h = px(SECTION_ROW_H);
         let content: f32 = sections
             .iter()
-            .map(|s| px(56.0) + row_h * (s.rows.len().max(1) as f32 + 1.0) + px(space::LG))
+            .map(|s| {
+                px(SECTION_CHROME) + row_h * (s.rows.len().max(1) as f32 + 1.0) + px(space::LG)
+            })
             .sum::<f32>()
             + px(space::XL);
         // The column pointed at, brought into view once (its row centered when it can be).
         if std::mem::take(&mut self.structure_reveal)
             && let Some(row) = sections.first().and_then(|s| s.focus)
         {
-            let top = px(20.0) + px(32.0) + row_h * (row as f32 + 1.0);
+            let top = px(STRUCTURE_TOP) + px(SECTION_TITLE_ROOM) + row_h * (row as f32 + 1.0);
             self.structure_scroll = top - (area.size.height - row_h) / 2.0;
         }
         self.structure_scroll =
             self.structure_scroll.clamp(0.0, (content - area.size.height).max(0.0));
-        let mut y = area.min_y() + px(20.0) - self.structure_scroll;
+        let mut y = area.min_y() + px(STRUCTURE_TOP) - self.structure_scroll;
         let x = area.min_x() + px(space::XL);
-        let width = (area.size.width - px(48.0)).max(px(200.0));
+        let width = (area.size.width - px(STRUCTURE_MARGINS)).max(px(STRUCTURE_LEAST));
         for (section, (part, can)) in sections.iter().zip(adds) {
             let add = (can && !view).then(|| add_label(part));
             let hovered = self.hover == Some(Hit::Add(part));
@@ -302,20 +320,20 @@ fn paint_section(
     let p = ds.palette;
     let px = |v: f32| ds.px(v);
     let (add_rect, compact) = paint_section_title(pen, (section, add), (x, y, width));
-    y += px(32.0);
+    y += px(SECTION_TITLE_ROOM);
     let mut row_rects = Vec::new();
     let row_h = px(SECTION_ROW_H);
     let rows = section.rows.len().max(1);
     let card = Rect::new((x, y), (width, row_h * (rows as f32 + 1.0)));
     pen.layer.quad(
-        Quad::filled(card, p.text.with_alpha(0.015))
+        Quad::filled(card, p.text.with_alpha(CARD_FILL))
             .rounded(px(ds::radius::MD))
             .bordered(ds.line(), p.border),
     );
     let head = Rect::new((x, y), (width, row_h));
     pen.layer.quad(Quad::filled(
         Rect::new((x + ds.line(), y + ds.line()), (width - 2.0 * ds.line(), row_h - ds.line())),
-        p.text.with_alpha(0.025),
+        p.text.with_alpha(HEAD_FILL),
     ));
     let head_font = ds.ui_font(type_scale::LABEL).with_weight(Font::SEMIBOLD);
     let cell_font = ds.ui_font(type_scale::FIELD);
@@ -361,7 +379,10 @@ fn paint_section(
                 .selected_alpha(FOCUS_FILL)
                 .radius(0.0)
                 .paint(pen.layer, ds, lit);
-            pen.layer.quad(Quad::filled(Rect::new((x + ds.line(), y), (px(3.0), row_h)), p.accent));
+            pen.layer.quad(Quad::filled(
+                Rect::new((x + ds.line(), y), (px(FOCUS_MARK_W), row_h)),
+                p.accent,
+            ));
         }
         paint_section_row(pen, (row, &edges, &mut keys), (x, y, width));
         y += row_h;
@@ -396,14 +417,14 @@ fn paint_section_title(
         compact = title_w + px(space::MD) + full > width;
         let (w, spec) =
             if compact { (h, ButtonSpec { label: None, ..spec }) } else { (full, spec) };
-        let r = Rect::new(((x + width - w).round(), (y - px(2.0)).round()), (w, h));
+        let r = Rect::new(((x + width - w).round(), (y - px(ADD_UP)).round()), (w, h));
         ds::button(pen, r, spec);
         title_room = r.min_x() - x - px(space::MD);
         add_rect = Some(r);
     }
     let title = ds::ellipsize(pen.text, (&section.title, &title_font), title_room.max(0.0));
     let shaped = pen.text.shape_line(&title, &title_font);
-    draw_text(pen.layer, (&shaped, (x, (y + px(18.0)).round()), p.text));
+    draw_text(pen.layer, (&shaped, (x, (y + px(TITLE_BASE)).round()), p.text));
     (add_rect, compact)
 }
 
@@ -426,12 +447,12 @@ fn paint_section_row(
         if cell.key
             && let Some(id) = icons.id("key")
         {
-            let s = px(12.0);
+            let s = px(KEY_ICON);
             let mark = Rect::new((cx, (y + (row_h - s) / 2.0).round()), (s, s));
             ui_kit::draw_icon((pen.layer, icons), (id, mark, p.warning));
             keys.push(mark);
-            cx += s + px(6.0);
-            room -= s + px(6.0);
+            cx += s + px(KEY_ICON_GAP);
+            room -= s + px(KEY_ICON_GAP);
         }
         let font = if cell.mono { &mono } else { &cell_font };
         let line = ds::ellipsize(pen.text, (&cell.text, font), room.max(0.0));

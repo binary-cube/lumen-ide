@@ -13,6 +13,11 @@ use ui_kit::draw_text;
 
 use super::DiagramView;
 
+/// The toolbar (logical pixels): between two tools, a label's least width, between groups.
+const TOOL_GAP: f32 = 2.0;
+const LABEL_LEAST: f32 = 36.0;
+const GROUP_GAP: f32 = 10.0;
+
 /// The bar's height (logical pixels).
 pub(super) const HEIGHT: f32 = 36.0;
 
@@ -224,13 +229,13 @@ impl DiagramView {
                     .enabled(self.tool_enabled(tool));
                 ds::button(&mut Pen { layer, text: ctx.text, icons: ctx.icons, ds: &ds }, r, spec);
                 self.tools.push((r, tool));
-                x = r.max_x() + ds.px(2.0);
+                x = r.max_x() + ds.px(TOOL_GAP);
                 // The zoom's value after −.
                 if tool == Tool::ZoomOut {
                     let font = ds.ui_font(type_scale::SECONDARY);
                     let label = format!("{}%", (self.camera.zoom * 100.0).round());
                     let shaped = ctx.text.shape_line(&label, &font);
-                    let w = shaped.width.max(ds.px(36.0));
+                    let w = shaped.width.max(ds.px(LABEL_LEAST));
                     draw_text(
                         layer,
                         (
@@ -242,10 +247,10 @@ impl DiagramView {
                             p.text,
                         ),
                     );
-                    x += w + ds.px(2.0);
+                    x += w + ds.px(TOOL_GAP);
                 }
             }
-            x += ds.px(10.0);
+            x += ds.px(GROUP_GAP);
         }
     }
 }

@@ -13,6 +13,19 @@ use crate::anim::Tween;
 use crate::ds::{self, Ctx};
 use crate::palette::Palette;
 
+/// The parameters' hint (logical pixels): its inset, its most width, what a line takes
+/// besides its font, a wrapped line's indent; the parameter in force (its lead, its top, its
+/// height trimmed, its corners; its ground of the accent).
+const HINT_PAD: f32 = 10.0;
+const HINT_MAX_W: f32 = 720.0;
+const LINE_EXTRA: f32 = 5.0;
+const WRAP_INDENT: f32 = 16.0;
+const LIT_LEAD: f32 = 2.0;
+const LIT_TOP: f32 = 1.0;
+const LIT_TRIM: f32 = 3.0;
+const LIT_RADIUS: f32 = 3.0;
+const LIT_FILL: f32 = 0.14;
+
 /// A signature split into parameters (ranges in `code`), with the one being typed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ParamHintCard {
@@ -96,14 +109,14 @@ impl ParamHint {
         let px = |v: f32| (v * scale).round();
         let font = Font::new(palette.code_font.clone(), px(palette.code_font_size - 0.5));
         let metrics = text.metrics(&font);
-        let pad = px(10.0);
-        let max_w = (bounds.size.width * 0.8).min(px(720.0)) - 2.0 * pad;
-        let line_h = (metrics.ascent + metrics.descent + px(5.0)).round();
+        let pad = px(HINT_PAD);
+        let max_w = (bounds.size.width * 0.8).min(px(HINT_MAX_W)) - 2.0 * pad;
+        let line_h = (metrics.ascent + metrics.descent + px(LINE_EXTRA)).round();
 
         let card = &shown.card;
-        let (lines, widest) = code_lines(card, (text, &font), (max_w, px(16.0)));
+        let (lines, widest) = code_lines(card, (text, &font), (max_w, px(WRAP_INDENT)));
         let w = (widest + 2.0 * pad).round();
-        let h = (2.0 * pad + line_h * lines.len() as f32 - px(5.0)).round();
+        let h = (2.0 * pad + line_h * lines.len() as f32 - px(LINE_EXTRA)).round();
         let left = caret
             .min_x()
             .min(bounds.max_x() - w - px(space::SM))
@@ -119,17 +132,18 @@ impl ParamHint {
         ds::surface((layer, &ctx), rect, (ds::Elevation::Low, ds::radius::MD));
         let mut y = rect.min_y() + pad;
         for line in &lines {
-            let baseline = centered_baseline(y, line_h - px(5.0), &metrics);
+            let baseline = centered_baseline(y, line_h - px(LINE_EXTRA), &metrics);
             for (dx, shaped, active) in line {
                 let x = rect.min_x() + pad + dx;
                 let color = if *active {
                     // The parameter being typed: accent text on a soft highlight.
                     let bg = Rect::new(
-                        (x - px(2.0), y - px(1.0)),
-                        (shaped.width + px(space::XS), line_h - px(3.0)),
+                        (x - px(LIT_LEAD), y - px(LIT_TOP)),
+                        (shaped.width + px(space::XS), line_h - px(LIT_TRIM)),
                     );
                     layer.quad(
-                        Quad::filled(bg, palette.accent.with_alpha(0.14 * alpha)).rounded(px(3.0)),
+                        Quad::filled(bg, palette.accent.with_alpha(LIT_FILL * alpha))
+                            .rounded(px(LIT_RADIUS)),
                     );
                     palette.accent
                 } else {

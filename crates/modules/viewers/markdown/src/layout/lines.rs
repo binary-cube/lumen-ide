@@ -11,6 +11,25 @@ use crate::select::{Sep, TextRun};
 
 use super::{Align, Builder, Hit, Item, Run, Span, Style};
 
+use super::HAIRLINE;
+
+/// A line's room (logical pixels): beyond its tallest image, beyond its text's ascent and
+/// descent; an atom's least room below the line's top.
+const IMAGE_SLACK: f32 = 6.0;
+const LINE_SLACK: f32 = 2.0;
+const ATOM_TOP: f32 = 3.0;
+/// A highlighted word (`==mark==`; logical pixels: its inset in the line, its corners; its
+/// ground of the theme's yellow).
+const MARK_INSET: f32 = 2.0;
+const MARK_RADIUS: f32 = 2.0;
+const HIGHLIGHT: f32 = 0.32;
+/// Inline code (logical pixels): its room around the text, its inset in the line, its
+/// corners; a link's underline below the baseline.
+const CODE_PAD: f32 = 3.0;
+const CODE_INSET: f32 = 3.0;
+const CODE_RADIUS: f32 = 4.0;
+const UNDERLINE_DOWN: f32 = 2.0;
+
 /// A piece of a line before it's placed: a word (with the space after it) or an image.
 enum Atom {
     Word {
@@ -158,13 +177,14 @@ impl Builder<'_> {
                 _ => None,
             })
             .fold(0.0, f32::max);
-        let image_h = if tallest > 0.0 { line_h.max(tallest + self.px(6.0)) } else { line_h };
+        let image_h =
+            if tallest > 0.0 { line_h.max(tallest + self.px(IMAGE_SLACK)) } else { line_h };
         let mut above = image_h - line_h + baseline_in_line;
         let mut below = line_h - baseline_in_line;
         for p in placed {
             if let Atom::Math { ascent, descent, .. } = atoms[p.atom] {
-                above = above.max(ascent + self.px(2.0));
-                below = below.max(descent + self.px(2.0));
+                above = above.max(ascent + self.px(LINE_SLACK));
+                below = below.max(descent + self.px(LINE_SLACK));
             }
         }
         (above, below)
@@ -194,7 +214,7 @@ impl Builder<'_> {
             Atom::Image { width, height, span } => {
                 let span = &spans[*span];
                 let Some(image) = &span.image else { return };
-                let y = (line.baseline + descent - height).max(line.top + self.px(3.0));
+                let y = (line.baseline + descent - height).max(line.top + self.px(ATOM_TOP));
                 let rect = Rect::new((x, y.round()), (*width, *height));
                 let (path, stamp, decode) = (image.path.clone(), image.stamp, image.decode);
                 self.items.push(Item::Picture { rect, path, stamp, decode });
@@ -233,21 +253,24 @@ impl Builder<'_> {
         if style.link {
             color = self.palette.accent;
         }
-        let hairline = self.px(1.0).max(1.0);
+        let hairline = self.px(HAIRLINE).max(1.0);
         if style.mark {
-            let rect = Rect::new((x, top + self.px(2.0)), (width, line_h - self.px(4.0)));
-            let mark = self.palette.terminal_ansi[3].with_alpha(0.32);
-            self.items.push(Item::Rect { rect, color: mark, radius: self.px(2.0) });
+            let rect = Rect::new(
+                (x, top + self.px(MARK_INSET)),
+                (width, line_h - self.px(MARK_INSET * 2.0)),
+            );
+            let mark = self.palette.terminal_ansi[3].with_alpha(HIGHLIGHT);
+            self.items.push(Item::Rect { rect, color: mark, radius: self.px(MARK_RADIUS) });
         }
         if style.code || style.kbd {
-            let pad = self.px(3.0);
+            let pad = self.px(CODE_PAD);
             // A space inside the code is covered too (one box for `two words`).
             let covered = if word.ends_with(' ') && style.code { width } else { trimmed };
             let rect = Rect::new(
-                (x - pad / 2.0, top + self.px(3.0)),
-                (covered.min(width) + pad, line_h - self.px(6.0)),
+                (x - pad / 2.0, top + self.px(CODE_INSET)),
+                (covered.min(width) + pad, line_h - self.px(CODE_INSET * 2.0)),
             );
-            let radius = self.px(4.0);
+            let radius = self.px(CODE_RADIUS);
             self.items.push(Item::Rect {
                 rect,
                 color: self.palette.text.with_alpha(if style.kbd { 0.04 } else { 0.07 }),
@@ -275,7 +298,7 @@ impl Builder<'_> {
             });
         }
         if style.link || style.underline {
-            let y = baseline + self.px(2.0);
+            let y = baseline + self.px(UNDERLINE_DOWN);
             let alpha = if style.link { 0.45 } else { 0.9 };
             self.items.push(Item::Rect {
                 rect: Rect::new((x, y), (trimmed, hairline)),
@@ -425,7 +448,7 @@ impl Builder<'_> {
     }
 
     pub fn rule(&mut self, x0: f32, x1: f32) {
-        let h = self.px(1.0).max(1.0);
+        let h = self.px(HAIRLINE).max(1.0);
         self.items.push(Item::Rect {
             rect: Rect::new((x0, self.y), (x1 - x0, h)),
             color: self.palette.border,

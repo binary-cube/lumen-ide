@@ -23,6 +23,10 @@ use super::gesture::Gesture;
 use super::parts::Asked;
 use crate::palette::{SECTIONS, THUMB, Thumbnails};
 
+/// A section's icon in its header, and the room after it (logical pixels).
+const SECTION_ICON: f32 = 14.0;
+const SECTION_ICON_GAP: f32 = 6.0;
+
 /// The palette's width, a section header's height, a shape's cell (logical pixels).
 pub(super) const WIDTH: f32 = 196.0;
 const HEADER_H: f32 = 28.0;
@@ -224,8 +228,8 @@ impl DiagramView {
         let font = ds.ui_font(type_scale::SECONDARY).with_weight(text_layout::Font::SEMIBOLD);
         let open = self.palette.open[s];
         let icon = Rect::new(
-            (header.min_x() + px(space::SM), header.center().y - px(7.0)),
-            (px(14.0), px(14.0)),
+            (header.min_x() + px(space::SM), header.center().y - px(SECTION_ICON / 2.0)),
+            (px(SECTION_ICON), px(SECTION_ICON)),
         );
         tree::chevron((&mut *pen.layer, pen.icons), icon, (open, p.text_muted));
         let label = t(&format!("diagram_editor.section_{}", SECTIONS[s].id));
@@ -234,7 +238,10 @@ impl DiagramView {
             pen.layer,
             (
                 &shaped,
-                ((icon.max_x() + px(6.0)).round(), (header.center().y + font.size * 0.35).round()),
+                (
+                    (icon.max_x() + px(SECTION_ICON_GAP)).round(),
+                    (header.center().y + font.size * 0.35).round(),
+                ),
                 p.text,
             ),
         );

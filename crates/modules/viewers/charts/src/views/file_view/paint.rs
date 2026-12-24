@@ -4,6 +4,12 @@ use super::*;
 use ui_components::ds::Pen;
 use ui_components::ds::ScenePen;
 
+/// The table's chooser in the bar (logical pixels): its height, its width at most, its
+/// place from the bar's start.
+const FIELD_H: f32 = 26.0;
+const FIELD_MAX_W: f32 = 420.0;
+const FIELD_X: f32 = 10.0;
+
 impl ChartFileView {
     /// Draws the view (its [`Viewer::paint`]).
     pub(super) fn paint_view(&mut self, ctx: ViewerPaint<'_>) {
@@ -26,10 +32,12 @@ impl ChartFileView {
         ds::Divider::across((bar.min_x(), bar.max_x()), bar.max_y() - ds.line())
             .paint((layer, &ds));
         let label = self.found().get(self.shown()).map(|t| Self::label(t)).unwrap_or_default();
-        let h = px(26.0);
-        let w = (b.size.width * 0.5).min(px(420.0));
-        self.choice =
-            Rect::new((bar.min_x() + px(10.0), bar.min_y() + (bar.size.height - h) / 2.0), (w, h));
+        let h = px(FIELD_H);
+        let w = (b.size.width * 0.5).min(px(FIELD_MAX_W));
+        self.choice = Rect::new(
+            (bar.min_x() + px(FIELD_X), bar.min_y() + (bar.size.height - h) / 2.0),
+            (w, h),
+        );
         let many = self.found().len() > 1;
         let spec = DropdownSpec {
             value: &label,

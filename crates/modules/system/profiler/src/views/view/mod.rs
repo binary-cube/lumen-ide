@@ -40,6 +40,9 @@ use prepared::Prepared;
 
 use crate::application::reading::{Reading, ReadingMessage};
 
+/// The width a card's plot gives each sample (logical pixels): how many it shows.
+const SAMPLE_W: f32 = 3.0;
+
 /// The thread reading a recording.
 pub const THREAD: &str = profiling_collect::READ_THREAD;
 
@@ -231,7 +234,7 @@ fn paint_page(
     page.header(&prepared.title, &prepared.meta);
     page.title(&t("profiler.findings"), "");
     page.findings(&prepared.findings);
-    let cards_w = (page.width / 4.0 / page.ds.px(3.0)).max(1.0) as usize;
+    let cards_w = (page.width / 4.0 / page.ds.px(SAMPLE_W)).max(1.0) as usize;
     let plots = plots.for_width(prepared, cards_w);
     let cards: Vec<page::Card<'_>> = prepared
         .cards

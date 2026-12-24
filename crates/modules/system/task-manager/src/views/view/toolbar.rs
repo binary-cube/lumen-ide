@@ -24,6 +24,11 @@ const CLEAR_ROOM: f32 = 26.0;
 /// How far from the filter's right edge its own × (closing it empty) is centered (logical
 /// pixels).
 const CLOSE_INSET: f32 = 15.0;
+/// A tool's field, the status's start, the filter's text nudged from its middle (logical
+/// pixels).
+const FIELD_H: f32 = 32.0;
+const STATUS_X: f32 = 2.0;
+const FILTER_NUDGE: f32 = 2.0;
 
 /// The groupings offered, in their order (by project only in every project's view).
 pub(super) fn groupings(all: bool) -> &'static [Grouping] {
@@ -81,7 +86,7 @@ impl TaskManager {
             }
             Tool::Filter => {
                 let field =
-                    Rect::new((rect.min_x(), mid - px(space::LG)), (rect.size.width, px(32.0)));
+                    Rect::new((rect.min_x(), mid - px(space::LG)), (rect.size.width, px(FIELD_H)));
                 self.paint_filter(pen, field);
                 self.stops.push((field, Focus::Tool(tool)));
             }
@@ -155,7 +160,8 @@ impl TaskManager {
         let cover = Rect::new((bar.min_x(), bar.min_y()), (bar.size.width, bar.size.height));
         let layer = pen.scene.push_layer(Some(page.bounds));
         layer.quad(Quad::filled(cover, ds.palette.editor_background));
-        let field = Rect::new((cover.min_x(), mid - px(space::LG)), (cover.size.width, px(32.0)));
+        let field =
+            Rect::new((cover.min_x(), mid - px(space::LG)), (cover.size.width, px(FIELD_H)));
         self.hits.push((cover, Hit::PopoverArea));
         self.paint_filter(&mut Pen { layer, text: pen.text, icons, ds }, field);
     }
@@ -166,7 +172,7 @@ impl TaskManager {
         let layer = pen.scene.push_layer(Some(status));
         let font = ds.ui_font(type_scale::LABEL);
         let base = ds::optical_baseline(status.min_y(), status.size.height, &font);
-        let x = status.min_x() + ds.px(2.0);
+        let x = status.min_x() + ds.px(STATUS_X);
         ds::draw_ellipsized(
             (layer, pen.text),
             (&self.texts.status, &font, ds.palette.text_muted),
@@ -203,7 +209,7 @@ impl TaskManager {
             // Its background under the count (the typed text stops before it).
             pen.layer.quad(Quad::filled(
                 Rect::new(
-                    (cx - px(2.0), field.min_y() + px(space::XS)),
+                    (cx - px(FILTER_NUDGE), field.min_y() + px(space::XS)),
                     (count_w, field.size.height - px(space::SM)),
                 ),
                 p.search_field_background,
@@ -212,7 +218,7 @@ impl TaskManager {
                 pen.layer,
                 (
                     &pen.text.shape_line(&self.texts.matches, &small),
-                    (cx + px(2.0), base),
+                    (cx + px(FILTER_NUDGE), base),
                     p.text_muted,
                 ),
             );

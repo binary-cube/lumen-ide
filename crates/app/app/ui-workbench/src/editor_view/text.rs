@@ -179,7 +179,7 @@ impl EditorView {
         let palette = pen.ds.palette;
         let mark = pen.text.shape_line(WRAP_END, &f.font);
         let x = (self.row_x0(f) + width + f.layout.advance * 0.4).round();
-        draw_text(pen.layer, (&mark, (x, row.baseline), palette.text_muted.with_alpha(0.6)));
+        draw_text(pen.layer, (&mark, (x, row.baseline), palette.text_muted.with_alpha(MARK_INK)));
     }
 
     /// The mark after a line shown only up to [`super::SHOWN_LINE`] (it goes on): muted, as
@@ -188,7 +188,7 @@ impl EditorView {
         let palette = pen.ds.palette;
         let mark = pen.text.shape_line(CUT_MARK, &f.font);
         let x = (self.row_x0(f) + width + f.layout.advance * 0.4).round();
-        draw_text(pen.layer, (&mark, (x, row.baseline), palette.text_muted.with_alpha(0.6)));
+        draw_text(pen.layer, (&mark, (x, row.baseline), palette.text_muted.with_alpha(MARK_INK)));
     }
 
     /// The row's inlay hints: their labels in the room made for them, as small muted chips.
@@ -254,7 +254,7 @@ impl EditorView {
         let Ok(index) = lenses.binary_search_by_key(&row.line, |l| l.line) else { return };
         let lens = &lenses[index];
         let mut x = (self.row_x0(f) + end + f.layout.advance * 3.0).round();
-        let color = palette.text_muted.with_alpha(0.85);
+        let color = palette.text_muted.with_alpha(LENS_INK);
         let dot = pen.text.shape_line(" · ", &f.ui_font);
         for (part, label) in lens.parts.iter().enumerate() {
             if x > f.text_area.max_x() {
@@ -558,3 +558,6 @@ impl EditorView {
 const FOLD_RADIUS: f32 = 4.0;
 const FOLD_PAD: f32 = 6.0;
 const FOLD_INSET: f32 = 3.0;
+/// A wrapped or cut line's mark and a lens's text (of the muted color).
+const MARK_INK: f32 = 0.6;
+const LENS_INK: f32 = 0.85;

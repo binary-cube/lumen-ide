@@ -127,7 +127,7 @@ impl Canvas {
             if screen.intersect(&self.bounds).is_none() {
                 continue;
             }
-            let color = if edge.strong { p.accent } else { p.accent.with_alpha(0.38) };
+            let color = if edge.strong { p.accent } else { p.accent.with_alpha(WEAK_EDGE) };
             let width = (if edge.strong { 2.2 } else { 1.6 } * scale).max(1.0);
             for q in points {
                 let (x, y) = (q.x + origin.x, q.y + origin.y);
@@ -298,11 +298,11 @@ impl Canvas {
             (r.size.width - z(24.0), lines.row_h - z(4.0)),
         );
         let fill = if selected {
-            p.accent.with_alpha(0.12)
+            p.accent.with_alpha(SYMBOL_CHOSEN)
         } else if hovered {
-            p.text.with_alpha(0.06)
+            p.text.with_alpha(SYMBOL_HOVER)
         } else {
-            p.text.with_alpha(0.035)
+            p.text.with_alpha(SYMBOL_FILL)
         };
         layer.quad(Quad::filled(rr, fill).rounded(z(6.0)));
         let base = ds::optical_baseline(rr.min_y(), rr.size.height, code_font);
@@ -368,7 +368,7 @@ impl Canvas {
         let header_h = z(layout::HEADER);
         let header = Rect::new((r.min_x(), r.min_y()), (r.size.width, header_h));
         let top = scale_rect_top(header, z(12.0));
-        layer.quad(Quad::filled(top, p.accent.with_alpha(0.06)).rounded(z(12.0)));
+        layer.quad(Quad::filled(top, p.accent.with_alpha(CODE_HEADER_FILL)).rounded(z(12.0)));
         let title_font = Font::new(p.ui_font.clone(), font_px(13.0, k)).with_weight(Font::SEMIBOLD);
         let title = match &s.container {
             Some(c) => format!("{c} › {}()", s.name),
@@ -602,14 +602,18 @@ impl Canvas {
         let shaped: Vec<_> = modes.iter().map(|(_, l)| text.shape_line(l, &font)).collect();
         let zoom_text = format!("{}%", (self.zoom * 100.0).round());
         let zoom_label = text.shape_line(&zoom_text, &font);
-        let h = px(44.0);
-        let seg_pad = px(16.0);
+        let h = px(TOOLBAR_H);
+        let seg_pad = px(SEGMENT_PAD);
         let widths: Vec<f32> = shaped.iter().map(|s| s.width + 2.0 * seg_pad).collect();
         let zoom_w = px(ZOOM_STEP_W) + zoom_label.width + px(space::LG) + px(ZOOM_STEP_W);
-        let w = px(6.0) + widths.iter().sum::<f32>() + px(17.0) + zoom_w + px(6.0);
+        let w = px(TOOLBAR_PAD)
+            + widths.iter().sum::<f32>()
+            + px(DIVIDER_ROOM)
+            + zoom_w
+            + px(TOOLBAR_PAD);
         let b = self.bounds;
         let bar = Rect::new(
-            ((b.min_x() + (b.size.width - w) / 2.0).round(), b.max_y() - h - px(18.0)),
+            ((b.min_x() + (b.size.width - w) / 2.0).round(), b.max_y() - h - px(TOOLBAR_UP)),
             (w.round(), h),
         );
         let dark = DARK_BAR;
@@ -617,11 +621,11 @@ impl Canvas {
         layer.quad(
             Quad::filled(bar, dark)
                 .rounded(px(radius::LG))
-                .bordered(ds.line(), Rgba::WHITE.with_alpha(0.08)),
+                .bordered(ds.line(), Rgba::WHITE.with_alpha(TOOLBAR_EDGE)),
         );
-        let mut x = bar.min_x() + px(6.0);
+        let mut x = bar.min_x() + px(TOOLBAR_PAD);
         let inner_h = h - px(space::MD);
-        let top = bar.min_y() + px(6.0);
+        let top = bar.min_y() + px(TOOLBAR_PAD);
         for (i, (mode, label)) in modes.iter().enumerate() {
             let r = Rect::new((x, top), (widths[i], inner_h));
             // The mode shown filled in the accent; the others light on the dark bar.
@@ -637,10 +641,12 @@ impl Canvas {
             self.hits.push((r, Hit::Mode(*mode)));
             x += widths[i];
         }
-        x += px(8.0);
+        x += px(DIVIDER_BEFORE);
         let (y0, y1) = (top + px(space::SM), top + inner_h - px(space::SM));
-        ds::Divider::down(x, (y0, y1)).color(Rgba::WHITE.with_alpha(0.18)).paint((layer, ds));
-        x += px(9.0);
+        ds::Divider::down(x, (y0, y1))
+            .color(Rgba::WHITE.with_alpha(TOOLBAR_DIVIDER))
+            .paint((layer, ds));
+        x += px(DIVIDER_AFTER);
         for (label, hit, width) in [
             ("−", Hit::ZoomOut, px(ZOOM_STEP_W)),
             (zoom_text.as_str(), Hit::Fit, zoom_label.width + px(space::LG)),
@@ -673,6 +679,27 @@ const LANGUAGE_FILL: f32 = 0.10;
 const CHIP_H: f32 = 24.0;
 const CHIP_PAD: f32 = 10.0;
 const CHIP_FILL: f32 = 0.06;
+
+/// A weak edge (of the accent); a code symbol's row chosen (of the accent), hovered and at
+/// rest (of the text's color); a code card's header (of the accent).
+const WEAK_EDGE: f32 = 0.38;
+const SYMBOL_CHOSEN: f32 = 0.12;
+const SYMBOL_HOVER: f32 = 0.06;
+const SYMBOL_FILL: f32 = 0.035;
+const CODE_HEADER_FILL: f32 = 0.06;
+/// The toolbar (logical pixels): its height, a mode's segment's room around its label, its
+/// inside's inset, its place above the bottom; the divider's room before and after it (the
+/// two together: what the width counts).
+const TOOLBAR_H: f32 = 44.0;
+const SEGMENT_PAD: f32 = 16.0;
+const TOOLBAR_PAD: f32 = 6.0;
+const TOOLBAR_UP: f32 = 18.0;
+const DIVIDER_BEFORE: f32 = 8.0;
+const DIVIDER_AFTER: f32 = 9.0;
+const DIVIDER_ROOM: f32 = 17.0;
+/// The toolbar's border and its divider, light on the dark bar (of white).
+const TOOLBAR_EDGE: f32 = 0.08;
+const TOOLBAR_DIVIDER: f32 = 0.18;
 const ZOOM_STEP_W: f32 = 30.0;
 
 /// Top part of a rectangle, for the header background rounded only at the top.

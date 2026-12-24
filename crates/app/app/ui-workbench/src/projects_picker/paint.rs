@@ -12,6 +12,18 @@ const LIST_OUTSET: f32 = 6.0;
 const LIST_GAP: f32 = 10.0;
 /// Where "nothing found" is written, from the list's top-left corner (logical pixels).
 const NOTHING_AT: (f32, f32) = (12.0, 24.0);
+/// The list in its modal (logical pixels): its inset, above and below it.
+const MODAL_PAD: f32 = 18.0;
+const MODAL_TOP: f32 = 14.0;
+const MODAL_BOTTOM: f32 = 12.0;
+/// The home screen's card (logical pixels): the room it keeps from the window's edges, the
+/// least it's drawn at, its list below the title, its footer (its height, its inset at the
+/// top).
+const HOME_MARGIN: f32 = 48.0;
+const HOME_LEAST: f32 = 160.0;
+const HOME_LIST_TOP: f32 = 44.0;
+const HOME_FOOTER_H: f32 = 36.0;
+const FOOTER_INSET: f32 = 6.0;
 
 impl ProjectsPicker {
     /// The modal opened from the top bar (the `Modal` frame, like settings).
@@ -52,11 +64,14 @@ impl ProjectsPicker {
             return;
         };
         let (content, ctx) = (shown.content, shown.ctx(palette));
-        let pad = ctx.px(18.0);
+        let pad = ctx.px(MODAL_PAD);
         // Room above the footer too: the last row never touches its line.
         let inner = Rect::new(
-            (content.min_x() + pad, content.min_y() + ctx.px(14.0)),
-            (content.size.width - 2.0 * pad, content.size.height - ctx.px(14.0 + 12.0)),
+            (content.min_x() + pad, content.min_y() + ctx.px(MODAL_TOP)),
+            (
+                content.size.width - 2.0 * pad,
+                content.size.height - ctx.px(MODAL_TOP + MODAL_BOTTOM),
+            ),
         );
         self.rebuild(current, recent);
         self.paint_content(inner, Painter { text, scene, palette, icons }, &ctx);
@@ -73,9 +88,9 @@ impl ProjectsPicker {
         let Painter { text, scene, palette, icons } = painter;
         let ctx = Ctx::new(palette, scale);
         let px = |v: f32| ctx.px(v);
-        let w = px(HOME_WIDTH).min(area.size.width - px(48.0));
-        let h = px(HOME_HEIGHT).min(area.size.height - px(48.0));
-        if w <= px(160.0) || h <= px(160.0) {
+        let w = px(HOME_WIDTH).min(area.size.width - px(HOME_MARGIN));
+        let h = px(HOME_HEIGHT).min(area.size.height - px(HOME_MARGIN));
+        if w <= px(HOME_LEAST) || h <= px(HOME_LEAST) {
             return;
         }
         let card = Rect::new(
@@ -109,8 +124,8 @@ impl ProjectsPicker {
                 palette.text_muted,
             ),
         );
-        let top = card.min_y() + title_font.size + px(44.0);
-        let footer_h = px(36.0);
+        let top = card.min_y() + title_font.size + px(HOME_LIST_TOP);
+        let footer_h = px(HOME_FOOTER_H);
         let inner =
             Rect::new((card.min_x(), top), (card.size.width, card.max_y() - top - footer_h));
         match content {
@@ -130,8 +145,8 @@ impl ProjectsPicker {
         }
         hints.push((&["esc"], &close));
         let row = Rect::new(
-            (card.min_x() + px(space::XS), card.max_y() - footer_h + px(6.0)),
-            (card.size.width, footer_h - px(6.0)),
+            (card.min_x() + px(space::XS), card.max_y() - footer_h + px(FOOTER_INSET)),
+            (card.size.width, footer_h - px(FOOTER_INSET)),
         );
         ui_kit::paint_key_hints((layer, text), (&hints, row, &palette.key_hints(scale)));
     }

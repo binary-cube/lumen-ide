@@ -51,9 +51,9 @@ impl SceneColors {
             (bg.mix(Rgba::WHITE, 0.35), bg.mix(p.accent, 0.14))
         };
         Self {
-            sky_top: sky_top.with_alpha(1.0),
-            sky_bottom: sky_bottom.with_alpha(1.0),
-            horizon: sky_bottom.mix(accent, 0.35).with_alpha(1.0),
+            sky_top: sky_top.with_alpha(OPAQUE),
+            sky_bottom: sky_bottom.with_alpha(OPAQUE),
+            horizon: sky_bottom.mix(accent, 0.35).with_alpha(OPAQUE),
             lights: [accent, tune(a), tune(b), tune(c)],
             warm: tune(p.warning),
             dark,
@@ -149,6 +149,9 @@ pub fn rand(i: u32, salt: u32) -> f32 {
 
 /// `0` at `a`, `1` at `b`, smooth between (either order): the app's (`kernel::anim`).
 pub use kernel::anim::smoothstep;
+
+/// A sky's colors are drawn whole (the theme's may be translucent).
+const OPAQUE: f32 = 1.0;
 
 /// A pinhole camera: points in its own space (x right, y up, z ahead) onto the screen.
 #[derive(Debug, Clone, Copy, PartialEq)]

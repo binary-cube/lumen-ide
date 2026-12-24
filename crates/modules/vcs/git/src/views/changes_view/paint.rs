@@ -6,6 +6,9 @@ use ui_components::ds::ScenePen;
 use ui_components::ds::space;
 use ui_components::ds::type_scale;
 
+/// The view's header (logical pixels).
+const HEADER_H: f32 = 44.0;
+
 impl ChangesList {
     /// Draws the view (its [`Viewer::paint`]).
     pub(super) fn paint_view(&mut self, ctx: ViewerPaint<'_>) {
@@ -17,7 +20,7 @@ impl ChangesList {
         let layer = ctx.scene.push_layer(Some(b));
         layer.quad(Quad::filled(b, p.editor_background).rounded(px(radius::CARD)));
         // The header: the title (or that it's being read), "Commit…".
-        let header_h = px(44.0);
+        let header_h = px(HEADER_H);
         let strong = ds.ui_font(type_scale::BODY).with_weight(Font::SEMIBOLD);
         let title =
             if self.generation == 0 { t("git.changes_reading") } else { t("git.changes_tab") };

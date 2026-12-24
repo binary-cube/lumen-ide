@@ -8,6 +8,9 @@ use workbench_model::split_tree::{Divider, SplitTree};
 
 /// How far (logical pixels) a pressed tab must move before it's dragged: less is a click.
 pub(super) const DRAG_THRESHOLD: f32 = 6.0;
+/// A drop zone's ground and border (of the accent).
+const ZONE_FILL: f32 = 0.06;
+const ZONE_EDGE: f32 = 0.5;
 
 /// The separators of a split tree as laid out, with the one being dragged.
 #[derive(Debug, Default)]
@@ -118,8 +121,8 @@ pub(super) fn paint_drop_zone(
     (scale, p): (f32, &Palette),
 ) {
     layer.quad(
-        Quad::filled(zone, p.accent.with_alpha(0.06))
-            .bordered((2.0 * scale).round(), p.accent.with_alpha(0.5)),
+        Quad::filled(zone, p.accent.with_alpha(ZONE_FILL))
+            .bordered((2.0 * scale).round(), p.accent.with_alpha(ZONE_EDGE)),
     );
 }
 

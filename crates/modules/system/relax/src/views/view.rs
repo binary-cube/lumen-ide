@@ -30,6 +30,12 @@ const OPENING: f32 = 0.9;
 const SWITCH: f32 = 1.4;
 /// A frame asked this much before it's due (the display's next refresh takes it).
 const SLACK: Duration = Duration::from_millis(3);
+/// The `esc` key's size and its place from the top-right corner (logical pixels).
+const ESC_SIZE: f32 = 11.0;
+const ESC_FROM_CORNER: f32 = 16.0;
+/// The clock's ink: white on a dark scene, the text's color on a light one.
+pub(crate) const CLOCK_ON_DARK: f32 = 0.6;
+pub(crate) const CLOCK_ON_LIGHT: f32 = 0.55;
 
 /// The scene's own clock: seconds, advanced by the time between frames (at most
 /// [`MAX_STEP`]) times the pace.
@@ -265,13 +271,16 @@ impl RelaxView {
         }
         let base = Ctx::new(ctx.palette, ctx.scale);
         // The `esc` key, always there: how to leave is never hidden.
-        let size = base.px(11.0);
+        let size = base.px(ESC_SIZE);
         if self.esc_label.as_ref().is_none_or(|(s, _, _)| *s != size) {
             let font = ds::overlay_key_font(&base);
             self.esc_label = Some((size, ctx.text.shape_line("esc", &font), font));
         }
         if let Some((_, label, font)) = &self.esc_label {
-            let corner = Point::new(bounds.max_x() - base.px(16.0), bounds.min_y() + base.px(16.0));
+            let corner = Point::new(
+                bounds.max_x() - base.px(ESC_FROM_CORNER),
+                bounds.min_y() + base.px(ESC_FROM_CORNER),
+            );
             self.esc = ds::overlay_key((layer, &base), (label, font), corner);
         }
         // The widgets along the bottom, on glass tinted for the sky (light over a dark one,
@@ -324,8 +333,11 @@ impl RelaxView {
         }
         let Some((_, size, shaped)) = &self.time else { return };
         let b = self.bounds;
-        let color =
-            if colors.dark { Rgba::WHITE.with_alpha(0.6) } else { palette.text.with_alpha(0.55) };
+        let color = if colors.dark {
+            Rgba::WHITE.with_alpha(CLOCK_ON_DARK)
+        } else {
+            palette.text.with_alpha(CLOCK_ON_LIGHT)
+        };
         let x = (b.min_x() + (b.size.width - shaped.width) / 2.0).round();
         let baseline = (b.min_y() + b.size.height * 0.15 + size * 0.36).round();
         ui_kit::draw_text(layer, (shaped, (x, baseline), color));

@@ -9,6 +9,15 @@ use ui_components::control::{Control, Press};
 use ui_components::{KeyReach, ViewerCursor, ViewerKey};
 use ui_kit::TextInput;
 
+/// The git dialogs' sizes (logical pixels), the same in each: their inside's inset, above
+/// their first part, a field, a note's line, a step between parts, a checkbox's row.
+pub(crate) const DIALOG_PAD: f32 = 20.0;
+pub(crate) const DIALOG_TOP: f32 = 10.0;
+pub(crate) const DIALOG_FIELD_H: f32 = 36.0;
+pub(crate) const NOTE_H: f32 = 20.0;
+pub(crate) const DIALOG_STEP: f32 = 30.0;
+pub(crate) const CHECK_ROW_H: f32 = 28.0;
+
 /// A dialog's field: its input, used through [`Control`].
 #[derive(Debug)]
 pub(crate) struct DialogField<'a> {

@@ -2,6 +2,11 @@
 
 use super::*;
 
+use crate::mermaid::FRAME_STROKE;
+
+/// A Sankey's flow (of its source's color).
+const FLOW_FILL: f32 = 0.35;
+
 pub fn journey(j: &Journey, look: &Look, measure: &mut dyn Measure) -> Scene {
     let size = look.size;
     let small = size * 0.85;
@@ -114,7 +119,7 @@ fn paint_journey_task(
     let cx = card.center().x;
     scene.polyline(
         &[Point::new(cx, card.max_y()), Point::new(cx, cy - 14.0)],
-        Line { color: look.line.with_alpha(0.6), width: 1.0, dash: Some((3.0, 3.0)) },
+        Line { color: look.line.with_alpha(FRAME_STROKE), width: 1.0, dash: Some((3.0, 3.0)) },
     );
     face(scene, (Point::new(cx, cy), score), look);
 }
@@ -204,7 +209,7 @@ pub fn sankey(s: &Sankey, look: &Look, measure: &mut dyn Measure) -> Scene {
             Seg::Cubic(Point::new(mid, y1 + t), Point::new(mid, y0 + t), Point::new(x0, y0 + t)),
             Seg::Close,
         ];
-        scene.path(segs, Some(series(look, a).with_alpha(0.35)), None);
+        scene.path(segs, Some(series(look, a).with_alpha(FLOW_FILL)), None);
     }
     let mut right: f32 = 0.0;
     for (i, r) in rects.iter().enumerate() {

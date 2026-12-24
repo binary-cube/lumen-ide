@@ -7,6 +7,12 @@ use ui_workbench::ds::type_scale;
 /// The share of its group's height a view opened below the editor takes (its form and its
 /// list need more room than the code above).
 const VIEW_BELOW_SHARE: f32 = 0.6;
+/// The pill following a dragged tab (logical pixels): its icon, its height, its inset, right
+/// of the pointer.
+const DRAG_PILL_ICON: f32 = 15.0;
+const DRAG_PILL_H: f32 = 32.0;
+const DRAG_PILL_PAD: f32 = 14.0;
+const DRAG_PILL_X: f32 = 10.0;
 
 /// The editor groups (split) and the separators between them, with a tab being dragged.
 /// The current group's own state stays in the `Workbench` fields (see [`GroupState`]).
@@ -483,12 +489,13 @@ impl Workbench {
         let layer = scene.push_layer(None);
         let font = ctx.ui_font(type_scale::FIELD);
         let shaped = text.shape_line(title, &font);
-        let icon = ctx.px(15.0);
-        let h = ctx.px(32.0);
-        let w = ctx.px(14.0) + icon + ctx.px(space::SM) + shaped.width + ctx.px(14.0);
-        let r = Rect::new((at.x + ctx.px(10.0), at.y + ctx.px(space::SM)), (w, h));
+        let icon = ctx.px(DRAG_PILL_ICON);
+        let h = ctx.px(DRAG_PILL_H);
+        let w =
+            ctx.px(DRAG_PILL_PAD) + icon + ctx.px(space::SM) + shaped.width + ctx.px(DRAG_PILL_PAD);
+        let r = Rect::new((at.x + ctx.px(DRAG_PILL_X), at.y + ctx.px(space::SM)), (w, h));
         ui_workbench::ds::surface((layer, &ctx), r, (ui_workbench::ds::Elevation::Medium, 9.0));
-        let mut x = r.min_x() + ctx.px(14.0);
+        let mut x = r.min_x() + ctx.px(DRAG_PILL_PAD);
         if let Some((id, color)) = icon_of {
             draw_icon(
                 (layer, &self.look.icons),

@@ -5,6 +5,22 @@ use ui_components::ds::Pen;
 use ui_components::ds::space;
 use ui_components::ds::type_scale;
 
+/// The offer to install draw.io's page (logical pixels): its width at most and the room it
+/// leaves on both sides together, its icon and the room after it, below its title, a line of
+/// its text, its note's line and the room the note takes, the download's bar, a button's
+/// height and its room around the label.
+const CARD_W: f32 = 440.0;
+const CARD_MARGINS: f32 = 32.0;
+const ICON: f32 = 20.0;
+const ICON_GAP: f32 = 10.0;
+const TITLE_GAP: f32 = 14.0;
+const LINE_H: f32 = 20.0;
+const NOTE_H: f32 = 18.0;
+const NOTE_ROOM: f32 = 30.0;
+const BAR_H: f32 = 4.0;
+const BUTTON_H: f32 = 28.0;
+const BUTTON_TEXT_ROOM: f32 = 32.0;
+
 impl DiagramWebView {
     /// The palette's colors followed: the configuration made once per palette; a change
     /// while the tab is open makes the page anew (now, or after the write under way).
@@ -113,11 +129,11 @@ impl DiagramWebView {
         let text = &mut *ctx.text;
         let mut buttons = Vec::new();
         let mut left = x;
-        let h = px(28.0);
+        let h = px(BUTTON_H);
         let button_font = ds::button_font(&ds);
         for button in self.button_list() {
             let label = Self::label(button);
-            let w = (text.shape_line(&label, &button_font).width + px(32.0)).round();
+            let w = (text.shape_line(&label, &button_font).width + px(BUTTON_TEXT_ROOM)).round();
             let r = Rect::new((left, y), (w, h));
             let hovered = self.hovered == Some(button);
             if button == Button::Stop {
@@ -147,7 +163,7 @@ impl DiagramWebView {
         let px = |v: f32| ds.px(v);
         let layer = ctx.scene.push_layer(Some(b));
         layer.quad(Quad::filled(b, p.editor_background));
-        let width = px(440.0).min(b.size.width - px(32.0)).max(0.0);
+        let width = px(CARD_W).min(b.size.width - px(CARD_MARGINS)).max(0.0);
         let x = (b.min_x() + (b.size.width - width) / 2.0).round();
         let mut y = (b.min_y() + b.size.height * 0.32).round();
         let title_font = ds.ui_font(type_scale::HEADING_LG).with_weight(600);
@@ -155,7 +171,7 @@ impl DiagramWebView {
         let small = ds.ui_font(type_scale::LABEL);
         let text = &mut *ctx.text;
         // Its icon and title.
-        let s = px(20.0);
+        let s = px(ICON);
         if let Some(id) = ctx.icons.id("file-pen") {
             draw_icon((layer, ctx.icons), (id, Rect::new((x, y), (s, s)), p.accent));
         }
@@ -163,36 +179,36 @@ impl DiagramWebView {
         let line = text.shape_line(&title, &title_font);
         draw_text(
             layer,
-            (&line, (x + s + px(10.0), ds::optical_baseline(y, s, &title_font)), p.text),
+            (&line, (x + s + px(ICON_GAP), ds::optical_baseline(y, s, &title_font)), p.text),
         );
-        y += s + px(14.0);
+        y += s + px(TITLE_GAP);
         // What it says, on as many lines as it needs (at most four).
         let said = self.offer_text();
         let color = if matches!(self.status, Status::Failed { .. }) { p.warning } else { p.text };
         for part in wrap(&said, 4, |l| text.shape_line(l, &font).width <= width) {
             let shown = ds::ellipsize(text, (&part, &font), width);
             let line = text.shape_line(&shown, &font);
-            draw_text(layer, (&line, (x, ds::optical_baseline(y, px(20.0), &font)), color));
-            y += px(20.0);
+            draw_text(layer, (&line, (x, ds::optical_baseline(y, px(LINE_H), &font)), color));
+            y += px(LINE_H);
         }
         // The attribution, muted.
-        y += px(4.0);
+        y += px(space::XS);
         let credit = ds::ellipsize(text, (&t("diagram_web.attribution"), &small), width);
         let line = text.shape_line(&credit, &small);
-        draw_text(layer, (&line, (x, ds::optical_baseline(y, px(18.0), &small)), p.text_muted));
-        y += px(30.0);
+        draw_text(layer, (&line, (x, ds::optical_baseline(y, px(NOTE_H), &small)), p.text_muted));
+        y += px(NOTE_ROOM);
         // The progress.
         if let Status::Downloading { received, total } = self.status {
             let fraction = (total > 0).then(|| received as f32 / total as f32);
             ds::ProgressBar::from(fraction).paint_bar(
                 layer,
                 &ds,
-                Rect::new((x, y), (width, px(4.0))),
+                Rect::new((x, y), (width, px(BAR_H))),
             );
-            y += px(16.0);
+            y += px(space::LG);
         } else if matches!(self.status, Status::Unpacking | Status::Looking) {
-            ds::ProgressBar::unknown().paint_bar(layer, &ds, Rect::new((x, y), (width, px(4.0))));
-            y += px(16.0);
+            ds::ProgressBar::unknown().paint_bar(layer, &ds, Rect::new((x, y), (width, px(BAR_H))));
+            y += px(space::LG);
         }
         self.paint_offer_buttons(ctx, (x, y));
     }

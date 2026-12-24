@@ -5,6 +5,14 @@ use ui_components::ds::Pen;
 use ui_components::ds::space;
 use ui_components::ds::type_scale;
 
+use crate::views::dialog_field::{DIALOG_PAD, NOTE_H};
+
+/// Above the notes (logical pixels); the files' box: its ground (of the text's color), its
+/// border (a logical pixel, at least a physical one).
+const NOTES_TOP: f32 = 6.0;
+const LIST_FILL: f32 = 0.03;
+const HAIRLINE: f32 = 1.0;
+
 impl SwitchDialog {
     /// Draws the view (its [`Viewer::paint`]).
     pub(super) fn paint_view(&mut self, ctx: ViewerPaint<'_>) {
@@ -16,7 +24,7 @@ impl SwitchDialog {
         let px = |v: f32| ds.px(v);
         self.badges.clear();
         let Some(r) = self.request.clone() else { return };
-        let pad = px(20.0);
+        let pad = px(DIALOG_PAD);
         let layer = scene.push_layer(Some(b));
         let small = ds.ui_font(type_scale::SECONDARY);
         // What happens, or what git answered.
@@ -26,23 +34,23 @@ impl SwitchDialog {
         };
         let width = b.size.width - 2.0 * pad;
         let lines = ds::wrap(text, (&note, &small), (width, 2));
-        let mut y = b.min_y() + px(6.0);
+        let mut y = b.min_y() + px(NOTES_TOP);
         for line in &lines {
             let shaped = text.shape_line(line, &small);
             draw_text(
                 layer,
-                (&shaped, (b.min_x() + pad, ds::optical_baseline(y, px(20.0), &small)), color),
+                (&shaped, (b.min_x() + pad, ds::optical_baseline(y, px(NOTE_H), &small)), color),
             );
-            y += px(20.0);
+            y += px(NOTE_H);
         }
-        y += px(8.0);
+        y += px(space::SM);
         // The files, in a box that scrolls.
         let rows = r.files.len().clamp(1, ROWS_SHOWN) as f32;
         let list = Rect::new((b.min_x() + pad, y), (width, rows * px(ROW_H) + px(space::SM)));
         layer.quad(
-            render_api::Quad::filled(list, p.text.with_alpha(0.03))
+            render_api::Quad::filled(list, p.text.with_alpha(LIST_FILL))
                 .rounded(px(ds::radius::MD))
-                .bordered(px(1.0).max(1.0), p.card_border),
+                .bordered(px(HAIRLINE).max(1.0), p.card_border),
         );
         self.list = list;
         let content = self.content() * scale + px(space::SM);

@@ -7,6 +7,15 @@ use ui_components::ds::ScenePen;
 use ui_components::ds::space;
 use ui_components::ds::type_scale;
 
+/// The editor's halves (logical pixels): the least width of either, the seam between them;
+/// the top row, below the tabs, a hint above the bottom, the response's tools on its head.
+const HALF_LEAST: f32 = 320.0;
+const SEAM_W: f32 = 6.0;
+const TOP_ROW_H: f32 = 32.0;
+const BELOW_TABS: f32 = 10.0;
+const HINT_UP: f32 = 10.0;
+const RESPONSE_TOOLS_W: f32 = 90.0;
+
 mod tabs;
 
 impl RequestEditor {
@@ -45,7 +54,7 @@ impl RequestEditor {
     /// The request on the left, its response on the right, the line between them dragged.
     fn halves(&mut self, b: Rect, ds: &Ctx<'_>) -> (Rect, Rect) {
         let share = if self.share > 0.0 { self.share } else { DEFAULT_SHARE };
-        let least = ds.px(320.0).min(b.size.width / 2.0);
+        let least = ds.px(HALF_LEAST).min(b.size.width / 2.0);
         let left_w = (b.size.width * share).clamp(least, (b.size.width - least).max(least));
         self.split_area = b;
         let left = Rect::new((b.min_x(), b.min_y()), (left_w, b.size.height));
@@ -66,7 +75,7 @@ impl RequestEditor {
         let layer = scene.top_layer();
         let top = Rect::new((left.min_x(), left.min_y()), (left.size.width, px(TOP)));
         let mid = top.min_y() + top.size.height / 2.0;
-        let h = px(32.0);
+        let h = px(TOP_ROW_H);
         let (send_label, cancel_label) = (t("http.send"), t("http.cancel"));
         let send_w = ds::primary_width(text, ds, &[send_label.as_str(), cancel_label.as_str()]);
         // Too narrow for every part at its width: Send by its icon, then the method narrower.
@@ -205,8 +214,8 @@ impl RequestEditor {
         let ds = *ds;
         let px = |v: f32| ds.px(v);
         let content = Rect::new(
-            (left.min_x() + px(PAD), tabs.max_y() + px(10.0)),
-            (left.size.width - 2.0 * px(PAD), (left.max_y() - tabs.max_y() - px(14.0)).max(0.0)),
+            (left.min_x() + px(PAD), tabs.max_y() + px(BELOW_TABS)),
+            (left.size.width - 2.0 * px(PAD), (left.max_y() - tabs.max_y() - px(PAD)).max(0.0)),
         );
         let focus = if focused { self.focus } else { None };
         let mut anchor = Rect::default();
@@ -237,7 +246,7 @@ impl RequestEditor {
         if let Some(why) = self.file.model().error.get().clone().as_ref() {
             let shaped = text.shape_line(why, &ds.ui_font(type_scale::SECONDARY));
             let layer = scene.top_layer();
-            let at = (left.min_x() + px(PAD), left.max_y() - px(10.0));
+            let at = (left.min_x() + px(PAD), left.max_y() - px(HINT_UP));
             draw_text(layer, (&shaped, (at.0, at.1), ds.palette.danger));
         }
         anchor
@@ -283,7 +292,10 @@ impl RequestEditor {
             let label = t("http.running");
             ds::loader(
                 &mut ui_components::ds::Pen { layer, text, icons, ds },
-                (head.max_x() - px(PAD) - px(90.0), head.min_y() + head.size.height / 2.0),
+                (
+                    head.max_x() - px(PAD) - px(RESPONSE_TOOLS_W),
+                    head.min_y() + head.size.height / 2.0,
+                ),
                 &ds::Loader {
                     text: Some(&label),
                     spinner: true,
@@ -322,7 +334,7 @@ impl RequestEditor {
         (b, right): (Rect, Rect),
     ) {
         let p = ds.palette;
-        let seam = ds.px(6.0);
+        let seam = ds.px(SEAM_W);
         let splitter = self.splitter.get_or_insert_with(|| {
             ui_components::Splitter::new(
                 ui_components::SplitterStyle::from_palette(p),

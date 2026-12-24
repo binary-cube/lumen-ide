@@ -4,6 +4,15 @@ use super::*;
 use ui_components::ds::space;
 use ui_components::ds::type_scale;
 
+/// The form (logical pixels): a tick's line (below its row's top, its height, the room it
+/// takes), a tick's label's line, a title's line and the room before its detail.
+const TICK_TOP: f32 = 6.0;
+const TICK_LINE_H: f32 = 24.0;
+const TICK_ROOM: f32 = 44.0;
+const TICK_TEXT_H: f32 = 20.0;
+const TITLE_LINE_H: f32 = 22.0;
+const TITLE_DETAIL_GAP: f32 = 10.0;
+
 impl SchemaView {
     pub(super) fn paint_form(
         &mut self,
@@ -36,7 +45,7 @@ impl SchemaView {
             Kind::AddColumn | Kind::AlterColumn(_) => self.paint_column(pen, (x0, width), y),
             Kind::MoveColumn(_) => {
                 self.label(pen, (x0, *y), &t("schema.position"));
-                let r = Rect::new((x0, *y + px(22.0)), (half, px(FIELD_H)));
+                let r = Rect::new((x0, *y + px(FIELD_TOP)), (half, px(FIELD_H)));
                 let value = self
                     .options(Choice::Position)
                     .into_iter()
@@ -67,11 +76,11 @@ impl SchemaView {
                     pen.layer,
                     (
                         &shaped,
-                        (x0, ds::optical_baseline(*y + px(6.0), px(24.0), &font)),
+                        (x0, ds::optical_baseline(*y + px(TICK_TOP), px(TICK_LINE_H), &font)),
                         ds.palette.text,
                     ),
                 );
-                *y += px(44.0);
+                *y += px(TICK_ROOM);
             }
         }
     }
@@ -108,7 +117,7 @@ impl SchemaView {
             pen.layer,
             (
                 &shaped,
-                (x, ds::optical_baseline(y, pen.ds.px(18.0), &font)),
+                (x, ds::optical_baseline(y, pen.ds.px(LABEL_H), &font)),
                 pen.ds.palette.text_muted,
             ),
         );
@@ -138,7 +147,7 @@ impl SchemaView {
         (label, placeholder): (&str, &str),
     ) {
         self.label(pen, (x, y), label);
-        let r = Rect::new((x, y + pen.ds.px(22.0)), (w, pen.ds.px(FIELD_H)));
+        let r = Rect::new((x, y + pen.ds.px(FIELD_TOP)), (w, pen.ds.px(FIELD_H)));
         self.input(pen, (which, r), (placeholder, false));
     }
 
@@ -165,7 +174,14 @@ impl SchemaView {
                 pen.layer,
                 (
                     &shaped,
-                    (lx, ds::optical_baseline(mid - ds.px(10.0), ds.px(20.0), &font)),
+                    (
+                        lx,
+                        ds::optical_baseline(
+                            mid - ds.px(TICK_TEXT_H / 2.0),
+                            ds.px(TICK_TEXT_H),
+                            &font,
+                        ),
+                    ),
                     ds.palette.text,
                 ),
             );
@@ -173,7 +189,7 @@ impl SchemaView {
         }
         let hit = Rect::new(
             (x - ds.px(space::XS), mid - ds.px(space::MD)),
-            (right - x + ds.px(space::SM), ds.px(24.0)),
+            (right - x + ds.px(space::SM), ds.px(TICK_LINE_H)),
         );
         self.hits.push((hit, Hit::Tick(tick)));
         right
@@ -225,14 +241,14 @@ impl SchemaView {
         let ds = pen.ds;
         let font = ds.ui_font(type_scale::BODY).with_weight(Font::SEMIBOLD);
         let shaped = pen.text.shape_line(title, &font);
-        let base = ds::optical_baseline(y, ds.px(22.0), &font);
+        let base = ds::optical_baseline(y, ds.px(TITLE_LINE_H), &font);
         draw_text(pen.layer, (&shaped, (x, base), ds.palette.text));
         if let Some(detail) = detail {
             let small = ds.ui_font(type_scale::SECONDARY);
             let d = pen.text.shape_line(detail, &small);
             draw_text(
                 pen.layer,
-                (&d, (x + shaped.width + ds.px(10.0), base), ds.palette.text_muted),
+                (&d, (x + shaped.width + ds.px(TITLE_DETAIL_GAP), base), ds.palette.text_muted),
             );
         }
     }

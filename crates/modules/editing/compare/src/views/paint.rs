@@ -11,6 +11,41 @@ const CHOICES_INSET: f32 = 4.0;
 /// The most of the result column's width a difference's choices take with their words
 /// (`‹ left`): past it, the arrows alone.
 const CHOICES_SHARE: f32 = 0.6;
+/// The gutters (logical pixels): a side's, and the middle one between the two texts.
+const GUTTER: f32 = 30.0;
+pub(crate) const MIDDLE_GUTTER: f32 = 12.0;
+/// The room a line's text keeps before its column's end (logical pixels).
+pub(crate) const TEXT_END_ROOM: f32 = 6.0;
+/// The current change's mark down its column (logical pixels).
+const CURRENT_MARK_W: f32 = 3.0;
+/// The overview of the changes (logical pixels): a change's least height, its inset, its
+/// corners.
+const OVERVIEW_LEAST: f32 = 3.0;
+const OVERVIEW_INSET: f32 = 3.0;
+const OVERVIEW_RADIUS: f32 = 2.0;
+/// The overview's ground and its thumb (of the text's color), a change not current (of the
+/// accent).
+const OVERVIEW_FILL: f32 = 0.025;
+const OVERVIEW_THUMB: f32 = 0.06;
+const OVERVIEW_OTHER: f32 = 0.45;
+/// A line's changed part (logical pixels: inset in its row, its corners; its fill of the
+/// side's color).
+const CHANGE_INSET: f32 = 2.0;
+const CHANGE_RADIUS: f32 = 3.0;
+const CHANGE_FILL: f32 = 0.22;
+/// A missing line's dashes (logical pixels: their step and length; their ink of the text's
+/// color).
+const BACK_STEP: f32 = 8.0;
+const BACK_DASH: f32 = 4.0;
+const BACK_INK: f32 = 0.10;
+/// The wrap's mark (of the muted color).
+const WRAP_MARK_INK: f32 = 0.6;
+/// A row's ground: unchanged (of the text's color), changed (of the accent), removed (of
+/// red), added (of green).
+const NEUTRAL_FILL: f32 = 0.03;
+const CHANGED_FILL: f32 = 0.08;
+const REMOVED_FILL: f32 = 0.10;
+const ADDED_FILL: f32 = 0.12;
 
 impl Compare {
     /// Difference `change`'s choices, right-aligned on its first row in the result column:
@@ -62,7 +97,7 @@ impl Compare {
 
     /// The columns: left | (result |) right, with a gutter between them (a splitter).
     pub(crate) fn columns(&mut self, ds: &Ctx<'_>) -> Columns {
-        let gutter = ds.px(30.0);
+        let gutter = ds.px(GUTTER);
         let columns = if self.merge { 3 } else { 2 };
         let columns_w = (self.list.size.width - gutter * (columns - 1) as f32).max(0.0);
         self.gutter = gutter;
@@ -130,7 +165,8 @@ impl Compare {
             let open =
                 row.change.is_some_and(|c| self.resolving.as_ref().is_some_and(|r| r.open(c)));
             let state = RowState { left: left_text, right: right_text, current: is_current, open };
-            let look = cell_look((row, which), (state, inline), (p, (grid.number_w, px(12.0))));
+            let look =
+                cell_look((row, which), (state, inline), (p, (grid.number_w, px(MIDDLE_GUTTER))));
             let CellLook { number, source, tint, inline, number_w } = look;
             // A long line: made ready once (its text, rows and colors), kept while it holds.
             let line = match which {
@@ -169,7 +205,10 @@ impl Compare {
             );
             // Border of the current difference.
             if pass == Pass::Back && is_current && changed {
-                layer.quad(Quad::filled(Rect::new((col.min_x(), y), (px(3.0), height)), p.accent));
+                layer.quad(Quad::filled(
+                    Rect::new((col.min_x(), y), (px(CURRENT_MARK_W), height)),
+                    p.accent,
+                ));
             }
         }
     }
@@ -226,27 +265,28 @@ impl Compare {
     pub(crate) fn paint_overview(&mut self, overview: &mut Layer, ds: &Ctx<'_>) {
         let p = ds.palette;
         let px = |v: f32| ds.px(v);
-        overview.quad(Quad::filled(self.overview, p.text.with_alpha(0.025)));
+        overview.quad(Quad::filled(self.overview, p.text.with_alpha(OVERVIEW_FILL)));
         // Along the rows' height (wrapped rows taller), as the thumb is.
         let total = self.rows_height().max(self.row_h).max(1.0);
         for (i, &row) in self.change_rows.iter().enumerate() {
             let len = self.rows[row..].iter().take_while(|r| r.change == Some(i)).count().max(1);
             let (top, bottom) = (self.row_top(row), self.row_top(row + len));
             let y = self.overview.min_y() + top / total * self.overview.size.height;
-            let h = ((bottom - top) / total * self.overview.size.height).max(px(3.0));
-            let color = if i == self.current { p.accent } else { p.accent.with_alpha(0.45) };
+            let h = ((bottom - top) / total * self.overview.size.height).max(px(OVERVIEW_LEAST));
+            let color =
+                if i == self.current { p.accent } else { p.accent.with_alpha(OVERVIEW_OTHER) };
             overview.quad(
                 Quad::filled(
                     Rect::new(
-                        (self.overview.min_x() + px(3.0), y),
-                        (self.overview.size.width - px(6.0), h),
+                        (self.overview.min_x() + px(OVERVIEW_INSET), y),
+                        (self.overview.size.width - px(OVERVIEW_INSET * 2.0), h),
                     ),
                     color,
                 )
-                .rounded(px(2.0)),
+                .rounded(px(OVERVIEW_RADIUS)),
             );
         }
-        overview.quad(Quad::filled(self.overview_thumb(), p.text.with_alpha(0.06)));
+        overview.quad(Quad::filled(self.overview_thumb(), p.text.with_alpha(OVERVIEW_THUMB)));
         self.hits.push((self.overview, Hit::Overview));
     }
 }
@@ -310,7 +350,7 @@ pub(crate) fn paint_cell(mut pen: Pen<'_, '_>, spec: CellSpec<'_>) {
             (made.0.as_str(), made.1.as_slice(), made.2.as_deref())
         }
     };
-    let max_x = col.max_x() - ds.px(6.0);
+    let max_x = col.max_x() - ds.px(TEXT_END_ROOM);
     let advance = text.metrics(font).advance;
     for (k, part) in parts.iter().enumerate() {
         let top = y + k as f32 * row_h;
@@ -420,7 +460,7 @@ fn paint_wrap_mark(
     font: &Font,
 ) {
     let mark = text.shape_line(WRAP_END, font);
-    let faint = ds.palette.text_muted.with_alpha(0.6);
+    let faint = ds.palette.text_muted.with_alpha(WRAP_MARK_INK);
     draw_text(layer, (&mark, (x + ds.px(space::XS), baseline), faint));
 }
 
@@ -466,10 +506,13 @@ fn paint_change(
         };
         layer.quad(
             Quad::filled(
-                Rect::new((x_start + before, top + ds.px(2.0)), (width, row_h - ds.px(space::XS))),
-                color.with_alpha(0.22),
+                Rect::new(
+                    (x_start + before, top + ds.px(CHANGE_INSET)),
+                    (width, row_h - ds.px(space::XS)),
+                ),
+                color.with_alpha(CHANGE_FILL),
             )
-            .rounded(ds.px(3.0)),
+            .rounded(ds.px(CHANGE_RADIUS)),
         );
     }
 }
@@ -499,12 +542,12 @@ fn paint_back(pen: &mut Pen<'_, '_>, spec: &CellSpec<'_>) {
     }
     // Missing row (alignment): subtle hatching.
     if source.is_none() && tint.is_some() {
-        let step = ds.px(8.0);
+        let step = ds.px(BACK_STEP);
         let mut x = col.min_x() + number_w;
         while x < col.max_x() {
             pen.layer.quad(Quad::filled(
-                Rect::new((x, y + row_h / 2.0), (ds.px(4.0), ds.line())),
-                p.text.with_alpha(0.10),
+                Rect::new((x, y + row_h / 2.0), (ds.px(BACK_DASH), ds.line())),
+                p.text.with_alpha(BACK_INK),
             ));
             x += step;
         }
@@ -547,14 +590,14 @@ fn cell_look<'r>(
 ) -> CellLook<'r> {
     let green = p.terminal_ansi[2];
     let red = p.danger;
-    let neutral = p.text.with_alpha(0.03);
+    let neutral = p.text.with_alpha(NEUTRAL_FILL);
     let changed = row.change.is_some();
     let RowState { left: left_text, right: right_text, current: is_current, open } = state;
     match which {
         0 => {
             let tint = changed.then(|| match (row.left, row.right) {
-                (Some(_), Some(_)) => p.accent.with_alpha(0.08),
-                (Some(_), None) => red.with_alpha(0.10),
+                (Some(_), Some(_)) => p.accent.with_alpha(CHANGED_FILL),
+                (Some(_), None) => red.with_alpha(REMOVED_FILL),
                 _ => neutral,
             });
             CellLook {
@@ -567,8 +610,8 @@ fn cell_look<'r>(
         }
         2 => {
             let tint = changed.then(|| match (row.left, row.right) {
-                (Some(_), Some(_)) => p.accent.with_alpha(0.08),
-                (None, Some(_)) => green.with_alpha(0.12),
+                (Some(_), Some(_)) => p.accent.with_alpha(CHANGED_FILL),
+                (None, Some(_)) => green.with_alpha(ADDED_FILL),
                 _ => neutral,
             });
             CellLook {

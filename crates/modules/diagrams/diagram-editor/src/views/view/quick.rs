@@ -14,6 +14,17 @@ use ui_components::ds::{self, ButtonKind, ButtonSpec};
 use super::DiagramView;
 use diagram_model::{Cell, CellKind};
 
+/// The quick bar over a shape (logical pixels): a button, between two, its inset, between its
+/// groups, its room kept from the shape, its corners; a color's swatch inset and its ring.
+const QUICK_BUTTON: f32 = 22.0;
+const QUICK_GAP: f32 = 3.0;
+const QUICK_PAD: f32 = 5.0;
+const QUICK_SPLIT: f32 = 8.0;
+const QUICK_CLEAR: f32 = 30.0;
+const QUICK_RADIUS: f32 = 8.0;
+const QUICK_INSET: f32 = 3.0;
+const QUICK_EDGE: f32 = 2.0;
+
 /// The color pairs offered: (fill, line); the first, none (the theme's).
 const SCHEMES: [(Option<&str>, Option<&str>); 8] = [
     (None, None),
@@ -150,7 +161,8 @@ impl DiagramView {
             ]);
         }
         let px = |v: f32| (v * self.scale).round();
-        let (size, gap, pad, split) = (px(22.0), px(3.0), px(5.0), px(8.0));
+        let (size, gap, pad, split) =
+            (px(QUICK_BUTTON), px(QUICK_GAP), px(QUICK_PAD), px(QUICK_SPLIT));
         let splits = if edges { 2.0 } else { 1.0 };
         let width = 2.0 * pad
             + buttons.len() as f32 * size
@@ -159,7 +171,7 @@ impl DiagramView {
         let height = size + 2.0 * pad;
         let sheet = self.sheet();
         // Clear of the shape's arrows (out of its sides, 24 px).
-        let clear = px(30.0);
+        let clear = px(QUICK_CLEAR);
         let above = chosen.min_y() - clear - height;
         let y = if above >= sheet.min_y() + px(space::XS) { above } else { chosen.max_y() + clear };
         let x = (chosen.center().x - width / 2.0)
@@ -255,7 +267,7 @@ impl DiagramView {
         let layer = pen.scene.push_layer(Some(self.sheet()));
         layer.quad(
             Quad::filled(bar, p.popup_background)
-                .rounded(ds.px(8.0))
+                .rounded(ds.px(QUICK_RADIUS))
                 .bordered(ds.line(), p.popup_border),
         );
         let chosen = self.chosen_cells();
@@ -277,7 +289,7 @@ impl DiagramView {
                         c.and_then(|c| u32::from_str_radix(c.trim_start_matches('#'), 16).ok())
                             .map(Rgba::rgb)
                     };
-                    let inset = ds.px(3.0);
+                    let inset = ds.px(QUICK_INSET);
                     let dot = Rect::new(
                         (r.min_x() + inset, r.min_y() + inset),
                         (r.size.width - 2.0 * inset, r.size.height - 2.0 * inset),
@@ -287,7 +299,7 @@ impl DiagramView {
                     layer.quad(
                         Quad::filled(dot, fill)
                             .rounded(dot.size.width / 2.0)
-                            .bordered(ds.px(2.0), line),
+                            .bordered(ds.px(QUICK_EDGE), line),
                     );
                 }
                 _ => {

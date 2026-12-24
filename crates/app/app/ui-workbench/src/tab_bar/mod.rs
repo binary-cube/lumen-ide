@@ -63,6 +63,15 @@ const TINT_INSET: f32 = 4.0;
 const ARROW_INSET: f32 = 4.0;
 /// How far the fade past a hidden-tabs arrow reaches into the tabs (logical pixels).
 const OVERFLOW_FADE: f32 = 44.0;
+/// The tab bar's buttons (logical pixels): back, forward and the overflow's side, their icon,
+/// between back and forward, the menu's icon, the bar's card's corners; a disabled button's
+/// icon (of the muted color).
+const NAV_BUTTON: f32 = 28.0;
+const NAV_ICON: f32 = 16.0;
+const NAV_GAP: f32 = 2.0;
+const MENU_ICON: f32 = 15.0;
+const CARD_RADIUS: f32 = 9.0;
+const DISABLED_INK: f32 = 0.35;
 
 impl TabTitle<'_> {
     /// The small muted icons after the title, in order.
@@ -305,7 +314,7 @@ impl TabBar {
         }
         let layer = scene.push_layer(Some(strip));
         let height = strip.size.height - line;
-        let button = px(28.0);
+        let button = px(NAV_BUTTON);
         // Under the arrow the bar's own color, so a tab's name never shows through it; the
         // fade starts past it.
         let solid = px(ARROW_INSET) + button + px(ARROW_INSET);
@@ -347,7 +356,7 @@ impl TabBar {
             let rect = Rect::new((x, top), (button, button));
             let hovered = self.hover_more == Some(from_left);
             if let Some(id) = icons.id(if from_left { "chevron-left" } else { "chevron-right" }) {
-                let size = px(16.0);
+                let size = px(NAV_ICON);
                 let r = Rect::new(
                     (rect.min_x() + (button - size) / 2.0, rect.min_y() + (button - size) / 2.0),
                     (size, size),
@@ -453,7 +462,7 @@ impl TabBar {
     ) {
         let (b, line, palette, icons) = (self.bounds, look.line, look.palette, look.icons);
         let px = |v: f32| look.px(v);
-        let card_radius = px(9.0);
+        let card_radius = px(CARD_RADIUS);
         layer.quad(
             Quad::filled(
                 Rect::new((b.min_x(), b.min_y()), (b.size.width, b.size.height + card_radius)),
@@ -465,18 +474,21 @@ impl TabBar {
         crate::ds::Divider::across((b.min_x(), b.max_x()), b.max_y() - line)
             .card()
             .paint((&mut *layer, &ctx));
-        let button = px(28.0);
+        let button = px(NAV_BUTTON);
         let nav_top = (b.min_y() + (b.size.height - button) / 2.0).round();
         self.back = Rect::new((b.min_x() + px(space::SM), nav_top), (button, button));
-        self.forward = Rect::new((self.back.max_x() + px(2.0), nav_top), (button, button));
+        self.forward = Rect::new((self.back.max_x() + px(NAV_GAP), nav_top), (button, button));
         for (rect, name, enabled) in [
             (self.back, "arrow-left", navigation.can_back),
             (self.forward, "arrow-right", navigation.can_forward),
         ] {
             if let Some(id) = icons.id(name) {
-                let color =
-                    if enabled { palette.text_muted } else { palette.text_muted.with_alpha(0.35) };
-                let size = px(16.0);
+                let color = if enabled {
+                    palette.text_muted
+                } else {
+                    palette.text_muted.with_alpha(DISABLED_INK)
+                };
+                let size = px(NAV_ICON);
                 let r = Rect::new(
                     (
                         rect.min_x() + (rect.size.width - size) / 2.0,
@@ -500,7 +512,7 @@ impl TabBar {
         crate::ds::Divider::down(at.0, (at.1, at.2)).color(card).paint((layer, &ctx));
         let icon = if navigation.maximized { "minimize-2" } else { "maximize-2" };
         if let Some(id) = icons.id(icon) {
-            let size = px(15.0);
+            let size = px(MENU_ICON);
             let r = Rect::new(
                 (
                     (self.maximize.min_x() + (button - size) / 2.0).round(),
@@ -511,7 +523,7 @@ impl TabBar {
             draw_icon((layer, icons), (id, r, palette.text_muted));
         }
         // The right margin: the tabs don't touch the line before the button.
-        let right_margin = px(4.0);
+        let right_margin = px(space::XS);
         let width = (right_divider - divider - line - right_margin).max(0.0);
         // Also includes the bottom line: the active tab covers it.
         self.strip = Rect::new((divider + line, b.min_y()), (width, b.size.height));

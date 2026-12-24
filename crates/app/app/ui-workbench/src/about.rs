@@ -11,6 +11,13 @@ use crate::anim::Appear;
 use crate::ds::{self, Ctx};
 use crate::splash::Splash;
 
+/// The About card (logical pixels): its text's font, its inset, a line's step, its ×'s
+/// inset from its corner.
+const ABOUT_FONT: f32 = 12.5;
+const ABOUT_PAD: f32 = 30.0;
+const LINE_STEP: f32 = 19.0;
+const CLOSE_INSET: f32 = 14.0;
+
 #[derive(Debug, Default)]
 pub struct AboutView {
     open: bool,
@@ -89,8 +96,8 @@ impl AboutView {
         let px = |v: f32| ctx.px(v);
         let layer = scene.push_layer(Some(bounds));
         // The info, right-aligned, bottom to top (the last one on the version line).
-        let font = Font::new(palette.ui_font.clone(), px(12.5));
-        let pad = px(30.0);
+        let font = Font::new(palette.ui_font.clone(), px(ABOUT_FONT));
+        let pad = px(ABOUT_PAD);
         let mut y = (chip.min_y() + (chip.size.height + font.size * 0.72) / 2.0).round();
         for (i, line) in lines.iter().rev().enumerate() {
             // The first line (the description) stands out: semibold, full white.
@@ -106,12 +113,12 @@ impl AboutView {
                     ctx.fade(Rgba::WHITE.with_alpha(alpha)),
                 ),
             );
-            y -= px(19.0);
+            y -= px(LINE_STEP);
         }
         // `esc`, in the card's top right: a dark chip, readable over any illustration.
         let key_font = ds::overlay_key_font(&ctx);
         let esc = text.shape_line("esc", &key_font);
-        let corner = Point::new(card.max_x() - px(14.0), card.min_y() + px(14.0));
+        let corner = Point::new(card.max_x() - px(CLOSE_INSET), card.min_y() + px(CLOSE_INSET));
         self.esc = ds::overlay_key((layer, &ctx), (&esc, &key_font), corner);
     }
 }

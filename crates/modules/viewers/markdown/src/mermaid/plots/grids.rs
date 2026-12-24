@@ -2,6 +2,15 @@
 
 use super::*;
 
+use crate::mermaid::FRAME_STROKE;
+
+/// A plot's value grid and a radar's (of the lines' color); a radar's area and a total's bar
+/// (of their color).
+const VALUE_GRID: f32 = 0.25;
+const RADAR_GRID: f32 = 0.3;
+const RADAR_FILL: f32 = 0.22;
+const TOTAL_FILL: f32 = 0.12;
+
 pub fn xychart(c: &XyChart, look: &Look, measure: &mut dyn Measure) -> Scene {
     let size = look.size * 0.88;
     let mut scene = Scene::default();
@@ -119,7 +128,7 @@ fn paint_value_grid(
     (xp, ticks, across): (&XyPlot, &[f64], f32),
     (look, size, line_h): (&Look, f32, f32),
 ) {
-    let grid = Line::solid(look.line.with_alpha(0.25), 1.0);
+    let grid = Line::solid(look.line.with_alpha(VALUE_GRID), 1.0);
     for t in ticks {
         let (a, b) = (xp.at(0.0, *t), xp.at(across, *t));
         scene.polyline(&[a, b], grid);
@@ -233,7 +242,7 @@ pub fn quadrant(q: &Quadrant, look: &Look, measure: &mut dyn Measure) -> Scene {
             label_texts(&mut scene, (&label, at), (size * 1.05, look.text, true));
         }
     }
-    let line = Line::solid(look.line.with_alpha(0.6), 1.0);
+    let line = Line::solid(look.line.with_alpha(FRAME_STROKE), 1.0);
     scene.rect((plot, 0.0), (None, Some(line)));
     scene.polyline(
         &[Point::new(plot.center().x, plot.min_y()), Point::new(plot.center().x, plot.max_y())],
@@ -302,7 +311,7 @@ pub fn radar(r: &Radar, look: &Look, measure: &mut dyn Measure) -> Scene {
         r.curves.iter().flat_map(|(_, v)| v.iter().copied()).fold(0.0, f64::max)
     });
     let span = (max - r.min).max(f64::EPSILON);
-    let grid = Line::solid(look.line.with_alpha(0.3), 1.0);
+    let grid = Line::solid(look.line.with_alpha(RADAR_GRID), 1.0);
     for level in 1..=5 {
         let share = level as f32 / 5.0;
         let points: Vec<Point> = (0..n).map(|i| at(i, share)).collect();
@@ -340,7 +349,7 @@ pub fn radar(r: &Radar, look: &Look, measure: &mut dyn Measure) -> Scene {
             .collect();
         scene.path(
             scene::polygon(&points),
-            Some(color.with_alpha(0.22)),
+            Some(color.with_alpha(RADAR_FILL)),
             Some(Line::solid(color, 2.0)),
         );
         for p in &points {
@@ -473,7 +482,7 @@ pub fn treemap(t: &Treemap, look: &Look, measure: &mut dyn Measure) -> Scene {
                 scene.rect(
                     (r, 3.0),
                     (
-                        Some(hue.with_alpha(0.12)),
+                        Some(hue.with_alpha(TOTAL_FILL)),
                         Some(Line::solid(hue.mix(look.background, 0.3), 1.0)),
                     ),
                 );

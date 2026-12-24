@@ -4,6 +4,12 @@ use super::*;
 use ui_components::ds::space;
 use ui_components::ds::type_scale;
 
+/// The cost's card (logical pixels): its label's top and line, its note's.
+const LABEL_TOP: f32 = 10.0;
+const LABEL_H: f32 = 20.0;
+const NOTE_TOP: f32 = 31.0;
+const NOTE_H: f32 = 18.0;
+
 impl Studio {
     /// "Performance and accessibility": the decorations' own settings (for every theme,
     /// saved at once), and what the effects in use cost.
@@ -72,14 +78,22 @@ impl Studio {
         let shaped = pen.text.shape_line(&t("studio.cost"), &label_font);
         draw_text(
             pen.layer,
-            (&shaped, (x, ds::optical_baseline(y + px(10.0), px(20.0), &label_font)), p.text),
+            (
+                &shaped,
+                (x, ds::optical_baseline(y + px(LABEL_TOP), px(LABEL_H), &label_font)),
+                p.text,
+            ),
         );
         let detail = i18n::tr!("studio.cost_detail", n = drawn.layers.len() as i64);
         let detail = ds::ellipsize(pen.text, (&detail, &small), col.w * 0.6);
         let shaped = pen.text.shape_line(&detail, &small);
         draw_text(
             pen.layer,
-            (&shaped, (x, ds::optical_baseline(y + px(31.0), px(18.0), &small)), p.text_muted),
+            (
+                &shaped,
+                (x, ds::optical_baseline(y + px(NOTE_TOP), px(NOTE_H), &small)),
+                p.text_muted,
+            ),
         );
         let label = t(key);
         let font = ds.ui_font(type_scale::LABEL).with_weight(Font::SEMIBOLD);

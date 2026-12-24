@@ -377,7 +377,10 @@ impl ContextMenu {
                     MenuEntry::Separator => {
                         let y = (top + look.separator_h / 2.0).round();
                         ds::Divider::across(
-                            (p.min_x() + ctx.px(10.0), p.max_x() - ctx.px(10.0)),
+                            (
+                                p.min_x() + ctx.px(SEPARATOR_INSET),
+                                p.max_x() - ctx.px(SEPARATOR_INSET),
+                            ),
                             y,
                         )
                         .paint((layer, &ctx));
@@ -437,21 +440,21 @@ impl ContextMenu {
                         key_w = key_w.max(text.shape_line(key, key_font).width);
                     }
                     if row.checked {
-                        key_w = key_w.max(px(14.0));
+                        key_w = key_w.max(px(CHECK_ICON));
                     }
                     height += look.row_h;
                 }
                 MenuEntry::Submenu { label, .. } => {
                     label_w = label_w.max(text.shape_line(label, font).width.min(look.max_label));
-                    key_w = key_w.max(px(12.0));
+                    key_w = key_w.max(px(SUBMENU_KEY_W));
                     height += look.row_h;
                 }
                 MenuEntry::Separator => height += look.separator_h,
             }
         }
-        let gap = if key_w > 0.0 { px(28.0) } else { 0.0 };
-        let width = (look.icon_w + label_w + gap + key_w + px(14.0) + look.pad * 2.0)
-            .clamp(px(180.0), self.viewport.size.width - px(space::LG));
+        let gap = if key_w > 0.0 { px(KEY_GAP) } else { 0.0 };
+        let width = (look.icon_w + label_w + gap + key_w + px(MENU_EXTRA) + look.pad * 2.0)
+            .clamp(px(MENU_MIN_W), self.viewport.size.width - px(space::LG));
         (width, height)
     }
 
@@ -500,10 +503,10 @@ impl MenuLook {
         Self {
             font: ctx.ui_font(type_scale::FIELD),
             key_font: ctx.ui_font(type_scale::SECONDARY),
-            row_h: px(30.0),
-            separator_h: px(9.0),
-            pad: px(5.0),
-            icon_w: px(30.0),
+            row_h: px(ROW_H),
+            separator_h: px(SEPARATOR_H),
+            pad: px(MENU_PAD),
+            icon_w: px(ICON_COLUMN),
             max_label: px(MAX_LABEL_W),
         }
     }
@@ -563,20 +566,20 @@ impl ShownRow<'_> {
             .paint(layer, ctx, row);
         if let Some(rgb) = row_look.swatch {
             // A label's color: a dot in the icon's place.
-            let size = px(12.0);
+            let size = px(SWATCH);
             let dot = Rect::new(
-                (row.min_x() + px(10.5), (top + (row_h - size) / 2.0).round()),
+                (row.min_x() + px(SWATCH_X), (top + (row_h - size) / 2.0).round()),
                 (size, size),
             );
             layer.quad(Quad::filled(dot, ctx.fade(dim(kernel::Rgba::rgb(rgb)))).rounded(size));
         } else if let Some(id) = self.icon.and_then(|name| icons.id(name)) {
-            let size = px(15.0);
+            let size = px(ROW_ICON);
             draw_icon(
                 (layer, icons),
                 (
                     id,
                     Rect::new(
-                        (row.min_x() + px(9.0), (top + (row_h - size) / 2.0).round()),
+                        (row.min_x() + px(ROW_ICON_X), (top + (row_h - size) / 2.0).round()),
                         (size, size),
                     ),
                     ctx.fade(dim(icon_ink)),
@@ -609,7 +612,7 @@ impl ShownRow<'_> {
         let (top, row_h) = (row.min_y(), look.row_h);
         let dim = |c: kernel::Rgba| if self.look.disabled { c.with_alpha(c.a * 0.45) } else { c };
         if let Some(on) = self.on {
-            let x = (row.max_x() - px(10.0) - px(ds::SMALL_SWITCH_W)).round();
+            let x = (row.max_x() - px(END_INSET) - px(ds::SMALL_SWITCH_W)).round();
             ds::small_switch((layer, ctx), (x, top + row_h / 2.0), on);
         } else if let Some(key) = self.shortcut {
             let shaped = text.shape_line(key, &look.key_font);
@@ -618,7 +621,7 @@ impl ShownRow<'_> {
                 (
                     &shaped,
                     (
-                        (row.max_x() - px(10.0) - shaped.width).round(),
+                        (row.max_x() - px(END_INSET) - shaped.width).round(),
                         ds::optical_baseline(top, row_h, &look.key_font),
                     ),
                     ctx.fade(dim(palette.text_muted)),
@@ -628,14 +631,14 @@ impl ShownRow<'_> {
             && let Some(id) = icons.id("check")
         {
             // The choice made: a ✓ at the row's end.
-            let size = px(14.0);
+            let size = px(CHECK_ICON);
             draw_icon(
                 (layer, icons),
                 (
                     id,
                     Rect::new(
                         (
-                            (row.max_x() - px(9.0) - size).round(),
+                            (row.max_x() - px(CHECK_X) - size).round(),
                             (top + (row_h - size) / 2.0).round(),
                         ),
                         (size, size),
@@ -647,7 +650,7 @@ impl ShownRow<'_> {
         if self.submenu
             && let Some(id) = icons.id("chevron-right")
         {
-            let size = px(13.0);
+            let size = px(CHEVRON);
             draw_icon(
                 (layer, icons),
                 (
@@ -677,6 +680,28 @@ fn row_ink(look: RowLook, selected: bool, palette: &Palette) -> (kernel::Rgba, k
 
 /// The row under the mouse or the keys (the accent's alpha).
 const ROW_LIT: f32 = 0.14;
+/// The context menu (logical pixels): a row, a separator's height and inset, the menu's
+/// inset, the icons' column, its least width, what else its width takes, the gap before the
+/// keys, a submenu's chevron's room; a row's icon (its side, from the left), a label's color
+/// swatch (its side, from the left), its end (its inset, the ✓'s side and place, the
+/// chevron's side).
+const ROW_H: f32 = 30.0;
+const SEPARATOR_H: f32 = 9.0;
+const SEPARATOR_INSET: f32 = 10.0;
+const MENU_PAD: f32 = 5.0;
+const ICON_COLUMN: f32 = 30.0;
+const MENU_MIN_W: f32 = 180.0;
+const MENU_EXTRA: f32 = 14.0;
+const KEY_GAP: f32 = 28.0;
+const SUBMENU_KEY_W: f32 = 12.0;
+const ROW_ICON: f32 = 15.0;
+const ROW_ICON_X: f32 = 9.0;
+const SWATCH: f32 = 12.0;
+const SWATCH_X: f32 = 10.5;
+const END_INSET: f32 = 10.0;
+const CHECK_ICON: f32 = 14.0;
+const CHECK_X: f32 = 9.0;
+const CHEVRON: f32 = 13.0;
 
 #[cfg(test)]
 #[path = "../tests/unit/context_menu.rs"]

@@ -64,6 +64,22 @@ const ROWS: usize = 2;
 /// The "this window" badge's fill: its alpha of the accent.
 const CURRENT_FILL: f32 = 0.18;
 
+/// A card's fill (of the text's color), at rest and hovered.
+const CARD_FILL: f32 = 0.03;
+const CARD_HOVER_FILL: f32 = 0.06;
+/// The chosen card's border (logical pixels).
+const CHOSEN_EDGE: f32 = 2.0;
+/// The picture's ground (of the project's color), under a picture or its initials.
+const PICTURE_FILL: f32 = 0.16;
+/// The initials' size when there's no picture yet (logical pixels).
+const INITIALS_SIZE: f32 = 28.0;
+/// The shortcut's and the "this window" badge's middle, below the picture's top (logical
+/// pixels).
+const CORNER_MID: f32 = 18.0;
+/// The name's line and the path's under it (logical pixels).
+const NAME_H: f32 = 22.0;
+const PATH_H: f32 = 20.0;
+
 #[derive(Debug, Default)]
 pub struct SwitcherView {
     projects: Vec<ProjectWindow>,
@@ -287,23 +303,24 @@ impl SwitcherView {
         let p = ds.palette;
         let px = |v: f32| ds.px(v);
         let (selected, hovered) = lit;
-        let fill = if hovered { p.text.with_alpha(0.06) } else { p.text.with_alpha(0.03) };
+        let fill =
+            if hovered { p.text.with_alpha(CARD_HOVER_FILL) } else { p.text.with_alpha(CARD_FILL) };
         let (border, width) =
-            if selected { (p.accent, px(2.0)) } else { (p.card_border, ds.line()) };
+            if selected { (p.accent, px(CHOSEN_EDGE)) } else { (p.card_border, ds.line()) };
         pen.layer.quad(Quad::filled(r, fill).rounded(px(radius::LG)).bordered(width, border));
         // Its picture: its window's, whole, on its color; none yet: its initials.
-        let inset = px(8.0);
+        let inset = px(space::SM);
         let picture_h = ((r.size.width) * PICTURE).round() - inset;
         let pic = Rect::new(
             (r.min_x() + inset, r.min_y() + inset),
             (r.size.width - 2.0 * inset, picture_h),
         );
         let color = ui_components::tag_colors::project(&project.name);
-        pen.layer.quad(Quad::filled(pic, color.with_alpha(0.16)).rounded(px(radius::MD)));
+        pen.layer.quad(Quad::filled(pic, color.with_alpha(PICTURE_FILL)).rounded(px(radius::MD)));
         if let Some(image) = self.picture(project.window) {
             pen.layer.image(image, fitted(pic, image.width, image.height));
         } else {
-            let big = Font::new(p.ui_font.clone(), px(28.0)).with_weight(Font::SEMIBOLD);
+            let big = Font::new(p.ui_font.clone(), px(INITIALS_SIZE)).with_weight(Font::SEMIBOLD);
             let initials = pen.text.shape_line(&ds::initials(&project.name), &big);
             let base = ds::optical_baseline(pic.min_y(), pic.size.height, &big);
             draw_text(
@@ -317,7 +334,7 @@ impl SwitcherView {
         }
         // Its shortcut, in the picture's corner; this window's said.
         let right = pic.max_x() - px(space::SM);
-        let mid = pic.min_y() + px(18.0);
+        let mid = pic.min_y() + px(CORNER_MID);
         if let Some(keys) = project.number.and_then(crate::shortcut_of) {
             ds::keycap(pen, (&keys, false), (right, mid));
         }
@@ -330,7 +347,7 @@ impl SwitcherView {
             );
         }
         // Its name and where it is.
-        let room = r.size.width - 2.0 * px(12.0);
+        let room = r.size.width - 2.0 * px(space::MD);
         let x = r.min_x() + px(space::MD);
         let name_font = ds.ui_font(type_scale::BODY).with_weight(Font::SEMIBOLD);
         let name = ds::ellipsize_file(pen.text, (&project.name, &name_font), room);
@@ -338,7 +355,7 @@ impl SwitcherView {
         let top = pic.max_y() + px(space::SM);
         draw_text(
             pen.layer,
-            (&shaped, (x, ds::optical_baseline(top, px(22.0), &name_font)), p.text),
+            (&shaped, (x, ds::optical_baseline(top, px(NAME_H), &name_font)), p.text),
         );
         let small = ds.ui_font(type_scale::SECONDARY);
         let path = home_relative(&project.path);
@@ -346,7 +363,11 @@ impl SwitcherView {
         let shaped = pen.text.shape_line(&path, &small);
         draw_text(
             pen.layer,
-            (&shaped, (x, ds::optical_baseline(top + px(22.0), px(20.0), &small)), p.text_muted),
+            (
+                &shaped,
+                (x, ds::optical_baseline(top + px(NAME_H), px(PATH_H), &small)),
+                p.text_muted,
+            ),
         );
     }
 }

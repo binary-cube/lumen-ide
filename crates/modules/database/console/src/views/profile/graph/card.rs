@@ -4,6 +4,15 @@
 use super::*;
 use ui_components::ds::Pen;
 
+/// One logical pixel (the cards' borders and limits are counted in it).
+const LOGICAL_PIXEL: f32 = 1.0;
+/// A step with no share of its own (of the muted color); a card's border linked to the one
+/// chosen, near it, and a folded group's hovered (of the accent).
+const NO_SHARE_INK: f32 = 0.3;
+const LINKED_EDGE: f32 = 0.6;
+const NEAR_EDGE: f32 = 0.45;
+const FOLDED_HOVER: f32 = 0.7;
+
 /// The cards' fonts at scale `k` (diagram → screen).
 #[derive(Debug)]
 pub struct Fonts {
@@ -162,7 +171,7 @@ pub(super) fn paint_card(
     let node = report.profile.node(id);
     let d = report.derived(id);
     let share = d.self_pct.or(d.cost_pct);
-    let heat = share.map_or(p.text_muted.with_alpha(0.3), |s| p.heat(s as f32));
+    let heat = share.map_or(p.text_muted.with_alpha(NO_SHARE_INK), |s| p.heat(s as f32));
     let severity = finding.map(|f| level(f.severity));
     let rad = (8.0 * k).round().max(2.0);
     let opacity = if look.dim { 0.35 } else { 1.0 };
@@ -171,13 +180,13 @@ pub(super) fn paint_card(
         ds::surface((layer, ds), diagram::inflate(r, 1.0), (ds::Elevation::Medium, rad));
     }
     let (border, bw) = if look.selected {
-        (p.accent, (2.0 * ds.px(1.0)).round())
+        (p.accent, (2.0 * ds.px(LOGICAL_PIXEL)).round())
     } else if let Some(l) = severity {
-        (l.color(p), (1.5 * ds.px(1.0)).round().max(1.0))
+        (l.color(p), (1.5 * ds.px(LOGICAL_PIXEL)).round().max(1.0))
     } else if look.hovered {
-        (p.accent.with_alpha(0.6), ds.line())
+        (p.accent.with_alpha(LINKED_EDGE), ds.line())
     } else if look.hot {
-        (p.accent.with_alpha(0.45), ds.line())
+        (p.accent.with_alpha(NEAR_EDGE), ds.line())
     } else {
         (p.card_border, ds.line())
     };
@@ -193,7 +202,7 @@ pub(super) fn paint_card(
         None => p.editor_background,
     };
     layer.quad(Quad::filled(body, fade(fill)).rounded((rad - bw).max(1.0)));
-    if r.size.width < 70.0 * ds.px(1.0) {
+    if r.size.width < 70.0 * ds.px(LOGICAL_PIXEL) {
         return;
     }
     // The header: the kind's icon, the engine's words, the sign in the corner.
@@ -203,7 +212,7 @@ pub(super) fn paint_card(
     ds::Divider::across((r.min_x() + bw, r.max_x() - bw), divider_y)
         .color(p.card_border.with_alpha(CARD_RULE))
         .paint((pen.layer, &ds.with_opacity(opacity)));
-    if k < 0.42 * ds.px(1.0) {
+    if k < 0.42 * ds.px(LOGICAL_PIXEL) {
         return;
     }
     // The lines.
@@ -383,7 +392,7 @@ pub(super) fn paint_folded(
     let (layer, text, ds) = (&mut *pen.layer, &mut *pen.text, &pen.ds);
     let p = ds.palette;
     let rad = r.size.height / 2.0;
-    let border = if hovered { p.accent.with_alpha(0.7) } else { p.card_border };
+    let border = if hovered { p.accent.with_alpha(FOLDED_HOVER) } else { p.card_border };
     layer.quad(
         Quad::filled(r, p.text.with_alpha(if hovered { 0.07 } else { 0.035 }))
             .rounded(rad)

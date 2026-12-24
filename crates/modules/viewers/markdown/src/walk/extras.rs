@@ -66,10 +66,10 @@ impl Walk<'_> {
 
     pub(super) fn rule(&mut self) {
         self.flush_paragraph(false);
-        self.b.y += self.b.px(8.0);
+        self.b.y += self.b.px(space::SM);
         let (x0, right) = (self.indent(), self.b.right);
         self.b.rule(x0, right);
-        self.b.y += self.gap() + self.b.px(8.0);
+        self.b.y += self.gap() + self.b.px(space::SM);
     }
 
     pub(super) fn footnote_reference(&mut self, label: &str) {
@@ -88,7 +88,7 @@ impl Walk<'_> {
         }
         let mut definitions = std::mem::take(&mut self.definitions);
         definitions.sort_by_key(|(label, _)| self.outline.footnotes.get(label).copied());
-        self.b.y += self.b.px(8.0);
+        self.b.y += self.b.px(space::SM);
         let (x0, right) = (self.b.left, self.b.right);
         self.b.rule(x0, right);
         self.b.y += self.gap();
@@ -154,7 +154,7 @@ impl Walk<'_> {
         for (level, text, anchor) in headings {
             let style = Style { link: true, ..Style::default() };
             let spans = [Span::text(text, style, Some(format!("#{anchor}")))];
-            let indent = f32::from(level - top) * self.b.px(20.0);
+            let indent = f32::from(level - top) * self.b.px(TOC_INDENT);
             let (size, right) = (self.b.body, self.b.right);
             self.b.flow(
                 &spans,

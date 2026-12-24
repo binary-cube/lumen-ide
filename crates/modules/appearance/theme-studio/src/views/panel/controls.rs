@@ -4,6 +4,15 @@ use super::*;
 use ui_components::ds::Pen;
 use ui_components::ds::space;
 
+/// A control's sizes (logical pixels): a field's width at least and at most, a switch's
+/// width, a segment's; a row this low draws its segments compact; between swatches.
+const FIELD_LEAST: f32 = 220.0;
+const FIELD_MOST: f32 = 340.0;
+const SWITCH_W: f32 = 36.0;
+const SEGMENT_W: f32 = 32.0;
+const COMPACT_H: f32 = 32.0;
+const SWATCH_GAP: f32 = 6.0;
+
 impl Studio {
     /// A setting's row and its control; returns the y below it.
     pub(crate) fn paint_setting(
@@ -78,10 +87,11 @@ impl Studio {
                 let w = n * px(PILL_H) + (n - 1.0).max(0.0) * px(PILL_GAP);
                 (w.min(full), PILL_H)
             }
-            Control::Slider(_) => {
-                ((room * 0.55).clamp(px(220.0), px(340.0)).min(full), form::VALUE_SLIDER_H)
-            }
-            Control::Switch(_) => (px(36.0), 20.0),
+            Control::Slider(_) => (
+                (room * 0.55).clamp(px(FIELD_LEAST), px(FIELD_MOST)).min(full),
+                form::VALUE_SLIDER_H,
+            ),
+            Control::Switch(_) => (px(SWITCH_W), 20.0),
             Control::Swatch(_) => (px(SWATCH_W), 26.0),
             Control::Swatches(layer, key) => {
                 let n = draft
@@ -95,10 +105,10 @@ impl Studio {
                     })
                     .unwrap_or(1) as f32
                     + 2.0;
-                ((n * px(32.0)).min(full), 26.0)
+                ((n * px(SEGMENT_W)).min(full), 26.0)
             }
-            Control::Name => ((room * 0.6).clamp(px(220.0), px(340.0)).min(full), 34.0),
-            Control::Global(model::Global::ReduceMotion) => (px(36.0), 20.0),
+            Control::Name => ((room * 0.6).clamp(px(FIELD_LEAST), px(FIELD_MOST)).min(full), 34.0),
+            Control::Global(model::Global::ReduceMotion) => (px(SWITCH_W), 20.0),
             Control::Global(g) => {
                 let (choices, _) = self.global_choices(*g);
                 let refs: Vec<&str> = choices.iter().map(|(_, l)| l.as_str()).collect();
@@ -117,7 +127,7 @@ impl Studio {
         let px = |v: f32| ds.px(v);
         let mid = r.min_y() + r.size.height / 2.0;
         match control {
-            Control::Segmented(row) if r.size.height <= px(32.0) + 1.0 => {
+            Control::Segmented(row) if r.size.height <= px(COMPACT_H) + 1.0 => {
                 self.paint_segments(pen, (ds, draft), (*row, r));
             }
             Control::Segmented(row) | Control::Pills(row) => {
@@ -316,7 +326,7 @@ impl Studio {
                 .editing(editing)
                 .paint(pen.layer, ds, cell);
             self.push_list_hit(cell, Hit::Token(token));
-            x += side + px(6.0);
+            x += side + px(SWATCH_GAP);
         }
         if let FieldKind::Colors { min, max } = field.kind {
             for (sign, hit, shown) in [
@@ -336,7 +346,7 @@ impl Studio {
                     spec,
                 );
                 self.push_list_hit(cell, hit);
-                x += side + px(6.0);
+                x += side + px(SWATCH_GAP);
             }
         }
     }

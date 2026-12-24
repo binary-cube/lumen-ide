@@ -15,6 +15,7 @@ pub mod result_panes;
 pub mod result_source;
 pub mod result_view;
 pub mod results_tab;
+pub(crate) mod source_line;
 
 /// Its views: the confirmation and the parameters (modals of its own), a statement's results,
 /// the history, the consoles' popover and their renaming, a profile in an editor tab of its

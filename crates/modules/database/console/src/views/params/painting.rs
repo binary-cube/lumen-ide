@@ -5,8 +5,33 @@ use ui_components::ds::Pen;
 use ui_components::ds::space;
 use ui_components::ds::type_scale;
 
-/// The room on the view's left and right (points).
-const PAD: f32 = 20.0;
+use crate::views::source_line::{
+    self, BUTTON_GAP, CODE_PAD_X, CODE_PAD_Y, CODE_ROW, FOOTER_H, SOURCE_MID, SOURCE_TOP, Source,
+    TEXT_H, WINDOW_PAD,
+};
+
+/// A statement's place of the parameter in focus (logical pixels: its room around the text;
+/// its corners; its ground and its border of the accent).
+const LIT_PAD: f32 = 2.0;
+const LIT_RADIUS: f32 = 4.0;
+const LIT_FILL: f32 = 0.18;
+const LIT_EDGE: f32 = 0.55;
+/// The list (logical pixels): below the statements, a name's column, "remember"'s column and
+/// its checkbox's place, a value's least room; a row's name (its top, its room kept, the gap
+/// after it), its value's field.
+const STATEMENTS_FOOT: f32 = 14.0;
+const NAME_W: f32 = 150.0;
+const REMEMBER_W: f32 = 96.0;
+const REMEMBER_X: f32 = 30.0;
+const VALUE_LEAST: f32 = 80.0;
+const NAME_TOP: f32 = 3.0;
+const NAME_ROOM: f32 = 44.0;
+const NAME_GAP: f32 = 6.0;
+const VALUE_FIELD_H: f32 = 34.0;
+/// The note under the list (logical pixels): below it, its icon, its text's start.
+const NOTE_GAP: f32 = 6.0;
+const NOTE_ICON: f32 = 13.0;
+const NOTE_TEXT_X: f32 = 20.0;
 
 impl ParamsView {
     /// How the parameters' view is drawn: the source, its statements, the list of values,
@@ -29,33 +54,17 @@ impl ParamsView {
         let ViewerPaint { bounds: b, scale, text, scene, palette: p, icons, .. } = ctx;
         let ds = Ctx::new(p, scale);
         let px = |v: f32| ds.px(v);
-        let pad = px(PAD);
+        let pad = px(WINDOW_PAD);
         let layer = scene.push_layer(Some(b));
-        let mut y = b.min_y() + px(6.0);
-        let font = ds.ui_font(type_scale::BODY).with_weight(text_layout::Font::SEMIBOLD);
-        let mid = y + px(14.0);
-        let mut x = b.min_x() + pad;
-        let color = request.color.and_then(|c| ui_components::tag_colors::named(&c.name(), p));
-        if let Some(icon) = icons.id("database") {
-            let s = px(16.0);
-            let r = Rect::new((x.round(), (mid - s / 2.0).round()), (s, s));
-            draw_icon((layer, icons), (icon, r, color.unwrap_or(p.text_muted)));
-            x += s + px(space::SM);
-        }
-        let shaped = text.shape_line(&request.source, &font);
-        draw_text(
-            layer,
-            (&shaped, (x.round(), ds::optical_baseline(mid - px(10.0), px(20.0), &font)), p.text),
+        let mut y = b.min_y() + px(SOURCE_TOP);
+        let mid = y + px(SOURCE_MID);
+        let source =
+            Source { name: &request.source, color: request.color, production: request.production };
+        source_line::paint(
+            &mut Pen { layer, text, icons, ds: &ds },
+            (b.min_x() + pad, mid),
+            &source,
         );
-        x += shaped.width + px(10.0);
-        if request.production {
-            let label = t("console.production");
-            ds::Badge::new(&label).tone(ds::Tone::Danger).paint(
-                &mut Pen { layer, text, icons, ds: &ds },
-                x,
-                mid,
-            );
-        }
         // How many, at the right.
         let count = i18n::tr!("console.params_count", count = request.entries.len());
         let small = ds.ui_font(type_scale::SECONDARY);
@@ -66,7 +75,7 @@ impl ParamsView {
                 &shaped,
                 (
                     (b.max_x() - pad - shaped.width).round(),
-                    ds::optical_baseline(mid - px(10.0), px(20.0), &small),
+                    ds::optical_baseline(mid - px(TEXT_H / 2.0), px(TEXT_H), &small),
                 ),
                 p.text_muted,
             ),
@@ -80,7 +89,7 @@ impl ParamsView {
         let ViewerPaint { bounds: b, scale, text, scene, palette: p, .. } = ctx;
         let ds = Ctx::new(p, scale);
         let px = |v: f32| ds.px(v);
-        let pad = px(PAD);
+        let pad = px(WINDOW_PAD);
         let layer = scene.push_layer(Some(b));
         let card = Rect::new(
             (b.min_x() + pad, y),
@@ -94,8 +103,8 @@ impl ParamsView {
         let code_font = ds.code_font(-1.0);
         let row_h = px(CODE_ROW);
         let inner = Rect::new(
-            (card.min_x() + px(14.0), card.min_y() + px(10.0)),
-            (card.size.width - px(28.0), card.size.height - px(20.0)),
+            (card.min_x() + px(CODE_PAD_X), card.min_y() + px(CODE_PAD_Y)),
+            (card.size.width - px(CODE_PAD_X * 2.0), card.size.height - px(CODE_PAD_Y * 2.0)),
         );
         let lines = code_lines(request);
         let focus = self.focus();
@@ -121,13 +130,13 @@ impl ParamsView {
                         let x0 = text.shape_line(&line[..a], &code_font).width;
                         let x1 = text.shape_line(&line[..z], &code_font).width;
                         let lit = Rect::new(
-                            ((inner.min_x() + x0 - px(2.0)).round(), top + px(2.0)),
+                            ((inner.min_x() + x0 - px(LIT_PAD)).round(), top + px(LIT_PAD)),
                             ((x1 - x0 + px(space::XS)).round(), row_h - px(space::XS)),
                         );
                         code.quad(
-                            Quad::filled(lit, p.accent.with_alpha(0.18))
-                                .rounded(px(4.0))
-                                .bordered(ds.line(), p.accent.with_alpha(0.55)),
+                            Quad::filled(lit, p.accent.with_alpha(LIT_FILL))
+                                .rounded(px(LIT_RADIUS))
+                                .bordered(ds.line(), p.accent.with_alpha(LIT_EDGE)),
                         );
                     }
                 }
@@ -146,7 +155,7 @@ impl ParamsView {
                 );
             }
         }
-        card.max_y() + px(14.0)
+        card.max_y() + px(STATEMENTS_FOOT)
     }
 
     /// The list's header, and where its columns are. Where the rows start.
@@ -154,18 +163,18 @@ impl ParamsView {
         let ViewerPaint { bounds: b, scale, text, scene, palette: p, .. } = ctx;
         let ds = Ctx::new(p, scale);
         let px = |v: f32| ds.px(v);
-        let pad = px(PAD);
+        let pad = px(WINDOW_PAD);
         let layer = scene.push_layer(Some(b));
-        let name_w = px(150.0);
+        let name_w = px(NAME_W);
         let kinds: Vec<String> = ValueKind::ALL.iter().map(|k| k.label()).collect();
         let kind_labels: Vec<&str> = kinds.iter().map(String::as_str).collect();
         let kinds_w = ds::segmented_width(text, &ds, &kind_labels);
-        let remember_w = px(96.0);
+        let remember_w = px(REMEMBER_W);
         let left = b.min_x() + pad;
         let right = b.max_x() - pad;
         let value_x = left + name_w;
         let kinds_x = right - remember_w - px(space::MD) - kinds_w;
-        let value_w = (kinds_x - px(space::MD) - value_x).max(px(80.0));
+        let value_w = (kinds_x - px(space::MD) - value_x).max(px(VALUE_LEAST));
         let head = ds.ui_font(type_scale::LABEL).with_weight(text_layout::Font::SEMIBOLD);
         for (label, hx) in [
             (t("console.params_name"), left),
@@ -209,7 +218,6 @@ impl ParamsView {
         let problem = self.problem();
         {
             let rows = scene.push_layer(Some(area));
-            let name_font = ds.code_font(-0.5).with_weight(text_layout::Font::SEMIBOLD);
             for (i, entry) in entries.iter().enumerate() {
                 let top = area.min_y() + i as f32 * px(ROW_H) - self.scroll;
                 if top + px(ROW_H) < area.min_y() || top > area.max_y() {
@@ -217,35 +225,19 @@ impl ParamsView {
                 }
                 let mid = (top + px(ROW_H) / 2.0).round();
                 let lit = Rect::new(
-                    (left - px(space::SM), top + px(3.0)),
+                    (left - px(space::SM), top + px(NAME_TOP)),
                     (right - left + px(space::LG), px(ROW_H - 6.0)),
                 );
                 ds::RowHighlight::new(focus == Some(i), false)
                     .selected_alpha(FOCUS_FILL)
                     .paint(rows, &ds, lit);
                 // Its name as written, and how many places use it.
-                let shown_name = ds::ellipsize(text, (&entry.label, &name_font), name_w - px(44.0));
-                let shaped = text.shape_line(&shown_name, &name_font);
-                let base = ds::optical_baseline(top, px(ROW_H), &name_font);
-                draw_text(rows, (&shaped, (left.round(), base), p.accent));
-                if entry.uses > 1 {
-                    let uses = format!("×{}", entry.uses);
-                    let small = ds.ui_font(type_scale::LABEL);
-                    let us = text.shape_line(&uses, &small);
-                    draw_text(
-                        rows,
-                        (
-                            &us,
-                            (
-                                (left + shaped.width + px(6.0)).round(),
-                                ds::optical_baseline(top, px(ROW_H), &small),
-                            ),
-                            p.text_muted,
-                        ),
-                    );
-                }
+                paint_name((rows, text), &ds, ((&entry.label, entry.uses), (left, top, name_w)));
                 // Its value.
-                let field = Rect::new((value_x, mid - px(17.0)), (value_w, px(34.0)));
+                let field = Rect::new(
+                    (value_x, mid - px(VALUE_FIELD_H / 2.0)),
+                    (value_w, px(VALUE_FIELD_H)),
+                );
                 let null = entry.kind == ValueKind::Null;
                 let wrong = (self.tried || !entry.text.is_empty())
                     && problem.as_ref().is_some_and(|(at, _)| *at == i);
@@ -320,7 +312,7 @@ impl ParamsView {
             self.hits.push((seg, Hit::Kind(i, kind)));
         }
         // Remembered for the next runs.
-        let cx = right - remember_w + px(30.0);
+        let cx = right - remember_w + px(REMEMBER_X);
         let state = if entry.remember { ds::Check::On } else { ds::Check::Off };
         let check = ds::checkbox(&mut pen.lend(), (cx, mid), (state, true));
         self.hits.push((
@@ -337,11 +329,11 @@ impl ParamsView {
         let ViewerPaint { bounds: b, scale, text, scene, palette: p, icons, .. } = ctx;
         let ds = Ctx::new(p, scale);
         let px = |v: f32| ds.px(v);
-        let pad = px(PAD);
+        let pad = px(WINDOW_PAD);
         let (left, right) = (b.min_x() + pad, b.max_x() - pad);
         let problem = self.problem();
         let layer = scene.push_layer(Some(b));
-        let note_y = area.max_y() + px(6.0);
+        let note_y = area.max_y() + px(NOTE_GAP);
         let entries_now = self.entries();
         let said = problem
             .as_ref()
@@ -359,9 +351,11 @@ impl ParamsView {
                     }
                 };
                 if let Some(icon) = icons.id("circle-alert") {
-                    let s = px(13.0);
-                    let r =
-                        Rect::new((left.round(), (note_y + px(10.0) - s / 2.0).round()), (s, s));
+                    let s = px(NOTE_ICON);
+                    let r = Rect::new(
+                        (left.round(), (note_y + px(TEXT_H / 2.0) - s / 2.0).round()),
+                        (s, s),
+                    );
                     draw_icon((layer, icons), (icon, r, p.danger));
                 }
                 let shaped = text.shape_line(&why, &small);
@@ -369,7 +363,10 @@ impl ParamsView {
                     layer,
                     (
                         &shaped,
-                        ((left + px(20.0)).round(), ds::optical_baseline(note_y, px(20.0), &small)),
+                        (
+                            (left + px(NOTE_TEXT_X)).round(),
+                            ds::optical_baseline(note_y, px(TEXT_H), &small),
+                        ),
                         p.danger,
                     ),
                 );
@@ -382,7 +379,7 @@ impl ParamsView {
                     layer,
                     (
                         &shaped,
-                        (left.round(), ds::optical_baseline(note_y, px(20.0), &small)),
+                        (left.round(), ds::optical_baseline(note_y, px(TEXT_H), &small)),
                         p.text_muted,
                     ),
                 );
@@ -395,7 +392,7 @@ impl ParamsView {
         let ViewerPaint { bounds: b, scale, text, scene, palette: p, icons, .. } = ctx;
         let ds = Ctx::new(p, scale);
         let px = |v: f32| ds.px(v);
-        let pad = px(PAD);
+        let pad = px(WINDOW_PAD);
         let problem = self.problem();
         let layer = scene.push_layer(Some(b));
         let bh = px(ds::BUTTON_H);
@@ -411,7 +408,7 @@ impl ParamsView {
         self.hits.push((g, Hit::Go));
         let cancel = t("console.confirm_cancel");
         let cw = ds::primary_width(text, &ds, &[&cancel]);
-        let c = Rect::new((g.min_x() - px(10.0) - cw, by), (cw, bh));
+        let c = Rect::new((g.min_x() - px(BUTTON_GAP) - cw, by), (cw, bh));
         ds::secondary_button(
             &mut Pen { layer, text, icons, ds: &ds },
             (c, &cancel),
@@ -449,4 +446,36 @@ struct Columns {
     remember_w: f32,
     /// The kinds' labels, as the segments show them.
     kinds: Vec<String>,
+}
+
+/// A parameter's name as written at `(left, top)` in its row (`name_w` its column), and how
+/// many places use it when more than one.
+fn paint_name(
+    (layer, text): (&mut render_api::Layer, &mut text_layout::TextSystem),
+    ds: &Ctx<'_>,
+    ((label, uses), (left, top, name_w)): ((&str, usize), (f32, f32, f32)),
+) {
+    let p = ds.palette;
+    let px = |v: f32| ds.px(v);
+    let name_font = ds.code_font(-0.5).with_weight(text_layout::Font::SEMIBOLD);
+    let shown_name = ds::ellipsize(text, (label, &name_font), name_w - px(NAME_ROOM));
+    let shaped = text.shape_line(&shown_name, &name_font);
+    let base = ds::optical_baseline(top, px(ROW_H), &name_font);
+    draw_text(layer, (&shaped, (left.round(), base), p.accent));
+    if uses > 1 {
+        let uses = format!("×{uses}");
+        let small = ds.ui_font(type_scale::LABEL);
+        let us = text.shape_line(&uses, &small);
+        draw_text(
+            layer,
+            (
+                &us,
+                (
+                    (left + shaped.width + px(NAME_GAP)).round(),
+                    ds::optical_baseline(top, px(ROW_H), &small),
+                ),
+                p.text_muted,
+            ),
+        );
+    }
 }

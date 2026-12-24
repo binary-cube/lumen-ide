@@ -95,24 +95,26 @@ impl EditorView {
         let chip = chip_text.as_ref().map(|c| text.shape_line(c, &chip_font));
         let label_text = one_line(line_label).into_owned();
         let label = text.shape_line(&label_text, &small);
-        let pad = px(14.0);
-        let icon = px(18.0);
-        let gutter = px(40.0);
+        let pad = px(PREVIEW_PAD);
+        let icon = px(PREVIEW_ICON);
+        let gutter = px(PREVIEW_GUTTER);
         let header_w = pad
             + icon
-            + px(10.0)
+            + px(HEADER_GAP)
             + msg.width
-            + chip.as_ref().map_or(0.0, |c| c.width + px(18.0))
+            + chip.as_ref().map_or(0.0, |c| c.width + px(PREVIEW_CHIP_ROOM))
             + px(space::LG)
             + label.width
             + px(space::LG)
             + pad;
         let body_w = gutter + (code_w - indent_x) + 2.0 * pad;
-        let width =
-            header_w.max(body_w).clamp(px(320.0), px(620.0)).min(self.bounds.size.width - px(60.0));
-        let header_h = px(42.0);
+        let width = header_w
+            .max(body_w)
+            .clamp(px(PREVIEW_MIN_W), px(PREVIEW_MAX_W))
+            .min(self.bounds.size.width - px(PREVIEW_MARGIN));
+        let header_h = px(PREVIEW_HEADER_H);
         let line_h = (code_font.size * 1.55).round();
-        let body_h = (last - first + 1) as f32 * line_h + px(14.0);
+        let body_h = (last - first + 1) as f32 * line_h + px(PREVIEW_FOOT);
         let height = header_h + body_h + px(space::SM);
         Preview {
             t,
@@ -147,7 +149,7 @@ impl EditorView {
     pub(super) fn preview_card(&self, p: &Preview<'_>, mark_y: f32) -> Rect {
         let px = |v: f32| (v * self.scale).round();
         let track = self.vbar.track_rect();
-        let x = track.min_x() - px(space::MD) - p.width + (1.0 - p.t) * px(10.0);
+        let x = track.min_x() - px(space::MD) - p.width + (1.0 - p.t) * px(PREVIEW_SLIDE);
         let y = (mark_y - p.header_h / 2.0 - px(space::XS)).clamp(
             self.bounds.min_y() + px(space::SM),
             (self.bounds.max_y() - p.height - px(space::SM)).max(self.bounds.min_y()),
@@ -179,18 +181,18 @@ impl EditorView {
         // On one line (see `measure_preview`).
         let msg = text.shape_line(&one_line(message), &ui);
         let chip = code.map(|c| text.shape_line(&one_line(c), &chip_font));
-        let icon = px(16.0);
-        let h = px(34.0);
-        let w = px(12.0)
+        let icon = px(TIP_ICON);
+        let h = px(TIP_H);
+        let w = px(TIP_LEAD)
             + icon
             + px(space::SM)
             + msg.width
-            + chip.as_ref().map_or(0.0, |c| c.width + px(20.0))
-            + px(14.0);
+            + chip.as_ref().map_or(0.0, |c| c.width + px(TIP_CHIP_ROOM))
+            + px(TIP_END);
         let x =
             at.x.min(self.bounds.max_x() - w - px(space::SM))
                 .max(self.bounds.min_x() + px(space::XS));
-        let mut y = at.y + px(20.0);
+        let mut y = at.y + px(TIP_BELOW);
         if y + h > self.bounds.max_y() {
             y = at.y - h - px(space::MD);
         }
@@ -199,7 +201,7 @@ impl EditorView {
         let ctx = crate::ds::Ctx::new(palette, s);
         crate::ds::surface((layer, &ctx), tip, (crate::ds::Elevation::Low, crate::ds::radius::MD));
         let mid = tip.min_y() + h / 2.0;
-        let bang = Font::new(palette.ui_font.clone(), px(10.0)).with_weight(Font::BOLD);
+        let bang = Font::new(palette.ui_font.clone(), px(TIP_BANG)).with_weight(Font::BOLD);
         let ic = error_mark(&bang, tone, TIP_MARK).paint(
             &mut Pen { layer, text, icons, ds: &ctx },
             tip.min_x() + px(space::MD),
@@ -317,14 +319,14 @@ impl Preview<'_> {
     ) {
         let s = self.scale;
         let line = s.round().max(1.0);
-        let radius = self.px(12.0);
+        let radius = self.px(CARD_RADIUS);
         let ctx = crate::ds::Ctx::new(palette, s).with_opacity(self.t);
         crate::ds::surface(
             (layer, &ctx),
             card,
             (crate::ds::Elevation::Medium, crate::ds::radius::LG),
         );
-        let arrow_h = self.px(7.0);
+        let arrow_h = self.px(ARROW_H);
         let ay =
             mark_y.clamp(card.min_y() + radius + arrow_h, card.max_y() - radius - arrow_h).round();
         let mut i = -arrow_h;
@@ -346,10 +348,10 @@ impl Preview<'_> {
         let (pad, icon, header_h) = (self.pad, self.icon, self.header_h);
         let ctx = crate::ds::Ctx::new(palette, self.scale).with_opacity(self.t);
         let mid = card.min_y() + header_h / 2.0;
-        let bang = Font::new(palette.ui_font.clone(), px(11.0)).with_weight(Font::BOLD);
+        let bang = Font::new(palette.ui_font.clone(), px(HEADER_BANG)).with_weight(Font::BOLD);
         let mark = error_mark(&bang, palette.danger, icon / self.scale);
         let ic = mark.paint(&mut Pen { layer, text, icons, ds: &ctx }, card.min_x() + pad, mid);
-        let mut cx = ic.max_x() + px(10.0);
+        let mut cx = ic.max_x() + px(HEADER_GAP);
         draw_text(
             layer,
             (
@@ -383,31 +385,40 @@ impl Preview<'_> {
         let px = |v: f32| self.px(v);
         let (line_h, cm) = (self.line_h, &self.code_metrics);
         let panel = Rect::new(
-            (card.min_x() + px(6.0), card.min_y() + self.header_h),
+            (card.min_x() + px(CODE_INSET), card.min_y() + self.header_h),
             (card.size.width - px(space::MD), self.body_h),
         );
-        layer.quad(Quad::filled(panel, self.fade(palette.text.with_alpha(0.028))).rounded(px(8.0)));
+        layer.quad(
+            Quad::filled(panel, self.fade(palette.text.with_alpha(CODE_FILL)))
+                .rounded(px(CODE_RADIUS)),
+        );
         let x0 = panel.min_x() + self.gutter;
         for (i, row) in self.rows.iter().enumerate() {
-            let top = panel.min_y() + px(7.0) + i as f32 * line_h;
+            let top = panel.min_y() + px(CODE_TOP) + i as f32 * line_h;
             let baseline = (top + (line_h - (cm.ascent + cm.descent)) / 2.0 + cm.ascent).round();
             let is_error = row.line == self.error_line;
             if is_error {
                 layer.quad(Quad::filled(
                     Rect::new((panel.min_x(), top), (panel.size.width, line_h)),
-                    self.fade(palette.danger.with_alpha(0.06)),
+                    self.fade(palette.danger.with_alpha(ERROR_LINE_FILL)),
                 ));
                 layer.quad(
                     Quad::filled(
-                        Rect::new((panel.min_x(), top + px(3.0)), (px(2.5), line_h - px(6.0))),
+                        Rect::new(
+                            (panel.min_x(), top + px(LINE_BAR_INSET)),
+                            (px(LINE_BAR_W), line_h - px(LINE_BAR_INSET * 2.0)),
+                        ),
                         self.fade(palette.danger),
                     )
-                    .rounded(px(1.25)),
+                    .rounded(px(LINE_BAR_RADIUS)),
                 );
             }
             let number = text.shape_line(&(row.line + 1).to_string(), &self.small);
             let color = if is_error { palette.danger } else { palette.gutter_text };
-            draw_text(layer, (&number, (x0 - px(14.0) - number.width, baseline), self.fade(color)));
+            draw_text(
+                layer,
+                (&number, (x0 - px(NUMBER_GAP) - number.width, baseline), self.fade(color)),
+            );
             self.paint_segments(layer, (row, (x0, baseline)), (text, palette));
             if is_error {
                 self.paint_squiggle(layer, (row, (x0, baseline)), palette);
@@ -472,9 +483,9 @@ impl Preview<'_> {
         let xa = x0 + full.x_at(source_to_display(source, a, tab)) - self.indent_x;
         let xb = (x0 + full.x_at(source_to_display(source, b, tab)) - self.indent_x)
             .max(xa + self.code_metrics.advance);
-        let step = self.px(3.0).max(2.0);
+        let step = self.px(SQUIGGLE_STEP).max(2.0);
         let thick = (1.5 * self.scale).max(1.0);
-        let base = baseline + self.px(3.0);
+        let base = baseline + self.px(SQUIGGLE_DROP);
         let mut x = xa;
         let mut up = false;
         while x < xb {
@@ -519,7 +530,9 @@ pub(super) fn paint_warning_marks(
             ((vtrack.min_x() + (vtrack.size.width - warn_w) / 2.0).round(), y),
             (warn_w, warn_h),
         );
-        marks.quad(Quad::filled(mark, palette.warning.with_alpha(0.85)).rounded(warn_h / 2.0));
+        marks.quad(
+            Quad::filled(mark, palette.warning.with_alpha(WARNING_INK)).rounded(warn_h / 2.0),
+        );
         out.push((y + warn_h / 2.0, d.start));
     }
 }
@@ -552,10 +565,11 @@ pub(super) fn paint_error_marks(
                 (mark.size.width + 2.0 * halo, mark.size.height + 2.0 * halo),
             );
             marks.quad(
-                Quad::filled(glow, palette.danger.with_alpha(0.2)).rounded(glow.size.height / 2.0),
+                Quad::filled(glow, palette.danger.with_alpha(ERROR_GLOW))
+                    .rounded(glow.size.height / 2.0),
             );
         }
-        marks.quad(Quad::filled(mark, palette.danger.with_alpha(0.9)).rounded(mark_h / 2.0));
+        marks.quad(Quad::filled(mark, palette.danger.with_alpha(ERROR_INK)).rounded(mark_h / 2.0));
         out.push((y + mark_h / 2.0, e.start));
     }
 }
@@ -579,7 +593,9 @@ pub(super) fn paint_occurrence_marks(
         }
         last_y = y;
         let mark = Rect::new((vtrack.min_x() + (2.0 * s).round(), y), (occ_w, occ_h));
-        marks.quad(Quad::filled(mark, palette.accent.with_alpha(0.75)).rounded(occ_h / 2.0));
+        marks.quad(
+            Quad::filled(mark, palette.accent.with_alpha(OCCURRENCE_INK)).rounded(occ_h / 2.0),
+        );
         out.push((y + occ_h / 2.0, m.start));
     }
 }
@@ -594,6 +610,55 @@ const CHIP_BORDER: f32 = 0.18;
 const CHIP_H: f32 = 22.0;
 const CHIP_RADIUS: f32 = 5.0;
 const CHIP_PAD: f32 = 6.0;
+/// An error's preview card (logical pixels): its inset, its icon, the line numbers' gutter,
+/// the header's gap after its icon, the room a chip takes besides its text, its width's
+/// limits and the room it keeps from the editor's sides, its header, below its code, the way
+/// it slides in, the code panel (its inset, its corners, its first line below the top, a line
+/// number's gap), the error's line (its bar's inset above and below, its width, its
+/// corners), the "!" in the header; the panel's ground (of the text's color) and the error
+/// line's (of the danger's).
+const PREVIEW_PAD: f32 = 14.0;
+const PREVIEW_ICON: f32 = 18.0;
+const PREVIEW_GUTTER: f32 = 40.0;
+const HEADER_GAP: f32 = 10.0;
+const PREVIEW_CHIP_ROOM: f32 = 18.0;
+const PREVIEW_MIN_W: f32 = 320.0;
+const PREVIEW_MAX_W: f32 = 620.0;
+const PREVIEW_MARGIN: f32 = 60.0;
+const PREVIEW_HEADER_H: f32 = 42.0;
+const PREVIEW_FOOT: f32 = 14.0;
+const PREVIEW_SLIDE: f32 = 10.0;
+const CODE_INSET: f32 = 6.0;
+const CODE_RADIUS: f32 = 8.0;
+const CODE_TOP: f32 = 7.0;
+const NUMBER_GAP: f32 = 14.0;
+const LINE_BAR_INSET: f32 = 3.0;
+const LINE_BAR_W: f32 = 2.5;
+const LINE_BAR_RADIUS: f32 = 1.25;
+const HEADER_BANG: f32 = 11.0;
+const CODE_FILL: f32 = 0.028;
+const ERROR_LINE_FILL: f32 = 0.06;
+/// The card's corners and its arrow's height (logical pixels).
+const CARD_RADIUS: f32 = 12.0;
+const ARROW_H: f32 = 7.0;
+/// An error's tooltip (logical pixels): its icon, its height, its lead, the room a chip takes
+/// besides its text, its end, below the pointer, its "!".
+const TIP_ICON: f32 = 16.0;
+const TIP_H: f32 = 34.0;
+const TIP_LEAD: f32 = 12.0;
+const TIP_CHIP_ROOM: f32 = 20.0;
+const TIP_END: f32 = 14.0;
+const TIP_BELOW: f32 = 20.0;
+const TIP_BANG: f32 = 10.0;
+/// A squiggle under an error (logical pixels): its wave's step, below the baseline.
+const SQUIGGLE_STEP: f32 = 3.0;
+const SQUIGGLE_DROP: f32 = 3.0;
+/// The marks in the scrollbar's lane: a warning's, an error's (and its glow), an
+/// occurrence's (of their colors).
+const WARNING_INK: f32 = 0.85;
+const ERROR_INK: f32 = 0.9;
+const ERROR_GLOW: f32 = 0.2;
+const OCCURRENCE_INK: f32 = 0.75;
 
 /// An error's mark: "!" in `font` on a round tint of `tone`, `side` logical pixels across.
 fn error_mark<'f>(font: &'f Font, tone: Rgba, side: f32) -> crate::ds::Badge<'f> {

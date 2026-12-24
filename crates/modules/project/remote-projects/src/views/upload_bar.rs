@@ -24,6 +24,10 @@ use ui_kit::{draw_icon, draw_text};
 
 use crate::outgoing::Why;
 
+/// The upload bar's ground (of its state's color), its state's icon (logical pixels).
+const BAR_TINT: f32 = 0.07;
+const ICON: f32 = 14.0;
+
 /// The bars' provider: one for each file of a remote project (shown only when it waits).
 #[derive(Debug, Default)]
 pub(crate) struct UploadBarProvider;
@@ -176,7 +180,7 @@ impl EditorToolbar for UploadBar {
         let layer = scene.push_layer(Some(b));
         let warn = matches!(why, Why::Conflict | Why::Waiting(_));
         let tint = if warn { p.warning } else { p.accent };
-        layer.quad(Quad::filled(b, tint.with_alpha(0.07)));
+        layer.quad(Quad::filled(b, tint.with_alpha(BAR_TINT)));
         ds::Divider::across((b.min_x(), b.max_x()), b.max_y() - ds.line()).paint((layer, &ds));
         let mid = (b.min_y() + b.size.height / 2.0).round();
         // The buttons, from the right: Upload (the main one), Compare.
@@ -208,7 +212,7 @@ impl EditorToolbar for UploadBar {
         }
         // The icon and why, cut to what's left.
         let mut x = b.min_x() + px(space::MD);
-        let s = px(14.0);
+        let s = px(ICON);
         let icon = if warn { "alert" } else { "upload" };
         if let Some(id) = icons.id(icon) {
             draw_icon(

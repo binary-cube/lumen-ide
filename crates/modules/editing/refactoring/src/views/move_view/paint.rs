@@ -6,6 +6,15 @@ use ui_components::ds::ScenePen;
 use ui_components::ds::space;
 use ui_components::ds::type_scale;
 
+use crate::views::page::{
+    FIELD_ROW_H, FOOTER_H, HEAD_H, HEAD_MID, NARROW_W, NOTE_H, NOTE_ROOM, PAGE_MARGINS, PAGE_TOP,
+};
+
+/// A field's label above it and the room it takes; after the notes (logical pixels).
+const LABEL_H: f32 = 18.0;
+const LABEL_ROOM: f32 = 22.0;
+const NOTES_END: f32 = 28.0;
+
 impl MoveView {
     /// Draws the view (its [`Viewer::paint`]).
     pub(super) fn paint_view(&mut self, ctx: ViewerPaint<'_>) {
@@ -22,11 +31,11 @@ impl MoveView {
         let b = ctx.bounds;
         let layer = ctx.scene.push_layer(Some(b));
         layer.quad(Quad::filled(b, p.editor_background).rounded(px(radius::CARD)));
-        let footer_h = px(40.0);
+        let footer_h = px(FOOTER_H);
         // The page above the keys, scrolled when the group is short.
-        let (page_area, y0) = self.page.begin(b, footer_h, px(28.0));
+        let (page_area, y0) = self.page.begin(b, footer_h, px(PAGE_TOP));
         let layer = ctx.scene.push_layer(Some(page_area));
-        let width = px(860.0).min(b.size.width - px(48.0));
+        let width = px(NARROW_W).min(b.size.width - px(PAGE_MARGINS));
         let x0 = (b.min_x() + (b.size.width - width) / 2.0).round();
         let mut y = y0;
         let pen = &mut Pen { layer, text: ctx.text, icons: ctx.icons, ds: &ds };
@@ -65,11 +74,11 @@ impl MoveView {
         let moved =
             self.context.as_ref().map(|c| self.relative(&c.target.from)).unwrap_or_default();
         let bx = x0 + title.width + px(space::MD);
-        ds::Badge::new(&moved).tone(Tone::Accent).paint(&mut pen.lend(), bx, y + px(14.0));
+        ds::Badge::new(&moved).tone(Tone::Accent).paint(&mut pen.lend(), bx, y + px(HEAD_MID));
         let hovered = self.hover == Some(Hit::Close);
-        let cap = ds::keycap(&mut pen.lend(), ("esc", hovered), (x0 + width, y + px(14.0)));
+        let cap = ds::keycap(&mut pen.lend(), ("esc", hovered), (x0 + width, y + px(HEAD_MID)));
         self.hits.push((cap, Hit::Close));
-        y += px(48.0);
+        y += px(HEAD_H);
 
         y
     }
@@ -90,9 +99,9 @@ impl MoveView {
         let shaped = pen.text.shape_line(&label, &small);
         draw_text(
             pen.layer,
-            (&shaped, (x0, ds::optical_baseline(y, px(18.0), &small)), p.text_muted),
+            (&shaped, (x0, ds::optical_baseline(y, px(LABEL_H), &small)), p.text_muted),
         );
-        y += px(22.0);
+        y += px(LABEL_ROOM);
         let problem = self.problem();
         let button_w = ds::primary_width(pen.text, ds, &[&t("refactor.move_apply")]);
         let field = Rect::new((x0, y), (width - button_w - px(space::MD), px(ds::BUTTON_H)));
@@ -116,7 +125,7 @@ impl MoveView {
             (self.can_apply(), hovered),
         );
         self.hits.push((button, Hit::Apply));
-        y += px(46.0);
+        y += px(FIELD_ROW_H);
 
         y
     }
@@ -139,8 +148,8 @@ impl MoveView {
         };
         let note = ds::ellipsize(pen.text, (&note, &small), width);
         let shaped = pen.text.shape_line(&note, &small);
-        draw_text(pen.layer, (&shaped, (x0, ds::optical_baseline(y, px(20.0), &small)), color));
-        y += px(22.0);
+        draw_text(pen.layer, (&shaped, (x0, ds::optical_baseline(y, px(NOTE_H), &small)), color));
+        y += px(NOTE_ROOM);
         let summary = match self.shown.model().plan.get() {
             Some(plan) if plan.files.is_empty() => t("refactor.move_only"),
             plan => PlanList::summary(plan.as_ref()),
@@ -148,9 +157,9 @@ impl MoveView {
         let shaped = pen.text.shape_line(&summary, &small);
         draw_text(
             pen.layer,
-            (&shaped, (x0, ds::optical_baseline(y, px(20.0), &small)), p.text_muted),
+            (&shaped, (x0, ds::optical_baseline(y, px(NOTE_H), &small)), p.text_muted),
         );
-        y += px(28.0);
+        y += px(NOTES_END);
 
         y
     }

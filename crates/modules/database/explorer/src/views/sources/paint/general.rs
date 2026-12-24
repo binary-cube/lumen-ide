@@ -5,6 +5,18 @@ use super::*;
 use ui_components::ds::space;
 use ui_components::ds::type_scale;
 
+/// The general page (logical pixels): the color's row below the header's group, the
+/// swatches' row (its middle, its height), after the folder, the password's policy field at
+/// most this wide, the password's "show" button (from the field's end, its inset, its width).
+const HEADER_COLOR_DOWN: f32 = 18.0;
+const SWATCH_MID: f32 = 14.0;
+const SWATCHES_H: f32 = 28.0;
+const FOLDER_FOOT: f32 = 30.0;
+const POLICY_W: f32 = 230.0;
+const EYE_RIGHT: f32 = 32.0;
+const EYE_INSET: f32 = 3.0;
+const EYE_W: f32 = 28.0;
+
 impl SourcesView {
     fn header_tabs(&mut self, pen: &mut Pen<'_, '_>, (x, mid): (f32, f32)) {
         let Some(tab) = self.editor.as_ref().map(|e| e.tab) else { return };
@@ -40,17 +52,17 @@ impl SourcesView {
         );
         self.input(
             pen,
-            (Field::Name, Rect::new((r.min_x(), r.min_y() + px(22.0)), (half, px(FIELD_H)))),
+            (Field::Name, Rect::new((r.min_x(), r.min_y() + px(FIELD_TOP)), (half, px(FIELD_H)))),
             "",
         );
         let cx = r.min_x() + half + px(space::LG);
         self.label(pen, ((cx, r.min_y()), half), (&t("datasources.field_comment"), None));
         self.input(
             pen,
-            (Field::Comment, Rect::new((cx, r.min_y() + px(22.0)), (half, px(FIELD_H)))),
+            (Field::Comment, Rect::new((cx, r.min_y() + px(FIELD_TOP)), (half, px(FIELD_H)))),
             &t("datasources.comment_hint"),
         );
-        let mid = r.min_y() + px(GROUP_H) + px(18.0);
+        let mid = r.min_y() + px(GROUP_H) + px(HEADER_COLOR_DOWN);
         self.header_tabs(pen, (r.min_x(), mid));
         // Its driver, at the tabs' end.
         let Some(editor) = &self.editor else { return };
@@ -65,7 +77,10 @@ impl SourcesView {
             pen.layer,
             (
                 &shaped,
-                (r.max_x() - shaped.width, ds::optical_baseline(mid - px(10.0), px(20.0), &font)),
+                (
+                    r.max_x() - shaped.width,
+                    ds::optical_baseline(mid - px(TEXT_H / 2.0), px(TEXT_H), &font),
+                ),
                 ds.palette.text_muted,
             ),
         );
@@ -93,11 +108,11 @@ impl SourcesView {
         let px = |v: f32| ds.px(v);
         let Some(editor) = &self.editor else { return };
         let problem = editor.field_problem(&field.id).map(|e| field_error_text(&e));
-        let r = Rect::new((x, y + px(22.0)), (w, px(FIELD_H)));
+        let r = Rect::new((x, y + px(FIELD_TOP)), (w, px(FIELD_H)));
         match &field.kind {
             FieldKind::Flag => {
                 let on = editor.choice_of(field) == "true";
-                let mid = y + px(22.0) + px(FIELD_H) / 2.0;
+                let mid = y + px(FIELD_TOP) + px(FIELD_H) / 2.0;
                 let state = if on { Check::On } else { Check::Off };
                 let check = ds::checkbox(
                     &mut Pen { layer: pen.layer, text: pen.text, icons: pen.icons, ds },
@@ -111,14 +126,14 @@ impl SourcesView {
                     pen.layer,
                     (
                         &shaped,
-                        (lx, ds::optical_baseline(mid - px(10.0), px(20.0), &font)),
+                        (lx, ds::optical_baseline(mid - px(TEXT_H / 2.0), px(TEXT_H), &font)),
                         ds.palette.text,
                     ),
                 );
                 self.hits.push((
                     Rect::new(
                         (x - px(space::XS), mid - px(space::MD)),
-                        (lx + shaped.width - x + px(space::SM), px(24.0)),
+                        (lx + shaped.width - x + px(space::SM), px(CHECK_HIT_H)),
                     ),
                     Hit::Flag(field.id.clone()),
                 ));
@@ -158,7 +173,7 @@ impl SourcesView {
         if editor.current().is_none() {
             return;
         }
-        *y += px(4.0);
+        *y += px(space::XS);
         let mut fields = editor.fields_in(FieldTab::General);
         // A user and the database side by side (the database moved up beside it).
         if let (Some(u), Some(d)) = (
@@ -181,7 +196,7 @@ impl SourcesView {
             }
             // A host and its port side by side.
             if field.id == "host" && fields.get(i + 1).is_some_and(|f| f.id == "port") {
-                let port_w = px(120.0);
+                let port_w = px(PORT_W);
                 self.spec_field(pen, field, ((x, *y), w - port_w - px(space::MD)));
                 self.spec_field(pen, &fields[i + 1].clone(), ((x + w - port_w, *y), port_w));
                 *y += px(GROUP_H);
@@ -208,7 +223,7 @@ impl SourcesView {
         if spec.url.is_some() {
             let error = self.editor.as_ref().and_then(|e| e.url_error.as_ref()).map(url_error_text);
             self.label(pen, ((x, *y), w), (&t("datasources.field_url"), error.as_deref()));
-            self.input(pen, (Field::Url, Rect::new((x, *y + px(22.0)), (w, px(FIELD_H)))), "");
+            self.input(pen, (Field::Url, Rect::new((x, *y + px(FIELD_TOP)), (w, px(FIELD_H)))), "");
             *y += px(GROUP_H);
         }
         self.paint_source_color(pen, (x, w), y);
@@ -227,7 +242,7 @@ impl SourcesView {
         };
         self.label(pen, ((x, *y), w), (&t("datasources.field_color"), None));
         let mut sx = x;
-        let mid = *y + px(22.0) + px(14.0);
+        let mid = *y + px(FIELD_TOP) + px(SWATCH_MID);
         let chip = self.inherit_chip(
             pen,
             (sx, mid),
@@ -236,7 +251,7 @@ impl SourcesView {
         self.hits.push((chip, Hit::SourceColor(None)));
         sx = chip.max_x() + px(space::MD);
         self.swatches(pen, (sx, mid), (own, false));
-        *y += px(22.0 + 28.0 + 8.0);
+        *y += px(FIELD_TOP + SWATCHES_H + space::SM);
         *y += self.note(pen, ((x, *y), w), &t("datasources.color_note")) + px(space::MD);
     }
 
@@ -252,7 +267,11 @@ impl SourcesView {
         let error = no_name.then(|| t("datasources.error_required"));
         let half = ((w - px(space::LG)) / 2.0).floor();
         self.label(pen, ((x, y), half), (&t("datasources.folder_name"), error.as_deref()));
-        self.input(pen, (Field::FolderName, Rect::new((x, y + px(22.0)), (half, px(FIELD_H)))), "");
+        self.input(
+            pen,
+            (Field::FolderName, Rect::new((x, y + px(FIELD_TOP)), (half, px(FIELD_H)))),
+            "",
+        );
         let font = ds.ui_font(type_scale::SECONDARY);
         let detail = tr!("datasources.folder_count", count = count);
         let shaped = pen.text.shape_line(&detail, &font);
@@ -260,13 +279,16 @@ impl SourcesView {
             pen.layer,
             (
                 &shaped,
-                (x + half + px(space::LG), ds::optical_baseline(y + px(22.0), px(FIELD_H), &font)),
+                (
+                    x + half + px(space::LG),
+                    ds::optical_baseline(y + px(FIELD_TOP), px(FIELD_H), &font),
+                ),
                 ds.palette.text_muted,
             ),
         );
         let mut y = y + px(GROUP_H);
         self.label(pen, ((x, y), w), (&t("datasources.field_color"), None));
-        let mid = y + px(22.0) + px(14.0);
+        let mid = y + px(FIELD_TOP) + px(SWATCH_MID);
         let key = if inherited.is_some() {
             "datasources.color_inherit"
         } else {
@@ -275,7 +297,7 @@ impl SourcesView {
         let chip = self.inherit_chip(pen, (x, mid), (key, (inherited, folder.color.is_none())));
         self.hits.push((chip, Hit::FolderColor(None)));
         self.swatches(pen, (chip.max_x() + px(space::MD), mid), (folder.color, true));
-        y += px(22.0 + 28.0 + 16.0);
+        y += px(FIELD_TOP + SWATCHES_H + space::LG);
         // Production: every source in it (and its subfolders) is too.
         let parent =
             folder.parent.filter(|p| self.editor.as_ref().is_some_and(|e| e.folder_production(*p)));
@@ -285,7 +307,7 @@ impl SourcesView {
             (x, y),
             (&t("datasources.folder_production"), (on, parent.is_none()), Hit::FolderProduction),
         );
-        y += px(30.0);
+        y += px(FOLDER_FOOT);
         let note = if parent.is_some() {
             t("datasources.folder_production_inherited")
         } else {
@@ -311,7 +333,7 @@ impl SourcesView {
         );
         let placeholder =
             if stored && keeps { t("datasources.password_saved") } else { String::new() };
-        let policy_w = px(230.0).min(w * 0.42);
+        let policy_w = px(POLICY_W).min(w * 0.42);
         let pw = w - policy_w - px(space::MD);
         self.label(pen, ((x, y), pw), (&t("datasources.field_password"), None));
         self.label(
@@ -325,11 +347,11 @@ impl SourcesView {
         {
             e.password.set_masked(!revealed);
         }
-        let r = Rect::new((x, y + px(22.0)), (pw, px(FIELD_H)));
+        let r = Rect::new((x, y + px(FIELD_TOP)), (pw, px(FIELD_H)));
         self.input(pen, (Field::Password, r), &placeholder);
         let eye = Rect::new(
-            (r.max_x() - px(32.0), r.min_y() + px(3.0)),
-            (px(28.0), r.size.height - px(6.0)),
+            (r.max_x() - px(EYE_RIGHT), r.min_y() + px(EYE_INSET)),
+            (px(EYE_W), r.size.height - px(EYE_INSET * 2.0)),
         );
         let spec = ButtonSpec::new(ButtonKind::Ghost)
             .icon(if revealed { "eye-off" } else { "eye" })
@@ -340,7 +362,7 @@ impl SourcesView {
             eye,
             t(if revealed { "datasources.password_hide" } else { "datasources.password_show" }),
         ));
-        let d = Rect::new((x + pw + px(space::MD), y + px(22.0)), (policy_w, px(FIELD_H)));
+        let d = Rect::new((x + pw + px(space::MD), y + px(FIELD_TOP)), (policy_w, px(FIELD_H)));
         self.dropdown(pen, (Choice::Policy, d), &t(policy_key(policy)));
     }
 }

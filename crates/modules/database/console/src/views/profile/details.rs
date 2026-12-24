@@ -50,6 +50,15 @@ const ROW_H: f32 = 22.0;
 const LINE_HOVER: f32 = 0.05;
 const PROBLEM_HOVER: f32 = 0.08;
 const LINE_RADIUS: f32 = 4.0;
+/// The details (logical pixels): a lit row's lead before its text, a compared cell's end, a
+/// problem's icon and its text's start, a section's head (its text below the top, its count
+/// nudged down).
+const LIT_LEAD: f32 = 6.0;
+const CELL_END: f32 = 6.0;
+const PROBLEM_ICON: f32 = 13.0;
+const PROBLEM_TEXT_X: f32 = 20.0;
+const HEAD_TOP: f32 = 6.0;
+const HEAD_COUNT_NUDGE: f32 = 3.0;
 
 impl DetailsList {
     pub fn hit(&self, p: kernel::Point) -> Option<DetailHit> {
@@ -116,7 +125,7 @@ impl DetailsList {
         self.content = Self::height_of(sections, scale);
         self.scroll = self.scroll.clamp(0.0, (self.content - area.size.height).max(0.0));
         let layer = scene.push_layer(Some(area));
-        let pad = px(12.0);
+        let pad = px(space::MD);
         let (x0, x1) = (area.min_x() + pad, area.max_x() - pad);
         let label_w = ((x1 - x0) * 0.42).round();
         let mut y = area.min_y() - self.scroll;
@@ -200,7 +209,8 @@ fn paint_value(
     let px = |v: f32| pen.ds.px(v);
     let font = pen.ds.ui_font(type_scale::SECONDARY);
     let code = pen.ds.code_font(-1.5);
-    let lit = Rect::new((x0 - px(6.0), row.min_y()), (x1 - x0 + px(space::MD), row.size.height));
+    let lit =
+        Rect::new((x0 - px(LIT_LEAD), row.min_y()), (x1 - x0 + px(space::MD), row.size.height));
     ds::RowHighlight::new(false, hovered && !value.is_empty())
         .hover(ds::HoverFill::Faint(LINE_HOVER))
         .radius(LINE_RADIUS)
@@ -251,7 +261,7 @@ fn paint_compare(
     let shaped = pen.text.shape_line(label, f);
     draw_text(pen.layer, (&shaped, (x0.round(), base), p.text_muted));
     for (i, v) in [estimated, actual].into_iter().enumerate() {
-        let shown = ds::ellipsize(pen.text, (v, f), col - px(6.0));
+        let shown = ds::ellipsize(pen.text, (v, f), col - px(CELL_END));
         let shaped = pen.text.shape_line(&shown, f);
         let right = x0 + label_w + col * (i as f32 + 1.0);
         draw_text(
@@ -277,14 +287,15 @@ fn paint_problem(
     let p = pen.ds.palette;
     let px = |v: f32| pen.ds.px(v);
     let font = pen.ds.ui_font(type_scale::SECONDARY);
-    let lit = Rect::new((x0 - px(6.0), row.min_y()), (x1 - x0 + px(space::MD), row.size.height));
+    let lit =
+        Rect::new((x0 - px(LIT_LEAD), row.min_y()), (x1 - x0 + px(space::MD), row.size.height));
     let tint = l.color(p).with_alpha(PROBLEM_HOVER);
     ds::RowHighlight::new(false, hovered)
         .hover(ds::HoverFill::Color(tint))
         .radius(LINE_RADIUS)
         .paint(pen.layer, pen.ds, lit);
     if let Some(id) = pen.icons.id(l.icon()) {
-        let s = px(13.0);
+        let s = px(PROBLEM_ICON);
         draw_icon(
             (pen.layer, pen.icons),
             (
@@ -297,9 +308,9 @@ fn paint_problem(
             ),
         );
     }
-    let shown = ds::ellipsize(pen.text, (title, &font), x1 - x0 - px(20.0));
+    let shown = ds::ellipsize(pen.text, (title, &font), x1 - x0 - px(PROBLEM_TEXT_X));
     let shaped = pen.text.shape_line(&shown, &font);
-    draw_text(pen.layer, (&shaped, ((x0 + px(20.0)).round(), base), p.text));
+    draw_text(pen.layer, (&shaped, ((x0 + px(PROBLEM_TEXT_X)).round(), base), p.text));
 }
 
 /// A section's head at `y`: its title in capitals, a line after it to the right.
@@ -323,13 +334,13 @@ fn paint_section_head(
         layer,
         (
             &shaped,
-            (x0.round(), ds::optical_baseline(y + px(6.0), px(HEAD_H) - px(6.0), &head)),
+            (x0.round(), ds::optical_baseline(y + px(HEAD_TOP), px(HEAD_H) - px(HEAD_TOP), &head)),
             p.text_muted,
         ),
     );
     ds::Divider::across(
         ((x0 + shaped.width + px(space::SM)).round(), x1),
-        (y + px(HEAD_H) / 2.0 + px(3.0)).round(),
+        (y + px(HEAD_H) / 2.0 + px(HEAD_COUNT_NUDGE)).round(),
     )
     .paint((layer, ds));
 }

@@ -20,34 +20,42 @@ impl CommitView {
             ds::Badge::new(branch).tone(Tone::Accent).paint(
                 pen,
                 x0 + title.width + px(space::MD),
-                y + px(14.0),
+                y + px(HEAD_MID),
             );
         }
         let refresh = pen.text.shape_line(&t("git.refresh"), small);
         let rx = x0 + width - refresh.width;
-        let size = px(14.0);
+        let size = px(LINK_ICON);
         if let Some(id) = icons.id("refresh") {
-            let at = Rect::new((rx - px(6.0) - size, y + (px(28.0) - size) / 2.0), (size, size));
+            let at = Rect::new(
+                (rx - px(LINK_ICON_GAP) - size, y + (px(LINK_H) - size) / 2.0),
+                (size, size),
+            );
             ui_kit::draw_icon((pen.layer, icons), (id, at, p.accent));
         }
-        let room = refresh.width + px(18.0) + size;
-        let refresh_rect = Rect::new((rx - px(space::MD) - size, y), (room, px(28.0)));
-        draw_text(pen.layer, (&refresh, (rx, ds::optical_baseline(y, px(28.0), small)), p.accent));
+        let room = refresh.width + px(LINK_ROOM) + size;
+        let refresh_rect = Rect::new((rx - px(space::MD) - size, y), (room, px(LINK_H)));
+        draw_text(
+            pen.layer,
+            (&refresh, (rx, ds::optical_baseline(y, px(LINK_H), small)), p.accent),
+        );
         self.hits.push((refresh_rect, Hit::Refresh));
         // Stash…, before it (while there's something to put aside).
         if !self.files().is_empty() {
             let stash = pen.text.shape_line(&t("git.stash_link"), small);
-            let sx = refresh_rect.min_x() - px(14.0) - stash.width;
+            let sx = refresh_rect.min_x() - px(LINK_GAP) - stash.width;
             if let Some(id) = icons.id("archive-down") {
-                let at =
-                    Rect::new((sx - px(6.0) - size, y + (px(28.0) - size) / 2.0), (size, size));
+                let at = Rect::new(
+                    (sx - px(LINK_ICON_GAP) - size, y + (px(LINK_H) - size) / 2.0),
+                    (size, size),
+                );
                 ui_kit::draw_icon((pen.layer, icons), (id, at, p.accent));
             }
-            let room = stash.width + px(18.0) + size;
-            let stash_rect = Rect::new((sx - px(space::MD) - size, y), (room, px(28.0)));
+            let room = stash.width + px(LINK_ROOM) + size;
+            let stash_rect = Rect::new((sx - px(space::MD) - size, y), (room, px(LINK_H)));
             draw_text(
                 pen.layer,
-                (&stash, (sx, ds::optical_baseline(y, px(28.0), small)), p.accent),
+                (&stash, (sx, ds::optical_baseline(y, px(LINK_H), small)), p.accent),
             );
             self.hits.push((stash_rect, Hit::Stash));
         }
@@ -67,8 +75,11 @@ impl CommitView {
         let count = self.file_lists.rows[which].len();
         let layer = pen.scene.push_layer(Some(card));
         let name = if staged { t("git.staged_files") } else { t("git.unstaged_files") };
-        let body =
-            paint_card(&mut Pen { layer, text: pen.text, icons, ds }, card, (&name, px(36.0)));
+        let body = paint_card(
+            &mut Pen { layer, text: pen.text, icons, ds },
+            card,
+            (&name, px(SECTION_TITLE_X)),
+        );
         // Its keys at its bottom, when there's room for rows above them.
         let foot_h = px(LIST_KEYS_H);
         let foot = (body.size.height >= foot_h * 3.0)
@@ -89,7 +100,7 @@ impl CommitView {
             .tone(if count == 0 { Tone::Neutral } else { Tone::Accent })
             .paint_right(
                 &mut Pen { layer, text: pen.text, icons, ds },
-                card.max_x() - px(10.0),
+                card.max_x() - px(SECTION_END_PAD),
                 card.min_y() + px(CARD_HEAD) / 2.0,
             );
         if count > 0 {
@@ -171,8 +182,8 @@ impl CommitView {
         let field_w =
             if column { footer.size.width } else { footer.size.width - button_w - px(space::MD) };
         // Too short for the message and what's under it: nothing, rather than out of the view.
-        let field_h = footer.size.height - px(36.0) - below;
-        if field_h < px(32.0) {
+        let field_h = footer.size.height - px(MESSAGE_CHROME) - below;
+        if field_h < px(MESSAGE_LEAST) {
             return;
         }
         let field = Rect::new((x0, fy), (field_w, field_h));
@@ -210,7 +221,7 @@ impl CommitView {
                         button.min_x(),
                         ds::optical_baseline(
                             button.max_y() + px(space::XS),
-                            px(18.0),
+                            px(HINT_H),
                             &ds.ui_font(type_scale::SMALL),
                         ),
                     ),
@@ -222,9 +233,12 @@ impl CommitView {
         // column, beside the button.
         let row = if column {
             let w = (button.min_x() - x0 - px(space::SM)).max(0.0);
-            Rect::new((x0, button.min_y() + (button.size.height - px(28.0)) / 2.0), (w, px(28.0)))
+            Rect::new(
+                (x0, button.min_y() + (button.size.height - px(AMEND_H)) / 2.0),
+                (w, px(AMEND_H)),
+            )
         } else {
-            Rect::new((x0, field.max_y() + px(space::SM)), (field.size.width, px(28.0)))
+            Rect::new((x0, field.max_y() + px(space::SM)), (field.size.width, px(AMEND_H)))
         };
         self.paint_amend(&mut Pen { layer, text: pen.text, icons, ds }, (row, x0));
     }
@@ -238,7 +252,8 @@ impl CommitView {
         let mid = row.min_y() + row.size.height / 2.0;
         let amend = self.staging.model().amend.get().clone();
         let state = if amend.on { ds::Check::On } else { ds::Check::Off };
-        let check = ds::checkbox(&mut pen.lend(), (row.min_x() + px(2.0), mid), (state, true));
+        let check =
+            ds::checkbox(&mut pen.lend(), (row.min_x() + px(CHECK_NUDGE), mid), (state, true));
         let font = ds.ui_font(type_scale::FIELD);
         let label = pen.text.shape_line(&t("git.amend"), &font);
         let lx = check.max_x() + px(space::SM);
@@ -267,7 +282,10 @@ impl CommitView {
                 pen.layer,
                 (
                     &shaped,
-                    (x0, ds::optical_baseline(row.max_y() + px(space::XS), px(24.0), small)),
+                    (
+                        x0,
+                        ds::optical_baseline(row.max_y() + px(space::XS), px(AMEND_NOTE_H), small),
+                    ),
                     if *error { p.danger } else { p.vcs_added },
                 ),
             );
@@ -300,7 +318,7 @@ impl CommitView {
         let p = ds.palette;
         let px = |v: f32| ds.px(v);
         let layer = scene.push_layer(Some(area));
-        layer.quad(Quad::filled(area, p.text.with_alpha(0.025)).rounded(px(radius::MD)));
+        layer.quad(Quad::filled(area, p.text.with_alpha(PLACES_FILL)).rounded(px(radius::MD)));
         let field = Rect::new(
             (area.min_x() + px(space::SM), area.min_y() + px(space::SM)),
             ((area.size.width - px(space::LG)).max(0.0), px(PLACES_FILTER_H)),
@@ -326,7 +344,7 @@ impl CommitView {
             generation: self.place_generation,
         };
         let rows = Rect::new(
-            (area.min_x() + px(6.0), area.min_y()),
+            (area.min_x() + px(PLACES_INSET), area.min_y()),
             ((area.size.width - px(space::MD)).max(0.0), area.size.height),
         );
         let mut pen = ScenePen { scene, text, icons, ds };
@@ -403,3 +421,26 @@ pub(super) fn checkbox(
 
 /// The room around a list head's checkbox that answers its click (logical pixels).
 const CHECK_ROOM: f32 = 7.0;
+/// The header (logical pixels): the middle of what's on its line, a link's icon and the room
+/// after it, a link's height and its room besides its label, between links.
+const HEAD_MID: f32 = 14.0;
+const LINK_ICON: f32 = 14.0;
+const LINK_ICON_GAP: f32 = 6.0;
+const LINK_H: f32 = 28.0;
+const LINK_ROOM: f32 = 18.0;
+const LINK_GAP: f32 = 14.0;
+/// A section's card (logical pixels): its title after the chevron, its end's inset.
+const SECTION_TITLE_X: f32 = 36.0;
+const SECTION_END_PAD: f32 = 10.0;
+/// The message (logical pixels): the room its footer's other parts take, its field's least
+/// height, a hint's line under the button; "Amend": its row, its checkbox nudged right, its
+/// note's line.
+const MESSAGE_CHROME: f32 = 36.0;
+const MESSAGE_LEAST: f32 = 32.0;
+const HINT_H: f32 = 18.0;
+const AMEND_H: f32 = 28.0;
+const CHECK_NUDGE: f32 = 2.0;
+const AMEND_NOTE_H: f32 = 24.0;
+/// The places' box (logical pixels: its rows' inset; its ground of the text's color).
+const PLACES_INSET: f32 = 6.0;
+const PLACES_FILL: f32 = 0.025;

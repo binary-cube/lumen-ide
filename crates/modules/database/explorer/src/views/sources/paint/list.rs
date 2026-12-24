@@ -5,6 +5,12 @@ use super::*;
 use crate::views::sources::rows::{RowKey, SourceRows};
 use ui_components::ds::space;
 
+/// The sources' list (logical pixels): below its field, the room it leaves above the
+/// toolbar, a tool's place below the toolbar's top.
+const LIST_GAP: f32 = 10.0;
+const LIST_FOOT: f32 = 14.0;
+const TOOL_TOP: f32 = 6.0;
+
 impl SourcesView {
     /// The filter and the toolbar; the rows' area between them.
     pub(super) fn paint_list(&mut self, pen: &mut Pen<'_, '_>, r: Rect) -> Rect {
@@ -26,8 +32,8 @@ impl SourcesView {
         let toolbar =
             Rect::new((r.min_x(), r.max_y() - px(TOOLBAR_H)), (r.size.width, px(TOOLBAR_H)));
         let list = Rect::new(
-            (r.min_x(), field.max_y() + px(10.0)),
-            (r.size.width, toolbar.min_y() - field.max_y() - px(14.0)),
+            (r.min_x(), field.max_y() + px(LIST_GAP)),
+            (r.size.width, toolbar.min_y() - field.max_y() - px(LIST_FOOT)),
         );
         self.list_area = list;
         // The toolbar: add, remove, duplicate, move to the other list.
@@ -52,7 +58,7 @@ impl SourcesView {
         ];
         let size = px(button_size::LARGE);
         let mut x = r.min_x();
-        let mid = toolbar.min_y() + px(6.0) + size / 2.0;
+        let mid = toolbar.min_y() + px(TOOL_TOP) + size / 2.0;
         for (tool, icon, tip, enabled) in tools {
             let button = Rect::new((x, (mid - size / 2.0).round()), (size, size));
             let hovered = self.hover == Some(Hit::Tool(tool))

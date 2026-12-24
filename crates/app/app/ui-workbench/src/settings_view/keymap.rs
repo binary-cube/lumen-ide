@@ -4,6 +4,17 @@ use super::*;
 use crate::ds::space;
 use ui_components::ds::Pen;
 
+/// The keymap page (logical pixels): a row's middle below the top, a row's step, between
+/// choices; the flash over a part just changed (its corners, its border's width; its ground
+/// and border of the accent at their full).
+const ROW_MID: f32 = 34.0;
+const ROW_STEP: f32 = 48.0;
+const CHOICE_GAP: f32 = 10.0;
+const FLASH_RADIUS: f32 = 14.0;
+const FLASH_EDGE_W: f32 = 2.0;
+const FLASH_FILL: f32 = 0.07;
+const FLASH_EDGE: f32 = 0.8;
+
 impl SettingsView {
     /// Highlighting of the found setting (an accent-colored outline that fades out).
     /// The "Keymap" section: the keymap presets and the map of
@@ -23,7 +34,7 @@ impl SettingsView {
         );
         // The presets, wrapping onto more rows if needed.
         let mut x = x0;
-        let mut mid = y + px(34.0);
+        let mut mid = y + px(ROW_MID);
         for (id, name) in &model.keymaps {
             let hovered = self.hover == Some(SettingsAction::SelectKeymap(id.clone()));
             let mut r = ds::choice(
@@ -39,7 +50,7 @@ impl SettingsView {
             if r.max_x() > x0 + width && x > x0 {
                 // Doesn't fit: the next row (drawn again there).
                 x = x0;
-                mid += px(48.0);
+                mid += px(ROW_STEP);
                 r = ds::choice(
                     &mut Pen { layer, text, icons, ds: ctx },
                     ds::ChoiceSpec {
@@ -52,7 +63,7 @@ impl SettingsView {
                 );
             }
             self.keymap_chips.push((r, id.clone()));
-            x = r.max_x() + px(10.0);
+            x = r.max_x() + px(CHOICE_GAP);
         }
         let chips_bottom = self.keymap_chips.iter().map(|(r, _)| r.max_y()).fold(mid, f32::max);
         if let (Some(first), Some(last)) = (self.keymap_chips.first(), self.keymap_chips.last()) {
@@ -102,15 +113,18 @@ impl SettingsView {
         if value <= 0.01 {
             return;
         }
-        let pad = ctx.px(8.0);
+        let pad = ctx.px(space::SM);
         let rect = Rect::new(
             (r.min_x() - pad, r.min_y() - pad),
             (r.size.width + 2.0 * pad, r.size.height + 2.0 * pad),
         );
         layer.quad(
-            Quad::filled(rect, ctx.fade(ctx.palette.accent.with_alpha(0.07 * value)))
-                .rounded(ctx.px(14.0))
-                .bordered(ctx.px(2.0), ctx.fade(ctx.palette.accent.with_alpha(0.8 * value))),
+            Quad::filled(rect, ctx.fade(ctx.palette.accent.with_alpha(FLASH_FILL * value)))
+                .rounded(ctx.px(FLASH_RADIUS))
+                .bordered(
+                    ctx.px(FLASH_EDGE_W),
+                    ctx.fade(ctx.palette.accent.with_alpha(FLASH_EDGE * value)),
+                ),
         );
     }
 }

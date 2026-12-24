@@ -66,6 +66,47 @@ const SHARE_FILL: f32 = 0.22;
 const SHARE_PAD: f32 = 6.0;
 const CODE_H: f32 = 16.0;
 const BUTTONS_H: f32 = button_size::MEDIUM;
+/// A finding's card, as drawn and as its height is counted (logical pixels): above its title,
+/// below the title, before the step's line, before the fix's lines, before the SQL, above the
+/// buttons and below them (none: this little room), between buttons; its text's inset, its
+/// text's least room; a fix's icon and its place; a line's baseline nudged down; the SQL's
+/// block (its top inset, its text's inset).
+const CARD_TOP: f32 = 8.0;
+const TITLE_GAP: f32 = 2.0;
+const STEP_GAP: f32 = 3.0;
+const FIX_GAP: f32 = 4.0;
+const SQL_GAP: f32 = 8.0;
+const BUTTONS_GAP: f32 = 6.0;
+const CARD_FOOT: f32 = 10.0;
+const CARD_FOOT_BARE: f32 = 4.0;
+const BUTTON_GAP: f32 = 6.0;
+const CARD_PAD_X: f32 = 14.0;
+const INNER_LEAST: f32 = 40.0;
+const FIX_ICON: f32 = 12.0;
+const FIX_ICON_X: f32 = 17.0;
+const BASE_NUDGE: f32 = 2.0;
+const SQL_TOP: f32 = 6.0;
+const SQL_TEXT_X: f32 = 10.0;
+/// The list (logical pixels): the cards' least width, the room "ignored" takes at the foot, a
+/// severity's icon and its badge below the card's top; nothing found (its least height, its
+/// text's room).
+const CARDS_LEAST_W: f32 = 80.0;
+const IGNORED_FOOT: f32 = 30.0;
+const SEVERITY_ICON: f32 = 15.0;
+const BADGE_TOP: f32 = 3.0;
+const NOTHING_LEAST: f32 = 60.0;
+const NOTHING_TEXT_ROOM: f32 = 32.0;
+/// The tints: a reason's text (of the text's color), a fix (of the accent), a card chosen (of
+/// its color: its ground, its border), hovered and at rest (of the text's color), the SQL's
+/// block (its ground, its border).
+const WHY_INK: f32 = 0.86;
+const FIX_INK: f32 = 0.85;
+const CARD_ON_FILL: f32 = 0.10;
+const CARD_ON_EDGE: f32 = 0.9;
+const CARD_HOVER_FILL: f32 = 0.05;
+const CARD_FILL: f32 = 0.025;
+const SQL_FILL: f32 = 0.05;
+const SQL_EDGE: f32 = 0.6;
 
 /// The findings' list (see the module's doc).
 #[derive(Debug, Default)]
@@ -191,9 +232,9 @@ impl FindingsList {
         self.area = area;
         self.hits.clear();
         self.tips.clear();
-        let width = (area.size.width - px(PAD) * 2.0).max(px(80.0));
+        let width = (area.size.width - px(PAD) * 2.0).max(px(CARDS_LEAST_W));
         let cards = self.cards((text, &ds), (width, generation), (findings, report)).clone();
-        let footer = if ignored > 0 { px(30.0) } else { 0.0 };
+        let footer = if ignored > 0 { px(IGNORED_FOOT) } else { 0.0 };
         self.content = cards.height + footer + px(PAD);
         self.scroll = self.scroll.clamp(0.0, (self.content - area.size.height).max(0.0));
         let layer = scene.push_layer(Some(area));
@@ -214,7 +255,7 @@ impl FindingsList {
             let hovered = matches!(self.hover, Some(FindingHit::Card(i)) if i == card.finding);
             paint_card_frame((layer, &ds), r, (color, on, hovered));
             self.hits.push((r, FindingHit::Card(card.finding)));
-            let x = r.min_x() + px(14.0);
+            let x = r.min_x() + px(CARD_PAD_X);
             let right = r.max_x() - px(space::MD);
             let y = paint_card_head(
                 &mut Pen { layer, text, icons, ds: &ds },
@@ -279,23 +320,23 @@ impl FindingsList {
                 (
                     &shaped,
                     (tx.round(), ds::optical_baseline(y, px(LINE_H), &body)),
-                    p.text.with_alpha(0.86),
+                    p.text.with_alpha(WHY_INK),
                 ),
             );
             y += px(LINE_H);
         }
         if let Some(step) = &card.step {
-            y += px(3.0);
+            y += px(STEP_GAP);
             let hit = matches!(self.hover, Some(FindingHit::Step(i)) if i == card.finding);
             let label = ds::ellipsize(pen.text, (&format!("→ {step}"), &body), right - tx);
             let shaped = pen.text.shape_line(&label, &body);
-            let c = if hit { p.accent } else { p.accent.with_alpha(0.85) };
+            let c = if hit { p.accent } else { p.accent.with_alpha(FIX_INK) };
             draw_text(
                 pen.layer,
                 (&shaped, (tx.round(), ds::optical_baseline(y, px(LINE_H), &body)), c),
             );
             if hit {
-                let base = ds::optical_baseline(y, px(LINE_H), &body) + px(2.0);
+                let base = ds::optical_baseline(y, px(LINE_H), &body) + px(BASE_NUDGE);
                 pen.layer.quad(Quad::filled(
                     Rect::new((tx.round(), base), (shaped.width, pen.ds.line())),
                     c,
@@ -308,15 +349,15 @@ impl FindingsList {
             y += px(LINE_H);
         }
         if !card.fix.is_empty() {
-            y += px(4.0);
+            y += px(FIX_GAP);
             if let Some(id) = pen.icons.id("lightbulb") {
-                let s = px(12.0);
+                let s = px(FIX_ICON);
                 draw_icon(
                     (pen.layer, pen.icons),
                     (
                         id,
                         Rect::new(
-                            ((tx - px(17.0)).round(), (y + (px(LINE_H) - s) / 2.0).round()),
+                            ((tx - px(FIX_ICON_X)).round(), (y + (px(LINE_H) - s) / 2.0).round()),
                             (s, s),
                         ),
                         p.text_muted,
@@ -349,7 +390,7 @@ impl FindingsList {
     ) {
         let px = |v: f32| pen.ds.px(v);
         // The buttons: Copy, Insert into console (a suggestion's SQL); Ignore.
-        y += px(6.0);
+        y += px(BUTTONS_GAP);
         let mut bx = tx;
         let row = Rect::new((tx, y), (right - tx, px(BUTTONS_H)));
         if !card.sql.is_empty() {
@@ -373,7 +414,7 @@ impl FindingsList {
                 if enabled {
                     self.hits.push((r, hit));
                 }
-                bx = r.max_x() + px(6.0);
+                bx = r.max_x() + px(BUTTON_GAP);
             }
         }
         if !card.sql.is_empty() {
@@ -409,13 +450,13 @@ fn paint_card_frame(
     let p = ds.palette;
     let px = |v: f32| ds.px(v);
     let fill = if on {
-        color.with_alpha(0.10)
+        color.with_alpha(CARD_ON_FILL)
     } else if hovered {
-        p.text.with_alpha(0.05)
+        p.text.with_alpha(CARD_HOVER_FILL)
     } else {
-        p.text.with_alpha(0.025)
+        p.text.with_alpha(CARD_FILL)
     };
-    let border = if on { color.with_alpha(0.9) } else { p.border };
+    let border = if on { color.with_alpha(CARD_ON_EDGE) } else { p.border };
     layer.quad(Quad::filled(r, fill).rounded(px(radius::MD)).bordered(ds.line(), border));
     ds::side_mark((layer, ds), r, (color, ds::SideMark { left: 1.0, inset: 8.0 }));
 }
@@ -437,12 +478,12 @@ fn paint_nothing(pen: &mut Pen<'_, '_>, (area, footer): (Rect, f32), report: &Pr
     };
     let room = Rect::new(
         (area.min_x(), area.min_y()),
-        (area.size.width, (area.size.height - footer).max(px(60.0))),
+        (area.size.width, (area.size.height - footer).max(px(NOTHING_LEAST))),
     );
     let detail = ds::wrap(
         pen.text,
         (&detail, &pen.ds.ui_font(type_scale::SECONDARY)),
-        (area.size.width - px(32.0), 3),
+        (area.size.width - px(NOTHING_TEXT_ROOM), 3),
     )
     .join(" ");
     ds::empty_state(pen, room, (&title, Some(&detail)));
@@ -464,7 +505,7 @@ fn paint_card_head(
     // The icon and the title; the share it touches at the right.
     let icon = if f.is_problem() { lvl.icon() } else { "flame" };
     if let Some(id) = pen.icons.id(icon) {
-        let s = px(15.0);
+        let s = px(SEVERITY_ICON);
         draw_icon(
             (pen.layer, pen.icons),
             (id, Rect::new((x.round(), (y + (px(TITLE_H) - s) / 2.0).round()), (s, s)), color),
@@ -477,7 +518,7 @@ fn paint_card_head(
         .size(ds::BadgeSize::Small)
         .pad(SHARE_PAD)
         .font(&small)
-        .paint_right(pen, right, y + px(3.0) + px(ds::BadgeSize::Small.height()) / 2.0);
+        .paint_right(pen, right, y + px(BADGE_TOP) + px(ds::BadgeSize::Small.height()) / 2.0);
     let tx = x + px(TEXT_INDENT);
     let title = ds::ellipsize(
         pen.text,
@@ -489,7 +530,7 @@ fn paint_card_head(
         pen.layer,
         (&shaped, (tx.round(), ds::optical_baseline(y, px(TITLE_H), &title_font)), p.text),
     );
-    y += px(TITLE_H) + px(2.0);
+    y += px(TITLE_H) + px(TITLE_GAP);
     y
 }
 
@@ -502,16 +543,16 @@ fn paint_card_sql(
     let p = pen.ds.palette;
     let px = |v: f32| pen.ds.px(v);
     let code = pen.ds.code_font(-1.5);
-    y += px(8.0);
+    y += px(SQL_GAP);
     let h = px(CODE_H) * sql.len() as f32 + px(space::MD);
     let block = Rect::new((tx.round(), y.round()), ((right - tx).round(), h.round()));
     pen.layer.quad(
-        Quad::filled(block, p.text.with_alpha(0.05))
+        Quad::filled(block, p.text.with_alpha(SQL_FILL))
             .rounded(px(radius::SM))
-            .bordered(pen.ds.line(), p.border.with_alpha(0.6)),
+            .bordered(pen.ds.line(), p.border.with_alpha(SQL_EDGE)),
     );
     let metrics = pen.text.metrics(&code);
-    let mut ly = block.min_y() + px(6.0);
+    let mut ly = block.min_y() + px(SQL_TOP);
     for line in sql {
         ui_components::code_tokens::draw_code(
             pen.layer,
@@ -520,7 +561,7 @@ fn paint_card_sql(
                 source: line,
                 extension: "sql",
                 font: &code,
-                x: block.min_x() + px(10.0),
+                x: block.min_x() + px(SQL_TEXT_X),
                 baseline: ui_kit::centered_baseline(ly, px(CODE_H), &metrics),
                 palette: p,
                 max_x: block.max_x() - px(space::SM),
@@ -540,7 +581,7 @@ pub fn lay_out(
 ) -> Cards {
     let px = |v: f32| ds.px(v);
     let body = ds.ui_font(type_scale::SECONDARY);
-    let inner = (width - px(14.0) - px(22.0) - px(space::MD)).max(px(40.0));
+    let inner = (width - px(CARD_PAD_X) - px(TEXT_INDENT) - px(space::MD)).max(px(INNER_LEAST));
     let mut out = Cards::default();
     let mut y = 0.0;
     for (i, f) in findings.iter().enumerate() {
@@ -561,26 +602,27 @@ pub fn lay_out(
                 let code = ds.code_font(-1.5);
                 s.lines()
                     .flat_map(|line| {
-                        let wrapped = ds::wrap(text, (line, &code), (inner - px(20.0), 12));
+                        let wrapped =
+                            ds::wrap(text, (line, &code), (inner - px(SQL_TEXT_X * 2.0), 12));
                         if wrapped.is_empty() { vec![String::new()] } else { wrapped }
                     })
                     .collect()
             })
             .unwrap_or_default();
-        let mut h = px(8.0) + px(TITLE_H) + px(2.0) + px(LINE_H) * why.len() as f32;
+        let mut h = px(CARD_TOP) + px(TITLE_H) + px(TITLE_GAP) + px(LINE_H) * why.len() as f32;
         if step.is_some() {
-            h += px(3.0) + px(LINE_H);
+            h += px(STEP_GAP) + px(LINE_H);
         }
         if !fix.is_empty() {
-            h += px(4.0) + px(LINE_H) * fix.len() as f32;
+            h += px(FIX_GAP) + px(LINE_H) * fix.len() as f32;
         }
         if !sql.is_empty() {
-            h += px(8.0) + px(CODE_H) * sql.len() as f32 + px(space::MD);
+            h += px(SQL_GAP) + px(CODE_H) * sql.len() as f32 + px(space::MD);
         }
         h += if sql.is_empty() && !f.is_problem() {
-            px(4.0)
+            px(CARD_FOOT_BARE)
         } else {
-            px(6.0) + px(BUTTONS_H) + px(10.0)
+            px(BUTTONS_GAP) + px(BUTTONS_H) + px(CARD_FOOT)
         };
         out.cards.push(Card {
             finding: i,

@@ -9,6 +9,11 @@ use ui_components::picker::{PickerColumn, PickerEvent, PickerItem, TableRows};
 
 use super::*;
 
+/// "Write as" (logical pixels): its line, its step, the room after the account's choices.
+const WRITE_AS_LINE: f32 = 28.0;
+const WRITE_AS_STEP: f32 = 44.0;
+const CHOICES_FOOT: f32 = 20.0;
+
 /// One of the two lists: the owner's, the group's.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Account {
@@ -112,7 +117,7 @@ impl ConnectView {
         let ds = pen.ds;
         let (p, px) = (ds.palette, |v: f32| ds.px(v));
         let Column { x0, width } = column;
-        let gap = px(12.0);
+        let gap = px(PAIR_GAP);
         let half = ((width - gap) / 2.0).floor();
         let loading = self.model().server_accounts.get().is_none();
         let reading = t("remote.listing");
@@ -125,9 +130,9 @@ impl ConnectView {
             let title = pen.text.shape_line(&t(key), small);
             draw_text(
                 pen.layer,
-                (&title, (fx, ds::optical_baseline(y, px(18.0), small)), p.text_muted),
+                (&title, (fx, ds::optical_baseline(y, px(LABEL_H), small)), p.text_muted),
             );
-            let r = Rect::new((fx, y + px(22.0)), (half, px(34.0)));
+            let r = Rect::new((fx, y + px(FIELD_TOP)), (half, px(CHOICE_H)));
             let value = if choosing {
                 self.chosen(account).map(ToString::to_string)
             } else {
@@ -172,16 +177,19 @@ impl ConnectView {
         let px = |v: f32| ds.px(v);
         let small = &fonts.small;
         let label = text.shape_line(&t("remote.write_as"), small);
-        draw_text(layer, (&label, (x0, ds::optical_baseline(*y, px(18.0), small)), p.text_muted));
-        *y += px(26.0);
+        draw_text(
+            layer,
+            (&label, (x0, ds::optical_baseline(*y, px(LABEL_H), small)), p.text_muted),
+        );
+        *y += px(LABEL_ROOM);
         if !self.owners_changeable() {
             let note = ds::ellipsize(text, (&t("remote.write_as_ftp"), &fonts.ui), width);
             let shaped = text.shape_line(&note, &fonts.ui);
             draw_text(
                 layer,
-                (&shaped, (x0, ds::optical_baseline(*y, px(28.0), &fonts.ui)), p.text),
+                (&shaped, (x0, ds::optical_baseline(*y, px(WRITE_AS_LINE), &fonts.ui)), p.text),
             );
-            *y += px(44.0);
+            *y += px(WRITE_AS_STEP);
             return;
         }
         let selected = Self::kind_of(&self.form_choices().write_as);
@@ -202,9 +210,9 @@ impl ConnectView {
             self.hits.push((r, hit));
             x = r.max_x() + px(space::SM);
         }
-        *y += px(44.0);
+        *y += px(WRITE_AS_STEP);
         if selected == 0 {
-            *y += px(4.0);
+            *y += px(space::XS);
             return;
         }
         self.paint_account_choices(
@@ -212,6 +220,6 @@ impl ConnectView {
             (column, small),
             (*y, selected == 2),
         );
-        *y += px(22.0) + px(34.0) + px(20.0);
+        *y += px(FIELD_TOP) + px(CHOICE_H) + px(CHOICES_FOOT);
     }
 }

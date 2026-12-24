@@ -4,6 +4,19 @@ use super::*;
 use crate::ds::space;
 use ui_components::ds::type_scale;
 
+/// The drawer's lists (logical pixels): above their first row, below their last, the
+/// scrollbar's lane, an empty list's note below the top, a row's end inset, a submenu's
+/// chevron, the back button's icon and its place, how far a list slides while it appears.
+const LIST_TOP: f32 = 2.0;
+const LIST_FOOT: f32 = 6.0;
+const LANE_W: f32 = 10.0;
+const EMPTY_TOP: f32 = 10.0;
+const END_INSET: f32 = 10.0;
+const SUB_ICON: f32 = 13.0;
+const BACK_ICON: f32 = 14.0;
+const BACK_X: f32 = 2.0;
+const SLIDE: f32 = 4.0;
+
 impl MenuDrawer {
     /// The categories' panel: the filter on top, the categories (or the results) under it.
     pub(in crate::menu_drawer) fn paint_menus(
@@ -33,7 +46,10 @@ impl MenuDrawer {
         // The list's room, under the field.
         let room = Rect::new(
             (first.min_x(), field.max_y() + px(space::SM)),
-            (first.size.width, (first.max_y() - field.max_y() - px(space::SM) - px(6.0)).max(0.0)),
+            (
+                first.size.width,
+                (first.max_y() - field.max_y() - px(space::SM) - px(LIST_FOOT)).max(0.0),
+            ),
         );
         self.menus_room = room;
         self.menus_scroll.set_viewport(room.size.height);
@@ -49,15 +65,15 @@ impl MenuDrawer {
         // The scroll measured before the rows are placed (their heights are all the same).
         self.menus_scroll.measure(0.0, content);
         // Scrolling, the rows leave the scrollbar its lane.
-        let lane = if self.menus_scroll.overflows() { px(10.0) } else { 0.0 };
+        let lane = if self.menus_scroll.overflows() { px(LANE_W) } else { 0.0 };
         let row_w = first.size.width - px(space::LG) - lane;
         if self.reveal
             && let Some(i) = selected
         {
-            let top = self.menus_scroll.origin(room.min_y()) + px(2.0) + row_h * i as f32;
+            let top = self.menus_scroll.origin(room.min_y()) + px(LIST_TOP) + row_h * i as f32;
             self.menus_scroll.keep_visible(Rect::new((row_x, top), (row_w, row_h)), room);
         }
-        let origin = self.menus_scroll.origin(room.min_y()) + px(2.0);
+        let origin = self.menus_scroll.origin(room.min_y()) + px(LIST_TOP);
         let layer = scene.push_layer(Some(room));
         if filtering && count == 0 {
             let empty =
@@ -69,7 +85,7 @@ impl MenuDrawer {
                     (
                         (first.min_x() + (first.size.width - empty.width) / 2.0).round(),
                         ds::optical_baseline(
-                            room.min_y() + px(10.0),
+                            room.min_y() + px(EMPTY_TOP),
                             row_h,
                             &ctx.ui_font(type_scale::FIELD),
                         ),
@@ -119,10 +135,10 @@ impl MenuDrawer {
                     ),
                 );
                 if let Some(id) = icons.id("chevron-right") {
-                    let size = px(13.0);
+                    let size = px(SUB_ICON);
                     let at = Rect::new(
                         (
-                            (row.max_x() - px(10.0) - size).round(),
+                            (row.max_x() - px(END_INSET) - size).round(),
                             (top + (row_h - size) / 2.0).round(),
                         ),
                         (size, size),
@@ -173,7 +189,7 @@ impl MenuDrawer {
         let font = ctx.ui_font(type_scale::FIELD);
         let key_font = ctx.ui_font(type_scale::SECONDARY);
         let baseline = ds::optical_baseline(row.min_y(), row.size.height, &font);
-        let mut right = row.max_x() - px(10.0);
+        let mut right = row.max_x() - px(END_INSET);
         if let Some(key) = shortcut {
             let shaped = text.shape_line(&key, &key_font);
             let x = (right - shaped.width).round();
@@ -242,14 +258,17 @@ impl MenuDrawer {
         );
         let room = Rect::new(
             (second.min_x(), head.max_y() + px(space::SM)),
-            (second.size.width, (second.max_y() - head.max_y() - px(space::SM) - px(6.0)).max(0.0)),
+            (
+                second.size.width,
+                (second.max_y() - head.max_y() - px(space::SM) - px(LIST_FOOT)).max(0.0),
+            ),
         );
         self.items_room = room;
         self.items_scroll.set_viewport(room.size.height);
         let row_x = inner.min_x() + px(space::SM);
         let (tops, content) = row_tops(&menu.entries, ctx);
         self.items_scroll.measure(0.0, content);
-        let lane = if self.items_scroll.overflows() { px(10.0) } else { 0.0 };
+        let lane = if self.items_scroll.overflows() { px(LANE_W) } else { 0.0 };
         let row_w = inner.size.width - px(space::LG) - lane;
         let selected = self.nav.selected_item();
         if self.reveal
@@ -259,7 +278,7 @@ impl MenuDrawer {
             self.items_scroll.keep_visible(Rect::new((row_x, top), (row_w, px(ITEM_ROW))), room);
         }
         let origin = self.items_scroll.origin(room.min_y());
-        let lift = ((1.0 - fade) * px(4.0)).round();
+        let lift = ((1.0 - fade) * px(SLIDE)).round();
         let open = self.sub_last_shown.filter(|(sm, _)| *sm == m).map(|(_, i)| i);
         let in_sub = self.nav.focus() == NavFocus::Sub;
         let layer = scene.push_layer(Some(room));
@@ -337,8 +356,8 @@ impl MenuDrawer {
         let highest = inner.min_y() + pad + head_h + px(space::SM);
         let rows_top = match anchor {
             Some(row) if !self.narrow => {
-                let lowest = third.max_y() - px(6.0) - content;
-                (row.min_y() - px(2.0)).min(lowest).max(highest)
+                let lowest = third.max_y() - px(LIST_FOOT) - content;
+                (row.min_y() - px(LIST_TOP)).min(lowest).max(highest)
             }
             _ => highest,
         };
@@ -358,10 +377,10 @@ impl MenuDrawer {
                 .hover(ds::HoverFill::Faint(ROW_UNDER))
                 .paint(layer, ctx, self.sub_back);
             if let Some(id) = icons.id("chevron-left") {
-                let size = px(14.0);
+                let size = px(BACK_ICON);
                 let at = Rect::new(
                     (
-                        (head.min_x() + px(2.0)).round(),
+                        (head.min_x() + px(BACK_X)).round(),
                         (head.min_y() + (head_h - size) / 2.0).round(),
                     ),
                     (size, size),
@@ -380,13 +399,13 @@ impl MenuDrawer {
         }
         let room = Rect::new(
             (third.min_x(), rows_top),
-            (third.size.width, (third.max_y() - rows_top - px(6.0)).max(0.0)),
+            (third.size.width, (third.max_y() - rows_top - px(LIST_FOOT)).max(0.0)),
         );
         self.sub_room = room;
         self.sub_scroll.set_viewport(room.size.height);
         self.sub_scroll.measure(0.0, content);
         let row_x = inner.min_x() + px(space::SM);
-        let lane = if self.sub_scroll.overflows() { px(10.0) } else { 0.0 };
+        let lane = if self.sub_scroll.overflows() { px(LANE_W) } else { 0.0 };
         let row_w = inner.size.width - px(space::LG) - lane;
         let selected = self.nav.selected_sub_item();
         if self.reveal
@@ -396,7 +415,7 @@ impl MenuDrawer {
             self.sub_scroll.keep_visible(Rect::new((row_x, top), (row_w, px(ITEM_ROW))), room);
         }
         let origin = self.sub_scroll.origin(room.min_y());
-        let lift = ((1.0 - fade) * px(4.0)).round();
+        let lift = ((1.0 - fade) * px(SLIDE)).round();
         let layer = scene.push_layer(Some(room));
         for (j, entry) in entries.iter().enumerate() {
             let row = Rect::new((row_x, origin + tops[j] + lift), (row_w, px(ITEM_ROW)));

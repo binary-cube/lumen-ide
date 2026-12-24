@@ -7,6 +7,7 @@
 use std::sync::Arc;
 use ui_components::ds::Pen;
 use ui_components::ds::ScenePen;
+use ui_components::ds::space;
 
 use reactive::{Handoff, Seen, Store};
 
@@ -404,7 +405,7 @@ impl ResultPane for ChartPane {
             (bounds.size.width - panel_w, bounds.size.height),
         );
         let bar = Rect::new((left.min_x(), left.min_y()), (left.size.width, px(panel::BAR_H)));
-        let pad = px(12.0);
+        let pad = px(space::MD);
         self.chart_area = Rect::new(
             (left.min_x() + pad, bar.max_y() + pad),
             (

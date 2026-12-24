@@ -7,6 +7,37 @@ use ui_components::ds::Pen;
 use ui_components::ds::space;
 use ui_components::ds::type_scale;
 
+/// The zoom's controls (logical pixels): their height, a button's side, the percent's room
+/// besides its text, what else they take, their inset, the divider (its place, its inset
+/// above and below), a button's inset in the bar.
+const CONTROLS_H: f32 = 30.0;
+const CONTROL_BUTTON: f32 = 28.0;
+const PCT_ROOM: f32 = 14.0;
+const CONTROLS_EXTRA: f32 = 10.0;
+const CONTROLS_INSET: f32 = 3.0;
+const DIVIDER_X: f32 = 2.0;
+const DIVIDER_INSET: f32 = 7.0;
+const BUTTON_INSET: f32 = 2.0;
+/// The legend (logical pixels): a sample's width, the heat's ramp and its height, what else
+/// it takes, kept clear of the controls, its height, above the bottom, its inset, between
+/// items; the rows' bars (their step, their width), a hot line's thickness; its ground (of the
+/// editor's).
+const SAMPLE_W: f32 = 26.0;
+const RAMP_W: f32 = 44.0;
+const RAMP_H: f32 = 8.0;
+const LEGEND_ROOM: f32 = 60.0;
+const LEGEND_CLEARANCE: f32 = 40.0;
+const LEGEND_H: f32 = 26.0;
+const LEGEND_UP: f32 = 14.0;
+const LEGEND_PAD: f32 = 10.0;
+const LEGEND_GAP: f32 = 6.0;
+const BAR_STEP: f32 = 9.0;
+const BAR_W: f32 = 7.0;
+const THICK_W: f32 = 2.5;
+const LEGEND_GROUND: f32 = 0.92;
+/// An edge not on the hot path (of the muted color).
+const COLD_EDGE: f32 = 0.55;
+
 impl GraphView {
     pub fn paint(&mut self, ctx: GraphPaint<'_, '_>) {
         let GraphPaint {
@@ -120,7 +151,7 @@ impl GraphView {
                 Item::Step(c) => !matches(table, row_of, c),
                 Item::Folded { .. } => false,
             };
-            let mut color = if info.hot { p.accent } else { p.text_muted.with_alpha(0.55) };
+            let mut color = if info.hot { p.accent } else { p.text_muted.with_alpha(COLD_EDGE) };
             if dim {
                 color = color.with_alpha(color.a * 0.35);
             }
@@ -212,12 +243,12 @@ impl GraphView {
     fn paint_controls(&mut self, pen: &mut Pen<'_, '_>, area: Rect, can_center: bool) {
         let ds = pen.ds;
         let px = |v: f32| ds.px(v);
-        let h = px(30.0);
+        let h = px(CONTROLS_H);
         let font = ds.ui_font(type_scale::LABEL);
         let pct = format!("{} %", (self.view.zoom * 100.0).round() as i64);
-        let pct_w = pen.text.shape_line("200 %", &font).width + px(14.0);
-        let b = px(28.0);
-        let w = b * 5.0 + pct_w + px(space::XS) * 2.0 + px(10.0);
+        let pct_w = pen.text.shape_line("200 %", &font).width + px(PCT_ROOM);
+        let b = px(CONTROL_BUTTON);
+        let w = b * 5.0 + pct_w + px(space::XS) * 2.0 + px(CONTROLS_EXTRA);
         let r = Rect::new(
             (
                 (area.max_x() - w - px(space::MD)).round(),
@@ -229,7 +260,7 @@ impl GraphView {
             return;
         }
         ds::surface((pen.layer, ds), r, (ds::Elevation::Low, px(radius::MD)));
-        let mut x = r.min_x() + px(3.0);
+        let mut x = r.min_x() + px(CONTROLS_INSET);
         let flow_icon = match self.flow {
             Flow::Down => "arrow-down",
             Flow::Right => "arrow-right",
@@ -249,14 +280,14 @@ impl GraphView {
         for (i, (hit, icon, tip)) in items.into_iter().enumerate() {
             if i == 3 {
                 ds::Divider::down(
-                    (x + px(2.0)).round(),
-                    (r.min_y() + px(7.0), r.max_y() - px(7.0)),
+                    (x + px(DIVIDER_X)).round(),
+                    (r.min_y() + px(DIVIDER_INSET), r.max_y() - px(DIVIDER_INSET)),
                 )
                 .paint((pen.layer, ds));
-                x += px(4.0);
+                x += px(space::XS);
             }
             let bw = if icon.is_none() { pct_w } else { b };
-            let br = Rect::new((x, r.min_y() + px(2.0)), (bw, h - px(space::XS)));
+            let br = Rect::new((x, r.min_y() + px(BUTTON_INSET)), (bw, h - px(space::XS)));
             let enabled = hit != GraphHit::Center || can_center;
             let spec = ButtonSpec::new(ButtonKind::Ghost)
                 .enabled(enabled)
@@ -281,33 +312,33 @@ impl GraphView {
         let rows = pen.text.shape_line(&i18n::t("profile.view.graph_legend_rows"), &font);
         let hot = pen.text.shape_line(&i18n::t("profile.view.graph_legend_hot"), &font);
         let heat = pen.text.shape_line(&i18n::t("profile.view.graph_legend_heat"), &font);
-        let sample = px(26.0);
-        let ramp = px(44.0);
-        let w = rows.width + hot.width + heat.width + sample * 2.0 + ramp + px(60.0);
+        let sample = px(SAMPLE_W);
+        let ramp = px(RAMP_W);
+        let w = rows.width + hot.width + heat.width + sample * 2.0 + ramp + px(LEGEND_ROOM);
         let controls_w = self.controls.first().map_or(0.0, |(r, ..)| area.max_x() - r.min_x());
-        if w + controls_w + px(40.0) > area.size.width {
+        if w + controls_w + px(LEGEND_CLEARANCE) > area.size.width {
             return;
         }
-        let h = px(26.0);
+        let h = px(LEGEND_H);
         let r = Rect::new(
-            ((area.min_x() + px(space::MD)).round(), (area.max_y() - h - px(14.0)).round()),
+            ((area.min_x() + px(space::MD)).round(), (area.max_y() - h - px(LEGEND_UP)).round()),
             (w.round(), h),
         );
         pen.layer.quad(
-            Quad::filled(r, p.editor_background.with_alpha(0.92))
+            Quad::filled(r, p.editor_background.with_alpha(LEGEND_GROUND))
                 .rounded(px(radius::MD))
                 .bordered(ds.line(), p.card_border),
         );
         let mid = (r.min_y() + h / 2.0).round();
         let base = ds::optical_baseline(r.min_y(), h, &font);
-        let mut x = r.min_x() + px(10.0);
+        let mut x = r.min_x() + px(LEGEND_PAD);
         // Thin to thick: the rows.
         for (i, t) in [1.0f32, 2.5, 4.5].iter().enumerate() {
             let tw = px(*t).max(1.0);
             pen.layer.quad(Quad::filled(
                 Rect::new(
-                    ((x + i as f32 * px(9.0)).round(), (mid - tw / 2.0).round()),
-                    (px(7.0), tw.round().max(1.0)),
+                    ((x + i as f32 * px(BAR_STEP)).round(), (mid - tw / 2.0).round()),
+                    (px(BAR_W), tw.round().max(1.0)),
                 ),
                 p.text_muted,
             ));
@@ -315,12 +346,12 @@ impl GraphView {
         x += sample + px(space::XS);
         draw_text(pen.layer, (&rows, (x.round(), base), p.text_muted));
         x += rows.width + px(space::MD);
-        let tw = px(2.5).round();
+        let tw = px(THICK_W).round();
         pen.layer.quad(Quad::filled(
             Rect::new((x.round(), (mid - tw / 2.0).round()), (sample, tw)),
             p.accent,
         ));
-        x += sample + px(6.0);
+        x += sample + px(LEGEND_GAP);
         draw_text(pen.layer, (&hot, (x.round(), base), p.text_muted));
         x += hot.width + px(space::MD);
         let steps = 10;
@@ -328,11 +359,14 @@ impl GraphView {
             let t = i as f32 / (steps - 1) as f32;
             let sw = ramp / steps as f32;
             pen.layer.quad(Quad::filled(
-                Rect::new(((x + sw * i as f32).round(), mid - px(space::XS)), (sw.ceil(), px(8.0))),
+                Rect::new(
+                    ((x + sw * i as f32).round(), mid - px(space::XS)),
+                    (sw.ceil(), px(RAMP_H)),
+                ),
                 p.heat(t),
             ));
         }
-        x += ramp + px(6.0);
+        x += ramp + px(LEGEND_GAP);
         draw_text(pen.layer, (&heat, (x.round(), base), p.text_muted));
     }
 }

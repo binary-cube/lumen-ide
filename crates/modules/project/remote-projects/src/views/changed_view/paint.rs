@@ -6,6 +6,26 @@ use ui_components::ds::ScenePen;
 use ui_components::ds::space;
 use ui_components::ds::type_scale;
 
+/// The header's choices (logical pixels): between them, their height.
+const CHOICE_GAP: f32 = 6.0;
+const CHOICE_H: f32 = 28.0;
+/// The timeline (logical pixels): its lane's place, its line (a logical pixel, at least a
+/// physical one); a file's dot, a row's end, after its time, its icon and the room it takes,
+/// its badge's room, its right edge, its name's least room; the lane's ink and a file's dot's
+/// (of the text's color).
+const LANE_X: f32 = 26.0;
+const HAIRLINE: f32 = 1.0;
+const FILE_DOT_R: f32 = 2.0;
+const ROW_END: f32 = 6.0;
+const TIME_GAP: f32 = 14.0;
+const ICON: f32 = 14.0;
+const ICON_ROOM: f32 = 22.0;
+const BADGE_ROOM: f32 = 14.0;
+const ROW_RIGHT: f32 = 18.0;
+const NAME_LEAST: f32 = 60.0;
+const LANE_INK: f32 = 0.16;
+const FILE_DOT_INK: f32 = 0.28;
+
 impl ChangedFiles {
     /// The search and the span's choices above the list (on one line when there's room,
     /// else the search on its own above them), how many on the right (`focused`: the view
@@ -25,8 +45,8 @@ impl ChangedFiles {
             _ => t("remote.changed_pick"),
         };
         let chips_w: f32 =
-            labels.iter().map(|l| ds::choice_width(text, ds, l) + px(6.0)).sum::<f32>()
-                + px(6.0)
+            labels.iter().map(|l| ds::choice_width(text, ds, l) + px(CHOICE_GAP)).sum::<f32>()
+                + px(CHOICE_GAP)
                 + ds::choice_width(text, ds, &pick);
         let room = b.size.width - px(space::LG) * 2.0;
         let one_line = px(FIELD_MIN) + px(space::MD) + chips_w <= room;
@@ -36,7 +56,7 @@ impl ChangedFiles {
             px(FIELD_MAX * 1.5).min(room)
         };
         let first_mid = b.min_y() + line_h / 2.0;
-        let h = px(28.0);
+        let h = px(CHOICE_H);
         self.field =
             Rect::new((b.min_x() + px(space::LG), (first_mid - h / 2.0).round()), (field_w, h));
         self.paint_search(&mut Pen { layer, text, icons, ds }, focused);
@@ -57,11 +77,11 @@ impl ChangedFiles {
             };
             let r = ds::choice(&mut Pen { layer, text, icons, ds }, spec);
             self.chips.push((r, chip));
-            x = r.max_x() + px(6.0);
+            x = r.max_x() + px(CHOICE_GAP);
         }
         // The days picked (their range once chosen), on a calendar.
         let spec = ds::ChoiceSpec {
-            x: x + px(6.0),
+            x: x + px(CHOICE_GAP),
             mid,
             label: &pick,
             selected: matches!(self.span, Span::Days(..)),
@@ -113,9 +133,9 @@ impl ChangedFiles {
         let y0 = self.list.min_y() - scroll;
         let at = |logical: f32| (y0 + px(logical)).round();
         let first = timeline::item_at(&self.tops, scroll / ds.scale).unwrap_or(0);
-        let lane = (self.list.min_x() + px(26.0)).round();
-        let line_w = px(1.0).max(1.0);
-        let faint = p.text.with_alpha(0.16);
+        let lane = (self.list.min_x() + px(LANE_X)).round();
+        let line_w = px(HAIRLINE).max(1.0);
+        let faint = p.text.with_alpha(LANE_INK);
         let today = local_time::today();
         // The times' column as wide as a time is (the code font: every one as wide).
         let time_w = ctx.text.shape_line("00:00", &mono).width;
@@ -183,36 +203,36 @@ impl ChangedFiles {
         let row = &self.rows[i];
         let r = Rect::new(
             (lane + px(space::MD), top),
-            (self.list.max_x() - px(6.0) - lane - px(space::MD), row_h),
+            (self.list.max_x() - px(ROW_END) - lane - px(space::MD), row_h),
         );
         ds::RowHighlight::new(false, self.hovered_row == Some(i))
             .hover(ds::HoverFill::Faint(ROW_HOVER))
             .paint(&mut *pen.layer, ds, r);
         timeline::dot(
             &mut *pen.layer,
-            (Point::new(lane, mid), px(2.0)),
-            (None, p.text.with_alpha(0.28)),
+            (Point::new(lane, mid), px(FILE_DOT_R)),
+            (None, p.text.with_alpha(FILE_DOT_INK)),
         );
-        let mut x = lane + px(20.0);
+        let mut x = lane + px(TEXT_X);
         let time = self.stamps.get(i).map_or("", |s| s.time.as_str());
         let shaped = pen.text.shape_line(time, &mono);
         let base = ds::optical_baseline(top, row_h, &mono);
         draw_text(pen.layer, (&shaped, (x + time_w - shaped.width, base), p.text_muted));
-        x += time_w + px(14.0);
+        x += time_w + px(TIME_GAP);
         let name = row.path.rsplit('/').next().unwrap_or(&row.path);
         let icon = self.queries.as_ref().map_or("file", |q| q.file_icon(name).0);
         if let Some(id) = pen.icons.id(icon) {
-            let s = px(14.0);
+            let s = px(ICON);
             let at = Rect::new((x, top + (row_h - s) / 2.0), (s, s));
             ui_kit::draw_icon((&mut *pen.layer, pen.icons), (id, at, p.text_muted));
         }
-        x += px(22.0);
+        x += px(ICON_ROOM);
         let (label, tone) =
             if row.sent { (on_server, Tone::Neutral) } else { (to_upload, Tone::Warning) };
         let badge_font = ds.ui_font(type_scale::LABEL);
-        let badge_w = pen.text.shape_line(label, &badge_font).width + px(14.0);
-        let right = self.list.max_x() - px(18.0);
-        let room = (right - badge_w - px(space::MD) - x).max(px(60.0));
+        let badge_w = pen.text.shape_line(label, &badge_font).width + px(BADGE_ROOM);
+        let right = self.list.max_x() - px(ROW_RIGHT);
+        let room = (right - badge_w - px(space::MD) - x).max(px(NAME_LEAST));
         // The folder faint, the name plain (as the path is shown, shortened or not).
         let shown = ds::ellipsize_path(pen.text, (&row.path, &font), room);
         let cut = shown.rfind('/').map_or(0, |i| i + 1);
@@ -246,7 +266,7 @@ impl ChangedFiles {
         timeline::line(
             pen.layer,
             (lane, (band.min_y(), band.max_y())),
-            (line_w, p.text.with_alpha(0.16)),
+            (line_w, p.text.with_alpha(LANE_INK)),
         );
         DayHeading { day, count, today, lane, top }.paint(pen.layer, pen.text, ds);
         ds::Divider::across((band.min_x(), band.max_x()), band.max_y() - ds.line())

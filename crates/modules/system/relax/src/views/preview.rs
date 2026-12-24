@@ -15,6 +15,8 @@ use crate::settings::{Config, config};
 use crate::views::scene::{RelaxScene, SCENES, SceneColors, SceneInfo};
 use crate::views::view::{SceneClock, reduced};
 
+use crate::views::view::{CLOCK_ON_DARK, CLOCK_ON_LIGHT};
+
 /// The name the settings' cards give.
 pub const PREVIEW: &str = "relax-scenes";
 /// A small picture shows less (its density times this) and smaller (its scale).
@@ -209,7 +211,11 @@ fn paint_clock(
     }
     let Some((_, size, shaped)) = cache.as_ref() else { return };
     let dark = colors.is_none_or(|c| c.dark);
-    let color = if dark { Rgba::WHITE.with_alpha(0.6) } else { p.palette.text.with_alpha(0.55) };
+    let color = if dark {
+        Rgba::WHITE.with_alpha(CLOCK_ON_DARK)
+    } else {
+        p.palette.text.with_alpha(CLOCK_ON_LIGHT)
+    };
     let b = p.bounds;
     let layer = p.scene.push_layer(Some(p.clip));
     let x = (b.min_x() + (b.size.width - shaped.width) / 2.0).round();

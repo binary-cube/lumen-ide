@@ -36,6 +36,31 @@ const LABEL_FONT: f32 = 2.5;
 const LABEL_MIN: f32 = 9.0;
 /// A relation's row under the mouse: the text's alpha over it.
 const ROW_HOVER: f32 = 0.05;
+/// A relation not hovered (of the muted color).
+const EDGE_INK: f32 = 0.75;
+/// The controls at the bottom (logical pixels): their middle above the area's bottom, their
+/// band's room around them and its height.
+const CONTROLS_UP: f32 = 36.0;
+const CONTROLS_PAD: f32 = 28.0;
+const CONTROLS_H: f32 = 48.0;
+/// The tables' list (logical pixels): its head, the room it leaves above and below together,
+/// below its rows, a row and its inset, a section's title; a found row's text and its button.
+const LIST_HEAD_H: f32 = 48.0;
+const LIST_MARGINS: f32 = 32.0;
+const LIST_BOTTOM: f32 = 6.0;
+const LIST_ROW_H: f32 = 52.0;
+const LIST_ROW_INSET: f32 = 6.0;
+const LIST_SECTION_H: f32 = 30.0;
+const FOUND_TEXT_X: f32 = 10.0;
+const FOUND_BUTTON_GAP: f32 = 6.0;
+/// A table's popover (logical pixels): its inset, between its parts, its least width, its
+/// title's and note's lines, above its buttons.
+const POPOVER_PAD: f32 = 14.0;
+const POPOVER_PART_GAP: f32 = 6.0;
+const POPOVER_LEAST: f32 = 240.0;
+const POPOVER_TITLE_H: f32 = 22.0;
+const POPOVER_NOTE_H: f32 = 18.0;
+const POPOVER_BUTTONS_GAP: f32 = 10.0;
 
 /// The labels placed for the lines lit, and what they were placed for: found again only
 /// when the layout, the lines lit or the zoom change (never each frame).
@@ -153,7 +178,7 @@ impl RelationsView {
 fn edge_style(origin: Origin, hot: bool, p: &Palette) -> EdgeStyle {
     match origin {
         Origin::Real => EdgeStyle {
-            color: if hot { p.accent } else { p.text_muted.with_alpha(0.75) },
+            color: if hot { p.accent } else { p.text_muted.with_alpha(EDGE_INK) },
             dashed: false,
             head: Head::Arrow { hollow: None },
             width: EdgeStyle::LINE,
@@ -233,9 +258,12 @@ impl RelationsView {
             .on(self.list_open)
             .hovered(self.hover == Some(Hit::Found));
         let found_w = ds::button_width((pen.text, ds), &found_spec, px(button_size::MEDIUM));
-        let mid = area.max_y() - px(36.0);
+        let mid = area.max_y() - px(CONTROLS_UP);
         let left = area.min_x() + px(space::LG);
-        let back = Rect::new((left, mid - px(space::XL)), (width + found_w + px(28.0), px(48.0)));
+        let back = Rect::new(
+            (left, mid - px(space::XL)),
+            (width + found_w + px(CONTROLS_PAD), px(CONTROLS_H)),
+        );
         ds::surface_with(
             (layer, ds),
             back,
@@ -272,7 +300,7 @@ impl RelationsView {
         let ds = pen.ds;
         let (p, px) = (ds.palette, |v: f32| ds.px(v));
         let title_font = ds.ui_font(type_scale::HEADING_XS).with_weight(Font::SEMIBOLD);
-        let head = Rect::new((panel.min_x(), panel.min_y()), (panel.size.width, px(48.0)));
+        let head = Rect::new((panel.min_x(), panel.min_y()), (panel.size.width, px(LIST_HEAD_H)));
         let title = pen.text.shape_line(&t("relations.found_title"), &title_font);
         draw_text(
             pen.layer,
@@ -341,10 +369,10 @@ impl RelationsView {
                 .hovered(self.hover == Some(hit));
             let b = soft_rect((&mut *pen.text, ds), &spec, (right, mid));
             ds::button(pen, b, spec);
-            right = b.min_x() - px(6.0);
+            right = b.min_x() - px(FOUND_BUTTON_GAP);
             button_hits.push((b, hit));
         }
-        let lx = r.min_x() + px(10.0);
+        let lx = r.min_x() + px(FOUND_TEXT_X);
         let max = (right - lx - px(space::SM)).max(0.0);
         let label = ds::ellipsize(pen.text, (&key_label(key), &label_font), max);
         let shaped = pen.text.shape_line(&label, &label_font);
@@ -382,21 +410,21 @@ impl RelationsView {
         let w = super::list_width(area.size.width, ds.scale);
         let panel = Rect::new(
             (area.max_x() - w - px(space::LG), area.min_y() + px(space::LG)),
-            (w, area.size.height - px(32.0)),
+            (w, area.size.height - px(LIST_MARGINS)),
         );
         let layer = scene.push_layer(Some(area));
         ds::surface((layer, ds), panel, (ds::Elevation::Medium, radius::LG));
         self.hits.push((panel, Hit::List));
-        let pad = px(16.0);
+        let pad = px(space::LG);
         let head = self.paint_list_head(&mut Pen { layer, text, icons, ds }, (panel, pad));
         // The rows, scrolled, clipped to the panel.
         let body = Rect::new(
             (panel.min_x(), head.max_y() + ds.line()),
-            (panel.size.width, panel.max_y() - head.max_y() - px(6.0)),
+            (panel.size.width, panel.max_y() - head.max_y() - px(LIST_BOTTOM)),
         );
         let rows = scene.push_layer(Some(body));
-        let row_h = px(52.0);
-        let section_h = px(30.0);
+        let row_h = px(LIST_ROW_H);
+        let section_h = px(LIST_SECTION_H);
         let small = ds.ui_font(type_scale::SMALL);
         let mut y = body.min_y() + px(space::XS) - (self.list_scroll * ds.scale).round();
         let graph = self.graph.clone();
@@ -429,8 +457,10 @@ impl RelationsView {
             if let Some(title) = title {
                 section(rows, text, &mut y, title);
             }
-            let r =
-                Rect::new((body.min_x() + px(6.0), y), (body.size.width - px(space::MD), row_h));
+            let r = Rect::new(
+                (body.min_x() + px(LIST_ROW_INSET), y),
+                (body.size.width - px(space::MD), row_h),
+            );
             y += row_h;
             if r.max_y() < body.min_y() || r.min_y() > body.max_y() {
                 continue;
@@ -655,8 +685,8 @@ impl RelationsView {
         let title_font = ds.code_font(-1.0);
         let note_font = ds.ui_font(type_scale::SMALL);
         let (decisions, goes) = popover_actions(&graph, link);
-        let pad = px(14.0);
-        let gap = px(6.0);
+        let pad = px(POPOVER_PAD);
+        let gap = px(POPOVER_PART_GAP);
         let button_h = px(button_size::MEDIUM);
         let soft_w = |text: &mut TextSystem, label: &str| {
             ds::button_width((text, ds), &ButtonSpec::new(ButtonKind::Soft).label(label), button_h)
@@ -673,10 +703,13 @@ impl RelationsView {
             .max(text.shape_line(&note, &note_font).width)
             .max(row_w(text, &decision_labels))
             .max(row_w(text, &go_labels));
-        let w = (content + 2.0 * pad).max(px(240.0)).min(area.size.width - px(space::LG)).round();
-        let title_h = px(22.0);
-        let note_h = px(18.0);
-        let mut h = pad + title_h + note_h + px(10.0) + button_h + pad;
+        let w = (content + 2.0 * pad)
+            .max(px(POPOVER_LEAST))
+            .min(area.size.width - px(space::LG))
+            .round();
+        let title_h = px(POPOVER_TITLE_H);
+        let note_h = px(POPOVER_NOTE_H);
+        let mut h = pad + title_h + note_h + px(POPOVER_BUTTONS_GAP) + button_h + pad;
         if !decisions.is_empty() {
             h += button_h + px(space::SM);
         }
@@ -695,7 +728,7 @@ impl RelationsView {
         let shown = ds::ellipsize(text, (&note, &note_font), max);
         let shaped = text.shape_line(&shown, &note_font);
         draw_text(layer, (&shaped, (x, ds::optical_baseline(y, note_h, &note_font)), note_color));
-        y += note_h + px(10.0);
+        y += note_h + px(POPOVER_BUTTONS_GAP);
         let mut row = |text: &mut TextSystem, items: Vec<(String, Tone, Hit)>, y: f32| {
             let mut left = x;
             for (label, tone, hit) in items {

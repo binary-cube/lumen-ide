@@ -31,6 +31,23 @@ pub struct Choice {
 
 /// At most this many rows are shown (more scroll).
 const VISIBLE: usize = 10;
+/// The choice menu (logical pixels): its header and footer, its width and the room it keeps
+/// from the window's sides, how far it drops while it appears; the title above the header's
+/// middle, the subject below it; a row's icon, its text's start, a label's top over a value
+/// and the value's top; a line of text and a small one.
+const HEADER_H: f32 = 56.0;
+const FOOTER_H: f32 = 38.0;
+const MENU_W: f32 = 480.0;
+const MARGINS: f32 = 32.0;
+const APPEAR_DROP: f32 = 6.0;
+const TITLE_UP: f32 = 17.0;
+const SUBJECT_DOWN: f32 = 1.0;
+const ROW_ICON: f32 = 16.0;
+const ROW_TEXT_X: f32 = 28.0;
+const LABEL_TOP: f32 = 6.0;
+const VALUE_TOP: f32 = 25.0;
+const LINE_H: f32 = 18.0;
+const SMALL_LINE_H: f32 = 16.0;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ChoiceAction {
@@ -228,16 +245,16 @@ impl ChoiceMenu {
         let ctx = Ctx::new(palette, self.scale).with_opacity(shown);
         let px = |v: f32| ctx.px(v);
 
-        let header_h = px(56.0);
+        let header_h = px(HEADER_H);
         let row_h = px(self.row_height());
         let gap = px(space::SM);
-        let footer_h = px(38.0);
+        let footer_h = px(FOOTER_H);
         let pad = px(space::SM);
         let end = (self.first + VISIBLE).min(self.options.len());
         let shown_rows = &self.options[self.first..end];
         let groups = shown_rows.windows(2).filter(|w| w[0].group != w[1].group).count();
         let v = self.viewport;
-        let width = px(480.0).min(v.size.width - px(32.0));
+        let width = px(MENU_W).min(v.size.width - px(MARGINS));
         let height =
             header_h + pad + shown_rows.len() as f32 * row_h + groups as f32 * gap + pad + footer_h;
         let (x, y) = match self.anchor {
@@ -247,8 +264,10 @@ impl ChoiceMenu {
         let x =
             x.clamp(v.min_x() + px(space::LG), (v.max_x() - width - px(space::LG)).max(v.min_x()));
         let y = y.min(v.max_y() - height - px(ds::POPOVER_GAP)).max(v.min_y() + px(space::SM));
-        self.panel =
-            Rect::new((x.round(), (y + (1.0 - shown) * px(6.0)).round()), (width.round(), height));
+        self.panel = Rect::new(
+            (x.round(), (y + (1.0 - shown) * px(APPEAR_DROP)).round()),
+            (width.round(), height),
+        );
         let p = self.panel;
         let frame = Frame { panel: p, header_h, row_h, gap, pad, end };
 
@@ -300,12 +319,12 @@ impl ChoiceMenu {
         let text_x = tile_rect.max_x() + px(space::MD);
         let room = esc.min_x() - px(space::MD) - text_x;
         let title = text.shape_line(&self.title, &title_font);
-        let title_top = mid - px(17.0);
+        let title_top = mid - px(TITLE_UP);
         draw_text(
             layer,
             (
                 &title,
-                (text_x, ds::optical_baseline(title_top, px(18.0), &title_font)),
+                (text_x, ds::optical_baseline(title_top, px(LINE_H), &title_font)),
                 ctx.fade(palette.text),
             ),
         );
@@ -315,7 +334,10 @@ impl ChoiceMenu {
             layer,
             (
                 &shaped,
-                (text_x, ds::optical_baseline(mid + px(1.0), px(16.0), &subject_font)),
+                (
+                    text_x,
+                    ds::optical_baseline(mid + px(SUBJECT_DOWN), px(SMALL_LINE_H), &subject_font),
+                ),
                 ctx.fade(palette.text_muted),
             ),
         );
@@ -345,7 +367,7 @@ impl ChoiceMenu {
                 .paint(layer, ctx, rect);
             let inner = rect.min_x() + px(space::MD);
             if let Some(id) = icons.id(option.icon) {
-                let size = px(16.0);
+                let size = px(ROW_ICON);
                 let color = if selected { palette.accent } else { palette.text_muted };
                 draw_icon(
                     (layer, icons),
@@ -359,7 +381,7 @@ impl ChoiceMenu {
                     ),
                 );
             }
-            let text_x = inner + px(28.0);
+            let text_x = inner + px(ROW_TEXT_X);
             let mut right = rect.max_x() - px(space::MD);
             if let Some(key) = &option.shortcut {
                 let cap = ds::keycap(
@@ -373,15 +395,15 @@ impl ChoiceMenu {
             let label = text.shape_line(&label, &label_font);
             // With no detail the name sits in the row's middle, level with the icon and key.
             let label_top = if option.value.is_empty() {
-                rect.min_y() + (row_h - px(18.0)) / 2.0
+                rect.min_y() + (row_h - px(LINE_H)) / 2.0
             } else {
-                rect.min_y() + px(6.0)
+                rect.min_y() + px(LABEL_TOP)
             };
             draw_text(
                 layer,
                 (
                     &label,
-                    (text_x, ds::optical_baseline(label_top, px(18.0), &label_font)),
+                    (text_x, ds::optical_baseline(label_top, px(LINE_H), &label_font)),
                     ctx.fade(palette.text),
                 ),
             );
@@ -391,7 +413,14 @@ impl ChoiceMenu {
                 layer,
                 (
                     &shaped,
-                    (text_x, ds::optical_baseline(rect.min_y() + px(25.0), px(16.0), &value_font)),
+                    (
+                        text_x,
+                        ds::optical_baseline(
+                            rect.min_y() + px(VALUE_TOP),
+                            px(SMALL_LINE_H),
+                            &value_font,
+                        ),
+                    ),
                     ctx.fade(if selected { palette.code_text } else { palette.text_muted }),
                 ),
             );

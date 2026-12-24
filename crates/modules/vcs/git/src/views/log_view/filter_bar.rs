@@ -37,6 +37,13 @@ const TOGGLE_W: f32 = button_size::COMPACT;
 const TOGGLE_H: f32 = 20.0;
 const TOGGLE_GAP: f32 = 2.0;
 const TOGGLES_W: f32 = TOGGLE_W * 2.0 + TOGGLE_GAP;
+/// A filter's pill, the popup's search field, a row's icon and its text's start (logical
+/// pixels); the panel's ground (of the text's color).
+const PILL_H: f32 = 28.0;
+const SEARCH_H: f32 = 30.0;
+const ROW_ICON: f32 = 14.0;
+const ROW_TEXT_X: f32 = 30.0;
+const PANEL_FILL: f32 = 0.02;
 
 impl LogView {
     /// The pills as they show now: each kind, its label, whether it's set.
@@ -70,7 +77,7 @@ impl LogView {
         let px = |v: f32| ds.px(v);
         let line_h = px(BAR_H);
         let first_mid = bar.min_y() + line_h / 2.0;
-        let h = px(28.0);
+        let h = px(PILL_H);
         let labels = self.pill_labels();
         let field_w = if lines > 1 {
             (bar.size.width - px(PAD) * 2.0).max(0.0)
@@ -196,7 +203,7 @@ impl LogView {
         let more = self.bar.popup.as_ref().map_or(0, |pp| pp.more);
         let width = px(if kind == FilterKind::Paths { 420.0 } else { 320.0 });
         let pad = px(POPUP_PAD);
-        let search_h = if kind.searched() { px(30.0) + pad } else { 0.0 };
+        let search_h = if kind.searched() { px(SEARCH_H) + pad } else { 0.0 };
         let more_h = if more > 0 { px(ROW_H) } else { 0.0 };
         let keys_h = px(KEYS_H);
         let room = (view.max_y()
@@ -253,7 +260,7 @@ impl LogView {
         let Some(popup) = &mut self.bar.popup else { return };
         popup.rect = rect;
         if kind.searched() {
-            let field = Rect::new((inner_x, y), (inner_w, px(30.0)));
+            let field = Rect::new((inner_x, y), (inner_w, px(SEARCH_H)));
             let placeholder = t("git.filter_search");
             let focused = focus == Some(Field::Query);
             popup.query.paint(
@@ -501,7 +508,7 @@ impl LogView {
 /// The side panels' and the heads' tint: one gray over the view, up to the splitters'
 /// middles (each splitter where two colors meet, never a line of its own).
 pub(super) fn panel_tint(p: &ui_components::Palette) -> Rgba {
-    p.text.with_alpha(0.02)
+    p.text.with_alpha(PANEL_FILL)
 }
 
 /// What of a pill is under the mouse: its body, its ×.
@@ -564,8 +571,8 @@ fn paint_popup_row(
     let spec = ds::CheckRowSpec::new("", row.checked, hovered).active(active).untinted();
     ds::check_row(pen, r, spec);
     let mid = top + row_h / 2.0;
-    let s = px(14.0);
-    let mut tx = r.min_x() + px(30.0);
+    let s = px(ROW_ICON);
+    let mut tx = r.min_x() + px(ROW_TEXT_X);
     if !row.icon.is_empty()
         && let Some(id) = pen.icons.id(row.icon)
     {

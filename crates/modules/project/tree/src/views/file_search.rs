@@ -20,6 +20,16 @@ use ui_components::{KeyReach, Palette, ViewerCursor, ViewerKey};
 use ui_kit::{centered_baseline, draw_icon, draw_text};
 use workspace::{FileMatch, PathResults};
 
+/// The field's place below the area's top; a row's pill inset in its row; a row's text clipped
+/// this short of its pill's end; the file's icon; the name's room kept before its end; the
+/// folder after the name (logical pixels).
+const FIELD_TOP: f32 = 2.0;
+const PILL_INSET: f32 = 1.0;
+const CLIP_END: f32 = 10.0;
+const ICON: f32 = 16.0;
+const NAME_END: f32 = 6.0;
+const DIR_GAP: f32 = 10.0;
+
 /// A result row's highlight corners (logical pixels).
 const ROW_RADIUS: f32 = 6.0;
 
@@ -114,7 +124,7 @@ impl FileSearch {
         let px = |v: f32| (v * scale).round();
         let h = px(self.style.field_height);
         self.field_rect = Rect::new(
-            (area.min_x() + px(space::MD), area.min_y() + px(2.0)),
+            (area.min_x() + px(space::MD), area.min_y() + px(FIELD_TOP)),
             ((area.size.width - px(space::XL)).max(0.0), h),
         );
     }
@@ -293,8 +303,8 @@ impl FileSearch {
         for (index, m) in self.results.iter().enumerate().skip(first).take(count) {
             let top = b.min_y() + index as f32 * row - self.scroll_y;
             let pill = Rect::new(
-                (b.min_x() + inset, top + px(1.0)),
-                (b.size.width - 2.0 * inset, row - px(2.0)),
+                (b.min_x() + inset, top + px(PILL_INSET)),
+                (b.size.width - 2.0 * inset, row - px(PILL_INSET * 2.0)),
             );
             let lit = if index == self.selected {
                 Some(st.selection)
@@ -345,12 +355,12 @@ impl FileSearch {
         for (index, m, top, pill) in rows {
             let clip = Rect::new(
                 (pill.min_x(), pill.min_y()),
-                ((pill.size.width - px(10.0)).max(0.0), pill.size.height),
+                ((pill.size.width - px(CLIP_END)).max(0.0), pill.size.height),
             );
             let layer = scene.push_layer(Some(clip.intersect(&b).unwrap_or_default()));
             let baseline = centered_baseline(top, row, &metrics);
             let mut x = b.min_x() + padding;
-            let icon = px(16.0);
+            let icon = px(ICON);
             let (id, color) = match icons.id("folder").filter(|_| index < self.folders) {
                 Some(folder) => (folder, st.highlight),
                 None => file_icon(m.name()),
@@ -365,7 +375,7 @@ impl FileSearch {
             let name = m.name();
             let mut segments = name_segments(m);
             // Too long for the row: cut in the middle, its extension kept (unlit).
-            let room = (clip.max_x() - x - px(6.0)).max(0.0);
+            let room = (clip.max_x() - x - px(NAME_END)).max(0.0);
             let fitted = ui_components::ds::ellipsize_file(text, (name, &font), room);
             if fitted != name {
                 segments = vec![(fitted.as_str(), false)];
@@ -380,7 +390,7 @@ impl FileSearch {
             }
             if !m.dir().is_empty() {
                 // A long directory is shortened from the left (the end of the path matters).
-                let x = x + px(10.0);
+                let x = x + px(DIR_GAP);
                 let shaped = shortened_dir(text, (m.dir(), &font), clip.max_x() - x);
                 draw_text(layer, (&shaped, (x.round(), baseline), st.muted));
             }

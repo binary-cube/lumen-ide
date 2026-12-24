@@ -28,6 +28,12 @@ pub struct Breadcrumbs {
 
 /// A crumb's icon (logical pixels).
 const CRUMB_ICON: f32 = 14.0;
+/// A crumb (logical pixels): the gap after its icon, the least room it's drawn in, around
+/// the separator; the separator's ink (of the muted color).
+const ICON_GAP: f32 = 6.0;
+const CRUMB_LEAST: f32 = 40.0;
+const SEPARATOR_GAP: f32 = 3.0;
+const SEPARATOR_INK: f32 = 0.6;
 
 impl Breadcrumbs {
     /// Bar height (physical pixels).
@@ -83,12 +89,12 @@ impl Breadcrumbs {
         let last = crumbs.len() - 1;
         for (i, crumb) in crumbs.iter().enumerate() {
             let current = i == last;
-            let icon_w = if crumb.icon.is_some() { px(CRUMB_ICON) + px(6.0) } else { 0.0 };
+            let icon_w = if crumb.icon.is_some() { px(CRUMB_ICON) + px(ICON_GAP) } else { 0.0 };
             // A long name cut in the middle (its extension kept), at most a crumb's width, as
             // much as is left for the last one; too little left: nothing more.
             let room = (b.max_x() - px(space::SM) - x - px(space::LG) - icon_w)
                 .min(px(crate::ds::NAME_MAX));
-            if room < px(40.0) {
+            if room < px(CRUMB_LEAST) {
                 break;
             }
             let label = ds::ellipsize_file(text, (&crumb.label, &font), room);
@@ -110,10 +116,10 @@ impl Breadcrumbs {
             self.segments.push(r);
             x = r.max_x();
             if !current {
-                x += px(3.0);
+                x += px(SEPARATOR_GAP);
                 let base = ds::optical_baseline(top, pill_h, &font);
-                draw_text(layer, (&sep, (x, base), palette.text_muted.with_alpha(0.6)));
-                x += sep.width + px(3.0);
+                draw_text(layer, (&sep, (x, base), palette.text_muted.with_alpha(SEPARATOR_INK)));
+                x += sep.width + px(SEPARATOR_GAP);
             }
         }
     }

@@ -30,6 +30,16 @@ pub(crate) fn remember_algo(algo: Algo) {
 }
 
 use crate::application::checksums::{Asked, ChecksumsMessage, ChecksumsRun};
+
+/// The checksums (logical pixels): the algorithm's field and the room after its row, a sum's
+/// right inset, its title's line, a line under it, above the sums, a sum's row.
+const ALGO_FIELD_W: f32 = 240.0;
+const ALGO_FOOT: f32 = 14.0;
+const SUM_RIGHT: f32 = 10.0;
+const SUM_TITLE_H: f32 = 26.0;
+const SUM_LINE_H: f32 = 22.0;
+const SUMS_TOP: f32 = 6.0;
+const SUM_ROW_H: f32 = 58.0;
 pub(crate) use crate::application::checksums::{Local, Sum};
 
 /// The tab's state: the algorithm, and the files' digests and what runs (its model).
@@ -108,7 +118,7 @@ impl super::PropertiesView {
         let label = pen.text.shape_line(&i18n::t("remote.props_algo"), &font);
         let base = ds::optical_baseline(y, px(ROW_H), &font);
         ui_kit::draw_text(pen.layer, (&label, (x0, base), p.text_muted));
-        let field = kernel::Rect::new((x0 + px(LABEL_W), y), (px(240.0), px(ROW_H)));
+        let field = kernel::Rect::new((x0 + px(LABEL_W), y), (px(ALGO_FIELD_W), px(ROW_H)));
         let spec = ds::DropdownSpec {
             value: self.sums.algo().label(),
             open: self.picking == Some(Pick::Algo),
@@ -136,7 +146,7 @@ impl super::PropertiesView {
         if self.model().reachable() {
             self.hits.push((button, Hit::Calculate));
         }
-        y + px(ROW_H) + px(14.0)
+        y + px(ROW_H) + px(ALGO_FOOT)
     }
 
     /// File `i`'s row from `top`: its name, how it compares with the local copy and a button
@@ -176,15 +186,15 @@ impl super::PropertiesView {
             let badge = t(key);
             right =
                 ds::Badge::new(&badge).tone(tone).paint_right(pen, right, top + s / 2.0).min_x()
-                    - px(10.0);
+                    - px(SUM_RIGHT);
         }
         let shown_name = ds::ellipsize_file(pen.text, (name, &strong), (right - x0).max(0.0));
         let shaped = pen.text.shape_line(&shown_name, &strong);
         ui_kit::draw_text(
             pen.layer,
-            (&shaped, (x0, ds::optical_baseline(top, px(26.0), &strong)), p.text),
+            (&shaped, (x0, ds::optical_baseline(top, px(SUM_TITLE_H), &strong)), p.text),
         );
-        let line = top + px(26.0);
+        let line = top + px(SUM_TITLE_H);
         let (body, color, font) = match sum {
             Sum::Done { sum, .. } => (sum.hex.clone(), p.text, &mono),
             Sum::Failed(why) => (why.clone(), p.danger, &small),
@@ -197,7 +207,7 @@ impl super::PropertiesView {
                 if sum.on_server { "remote.props_sum_server" } else { "remote.props_sum_here" };
             let shaped = pen.text.shape_line(&t(key), &small);
             let wx = x1 - shaped.width;
-            let base = ds::optical_baseline(line, px(22.0), &small);
+            let base = ds::optical_baseline(line, px(SUM_LINE_H), &small);
             ui_kit::draw_text(pen.layer, (&shaped, (wx, base), p.text_muted));
             room = wx - x0 - px(space::MD);
         }
@@ -205,7 +215,7 @@ impl super::PropertiesView {
         let shaped = pen.text.shape_line(&body, font);
         ui_kit::draw_text(
             pen.layer,
-            (&shaped, (x0, ds::optical_baseline(line, px(22.0), font)), color),
+            (&shaped, (x0, ds::optical_baseline(line, px(SUM_LINE_H), font)), color),
         );
     }
 
@@ -220,28 +230,32 @@ impl super::PropertiesView {
     ) {
         let ds = pen.ds;
         let (p, px) = (ds.palette, |v: f32| ds.px(v));
-        y += px(4.0);
+        y += px(space::XS);
         // The algorithm, Calculate.
         let running = self.sums.is_running();
         y = self.paint_algo_row(&mut pen.lend(), (x0, y), running);
         ds::Divider::across((x0, x1), y).paint((&mut *pen.layer, ds));
-        y += px(6.0);
+        y += px(SUMS_TOP);
         // The files.
         let small = ds.ui_font(type_scale::SECONDARY);
-        let row_h = px(58.0);
+        let row_h = px(SUM_ROW_H);
         let bottom = self.footer_top - px(space::MD);
         let fits = ((bottom - y) / row_h).floor().max(1.0) as usize;
         let count = self.sums.rows().len();
         let shown = if count > fits { fits - 1 } else { count };
         for i in 0..shown {
             let (path, sum) = self.sums.rows()[i].clone();
-            self.paint_sum_row(&mut pen.lend(), (i, &path, &sum), (x0, x1, y + px(6.0), running));
+            self.paint_sum_row(
+                &mut pen.lend(),
+                (i, &path, &sum),
+                (x0, x1, y + px(SUMS_TOP), running),
+            );
             y += row_h;
         }
         if shown < count {
             let more = i18n::tr!("remote.props_more", count = count - shown);
             let shaped = pen.text.shape_line(&more, &small);
-            let base = ds::optical_baseline(y, px(22.0), &small);
+            let base = ds::optical_baseline(y, px(SUM_LINE_H), &small);
             ui_kit::draw_text(pen.layer, (&shaped, (x0, base), p.text_muted));
         }
     }

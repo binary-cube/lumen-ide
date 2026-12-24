@@ -5,6 +5,15 @@ use ui_components::ds::ScenePen;
 use ui_components::ds::space;
 use ui_components::ds::type_scale;
 
+use crate::views::paint::{MIDDLE_GUTTER, TEXT_END_ROOM};
+
+/// The overview of the changes beside the columns (logical pixels).
+const OVERVIEW_W: f32 = 12.0;
+/// "Comparing…" while the comparison is made: its place in the list's corner (logical
+/// pixels).
+const COMPARING_X: f32 = 20.0;
+const COMPARING_Y: f32 = 32.0;
+
 impl Compare {
     /// Draws the view (its [`Viewer::paint`]).
     pub(super) fn paint_view(&mut self, ctx: ViewerPaint<'_>) {
@@ -28,7 +37,7 @@ impl Compare {
         );
         let font = ds.code_font(-0.5);
         self.row_h = (font.size * 1.6).round();
-        let overview_w = px(12.0);
+        let overview_w = px(OVERVIEW_W);
         self.list = Rect::new(
             (b.min_x(), b.min_y() + toolbar_h + ds.line()),
             (b.size.width - overview_w, (b.size.height - toolbar_h - ds.line()).max(0.0)),
@@ -59,7 +68,7 @@ impl Compare {
         // How far each column's code scrolls across: its longest line past its room.
         let advance = ctx.text.metrics(&grid.font).advance;
         self.advance = advance;
-        let gutters = [grid.number_w, px(12.0), grid.number_w];
+        let gutters = [grid.number_w, px(MIDDLE_GUTTER), grid.number_w];
         self.lay_across(each, (advance, &gutters));
         // The columns' widths in characters, while wrapping; the rows' heights for them.
         self.settle_wrap(each, &rows, advance);
@@ -97,7 +106,7 @@ impl Compare {
     ) {
         let font = ds.ui_font(type_scale::FIELD);
         let shaped = text.shape_line(&t("compare.comparing"), &font);
-        let at = (self.list.min_x() + ds.px(20.0), self.list.min_y() + ds.px(32.0));
+        let at = (self.list.min_x() + ds.px(COMPARING_X), self.list.min_y() + ds.px(COMPARING_Y));
         draw_text(layer, (&shaped, at, ds.palette.text_muted));
     }
 
@@ -166,7 +175,7 @@ impl Compare {
                 continue;
             };
             across.area = col;
-            across.room = (col.size.width - gutters[which] - px(6.0)).max(0.0);
+            across.room = (col.size.width - gutters[which] - px(TEXT_END_ROOM)).max(0.0);
             let content = self.widest[which] as f32 * advance + px(space::XL);
             across.max = (content - across.room).max(0.0);
             // Wrapping: every line fits its column (a column kept for the wrap's mark).

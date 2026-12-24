@@ -4,6 +4,9 @@ use super::*;
 use ui_components::ds::Pen;
 use ui_components::ds::space;
 
+/// The wrap's mark (of the muted color).
+const WRAP_MARK_INK: f32 = 0.6;
+
 impl ResponseView {
     /// Draws the view (its [`Viewer::paint`]).
     pub(super) fn paint_view(&mut self, ctx: ViewerPaint<'_>) {
@@ -179,7 +182,7 @@ fn paint_line(
         if k + 1 < parts.len() {
             let width = text.shape_line(&line[part.clone()], font).width;
             let mark = text.shape_line(WRAP_END, font);
-            let color = palette.text_muted.with_alpha(0.6);
+            let color = palette.text_muted.with_alpha(WRAP_MARK_INK);
             ui_kit::draw_text(layer, (&mark, (left + width + px(space::XS), baseline), color));
         }
     }

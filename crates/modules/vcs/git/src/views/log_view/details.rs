@@ -14,6 +14,32 @@ use ui_components::ds::type_scale;
 pub(super) const FILES_SHARE: f32 = 0.55;
 const FILES_MIN: f32 = 100.0;
 const COMMIT_MIN: f32 = 90.0;
+/// The details (logical pixels): the files' box when empty, the strip between the files and
+/// the commit; the commit's id (its line, before its date, the room it takes), its meta's line
+/// and the room it takes, "all files" (its lead, its room), `esc` (from the right, down), the
+/// text's start (and the room on both sides together, twice it), the scrollbar's lane, a
+/// message's line, between paragraphs, below the scrolled text; several commits (their
+/// title's top and line, their head, a line).
+const EMPTY_FILES_H: f32 = 120.0;
+const SEPARATOR_STRIP: f32 = 8.0;
+const ID_LINE_H: f32 = 20.0;
+const ID_GAP: f32 = 10.0;
+const ID_ROOM: f32 = 26.0;
+const META_LINE_H: f32 = 18.0;
+const META_ROOM: f32 = 22.0;
+const LINK_LEAD: f32 = 6.0;
+const LINK_ROOM: f32 = 26.0;
+const ESC_RIGHT: f32 = 14.0;
+const ESC_DOWN: f32 = 22.0;
+const TEXT_X: f32 = 18.0;
+const LANE: f32 = 10.0;
+const MESSAGE_LINE_H: f32 = 20.0;
+const PARAGRAPH_GAP: f32 = 10.0;
+const SCROLL_FOOT: f32 = 10.0;
+const SEVERAL_TOP: f32 = 10.0;
+const SEVERAL_TITLE_H: f32 = 22.0;
+const SEVERAL_HEAD_H: f32 = 40.0;
+const SEVERAL_LINE_H: f32 = 22.0;
 
 impl LogView {
     pub(super) fn paint_details(&mut self, pen: &mut ScenePen<'_, '_>, panel: Rect) {
@@ -41,7 +67,8 @@ impl LogView {
         self.hits.push((files, Hit::Files));
         let loading = self.details_all.is_empty() && self.details_loading.is_busy();
         if loading {
-            let area = Rect::new((files.min_x(), files.min_y()), (files.size.width, px(120.0)));
+            let area =
+                Rect::new((files.min_x(), files.min_y()), (files.size.width, px(EMPTY_FILES_H)));
             ds::empty_state(
                 &mut Pen { layer, text: pen.text, icons, ds },
                 area,
@@ -65,7 +92,7 @@ impl LogView {
             self.paint_commit((pen.scene, (pen.text, icons)), ds, below);
         }
         // The separator between them: dragged, a double click back to the default.
-        let strip = px(8.0);
+        let strip = px(SEPARATOR_STRIP);
         let area = Rect::new(
             (below.min_x(), (below.min_y() - strip / 2.0).round()),
             (below.size.width, strip),
@@ -117,19 +144,19 @@ impl LogView {
         let mono = ds.code_font(-1.5);
         let (yy, m, d) = crate::local_time::date(details.commit.time);
         let id = pen.text.shape_line(&details.commit.id[..details.commit.id.len().min(10)], &mono);
-        draw_text(pen.layer, (&id, (x, ds::optical_baseline(y, px(20.0), &mono)), p.accent));
+        draw_text(pen.layer, (&id, (x, ds::optical_baseline(y, px(ID_LINE_H), &mono)), p.accent));
         let when = pen.text.shape_line(&format!("{yy}-{m:02}-{d:02}"), &small);
-        if x + id.width + px(10.0) + when.width < close_x - px(space::SM) {
+        if x + id.width + px(ID_GAP) + when.width < close_x - px(space::SM) {
             draw_text(
                 pen.layer,
                 (
                     &when,
-                    (x + id.width + px(10.0), ds::optical_baseline(y, px(20.0), &small)),
+                    (x + id.width + px(ID_GAP), ds::optical_baseline(y, px(ID_LINE_H), &small)),
                     p.text_muted,
                 ),
             );
         }
-        y += px(26.0);
+        y += px(ID_ROOM);
         let author = if details.email.is_empty() {
             details.commit.author.clone()
         } else {
@@ -139,9 +166,9 @@ impl LogView {
         let shaped = pen.text.shape_line(&author, &small);
         draw_text(
             pen.layer,
-            (&shaped, (x, ds::optical_baseline(y, px(18.0), &small)), p.text_muted),
+            (&shaped, (x, ds::optical_baseline(y, px(META_LINE_H), &small)), p.text_muted),
         );
-        y += px(22.0);
+        y += px(META_ROOM);
         // A file's history: every file of the commit, or that one only.
         if self.path.is_some() && details.files.len() > 1 {
             let label = if self.all_files { t("git.only_this_file") } else { t("git.all_files") };
@@ -150,10 +177,11 @@ impl LogView {
                 .tone(Tone::Accent)
                 .hovered(self.hover == Some(Hit::AllFiles));
             let h = px(button_size::SMALL);
-            let link = Rect::new((x - px(6.0), y), (ds::button_width((pen.text, ds), &spec, h), h));
+            let link =
+                Rect::new((x - px(LINK_LEAD), y), (ds::button_width((pen.text, ds), &spec, h), h));
             ds::button(&mut pen.lend(), link, spec);
             self.hits.push((link, Hit::AllFiles));
-            y += px(26.0);
+            y += px(LINK_ROOM);
         }
         y
     }
@@ -172,16 +200,16 @@ impl LogView {
         let close = ds::keycap(
             &mut Pen { layer, text, icons, ds },
             ("esc", self.hover == Some(Hit::CloseDetails)),
-            (below.max_x() - px(14.0), below.min_y() + px(22.0)),
+            (below.max_x() - px(ESC_RIGHT), below.min_y() + px(ESC_DOWN)),
         );
         self.hits.push((close, Hit::CloseDetails));
-        let x = below.min_x() + px(18.0);
+        let x = below.min_x() + px(TEXT_X);
         let Some(details) = self.details.clone() else {
             self.detail_room = Rect::default();
             return;
         };
-        let lane = if self.detail_scroll.overflows() { px(10.0) } else { 0.0 };
-        let width = below.size.width - px(36.0) - lane;
+        let lane = if self.detail_scroll.overflows() { px(LANE) } else { 0.0 };
+        let width = below.size.width - px(TEXT_X * 2.0) - lane;
         let small = ds.ui_font(type_scale::LABEL);
         let body = ds.ui_font(type_scale::FIELD);
         let head = (x, below.min_y() + px(space::MD), width, close.min_x());
@@ -199,7 +227,7 @@ impl LogView {
                 super::paint::wrap_message(text, (&details.message, width), (&title_font, &body));
             self.message = Some((key, lines));
         }
-        let line_h = px(20.0);
+        let line_h = px(MESSAGE_LINE_H);
         for (line, bold) in self.message.as_ref().map(|(_, l)| l.as_slice()).unwrap_or_default() {
             if y + line_h >= room.min_y() && y <= room.max_y() {
                 let font = if *bold { &title_font } else { &body };
@@ -210,7 +238,7 @@ impl LogView {
         }
         // The branches holding it.
         if !self.containing.is_empty() {
-            y += px(10.0);
+            y += px(PARAGRAPH_GAP);
             let names = self.containing.join(", ");
             let label = tr!("git.contained_in", names = names.as_str());
             let lines = ds::wrap(text, (&label, &small), (width, 4));
@@ -218,12 +246,12 @@ impl LogView {
                 let shaped = text.shape_line(&line, &small);
                 draw_text(
                     layer,
-                    (&shaped, (x, ds::optical_baseline(y, px(18.0), &small)), p.text_muted),
+                    (&shaped, (x, ds::optical_baseline(y, px(META_LINE_H), &small)), p.text_muted),
                 );
-                y += px(18.0);
+                y += px(META_LINE_H);
             }
         }
-        self.detail_scroll.measure(top, y + px(10.0));
+        self.detail_scroll.measure(top, y + px(SCROLL_FOOT));
         let (content, offset) = (self.detail_scroll.content(), self.detail_scroll.offset());
         self.detail_bar.paint(scene, (p, ds.scale), (room, content, offset));
     }
@@ -234,7 +262,7 @@ impl LogView {
         let p = ds.palette;
         let px = |v: f32| ds.px(v);
         let layer = pen.scene.push_layer(Some(below));
-        let x = below.min_x() + px(18.0);
+        let x = below.min_x() + px(TEXT_X);
         let strong = ds.ui_font(type_scale::FIELD).with_weight(Font::SEMIBOLD);
         let title = tr!("git.commits_selected", count = self.chosen.len());
         let shaped = pen.text.shape_line(&title, &strong);
@@ -242,13 +270,20 @@ impl LogView {
             layer,
             (
                 &shaped,
-                (x, ds::optical_baseline(below.min_y() + px(10.0), px(22.0), &strong)),
+                (
+                    x,
+                    ds::optical_baseline(
+                        below.min_y() + px(SEVERAL_TOP),
+                        px(SEVERAL_TITLE_H),
+                        &strong,
+                    ),
+                ),
                 p.text,
             ),
         );
         let room = Rect::new(
-            (below.min_x(), below.min_y() + px(40.0)),
-            (below.size.width, (below.size.height - px(40.0)).max(0.0)),
+            (below.min_x(), below.min_y() + px(SEVERAL_HEAD_H)),
+            (below.size.width, (below.size.height - px(SEVERAL_HEAD_H)).max(0.0)),
         );
         self.detail_room = room;
         self.detail_scroll.set_viewport(room.size.height);
@@ -256,15 +291,15 @@ impl LogView {
         let layer = pen.scene.push_layer(Some(room));
         let mono = ds.code_font(-1.5);
         let body = ds.ui_font(type_scale::FIELD);
-        let width = below.size.width - px(36.0);
+        let width = below.size.width - px(TEXT_X * 2.0);
         let mut y = top;
-        let line_h = px(22.0);
+        let line_h = px(SEVERAL_LINE_H);
         for &i in &self.chosen {
             let Some(row) = self.rows().get(i) else { continue };
             if y + line_h >= room.min_y() && y <= room.max_y() {
                 let id = pen.text.shape_line(row.entry.commit.short(), &mono);
                 draw_text(layer, (&id, (x, ds::optical_baseline(y, line_h, &mono)), p.accent));
-                let sx = x + id.width + px(10.0);
+                let sx = x + id.width + px(ID_GAP);
                 let summary = ds::ellipsize(
                     pen.text,
                     (&row.entry.commit.summary, &body),
@@ -275,7 +310,7 @@ impl LogView {
             }
             y += line_h;
         }
-        self.detail_scroll.measure(top, y + px(10.0));
+        self.detail_scroll.measure(top, y + px(SCROLL_FOOT));
         let (content, offset) = (self.detail_scroll.content(), self.detail_scroll.offset());
         self.detail_bar.paint(pen.scene, (p, ds.scale), (room, content, offset));
     }

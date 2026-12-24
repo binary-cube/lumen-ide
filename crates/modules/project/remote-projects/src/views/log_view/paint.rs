@@ -5,6 +5,17 @@ use ui_components::ds::Pen;
 use ui_components::ds::space;
 use ui_components::ds::type_scale;
 
+/// The log (logical pixels): its header, a row, after the name, after the time, a transfer's
+/// icon and the room it takes, the room kept for its detail, its name's least room.
+const HEADER_H: f32 = 44.0;
+const ROW_H: f32 = 28.0;
+const NAME_GAP: f32 = 10.0;
+const TIME_GAP: f32 = 14.0;
+const ICON: f32 = 14.0;
+const ICON_ROOM: f32 = 24.0;
+const DETAIL_ROOM: f32 = 120.0;
+const NAME_LEAST: f32 = 80.0;
+
 impl TransferLog {
     /// Draws the view (its [`Viewer::paint`]).
     pub(super) fn paint_view(&mut self, ctx: ViewerPaint<'_>) {
@@ -23,7 +34,7 @@ impl TransferLog {
             return;
         };
         // The header: the connection, where, and whether it's busy.
-        let header_h = px(44.0);
+        let header_h = px(HEADER_H);
         let len = paint_log_header(
             &mut Pen { layer, text: ctx.text, icons: ctx.icons, ds: &ds },
             &state,
@@ -43,7 +54,7 @@ impl TransferLog {
             return;
         }
         // The transfers, newest first.
-        self.row_h = px(28.0);
+        self.row_h = px(ROW_H);
         self.max_scroll = (len as f32 * self.row_h - self.list.size.height).max(0.0);
         self.scroll = self.scroll.min(self.max_scroll);
         // Whole pixels: no jitter with trackpad momentum.
@@ -79,7 +90,7 @@ fn paint_log_header(pen: &mut Pen<'_, '_>, state: &crate::session::State, head: 
     let mut x = b.min_x() + px(space::LG);
     let name = pen.text.shape_line(&state.saved.connection.name, &strong);
     draw_text(pen.layer, (&name, (x, ds::optical_baseline(b.min_y(), header_h, &strong)), p.text));
-    x += name.width + px(10.0);
+    x += name.width + px(NAME_GAP);
     let address = state.saved.connection.address();
     let chip = ds::Badge::new(&address).tone(Tone::Neutral).paint(&mut pen.lend(), x, mid);
     x = chip.max_x() + px(space::MD);
@@ -127,23 +138,23 @@ fn paint_transfer(
     let mut x = left + px(space::LG);
     let time = pen.text.shape_line(&clock(transfer.at), &mono);
     draw_text(pen.layer, (&time, (x, ds::optical_baseline(top, row_h, &mono)), p.text_muted));
-    x += time.width + px(14.0);
+    x += time.width + px(TIME_GAP);
     let (icon, color) = match transfer.action {
         Action::Upload => ("upload", p.accent),
         Action::Download => ("download", p.vcs_added),
         Action::DeleteLocal | Action::DeleteRemote => ("trash", p.vcs_deleted),
     };
     if let Some(id) = pen.icons.id(icon) {
-        let s = px(14.0);
+        let s = px(ICON);
         ui_kit::draw_icon(
             (&mut *pen.layer, pen.icons),
             (id, Rect::new((x, top + (row_h - s) / 2.0), (s, s)), color),
         );
     }
-    x += px(24.0);
+    x += px(ICON_ROOM);
     // A long path: its file's name kept, its folders cut first (its size or why it
     // failed keep some room after it).
-    let room = (b.max_x() - x - px(120.0)).max(px(80.0));
+    let room = (b.max_x() - x - px(DETAIL_ROOM)).max(px(NAME_LEAST));
     let shown = ds::ellipsize_path(pen.text, (&transfer.path, &font), room);
     let path = pen.text.shape_line(&shown, &font);
     draw_text(pen.layer, (&path, (x, base), p.text));

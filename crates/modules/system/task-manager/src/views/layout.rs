@@ -24,6 +24,34 @@ use ui_components::overflow::{self, OverflowItem, OverflowLayout, OverflowSpec, 
 
 /// How far the columns' chooser ("⋯") stays from the table's right edge (logical pixels).
 const CHOOSER_GAP: f32 = 10.0;
+/// The window's parts (logical pixels): the toolbar, a note's line under it and the room
+/// after it; the summary (between its items, a card's height by width, a pill's, a line's,
+/// below it); the detail under the table (its least height, the table's least above it).
+const TOOLBAR_H: f32 = 40.0;
+const NOTE_LINE_H: f32 = 20.0;
+const NOTE_GAP: f32 = 6.0;
+const SUMMARY_GAP: f32 = 10.0;
+const CARD_WIDE_H: f32 = 96.0;
+const CARD_MEDIUM_H: f32 = 80.0;
+const CARD_NARROW_H: f32 = 68.0;
+const PILL_H: f32 = 36.0;
+const SUMMARY_LINE_H: f32 = 20.0;
+const BELOW_SUMMARY: f32 = 6.0;
+const DETAIL_BELOW_LEAST: f32 = 220.0;
+const TABLE_ABOVE_LEAST: f32 = 120.0;
+/// A row's height by how the list shows (logical pixels): a table's (narrow, or not), two
+/// lines, one line.
+const TABLE_ROW_NARROW: f32 = 26.0;
+const TABLE_ROW: f32 = 32.0;
+const TWO_LINES_ROW: f32 = 44.0;
+const ONE_LINE_ROW: f32 = 30.0;
+/// The table (logical pixels): the columns' chooser, between two columns; the toolbar's tools
+/// (a tool, the filter's width and its least).
+const CHOOSER_W: f32 = 28.0;
+const COLUMN_GAP: f32 = 12.0;
+const TOOL_W: f32 = 28.0;
+const FILTER_W: f32 = 280.0;
+const FILTER_LEAST: f32 = 140.0;
 
 use crate::model::Grouping;
 
@@ -379,13 +407,13 @@ pub fn layout(spec: &LayoutSpec, previous: Option<WidthClass>) -> PageLayout {
     let narrowish = class <= WidthClass::Narrow;
     // The lists' pages keep their edges closer (the tables' the same, so a column doesn't
     // leave as the class changes).
-    let pad = if class <= WidthClass::Compact { px(8.0) } else { px(12.0) };
+    let pad = if class <= WidthClass::Compact { px(space::SM) } else { px(space::MD) };
     let x0 = b.min_x() + pad;
     let inner_w = (b.size.width - 2.0 * pad).max(0.0);
-    let bottom = b.max_y() - pad.min(px(8.0));
+    let bottom = b.max_y() - pad.min(px(space::SM));
 
     // The toolbar.
-    let toolbar_h = px(40.0);
+    let toolbar_h = px(TOOLBAR_H);
     let toolbar = r((x0, b.min_y() + px(space::XS)), (inner_w, toolbar_h.min(b.size.height)));
     let list_mode = match class {
         WidthClass::Minimal => ListMode::OneLine,
@@ -398,11 +426,11 @@ pub fn layout(spec: &LayoutSpec, previous: Option<WidthClass>) -> PageLayout {
 
     // The status line (the minimal page's summary line takes its place).
     let status = (class != WidthClass::Minimal && logical_h >= 160.0).then(|| {
-        let line = r((x0, y), (inner_w, px(20.0)));
+        let line = r((x0, y), (inner_w, px(NOTE_LINE_H)));
         y = line.max_y();
         line
     });
-    y += px(6.0);
+    y += px(NOTE_GAP);
 
     let place = detail_place(class, logical_w - 2.0 * pad / scale, logical_h);
     let page = spec.detail_open && place == DetailPlace::Page;
@@ -453,10 +481,10 @@ pub fn layout(spec: &LayoutSpec, previous: Option<WidthClass>) -> PageLayout {
 fn row_height(list_mode: ListMode, narrowish: bool, scale: f32) -> f32 {
     let px = |v: f32| (v * scale).round();
     match list_mode {
-        ListMode::Table if narrowish => px(26.0),
-        ListMode::Table => px(32.0),
-        ListMode::TwoLines => px(44.0),
-        ListMode::OneLine => px(30.0),
+        ListMode::Table if narrowish => px(TABLE_ROW_NARROW),
+        ListMode::Table => px(TABLE_ROW),
+        ListMode::TwoLines => px(TWO_LINES_ROW),
+        ListMode::OneLine => px(ONE_LINE_ROW),
     }
     .max(px(MIN_ROW))
 }
@@ -486,14 +514,14 @@ fn lay_summary(
 ) -> (Summary, f32) {
     let px = |v: f32| (v * scale).round();
     let count: usize = if has_gpu { 4 } else { 3 };
-    let gap = px(10.0);
+    let gap = px(SUMMARY_GAP);
     let (per_row, card_h) = match (form, class) {
-        (SummaryForm::Cards, WidthClass::Wide) => (count, px(96.0)),
-        (SummaryForm::Cards, WidthClass::Medium) => (count, px(80.0)),
-        (SummaryForm::Cards, _) => (if count == 3 { 3 } else { 2 }, px(68.0)),
-        (SummaryForm::Pills, _) if logical_w < 400.0 && count == 4 => (2, px(36.0)),
-        (SummaryForm::Pills, _) => (count, px(36.0)),
-        (SummaryForm::Line, _) => (1, px(20.0)),
+        (SummaryForm::Cards, WidthClass::Wide) => (count, px(CARD_WIDE_H)),
+        (SummaryForm::Cards, WidthClass::Medium) => (count, px(CARD_MEDIUM_H)),
+        (SummaryForm::Cards, _) => (if count == 3 { 3 } else { 2 }, px(CARD_NARROW_H)),
+        (SummaryForm::Pills, _) if logical_w < 400.0 && count == 4 => (2, px(PILL_H)),
+        (SummaryForm::Pills, _) => (count, px(PILL_H)),
+        (SummaryForm::Line, _) => (1, px(SUMMARY_LINE_H)),
         (SummaryForm::None, _) => (1, 0.0),
     };
     let mut cards = Vec::new();
@@ -501,7 +529,7 @@ fn lay_summary(
         SummaryForm::None => r((x0, y), (inner_w, 0.0)),
         SummaryForm::Line => {
             let area = r((x0, y), (inner_w, card_h));
-            y = area.max_y() + px(6.0);
+            y = area.max_y() + px(BELOW_SUMMARY);
             area
         }
         SummaryForm::Cards | SummaryForm::Pills => {
@@ -557,7 +585,7 @@ fn split_detail(
         (true, DetailPlace::Below) => {
             let room = content.size.height - strip;
             let wanted = (content.size.height * spec.ratio_below.clamp(0.2, 0.8)).round();
-            let h = wanted.max(px(220.0)).min(room - px(120.0)).max(0.0);
+            let h = wanted.max(px(DETAIL_BELOW_LEAST)).min(room - px(TABLE_ABOVE_LEAST)).max(0.0);
             let table = r((content.min_x(), content.min_y()), (content.size.width, room - h));
             let detail = r((content.min_x(), table.max_y() + strip), (content.size.width, h));
             out.splitter = Some((
@@ -579,7 +607,7 @@ fn lay_table(spec: &LayoutSpec, (class, table): (WidthClass, Rect), out: &mut Pa
         let header = r((table.min_x(), table.min_y()), (table.size.width, header_h));
         // The columns' chooser: a square button, centered in the header, kept off the
         // table's rounded edge.
-        let chooser_w = px(28.0);
+        let chooser_w = px(CHOOSER_W);
         let chooser_gap = px(CHOOSER_GAP);
         out.chooser = Some(r(
             (
@@ -640,9 +668,9 @@ fn fit_columns(
                 .sized((set > 0.0).then(|| px(set)))
         })
         .collect();
-    let inset = px(8.0);
+    let inset = px(space::SM);
     let width = (table.size.width - 2.0 * inset - chooser).max(0.0);
-    columns::fit(&specs, ((table.min_x() + inset, width), px(12.0)), spec.sorted_by)
+    columns::fit(&specs, ((table.min_x() + inset, width), px(COLUMN_GAP)), spec.sorted_by)
 }
 
 /// The toolbar's items in `bar` (the filter a magnifier when `filter_icon`; "Sort by…" for
@@ -653,11 +681,12 @@ fn toolbar_items(
     (filter_icon, list): (bool, bool),
 ) -> (OverflowLayout<Tool>, bool) {
     let px = |v: f32| (v * spec.scale).round();
-    let icon = px(28.0);
+    let icon = px(TOOL_W);
     let filter = if filter_icon {
         OverflowItem::new(Tool::Filter, (icon, Side::Left), (None, 9))
     } else {
-        OverflowItem::new(Tool::Filter, (px(280.0), Side::Left), (None, 9)).flexible(px(140.0))
+        OverflowItem::new(Tool::Filter, (px(FILTER_W), Side::Left), (None, 9))
+            .flexible(px(FILTER_LEAST))
     };
     let mut items = vec![
         OverflowItem::new(Tool::Scope, (spec.tools.scope, Side::Left), (Some(3), 0)),
@@ -673,7 +702,7 @@ fn toolbar_items(
         min_x: bar.min_x(),
         max_x: bar.max_x(),
         pad: 0.0,
-        gap: px(8.0),
+        gap: px(space::SM),
         more_width: icon,
         items: &items,
     });

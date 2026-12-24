@@ -46,6 +46,31 @@ const FOUND_HOVER: f32 = 0.04;
 const PILL_GAP: f32 = 8.0;
 /// The swatch control's width (logical pixels).
 const SWATCH_W: f32 = 168.0;
+/// The panel's list (logical pixels): above it, the room below it; a page's title (its line,
+/// the room it takes) and its description's line.
+const LIST_TOP: f32 = 26.0;
+const LIST_FOOT: f32 = 52.0;
+const TITLE_H: f32 = 28.0;
+const TITLE_ROOM: f32 = 32.0;
+const DESCRIPTION_H: f32 = 20.0;
+/// A theme's thumbnail, a little window drawn in its colors (logical pixels): its inset, its
+/// parts' corners; its side's lines (the first's top, the step, their height; their ink of the
+/// muted color), between the side and the card; the card's text lines (their step, start,
+/// indent, height), its button (from the right, its width and height).
+const THUMB_INSET: f32 = 6.0;
+const THUMB_RADIUS: f32 = 3.0;
+const THUMB_LINE_TOP: f32 = 6.0;
+const THUMB_LINE_STEP: f32 = 8.0;
+const THUMB_LINE_H: f32 = 3.0;
+const THUMB_LINE_INK: f32 = 0.6;
+const THUMB_GAP: f32 = 5.0;
+const THUMB_TEXT_STEP: f32 = 9.0;
+const THUMB_TEXT_X: f32 = 7.0;
+const THUMB_INDENT: f32 = 8.0;
+const THUMB_TEXT_H: f32 = 3.5;
+const THUMB_BUTTON_RIGHT: f32 = 26.0;
+const THUMB_BUTTON_W: f32 = 20.0;
+const THUMB_BUTTON_H: f32 = 6.0;
 
 /// Where a row goes and what it is.
 pub(crate) struct RowAt<'a> {
@@ -86,7 +111,7 @@ impl Studio {
             let pad = px(layout::PANEL_PAD);
             let w = (list.size.width - 2.0 * pad).min(px(layout::PANEL_MAX)).max(0.0);
             let col = Column { ds, x0: list.min_x() + pad, w };
-            let top = list.min_y() + px(26.0) - self.scrolled().round();
+            let top = list.min_y() + px(LIST_TOP) - self.scrolled().round();
             let mut y = top;
             if !self.query.text().trim().is_empty() {
                 y = self.paint_found((&mut pen, &col), (input, draft), y);
@@ -108,7 +133,7 @@ impl Studio {
                 };
             }
             // `top` and `y` are both offset by the scroll; the end keeps the padding below it.
-            self.content_h = y - top + px(52.0);
+            self.content_h = y - top + px(LIST_FOOT);
             if !self.finish_jump() {
                 break;
             }
@@ -137,16 +162,23 @@ impl Studio {
         let px = |v: f32| ds.px(v);
         let font = ds.ui_font(type_scale::DISPLAY_SM).with_weight(Font::SEMIBOLD);
         let title = pen.text.shape_line(&c.label(), &font);
-        draw_text(pen.layer, (&title, (col.x0, ds::optical_baseline(y, px(28.0), &font)), p.text));
+        draw_text(
+            pen.layer,
+            (&title, (col.x0, ds::optical_baseline(y, px(TITLE_H), &font)), p.text),
+        );
         let small = ds.ui_font(type_scale::SECONDARY);
-        let mut y = y + px(32.0);
+        let mut y = y + px(TITLE_ROOM);
         for line in ds::wrap(pen.text, (&c.detail(), &small), (col.w, 2)) {
             let shaped = pen.text.shape_line(&line, &small);
             draw_text(
                 pen.layer,
-                (&shaped, (col.x0, ds::optical_baseline(y, px(20.0), &small)), p.text_muted),
+                (
+                    &shaped,
+                    (col.x0, ds::optical_baseline(y, px(DESCRIPTION_H), &small)),
+                    p.text_muted,
+                ),
             );
-            y += px(20.0);
+            y += px(DESCRIPTION_H);
         }
         y + px(space::XL)
     }
@@ -230,45 +262,57 @@ pub(crate) fn paint_thumb((layer, ds): (&mut Layer, &Ctx<'_>), r: Rect, d: &Them
     let px = |v: f32| ds.px(v);
     let c = |k: &str| draft_color(d, k);
     layer.quad(Quad::filled(r, c("base")).rounded(px(radius::SM)));
-    let inset = px(6.0);
+    let inset = px(THUMB_INSET);
     let side = Rect::new(
         (r.min_x() + inset, r.min_y() + inset),
         ((r.size.width * 0.24).round(), r.size.height - 2.0 * inset),
     );
-    layer.quad(Quad::filled(side, c("panel")).rounded(px(3.0)));
+    layer.quad(Quad::filled(side, c("panel")).rounded(px(THUMB_RADIUS)));
     for k in 0..3 {
         let bar = Rect::new(
-            (side.min_x() + px(space::XS), side.min_y() + px(6.0) + k as f32 * px(8.0)),
-            (side.size.width * if k == 1 { 0.5 } else { 0.7 }, px(3.0)),
+            (
+                side.min_x() + px(space::XS),
+                side.min_y() + px(THUMB_LINE_TOP) + k as f32 * px(THUMB_LINE_STEP),
+            ),
+            (side.size.width * if k == 1 { 0.5 } else { 0.7 }, px(THUMB_LINE_H)),
         );
-        layer.quad(Quad::filled(bar, c("muted").with_alpha(0.6)).rounded(px(1.5)));
+        layer.quad(
+            Quad::filled(bar, c("muted").with_alpha(THUMB_LINE_INK))
+                .rounded(px(THUMB_LINE_H / 2.0)),
+        );
     }
     let card = Rect::new(
-        (side.max_x() + px(5.0), side.min_y()),
-        (r.max_x() - inset - side.max_x() - px(5.0), side.size.height),
+        (side.max_x() + px(THUMB_GAP), side.min_y()),
+        (r.max_x() - inset - side.max_x() - px(THUMB_GAP), side.size.height),
     );
-    layer.quad(Quad::filled(card, c("card")).rounded(px(3.0)));
+    layer.quad(Quad::filled(card, c("card")).rounded(px(THUMB_RADIUS)));
     let lines: [(&str, f32, &str, f32); 3] = [
         ("syntax.keyword", 0.22, "syntax.function", 0.38),
         ("syntax.type", 0.18, "syntax.string", 0.46),
         ("syntax.variable", 0.3, "syntax.number", 0.12),
     ];
     for (k, (a, aw, b, bw)) in lines.iter().enumerate() {
-        let y = card.min_y() + px(space::SM) + k as f32 * px(9.0);
-        let x = card.min_x() + px(7.0) + if k == 2 { px(8.0) } else { 0.0 };
-        let w = card.size.width - px(14.0);
+        let y = card.min_y() + px(space::SM) + k as f32 * px(THUMB_TEXT_STEP);
+        let x = card.min_x() + px(THUMB_TEXT_X) + if k == 2 { px(THUMB_INDENT) } else { 0.0 };
+        let w = card.size.width - px(THUMB_TEXT_X * 2.0);
         layer.quad(
-            Quad::filled(Rect::new((x, y), ((w * aw).round(), px(3.5))), c(a)).rounded(px(1.75)),
+            Quad::filled(Rect::new((x, y), ((w * aw).round(), px(THUMB_TEXT_H))), c(a))
+                .rounded(px(THUMB_TEXT_H / 2.0)),
         );
         layer.quad(
             Quad::filled(
-                Rect::new((x + (w * aw).round() + px(space::XS), y), ((w * bw).round(), px(3.5))),
+                Rect::new(
+                    (x + (w * aw).round() + px(space::XS), y),
+                    ((w * bw).round(), px(THUMB_TEXT_H)),
+                ),
                 c(b),
             )
-            .rounded(px(1.75)),
+            .rounded(px(THUMB_TEXT_H / 2.0)),
         );
     }
-    let accent =
-        Rect::new((card.max_x() - px(26.0), card.max_y() - px(space::MD)), (px(20.0), px(6.0)));
-    layer.quad(Quad::filled(accent, c("accent")).rounded(px(3.0)));
+    let accent = Rect::new(
+        (card.max_x() - px(THUMB_BUTTON_RIGHT), card.max_y() - px(space::MD)),
+        (px(THUMB_BUTTON_W), px(THUMB_BUTTON_H)),
+    );
+    layer.quad(Quad::filled(accent, c("accent")).rounded(px(THUMB_RADIUS)));
 }

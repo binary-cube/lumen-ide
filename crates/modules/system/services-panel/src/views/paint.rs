@@ -19,6 +19,16 @@ use crate::views::panel::{
 /// The room before the first tab (logical pixels).
 const STRIP_INSET: f32 = 6.0;
 
+/// The empty panel's sign (logical pixels): its icon in a ring, the ring above the middle,
+/// then the text's room under it.
+const HERO_ICON: f32 = 40.0;
+const HERO_RING: f32 = 64.0;
+const HERO_UP: f32 = 18.0;
+const HERO_GAP: f32 = 10.0;
+const HERO_TEXT_H: f32 = 60.0;
+/// The ring's fill (of the accent).
+const HERO_FILL: f32 = 0.1;
+
 impl ServicesPanel {
     pub(crate) fn paint_panel(&mut self, ctx: ViewerPaint<'_>) {
         let ds = Ctx::new(ctx.palette, ctx.scale);
@@ -243,17 +253,17 @@ fn paint_empty_hero(pen: &mut Pen<'_, '_>, b: Rect) {
     let (icons, ds) = (pen.icons, pen.ds);
     let p = ds.palette;
     let px = |v: f32| ds.px(v);
-    let size = px(40.0);
-    let circle = px(64.0);
+    let size = px(HERO_ICON);
+    let circle = px(HERO_RING);
     let cy = b.min_y() + b.size.height * 0.42;
     let ring = Rect::new(
         (
             (b.min_x() + (b.size.width - circle) / 2.0).round(),
-            (cy - circle / 2.0 - px(18.0)).round(),
+            (cy - circle / 2.0 - px(HERO_UP)).round(),
         ),
         (circle, circle),
     );
-    pen.layer.quad(Quad::filled(ring, p.accent.with_alpha(0.1)).rounded(circle / 2.0));
+    pen.layer.quad(Quad::filled(ring, p.accent.with_alpha(HERO_FILL)).rounded(circle / 2.0));
     if let Some(id) = icons.id("services") {
         let r = Rect::new(
             (
@@ -264,6 +274,6 @@ fn paint_empty_hero(pen: &mut Pen<'_, '_>, b: Rect) {
         );
         draw_icon((pen.layer, icons), (id, r, p.accent));
     }
-    let area = Rect::new((b.min_x(), ring.max_y() + px(10.0)), (b.size.width, px(60.0)));
+    let area = Rect::new((b.min_x(), ring.max_y() + px(HERO_GAP)), (b.size.width, px(HERO_TEXT_H)));
     ds::empty_state(pen, area, (&i18n::t("services.empty"), Some(&i18n::t("services.empty_hint"))));
 }

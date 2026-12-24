@@ -10,6 +10,15 @@ use ui_components::search_field::SearchExtras;
 
 /// The field row's margin from the panel's edges (logical pixels).
 const EDGE: f32 = 18.0;
+/// A row opened under the field (replace, the scope; logical pixels): its label's start, its
+/// field's start and height, the room kept in the field for its icon, the icon and its place.
+const LABEL_X: f32 = 22.0;
+const OPTION_X: f32 = 54.0;
+const OPTION_FIELD_H: f32 = 32.0;
+const ICON_ROOM: f32 = 30.0;
+const OPTION_ICON: f32 = 15.0;
+const OPTION_ICON_X: f32 = 10.0;
+
 /// The search field's height in its row (logical pixels).
 const QUERY_H: f32 = 40.0;
 /// A button in the search field: the replacement's, an option's, the folder's (logical
@@ -102,7 +111,7 @@ impl ProjectSearch {
             layer,
             (
                 &label,
-                (p.min_x() + px(22.0), ds::optical_baseline(top, f.replace_h, &small)),
+                (p.min_x() + px(LABEL_X), ds::optical_baseline(top, f.replace_h, &small)),
                 ctx.fade(palette.text_muted),
             ),
         );
@@ -110,7 +119,7 @@ impl ProjectSearch {
         let button_w = ds::primary_width(text, ctx, &[&all]);
         let button_h = px(ds::BUTTON_H);
         let button = Rect::new(
-            (p.max_x() - px(18.0) - button_w, (mid - button_h / 2.0).round()),
+            (p.max_x() - px(EDGE) - button_w, (mid - button_h / 2.0).round()),
             (button_w, button_h),
         );
         let hovered = self.hover_replace_all;
@@ -120,21 +129,22 @@ impl ProjectSearch {
             .hovered(hovered);
         ds::button(&mut Pen { layer, text, icons, ds: ctx }, button, spec);
         self.replace_all = button;
-        let x = p.min_x() + px(54.0);
+        let x = p.min_x() + px(OPTION_X);
         let field = Rect::new(
             (x, (mid - px(space::LG)).round()),
-            (button.min_x() - px(space::SM) - x, px(32.0)),
+            (button.min_x() - px(space::SM) - x, px(OPTION_FIELD_H)),
         );
         self.replace_field = field;
         let mut style = ds::search_input_style(ctx, field.size.height);
-        style.lead = px(30.0);
+        style.lead = px(ICON_ROOM);
         style.radius = px(radius::MD);
         let input_layer = scene.push_layer(Some(field));
         let placeholder = t("search.replace_placeholder");
         self.replace.paint((input_layer, text), (field, self.in_replace), (&placeholder, &style));
         if let Some(id) = icons.id("replace") {
-            let s = px(15.0);
-            let at = Rect::new((field.min_x() + px(10.0), (mid - s / 2.0).round()), (s, s));
+            let s = px(OPTION_ICON);
+            let at =
+                Rect::new((field.min_x() + px(OPTION_ICON_X), (mid - s / 2.0).round()), (s, s));
             draw_icon((input_layer, icons), (id, at, ctx.fade(palette.text_muted)));
         }
     }
@@ -154,19 +164,19 @@ impl ProjectSearch {
             layer,
             (
                 &label,
-                (p.min_x() + px(22.0), ds::optical_baseline(top, f.scope_h, &small)),
+                (p.min_x() + px(LABEL_X), ds::optical_baseline(top, f.scope_h, &small)),
                 ctx.fade(palette.text_muted),
             ),
         );
         // The folder's field, then "Files" and the mask's.
-        let x = p.min_x() + px(54.0);
-        let right = p.max_x() - px(18.0);
+        let x = p.min_x() + px(OPTION_X);
+        let right = p.max_x() - px(EDGE);
         let mask_w = ((right - x) * 0.36).round();
         let files = text.shape_line(&t("search.files_mask"), &small);
         let mask_x = right - mask_w;
         let label_x = mask_x - px(space::SM) - files.width;
         let field_w = (label_x - px(space::MD) - x).max(0.0);
-        let field = Rect::new((x, (mid - px(space::LG)).round()), (field_w, px(32.0)));
+        let field = Rect::new((x, (mid - px(space::LG)).round()), (field_w, px(OPTION_FIELD_H)));
         self.scope_field = field;
         draw_text(
             layer,
@@ -179,20 +189,21 @@ impl ProjectSearch {
         let mask_field = Rect::new((mask_x, field.min_y()), (mask_w, field.size.height));
         self.mask_field = mask_field;
         let mut mask_style = ds::search_input_style(ctx, mask_field.size.height);
-        mask_style.lead = px(4.0);
+        mask_style.lead = px(space::XS);
         mask_style.radius = px(radius::MD);
         let mask_layer = scene.push_layer(Some(mask_field));
         let all = t("search.all_files");
         self.mask.paint((mask_layer, text), (mask_field, self.in_mask), (&all, &mask_style));
         let mut style = ds::search_input_style(ctx, field.size.height);
-        style.lead = px(30.0);
+        style.lead = px(ICON_ROOM);
         style.radius = px(radius::MD);
         let input_layer = scene.push_layer(Some(field));
         let placeholder = t("search.whole_project");
         self.scope.paint((input_layer, text), (field, self.in_scope), (&placeholder, &style));
         if let Some(id) = icons.id("folder") {
-            let s = px(15.0);
-            let at = Rect::new((field.min_x() + px(10.0), (mid - s / 2.0).round()), (s, s));
+            let s = px(OPTION_ICON);
+            let at =
+                Rect::new((field.min_x() + px(OPTION_ICON_X), (mid - s / 2.0).round()), (s, s));
             draw_icon((input_layer, icons), (id, at, ctx.fade(palette.text_muted)));
         }
     }

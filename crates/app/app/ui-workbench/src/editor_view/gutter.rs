@@ -6,6 +6,12 @@ use crate::ds::{Pen, ScenePen};
 
 /// The grey squares of the checkerboard under a transparent color (with white).
 const CHECKER_GREY: Rgba = Rgba::rgb(0xc8c8c8);
+/// The gutter's marks: the statement under the caret's bar and a running one's ground (of the
+/// accent), a wrapped line's mark (of the gutter's text), a color swatch's edge (of the text's).
+const STATEMENT_INK: f32 = 0.85;
+const RUNNING_FILL: f32 = 0.18;
+const WRAP_MARK_INK: f32 = 0.6;
+const SWATCH_EDGE: f32 = 0.22;
 
 impl EditorView {
     /// The line of the color swatch under point `p` (click in the gutter).
@@ -152,7 +158,7 @@ impl EditorView {
             ((f.bounds.min_x() + x).round(), (top + inset).round()),
             (w, (bottom - top - 2.0 * inset).max(w).round()),
         );
-        gutter.quad(Quad::filled(r, palette.accent.with_alpha(0.85)).rounded(w / 2.0));
+        gutter.quad(Quad::filled(r, palette.accent.with_alpha(STATEMENT_INK)).rounded(w / 2.0));
     }
 
     /// On a wrapped line's later row, where its number would be: the mark that it goes on.
@@ -161,7 +167,10 @@ impl EditorView {
         let shaped = pen.text.shape_line(super::text::WRAP_GOES_ON, &f.font);
         let x = (f.bounds.min_x() + f.layout.gutter_width - f.layout.advance * 2.6 - shaped.width)
             .round();
-        draw_text(pen.layer, (&shaped, (x, row.baseline), palette.gutter_text.with_alpha(0.6)));
+        draw_text(
+            pen.layer,
+            (&shaped, (x, row.baseline), palette.gutter_text.with_alpha(WRAP_MARK_INK)),
+        );
     }
 
     /// A row's line number, brighter on a cursor's line.
@@ -266,7 +275,9 @@ impl EditorView {
             ));
         }
         gutter.quad(
-            Quad::filled(r, swatch).rounded(radius).bordered(line_w, palette.text.with_alpha(0.22)),
+            Quad::filled(r, swatch)
+                .rounded(radius)
+                .bordered(line_w, palette.text.with_alpha(SWATCH_EDGE)),
         );
         // Only the visible part: a line scrolled above the editor must not take clicks there.
         if let Some(r) = r.intersect(&b) {
@@ -347,7 +358,7 @@ impl EditorView {
         }
         let quad = match mark.state {
             MarkState::Runnable => return,
-            MarkState::Running => Quad::filled(r, palette.accent.with_alpha(0.18))
+            MarkState::Running => Quad::filled(r, palette.accent.with_alpha(RUNNING_FILL))
                 .rounded(size / 2.0)
                 .bordered(line_w, palette.accent),
             MarkState::Done => Quad::filled(r, palette.vcs_added).rounded(size / 2.0),

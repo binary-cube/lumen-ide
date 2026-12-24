@@ -20,6 +20,17 @@ use super::form::{AuthKind, BodyKind, Row, Table};
 use super::{Area, Focus, Hit, RequestEditor, Tab};
 use crate::views::response_view::Part;
 
+use crate::views::parts::{CELL_GAP, CELL_INSET, PAD};
+
+/// A body part's kind chip (logical pixels): below its row's top, its room around the label.
+const KIND_TOP: f32 = 6.0;
+const KIND_PAD: f32 = 14.0;
+/// A row (logical pixels): its value's icon from its end, the room after its value; an empty
+/// value's placeholder (of the muted color).
+const VALUE_ICON_RIGHT: f32 = 14.0;
+const AFTER_VALUE: f32 = 10.0;
+const PLACEHOLDER_INK: f32 = 0.6;
+
 mod whole;
 
 const TOP: f32 = 48.0;
@@ -32,7 +43,6 @@ const TAB_GAP: f32 = 4.0;
 /// Its tabs' row: as high as the response's status row beside it (one line across).
 const TABS: f32 = crate::views::response_view::STATUS;
 const ROW: f32 = 34.0;
-const PAD: f32 = 14.0;
 /// The request's share of the width, at first.
 const DEFAULT_SHARE: f32 = 0.56;
 /// The room kept for the URL field's × on its right (logical pixels).
@@ -129,11 +139,29 @@ fn paint_part_kind(
     let px = |v: f32| pen.ds.px(v);
     let label = t(if file { "http.part_file" } else { "http.part_text" });
     let shaped = pen.text.shape_line(&label, &pen.ds.ui_font(type_scale::SECONDARY));
-    let r = Rect::new((x, y + px(6.0)), (shaped.width + px(14.0), px(ROW) - px(space::MD)));
+    let r =
+        Rect::new((x, y + px(KIND_TOP)), (shaped.width + px(KIND_PAD), px(ROW) - px(space::MD)));
     let spec =
         ButtonSpec::new(ButtonKind::Soft).label(&label).rest_tone(Tone::Neutral).hovered(hovered);
     ds::button(pen, r, spec);
     r
+}
+
+/// A row's name cell and value cell at `y` (`row_h` high): the name `name_w` wide, the value
+/// up to the row's tail (`tail` wide), each inset in the row.
+fn row_cells(
+    ds: &Ctx<'_>,
+    area: Rect,
+    ((y, row_h), (name_w, tail)): ((f32, f32), (f32, f32)),
+) -> (Rect, Rect) {
+    let px = |v: f32| ds.px(v);
+    let name_r =
+        Rect::new((area.min_x(), y + px(CELL_INSET)), (name_w, row_h - px(CELL_INSET * 2.0)));
+    let value_r = Rect::new(
+        (name_r.max_x() + px(CELL_GAP), y + px(CELL_INSET)),
+        ((area.size.width - tail - name_w - px(CELL_GAP)).max(0.0), row_h - px(CELL_INSET * 2.0)),
+    );
+    (name_r, value_r)
 }
 
 /// A table's rows: the name, the value, on / off, remove (a multipart field: file or text).
@@ -154,15 +182,11 @@ fn paint_rows(
         if y + row_h > area.max_y() {
             break;
         }
-        let name_r = Rect::new((area.min_x(), y + px(1.0)), (name_w, row_h - px(2.0)));
-        let value_r = Rect::new(
-            (name_r.max_x() + px(6.0), y + px(1.0)),
-            ((area.size.width - tail - name_w - px(6.0)).max(0.0), row_h - px(2.0)),
-        );
+        let (name_r, value_r) = row_cells(ds, area, ((y, row_h), (name_w, tail)));
         let dim = !row.enabled;
         let mut s = style.clone();
         if dim {
-            s.text = p.text_muted.with_alpha(0.6);
+            s.text = p.text_muted.with_alpha(PLACEHOLDER_INK);
         }
         row.name.paint(
             (layer, text),
@@ -182,14 +206,14 @@ fn paint_rows(
             if focus == Some(cell) && !input.text().is_empty() {
                 let x = ds::clear_button(
                     (layer, icons, ds),
-                    (r.max_x() - px(14.0), r.min_y() + r.size.height / 2.0),
+                    (r.max_x() - px(VALUE_ICON_RIGHT), r.min_y() + r.size.height / 2.0),
                     hover == Some(Hit::Clear(cell)),
                 );
                 hits.push((x, Hit::Clear(cell)));
             }
         }
         let mid = y + row_h / 2.0;
-        let mut x = value_r.max_x() + px(10.0);
+        let mut x = value_r.max_x() + px(AFTER_VALUE);
         if table == Table::Multipart {
             let pen = &mut Pen { layer, text, icons, ds };
             let r = paint_part_kind(pen, (row.file, hover == Some(Hit::FileToggle(i))), (x, y));

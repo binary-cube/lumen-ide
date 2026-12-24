@@ -10,6 +10,8 @@ use ui_components::list_view::ListSource;
 
 /// The room above the pane's first row (logical pixels).
 const TOP_PAD: f32 = 6.0;
+/// The branches' head (logical pixels).
+const HEAD_H: f32 = 28.0;
 
 impl LogView {
     /// Where the panel's rows are.
@@ -25,7 +27,7 @@ impl LogView {
     pub(super) fn paint_branches_head(&mut self, pen: &mut Pen<'_, '_>, head: Rect) {
         let Pen { layer, text, icons, ds } = pen.lend();
         let px = |v: f32| ds.px(v);
-        let h = px(28.0);
+        let h = px(HEAD_H);
         let field = Rect::new(
             (
                 head.min_x() + px(space::SM),

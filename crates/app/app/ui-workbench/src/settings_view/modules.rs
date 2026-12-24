@@ -14,7 +14,7 @@ impl SettingsView {
         let SectionArea { layer, text, icons, ctx, x0, top, width } = area;
         let bottom =
             paint_module_summary(model, SectionArea { layer, text, icons, ctx, x0, top, width });
-        let top = bottom + ctx.px(28.0);
+        let top = bottom + ctx.px(LIST_TOP);
         let small = ctx.ui_font(type_scale::SECONDARY);
         let small_m = text.metrics(&small);
         let mut rows = ModuleRows {
@@ -24,14 +24,14 @@ impl SettingsView {
             ctx,
             x0,
             width,
-            row_h: ctx.px(56.0),
+            row_h: ctx.px(MODULE_ROW_H),
             strong: ctx.ui_font(type_scale::BODY).with_weight(text_layout::Font::SEMIBOLD),
             small,
             small_m,
         };
         let y = self.paint_module_loading(model, &mut rows, top);
         let y = self.paint_module_list(model, &mut rows, y);
-        self.paint_framework_list(model, &mut rows, y + ctx.px(28.0));
+        self.paint_framework_list(model, &mut rows, y + ctx.px(LIST_TOP));
     }
 
     /// How the modules' data loads (on demand / at startup), from `top`, with a note on
@@ -50,7 +50,7 @@ impl SettingsView {
             (x0, top),
             (&i18n::t("settings.module_loading"), Some(&i18n::t("settings.module_loading_detail"))),
         );
-        y += px(10.0);
+        y += px(LOADING_TOP);
         let mid = y + px(space::LG);
         let mut x = x0;
         for (startup, key) in
@@ -66,7 +66,7 @@ impl SettingsView {
             self.module_hits.push((r, action));
             x = r.max_x() + px(space::SM);
         }
-        y += px(40.0);
+        y += px(LOADING_STEP);
         let note = i18n::t(if model.modules_at_startup {
             "settings.loading_startup_note"
         } else {
@@ -78,7 +78,7 @@ impl SettingsView {
             layer,
             (&shaped, (x0, (y + rows.small_m.ascent).round()), ctx.fade(ctx.palette.text_muted)),
         );
-        y + px(44.0)
+        y + px(LOADING_ROOM)
     }
 
     /// Every module: on / off (once applied: "Apply now", or the next start), its data at startup, its state; from
@@ -96,7 +96,7 @@ impl SettingsView {
             (rows.x0, y),
             (&i18n::t("settings.core_modules"), Some(&i18n::t("settings.core_modules_detail"))),
         );
-        y += px(12.0);
+        y += px(space::MD);
         let labels = (i18n::t("settings.module_at_startup"), i18n::t("settings.module_hidden"));
         // By group (the folders of modules), each under its caption as the pages' groups
         // are in the list on the left, in the order they come; the ones of no group last.
@@ -123,7 +123,7 @@ impl SettingsView {
                     (rows.x0, y, rows.width),
                     (group, false),
                 );
-                y += px(4.0);
+                y += px(space::XS);
             }
             for row in model.modules.iter().filter(|r| r.group == *group) {
                 let r = Rect::new((rows.x0, y), (rows.width, rows.row_h));
@@ -157,8 +157,8 @@ impl SettingsView {
             (row.enabled, row_hovered),
         );
         // Its icon, then its name.
-        let icon_size = px(18.0);
-        let icon_x = switch.max_x() + px(14.0);
+        let icon_size = px(ROW_ICON);
+        let icon_x = switch.max_x() + px(SWITCH_GAP);
         if let Some(id) = rows.icons.id(row.icon).or_else(|| rows.icons.id("modules")) {
             let at = Rect::new((icon_x, (mid - icon_size / 2.0).round()), (icon_size, icon_size));
             let color = if row.enabled { palette.text } else { palette.text_muted };
@@ -172,7 +172,9 @@ impl SettingsView {
         let check_area = self.paint_check(
             rows,
             (at_startup, state, can_preload),
-            (r, r.max_x() - px(space::MD), preload, |check| r.max_x() - check.min_x() + px(6.0)),
+            (r, r.max_x() - px(space::MD), preload, |check| {
+                r.max_x() - check.min_x() + px(CHECK_LEAD)
+            }),
         );
         // Left of it: "hidden" (runs, shows nothing of its own); kept while it's off, so
         // turning it on again brings it back as it was.
@@ -182,13 +184,13 @@ impl SettingsView {
             rows,
             (hidden_label, state, row.enabled),
             (r, check_area.min_x() - px(space::LG), hide, |check| {
-                (check_area.min_x() - px(space::XS) - (check.min_x() - px(6.0))).max(0.0)
+                (check_area.min_x() - px(space::XS) - (check.min_x() - px(CHECK_LEAD))).max(0.0)
             }),
         );
         // Why it's in its state: needed by others, changed and not applied yet, in memory.
         let badge_font = ctx.ui_font(type_scale::LABEL);
         let (status, tone) = module_status(row, locked);
-        let mut right = hide_area.min_x() - px(10.0);
+        let mut right = hide_area.min_x() - px(PART_GAP);
         if !status.is_empty() {
             let status =
                 ds::ellipsize_middle(&mut *rows.text, (&status, &badge_font), rows.width * 0.3);
@@ -202,7 +204,7 @@ impl SettingsView {
                 right,
                 mid,
             );
-            right = badge.min_x() - px(10.0);
+            right = badge.min_x() - px(PART_GAP);
         }
         paint_module_texts(rows, row, (tx, mid, right));
         // The switch (the row, but its checkbox); a module others need stays on.
@@ -247,7 +249,7 @@ impl SettingsView {
             ),
         );
         let area = Rect::new(
-            (check.min_x() - px(6.0), r.min_y() + px(space::SM)),
+            (check.min_x() - px(CHECK_LEAD), r.min_y() + px(space::SM)),
             (width(check), r.size.height - px(space::LG)),
         );
         if enabled {
@@ -282,7 +284,7 @@ impl SettingsView {
             (rows.x0, y),
             (&i18n::t("settings.frameworks"), Some(&detail)),
         );
-        y += px(16.0);
+        y += px(FRAMEWORKS_GAP);
         let first = y;
         let enabled = model.project.is_some();
         for row in &model.frameworks {
@@ -315,9 +317,9 @@ impl SettingsView {
             (rows.x0 + px(space::MD), mid),
             ((row.on, hovered), enabled),
         );
-        let tx = switch.max_x() + px(14.0);
+        let tx = switch.max_x() + px(SWITCH_GAP);
         let name = text.shape_line(&row.name, &rows.strong);
-        draw_text(layer, (&name, (tx, (mid - px(2.0)).round()), ctx.fade(palette.text)));
+        draw_text(layer, (&name, (tx, (mid - px(TEXT_LIFT)).round()), ctx.fade(palette.text)));
         // Why it is on / off: detected (from where) or chosen for this project.
         let (status, tone) = match (row.on, row.chosen, &row.detected) {
             (true, true, _) => (i18n::t("settings.framework_chosen"), ds::Tone::Accent),
@@ -396,29 +398,29 @@ pub(super) fn paint_module_summary(model: &SettingsModel, area: SectionArea<'_, 
         (active, i18n::t("settings.modules_active")),
         (frameworks_on, i18n::t("settings.modules_frameworks_on")),
     ];
-    let band = Rect::new((x0, top), (width, px(62.0)));
+    let band = Rect::new((x0, top), (width, px(SUMMARY_H)));
     layer.quad(
-        Quad::filled(band, ctx.fade(palette.text.with_alpha(0.025)))
+        Quad::filled(band, ctx.fade(palette.text.with_alpha(SUMMARY_FILL)))
             .rounded(px(radius::LG))
-            .bordered(ctx.line(), ctx.fade(palette.border.with_alpha(0.6))),
+            .bordered(ctx.line(), ctx.fade(palette.border.with_alpha(SUMMARY_EDGE))),
     );
     let number_font = ctx.ui_font(type_scale::DISPLAY_MD).with_weight(text_layout::Font::SEMIBOLD);
     let label_font = ctx.ui_font(type_scale::LABEL);
     let column = band.size.width / stats.len() as f32;
     for (i, (count, label)) in stats.iter().enumerate() {
-        let cx = band.min_x() + column * i as f32 + px(20.0);
+        let cx = band.min_x() + column * i as f32 + px(SUMMARY_PAD);
         if i > 0 {
             ds::Divider::down(
                 band.min_x() + column * i as f32,
-                (band.min_y() + px(14.0), band.max_y() - px(14.0)),
+                (band.min_y() + px(SUMMARY_RULE_INSET), band.max_y() - px(SUMMARY_RULE_INSET)),
             )
             .paint((layer, ctx));
         }
         let number = text.shape_line(&count.to_string(), &number_font);
         let color = if i == 1 { palette.accent } else { palette.text };
-        draw_text(layer, (&number, (cx, band.min_y() + px(30.0)), ctx.fade(color)));
+        draw_text(layer, (&number, (cx, band.min_y() + px(NUMBER_Y)), ctx.fade(color)));
         let label = text.shape_line(label, &label_font);
-        draw_text(layer, (&label, (cx, band.min_y() + px(49.0)), ctx.fade(palette.text_muted)));
+        draw_text(layer, (&label, (cx, band.min_y() + px(LABEL_Y)), ctx.fade(palette.text_muted)));
     }
     band.max_y()
 }
@@ -453,6 +455,32 @@ const APPLY_BAND_GAP: f32 = 14.0;
 /// Its title's and its detail's baselines from its middle (logical pixels).
 const APPLY_BAND_TITLE_Y: f32 = -4.0;
 const APPLY_BAND_DETAIL_Y: f32 = 14.0;
+/// The modules' page (logical pixels): a list's start below what's above it, a module's row;
+/// while they load (the first line's top, a line's step, the room kept); a row's icon, the
+/// gap after its switch, a checkbox's lead, between its parts, its texts lifted over the
+/// middle and the gap before the about; the frameworks below the modules.
+const LIST_TOP: f32 = 28.0;
+const MODULE_ROW_H: f32 = 56.0;
+const LOADING_TOP: f32 = 10.0;
+const LOADING_STEP: f32 = 40.0;
+const LOADING_ROOM: f32 = 44.0;
+const ROW_ICON: f32 = 18.0;
+const SWITCH_GAP: f32 = 14.0;
+const CHECK_LEAD: f32 = 6.0;
+const PART_GAP: f32 = 10.0;
+const TEXT_LIFT: f32 = 2.0;
+const ABOUT_GAP: f32 = 10.0;
+const FRAMEWORKS_GAP: f32 = 16.0;
+/// The summary's band (logical pixels): its height, its inset, the rules' inset above and
+/// below, a figure's number and its label below the top; its ground (of the text's color) and
+/// its border (of the border's).
+const SUMMARY_H: f32 = 62.0;
+const SUMMARY_PAD: f32 = 20.0;
+const SUMMARY_RULE_INSET: f32 = 14.0;
+const NUMBER_Y: f32 = 30.0;
+const LABEL_Y: f32 = 49.0;
+const SUMMARY_FILL: f32 = 0.025;
+const SUMMARY_EDGE: f32 = 0.6;
 
 /// How many modules were changed and wait to be applied.
 pub(super) fn pending_modules(model: &SettingsModel) -> usize {
@@ -554,14 +582,17 @@ fn paint_module_texts(
     let name = ds::ellipsize(text, (&row.name, strong), (right - tx).max(0.0));
     let name = text.shape_line(&name, strong);
     let name_color = if row.enabled { palette.text } else { palette.text_muted };
-    draw_text(layer, (&name, (tx, (mid - px(2.0)).round()), ctx.fade(name_color)));
+    draw_text(layer, (&name, (tx, (mid - px(TEXT_LIFT)).round()), ctx.fade(name_color)));
     // Beside its name, muted: who made it, its version, when it last changed.
     let about = module_about(row);
-    let ax = tx + name.width + px(10.0);
+    let ax = tx + name.width + px(ABOUT_GAP);
     if !about.is_empty() && ax < right {
         let about = ds::ellipsize(text, (&about, small), (right - ax).max(0.0));
         let about = text.shape_line(&about, small);
-        draw_text(layer, (&about, (ax, (mid - px(2.0)).round()), ctx.fade(palette.text_muted)));
+        draw_text(
+            layer,
+            (&about, (ax, (mid - px(TEXT_LIFT)).round()), ctx.fade(palette.text_muted)),
+        );
     }
     let info = ds::ellipsize(text, (&row.description, small), (right - tx).max(0.0));
     let info = text.shape_line(&info, small);

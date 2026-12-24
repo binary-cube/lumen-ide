@@ -3,6 +3,10 @@
 use super::*;
 use ui_workbench::ds::space;
 
+/// Where a dragged tab would go (logical pixels): its marker's width and height.
+const MARKER_W: f32 = 2.0;
+const MARKER_H: f32 = 24.0;
+
 impl Workbench {
     /// A press on tab `i` of group `g` of the shown window at `p`: it may be dragged among
     /// the others (their places as last painted). `false` if they weren't painted yet.
@@ -130,15 +134,15 @@ impl Workbench {
                     tabs.iter().filter(|r| r.min_x() + r.size.width / 2.0 < p.x).count();
                 let pinned = group.views.iter().filter(|v| v.pinned).count();
                 index = if dragged.pinned { index.min(pinned) } else { index.max(pinned) };
-                let gap = px(4.0);
+                let gap = px(space::XS);
                 let x = match (tabs.get(index), tabs.last()) {
                     (Some(tab), _) => tab.min_x() - gap / 2.0,
                     (None, Some(last)) => last.max_x() + gap / 2.0,
                     (None, None) => b.min_x() + px(space::SM),
                 };
-                let line = px(2.0).max(1.0);
+                let line = px(MARKER_W).max(1.0);
                 let mid = b.min_y() + header / 2.0;
-                let marker = Rect::new((x - line / 2.0, mid - px(space::MD)), (line, px(24.0)));
+                let marker = Rect::new((x - line / 2.0, mid - px(space::MD)), (line, px(MARKER_H)));
                 return Some(ToolDrop::Strip { group: g, index, marker });
             }
             let view = self.tool_group_view_bounds(b);

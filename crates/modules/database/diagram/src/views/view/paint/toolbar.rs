@@ -5,6 +5,23 @@ use ui_components::ds::ScenePen;
 use ui_components::ds::space;
 use ui_components::ds::type_scale;
 
+/// The toolbar (logical pixels): its sides' room, a button's lead before its place and the
+/// room after it; the search's width and height, shown only with this much room left after
+/// it; the neighbors' caption, shown only this far from the bar's end.
+const BAR_PAD: f32 = 20.0;
+const BUTTON_LEAD: f32 = 6.0;
+const BUTTON_GAP: f32 = 10.0;
+const SEARCH_W: f32 = 230.0;
+const SEARCH_H: f32 = 32.0;
+const SEARCH_CLEARANCE: f32 = 200.0;
+const NEIGHBORS_CLEARANCE: f32 = 220.0;
+/// The legend (logical pixels): an item's room besides its label, a relation's sample, an
+/// item's hit beyond its label and its height.
+const LEGEND_ITEM_ROOM: f32 = 40.0;
+const SAMPLE_W: f32 = 26.0;
+const LEGEND_HIT_ROOM: f32 = 34.0;
+const LEGEND_HIT_H: f32 = 24.0;
+
 impl RelationsView {
     pub(super) fn paint_toolbar(&mut self, pen: &mut ScenePen<'_, '_>, b: Rect, focused: bool) {
         let (icons, ds) = (pen.icons, pen.ds);
@@ -13,9 +30,9 @@ impl RelationsView {
         let bar = diagram::toolbar((layer, ds), b, TOOLBAR_H);
         self.hits.push((bar, Hit::Bar));
         let mid = bar.min_y() + bar.size.height / 2.0;
-        let mut x = bar.min_x() + px(20.0);
+        let mut x = bar.min_x() + px(BAR_PAD);
         if !self.history.is_empty() {
-            let r = ds::square_button(ds, (x - px(6.0), mid), ds::button_size::LARGE);
+            let r = ds::square_button(ds, (x - px(BUTTON_LEAD), mid), ds::button_size::LARGE);
             diagram::back_button(
                 Pen { layer, text: pen.text, icons, ds },
                 r,
@@ -23,7 +40,7 @@ impl RelationsView {
             );
             self.hits.push((r, Hit::Back));
             self.tip(Hit::Back, r, ("relations.tip_back", Some("database.diagram_back")));
-            x = r.max_x() + px(10.0);
+            x = r.max_x() + px(BUTTON_GAP);
         }
         x = diagram::toolbar_title(
             &mut Pen { layer, text: pen.text, icons, ds },
@@ -40,11 +57,11 @@ impl RelationsView {
                 + px(space::LG);
         }
 
-        let right = bar.max_x() - px(20.0);
+        let right = bar.max_x() - px(BAR_PAD);
         // The filter.
-        let field_w = px(230.0);
-        if x + field_w + px(200.0) < right {
-            let f = Rect::new((x, mid - px(space::LG)), (field_w, px(32.0)));
+        let field_w = px(SEARCH_W);
+        if x + field_w + px(SEARCH_CLEARANCE) < right {
+            let f = Rect::new((x, mid - px(space::LG)), (field_w, px(SEARCH_H)));
             self.paint_filter(
                 Pen { layer, text: pen.text, icons, ds },
                 f,
@@ -78,7 +95,7 @@ impl RelationsView {
         };
         {
             let caption = pen.text.shape_line(&tr!("relations.neighbors_of", table = name), &small);
-            if x + caption.width < right - px(220.0) {
+            if x + caption.width < right - px(NEIGHBORS_CLEARANCE) {
                 draw_text(
                     pen.layer,
                     (
@@ -87,7 +104,7 @@ impl RelationsView {
                         p.text_muted,
                     ),
                 );
-                x += caption.width + px(10.0);
+                x += caption.width + px(BUTTON_GAP);
             }
             let labels: Vec<String> = DEPTHS.iter().map(ToString::to_string).collect();
             let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
@@ -112,7 +129,7 @@ impl RelationsView {
                 .hovered(self.hover == Some(Hit::ShowAll));
             let h = px(button_size::LARGE);
             let w = ds::button_width((pen.text, ds), &spec, h);
-            let r = Rect::new((x - px(6.0), (mid - h / 2.0).round()), (w, h));
+            let r = Rect::new((x - px(BUTTON_LEAD), (mid - h / 2.0).round()), (w, h));
             ds::button(&mut pen.lend(), r, spec);
             self.hits.push((r, Hit::ShowAll));
             x = r.max_x() + px(space::LG);
@@ -129,7 +146,7 @@ impl RelationsView {
         let mid = bar.min_y() + bar.size.height / 2.0;
         let legend = t("relations.legend_key");
         let shaped = pen.text.shape_line(&legend, &small);
-        let legend_w = shaped.width + px(40.0);
+        let legend_w = shaped.width + px(LEGEND_ITEM_ROOM);
         let extra: Vec<(String, EdgeStyle, String)> = [
             (1, "relations.legend_virtual", "relations.tip_legend_virtual", Origin::Virtual),
             (
@@ -148,7 +165,7 @@ impl RelationsView {
         let mut room = right - legend_w - x;
         for (label, style, tip) in extra.iter().rev() {
             let item = pen.text.shape_line(label, &small);
-            let w = item.width + px(40.0) + px(space::LG);
+            let w = item.width + px(LEGEND_ITEM_ROOM) + px(space::LG);
             if room < w {
                 break;
             }
@@ -163,11 +180,13 @@ impl RelationsView {
                 ),
             );
             let x1 = right - px(space::SM);
-            diagram::legend_sample((&mut *pen.layer, ds), ((x1 - px(26.0), x1), mid), *style);
-            let area =
-                Rect::new((x1 - px(26.0), mid - px(space::MD)), (item.width + px(34.0), px(24.0)));
+            diagram::legend_sample((&mut *pen.layer, ds), ((x1 - px(SAMPLE_W), x1), mid), *style);
+            let area = Rect::new(
+                (x1 - px(SAMPLE_W), mid - px(space::MD)),
+                (item.width + px(LEGEND_HIT_ROOM), px(LEGEND_HIT_H)),
+            );
             self.tips.push((Hit::Bar, Tip::new(area, tip.clone())));
-            right = x1 - px(26.0) - px(space::LG);
+            right = x1 - px(SAMPLE_W) - px(space::LG);
         }
         if right - legend_w > x {
             right -= shaped.width;
@@ -180,8 +199,11 @@ impl RelationsView {
                 ),
             );
             let x1 = right - px(space::SM);
-            let x0 = x1 - px(26.0);
-            let area = Rect::new((x0, mid - px(space::MD)), (shaped.width + px(34.0), px(24.0)));
+            let x0 = x1 - px(SAMPLE_W);
+            let area = Rect::new(
+                (x0, mid - px(space::MD)),
+                (shaped.width + px(LEGEND_HIT_ROOM), px(LEGEND_HIT_H)),
+            );
             self.tips.push((Hit::Bar, Tip::new(area, t("relations.tip_legend_key"))));
             let style = EdgeStyle {
                 color: p.text_muted,

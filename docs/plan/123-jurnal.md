@@ -1843,3 +1843,47 @@ Testele: agent-chat 13, indexing 43, http-client 134, canvas 11, explorer 265, u
 - **Lăsat:** `code-intelligence`. `workbench-model` îi ia miezul (trait-ul limbajelor, indexul
   de simboluri), nu doar câteva tipuri: desprinderea ar cere împărțirea celor 10 000 de rânduri în
   model și motor, pentru un câștig doar la schimbările din motor (67 de crate-uri în loc de 110).
+
+### D7 — cele 14 module cu vederi fără model: verificate, excepția scrisă
+
+- **Verificat fiecare:** 8 nu așteaptă nimic (`colors`, `language-levels`, `switcher`,
+  `relax`, `running-work`, `services-panel`, `binary-files`, `html-preview`). La alte 5, ce
+  rulează pe un worker nu e starea unei vederi: serviciile procesului (`keep-awake` își ține
+  modul, `updates` își face verificările programate), comenzile (`host.spawn` în `extractors`,
+  `language-servers`), blocurile de setări (`language-servers`) și sursa tabelului din
+  `log-viewer`, un flux marcat `// a stream:`. Terminalul își conduce sesiunea vie (PTY-ul) la
+  fiecare tastă și cadru; pornirea ei e un singur `Pending`. Trecută printr-un model, fiecare
+  tastă ar ocoli printr-un mesaj, fără nimic câștigat.
+- **Ce:** regula din `.claude/rules/code.md` spune acum când o vedere n-are nevoie de model și
+  când îl primește (în ziua în care așteaptă o citire, un worker sau un răspuns al ei).
+- **De ce:** regula spunea „fiecare vedere are model”, iar codul avea 14 excepții nescrise;
+  o regulă care nu se potrivește cu codul nu mai e citită ca regulă.
+
+### 123c — toate mărimile scrise ca număr, numite (2484 → 0)
+
+- **Ce:** fiecare `px(număr)`, `with_alpha(număr)` și `ui_font(număr)` rămas a primit un nume
+  după rolul lui, modul cu modul, în fișierele modulului: un `const` cu doc-ul care spune ce e
+  și unitatea (`/// … (logical pixels)`), lângă desenul care îl folosește. Ce folosesc mai multe
+  vederi ale aceluiași modul stă o dată, lângă ele: `views/parts.rs` (clientul HTTP),
+  `views/source_line.rs` (consola: linia sursei, comună ferestrelor de parametri și de
+  confirmare, care o desenau fiecare a ei), `views/dialog_field.rs` (git),
+  `views/page.rs` (refactorizarea). Jetoanele comune (`space::*`) doar unde valoarea chiar e un
+  spațiu; niciun modul nu folosește constantele altuia.
+- **De ce:** un număr gol nu spune ce e. Cu nume, o schimbare (liniile de stare mai înalte,
+  cardurile mai largi) se face într-un loc, iar două desene care trebuie să se potrivească (o
+  funcție care măsoară un card și una care îl desenează, în concluziile profilului) nu mai pot
+  ajunge să difere.
+- **Cum s-a păstrat aspectul:** un număr înlocuit cu o constantă de aceeași valoare dă aceleași
+  instrucțiuni; `X * 2.0` doar unde e exact (14 × 2 = 28), ordinea înmulțirilor păstrată. Un
+  nume nou putea totuși ascunde unul vechi cu altă valoare (o constantă locală bate un `use
+  super::*`). Două s-au prins așa, văzute de compilator (constanta veche rămânea
+  nefolosită): `TINT_INSET` în bara de tab-uri (2 în loc de 4: ar fi mutat fundalul colorat al
+  unui tab) și `PILL_H` în bara consolei (28 față de 26 al barei); amândouă au acum nume ale lor.
+  Un script compară apoi fiecare fișier schimbat cu commit-ul 94e64987a și caută constante noi
+  cu nume deja folosite acolo sau în părinții lui: la final nu mai găsește niciuna. Pe drum,
+  `POPOVER_GAP` din diagrama bazei de date a devenit `POPOVER_PART_GAP`, ca să nu se citească
+  drept jetonul comun `ds::POPOVER_GAP` de lângă el.
+- **Pe drum:** opt funcții trecute de 80 de rânduri după formatare, împărțite pe ce desenează
+  (linia unei console, numele unui parametru, rândurile de sub un nume, fundalul unui tab,
+  lățimea coloanelor din fereastra de diagnostic…).
+- **Lista:** `literal-sizes` 2484 → 0; `check-deps` nu lasă să apară una nouă.

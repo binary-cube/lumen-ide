@@ -5,6 +5,25 @@ use ui_components::ds::Pen;
 use ui_components::ds::space;
 use ui_components::ds::type_scale;
 
+use crate::views::source_line::{
+    self, BUTTON_GAP, CODE_PAD_X, CODE_PAD_Y, CODE_ROW, FOOTER_H, SOURCE_MID, SOURCE_TOP, Source,
+    TEXT_H, WINDOW_PAD,
+};
+
+/// The confirmation (logical pixels): the room the source's line takes, a note's, the tick's
+/// (and its row), the statements' least height; the tick's label's room kept and its gap
+/// after the box; a reason's line, its icon, its text's start.
+const SOURCE_ROOM: f32 = 36.0;
+const NOTE_H: f32 = 28.0;
+const TICK_H: f32 = 44.0;
+const TICK_ROW_H: f32 = 36.0;
+const CARD_LEAST: f32 = 40.0;
+const TICK_TEXT_ROOM: f32 = 20.0;
+const CHECK_GAP: f32 = 10.0;
+const REASON_LINE_H: f32 = 24.0;
+const REASON_ICON: f32 = 14.0;
+const REASON_TEXT_X: f32 = 22.0;
+
 impl ConfirmView {
     /// Draws the view (its [`Viewer::paint`]).
     pub(super) fn paint_view(&mut self, ctx: ViewerPaint<'_>) {
@@ -13,27 +32,29 @@ impl ConfirmView {
         let px = |v: f32| ds.px(v);
         self.hits.clear();
         let Some(request) = self.request.clone() else { return };
-        let pad = px(20.0);
-        let footer_h = px(64.0);
+        let pad = px(WINDOW_PAD);
+        let footer_h = px(FOOTER_H);
         let layer = scene.push_layer(Some(b));
-        let mut y = b.min_y() + px(6.0);
+        let mut y = b.min_y() + px(SOURCE_TOP);
         // The source: its color, its name, its production label.
-        paint_source(
+        let source =
+            Source { name: &request.source, color: request.color, production: request.production };
+        source_line::paint(
             &mut Pen { layer, text, icons, ds: &ds },
-            (b.min_x() + pad, y + px(14.0)),
-            &request,
+            (b.min_x() + pad, y + px(SOURCE_MID)),
+            &source,
         );
-        y += px(36.0);
+        y += px(SOURCE_ROOM);
         // What's at stake.
         y = paint_reasons(&mut Pen { layer, text, icons, ds: &ds }, (b, pad, y), &request.reasons);
         if !request.reasons.is_empty() {
-            y += px(8.0);
+            y += px(space::SM);
         }
         // Below the statements: the note, then "I understand".
-        let note_h = if request.note.is_some() { px(28.0) } else { 0.0 };
-        let tick_h = if request.needs_tick() { px(44.0) } else { 0.0 };
+        let note_h = if request.note.is_some() { px(NOTE_H) } else { 0.0 };
+        let tick_h = if request.needs_tick() { px(TICK_H) } else { 0.0 };
         // As tall as its statements (2 to 12 lines, then they scroll), within the window.
-        let room = (b.max_y() - footer_h - note_h - tick_h - px(space::SM) - y).max(px(40.0));
+        let room = (b.max_y() - footer_h - note_h - tick_h - px(space::SM) - y).max(px(CARD_LEAST));
         let card = Rect::new(
             (b.min_x() + pad, y),
             (b.size.width - 2.0 * pad, px(code_box_height(&request)).min(room)),
@@ -44,7 +65,7 @@ impl ConfirmView {
                 .bordered(ds.line(), p.border),
         );
         let content = self.paint_code((scene, text, &ds), card, &request);
-        self.bar.paint(scene, (p, scale), (card, content + px(20.0), self.scroll));
+        self.bar.paint(scene, (p, scale), (card, content + px(CODE_PAD_Y * 2.0), self.scroll));
         let layer = scene.push_layer(Some(b));
         let mut y = card.max_y() + px(space::SM);
         if let Some(note) = &request.note {
@@ -53,12 +74,16 @@ impl ConfirmView {
             let shaped = text.shape_line(&shown, &small);
             draw_text(
                 layer,
-                (&shaped, (card.min_x(), ds::optical_baseline(y, px(20.0), &small)), p.text_muted),
+                (
+                    &shaped,
+                    (card.min_x(), ds::optical_baseline(y, px(TEXT_H), &small)),
+                    p.text_muted,
+                ),
             );
             y += note_h;
         }
         if request.needs_tick() {
-            let r = Rect::new((card.min_x(), y), (card.size.width, px(36.0)));
+            let r = Rect::new((card.min_x(), y), (card.size.width, px(TICK_ROW_H)));
             self.paint_tick(&mut Pen { layer, text, icons, ds: &ds }, r);
         }
         // The buttons, right to left: the main one, Roll Back (a transaction's end), Cancel.
@@ -76,10 +101,10 @@ impl ConfirmView {
         let p = ds.palette;
         let px = |v: f32| ds.px(v);
         let code_font = ds.code_font(-1.0);
-        let row_h = px(21.0);
+        let row_h = px(CODE_ROW);
         let inner = Rect::new(
-            (card.min_x() + px(14.0), card.min_y() + px(10.0)),
-            (card.size.width - px(28.0), card.size.height - px(20.0)),
+            (card.min_x() + px(CODE_PAD_X), card.min_y() + px(CODE_PAD_Y)),
+            (card.size.width - px(CODE_PAD_X * 2.0), card.size.height - px(CODE_PAD_Y * 2.0)),
         );
         let lines = code_lines(request);
         let content = lines.len() as f32 * row_h;
@@ -118,13 +143,20 @@ impl ConfirmView {
         let state = if self.understood { ds::Check::On } else { ds::Check::Off };
         let check = ds::checkbox(pen, (r.min_x() + px(space::MD), mid), (state, true));
         let label = t("console.confirm_understood");
-        let shown = ds::ellipsize(pen.text, (&label, &small), r.max_x() - check.max_x() - px(20.0));
+        let shown = ds::ellipsize(
+            pen.text,
+            (&label, &small),
+            r.max_x() - check.max_x() - px(TICK_TEXT_ROOM),
+        );
         let shaped = pen.text.shape_line(&shown, &small);
         draw_text(
             pen.layer,
             (
                 &shaped,
-                (check.max_x() + px(10.0), ds::optical_baseline(r.min_y(), r.size.height, &small)),
+                (
+                    check.max_x() + px(CHECK_GAP),
+                    ds::optical_baseline(r.min_y(), r.size.height, &small),
+                ),
                 p.danger,
             ),
         );
@@ -155,7 +187,7 @@ impl ConfirmView {
         if request.kind == ConfirmKind::CloseTransaction {
             let label = t("console.close_tx_rollback");
             let rw = ds::primary_width(pen.text, pen.ds, &[&label]);
-            let r = Rect::new((left - px(10.0) - rw, by), (rw, bh));
+            let r = Rect::new((left - px(BUTTON_GAP) - rw, by), (rw, bh));
             ds::danger_button(pen, (r, &label), (true, self.hover == Some(Hit::Rollback)));
             self.hits.push((r, Hit::Rollback));
             left = r.min_x();
@@ -166,33 +198,9 @@ impl ConfirmView {
             "console.confirm_cancel"
         });
         let cw = ds::primary_width(pen.text, pen.ds, &[&cancel]);
-        let c = Rect::new((left - px(10.0) - cw, by), (cw, bh));
+        let c = Rect::new((left - px(BUTTON_GAP) - cw, by), (cw, bh));
         ds::secondary_button(pen, (c, &cancel), (true, self.hover == Some(Hit::Cancel)));
         self.hits.push((c, Hit::Cancel));
-    }
-}
-
-/// The source at (`x`, `mid`): its color, its name, its production label.
-fn paint_source(pen: &mut Pen<'_, '_>, (mut x, mid): (f32, f32), request: &ConfirmRequest) {
-    let p = pen.ds.palette;
-    let px = |v: f32| pen.ds.px(v);
-    let font = pen.ds.ui_font(type_scale::BODY).with_weight(text_layout::Font::SEMIBOLD);
-    let color = request.color.and_then(|c| ui_components::tag_colors::named(&c.name(), p));
-    if let Some(icon) = pen.icons.id("database") {
-        let s = px(16.0);
-        let r = Rect::new((x.round(), (mid - s / 2.0).round()), (s, s));
-        draw_icon((pen.layer, pen.icons), (icon, r, color.unwrap_or(p.text_muted)));
-        x += s + px(space::SM);
-    }
-    let shaped = pen.text.shape_line(&request.source, &font);
-    draw_text(
-        pen.layer,
-        (&shaped, (x.round(), ds::optical_baseline(mid - px(10.0), px(20.0), &font)), p.text),
-    );
-    x += shaped.width + px(10.0);
-    if request.production {
-        let label = t("console.production");
-        ds::Badge::new(&label).tone(ds::Tone::Danger).paint(pen, x, mid);
     }
 }
 
@@ -205,22 +213,25 @@ fn paint_reasons(
     let p = pen.ds.palette;
     let px = |v: f32| pen.ds.px(v);
     let small = pen.ds.ui_font(type_scale::FIELD);
-    let line_h = px(24.0);
+    let line_h = px(REASON_LINE_H);
     for reason in reasons {
         let mid = y + line_h / 2.0;
         if let Some(icon) = pen.icons.id("circle-alert") {
-            let s = px(14.0);
+            let s = px(REASON_ICON);
             let r = Rect::new(((b.min_x() + pad).round(), (mid - s / 2.0).round()), (s, s));
             draw_icon((pen.layer, pen.icons), (icon, r, p.danger));
         }
-        let room = b.size.width - 2.0 * pad - px(22.0);
+        let room = b.size.width - 2.0 * pad - px(REASON_TEXT_X);
         let shown = ds::ellipsize(pen.text, (reason, &small), room);
         let shaped = pen.text.shape_line(&shown, &small);
         draw_text(
             pen.layer,
             (
                 &shaped,
-                ((b.min_x() + pad + px(22.0)).round(), ds::optical_baseline(y, line_h, &small)),
+                (
+                    (b.min_x() + pad + px(REASON_TEXT_X)).round(),
+                    ds::optical_baseline(y, line_h, &small),
+                ),
                 p.text,
             ),
         );

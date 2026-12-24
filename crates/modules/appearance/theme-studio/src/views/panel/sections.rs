@@ -5,6 +5,20 @@ use ui_components::ds::Pen;
 use ui_components::ds::space;
 use ui_components::ds::type_scale;
 
+/// The sections (logical pixels): the base's filter (its text above the middle and its line,
+/// the room below it), a general card's width and height; a search's result (a line, its
+/// row, its label's top, its path's top and line).
+const FILTER_TEXT_UP: f32 = 10.0;
+const FILTER_TEXT_H: f32 = 20.0;
+const FILTER_FOOT: f32 = 14.0;
+const CARD_W: f32 = 150.0;
+const CARD_H: f32 = 112.0;
+const FOUND_LINE_H: f32 = 20.0;
+const FOUND_H: f32 = 48.0;
+const FOUND_LABEL_TOP: f32 = 6.0;
+const FOUND_PATH_TOP: f32 = 25.0;
+const FOUND_PATH_H: f32 = 16.0;
+
 impl Studio {
     /// The themes' filter by appearance (in segments) and how many it shows (`count`), from
     /// `y`. Where the gallery starts.
@@ -41,12 +55,12 @@ impl Studio {
                 &count,
                 (
                     col.x0 + col.w - count.width,
-                    ds::optical_baseline(mid - px(10.0), px(20.0), &font),
+                    ds::optical_baseline(mid - px(FILTER_TEXT_UP), px(FILTER_TEXT_H), &font),
                 ),
                 ds.palette.text_muted,
             ),
         );
-        mid + px(space::LG) + px(14.0)
+        mid + px(space::LG) + px(FILTER_FOOT)
     }
 
     /// General: the theme's name, then the themes to start from (a gallery, filtered by
@@ -81,7 +95,7 @@ impl Studio {
             .filter(|i| input.themes[*i].id != PREVIEW_ID && self.passes(*i))
             .collect();
         y = self.paint_base_filter((pen, col), (shown.len(), y));
-        let grid = form::Grid::new(((col.x0, y), col.w), (px(150.0), px(112.0), px(12.0)));
+        let grid = form::Grid::new(((col.x0, y), col.w), (px(CARD_W), px(CARD_H), px(space::MD)));
         for (n, i) in shown.iter().enumerate() {
             let cell = grid.cell(n);
             let theme = &input.themes[*i];
@@ -330,11 +344,11 @@ impl Studio {
             let shaped = pen.text.shape_line(&t("studio.found_none"), &font);
             draw_text(
                 pen.layer,
-                (&shaped, (col.x0, ds::optical_baseline(y, px(20.0), &font)), p.text_muted),
+                (&shaped, (col.x0, ds::optical_baseline(y, px(FOUND_LINE_H), &font)), p.text_muted),
             );
-            return y + px(20.0);
+            return y + px(FOUND_LINE_H);
         }
-        let h = px(48.0);
+        let h = px(FOUND_H);
         let label_font = ds.ui_font(type_scale::FIELD);
         let small = ds.ui_font(type_scale::SMALL);
         let rows: Vec<(String, String)> = found
@@ -351,12 +365,27 @@ impl Studio {
             let shaped = pen.text.shape_line(label, &label_font);
             draw_text(
                 pen.layer,
-                (&shaped, (x, ds::optical_baseline(y + px(6.0), px(20.0), &label_font)), p.text),
+                (
+                    &shaped,
+                    (
+                        x,
+                        ds::optical_baseline(
+                            y + px(FOUND_LABEL_TOP),
+                            px(FOUND_LINE_H),
+                            &label_font,
+                        ),
+                    ),
+                    p.text,
+                ),
             );
             let shaped = pen.text.shape_line(place, &small);
             draw_text(
                 pen.layer,
-                (&shaped, (x, ds::optical_baseline(y + px(25.0), px(16.0), &small)), p.text_muted),
+                (
+                    &shaped,
+                    (x, ds::optical_baseline(y + px(FOUND_PATH_TOP), px(FOUND_PATH_H), &small)),
+                    p.text_muted,
+                ),
             );
             s.push_list_hit(r, Hit::Found(n));
             y + h

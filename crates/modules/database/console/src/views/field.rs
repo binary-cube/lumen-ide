@@ -10,6 +10,12 @@ use ui_components::search_field::SearchField;
 use ui_components::{KeyReach, ViewerCursor, ViewerKey};
 use ui_kit::TextInput;
 
+/// A modal field's look (logical pixels): its text's inset, its caret; a disabled one's
+/// ground (of the text's color).
+pub(crate) const FIELD_PADDING: f32 = 10.0;
+pub(crate) const CARET_W: f32 = 1.5;
+pub(crate) const DISABLED_FILL: f32 = 0.03;
+
 /// A text field as a form's control.
 #[derive(Debug)]
 pub(crate) struct KeyField<'a> {

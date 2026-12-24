@@ -3,6 +3,20 @@
 use super::*;
 use ui_components::ds::space;
 
+use crate::views::parts::PAD;
+
+/// The chain (logical pixels, at the chain's zoom): an edge's arrow, its label's corners, a
+/// card's inside inset.
+const ARROW: f32 = 7.0;
+const LABEL_RADIUS: f32 = 4.0;
+const CARD_PAD: f32 = 10.0;
+/// An edge not running (of the muted color); a card's border: running, pulsing from at least
+/// this up by this much; at rest.
+const IDLE_EDGE: f32 = 0.7;
+const PULSE_LEAST: f32 = 0.35;
+const PULSE_SPAN: f32 = 0.65;
+const CARD_EDGE: f32 = 0.8;
+
 impl ChainView {
     /// Draws the view (its [`Viewer::paint`]).
     pub(super) fn paint_view(&mut self, ctx: ViewerPaint<'_>) {
@@ -54,7 +68,7 @@ impl ChainView {
         for (_, to, points, label, at) in &graph.laid.edges {
             let screen: Vec<Point> = points.iter().map(|pt| self.viewport.to_screen(*pt)).collect();
             let running = matches!(self.state_of(*to), Some(RunState::Running));
-            let color = if running { p.accent } else { p.text_muted.with_alpha(0.7) };
+            let color = if running { p.accent } else { p.text_muted.with_alpha(IDLE_EDGE) };
             diagram::edge(
                 &mut *pen.layer,
                 (&screen, Dir::Right),
@@ -70,7 +84,7 @@ impl ChainView {
             );
             if running {
                 let dot = along(&screen, (t * 0.9).fract());
-                let s = px(7.0) * self.viewport.zoom.max(0.5);
+                let s = px(ARROW) * self.viewport.zoom.max(0.5);
                 pen.layer.quad(
                     Quad::filled(Rect::new((dot.x - s / 2.0, dot.y - s / 2.0), (s, s)), p.accent)
                         .rounded(s / 2.0),
@@ -79,12 +93,12 @@ impl ChainView {
             let at = self.viewport.to_screen(*at);
             let font = fonts.sub.clone();
             let shaped = pen.text.shape_line(label, &font);
-            let pad = px(4.0);
+            let pad = px(space::XS);
             let h = (font.size * 1.5).round();
             // Ending at its point (right-aligned: just before the arrow).
             let w = shaped.width + pad * 2.0;
             let r = Rect::new((at.x - w, at.y - h / 2.0), (w, h));
-            pen.layer.quad(Quad::filled(r, p.editor_background).rounded(px(4.0)));
+            pen.layer.quad(Quad::filled(r, p.editor_background).rounded(px(LABEL_RADIUS)));
             draw_text(
                 pen.layer,
                 (
@@ -115,9 +129,9 @@ impl ChainView {
             let color = status.color(p);
             // A ring in the state's color (pulsing while it runs).
             let ring = if matches!(state, Some(RunState::Running)) {
-                color.with_alpha(0.35 + 0.65 * pulse)
+                color.with_alpha(PULSE_LEAST + PULSE_SPAN * pulse)
             } else {
-                color.with_alpha(0.8)
+                color.with_alpha(CARD_EDGE)
             };
             if state.is_some() {
                 let w = (2.0 * scale).round();
@@ -136,13 +150,13 @@ impl ChainView {
             };
             let header_rect = diagram::card_header(pen.lend(), (fonts, header), (r, k));
             let row = Rect::new(
-                (r.min_x() + px(10.0) * self.viewport.zoom, header_rect.max_y()),
+                (r.min_x() + px(CARD_PAD) * self.viewport.zoom, header_rect.max_y()),
                 (r.size.width, diagram::ROW_H * k),
             );
             let shown = ds::ellipsize(
                 pen.text,
                 (&card.line, &fonts.row),
-                r.size.width - px(20.0) * self.viewport.zoom,
+                r.size.width - px(CARD_PAD * 2.0) * self.viewport.zoom,
             );
             let shaped = pen.text.shape_line(&shown, &fonts.row);
             draw_text(
@@ -162,7 +176,7 @@ impl ChainView {
         let px = |v: f32| ds.px(v);
         let bar = diagram::toolbar((&mut *pen.layer, ds), b, BAR);
         let title = data_title(self.data.as_ref());
-        let x = diagram::toolbar_title(&mut pen.lend(), (bar, bar.min_x() + px(14.0)), &title)
+        let x = diagram::toolbar_title(&mut pen.lend(), (bar, bar.min_x() + px(PAD)), &title)
             + px(space::LG);
         self.hits.clear();
         let mut x = x;

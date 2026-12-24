@@ -6,6 +6,37 @@ use ui_components::Painter;
 use ui_components::ds::Pen;
 use ui_components::ds::type_scale;
 
+/// A modal's frame (logical pixels): how far it rises while it appears, its inside's inset,
+/// what else its width takes, the room it keeps from the window's edges; its header (plain,
+/// with a subtitle), a field in it (its gap before ×, its height), its icon's tile (its side,
+/// its icon, the gap after it; its ground of the accent); the keys' footer when it has no
+/// buttons; the zoom's buttons (their width, height, gap).
+const APPEAR_LIFT: f32 = 10.0;
+const FRAME_PAD: f32 = 22.0;
+const CHROME_EXTRA: f32 = 40.0;
+const VIEW_MARGIN: f32 = 48.0;
+const HEADER_H: f32 = 56.0;
+const HEADER_H_SUBTITLED: f32 = 68.0;
+const HEADER_FIELD_GAP: f32 = 14.0;
+const HEADER_FIELD_H: f32 = 34.0;
+const ICON_TILE: f32 = 38.0;
+const TILE_ICON: f32 = 20.0;
+const TILE_GAP: f32 = 14.0;
+const TILE_FILL: f32 = 0.12;
+const HINTS_H: f32 = 44.0;
+const ZOOM_BUTTON_W: f32 = 22.0;
+const ZOOM_H: f32 = 24.0;
+const ZOOM_GAP: f32 = 2.0;
+/// The navigation on a modal's left (logical pixels): its width, its rows' inset, its list's
+/// room above and below, below its header, its tabs' inset, their top and the gap between.
+const NAV_W: f32 = 200.0;
+const NAV_INSET: f32 = 10.0;
+const NAV_PAD: f32 = 8.0;
+const NAV_HEADER_GAP: f32 = 12.0;
+const NAV_TABS_PAD: f32 = 16.0;
+const NAV_TABS_TOP: f32 = 6.0;
+const NAV_TAB_GAP: f32 = 2.0;
+
 /// What a modal drew: its content's area and how it shows (its scale, how far it has faded
 /// in), so the content is drawn in step with it.
 #[derive(Debug, Clone, Copy)]
@@ -43,7 +74,7 @@ impl Modal {
         let (w, h) = spec.size.logical();
         let width = panel_width(spec, (w, v), (text, &ctx));
         let (header_h, footer_h, height) = panel_heights(spec, (h, v), &ctx);
-        let lift = (1.0 - t) * px(10.0);
+        let lift = (1.0 - t) * px(APPEAR_LIFT);
         let p = Rect::new(
             (
                 (v.min_x() + (v.size.width - width) / 2.0).round(),
@@ -93,11 +124,11 @@ impl Modal {
         let pct = format!("{}%", (level * 100.0).round());
         let widest = text.shape_line("000%", &font).width;
         let parts = [
-            (ZoomStep::In, "+".to_owned(), px(22.0)),
+            (ZoomStep::In, "+".to_owned(), px(ZOOM_BUTTON_W)),
             (ZoomStep::Reset, pct, widest + px(space::MD)),
-            (ZoomStep::Out, "−".to_owned(), px(22.0)),
+            (ZoomStep::Out, "−".to_owned(), px(ZOOM_BUTTON_W)),
         ];
-        let h = px(24.0);
+        let h = px(ZOOM_H);
         let mut x = right;
         for (step, label, w) in parts {
             x -= w;
@@ -108,7 +139,7 @@ impl Modal {
                 .hovered(self.hover == Some(ModalHit::Zoom(step)));
             ds::button(&mut Pen { layer, text, icons, ds: ctx }, r, spec);
             self.zoom.push((r, step));
-            x -= px(2.0);
+            x -= px(ZOOM_GAP);
         }
     }
 
@@ -135,8 +166,11 @@ impl Modal {
         self.header_field = if spec.header_field > 0.0 {
             let w = px(spec.header_field).min(p.size.width * 0.45);
             Rect::new(
-                ((self.close.min_x() - px(14.0) - w).round(), (mid - px(17.0)).round()),
-                (w.round(), px(34.0)),
+                (
+                    (self.close.min_x() - px(HEADER_FIELD_GAP) - w).round(),
+                    (mid - px(HEADER_FIELD_H / 2.0)).round(),
+                ),
+                (w.round(), px(HEADER_FIELD_H)),
             )
         } else {
             Rect::default()
@@ -152,16 +186,17 @@ impl Modal {
         let sm = pen.text.metrics(&sub_font);
         let block = tm.ascent
             + tm.descent
-            + spec.subtitle.map_or(0.0, |_| px(4.0) + sm.ascent + sm.descent);
+            + spec.subtitle.map_or(0.0, |_| px(space::XS) + sm.ascent + sm.descent);
         let top = p.min_y() + (header_h - block) / 2.0;
         let mut text_x = p.min_x() + pad;
         if let Some(id) = spec.icon.and_then(|name| icons.id(name)) {
-            let tile = px(38.0);
+            let tile = px(ICON_TILE);
             let r = Rect::new((text_x, (mid - tile / 2.0).round()), (tile, tile));
             pen.layer.quad(
-                Quad::filled(r, ctx.fade(palette.accent.with_alpha(0.12))).rounded(px(radius::LG)),
+                Quad::filled(r, ctx.fade(palette.accent.with_alpha(TILE_FILL)))
+                    .rounded(px(radius::LG)),
             );
-            let size = px(20.0);
+            let size = px(TILE_ICON);
             let at = Rect::new(
                 (
                     (r.min_x() + (tile - size) / 2.0).round(),
@@ -170,7 +205,7 @@ impl Modal {
                 (size, size),
             );
             draw_icon((pen.layer, icons), (id, at, ctx.fade(palette.accent)));
-            text_x = r.max_x() + px(14.0);
+            text_x = r.max_x() + px(TILE_GAP);
         }
         // Cut where the field (or `esc`) starts: never under it.
         let room = (right - text_x).max(0.0);
@@ -314,7 +349,7 @@ impl Modal {
         let groups = group_runs(spec.sections);
         let grouped = groups.iter().any(|g| !g.caption.is_empty());
         let captions = groups.iter().filter(|g| !g.caption.is_empty()).count() as f32;
-        let list_h = px(8.0 + spec.nav_header + 8.0)
+        let list_h = px(NAV_PAD + spec.nav_header + NAV_PAD)
             + spec.sections.len() as f32 * px(NAV_ROW + 2.0)
             + captions * px(ui_components::form::NAV_CAPTION + 4.0)
             + (captions - 1.0).max(0.0) * px(NAV_GROUP_GAP);
@@ -329,7 +364,7 @@ impl Modal {
                 &mut ui_components::ds::ScenePen { scene, text, icons, ds: ctx },
             );
         }
-        let nav_w = px(200.0);
+        let nav_w = px(NAV_W);
         let nav = Rect::new((body.min_x(), body.min_y()), (nav_w, body.size.height));
         let _ = Self::paint_nav_background((nav, frame), scene, ctx);
         self.nav = nav;
@@ -346,7 +381,7 @@ impl Modal {
             Some(ModalHit::Section(id)) => Some(id),
             _ => None,
         };
-        let (x, w) = (nav.min_x() + px(10.0), nav_w - px(20.0) - lane);
+        let (x, w) = (nav.min_x() + px(NAV_INSET), nav_w - px(NAV_INSET * 2.0) - lane);
         let top = self.nav_scroll.origin(nav.min_y());
         let mut y = top + px(space::SM) + px(spec.nav_header);
         self.nav_rows.clear();
@@ -419,7 +454,7 @@ impl Modal {
             },
         );
         self.sections.extend(hits);
-        y += px(4.0);
+        y += px(space::XS);
         y
     }
 
@@ -463,10 +498,10 @@ impl Modal {
         let (scene, text, icons, ctx) = (&mut *pen.scene, &mut *pen.text, pen.icons, &pen.ds);
         let px = |v: f32| ctx.px(v);
         let body = frame.body;
-        let room = if spec.nav_header > 0.0 { px(12.0 + spec.nav_header) } else { 0.0 };
+        let room = if spec.nav_header > 0.0 { px(NAV_HEADER_GAP + spec.nav_header) } else { 0.0 };
         self.nav = Rect::new((body.min_x(), body.min_y()), (body.size.width, room));
         let layer = scene.push_layer(Some(frame.panel));
-        let pad = px(16.0);
+        let pad = px(NAV_TABS_PAD);
         let (x, w) = (body.min_x() + pad, body.size.width - 2.0 * pad);
         let active = spec.sections.iter().position(|s| Some(s.id) == spec.active);
         let chosen = active.and_then(|a| groups.iter().position(|g| g.range.contains(&a)));
@@ -483,7 +518,7 @@ impl Modal {
         let y = ui_components::form::nav_tabs(
             &mut ui_components::ds::Pen { layer, text, icons, ds: ctx },
             (
-                (x, body.min_y() + room + px(6.0), w),
+                (x, body.min_y() + room + px(NAV_TABS_TOP), w),
                 ui_components::form::Nav::new(&group_items, chosen.unwrap_or(usize::MAX), lit),
             ),
             |i, r| hits.push((r, spec.sections[groups[i].range.start].id)),
@@ -500,7 +535,7 @@ impl Modal {
         let y = ui_components::form::nav_tabs(
             &mut ui_components::ds::Pen { layer, text, icons, ds: ctx },
             (
-                (x, y + px(2.0), w),
+                (x, y + px(NAV_TAB_GAP), w),
                 ui_components::form::Nav::new(&items, selected.unwrap_or(usize::MAX), lit),
             ),
             |i, r| hits.push((r, sections[i].id)),
@@ -570,35 +605,35 @@ fn panel_width(
             } else {
                 0.0
             };
-            let tile = if spec.icon.is_some() { px(38.0 + 14.0) } else { 0.0 };
-            let chrome = px(22.0) * 2.0 + tile + px(space::LG) + px(40.0);
+            let tile = if spec.icon.is_some() { px(ICON_TILE + TILE_GAP) } else { 0.0 };
+            let chrome = px(FRAME_PAD) * 2.0 + tile + px(space::LG) + px(CHROME_EXTRA);
             // The content inside the panel's border on both sides: as wide as it asked.
             let least = (px(least.min(w)) + 2.0 * ctx.line()).min(px(w));
             if spec.title_widens { (title + chrome).clamp(least, px(w)) } else { least }
         }
         None => px(w),
     }
-    .min(v.size.width - px(48.0))
+    .min(v.size.width - px(VIEW_MARGIN))
 }
 
 /// The panel's header, footer and whole height: its size's, or fitted to its content's
 /// (`spec.fit`); never past the window `v`.
 fn panel_heights(spec: &ModalSpec<'_>, (h, v): (f32, Rect), ctx: &Ctx<'_>) -> (f32, f32, f32) {
     let px = |v: f32| ctx.px(v);
-    let header_h = if spec.subtitle.is_some() { px(68.0) } else { px(56.0) };
+    let header_h = if spec.subtitle.is_some() { px(HEADER_H_SUBTITLED) } else { px(HEADER_H) };
     let footer_h = if !spec.buttons.is_empty() || spec.status.is_some() {
         px(ds::MODAL_FOOTER_H)
     } else if spec.hints.is_empty() {
         0.0
     } else {
-        px(44.0)
+        px(HINTS_H)
     };
     let wanted =
         // The header's line and the border under the content.
         spec.fit.map_or(px(h), |fit| {
             (header_h + 2.0 * ctx.line() + px(fit) + footer_h).min(px(h))
         });
-    let height = wanted.min(v.size.height - px(48.0));
+    let height = wanted.min(v.size.height - px(VIEW_MARGIN));
     (header_h, footer_h, height)
 }
 
@@ -608,7 +643,7 @@ fn frame_of(p: Rect, (header_h, footer_h): (f32, f32), ctx: &Ctx<'_>) -> Frame {
     let px = |v: f32| ctx.px(v);
     Frame {
         panel: p,
-        pad: px(22.0),
+        pad: px(FRAME_PAD),
         header_h,
         footer_h,
         // Inside the panel's border (the content never covers it, nor the footer's line).

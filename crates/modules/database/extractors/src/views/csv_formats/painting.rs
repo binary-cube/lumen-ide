@@ -11,6 +11,37 @@ const PAD: f32 = 20.0;
 const LIST_W: f32 = 190.0;
 /// A form's line: its label and its field (points).
 const LINE_H: f32 = 44.0;
+/// The formats' list (logical pixels): the room kept under it, a row and its text's inset,
+/// the room between it and what's under it.
+const LIST_FOOT_ROOM: f32 = 120.0;
+const ROW_H: f32 = 30.0;
+const ROW_TEXT_PAD: f32 = 10.0;
+const LIST_GAP: f32 = 10.0;
+/// The list's ground and the preview's (of the text's color).
+const LIST_FILL: f32 = 0.025;
+const PREVIEW_FILL: f32 = 0.035;
+/// The fields (logical pixels): a field's height and least width, between chips, between a
+/// checkbox and its label; a field beside its label (the label's width, the field's least).
+const FIELD_H: f32 = 36.0;
+const FIELD_LEAST: f32 = 60.0;
+const CHIP_GAP: f32 = 6.0;
+const CHECK_GAP: f32 = 10.0;
+const LABEL_W: f32 = 110.0;
+const BESIDE_LEAST: f32 = 120.0;
+/// A field's text inset and its caret (logical pixels).
+const FIELD_PADDING: f32 = 10.0;
+const CARET_W: f32 = 1.5;
+/// The preview (logical pixels): its least height, a line, its text's inset and top.
+const PREVIEW_LEAST: f32 = 60.0;
+const PREVIEW_LINE: f32 = 18.0;
+const PREVIEW_PAD: f32 = 10.0;
+const PREVIEW_TOP: f32 = 6.0;
+/// The footer (logical pixels): its height, the note above it and its line, between its
+/// buttons.
+const FOOTER_H: f32 = 56.0;
+const NOTE_UP: f32 = 30.0;
+const NOTE_H: f32 = 20.0;
+const BUTTON_GAP: f32 = 10.0;
 
 impl FormatsView {
     /// How the formats' view is drawn: the list on the left with its buttons, the format on
@@ -38,14 +69,14 @@ impl FormatsView {
         let list_w = px(LIST_W);
         let list = Rect::new(
             (b.min_x() + pad, b.min_y() + px(space::SM)),
-            (list_w, b.size.height - px(120.0)),
+            (list_w, b.size.height - px(LIST_FOOT_ROOM)),
         );
         layer.quad(
-            render_api::Quad::filled(list, p.text.with_alpha(0.025))
+            render_api::Quad::filled(list, p.text.with_alpha(LIST_FILL))
                 .rounded(px(ds::radius::MD))
                 .bordered(ds.line(), p.border),
         );
-        let row_h = px(30.0);
+        let row_h = px(ROW_H);
         for (i, f) in editor.formats.iter().enumerate() {
             let r = Rect::new(
                 (list.min_x() + px(space::XS), list.min_y() + px(space::XS) + i as f32 * row_h),
@@ -60,13 +91,14 @@ impl FormatsView {
                 .hover(ds::HoverFill::Background)
                 .radius(ds::radius::SM)
                 .paint(layer, &ds, r);
-            let label = ds::ellipsize(text, (&f.name, &font), r.size.width - px(20.0));
+            let label =
+                ds::ellipsize(text, (&f.name, &font), r.size.width - px(ROW_TEXT_PAD * 2.0));
             let shaped = text.shape_line(&label, &font);
             draw_text(
                 layer,
                 (
                     &shaped,
-                    (r.min_x() + px(10.0), ds::optical_baseline(r.min_y(), row_h, &font)),
+                    (r.min_x() + px(ROW_TEXT_PAD), ds::optical_baseline(r.min_y(), row_h, &font)),
                     if on { p.accent } else { p.text },
                 ),
             );
@@ -74,7 +106,7 @@ impl FormatsView {
         }
         // Add / remove under the list.
         let bh = px(ds::BUTTON_H);
-        let below = list.max_y() + px(10.0);
+        let below = list.max_y() + px(LIST_GAP);
         let add = t("extract.format_add");
         let remove = t("extract.format_remove");
         let aw = ds::primary_width(text, &ds, &[&add]);
@@ -118,7 +150,7 @@ impl FormatsView {
         let mut y = b.min_y() + px(space::SM);
         // Name.
         form.label((layer, text), ("extract.format_name", y), (&font, &ds));
-        let field = Rect::new((fx, y + px(space::XS)), (fw, px(36.0)));
+        let field = Rect::new((fx, y + px(space::XS)), (fw, px(FIELD_H)));
         let focused = focus == Some(Field::Name);
         self.name.paint(
             (layer, text),
@@ -144,11 +176,11 @@ impl FormatsView {
                 },
             );
             self.hits.push((r, Hit::Separator(i)));
-            x = r.max_x() + px(6.0);
+            x = r.max_x() + px(CHIP_GAP);
         }
         let other = Rect::new(
             (x + px(space::XS), y + px(space::XS)),
-            ((fx + fw - x - px(space::XS)).max(px(60.0)), px(36.0)),
+            ((fx + fw - x - px(space::XS)).max(px(FIELD_LEAST)), px(FIELD_H)),
         );
         let custom = !SEPARATORS.contains(&format.separator.as_str());
         self.separator.paint(
@@ -177,7 +209,7 @@ impl FormatsView {
                 },
             );
             self.hits.push((r, Hit::Quote(i as u8)));
-            x = r.max_x() + px(6.0);
+            x = r.max_x() + px(CHIP_GAP);
         }
         y += line_h;
         y
@@ -209,16 +241,20 @@ impl FormatsView {
         let shaped = text.shape_line(&t("extract.format_header"), &font);
         draw_text(
             layer,
-            (&shaped, (check.max_x() + px(10.0), ds::optical_baseline(y, line_h, &font)), p.text),
+            (
+                &shaped,
+                (check.max_x() + px(CHECK_GAP), ds::optical_baseline(y, line_h, &font)),
+                p.text,
+            ),
         );
         self.hits.push((
-            Rect::new((fx, y), (check.size.width + px(10.0) + shaped.width, line_h)),
+            Rect::new((fx, y), (check.size.width + px(CHECK_GAP) + shaped.width, line_h)),
             Hit::Header,
         ));
         y += line_h;
         // NULL's text.
         form.label((layer, text), ("extract.format_null", y), (&font, &ds));
-        let field = Rect::new((fx, y + px(space::XS)), (fw, px(36.0)));
+        let field = Rect::new((fx, y + px(space::XS)), (fw, px(FIELD_H)));
         self.null.paint(
             (layer, text),
             (field, focus == Some(Field::Null)),
@@ -242,7 +278,7 @@ impl FormatsView {
                 },
             );
             self.hits.push((r, Hit::LineEnd(crlf)));
-            x = r.max_x() + px(6.0);
+            x = r.max_x() + px(CHIP_GAP);
         }
         y += line_h + px(space::XS);
         y
@@ -257,23 +293,29 @@ impl FormatsView {
         let pad = px(PAD);
         let Form { x0, .. } = Form::beside(&ds, (b, list));
         let code = ds.code_font(-1.5);
-        let preview = Rect::new((x0, y), (b.max_x() - pad - x0, (list.max_y() - y).max(px(60.0))));
+        let preview =
+            Rect::new((x0, y), (b.max_x() - pad - x0, (list.max_y() - y).max(px(PREVIEW_LEAST))));
         layer.quad(
-            render_api::Quad::filled(preview, p.text.with_alpha(0.035))
+            render_api::Quad::filled(preview, p.text.with_alpha(PREVIEW_FILL))
                 .rounded(px(ds::radius::MD))
                 .bordered(ds.line(), p.border),
         );
-        let lh = px(18.0);
+        let lh = px(PREVIEW_LINE);
         for (i, line) in editor.preview().lines().take(4).enumerate() {
-            let shown = ds::ellipsize(text, (line, &code), preview.size.width - px(20.0));
+            let shown =
+                ds::ellipsize(text, (line, &code), preview.size.width - px(PREVIEW_PAD * 2.0));
             let shaped = text.shape_line(&shown, &code);
             draw_text(
                 layer,
                 (
                     &shaped,
                     (
-                        preview.min_x() + px(10.0),
-                        ds::optical_baseline(preview.min_y() + px(6.0) + i as f32 * lh, lh, &code),
+                        preview.min_x() + px(PREVIEW_PAD),
+                        ds::optical_baseline(
+                            preview.min_y() + px(PREVIEW_TOP) + i as f32 * lh,
+                            lh,
+                            &code,
+                        ),
                     ),
                     p.text,
                 ),
@@ -290,7 +332,7 @@ impl FormatsView {
         let pad = px(PAD);
         let small = ds.ui_font(type_scale::LABEL);
         let bh = px(ds::BUTTON_H);
-        let by = b.max_y() - px(56.0) + (px(56.0) - bh) / 2.0;
+        let by = b.max_y() - px(FOOTER_H) + (px(FOOTER_H) - bh) / 2.0;
         let problem = editor.problem();
         if let Some(why) = &problem {
             let shown = ds::ellipsize(text, (why, &small), b.size.width - 2.0 * pad);
@@ -299,7 +341,7 @@ impl FormatsView {
                 layer,
                 (
                     &shaped,
-                    (b.min_x() + pad, ds::optical_baseline(by - px(30.0), px(20.0), &small)),
+                    (b.min_x() + pad, ds::optical_baseline(by - px(NOTE_UP), px(NOTE_H), &small)),
                     p.danger,
                 ),
             );
@@ -315,7 +357,7 @@ impl FormatsView {
         self.hits.push((g, Hit::Ok));
         let cancel = t("extract.configure_cancel");
         let cw = ds::primary_width(text, &ds, &[&cancel]);
-        let c = Rect::new((g.min_x() - px(10.0) - cw, by), (cw, bh));
+        let c = Rect::new((g.min_x() - px(BUTTON_GAP) - cw, by), (cw, bh));
         ds::secondary_button(
             &mut Pen { layer, text, icons, ds: &ds },
             (c, &cancel),
@@ -361,9 +403,9 @@ impl Form {
     fn beside(ds: &Ctx<'_>, (b, list): (Rect, Rect)) -> Self {
         let px = |v: f32| ds.px(v);
         let x0 = list.max_x() + px(space::XL);
-        let label_w = px(110.0);
+        let label_w = px(LABEL_W);
         let fx = x0 + label_w;
-        let fw = (b.max_x() - px(PAD) - fx).max(px(120.0));
+        let fw = (b.max_x() - px(PAD) - fx).max(px(BESIDE_LEAST));
         Self { x0, fx, fw, line_h: px(LINE_H) }
     }
 }
@@ -382,8 +424,8 @@ fn field_style(ds: &Ctx<'_>, p: &ui_components::Palette, error: bool) -> TextInp
         caret: p.caret,
         radius: px(ds::radius::MD),
         border_width: ds.line(),
-        padding: px(10.0),
-        caret_width: px(1.5).max(1.0),
+        padding: px(FIELD_PADDING),
+        caret_width: px(CARET_W).max(1.0),
         lead: 0.0,
         trail: 0.0,
     }

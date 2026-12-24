@@ -6,6 +6,13 @@ use ui_components::ds::ScenePen;
 use ui_components::ds::space;
 use ui_components::ds::type_scale;
 
+use crate::views::page::{
+    FIELD_ROW_H, FOOTER_H, HEAD_H, HEAD_MID, NARROW_W, NOTE_H, NOTE_ROOM, PAGE_MARGINS, PAGE_TOP,
+};
+
+/// The room a told note takes (what the rename finds; logical pixels).
+const TOLD_ROOM: f32 = 24.0;
+
 impl RenameView {
     /// Draws the view (its [`Viewer::paint`]).
     pub(super) fn paint_view(&mut self, ctx: ViewerPaint<'_>) {
@@ -21,11 +28,11 @@ impl RenameView {
         let layer = ctx.scene.push_layer(Some(b));
         // Rounded like the editor's card it fills (its bottom corners show).
         layer.quad(Quad::filled(b, p.editor_background).rounded(px(radius::CARD)));
-        let width = px(860.0).min(b.size.width - px(48.0));
+        let width = px(NARROW_W).min(b.size.width - px(PAGE_MARGINS));
         let x0 = (b.min_x() + (b.size.width - width) / 2.0).round();
-        let footer_h = px(40.0);
+        let footer_h = px(FOOTER_H);
         // The page above the keys, scrolled when the group is short.
-        let (page_area, mut y) = self.page.begin(b, footer_h, px(28.0));
+        let (page_area, mut y) = self.page.begin(b, footer_h, px(PAGE_TOP));
         let layer = ctx.scene.push_layer(Some(page_area));
         let pen = &mut Pen { layer, text: ctx.text, icons: ctx.icons, ds: &ds };
         y = self.paint_head(pen, (x0, width, y));
@@ -65,13 +72,13 @@ impl RenameView {
         ds::Badge::new(&old).tone(Tone::Accent).paint(
             &mut pen.lend(),
             x0 + title.width + px(space::MD),
-            y + px(14.0),
+            y + px(HEAD_MID),
         );
         // `esc` closes it (clickable too).
         let hovered = self.hover == Some(Hit::Close);
-        let cap = ds::keycap(&mut pen.lend(), ("esc", hovered), (x0 + width, y + px(14.0)));
+        let cap = ds::keycap(&mut pen.lend(), ("esc", hovered), (x0 + width, y + px(HEAD_MID)));
         self.hits.push((cap, Hit::Close));
-        y += px(48.0);
+        y += px(HEAD_H);
 
         y
     }
@@ -107,7 +114,7 @@ impl RenameView {
             (self.can_apply(), hovered),
         );
         self.hits.push((button, Hit::Apply));
-        y += px(46.0);
+        y += px(FIELD_ROW_H);
         y
     }
 
@@ -124,8 +131,8 @@ impl RenameView {
             (PlanList::summary(self.shown.model().plan.get().as_ref()), p.text_muted)
         };
         let shaped = pen.text.shape_line(&note.0, &small);
-        draw_text(pen.layer, (&shaped, (x0, ds::optical_baseline(y, px(20.0), &small)), note.1));
-        y += px(24.0);
+        draw_text(pen.layer, (&shaped, (x0, ds::optical_baseline(y, px(NOTE_H), &small)), note.1));
+        y += px(TOLD_ROOM);
         // The clashes: what already has the name, where.
         for conflict in &self.conflicts {
             let place = tr!(
@@ -139,11 +146,11 @@ impl RenameView {
             let shaped = pen.text.shape_line(&place, &small);
             draw_text(
                 pen.layer,
-                (&shaped, (x0, ds::optical_baseline(y, px(20.0), &small)), p.danger),
+                (&shaped, (x0, ds::optical_baseline(y, px(NOTE_H), &small)), p.danger),
             );
-            y += px(22.0);
+            y += px(NOTE_ROOM);
         }
-        y += px(4.0);
+        y += px(space::XS);
 
         y
     }

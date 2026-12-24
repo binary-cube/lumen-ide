@@ -120,12 +120,12 @@ impl Walk<'_> {
             TagEnd::DefinitionListTitle => {
                 self.style.bold = false;
                 self.flush_paragraph(false);
-                self.b.y += self.b.px(2.0);
+                self.b.y += self.b.px(TIGHT_GAP);
             }
             TagEnd::DefinitionListDefinition => {
                 self.flush_paragraph(false);
                 self.definitions_depth = self.definitions_depth.saturating_sub(1);
-                self.b.y += self.b.px(4.0);
+                self.b.y += self.b.px(space::XS);
             }
             TagEnd::DefinitionList => self.b.y += self.gap(),
             TagEnd::TableHead | TagEnd::TableRow | TagEnd::FootnoteDefinition => {}
@@ -158,7 +158,7 @@ impl Walk<'_> {
         self.flush_paragraph(false);
         let level = level_number(level);
         self.block = Block::Heading(level);
-        if self.b.y > self.b.px(30.0) {
+        if self.b.y > self.b.px(TOP_ZONE) {
             self.b.y += self.b.px(if level <= 2 { 14.0 } else { 8.0 });
         }
         if let Some(h) = self.outline.headings.get(self.heading) {
@@ -187,7 +187,7 @@ impl Walk<'_> {
             },
         );
         if level <= 2 {
-            self.b.y += self.b.px(6.0);
+            self.b.y += self.b.px(HEADING_RULE_GAP);
             self.b.rule(x0, right);
         }
         self.b.y += self.gap();
@@ -210,7 +210,7 @@ impl Walk<'_> {
         self.b.y += if self.lists.is_empty() && self.definitions_depth == 0 {
             self.gap()
         } else {
-            self.b.px(4.0)
+            self.b.px(space::XS)
         };
     }
 

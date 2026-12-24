@@ -25,6 +25,15 @@ const WINDOW: usize = 60;
 
 /// The table is made again at most this often.
 const REFRESH: Duration = Duration::from_millis(500);
+/// The debug overlay (logical pixels): its font, its ×, its frames' graph (its height, the
+/// gap above it, a bar's least height; its ink), its least width.
+const OVERLAY_FONT: f32 = 11.0;
+const CLOSE_SIZE: f32 = 18.0;
+const SPARK_H: f32 = 22.0;
+const SPARK_GAP: f32 = 6.0;
+const SPARK_LEAST: f32 = 1.0;
+const SPARK_INK: f32 = 0.7;
+const OVERLAY_MIN_W: f32 = 220.0;
 
 /// How a value reads against its budget.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -248,30 +257,23 @@ impl DebugOverlay {
             scene.want_redraw(at, "diagnostic-overlay");
         }
         let ctx = ds::Ctx::new(palette, scale);
-        let label_font = Font::new(FontFamily::SansSerif, ctx.px(11.0));
-        let value_font = Font::new(FontFamily::Monospace, ctx.px(11.0));
+        let label_font = Font::new(FontFamily::SansSerif, ctx.px(OVERLAY_FONT));
+        let value_font = Font::new(FontFamily::Monospace, ctx.px(OVERLAY_FONT));
         let metrics = text.metrics(&value_font);
         let line_height = (value_font.size * 1.6).round();
         let padding = ctx.px(ds::space::SM + 2.0);
         let gap = ctx.px(ds::space::LG);
-        let close_size = ctx.px(18.0);
-        let spark_height = ctx.px(22.0);
-        let label_width = self
-            .rows
-            .iter()
-            .map(|r| text.shape_line(&r.label, &label_font).width)
-            .fold(0.0, f32::max);
-        // The values' column as wide as its widest (monospace: the digits keep their places).
-        let value_width = self
-            .rows
-            .iter()
-            .map(|r| text.shape_line(&r.value, &value_font).width)
-            .fold(0.0, f32::max);
-        let width = (label_width + gap + value_width).max(ctx.px(220.0));
+        let close_size = ctx.px(CLOSE_SIZE);
+        let spark_height = ctx.px(SPARK_H);
+        let (label_width, value_width) = self.columns_width(text, (&label_font, &value_font));
+        let width = (label_width + gap + value_width).max(ctx.px(OVERLAY_MIN_W));
         let size = Size::new(
             (width + 2.0 * padding + close_size + ctx.px(space::XS)).ceil(),
-            (line_height * self.rows.len() as f32 + spark_height + 2.0 * padding + ctx.px(6.0))
-                .ceil(),
+            (line_height * self.rows.len() as f32
+                + spark_height
+                + 2.0 * padding
+                + ctx.px(SPARK_GAP))
+            .ceil(),
         );
         let panel = Rect::new(
             (
@@ -315,6 +317,19 @@ impl DebugOverlay {
         self.tooltips.paint(&mut ds::ScenePen { scene, text, icons, ds: &ds }, area);
     }
 
+    /// How wide its labels' and its values' columns are: as their widest (the values in
+    /// monospace, so the digits keep their places).
+    fn columns_width(
+        &self,
+        text: &mut TextSystem,
+        (label_font, value_font): (&Font, &Font),
+    ) -> (f32, f32) {
+        let widest = |font: &Font, of: &dyn Fn(&Row) -> &str, text: &mut TextSystem| {
+            self.rows.iter().map(|r| text.shape_line(of(r), font).width).fold(0.0, f32::max)
+        };
+        (widest(label_font, &|r| &r.label, text), widest(value_font, &|r| &r.value, text))
+    }
+
     /// Its rows, one under another: each label on the left (the first, the title, in the
     /// text's color), its value on the right in its tone.
     fn paint_rows(
@@ -349,9 +364,10 @@ impl DebugOverlay {
     fn paint_spark(&self, layer: &mut render_api::Layer, spark: Rect, ctx: &ds::Ctx<'_>) {
         let bar = (spark.size.width / WINDOW as f32).max(1.0);
         for (i, frame) in self.spark.iter().enumerate() {
-            let h = ((*frame / 16.0).min(1.0) * spark.size.height).max(ctx.px(1.0));
+            let h = ((*frame / 16.0).min(1.0) * spark.size.height).max(ctx.px(SPARK_LEAST));
             let x = spark.max_x() - (self.spark.len() - i) as f32 * bar;
-            let color = tone_color(tone(f64::from(*frame), 8.0, 16.0), ctx.palette).with_alpha(0.7);
+            let color =
+                tone_color(tone(f64::from(*frame), 8.0, 16.0), ctx.palette).with_alpha(SPARK_INK);
             layer.quad(Quad::filled(
                 Rect::new(
                     (x.round(), (spark.max_y() - h).round()),

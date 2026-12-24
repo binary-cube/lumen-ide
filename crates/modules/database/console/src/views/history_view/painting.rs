@@ -5,6 +5,19 @@ use ui_components::ds::Pen;
 use ui_components::ds::space;
 use ui_components::ds::type_scale;
 
+use crate::views::source_line::{BUTTON_GAP, CODE_PAD_X, CODE_PAD_Y, WINDOW_PAD};
+
+/// A history row (logical pixels): its inset, its icon (below the row's top, in a line this
+/// high), its text's start, its code's line (its top, its height), its meta's top.
+const ROW_INSET: f32 = 2.0;
+const ROW_ICON: f32 = 14.0;
+const ROW_ICON_TOP: f32 = 10.0;
+const ROW_LINE_H: f32 = 18.0;
+const ROW_TEXT_X: f32 = 36.0;
+const ROW_CODE_TOP: f32 = 5.0;
+const ROW_CODE_H: f32 = 20.0;
+const ROW_META_TOP: f32 = 26.0;
+
 impl HistoryView {
     /// How the history is drawn.
     pub(super) fn paint_view(&mut self, ctx: ViewerPaint<'_>) {
@@ -15,7 +28,7 @@ impl HistoryView {
         let ds = Ctx::new(p, scale);
         let px = |v: f32| ds.px(v);
         self.hits.clear();
-        let pad = px(20.0);
+        let pad = px(WINDOW_PAD);
         let left = b.min_x() + pad;
         let right = b.max_x() - pad;
         let layer = scene.push_layer(Some(b));
@@ -161,7 +174,7 @@ impl HistoryView {
             let chosen = k == self.selected;
             let hovered = self.hover == Some(Hit::Row(k));
             let lit = Rect::new(
-                (rect.min_x(), rect.min_y() + px(2.0)),
+                (rect.min_x(), rect.min_y() + px(ROW_INSET)),
                 (rect.size.width, row_h - px(space::XS)),
             );
             ds::RowHighlight::new(chosen, hovered)
@@ -170,17 +183,17 @@ impl HistoryView {
                 .paint(rows, ds, lit);
             let (icon, color) = outcome_icon(entry.outcome, p);
             if let Some(id) = icons.id(icon) {
-                let s = px(14.0);
+                let s = px(ROW_ICON);
                 let r = Rect::new(
                     (
                         (rect.min_x() + px(space::MD)).round(),
-                        (top + px(10.0) + (px(18.0) - s) / 2.0).round(),
+                        (top + px(ROW_ICON_TOP) + (px(ROW_LINE_H) - s) / 2.0).round(),
                     ),
                     (s, s),
                 );
                 draw_icon((rows, icons), (id, r, color));
             }
-            let x = rect.min_x() + px(36.0);
+            let x = rect.min_x() + px(ROW_TEXT_X);
             let max_x = rect.max_x() - px(space::MD);
             // Its first line (the text as one line: what matched lit).
             let line = kernel::text::one_line(&entry.text).into_owned();
@@ -188,7 +201,7 @@ impl HistoryView {
             crate::views::listing::lit_code(
                 &mut Pen { layer: rows, text, icons, ds },
                 ((&line, &code_font), &lit),
-                ((x, max_x), (top + px(5.0), px(20.0))),
+                ((x, max_x), (top + px(ROW_CODE_TOP), px(ROW_CODE_H))),
             );
             let detail = ds::ellipsize(text, (&self.detail(entry), &small), max_x - x);
             let shaped = text.shape_line(&detail, &small);
@@ -196,7 +209,10 @@ impl HistoryView {
                 rows,
                 (
                     &shaped,
-                    (x.round(), ds::optical_baseline(top + px(26.0), px(18.0), &small)),
+                    (
+                        x.round(),
+                        ds::optical_baseline(top + px(ROW_META_TOP), px(ROW_LINE_H), &small),
+                    ),
                     if chosen { p.text } else { p.text_muted },
                 ),
             );
@@ -215,8 +231,8 @@ impl HistoryView {
         let Some(entry) = self.chosen().cloned() else { return };
         let px = |v: f32| ds.px(v);
         let inner = Rect::new(
-            (card.min_x() + px(14.0), card.min_y() + px(10.0)),
-            (card.size.width - px(28.0), card.size.height - px(20.0)),
+            (card.min_x() + px(CODE_PAD_X), card.min_y() + px(CODE_PAD_Y)),
+            (card.size.width - px(CODE_PAD_X * 2.0), card.size.height - px(CODE_PAD_Y * 2.0)),
         );
         let code = scene.push_layer(Some(inner));
         let font = ds.code_font(-1.0);
@@ -259,7 +275,7 @@ impl HistoryView {
         self.hits.push((g, Hit::Insert));
         let run = t("console.history_run");
         let rw = ds::primary_width(pen.text, pen.ds, &[&run]);
-        let r = Rect::new((g.min_x() - px(10.0) - rw, by), (rw, bh));
+        let r = Rect::new((g.min_x() - px(BUTTON_GAP) - rw, by), (rw, bh));
         ds::secondary_button(pen, (r, &run), (enabled, self.hover == Some(Hit::Run)));
         self.hits.push((r, Hit::Run));
         let delete = t("console.history_delete");
@@ -269,7 +285,7 @@ impl HistoryView {
         self.hits.push((d, Hit::Delete));
         let clear = t("console.history_clear");
         let cw = ds::primary_width(pen.text, pen.ds, &[&clear]);
-        let c = Rect::new((d.max_x() + px(10.0), by), (cw, bh));
+        let c = Rect::new((d.max_x() + px(BUTTON_GAP), by), (cw, bh));
         ds::secondary_button(pen, (c, &clear), (any, self.hover == Some(Hit::Clear)));
         self.hits.push((c, Hit::Clear));
     }

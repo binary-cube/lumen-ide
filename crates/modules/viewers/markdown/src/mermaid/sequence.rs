@@ -8,6 +8,12 @@ use kernel::{Point, Rect, Rgba};
 use super::scene::{self, Anchor, HeadKind, Line, Prim, Scene, Seg, Text};
 use super::{Look, Measure, label_texts, text_size};
 
+/// A block's color when it's whole, its ground, its tab (of the group's color); a box's
+/// ground (of its color).
+const BLOCK_TINT: f32 = 0.35;
+const BLOCK_FILL: f32 = 0.02;
+const BOX_TINT: f32 = 0.22;
+
 const BOX_H: f32 = 40.0;
 const MIN_BOX_W: f32 = 90.0;
 const ACTOR_H: f32 = 58.0;
@@ -347,14 +353,15 @@ impl Run<'_> {
         self.max_x = self.max_x.max(x1 + 4.0);
         let r = Rect::new((x0, b.top), (x1 - x0, self.y - b.top));
         if b.kind == BlockKind::Rect {
-            let fill =
-                b.color.map_or(look.group, |c| if c.a >= 1.0 { c.with_alpha(0.35) } else { c });
+            let fill = b
+                .color
+                .map_or(look.group, |c| if c.a >= 1.0 { c.with_alpha(BLOCK_TINT) } else { c });
             self.back.rect((r, 4.0), (Some(fill), None));
         } else {
             let stroke = look.group_stroke;
             self.back.rect(
                 (r, 4.0),
-                (Some(look.group.with_alpha(0.02)), Some(Line::solid(stroke, 1.2))),
+                (Some(look.group.with_alpha(BLOCK_FILL)), Some(Line::solid(stroke, 1.2))),
             );
             // The tab with the block's kind, then its label.
             let name = match b.kind {
@@ -377,7 +384,11 @@ impl Run<'_> {
                 Seg::Line(p(x0, b.top + tab_h)),
                 Seg::Close,
             ];
-            self.front.path(tab, Some(stroke.with_alpha(0.35)), Some(Line::solid(stroke, 1.0)));
+            self.front.path(
+                tab,
+                Some(stroke.with_alpha(BLOCK_TINT)),
+                Some(Line::solid(stroke, 1.0)),
+            );
             let at = Point::new(x0 + 8.0, b.top + tab_h / 2.0);
             text_lines(&mut self.front, (name, at), (size * 0.85, look.text, Anchor::Start));
             if !b.label.is_empty() {
@@ -431,7 +442,7 @@ impl Run<'_> {
             let x1 = self.xs[z] + self.widths[z] / 2.0 + 12.0;
             let title_h = if group.title.is_empty() { 0.0 } else { size * 1.6 };
             let r = Rect::new((x0, -title_h - 8.0), (x1 - x0, total_h + title_h + 16.0));
-            let fill = group.color.map_or(look.group, |c| c.with_alpha(0.22));
+            let fill = group.color.map_or(look.group, |c| c.with_alpha(BOX_TINT));
             out.rect((r, 6.0), (Some(fill), Some(Line::solid(look.group_stroke, 1.0))));
             if !group.title.is_empty() {
                 text_lines(

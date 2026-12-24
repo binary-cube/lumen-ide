@@ -91,6 +91,16 @@ const CONTROL_CORNER: f32 = 7.0;
 /// The branch button's icon, and the height of the badge after it (logical pixels).
 const BRANCH_ICON: f32 = 15.0;
 const BADGE_H: f32 = 20.0;
+/// The top bar's parts (logical pixels): a pill (the menu's button's too), after the project,
+/// the branch's gap after its icon and its height, between the window's controls and after
+/// them, after the actions.
+const PILL_H: f32 = 28.0;
+const PROJECT_GAP: f32 = 14.0;
+const BRANCH_GAP: f32 = 6.0;
+const BRANCH_H: f32 = 16.0;
+const CONTROL_GAP: f32 = 2.0;
+const CONTROLS_END: f32 = 6.0;
+const ACTIONS_END: f32 = 10.0;
 
 #[derive(Debug, Default)]
 pub struct TopBar {
@@ -256,7 +266,7 @@ impl TopBar {
         let bold = font.clone().with_weight(Font::SEMIBOLD);
         let metrics = text.metrics(&font);
         let baseline = centered_baseline(b.min_y(), b.size.height, &metrics);
-        let pill_h = px(28.0);
+        let pill_h = px(PILL_H);
         let pill_top = (b.min_y() + (b.size.height - pill_h) / 2.0).round();
         let row = BarRow { b, s, ctx: &ctx, palette, font, bold, baseline, pill_h, pill_top };
 
@@ -284,7 +294,7 @@ impl TopBar {
         let (pill_h, pill_top) = (row.pill_h, row.pill_top);
         self.menu = Rect::default();
         if let Some(open) = menu {
-            let size = px(28.0);
+            let size = px(PILL_H);
             self.menu = Rect::new((x, pill_top), (size, pill_h));
             let spec = ds::ButtonSpec::new(ds::ButtonKind::Ghost)
                 .icon("menu")
@@ -345,7 +355,7 @@ impl TopBar {
             (x + px(PROJECT_PAD), (pill_top + (pill_h - avatar) / 2.0).round()),
             (width - 2.0 * px(PROJECT_PAD), avatar),
         ));
-        x = self.project.max_x() + px(14.0);
+        x = self.project.max_x() + px(PROJECT_GAP);
 
         x
     }
@@ -364,7 +374,7 @@ impl TopBar {
         self.branch = Rect::default();
         if let Some(branch) = model.branch {
             let from = x;
-            let icon = px(15.0);
+            let icon = px(BRANCH_ICON);
             if model.branch_button {
                 let h = px(ds::button_size::MEDIUM);
                 let spec = ds::ButtonSpec::new(ds::ButtonKind::Ghost)
@@ -388,14 +398,14 @@ impl TopBar {
                     let r = Rect::new((x, b.min_y() + (b.size.height - icon) / 2.0), (icon, icon));
                     draw_icon((layer, icons), (id, r, palette.text_muted));
                 }
-                x += icon + px(6.0);
+                x += icon + px(BRANCH_GAP);
                 draw_text(layer, (&shaped, (x, row.baseline), palette.text_muted));
                 x += shaped.width;
             }
-            let h = px(16.0);
+            let h = px(BRANCH_H);
             let top = b.min_y() + (b.size.height - h) / 2.0;
             self.occupied.push(Rect::new((from, top), (x - from, h)));
-            x += px(12.0) + if model.branch_button { px(8.0) } else { 0.0 };
+            x += px(space::MD) + if model.branch_button { px(space::SM) } else { 0.0 };
         }
         x
     }
@@ -442,9 +452,9 @@ impl TopBar {
         self.close = Rect::default();
         if let Some(maximized) = model.controls {
             // As tall as the bar's other buttons, centered, a small gap between them.
-            let (w, h, gap) = (px(CONTROL_WIDTH), pill_h, px(2.0));
+            let (w, h, gap) = (px(CONTROL_WIDTH), pill_h, px(CONTROL_GAP));
             let place = |right: f32| Rect::new((right - w, pill_top), (w, h));
-            self.close = place(right - px(6.0));
+            self.close = place(right - px(CONTROLS_END));
             self.maximize = place(self.close.min_x() - gap);
             self.minimize = place(self.maximize.min_x() - gap);
             right = self.minimize.min_x();
@@ -497,7 +507,7 @@ impl TopBar {
         let (line_h, line_w) = (px(SEPARATOR_H), ctx.line());
         self.actions.clear();
         self.separators.clear();
-        let mut x = right - px(10.0) - button;
+        let mut x = right - px(ACTIONS_END) - button;
         let mut after: Option<&str> = None;
         for action in actions.iter().rev() {
             if after.is_some_and(|g| g != action.group) {

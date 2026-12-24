@@ -5,6 +5,14 @@ use ui_components::ds::Pen;
 use ui_components::ds::ScenePen;
 use ui_components::ds::type_scale;
 
+/// The log (logical pixels): its toolbar; the details shown beside the list from this width,
+/// the branches too from this one; one logical pixel, in the physical pixels the head's
+/// height is measured in.
+const TOOLBAR_H: f32 = 52.0;
+const DETAILS_BESIDE: f32 = 520.0;
+const BRANCHES_BESIDE: f32 = 640.0;
+const LOGICAL_PIXEL: f32 = 1.0;
+
 impl LogView {
     /// How the log is drawn.
     pub(super) fn paint_view(&mut self, ctx: ViewerPaint<'_>) {
@@ -26,7 +34,7 @@ impl LogView {
         let layer = ctx.scene.push_layer(Some(b));
         layer.quad(Quad::filled(b, p.editor_background).rounded(px(radius::CARD)));
 
-        let toolbar_h = px(52.0);
+        let toolbar_h = px(TOOLBAR_H);
         self.paint_toolbar(
             &mut Pen { layer, text: ctx.text, icons: ctx.icons, ds: &ds },
             Rect::new((b.min_x(), b.min_y()), (b.size.width, toolbar_h)),
@@ -98,7 +106,7 @@ impl LogView {
         }
         self.tree.head_row = (lines > 0).then(|| ui_components::changed_files::HeadRow {
             row: filter_bar::BAR_H,
-            total: head_h / pen.ds.px(1.0),
+            total: head_h / pen.ds.px(LOGICAL_PIXEL),
         });
         let panel = Rect::new((self.list.max_x() + right_seam, body_top), (details_w, body_h));
         self.paint_details(pen, panel);
@@ -129,18 +137,20 @@ impl LogView {
         let width = |w: f32, default: f32| px(if w > 0.0 { w } else { default });
         // The list keeps at least 40% of the width: the panels give way (the branches first).
         // The details always show (a commit to choose when none is), unless it's too narrow.
-        let mut details_w = if b.size.width >= px(520.0) {
+        let mut details_w = if b.size.width >= px(DETAILS_BESIDE) {
             width(self.details_w, DETAILS_WIDTH).min(b.size.width * 0.4)
         } else {
             0.0
         };
         // Too narrow (the view beside a comparison): the branches step aside.
-        let mut branches_w =
-            if self.path.is_none() && !self.branch_rows.is_empty() && b.size.width >= px(640.0) {
-                width(self.branches_w, BRANCHES_WIDTH).min(b.size.width * 0.3)
-            } else {
-                0.0
-            };
+        let mut branches_w = if self.path.is_none()
+            && !self.branch_rows.is_empty()
+            && b.size.width >= px(BRANCHES_BESIDE)
+        {
+            width(self.branches_w, BRANCHES_WIDTH).min(b.size.width * 0.3)
+        } else {
+            0.0
+        };
         // The panels' room with the seams beside them: the list's 40 % is whole.
         let room = (b.size.width * 0.6 - 2.0 * px(super::SEAM)).max(0.0);
         if branches_w + details_w > room {

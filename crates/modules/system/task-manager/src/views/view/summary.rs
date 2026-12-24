@@ -16,6 +16,11 @@ use super::{Card, Focus, Hit, TaskManager};
 use crate::collector::Metric;
 use crate::views::layout::{PageLayout, SummaryForm};
 
+/// A card's reading guide (of the text's color); a pill's plot width (logical pixels: the
+/// samples it shows).
+const GUIDE_INK: f32 = 0.35;
+const PILL_PLOT_W: f32 = 28.0;
+
 /// The cards shown, in their order (the GPU's only when it's known).
 pub(super) fn cards(has_gpu: bool) -> &'static [Card] {
     if has_gpu {
@@ -150,7 +155,7 @@ impl TaskManager {
         if let Some(reading) = self.plots.cards[metric as usize].plot().reading(chart, mouse.x) {
             let guide =
                 kernel::Rect::new((reading.x, chart.min_y()), (ds.line(), chart.size.height));
-            layer.quad(render_api::Quad::filled(guide, ds.palette.text.with_alpha(0.35)));
+            layer.quad(render_api::Quad::filled(guide, ds.palette.text.with_alpha(GUIDE_INK)));
         }
     }
 
@@ -160,7 +165,7 @@ impl TaskManager {
         let width = page.summary.cards.first().map_or(0.0, |r| r.size.width);
         let columns = match form {
             CardForm::Card => (width - ds.px(space::XL)).max(1.0) as usize,
-            CardForm::Pill => ds.px(28.0) as usize,
+            CardForm::Pill => ds.px(PILL_PLOT_W) as usize,
         };
         let generation = history.generation();
         let slots = history.capacity();

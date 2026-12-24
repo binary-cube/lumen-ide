@@ -11,6 +11,12 @@ use ui_components::list_view::ListEvent;
 pub(crate) const MAX_USAGES: usize = 8;
 /// The declaration's block under the mouse: its fill's alpha of the text.
 pub(crate) const DECLARATION_HOVER: f32 = 0.035;
+/// The panel (logical pixels): the empty state's room on each side, above the first part,
+/// after "Used in", a section's title and a muted line.
+const EMPTY_MARGIN: f32 = 40.0;
+const TOP_PAD: f32 = 14.0;
+const USED_IN_GAP: f32 = 18.0;
+const SECTION_LINE_H: f32 = 22.0;
 
 /// The declaration at the cursor.
 #[derive(Debug, Default)]
@@ -303,7 +309,7 @@ impl ToolPanel for StructurePanel {
             });
             if let Some(r) = active {
                 let view = ctx.bounds;
-                let margin = ds.px(40.0);
+                let margin = ds.px(EMPTY_MARGIN);
                 if r.min_y() < view.min_y() + margin || r.max_y() > view.max_y() - margin {
                     self.scroll += r.min_y() - (view.min_y() + view.size.height / 3.0);
                 }
@@ -460,9 +466,9 @@ impl StructurePanel {
         let b = self.bounds;
         let px = |v: f32| ctx.px(v);
         let layer = scene.push_layer(Some(b));
-        let pad = px(16.0);
+        let pad = px(space::LG);
         // Whole pixels, so text and boxes scroll in step (no jitter).
-        let top = b.min_y() + px(14.0) - self.scroll.round();
+        let top = b.min_y() + px(TOP_PAD) - self.scroll.round();
         // Lent to the sections while they draw (they need `&mut self`), then put back.
         let mut titles = std::mem::take(&mut self.titles);
         let s = Sheet {
@@ -487,7 +493,7 @@ impl StructurePanel {
         self.titles = titles;
         // The rows end the content (the tree's offset must reach their last one exactly); a
         // panel without them keeps a margin under its last section.
-        let bottom = if self.nodes.is_empty() { px(16.0) } else { 0.0 };
+        let bottom = if self.nodes.is_empty() { px(space::LG) } else { 0.0 };
         self.content_h = y - top + bottom;
         active
     }
@@ -502,7 +508,7 @@ impl StructurePanel {
     ) -> f32 {
         let icons = pen.icons;
         let (ctx, x0) = (&s.ctx, s.x0);
-        y += ctx.px(18.0);
+        y += ctx.px(USED_IN_GAP);
         y = section(
             &mut Pen { layer: pen.layer, text: pen.text, icons, ds: ctx },
             (x0, y),
@@ -558,7 +564,7 @@ pub(crate) fn section(pen: &mut Pen<'_, '_>, (x, y): (f32, f32), title: &str) ->
     let ctx = pen.ds;
     let font = ctx.ui_font(type_scale::COUNT).with_weight(Font::SEMIBOLD);
     let shaped = pen.text.shape_line(title, &font);
-    let h = ctx.px(22.0);
+    let h = ctx.px(SECTION_LINE_H);
     draw_text(pen.layer, (&shaped, (x, ds::optical_baseline(y, h, &font)), ctx.palette.text_muted));
     y + h + ctx.px(space::XS)
 }
@@ -567,7 +573,7 @@ pub(crate) fn muted_line(pen: &mut Pen<'_, '_>, (x, y): (f32, f32), s: &str) -> 
     let ctx = pen.ds;
     let font = ctx.ui_font(type_scale::LABEL);
     let shaped = pen.text.shape_line(s, &font);
-    let h = ctx.px(22.0);
+    let h = ctx.px(SECTION_LINE_H);
     draw_text(pen.layer, (&shaped, (x, ds::optical_baseline(y, h, &font)), ctx.palette.text_muted));
     y + h
 }

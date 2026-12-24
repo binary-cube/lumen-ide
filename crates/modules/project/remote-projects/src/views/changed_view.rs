@@ -479,18 +479,18 @@ impl DayHeading {
         let px = |v: f32| ds.px(v);
         let h = px(timeline::DAY_H);
         let mid = (self.top + h / 2.0).round();
-        let ring = Some((px(1.6), p.editor_background));
-        timeline::dot(layer, (Point::new(self.lane, mid), px(5.0)), (ring, p.accent));
+        let ring = Some((px(DOT_RING), p.editor_background));
+        timeline::dot(layer, (Point::new(self.lane, mid), px(DOT_R)), (ring, p.accent));
         let day_font = ds.ui_font(type_scale::BODY).with_weight(text_layout::Font::SEMIBOLD);
         let quiet = ds.ui_font(type_scale::FIELD);
         let (name, date) = local_time::day_heading(self.day, self.today);
-        let x = self.lane + px(20.0);
+        let x = self.lane + px(TEXT_X);
         let base = ds::optical_baseline(self.top, h, &day_font);
         let name = text.shape_line(&name, &day_font);
         draw_text(layer, (&name, (x, base), p.text));
         let more = format!("{date} · {}", tr!("remote.changed_count", count = self.count));
         let more = text.shape_line(&more, &quiet);
-        draw_text(layer, (&more, (x + name.width + px(10.0), base), p.text_muted));
+        draw_text(layer, (&more, (x + name.width + px(MORE_GAP), base), p.text_muted));
     }
 }
 
@@ -500,6 +500,12 @@ const HEADER_H: f32 = 44.0;
 const ROW_HOVER: f32 = 0.05;
 const FIELD_MIN: f32 = 180.0;
 const FIELD_MAX: f32 = 280.0;
+/// A day's dot on the timeline (logical pixels: its ring, its radius), a row's text from the
+/// lane, before "more".
+const DOT_RING: f32 = 1.6;
+const DOT_R: f32 = 5.0;
+const TEXT_X: f32 = 20.0;
+const MORE_GAP: f32 = 10.0;
 
 impl Viewer for ChangedFiles {
     fn text_editing(&self) -> Option<&dyn ui_components::TextEditing> {

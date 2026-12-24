@@ -17,11 +17,11 @@ impl CommitView {
         let layer = scene.push_layer(Some(card));
         let title =
             self.selected().as_ref().map_or_else(|| t("git.changes_tab"), |(f, _)| f.clone());
-        let area = paint_card(&mut Pen { layer, text, icons, ds }, card, (&title, px(12.0)));
+        let area = paint_card(&mut Pen { layer, text, icons, ds }, card, (&title, px(space::MD)));
         // Above the card's rounded corners: no row reaches them.
         let area = Rect::new(
             (area.min_x(), area.min_y()),
-            (area.size.width, (area.size.height - px(10.0)).max(0.0)),
+            (area.size.width, (area.size.height - px(CARD_FOOT)).max(0.0)),
         );
         self.panes[DIFF] = area;
         // Its own handle on the changes (the model keeps them): the view is painted meanwhile.
@@ -37,14 +37,14 @@ impl CommitView {
             ds::empty_state(&mut Pen { layer, text, icons, ds }, area, (&t("git.no_diff"), None));
             return;
         }
-        let row_h = px(20.0);
+        let row_h = px(LINE_H);
         let code = ds.code_font(-1.0);
         let small = ds.ui_font(type_scale::LABEL);
-        let number_w = px(38.0);
-        let (mut widest, right_edge) = (0.0_f32, area.max_x() - px(6.0));
+        let number_w = px(NUMBER_W);
+        let (mut widest, right_edge) = (0.0_f32, area.max_x() - px(GUTTER_PAD));
         // Lines wrapping: at the code's width (a column kept for the wrap's mark).
         let column = text.shape_line("0", &code).width;
-        let code_from = area.min_x() + px(6.0) + 2.0 * number_w + px(14.0);
+        let code_from = area.min_x() + px(GUTTER_PAD) + 2.0 * number_w + px(CODE_GAP);
         let columns = if self.wrap {
             (((right_edge - code_from) / column.max(1.0)).floor() as usize).saturating_sub(1)
         } else {
@@ -128,25 +128,26 @@ impl CommitView {
             let chosen = self.lines.contains(&(h, l));
             pen.layer.quad(Quad::filled(band, tint.with_alpha(if chosen { 0.34 } else { 0.13 })));
             if chosen {
-                let edge = Rect::new((band.min_x(), band.min_y()), (px(3.0), band.size.height));
+                let edge =
+                    Rect::new((band.min_x(), band.min_y()), (px(CHANGE_EDGE_W), band.size.height));
                 pen.layer.quad(Quad::filled(edge, p.accent));
             }
             if diff.partial {
                 // The numbers choose the line; the code is for selecting text.
                 let gutter = Rect::new(
                     (band.min_x(), band.min_y()),
-                    (px(6.0) + 2.0 * number_w + px(14.0), band.size.height),
+                    (px(GUTTER_PAD) + 2.0 * number_w + px(CODE_GAP), band.size.height),
                 );
                 let visible = gutter.intersect(&area).unwrap_or_default();
                 self.hits.push((visible, Hit::Line(h, l)));
             }
         }
         let baseline = ds::optical_baseline(y, row_h, &code);
-        let mut x = area.min_x() + px(6.0);
+        let mut x = area.min_x() + px(GUTTER_PAD);
         for number in [line.old, line.new] {
             if let Some(number) = number {
                 let shaped = pen.text.shape_line(&number.to_string(), &code);
-                let right = x + number_w - shaped.width - px(6.0);
+                let right = x + number_w - shaped.width - px(NUMBER_PAD);
                 draw_text(pen.layer, (&shaped, (right, baseline), p.text_muted));
             }
             x += number_w;
@@ -157,7 +158,7 @@ impl CommitView {
         let plain = [(0..clean.len(), None)];
         let pieces = diff.colors.get(h).and_then(|lines| lines.get(l));
         let pieces = pieces.filter(|c| !c.is_empty()).map_or(&plain[..], Vec::as_slice);
-        let code_left = x + px(14.0);
+        let code_left = x + px(CODE_GAP);
         self.code.place(text_selection::CodeArea {
             area,
             left: code_left,
@@ -169,7 +170,7 @@ impl CommitView {
         let width = clean_columns(line);
         self.code.bands((at, width), (code_left, right_edge), bands);
         for rect in bands.iter() {
-            pen.layer.quad(Quad::filled(*rect, p.accent.with_alpha(0.3)));
+            pen.layer.quad(Quad::filled(*rect, p.accent.with_alpha(FOUND_FILL)));
         }
         // Its rows (one, unless it wraps), each its columns' share of the pieces.
         let parts = self.code.wrap.parts(at, width);
@@ -188,23 +189,23 @@ impl CommitView {
         let (icons, ds) = (pen.icons, pen.ds);
         let px = |v: f32| ds.px(v);
         let p = ds.palette;
-        pen.layer.quad(Quad::filled(band, p.text.with_alpha(0.05)));
+        pen.layer.quad(Quad::filled(band, p.text.with_alpha(HUNK_FILL)));
         let (from, to) = diff.hunks[h].shown_lines();
         let title =
             tr!("git.hunk_title", number = (h + 1) as i64, from = from as i64, to = to as i64);
         let shaped = pen.text.shape_line(&title, font);
         let baseline = ds::optical_baseline(band.min_y(), band.size.height, font);
-        draw_text(pen.layer, (&shaped, (band.min_x() + px(10.0), baseline), p.text_muted));
+        draw_text(pen.layer, (&shaped, (band.min_x() + px(HUNK_PAD), baseline), p.text_muted));
         if !diff.partial {
             return;
         }
-        let mut right = band.max_x() - px(10.0);
-        let size = px(13.0);
+        let mut right = band.max_x() - px(HUNK_PAD);
+        let size = px(HUNK_ICON);
         let mut link = |view: &mut Self, label: String, icon: &str, hit: Hit, color: Rgba| {
             let shaped = pen.text.shape_line(&label, font);
             right -= shaped.width;
             draw_text(pen.layer, (&shaped, (right, baseline), color));
-            let icon_x = right - px(5.0) - size;
+            let icon_x = right - px(HUNK_ICON_GAP) - size;
             if let Some(id) = icons.id(icon) {
                 let top = band.min_y() + (band.size.height - size) / 2.0;
                 ui_kit::draw_icon(
@@ -212,12 +213,12 @@ impl CommitView {
                     (id, Rect::new((icon_x, top), (size, size)), color),
                 );
             }
-            let width = shaped.width + size + px(13.0);
+            let width = shaped.width + size + px(HUNK_BUTTON_ROOM);
             view.hits.push((
                 Rect::new((icon_x - px(space::XS), band.min_y()), (width, band.size.height)),
                 hit,
             ));
-            right = icon_x - px(14.0);
+            right = icon_x - px(HUNK_BUTTON_GAP);
         };
         let some = self.lines.iter().any(|(hunk, _)| *hunk == h);
         if !diff.staged {
@@ -277,6 +278,28 @@ impl CommitView {
 /// The columns `line` takes when shown.
 /// The mark at a wrapped row's end (its line goes on below).
 const WRAP_END: &str = "↩";
+/// The diff (logical pixels): the room kept above the card's rounded bottom, a line, a line
+/// number's column and its inset, the gutter's inset, between the gutter and the code, a
+/// change's mark down its line.
+const CARD_FOOT: f32 = 10.0;
+const LINE_H: f32 = 20.0;
+const NUMBER_W: f32 = 38.0;
+const NUMBER_PAD: f32 = 6.0;
+const GUTTER_PAD: f32 = 6.0;
+const CODE_GAP: f32 = 14.0;
+const CHANGE_EDGE_W: f32 = 3.0;
+/// A hunk's header (logical pixels): its inset, a button's icon, the room after the icon and
+/// around the button's label, between its buttons.
+const HUNK_PAD: f32 = 10.0;
+const HUNK_ICON: f32 = 13.0;
+const HUNK_ICON_GAP: f32 = 5.0;
+const HUNK_BUTTON_ROOM: f32 = 13.0;
+const HUNK_BUTTON_GAP: f32 = 14.0;
+/// A hunk header's ground (of the text's color), a search's match (of the accent), the wrap's
+/// mark (of the muted color).
+const HUNK_FILL: f32 = 0.05;
+const FOUND_FILL: f32 = 0.3;
+const WRAP_MARK_INK: f32 = 0.6;
 
 fn clean_columns(line: &version_control::staging::DiffLine) -> usize {
     text_selection::columns(line.text.trim_end_matches(['\n', '\r']))
@@ -348,7 +371,7 @@ fn paint_code_pieces(
                 // The line goes on below: the wrap's mark, then the next row.
                 let mark = pen.text.shape_line(WRAP_END, &code);
                 let line_y = baseline + part as f32 * row_h;
-                let faint = p.text_muted.with_alpha(0.6);
+                let faint = p.text_muted.with_alpha(WRAP_MARK_INK);
                 draw_text(pen.layer, (&mark, (at + px(space::XS), line_y), faint));
                 part += 1;
                 at = code_left;

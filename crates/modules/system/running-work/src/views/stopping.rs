@@ -16,6 +16,13 @@ use ui_components::{EdgeScrollbar, ViewerPaint};
 use ui_kit::draw_text;
 use workbench_model::running::{ProgramState, Stopping};
 
+/// A program's row (logical pixels): its state's icon and the room after it, the spinner
+/// nudged right to sit where the icon does, between its id and its state.
+const STATE_ICON: f32 = 14.0;
+const ICON_GAP: f32 = 10.0;
+const SPINNER_NUDGE: f32 = 1.0;
+const PID_GAP: f32 = 18.0;
+
 const PAD: f32 = 24.0;
 const TOP: f32 = 8.0;
 const LINE_H: f32 = 20.0;
@@ -143,7 +150,7 @@ fn paint_program(
     let name_font = ds.ui_font(type_scale::BODY);
     let small = ds.ui_font(type_scale::SECONDARY);
     let code = ds.code_font(-1.0);
-    let icon_size = px(14.0);
+    let icon_size = px(STATE_ICON);
     let mid = row.min_y() + row.size.height / 2.0;
     let x = row.min_x() + px(space::MD);
     let (state, color): (String, Rgba) = match program.state {
@@ -154,7 +161,7 @@ fn paint_program(
     match program.state {
         ProgramState::Asked => {
             let spinner = ds::Loader { text: None, size: 12.0, ..ds::Loader::default() };
-            ds::loader(pen, (x + px(1.0), mid), &spinner);
+            ds::loader(pen, (x + px(SPINNER_NUDGE), mid), &spinner);
         }
         ProgramState::Ended | ProgramState::Forced => {
             let name = if program.state == ProgramState::Ended { "check" } else { "zap" };
@@ -171,10 +178,10 @@ fn paint_program(
     let base = ds::optical_baseline(row.min_y(), row.size.height, &small);
     draw_text(pen.layer, (&state_line, (state_x, base), color));
     let pid = pen.text.shape_line(&program.pid.to_string(), &code);
-    let pid_x = (row.max_x() - px(space::MD) - state_w - px(18.0) - pid.width).round();
+    let pid_x = (row.max_x() - px(space::MD) - state_w - px(PID_GAP) - pid.width).round();
     let base = ds::optical_baseline(row.min_y(), row.size.height, &code);
     draw_text(pen.layer, (&pid, (pid_x, base), p.text_muted));
-    let name_x = x + icon_size + px(10.0);
+    let name_x = x + icon_size + px(ICON_GAP);
     let room = (pid_x - px(space::MD) - name_x).max(0.0);
     let base = ds::optical_baseline(row.min_y(), row.size.height, &name_font);
     let ink = if program.state == ProgramState::Asked { p.text } else { p.text_muted };

@@ -28,6 +28,23 @@ use crate::layout::{
 };
 use crate::select::Sep;
 
+use ui_components::ds::space;
+
+/// The document's vertical rhythm (logical pixels): the room under its end, a heading's room
+/// above it only this far from the top, a tight step (a list's items, a definition's title),
+/// below a large heading before its rule, around a displayed formula.
+const END_ROOM: f32 = 48.0;
+const TOP_ZONE: f32 = 30.0;
+const TIGHT_GAP: f32 = 2.0;
+const HEADING_RULE_GAP: f32 = 6.0;
+const MATH_GAP: f32 = 6.0;
+/// The indents (logical pixels): a list's level, a quote's, a definition's, a table of
+/// contents' level.
+const LIST_INDENT: f32 = 24.0;
+const QUOTE_INDENT: f32 = 18.0;
+const DEFINITION_INDENT: f32 = 24.0;
+const TOC_INDENT: f32 = 20.0;
+
 mod extras;
 mod formulas;
 mod html_tags;
@@ -359,7 +376,7 @@ impl Layout {
         if !uses_math {
             caches.math_text = None;
         }
-        let height = b.y + b.px(48.0);
+        let height = b.y + b.px(END_ROOM);
         caches.end();
         Self {
             version,
@@ -390,9 +407,9 @@ impl Walk<'_> {
     /// Left edge of the text (lists, quotes and definitions push it to the right).
     fn indent(&self) -> f32 {
         self.b.left
-            + self.lists.len() as f32 * self.b.px(24.0)
-            + self.quotes.len() as f32 * self.b.px(18.0)
-            + self.definitions_depth as f32 * self.b.px(24.0)
+            + self.lists.len() as f32 * self.b.px(LIST_INDENT)
+            + self.quotes.len() as f32 * self.b.px(QUOTE_INDENT)
+            + self.definitions_depth as f32 * self.b.px(DEFINITION_INDENT)
     }
 
     fn align(&self) -> Align {

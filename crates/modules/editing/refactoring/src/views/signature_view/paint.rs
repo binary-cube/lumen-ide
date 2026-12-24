@@ -5,6 +5,12 @@ use ui_components::ds::ScenePen;
 use ui_components::ds::space;
 use ui_components::ds::type_scale;
 
+use crate::views::page::{FOOTER_H, HEAD_H, NOTE_H, PAGE_MARGINS, PAGE_TOP, WIDE_W};
+
+/// The signature's row, and the room after the notes (logical pixels).
+const SIGNATURE_ROW_H: f32 = 50.0;
+const NOTES_END: f32 = 28.0;
+
 impl SignatureView {
     /// Draws the view (its [`Viewer::paint`]).
     pub(super) fn paint_view(&mut self, ctx: ViewerPaint<'_>) {
@@ -20,11 +26,11 @@ impl SignatureView {
         let layer = ctx.scene.push_layer(Some(b));
         // Rounded like the editor's card it fills (its bottom corners show).
         layer.quad(Quad::filled(b, p.editor_background).rounded(px(radius::CARD)));
-        let footer_h = px(40.0);
+        let footer_h = px(FOOTER_H);
         // The page above the keys, scrolled when the group is short.
-        let (page_area, y0) = self.page.begin(b, footer_h, px(28.0));
+        let (page_area, y0) = self.page.begin(b, footer_h, px(PAGE_TOP));
         let layer = ctx.scene.push_layer(Some(page_area));
-        let width = px(920.0).min(b.size.width - px(48.0));
+        let width = px(WIDE_W).min(b.size.width - px(PAGE_MARGINS));
         let x0 = (b.min_x() + (b.size.width - width) / 2.0).round();
         let mut y = y0;
         let page = Page {
@@ -35,9 +41,9 @@ impl SignatureView {
             icons: ctx.icons,
         };
         self.paint_header(Pen { layer, text: ctx.text, icons: ctx.icons, ds: &ds }, &page, y);
-        y += px(48.0);
+        y += px(HEAD_H);
         self.paint_signature(Pen { layer, text: ctx.text, icons: ctx.icons, ds: &ds }, &page, y);
-        y += px(50.0);
+        y += px(SIGNATURE_ROW_H);
         y = self.paint_params(Pen { layer, text: ctx.text, icons: ctx.icons, ds: &ds }, &page, y);
 
         // The note: invalid names, or how many calls.
@@ -48,8 +54,8 @@ impl SignatureView {
             (t("refactor.invalid_params"), p.danger)
         };
         let shaped = ctx.text.shape_line(&note.0, small);
-        draw_text(layer, (&shaped, (x0, ds::optical_baseline(y, px(20.0), small)), note.1));
-        y += px(28.0);
+        draw_text(layer, (&shaped, (x0, ds::optical_baseline(y, px(NOTE_H), small)), note.1));
+        y += px(NOTES_END);
 
         // The keys, at the bottom; the calls above them.
         let foot = Rect::new((b.min_x(), b.max_y() - footer_h), (b.size.width, footer_h));

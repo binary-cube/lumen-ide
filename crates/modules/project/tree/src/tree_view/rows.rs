@@ -22,6 +22,9 @@ use workspace::{FileTree, Mark, NodeId, NodeKind};
 
 use super::ProjectTreeStyle;
 
+/// A sign of an entry that isn't on this disk (only remote), quieter (of the muted color).
+const ABSENT_INK: f32 = 0.7;
+
 /// The rows' marks kept at most: more (a huge tree scrolled through) starts again.
 const MARKED_MOST: usize = 4096;
 
@@ -262,7 +265,7 @@ fn mark_tint(s: &ProjectTreeStyle, mark: PathMark) -> Option<Rgba> {
 /// Where a remote project's copy stands: the icon after the name and its tint.
 fn mark_icon(s: &ProjectTreeStyle, mark: Mark, absent: bool) -> Option<(&'static str, Rgba)> {
     match mark {
-        _ if absent => Some(("cloud", s.muted.with_alpha(0.7))),
+        _ if absent => Some(("cloud", s.muted.with_alpha(ABSENT_INK))),
         Mark::None => None,
         Mark::Local => Some(("plus", s.local)),
         Mark::Changed => Some(("arrow-up", s.changed)),

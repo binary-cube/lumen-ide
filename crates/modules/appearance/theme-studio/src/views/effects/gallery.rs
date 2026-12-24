@@ -8,6 +8,25 @@ use ui_components::ds::type_scale;
 
 /// The room inside the gallery's card, on its left and right (points).
 const CARD_PAD: f32 = 20.0;
+/// The gallery (logical pixels): above its list; its head (its title's line, the room kept
+/// for the close button, its text's first line's top and a line, the close button from the
+/// right and down, its height with one line); a preset's card and a kind's; between sections,
+/// a section's title and the room it takes.
+const LIST_TOP: f32 = 14.0;
+const HEAD_TITLE_H: f32 = 26.0;
+const HEAD_CLOSE_ROOM: f32 = 40.0;
+const HEAD_TEXT_TOP: f32 = 42.0;
+const HEAD_LINE_H: f32 = 18.0;
+const HEAD_CLOSE_RIGHT: f32 = 9.0;
+const HEAD_CLOSE_DOWN: f32 = 28.0;
+const HEAD_H: f32 = 70.0;
+const PRESET_W: f32 = 150.0;
+const PRESET_H: f32 = 104.0;
+const KIND_W: f32 = 170.0;
+const KIND_H: f32 = 134.0;
+const SECTION_GAP: f32 = 22.0;
+const SECTION_TITLE_H: f32 = 18.0;
+const SECTION_TITLE_ROOM: f32 = 26.0;
 
 impl Studio {
     /// The gallery of effects (and presets), over the panel: open while choosing.
@@ -18,7 +37,7 @@ impl Studio {
         }
         let px = |v: f32| ds.px(v);
         let area = self.list;
-        let inset = px(16.0);
+        let inset = px(space::LG);
         let r = Rect::new(
             (area.min_x() + inset, area.min_y() + px(space::SM)),
             (area.size.width - 2.0 * inset, area.size.height - px(space::LG)),
@@ -44,7 +63,7 @@ impl Studio {
         let layer = scene.push_layer(Some(body));
         let pad = px(CARD_PAD);
         let col = Column { ds: *ds, x0: body.min_x() + pad, w: body.size.width - 2.0 * pad };
-        let top = body.min_y() + px(14.0) - self.gallery_scroll.round();
+        let top = body.min_y() + px(LIST_TOP) - self.gallery_scroll.round();
         let mut found = GalleryCards::default();
         let cards_pen = &mut Pen { layer, text, icons, ds };
         let y = self.paint_presets(cards_pen, (&col, top), (draft, &mut found));
@@ -65,27 +84,27 @@ impl Studio {
         let pad = px(CARD_PAD);
         let title_font = ds.ui_font(type_scale::HEADING_LG).with_weight(Font::SEMIBOLD);
         let title = pen.text.shape_line(&t("studio.gallery_title"), &title_font);
-        let base = ds::optical_baseline(r.min_y() + px(space::LG), px(26.0), &title_font);
+        let base = ds::optical_baseline(r.min_y() + px(space::LG), px(HEAD_TITLE_H), &title_font);
         draw_text(pen.layer, (&title, (r.min_x() + pad, base), p.text));
         let small = ds.ui_font(type_scale::LABEL);
         let lines = ds::wrap(
             pen.text,
             (&t("studio.gallery_detail"), &small),
-            (r.size.width - 2.0 * pad - px(40.0), 2),
+            (r.size.width - 2.0 * pad - px(HEAD_CLOSE_ROOM), 2),
         );
         for (i, line) in lines.iter().enumerate() {
             let sub = pen.text.shape_line(line, &small);
-            let top = r.min_y() + px(42.0 + 18.0 * i as f32);
-            let base = ds::optical_baseline(top, px(18.0), &small);
+            let top = r.min_y() + px(HEAD_TEXT_TOP + HEAD_LINE_H * i as f32);
+            let base = ds::optical_baseline(top, px(HEAD_LINE_H), &small);
             draw_text(pen.layer, (&sub, (r.min_x() + pad, base), p.text_muted));
         }
         let close = ds::clear_button(
             (&mut *pen.layer, pen.icons, ds),
-            (r.max_x() - pad - px(9.0), r.min_y() + px(28.0)),
+            (r.max_x() - pad - px(HEAD_CLOSE_RIGHT), r.min_y() + px(HEAD_CLOSE_DOWN)),
             self.hover == Some(Hit::Gallery(false)),
         );
         self.hits.push((close, Hit::Gallery(false)));
-        px(70.0 + 18.0 * (lines.len().max(1) - 1) as f32)
+        px(HEAD_H + HEAD_LINE_H * (lines.len().max(1) - 1) as f32)
     }
 
     /// The presets' cards from `y`, the one in use chosen. Where they end.
@@ -97,7 +116,8 @@ impl Studio {
     ) -> f32 {
         let px = |v: f32| pen.ds.px(v);
         let y = gallery_section(pen, (col, y), &t("studio.gallery_presets"));
-        let grid = form::Grid::new(((col.x0, y), col.w), (px(150.0), px(104.0), px(12.0)));
+        let grid =
+            form::Grid::new(((col.x0, y), col.w), (px(PRESET_W), px(PRESET_H), px(space::MD)));
         let current = Row::Preset.current(draft);
         let dark = rows::dark(draft);
         for (n, id) in presets::ALL.iter().enumerate() {
@@ -123,7 +143,7 @@ impl Studio {
             });
             found.cards.push((cell, hit));
         }
-        y + grid.height(presets::ALL.len()) + px(22.0)
+        y + grid.height(presets::ALL.len()) + px(SECTION_GAP)
     }
 
     /// The effects' kinds by place, from `y`: each its card with what it does and what it
@@ -146,7 +166,8 @@ impl Studio {
                 continue;
             }
             y = gallery_section(pen, (col, y), &place.label());
-            let grid = form::Grid::new(((col.x0, y), col.w), (px(170.0), px(134.0), px(12.0)));
+            let grid =
+                form::Grid::new(((col.x0, y), col.w), (px(KIND_W), px(KIND_H), px(space::MD)));
             for (n, (k, kind)) in kinds.iter().enumerate() {
                 let cell = grid.cell(n);
                 let hit = Hit::Choice(Row::Add, *k);
@@ -171,7 +192,7 @@ impl Studio {
                 found.thumbs.push(GalleryThumb { rect: thumb, key, layers: vec![spec] });
                 found.cards.push((cell, hit));
             }
-            y += grid.height(kinds.len()) + px(22.0);
+            y += grid.height(kinds.len()) + px(SECTION_GAP);
         }
         y
     }
@@ -281,7 +302,7 @@ fn gallery_section(pen: &mut Pen<'_, '_>, (col, y): (&Column<'_>, f32), title: &
     let ds = pen.ds;
     let font = ds.ui_font(type_scale::COUNT).with_weight(Font::SEMIBOLD);
     let shaped = pen.text.shape_line(&title.to_uppercase(), &font);
-    let base = ds::optical_baseline(y, ds.px(18.0), &font);
+    let base = ds::optical_baseline(y, ds.px(SECTION_TITLE_H), &font);
     draw_text(pen.layer, (&shaped, (col.x0, base), ds.palette.text_muted));
-    y + ds.px(26.0)
+    y + ds.px(SECTION_TITLE_ROOM)
 }

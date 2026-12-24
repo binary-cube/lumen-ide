@@ -30,6 +30,34 @@ fn severity_tone(level: Level) -> Tone {
 pub(super) const FIGURE_H: f32 = 22.0;
 pub(super) const FIGURE_PAD: f32 = 6.0;
 pub(super) const FIGURE_FILL: f32 = 0.05;
+/// The summary over the plan (logical pixels): its inset, between severities and between
+/// figures; its ground (of the text's color).
+const SUMMARY_PAD: f32 = 10.0;
+const SEVERITY_GAP: f32 = 6.0;
+const FIGURE_GAP: f32 = 6.0;
+const SUMMARY_FILL: f32 = 0.018;
+/// A row and the panel's heads (logical pixels): an icon, its place, the text's start and the
+/// room it leaves, a row's end; a head's text room, its button's room and place, its count's
+/// start; a tables' note and its icon; the heads' ground (of the text's color).
+const ROW_ICON: f32 = 13.0;
+const ROW_ICON_X: f32 = 10.0;
+const ROW_TEXT_X: f32 = 32.0;
+const ROW_TEXT_ROOM: f32 = 40.0;
+const ROW_END: f32 = 10.0;
+const HEAD_TEXT_ROOM: f32 = 44.0;
+const HEAD_BUTTON_ROOM: f32 = 26.0;
+const HEAD_BUTTON_X: f32 = 30.0;
+const HEAD_COUNT_X: f32 = 40.0;
+const TABLES_NOTE_H: f32 = 30.0;
+const NOTE_ICON: f32 = 12.0;
+const HEAD_FILL: f32 = 0.025;
+/// The panel (logical pixels): its least width, the findings' height when there are none and
+/// at least; in a drawer, its shadow's width (its ink of the shadow's color).
+const PANEL_LEAST_W: f32 = 80.0;
+const NO_FINDINGS_H: f32 = 110.0;
+const FINDINGS_LEAST: f32 = 60.0;
+const DRAWER_SHADOW_W: f32 = 10.0;
+const DRAWER_SHADOW: f32 = 0.12;
 
 impl ProfileView {
     /// A severity's button in the summary (its count, its color): on, as lit as it gets;
@@ -70,7 +98,7 @@ impl ProfileView {
         let px = |v: f32| ds.px(v);
         let layer = ctx.scene.push_layer(Some(area));
         layer.quad(Quad::filled(area, p.editor_background));
-        layer.quad(Quad::filled(area, p.text.with_alpha(0.018)));
+        layer.quad(Quad::filled(area, p.text.with_alpha(SUMMARY_FILL)));
         ds::Divider::across((area.min_x(), area.max_x()), area.max_y() - ds.line())
             .paint((layer, &ds));
         let mid = (area.min_y() + area.size.height / 2.0).round();
@@ -79,7 +107,7 @@ impl ProfileView {
         // The severities on the right, first (they always show).
         let findings = shown_of(report, self.read.model().shown.get());
         let counts = summary::counts(&findings);
-        let mut right = area.max_x() - px(10.0);
+        let mut right = area.max_x() - px(SUMMARY_PAD);
         for (l, n) in counts.iter().rev() {
             let text = summary::count_text(*l, *n);
             let spec = self.severity_button(*l, &text, p);
@@ -88,7 +116,7 @@ impl ProfileView {
             let r = Rect::new(((right - w).round(), (mid - h / 2.0).round()), (w, h));
             ds::button(&mut Pen { layer, text: ctx.text, icons: ctx.icons, ds: &ds }, r, spec);
             self.hits.push((r, Hit::Severity(*l), Some(i18n::t("profile.view.severity_tip"))));
-            right = r.min_x() - px(6.0);
+            right = r.min_x() - px(SEVERITY_GAP);
         }
         if counts.is_empty() && report.profile.depth.runs() {
             let text = i18n::t("profile.view.no_problems");
@@ -102,10 +130,10 @@ impl ProfileView {
                     p.vcs_added,
                 ),
             );
-            right = x - px(10.0);
+            right = x - px(SUMMARY_PAD);
         }
         // The figures, from the left, as many as fit.
-        let mut x = area.min_x() + px(10.0);
+        let mut x = area.min_x() + px(SUMMARY_PAD);
         for (i, pill) in summary::pills(report).into_iter().enumerate() {
             let tint = if pill.warn { p.warning } else { p.text };
             let badge = ds::Badge::new(&pill.value)
@@ -128,7 +156,7 @@ impl ProfileView {
                 mid,
             );
             self.hits.push((r, Hit::Pill(i), Some(format!("{}: {}", pill.label, pill.tip))));
-            x = r.max_x() + px(6.0);
+            x = r.max_x() + px(FIGURE_GAP);
         }
     }
 
@@ -160,14 +188,14 @@ impl ProfileView {
             let color = if f.is_problem() { l.color(p) } else { p.heat(f.impact as f32) };
             let icon = if f.is_problem() { l.icon() } else { "flame" };
             if let Some(id) = ctx.icons.id(icon) {
-                let s = px(13.0);
+                let s = px(ROW_ICON);
                 draw_icon(
                     (layer, ctx.icons),
                     (
                         id,
                         Rect::new(
                             (
-                                (row.min_x() + px(10.0)).round(),
+                                (row.min_x() + px(ROW_ICON_X)).round(),
                                 (row.min_y() + (row.size.height - s) / 2.0).round(),
                             ),
                             (s, s),
@@ -179,16 +207,16 @@ impl ProfileView {
             let share = figures::share(f.impact);
             let share_shaped = ctx.text.shape_line(&share, &font);
             let title = analysis::texts(f).title;
-            let room = row.size.width - px(40.0) - share_shaped.width - px(space::LG);
+            let room = row.size.width - px(ROW_TEXT_ROOM) - share_shaped.width - px(space::LG);
             let title = ds::ellipsize(ctx.text, (&title, &font), room);
             let shaped = ctx.text.shape_line(&title, &font);
             let base = ds::optical_baseline(row.min_y(), row.size.height, &font);
-            draw_text(layer, (&shaped, ((row.min_x() + px(32.0)).round(), base), p.text));
+            draw_text(layer, (&shaped, ((row.min_x() + px(ROW_TEXT_X)).round(), base), p.text));
             draw_text(
                 layer,
                 (
                     &share_shaped,
-                    ((row.max_x() - px(10.0) - share_shaped.width).round(), base),
+                    ((row.max_x() - px(ROW_END) - share_shaped.width).round(), base),
                     p.text_muted,
                 ),
             );
@@ -275,7 +303,7 @@ impl ProfileView {
     ) -> [Rect; 4] {
         let px = |v: f32| ds.px(v);
         let head = px(PANEL_HEAD);
-        let width = (area.size.width - px(space::XL)).max(px(80.0));
+        let width = (area.size.width - px(space::XL)).max(px(PANEL_LEAST_W));
         let cards_h = self
             .findings
             .cards(
@@ -288,9 +316,9 @@ impl ProfileView {
                 (list, report),
             )
             .height;
-        let wanted = if list.is_empty() { px(110.0) } else { cards_h + px(space::XL) };
+        let wanted = if list.is_empty() { px(NO_FINDINGS_H) } else { cards_h + px(space::XL) };
         let usable = (area.size.height - head * 2.0).max(0.0);
-        let findings_h = wanted.min((usable * 0.58).round()).max(px(60.0).min(usable));
+        let findings_h = wanted.min((usable * 0.58).round()).max(px(FINDINGS_LEAST).min(usable));
         let f_head = Rect::new((area.min_x(), area.min_y()), (area.size.width, head));
         let f_area = Rect::new((area.min_x(), f_head.max_y()), (area.size.width, findings_h));
         let d_head = Rect::new((area.min_x(), f_area.max_y()), (area.size.width, head));
@@ -315,7 +343,7 @@ impl ProfileView {
         let p = pen.ds.palette;
         let px = |v: f32| pen.ds.px(v);
         let head_font = pen.ds.ui_font(type_scale::FIELD).with_weight(Font::SEMIBOLD);
-        pen.layer.quad(Quad::filled(r, p.text.with_alpha(0.025)));
+        pen.layer.quad(Quad::filled(r, p.text.with_alpha(HEAD_FILL)));
         ds::Divider::across((r.min_x(), r.max_x()), r.max_y() - pen.ds.line())
             .paint((pen.layer, pen.ds));
         if r.min_y() > top {
@@ -323,7 +351,7 @@ impl ProfileView {
         }
         let mid = r.min_y() + r.size.height / 2.0;
         if let Some(id) = pen.icons.id(icon) {
-            let s = px(13.0);
+            let s = px(ROW_ICON);
             draw_icon(
                 (pen.layer, pen.icons),
                 (
@@ -336,24 +364,28 @@ impl ProfileView {
                 ),
             );
         }
-        let mut room = r.size.width - px(44.0);
+        let mut room = r.size.width - px(HEAD_TEXT_ROOM);
         if close {
-            room -= px(26.0);
+            room -= px(HEAD_BUTTON_ROOM);
         }
         let shown = ds::ellipsize(pen.text, (title, &head_font), room);
         let shaped = pen.text.shape_line(&shown, &head_font);
         let base = ds::optical_baseline(r.min_y(), r.size.height, &head_font);
-        draw_text(pen.layer, (&shaped, ((r.min_x() + px(32.0)).round(), base), p.text));
+        draw_text(pen.layer, (&shaped, ((r.min_x() + px(ROW_TEXT_X)).round(), base), p.text));
         if let Some(n) = count.filter(|n| *n > 0) {
             let text = n.to_string();
             ds::Badge::new(&text)
                 .fill_alpha(COUNT_FILL)
                 .size(ds::BadgeSize::Small)
                 .pad(COUNT_PAD)
-                .paint(pen, r.min_x() + px(40.0) + shaped.width, mid);
+                .paint(pen, r.min_x() + px(HEAD_COUNT_X) + shaped.width, mid);
         }
         if close {
-            let cr = ds::square_button(pen.ds, (r.max_x() - px(30.0), mid), button_size::COMPACT);
+            let cr = ds::square_button(
+                pen.ds,
+                (r.max_x() - px(HEAD_BUTTON_X), mid),
+                button_size::COMPACT,
+            );
             let spec = ButtonSpec::new(ButtonKind::Ghost)
                 .icon("x")
                 .hovered(self.hover == Some(Hit::DrawerClose));
@@ -375,7 +407,7 @@ impl ProfileView {
         let ds = Ctx::new(ctx.palette, ctx.scale);
         let px = |v: f32| ds.px(v);
         let note = self.tables_note();
-        let note_h = if note.is_some() { px(30.0).round() } else { 0.0 };
+        let note_h = if note.is_some() { px(TABLES_NOTE_H).round() } else { 0.0 };
         let table_area = Rect::new(
             (area.min_x(), area.min_y()),
             (area.size.width, (area.size.height - note_h).max(0.0)),
@@ -393,11 +425,11 @@ impl ProfileView {
             let r = Rect::new((area.min_x(), table_area.max_y()), (area.size.width, note_h));
             let layer = ctx.scene.push_layer(Some(r));
             layer.quad(Quad::filled(r, p.editor_background));
-            layer.quad(Quad::filled(r, p.text.with_alpha(0.025)));
+            layer.quad(Quad::filled(r, p.text.with_alpha(HEAD_FILL)));
             ds::Divider::across((r.min_x(), r.max_x()), r.min_y()).paint((layer, &ds));
             let font = ds.ui_font(type_scale::LABEL);
             if let Some(id) = ctx.icons.id("info") {
-                let s = px(12.0);
+                let s = px(NOTE_ICON);
                 draw_icon(
                     (layer, ctx.icons),
                     (
@@ -413,14 +445,14 @@ impl ProfileView {
                     ),
                 );
             }
-            let shown = ds::ellipsize(ctx.text, (&note, &font), r.size.width - px(44.0));
+            let shown = ds::ellipsize(ctx.text, (&note, &font), r.size.width - px(HEAD_TEXT_ROOM));
             let shaped = ctx.text.shape_line(&shown, &font);
             draw_text(
                 layer,
                 (
                     &shaped,
                     (
-                        (r.min_x() + px(32.0)).round(),
+                        (r.min_x() + px(ROW_TEXT_X)).round(),
                         ds::optical_baseline(r.min_y(), r.size.height, &font),
                     ),
                     p.text_muted,
@@ -444,9 +476,11 @@ fn paint_panel_ground((layer, ds): (&mut render_api::Layer, &Ctx<'_>), area: Rec
     let px = |v: f32| ds.px(v);
     if drawer {
         // Over the tree: a shadow along its left.
-        let shadow =
-            Rect::new((area.min_x() - px(10.0), area.min_y()), (px(10.0), area.size.height));
-        layer.quad(Quad::filled(shadow, p.shadow.with_alpha(0.12)));
+        let shadow = Rect::new(
+            (area.min_x() - px(DRAWER_SHADOW_W), area.min_y()),
+            (px(DRAWER_SHADOW_W), area.size.height),
+        );
+        layer.quad(Quad::filled(shadow, p.shadow.with_alpha(DRAWER_SHADOW)));
     }
     layer.quad(Quad::filled(area, p.editor_background));
     if drawer {

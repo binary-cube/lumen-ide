@@ -27,6 +27,17 @@ const TOGGLES_W: f32 = 3.0 * TOGGLE_W + 2.0 * TOGGLE_GAP;
 /// The fields' places among the bar's parts (its `Controls`).
 const QUERY: usize = 0;
 const REPLACE: usize = 1;
+/// The find bar (logical pixels): after its chevron, the counter's width, a field's least
+/// width and its height, the toggles' inset above and below, a replace button's room besides
+/// its text, between the buttons and after the last.
+const CHEVRON_GAP: f32 = 6.0;
+const COUNTER_W: f32 = 110.0;
+const FIELD_LEAST: f32 = 160.0;
+const FIELD_H: f32 = 30.0;
+const TOGGLE_INSET: f32 = 3.0;
+const REPLACE_ROOM: f32 = 20.0;
+const BUTTON_GAP: f32 = 2.0;
+const BUTTONS_END: f32 = 10.0;
 
 /// What [`FindBar::paint`] draws, and where.
 #[derive(Debug, Clone, Copy)]
@@ -214,9 +225,9 @@ impl FindBar {
         let counter_right = prev.min_x() - px(space::MD);
         self.paint_counter((layer, text), (&look, &spec), (counter_right, top));
         // The field: everything between the chevron and the counter.
-        let left = chevron.max_x() + px(6.0);
-        let counter_w = px(110.0);
-        let field_w = (counter_right - counter_w - px(space::MD) - left).max(px(160.0));
+        let left = chevron.max_x() + px(CHEVRON_GAP);
+        let counter_w = px(COUNTER_W);
+        let field_w = (counter_right - counter_w - px(space::MD) - left).max(px(FIELD_LEAST));
         self.paint_query_field(
             (layer, text),
             (&look, &spec),
@@ -246,12 +257,15 @@ impl FindBar {
         let chevron_icon = if self.show_replace { "chevron-down" } else { "chevron-right" };
         let hits = &mut self.hits;
         look.icon_button((layer, text), hits, (chevron, chevron_icon, FindHit::ToggleReplace));
-        let close =
-            Rect::new((bounds.max_x() - px(10.0) - button, chevron.min_y()), (button, button));
+        let close = Rect::new(
+            (bounds.max_x() - px(BUTTONS_END) - button, chevron.min_y()),
+            (button, button),
+        );
         look.icon_button((layer, text), hits, (close, "x", FindHit::Close));
         let next =
             Rect::new((close.min_x() - px(space::MD) - button, chevron.min_y()), (button, button));
-        let prev = Rect::new((next.min_x() - px(2.0) - button, chevron.min_y()), (button, button));
+        let prev =
+            Rect::new((next.min_x() - px(BUTTON_GAP) - button, chevron.min_y()), (button, button));
         look.icon_button((layer, text), hits, (prev, "chevron-up", FindHit::Prev));
         look.icon_button((layer, text), hits, (next, "chevron-down", FindHit::Next));
         (chevron, prev)
@@ -325,7 +339,10 @@ impl FindBar {
             ("W", options.whole_word, FindHit::ToggleWord),
             (".*", options.regex, FindHit::ToggleRegex),
         ] {
-            let r = Rect::new((x, room.min_y() + px(3.0)), (toggle, room.size.height - px(6.0)));
+            let r = Rect::new(
+                (x, room.min_y() + px(TOGGLE_INSET)),
+                (toggle, room.size.height - px(TOGGLE_INSET * 2.0)),
+            );
             let spec = ds::ButtonSpec::new(ds::ButtonKind::Ghost)
                 .label(label)
                 .rest_tone(ds::Tone::Neutral)
@@ -363,7 +380,7 @@ impl FindBar {
             [(t("find.replace"), FindHit::ReplaceOne), (t("find.replace_all"), FindHit::ReplaceAll)]
         {
             let shaped = text.shape_line(&label, &look.small);
-            let b = Rect::new((x, top), (shaped.width + px(20.0), field_h));
+            let b = Rect::new((x, top), (shaped.width + px(REPLACE_ROOM), field_h));
             let spec = ds::ButtonSpec::new(ds::ButtonKind::Soft)
                 .label(&label)
                 .hovered(look.hover == Some(hit));
@@ -398,7 +415,7 @@ impl<'a> Look<'a> {
             scale,
             small,
             row: px(ROW),
-            field_h: px(30.0),
+            field_h: px(FIELD_H),
             button: px(ds::button_size::MEDIUM),
             line: scale.round().max(1.0),
             hover,

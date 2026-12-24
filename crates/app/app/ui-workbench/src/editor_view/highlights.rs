@@ -5,6 +5,19 @@
 use super::*;
 use crate::ds::Pen;
 
+/// The editor's highlights, each of its color: the caret's line and another caret's, a
+/// bracket's pair (its ground and its border), a link under ⌘, a search's matches, the current
+/// match's border, a place jumped to (its ground and its border).
+const CURRENT_LINE: f32 = 0.08;
+const OTHER_CURRENT_LINE: f32 = 0.07;
+const BRACKET_FILL: f32 = 0.22;
+const BRACKET_EDGE: f32 = 0.9;
+const LINK_FILL: f32 = 0.12;
+const MATCH_FILL: f32 = 0.13;
+const CURRENT_MATCH_EDGE: f32 = 1.0;
+const PLACE_FILL: f32 = 0.08;
+const PLACE_EDGE: f32 = 0.55;
+
 impl EditorView {
     /// The current line, for each cursor without a selection; the lines a module highlights.
     pub(super) fn paint_current_lines(&self, f: &Frame<'_>, scene: &mut Scene, palette: &Palette) {
@@ -15,7 +28,7 @@ impl EditorView {
                 if (first..end).contains(&(line as usize)) {
                     background.quad(Quad::filled(
                         Rect::new((b.min_x(), f.row_top(i)), (b.size.width, f.layout.line_height)),
-                        palette.accent.with_alpha(0.08),
+                        palette.accent.with_alpha(CURRENT_LINE),
                     ));
                 }
             }
@@ -26,7 +39,7 @@ impl EditorView {
                 if (first..=last).contains(&(line as usize)) {
                     background.quad(Quad::filled(
                         Rect::new((b.min_x(), f.row_top(i)), (b.size.width, f.layout.line_height)),
-                        color.with_alpha(0.07),
+                        color.with_alpha(OTHER_CURRENT_LINE),
                     ));
                 }
             }
@@ -146,9 +159,9 @@ impl EditorView {
         // A finding's place: tinted in its color and outlined, over the other backgrounds.
         for &(rect, color) in &focus {
             pen.layer.quad(
-                Quad::filled(rect, color.with_alpha(0.22))
+                Quad::filled(rect, color.with_alpha(BRACKET_FILL))
                     .rounded(3.0 * self.scale)
-                    .bordered(self.scale.round().max(1.0), color.with_alpha(0.9)),
+                    .bordered(self.scale.round().max(1.0), color.with_alpha(BRACKET_EDGE)),
             );
         }
         self.rects = rects;
@@ -267,7 +280,7 @@ fn push_link(
     let (layout, x_of, top) = (row.layout, row.x_of, row.top);
     let (a, z) = (x_of(link.start), x_of(link.end));
     let rect = Rect::new((row.x0 + a, top), ((z - a).max(layout.advance), layout.line_height));
-    rects.push((rect, palette.accent.with_alpha(0.12)));
+    rects.push((rect, palette.accent.with_alpha(LINK_FILL)));
     let thick = row.scale.round().max(1.0);
     let base = (top + layout.line_height - 3.0 * row.scale).round();
     rects.push((Rect::new((rect.min_x(), base), (rect.size.width, thick)), palette.accent));
@@ -287,7 +300,7 @@ fn push_matches(
         let (a, z) = (x_of(m.start.max(start)), x_of(m.end.min(end)));
         let rect =
             Rect::new((row.x0 + a, row.top + 1.0), ((z - a).max(2.0), layout.line_height - 2.0));
-        rects.push((rect, palette.accent.with_alpha(0.13)));
+        rects.push((rect, palette.accent.with_alpha(MATCH_FILL)));
     }
     let first_place = deco.places.partition_point(|m| m.end < start);
     for m in deco.places[first_place..].iter().take_while(|m| m.start <= end) {
@@ -314,7 +327,7 @@ fn push_current_match(rects: &mut Vec<(Rect, Rgba)>, (rect, color, scale): (Rect
     let line = scale.round().max(1.0) * 1.5;
     let line = line.round();
     rects.push((rect, color.with_alpha(color.a.min(0.12))));
-    let edge = color.with_alpha(1.0);
+    let edge = color.with_alpha(CURRENT_MATCH_EDGE);
     let (x, y, w, h) = (rect.min_x(), rect.min_y(), rect.size.width, rect.size.height);
     rects.push((Rect::new((x, y), (w, line)), edge));
     rects.push((Rect::new((x, y + h - line), (w, line)), edge));
@@ -325,8 +338,8 @@ fn push_current_match(rects: &mut Vec<(Rect, Rgba)>, (rect, color, scale): (Rect
 /// A snippet's place still to fill: a faint fill and a thin outline in the accent.
 fn push_place(rects: &mut Vec<(Rect, Rgba)>, (rect, color, scale): (Rect, Rgba, f32)) {
     let line = scale.round().max(1.0);
-    rects.push((rect, color.with_alpha(0.08)));
-    let edge = color.with_alpha(0.55);
+    rects.push((rect, color.with_alpha(PLACE_FILL)));
+    let edge = color.with_alpha(PLACE_EDGE);
     let (x, y, w, h) = (rect.min_x(), rect.min_y(), rect.size.width, rect.size.height);
     rects.push((Rect::new((x, y), (w, line)), edge));
     rects.push((Rect::new((x, y + h - line), (w, line)), edge));

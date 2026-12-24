@@ -9,6 +9,31 @@ use ui_components::ds::type_scale;
 /// A commit row's highlight alphas: chosen, and under the mouse (edge to edge, square).
 const ROW_CHOSEN_ALPHA: f32 = 0.16;
 const ROW_HOVER_ALPHA: f32 = 0.04;
+/// The heading's start, the room kept for its title before the buttons give way, half the
+/// divider between their groups (logical pixels).
+const HEADING_X: f32 = 20.0;
+const TITLE_ROOM: f32 = 160.0;
+const DIVIDER_HALF: f32 = 11.0;
+/// The commits' graph (logical pixels): a lane, its start, its end's room, a lane's line, a
+/// commit's node and its ring.
+const LANE_W: f32 = 14.0;
+const GRAPH_X: f32 = 14.0;
+const GRAPH_END: f32 = 10.0;
+const LANE_LINE: f32 = 1.6;
+const NODE_R: f32 = 4.5;
+const NODE_RING: f32 = 2.0;
+/// The columns (logical pixels): a list narrower than this shows a narrow date, the date's
+/// width otherwise, the author's at most; the room the summary keeps from the references,
+/// between two references, the date's end.
+const NARROW_LIST: f32 = 560.0;
+const DATE_NARROW_W: f32 = 96.0;
+const DATE_W: f32 = 120.0;
+const AUTHOR_MAX_W: f32 = 150.0;
+const SUMMARY_KEEP: f32 = 200.0;
+const BADGE_GAP: f32 = 6.0;
+const DATE_END: f32 = 14.0;
+/// A summary not chosen, a little quieter (of the text's color).
+const SUMMARY_INK: f32 = 0.92;
 
 impl LogView {
     /// The toolbar: the title and what the log shows, then its buttons on the right.
@@ -32,7 +57,7 @@ impl LogView {
         let title_font = ds.ui_font(type_scale::HEADING_LG).with_weight(Font::SEMIBOLD);
         let heading = if self.path.is_some() { t("git.history_title") } else { t("git.log_title") };
         let title = pen.text.shape_line(&heading, &title_font);
-        let mut x = bar.min_x() + px(20.0);
+        let mut x = bar.min_x() + px(HEADING_X);
         draw_text(
             pen.layer,
             (
@@ -95,20 +120,20 @@ impl LogView {
         let h = px(ds::TOOLBAR_BUTTON_H);
         for button in buttons {
             let Some((label, icon, hit, lit)) = button else {
-                if right - px(space::LG) < x + px(160.0) {
+                if right - px(space::LG) < x + px(TITLE_ROOM) {
                     break;
                 }
                 ds::Divider::down(
                     (right - px(space::XS)).round(),
-                    (mid - px(11.0), mid + px(11.0)),
+                    (mid - px(DIVIDER_HALF), mid + px(DIVIDER_HALF)),
                 )
                 .paint((pen.layer, ds));
-                right -= px(16.0);
+                right -= px(space::LG);
                 continue;
             };
             let w = ds::toolbar_button_width(pen.text, ds, &label);
             let r = Rect::new(((right - w).round(), (mid - h / 2.0).round()), (w, h));
-            if r.min_x() < x + px(160.0) {
+            if r.min_x() < x + px(TITLE_ROOM) {
                 break;
             }
             let hovered = self.hover == Some(hit);
@@ -124,16 +149,17 @@ impl LogView {
         let p = ds.palette;
         let px = |v: f32| ds.px(v);
         let row_h = self.row_h;
-        let lane_w = px(14.0);
+        let lane_w = px(LANE_W);
         let widest = self.rows().iter().map(|r| r.graph.width).max().unwrap_or(1).min(MAX_LANES);
-        let graph_x = self.list.min_x() + px(14.0);
-        let graph_w = widest as f32 * lane_w + px(10.0);
-        let date_w = if self.list.size.width < px(560.0) { px(96.0) } else { px(120.0) };
+        let graph_x = self.list.min_x() + px(GRAPH_X);
+        let graph_w = widest as f32 * lane_w + px(GRAPH_END);
+        let date_w =
+            if self.list.size.width < px(NARROW_LIST) { px(DATE_NARROW_W) } else { px(DATE_W) };
         // A narrow list keeps the summary: no author column.
-        let author_w = if self.list.size.width < px(560.0) {
+        let author_w = if self.list.size.width < px(NARROW_LIST) {
             0.0
         } else {
-            px(150.0).min(self.list.size.width * 0.2)
+            px(AUTHOR_MAX_W).min(self.list.size.width * 0.2)
         };
         let first = (self.scroll / row_h).floor() as usize;
         let visible = (self.list.size.height / row_h).ceil() as usize + 2;
@@ -141,7 +167,7 @@ impl LogView {
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_secs() as i64);
         let lane_x = |lane: usize| graph_x + lane.min(MAX_LANES - 1) as f32 * lane_w + lane_w / 2.0;
-        let line_w = px(1.6).max(1.0);
+        let line_w = px(LANE_LINE).max(1.0);
         for i in first..(first + visible).min(self.rows().len()) {
             let top = (self.list.min_y() + i as f32 * row_h - self.scroll).round();
             let row = Rect::new((self.list.min_x(), top), (self.list.size.width, row_h));
@@ -182,12 +208,12 @@ fn paint_node(
     ds: &Ctx<'_>,
 ) {
     let (p, px) = (ds.palette, |v: f32| ds.px(v));
-    let r = px(4.5);
+    let r = px(NODE_R);
     layer.quad(
         Quad::filled(Rect::new((node.x - r, node.y - r), (r * 2.0, r * 2.0)), color).rounded(r),
     );
     if head {
-        let inner = r - px(2.0);
+        let inner = r - px(NODE_RING);
         layer.quad(
             Quad::filled(
                 Rect::new((node.x - inner, node.y - inner), (inner * 2.0, inner * 2.0)),
@@ -226,7 +252,7 @@ fn paint_entry_text(
     let text_right = cols.right - date_w - author_w - px(space::MD);
     for label in entry.refs.iter().filter(|r| r.kind != RefKind::Head) {
         // The summary keeps room: the references give way.
-        if x > text_right - px(200.0) {
+        if x > text_right - px(SUMMARY_KEEP) {
             break;
         }
         let tone = match label.kind {
@@ -235,14 +261,18 @@ fn paint_entry_text(
         };
         let name = label.name.clone();
         let badge = ds::Badge::new(&name).tone(tone).paint(pen, x, mid);
-        x = badge.max_x() + px(6.0);
+        x = badge.max_x() + px(BADGE_GAP);
     }
     let summary = ds::ellipsize(pen.text, (&entry.commit.summary, font), (text_right - x).max(0.0));
     let shaped = pen.text.shape_line(&summary, font);
     let base = ds::optical_baseline(top, row_h, font);
     draw_text(
         pen.layer,
-        (&shaped, (x.round(), base), if selected { p.text } else { p.text.with_alpha(0.92) }),
+        (
+            &shaped,
+            (x.round(), base),
+            if selected { p.text } else { p.text.with_alpha(SUMMARY_INK) },
+        ),
     );
 
     // Author and age, right-aligned columns.
@@ -260,7 +290,7 @@ fn paint_entry_text(
     let shaped = pen.text.shape_line(&age, &small);
     draw_text(
         pen.layer,
-        (&shaped, ((cols.right - px(14.0) - shaped.width).round(), small_base), p.text_muted),
+        (&shaped, ((cols.right - px(DATE_END) - shaped.width).round(), small_base), p.text_muted),
     );
 }
 

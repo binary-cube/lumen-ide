@@ -6,6 +6,10 @@ use ui_components::ds::ScenePen;
 use ui_components::ds::space;
 use ui_components::ds::type_scale;
 
+/// The view's header and a file's line (logical pixels).
+const HEADER_H: f32 = 44.0;
+const LINE_H: f32 = 28.0;
+
 impl ConflictsList {
     /// Draws the view (its [`Viewer::paint`]).
     pub(super) fn paint_view(&mut self, ctx: ViewerPaint<'_>) {
@@ -21,7 +25,7 @@ impl ConflictsList {
         layer.quad(Quad::filled(b, p.editor_background).rounded(px(radius::CARD)));
         // The header: what's in progress, its steps on the right (Continue in the accent once
         // nothing is left to resolve).
-        let header_h = px(44.0);
+        let header_h = px(HEADER_H);
         let strong = ds.ui_font(type_scale::BODY).with_weight(Font::SEMIBOLD);
         let shaped = ctx.text.shape_line(&self.title(), &strong);
         let baseline = ds::optical_baseline(b.min_y(), header_h, &strong);
@@ -57,7 +61,7 @@ impl ConflictsList {
         ds::Divider::across((b.min_x(), b.max_x()), top).card().paint((layer, &ds));
         // The last action's failure, on its own line.
         if let Some(failure) = self.write.model().failed() {
-            let line_h = px(28.0);
+            let line_h = px(LINE_H);
             let font = ds.ui_font(type_scale::BODY);
             let shaped = ctx.text.shape_line(failure, &font);
             let baseline = ds::optical_baseline(top, line_h, &font);

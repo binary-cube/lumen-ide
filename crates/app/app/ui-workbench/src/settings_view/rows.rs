@@ -13,6 +13,30 @@ use super::*;
 
 /// The most lines a block's description takes (more is cut with "…").
 const BLOCK_DETAIL_LINES: usize = 4;
+/// The settings' rows (logical pixels): the blocks below the header and between them, a
+/// block's title's gap, a choices' row's step and a chooser's foot; a slider's and a text's
+/// field width, a field's corners, its text's inset, its caret; a switch's width, a status's
+/// badge room besides its text; a status row (its least text room, its line, its inset, its
+/// button's height); the gap before a row's reset and its least room; the notes' inset.
+const BLOCKS_TOP: f32 = 14.0;
+const BLOCK_GAP: f32 = 28.0;
+const TITLE_GAP: f32 = 10.0;
+const CHOICE_STEP: f32 = 40.0;
+const CHOOSER_FOOT: f32 = 28.0;
+const SLIDER_W: f32 = 300.0;
+const TEXT_FIELD_W: f32 = 340.0;
+const FIELD_RADIUS: f32 = 8.0;
+const FIELD_PADDING: f32 = 12.0;
+const CARET_W: f32 = 1.5;
+const SWITCH_W: f32 = 36.0;
+const BADGE_ROOM: f32 = 14.0;
+const STATUS_LEAST_W: f32 = 80.0;
+const STATUS_LINE_H: f32 = 19.0;
+const STATUS_PAD: f32 = 22.0;
+const STATUS_BUTTON_H: f32 = 30.0;
+const RESET_GAP: f32 = 8.0;
+const ROOM_LEAST: f32 = 60.0;
+const NOTES_PAD: f32 = 11.0;
 
 impl SettingsView {
     /// The blocks of `page`, one under the other from `area.top`, in their places (those
@@ -52,7 +76,7 @@ impl SettingsView {
                 );
                 self.block_hits.push((header, action));
                 self.blocks_bottom = self.blocks_bottom.max(header.max_y());
-                top = header.max_y() + ctx.px(14.0);
+                top = header.max_y() + ctx.px(BLOCKS_TOP);
                 folded = !open;
             }
             if folded {
@@ -60,7 +84,7 @@ impl SettingsView {
             }
             let end =
                 self.paint_block(block, SectionArea { layer, text, icons, ctx, x0, top, width });
-            top = end + ctx.px(28.0);
+            top = end + ctx.px(BLOCK_GAP);
         }
     }
 
@@ -74,7 +98,7 @@ impl SettingsView {
         let at = rows.layer.quads.len();
         let label = i18n::t("settings.languages_choose");
         let detail = i18n::t("settings.languages_choose_detail");
-        let gap = px(8.0);
+        let gap = px(space::SM);
         let widths: Vec<f32> =
             model.code_languages.iter().map(|(_, n)| ds::choice_width(rows.text, ctx, n)).collect();
         // The pills go the card's whole width, under the label.
@@ -90,7 +114,7 @@ impl SettingsView {
         for ((id, name), w) in model.code_languages.iter().zip(&widths) {
             if x > start && x + w > end + 0.5 {
                 x = start;
-                mid += px(40.0);
+                mid += px(CHOICE_STEP);
             }
             let action = SettingsAction::SelectCodeLanguage(id.clone());
             let r = ds::choice(
@@ -110,7 +134,7 @@ impl SettingsView {
         rows.layer.quads.insert(at, form::group_quad(ctx, card));
         self.anchors.push((LANGUAGE_CHOOSER, card));
         self.blocks_bottom = self.blocks_bottom.max(rows.y);
-        rows.y + px(28.0)
+        rows.y + px(CHOOSER_FOOT)
     }
 
     /// A block's description broken in lines within `width`: broken again only when its
@@ -152,7 +176,7 @@ impl SettingsView {
             &mut Pen { layer, text, icons, ds: ctx },
             (x0, top, width),
             section,
-        ) + px(10.0);
+        ) + px(TITLE_GAP);
         // The notes that end the block go under its card.
         let trailing = block.rows.iter().rev().take_while(|r| matches!(r, SettingsRow::Notes(_)));
         let (body, notes) = block.rows.split_at(block.rows.len() - trailing.count());
@@ -328,7 +352,7 @@ impl SettingsView {
     ) {
         let ctx = rows.ctx;
         let px = |v: f32| ctx.px(v);
-        let gap = px(8.0);
+        let gap = px(space::SM);
         let widths: Vec<f32> =
             choices.iter().map(|(_, name)| ds::choice_width(rows.text, ctx, name)).collect();
         let total = widths.iter().sum::<f32>() + gap * widths.len().saturating_sub(1) as f32;
@@ -345,7 +369,7 @@ impl SettingsView {
         for ((value, name), w) in choices.iter().zip(&widths) {
             if x > start && x + w > start + control_w + 0.5 {
                 x = start;
-                mid += px(40.0);
+                mid += px(CHOICE_STEP);
             }
             let action = SettingsAction::Choose { block: rows.block, key: row.key, value: *value };
             let r = ds::choice(
@@ -408,7 +432,7 @@ impl SettingsView {
     ) {
         let ctx = rows.ctx;
         let at = stops.iter().position(|(v, _)| *v == current).unwrap_or(0);
-        let control_w = ctx.px(300.0).min(rows.room());
+        let control_w = ctx.px(SLIDER_W).min(rows.room());
         let area = self.setting_row(rows, &row, (control_w, form::VALUE_SLIDER_H));
         let index = self.sliders.len();
         let lit = self.slider_held.is_some_and(|(i, _)| i == index)
@@ -442,7 +466,7 @@ impl SettingsView {
         let ctx = rows.ctx;
         let action =
             SettingsAction::Choose { block: rows.block, key: row.key, value: i64::from(!on) };
-        let area = self.setting_row(rows, &row, (ctx.px(36.0), 20.0));
+        let area = self.setting_row(rows, &row, (ctx.px(SWITCH_W), 20.0));
         let hovered = self.hover == Some(action.clone());
         let mid = area.control.min_y() + area.control.size.height / 2.0;
         ds::switch((rows.layer, ctx), (area.control.min_x(), mid), (on, hovered));
@@ -464,9 +488,9 @@ impl SettingsView {
         let ctx = rows.ctx;
         let px = |v: f32| ctx.px(v);
         let badge_w = (rows.text.shape_line(status, &ctx.ui_font(type_scale::LABEL)).width
-            + px(14.0))
+            + px(BADGE_ROOM))
         .round();
-        let control_w = badge_w + px(space::MD) + px(36.0);
+        let control_w = badge_w + px(space::MD) + px(SWITCH_W);
         let action =
             SettingsAction::Choose { block: rows.block, key: row.key, value: i64::from(!on) };
         let area = self.setting_row(rows, &row, (control_w, 20.0));
@@ -482,7 +506,7 @@ impl SettingsView {
             mid,
         );
         let hovered = self.hover == Some(action.clone());
-        ds::switch((rows.layer, ctx), (area.control.max_x() - px(36.0), mid), (on, hovered));
+        ds::switch((rows.layer, ctx), (area.control.max_x() - px(SWITCH_W), mid), (on, hovered));
         if let Some(anchor) = self.anchors.iter_mut().rev().find(|(a, _)| *a == rows.block) {
             anchor.1 = area.rect;
         }
@@ -514,10 +538,10 @@ impl SettingsView {
         let buttons_w: f32 = widths.iter().map(|w| w + px(space::SM)).sum();
         let pad = px(form::ROW_PAD);
         let font = ctx.ui_font(type_scale::FIELD);
-        let room = (rows.width - 2.0 * pad - buttons_w - px(space::SM)).max(px(80.0));
+        let room = (rows.width - 2.0 * pad - buttons_w - px(space::SM)).max(px(STATUS_LEAST_W));
         let lines = ds::wrap(rows.text, (status, &font), (room, 3));
-        let line_h = px(19.0);
-        let h = (line_h * lines.len() as f32 + px(22.0)).max(px(form::ROW_H)).round();
+        let line_h = px(STATUS_LINE_H);
+        let h = (line_h * lines.len() as f32 + px(STATUS_PAD)).max(px(form::ROW_H)).round();
         let top = rows.y;
         let mid = top + h / 2.0;
         let mut y = mid - line_h * lines.len() as f32 / 2.0;
@@ -535,7 +559,10 @@ impl SettingsView {
         }
         let mut right = rows.x0 + rows.width - pad;
         for ((action, label, danger), w) in buttons.iter().zip(&widths).rev() {
-            let button = Rect::new(((right - w).round(), (mid - px(15.0)).round()), (*w, px(30.0)));
+            let button = Rect::new(
+                ((right - w).round(), (mid - px(STATUS_BUTTON_H / 2.0)).round()),
+                (*w, px(STATUS_BUTTON_H)),
+            );
             right = button.min_x() - px(space::SM);
             let action = SettingsAction::Press { block: rows.block, action };
             let tone = if *danger { ds::Tone::Danger } else { ds::Tone::Accent };
@@ -567,7 +594,7 @@ impl SettingsView {
         let ctx = rows.ctx;
         let palette = ctx.palette;
         let px = |v: f32| ctx.px(v);
-        let control_w = px(340.0).min(rows.room());
+        let control_w = px(TEXT_FIELD_W).min(rows.room());
         let area = self.setting_row(rows, &row, (control_w, 34.0));
         let field = area.control;
         let (block, key) = (rows.block, row.key);
@@ -582,10 +609,10 @@ impl SettingsView {
             placeholder: ctx.fade(palette.text_muted),
             selection: ctx.fade(palette.selection),
             caret: ctx.fade(palette.caret),
-            radius: px(8.0),
+            radius: px(FIELD_RADIUS),
             border_width: ctx.line(),
-            padding: px(12.0),
-            caret_width: px(1.5).max(1.0),
+            padding: px(FIELD_PADDING),
+            caret_width: px(CARET_W).max(1.0),
             lead: 0.0,
             trail: 0.0,
         };
@@ -679,7 +706,8 @@ impl BlockRows<'_, '_> {
     /// The room a control has under its label (a row too narrow beside it).
     fn room(&self) -> f32 {
         let ctx = self.ctx;
-        (self.width - ctx.px(2.0 * form::ROW_PAD + form::RESET_W + 8.0)).max(ctx.px(60.0))
+        (self.width - ctx.px(form::ROW_PAD * 2.0 + form::RESET_W + RESET_GAP))
+            .max(ctx.px(ROOM_LEAST))
     }
 
     /// Lines of explanation in the card, muted, wrapped to its width.
@@ -688,7 +716,7 @@ impl BlockRows<'_, '_> {
         let pad = ctx.px(form::ROW_PAD);
         let font = ctx.ui_font(type_scale::LABEL);
         let line_h = (font.size * 1.55).round();
-        let mut y = self.y + ctx.px(11.0);
+        let mut y = self.y + ctx.px(NOTES_PAD);
         for line in lines {
             for part in ds::wrap(self.text, (line, &font), (self.width - 2.0 * pad, 3)) {
                 let shaped = self.text.shape_line(&part, &font);
@@ -703,7 +731,7 @@ impl BlockRows<'_, '_> {
                 y += line_h;
             }
         }
-        self.y = y + ctx.px(11.0);
+        self.y = y + ctx.px(NOTES_PAD);
     }
 
     /// The notes ending a block, under its card: small, muted, wrapped.

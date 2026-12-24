@@ -28,6 +28,10 @@ const ARROW: f32 = 18.0;
 const ARROW_GAP: f32 = 6.0;
 /// The band just inside a shape's outline where a press draws an edge (logical pixels).
 const BAND: f32 = 5.0;
+/// A shape a line can be dropped on, and the shape dragged (of the accent).
+const TARGET_FILL: f32 = 0.12;
+const DRAGGED_FILL: f32 = 0.08;
+
 /// How far from a shape the one made beside it goes (diagram units).
 const BESIDE: f64 = 40.0;
 
@@ -392,7 +396,7 @@ impl DiagramView {
                 (r.size.width + 2.0 * w, r.size.height + 2.0 * w),
             );
             layer.quad(
-                Quad::filled(r, accent.with_alpha(0.12))
+                Quad::filled(r, accent.with_alpha(TARGET_FILL))
                     .bordered(w, accent)
                     .rounded(3.0 * self.scale),
             );
@@ -441,7 +445,9 @@ impl DiagramView {
             Some(Gesture::Draw { from, to, square }) => {
                 let r = super::draw::dragged_box(*from, *to, *square);
                 let w = self.scale.max(1.0) * 1.5;
-                layer.quad(Quad::filled(r, accent.with_alpha(0.08)).bordered(w, accent).rounded(w));
+                layer.quad(
+                    Quad::filled(r, accent.with_alpha(DRAGGED_FILL)).bordered(w, accent).rounded(w),
+                );
             }
             Some(Gesture::Edge { id, handle, to }) => {
                 if let Some((_, handles)) = self.chosen_edge().filter(|(e, _)| e == id) {

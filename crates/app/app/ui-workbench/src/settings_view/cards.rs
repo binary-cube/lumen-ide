@@ -41,6 +41,16 @@ pub(super) struct CardPictures {
 
 /// Cards on a line at most.
 const COLUMNS: usize = 4;
+/// A settings' card (logical pixels): between cards, its texts' height under its picture,
+/// its border when chosen (when hovered, of the muted color), its picture's corners, its
+/// tag's room besides its text, its name's start.
+const CARD_GAP: f32 = 14.0;
+const CARD_TEXT_H: f32 = 44.0;
+const CHOSEN_EDGE: f32 = 2.0;
+const HOVER_EDGE: f32 = 0.6;
+const PICTURE_RADIUS: f32 = 4.0;
+const TAG_ROOM: f32 = 36.0;
+const NAME_X: f32 = 14.0;
 
 impl SettingsView {
     /// The modules' card previews (given once by the app).
@@ -77,12 +87,12 @@ impl SettingsView {
         let ctx = rows.ctx;
         let palette = ctx.palette;
         let px = |v: f32| ctx.px(v);
-        let gap = px(14.0);
+        let gap = px(CARD_GAP);
         let room = rows.width - 2.0 * px(ui_components::form::ROW_PAD);
         let cols = cards.len().clamp(1, COLUMNS);
         let card_w = ((room - gap * (cols - 1) as f32) / cols as f32).floor();
         let picture_h = ((card_w - px(space::LG)) * 0.625).round();
-        let card_h = picture_h + px(44.0);
+        let card_h = picture_h + px(CARD_TEXT_H);
         let lines = cards.len().div_ceil(cols);
         let control_h = (card_h * lines as f32 + gap * (lines - 1) as f32) / ctx.scale;
         let area = self.setting_row(rows, &row, (room, control_h));
@@ -105,9 +115,9 @@ impl SettingsView {
                 SettingsAction::Choose { block: rows.block, key: row.key, value: card.value };
             let selected = card.value == current;
             let (border, width) = if selected {
-                (palette.accent, px(2.0))
+                (palette.accent, px(CHOSEN_EDGE))
             } else if hovered == Some(card.value) {
-                (palette.text_muted.with_alpha(0.6), ctx.line())
+                (palette.text_muted.with_alpha(HOVER_EDGE), ctx.line())
             } else {
                 (palette.border, ctx.line())
             };
@@ -120,8 +130,10 @@ impl SettingsView {
                 (rect.min_x() + px(space::SM), rect.min_y() + px(space::SM)),
                 (card_w - px(space::LG), picture_h),
             );
-            rows.layer
-                .quad(Quad::filled(picture, ctx.fade(palette.window_background)).rounded(px(4.0)));
+            rows.layer.quad(
+                Quad::filled(picture, ctx.fade(palette.window_background))
+                    .rounded(px(PICTURE_RADIUS)),
+            );
             if self.pictures.previews.iter().any(|p| p.id() == preview) {
                 let live = card.value == live && !self.pictures.pending.iter().any(|p| p.live);
                 self.pictures.pending.push(PendingCard {
@@ -189,13 +201,13 @@ fn paint_card_name(rows: &mut BlockRows<'_, '_>, card: &SettingsCard, (rect, bel
     let card_w = rect.size.width;
     let name_row = Rect::new((rect.min_x(), below), (card_w, rect.max_y() - below));
     let baseline = ds::optical_baseline(name_row.min_y(), name_row.size.height, &font);
-    let tag_w = card
-        .tag
-        .as_ref()
-        .map_or(0.0, |t| rows.text.shape_line(t, &ctx.ui_font(type_scale::LABEL)).width + px(36.0));
-    let name = ds::ellipsize(rows.text, (&card.label, &font), (card_w - px(14.0) - tag_w).max(0.0));
+    let tag_w = card.tag.as_ref().map_or(0.0, |t| {
+        rows.text.shape_line(t, &ctx.ui_font(type_scale::LABEL)).width + px(TAG_ROOM)
+    });
+    let name =
+        ds::ellipsize(rows.text, (&card.label, &font), (card_w - px(NAME_X) - tag_w).max(0.0));
     let label = rows.text.shape_line(&name, &font);
-    draw_text(rows.layer, (&label, (rect.min_x() + px(14.0), baseline), ctx.fade(palette.text)));
+    draw_text(rows.layer, (&label, (rect.min_x() + px(NAME_X), baseline), ctx.fade(palette.text)));
     if let Some(tag) = &card.tag {
         ds::Badge::new(tag).tone(ds::Tone::Accent).paint_right(
             &mut Pen { layer: rows.layer, text: rows.text, icons: rows.icons, ds: ctx },

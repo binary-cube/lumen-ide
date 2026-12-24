@@ -2,6 +2,12 @@
 
 use super::*;
 
+/// The checkerboard behind a transparent picture: a square's side (logical pixels), its light
+/// and dark squares (of the text's color).
+const CHECKER_CELL: f32 = 8.0;
+const CHECKER_LIGHT: f32 = 0.04;
+const CHECKER_DARK: f32 = 0.09;
+
 impl ImageViewer {
     /// Draws the view (its [`Viewer::paint`]).
     pub(super) fn paint_view(&mut self, ctx: ViewerPaint<'_>) {
@@ -25,9 +31,9 @@ impl ImageViewer {
                     layer.quad(Quad::filled(visible, Rgba::WHITE));
                 }
                 Background::Checker => {
-                    let cell = px(8.0).max(4.0);
-                    layer.quad(Quad::filled(visible, palette.text.with_alpha(0.04)));
-                    let dark = palette.text.with_alpha(0.09);
+                    let cell = px(CHECKER_CELL).max(4.0);
+                    layer.quad(Quad::filled(visible, palette.text.with_alpha(CHECKER_LIGHT)));
+                    let dark = palette.text.with_alpha(CHECKER_DARK);
                     let first_row = ((visible.min_y() - rect.min_y()) / cell).floor() as i32;
                     let last_row = ((visible.max_y() - rect.min_y()) / cell).ceil() as i32;
                     let first_col = ((visible.min_x() - rect.min_x()) / cell).floor() as i32;

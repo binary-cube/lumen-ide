@@ -17,6 +17,25 @@ use text_layout::TextSystem;
 use ui_components::ds::{self, Ctx};
 use ui_kit::draw_text;
 
+/// The shortcuts' editor (logical pixels): its search field, a row, the list below the field,
+/// a row's end inset, between its keys; an open row (its middle below its top, between its
+/// parts, below it), a conflict's warning (its baseline, its line), the choices' middle below
+/// it; an open row's ground (of the accent), a hovered and a striped one's (of the text's).
+const FIELD_H: f32 = 36.0;
+const ROW_H: f32 = 36.0;
+const LIST_TOP: f32 = 14.0;
+const END_INSET: f32 = 10.0;
+const CAP_GAP: f32 = 6.0;
+const OPEN_MID: f32 = 17.0;
+const OPEN_GAP: f32 = 14.0;
+const OPEN_FOOT: f32 = 10.0;
+const WARNING_BASE: f32 = 14.0;
+const WARNING_H: f32 = 20.0;
+const CHOICES_MID: f32 = 20.0;
+const OPEN_FILL: f32 = 0.08;
+const HOVER_FILL: f32 = 0.05;
+const STRIPE_FILL: f32 = 0.025;
+
 /// A command in the list.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct BindingRow {
@@ -219,7 +238,7 @@ impl ShortcutsEditor {
         let px = |v: f32| ctx.px(v);
         let p = ctx.palette;
         // The search: by name or by keys (the app's search field, × and all).
-        let field = Rect::new((x0, top), (width, px(36.0)));
+        let field = Rect::new((x0, top), (width, px(FIELD_H)));
         let placeholder = i18n::t("shortcuts.filter");
         self.filter.paint(&mut Pen { layer, text, icons, ds: ctx }, (field, focused), &placeholder);
         let filter = ui_kit::ListFilter::new(self.filter.text());
@@ -233,19 +252,19 @@ impl ShortcutsEditor {
         };
         let font = ctx.ui_font(type_scale::FIELD);
         let small = ctx.ui_font(type_scale::SMALL);
-        let row_h = px(36.0);
-        let mut y = field.max_y() + px(14.0);
+        let row_h = px(ROW_H);
+        let mut y = field.max_y() + px(LIST_TOP);
         let rows = Arc::clone(rows);
         for (i, row) in rows.iter().filter(|r| matches(r)).enumerate() {
             let r = Rect::new((x0, y), (width, row_h));
             let open = self.open.as_deref() == Some(&row.command);
             let lit = self.hover == Some(Hit::Row(row.command.clone()));
             let fill = if open {
-                p.accent.with_alpha(0.08)
+                p.accent.with_alpha(OPEN_FILL)
             } else if lit {
-                p.text.with_alpha(0.05)
+                p.text.with_alpha(HOVER_FILL)
             } else if i % 2 == 0 {
-                p.text.with_alpha(0.025)
+                p.text.with_alpha(STRIPE_FILL)
             } else {
                 kernel::Rgba::TRANSPARENT
             };
@@ -273,20 +292,20 @@ impl ShortcutsEditor {
                     ctx.fade(p.text_muted),
                 ),
             );
-            let mut right = r.max_x() - px(10.0);
+            let mut right = r.max_x() - px(END_INSET);
             for keys in row.shown.iter().rev() {
                 let cap = ds::keycap(
                     &mut Pen { layer, text, icons, ds: ctx },
                     (keys, false),
                     (right, r.min_y() + row_h / 2.0),
                 );
-                right = cap.min_x() - px(6.0);
+                right = cap.min_x() - px(CAP_GAP);
             }
             self.hits.push((r, Hit::Row(row.command.clone())));
             y += row_h;
             if open {
                 let area = (x0 + px(space::MD), y + px(space::SM), width - px(space::XL));
-                y = self.paint_open(((layer, text), (ctx, icons)), area, row) + px(10.0);
+                y = self.paint_open(((layer, text), (ctx, icons)), area, row) + px(OPEN_FOOT);
             }
         }
         y
@@ -315,15 +334,16 @@ impl ShortcutsEditor {
     ) -> f32 {
         let px = |v: f32| ctx.px(v);
         let p = ctx.palette;
-        let mid = top + px(17.0);
+        let mid = top + px(OPEN_MID);
         let mut x = x0;
         for (n, keys) in row.shown.iter().enumerate() {
             let cap = ds::Keycap::new(keys).paint(&mut Pen { layer, text, icons, ds: ctx }, x, mid);
             let remove = Hit::Remove(row.command.clone(), n);
             let lit = self.hover == Some(remove.clone());
-            let button = ds::clear_button((layer, icons, ctx), (cap.max_x() + px(14.0), mid), lit);
+            let button =
+                ds::clear_button((layer, icons, ctx), (cap.max_x() + px(OPEN_GAP), mid), lit);
             self.hits.push((button, remove));
-            x = button.max_x() + px(14.0);
+            x = button.max_x() + px(OPEN_GAP);
         }
         let (label, recording) = if self.recording {
             (i18n::t("shortcuts.recording"), true)
@@ -354,10 +374,10 @@ impl ShortcutsEditor {
         let font = ctx.ui_font(type_scale::SECONDARY);
         for line in ds::wrap(text, (&message, &font), (width, 4)) {
             let shaped = text.shape_line(&line, &font);
-            draw_text(layer, (&shaped, (x0, y + px(14.0)), ctx.fade(p.warning)));
-            y += px(20.0);
+            draw_text(layer, (&shaped, (x0, y + px(WARNING_BASE)), ctx.fade(p.warning)));
+            y += px(WARNING_H);
         }
-        let mid = y + px(20.0);
+        let mid = y + px(CHOICES_MID);
         let mut x = x0;
         for (label, hit) in [
             ("shortcuts.remove_others", Hit::RemoveOthers),

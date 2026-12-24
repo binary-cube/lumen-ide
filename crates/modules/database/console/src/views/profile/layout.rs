@@ -9,6 +9,9 @@
 use kernel::Rect;
 use ui_components::ds::space;
 
+/// The room the plan keeps beside the panel (logical pixels).
+const PANEL_MARGIN: f32 = 40.0;
+
 /// From this width (logical pixels) the panel sits beside the tree.
 pub const WIDE: f32 = 820.0;
 /// Under this width the findings go above the tree.
@@ -112,7 +115,7 @@ pub fn layout(spec: &LayoutSpec) -> ProfileLayout {
         Mode::Drawer | Mode::Stacked => {
             out.tree = Rect::new((b.min_x(), top), (b.size.width, body_h));
             if spec.drawer_open {
-                let w = px(spec.panel_w.min(PANEL_W)).min(b.size.width - px(40.0)).max(0.0);
+                let w = px(spec.panel_w.min(PANEL_W)).min(b.size.width - px(PANEL_MARGIN)).max(0.0);
                 out.panel = Rect::new((b.max_x() - w, top), (w, body_h));
                 out.drawer = true;
             }

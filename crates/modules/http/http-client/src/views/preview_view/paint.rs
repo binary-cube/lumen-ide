@@ -4,6 +4,11 @@ use super::*;
 use ui_components::ds::Pen;
 use ui_components::ds::type_scale;
 
+use crate::views::parts::PAD;
+
+/// The "open in a browser" button's place from the bar's end (logical pixels).
+const BROWSER_RIGHT: f32 = 10.0;
+
 impl PreviewView {
     /// Draws the view (its [`Viewer::paint`]).
     pub(super) fn paint_view(&mut self, ctx: ViewerPaint<'_>) {
@@ -18,11 +23,11 @@ impl PreviewView {
         let w = ds::toolbar_button_width(text, &ds, &label);
         let h = px(ds::TOOLBAR_BUTTON_H);
         self.browser = Rect::new(
-            (bar.max_x() - w - px(10.0), bar.min_y() + (bar.size.height - h) / 2.0),
+            (bar.max_x() - w - px(BROWSER_RIGHT), bar.min_y() + (bar.size.height - h) / 2.0),
             (w, h),
         );
         let url = self.data.as_ref().map_or("", |d| d.url.as_str());
-        let room = (self.browser.min_x() - bar.min_x() - px(28.0)).max(0.0);
+        let room = (self.browser.min_x() - bar.min_x() - px(PAD * 2.0)).max(0.0);
         let font = ds.ui_font(type_scale::BODY);
         let shown = ds::ellipsize(text, (url, &font), room);
         let shaped = text.shape_line(&shown, &font);
@@ -30,7 +35,7 @@ impl PreviewView {
             layer,
             (
                 &shaped,
-                (bar.min_x() + px(14.0), ds::optical_baseline(bar.min_y(), bar.size.height, &font)),
+                (bar.min_x() + px(PAD), ds::optical_baseline(bar.min_y(), bar.size.height, &font)),
                 p.text_muted,
             ),
         );

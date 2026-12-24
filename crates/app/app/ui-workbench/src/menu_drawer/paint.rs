@@ -141,7 +141,7 @@ impl MenuDrawer {
         let sub_full = if self.narrow { items_full } else { px(SUB_W) };
         let sub_w = (sub_full * self.widen_sub.value()).round().min(sub_full);
         let width = menus_w + items_w + if self.narrow { 0.0 } else { sub_w };
-        let travel = width + px(48.0);
+        let travel = width + px(TRAVEL_EXTRA);
         let x0 = (a.min_x() - travel * (1.0 - shown)).round();
         let panel = Rect::new((x0, a.min_y()), (width, a.size.height));
         self.panel = Rect::new(
@@ -191,7 +191,7 @@ impl MenuDrawer {
             // A faint lighter inner edge: the glass's rim.
             layer.quad(Quad::filled(
                 Rect::new((panel.max_x() - 2.0 * line, panel.min_y()), (line, panel.size.height)),
-                palette.text.with_alpha(0.06),
+                palette.text.with_alpha(GLASS_EDGE),
             ));
         }
         crate::ds::Divider::down(panel.max_x() - line, (panel.min_y(), panel.max_y()))
@@ -269,12 +269,12 @@ struct RowLook {
 fn row_tops(entries: &[MenuEntry], ctx: &Ctx<'_>) -> (Vec<f32>, f32) {
     let (row_h, sep_h) = (ctx.px(ITEM_ROW), ctx.px(SEPARATOR));
     let mut tops = Vec::with_capacity(entries.len());
-    let mut y = ctx.px(2.0);
+    let mut y = ctx.px(LIST_TOP);
     for entry in entries {
         tops.push(y);
         y += if matches!(entry, MenuEntry::Separator) { sep_h } else { row_h };
     }
-    (tops, y + ctx.px(2.0))
+    (tops, y + ctx.px(LIST_TOP))
 }
 
 /// A submenu's row in `row` (a separator in its upper part), if it's in sight in `room`:
@@ -296,7 +296,7 @@ fn paint_entry(
     let (label, shortcut, icon, submenu) = match entry {
         MenuEntry::Separator => {
             let y = (top + px(SEPARATOR) / 2.0).round();
-            ds::Divider::across((row.min_x() + px(10.0), row.max_x() - px(10.0)), y)
+            ds::Divider::across((row.min_x() + px(END_INSET), row.max_x() - px(END_INSET)), y)
                 .paint((layer, ctx));
             return false;
         }
@@ -318,10 +318,10 @@ fn paint_entry(
     paint_icon((layer, icons, ctx), (icon, row), ((px(ICON), px(ICON_AT)), lit));
     let font = ctx.ui_font(type_scale::FIELD);
     let key_font = ctx.ui_font(type_scale::SECONDARY);
-    let mut right = row.max_x() - px(10.0);
+    let mut right = row.max_x() - px(END_INSET);
     if submenu {
         if let Some(id) = icons.id("chevron-right") {
-            let size = px(13.0);
+            let size = px(CHEVRON);
             let at = Rect::new(
                 ((right - size).round(), (top + (row_h - size) / 2.0).round()),
                 (size, size),
@@ -334,7 +334,7 @@ fn paint_entry(
                 p.text_muted
             };
             draw_icon((layer, icons), (id, at, ctx.fade(color)));
-            right = at.min_x() - px(10.0);
+            right = at.min_x() - px(END_INSET);
         }
     } else {
         // A setting it turns on or off: how it stands at the end (as the context menus
@@ -342,7 +342,7 @@ fn paint_entry(
         if let (MenuEntry::Item { on: Some(on), .. }, None) = (entry, &why) {
             let x = (right - px(ds::SMALL_SWITCH_W)).round();
             ds::small_switch((layer, ctx), (x, top + row_h / 2.0), *on);
-            right = x - px(14.0);
+            right = x - px(KEY_GAP);
         }
         if let Some(key) = why.as_deref().or(shortcut) {
             let room = (row.size.width * 0.55).max(0.0);
@@ -353,7 +353,7 @@ fn paint_entry(
                 layer,
                 (&shaped, (x, ds::optical_baseline(top, row_h, &key_font)), ctx.fade(p.text_muted)),
             );
-            right = x - px(14.0);
+            right = x - px(KEY_GAP);
         }
     }
     let x = row.min_x() + px(LABEL_AT);
@@ -381,6 +381,18 @@ fn paint_row_background(
 const ROW_LIT: f32 = 0.12;
 const ROW_UNDER: f32 = 0.05;
 const ROW_OPEN: f32 = 0.07;
+/// The drawer's panels (logical pixels): how far past their width they travel while they
+/// slide, above the first row and below the last, a row's end inset, a submenu's chevron,
+/// the gap before a key, the open row's mark (its width, from the left); the glass's edge (of
+/// the text's color).
+const TRAVEL_EXTRA: f32 = 48.0;
+const LIST_TOP: f32 = 2.0;
+const END_INSET: f32 = 10.0;
+const CHEVRON: f32 = 13.0;
+const KEY_GAP: f32 = 14.0;
+const OPEN_MARK_W: f32 = 3.0;
+const OPEN_MARK_X: f32 = 2.0;
+const GLASS_EDGE: f32 = 0.06;
 
 /// A row's icon (`size`, at `inset` from its left edge), in the accent when lit.
 fn paint_icon(
@@ -401,9 +413,9 @@ fn paint_icon(
 fn paint_open_mark(layer: &mut Layer, ctx: &Ctx<'_>, row: Rect) {
     let p = ctx.palette;
     ds::RowHighlight::new(false, true).hover(ds::HoverFill::Faint(ROW_OPEN)).paint(layer, ctx, row);
-    let (w, h) = (ctx.px(3.0), (row.size.height * 0.5).round());
+    let (w, h) = (ctx.px(OPEN_MARK_W), (row.size.height * 0.5).round());
     let mark = Rect::new(
-        (row.min_x() + ctx.px(2.0), (row.min_y() + (row.size.height - h) / 2.0).round()),
+        (row.min_x() + ctx.px(OPEN_MARK_X), (row.min_y() + (row.size.height - h) / 2.0).round()),
         (w, h),
     );
     layer.quad(Quad::filled(mark, ctx.fade(p.accent)).rounded(w / 2.0));

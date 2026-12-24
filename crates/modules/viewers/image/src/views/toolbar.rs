@@ -9,6 +9,14 @@ use ui_components::ds::space;
 use ui_components::ds::{self, ButtonKind, ButtonSpec, Tone};
 use ui_kit::{centered_baseline, draw_text};
 
+/// The bar's sizes (logical pixels): between groups, a separator and how far it stays from
+/// the bar's top and bottom; the zoom's label, its least width and its room around the text.
+const GROUP_GAP: f32 = 10.0;
+const SEPARATOR_W: f32 = 1.0;
+const SEPARATOR_INSET: f32 = 6.0;
+const ZOOM_LABEL_MIN: f32 = 46.0;
+const ZOOM_LABEL_PAD: f32 = 10.0;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tool {
     ZoomOut,
@@ -77,15 +85,16 @@ impl Toolbar {
         let Painter { text, scene, palette, icons } = painter;
         let px = |v: f32| (v * s).round();
         let (bw, bh) = (px(ds::button_size::ROOMY), px(ds::button_size::LARGE));
-        let (pad, gap) = (px(4.0), px(10.0));
+        let (pad, gap) = (px(space::XS), px(GROUP_GAP));
         let font = Font::new(palette.ui_font.clone(), px(palette.ui_font_size - 1.0));
         let metrics = text.metrics(&font);
         let label = text.shape_line(&format!("{zoom}%"), &font);
-        let label_w = px(46.0).max(label.width + px(10.0));
+        let label_w = px(ZOOM_LABEL_MIN).max(label.width + px(ZOOM_LABEL_PAD));
         let count: usize = GROUPS.iter().map(|g| g.len()).sum();
         // Separators: between groups, except between zoom − / percent / zoom +.
         let separators = GROUPS.len() - 2;
-        let width = count as f32 * bw + label_w + separators as f32 * (gap + px(1.0)) + 2.0 * pad;
+        let width =
+            count as f32 * bw + label_w + separators as f32 * (gap + px(SEPARATOR_W)) + 2.0 * pad;
         let bar = Rect::new(
             (
                 (bounds.min_x() + (bounds.size.width - width) / 2.0).round(),
@@ -110,8 +119,9 @@ impl Toolbar {
                 x += label_w;
             } else if g > 1 {
                 x += gap / 2.0;
-                ds::Divider::down(x, (top + px(6.0), top + bh - px(6.0))).paint((layer, &ctx));
-                x += gap / 2.0 + px(1.0);
+                ds::Divider::down(x, (top + px(SEPARATOR_INSET), top + bh - px(SEPARATOR_INSET)))
+                    .paint((layer, &ctx));
+                x += gap / 2.0 + px(SEPARATOR_W);
             }
             for &(tool, icon, label, command) in *group {
                 let r = Rect::new((x, top), (bw, bh));

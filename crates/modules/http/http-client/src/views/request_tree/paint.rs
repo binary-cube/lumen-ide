@@ -7,6 +7,11 @@ use ui_components::ds::{Pen, ScenePen};
 
 /// The room above the rows (logical pixels).
 const ROWS_TOP: f32 = 6.0;
+use crate::views::parts::PAD;
+
+/// Between the header's buttons (logical pixels); the footer's ground (of the text's color).
+const BUTTON_GAP: f32 = 2.0;
+const FOOTER_FILL: f32 = 0.022;
 
 impl RequestTree {
     pub fn paint(&mut self, ctx: ViewerPaint<'_>) {
@@ -23,8 +28,11 @@ impl RequestTree {
         let px = |v: f32| ds.px(v);
         let base = scene.push_layer(Some(b));
         base.quad(Quad::filled(b, p.sidebar_background));
-        let buttons =
-            if self.buttons { Button::ALL.len() as f32 * (px(BUTTON) + px(2.0)) } else { 0.0 };
+        let buttons = if self.buttons {
+            Button::ALL.len() as f32 * (px(BUTTON) + px(BUTTON_GAP))
+        } else {
+            0.0
+        };
         self.field = Rect::new(
             (b.min_x() + px(PADDING), b.min_y() + px(FIELD_TOP)),
             ((b.size.width - 2.0 * px(PADDING) - buttons).max(0.0), px(FIELD_HEIGHT)),
@@ -48,7 +56,7 @@ impl RequestTree {
                     .hovered(self.hover_button == Some(button));
                 ds::button(&mut Pen { layer: base, text, icons, ds: &ds }, r, spec);
                 self.buttons_at.push((r, button));
-                x = r.max_x() + px(2.0);
+                x = r.max_x() + px(BUTTON_GAP);
             }
         }
         // The shared tree gave the name up by itself (a drag): nothing is named.
@@ -88,7 +96,7 @@ impl RequestTree {
     fn paint_footer(&self, pen: &mut Pen<'_, '_>, footer: Rect) {
         let ds = pen.ds;
         let p = ds.palette;
-        pen.layer.quad(Quad::filled(footer, ds.fade(p.text.with_alpha(0.022))));
+        pen.layer.quad(Quad::filled(footer, ds.fade(p.text.with_alpha(FOOTER_FILL))));
         ds::Divider::across((footer.min_x(), footer.max_x()), footer.min_y())
             .paint((pen.layer, ds));
         let naming = self.naming.is_some();
@@ -103,8 +111,8 @@ impl RequestTree {
             vec![(&["↑", "↓"], &labels[0]), (&["←", "→"], &labels[1]), (&["↵"], &labels[2])]
         };
         let row = Rect::new(
-            (footer.min_x() + ds.px(14.0), footer.min_y()),
-            ((footer.size.width - ds.px(28.0)).max(0.0), footer.size.height),
+            (footer.min_x() + ds.px(PAD), footer.min_y()),
+            ((footer.size.width - ds.px(PAD * 2.0)).max(0.0), footer.size.height),
         );
         ui_kit::paint_key_hints((pen.layer, pen.text), (&hints, row, &p.key_hints(ds.scale)));
     }

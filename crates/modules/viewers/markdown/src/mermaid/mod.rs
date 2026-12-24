@@ -26,6 +26,12 @@ use ui_components::Palette;
 
 pub use scene::Scene;
 
+/// A frame's stroke, quieter than the diagram's lines (a card's, a grid's, a dashed guide's;
+/// of their color).
+pub(crate) const FRAME_STROKE: f32 = 0.6;
+/// A group's ground (of the text's color).
+const GROUP_FILL: f32 = 0.04;
+
 /// The colors and fonts a diagram is drawn with (from the theme), sent to the worker.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Look {
@@ -60,7 +66,7 @@ impl Look {
             stroke: p.accent.mix(p.text, 0.2),
             line: p.text_muted.mix(p.text, 0.25),
             accent: p.accent,
-            group: p.text.with_alpha(0.04),
+            group: p.text.with_alpha(GROUP_FILL),
             group_stroke: p.border.mix(p.text_muted, 0.3),
             note: p.editor_background.mix(ansi[3], 0.18),
             note_stroke: ansi[3].mix(p.editor_background, 0.35),

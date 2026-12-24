@@ -4,6 +4,9 @@ use super::*;
 use ui_components::ds::Pen;
 use ui_components::ds::type_scale;
 
+/// Between the question's buttons (logical pixels).
+const BUTTON_GAP: f32 = 10.0;
+
 impl ConfirmView {
     /// Draws the view (its [`Viewer::paint`]).
     pub(super) fn paint_view(&mut self, ctx: ViewerPaint<'_>) {
@@ -32,7 +35,7 @@ impl ConfirmView {
         let bh = px(ds::BUTTON_H);
         let by = b.max_y() - px(FOOTER_H) + (px(FOOTER_H) - bh) / 2.0;
         let yes = Rect::new((right - bw, by), (bw, bh));
-        let no = Rect::new((yes.min_x() - px(10.0) - bw, by), (bw, bh));
+        let no = Rect::new((yes.min_x() - px(BUTTON_GAP) - bw, by), (bw, bh));
         ds::secondary_button(
             &mut Pen { layer, text, icons: ctx.icons, ds: &ds },
             (no, &cancel),

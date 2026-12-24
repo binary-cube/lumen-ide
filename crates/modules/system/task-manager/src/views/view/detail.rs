@@ -31,14 +31,17 @@ const STAT_DOT: f32 = 6.0;
 /// The room kept on the right of the detail's scrolled content for its scrollbar (logical
 /// pixels): the bar's width and a gap before it.
 const SCROLL_LANE: f32 = 14.0;
+mod sizes;
+mod stats;
+use sizes::*;
 
 impl TaskManager {
     /// "‹ Back" on a page, from `(x0, y)`. Where the header starts.
     fn paint_back(&mut self, pen: &mut Pen<'_, '_>, (x0, y): (f32, f32)) -> f32 {
         let px = |v: f32| pen.ds.px(v);
         let font = pen.ds.ui_font(type_scale::FIELD);
-        let w = pen.text.shape_line(&self.texts.labels.back, &font).width + px(30.0);
-        let back = Rect::new((x0 - px(6.0), y), (w, px(28.0)));
+        let w = pen.text.shape_line(&self.texts.labels.back, &font).width + px(BACK_ROOM);
+        let back = Rect::new((x0 - px(BACK_LEAD), y), (w, px(BACK_H)));
         let spec = ButtonSpec::new(ButtonKind::Ghost)
             .icon("chevron-left")
             .label(&self.texts.labels.back)
@@ -61,20 +64,23 @@ impl TaskManager {
         let (p, px) = (ds.palette, |v: f32| ds.px(v));
         let pad = x0 - rect.min_x();
         let inner = (rect.size.width - 2.0 * pad).max(0.0);
-        let icon = px(18.0);
+        let icon = px(HEAD_ICON);
         if let Some(id) = pen.icons.id(group_icon(group)) {
             ui_kit::draw_icon(
                 (pen.layer, pen.icons),
-                (id, Rect::new((x0, y + px(3.0)), (icon, icon)), p.text_muted),
+                (id, Rect::new((x0, y + px(HEAD_ICON_TOP)), (icon, icon)), p.text_muted),
             );
         }
         let size = px(ds::button_size::LARGE);
-        let close = Rect::new((rect.max_x() - pad - size + px(6.0), y - px(2.0)), (size, size));
+        let close = Rect::new(
+            (rect.max_x() - pad - size + px(CLOSE_NUDGE), y - px(CLOSE_UP)),
+            (size, size),
+        );
         let title_font = ds.ui_font(type_scale::HEADING_MD).with_weight(Font::SEMIBOLD);
-        let name_x = x0 + icon + px(10.0);
+        let name_x = x0 + icon + px(HEAD_GAP);
         let name_room =
-            if as_page { x0 + inner - name_x } else { close.min_x() - px(6.0) - name_x };
-        let base = ds::optical_baseline(y, px(24.0), &title_font);
+            if as_page { x0 + inner - name_x } else { close.min_x() - px(CLOSE_GAP) - name_x };
+        let base = ds::optical_baseline(y, px(TITLE_H), &title_font);
         ds::draw_ellipsized(
             (pen.layer, pen.text),
             (name, &title_font, p.text),
@@ -85,7 +91,7 @@ impl TaskManager {
             ds::button(pen, close, spec);
             self.hits.push((close, Hit::CloseDetail));
         }
-        (y + px(28.0), name_x)
+        (y + px(TITLE_ROOM), name_x)
     }
 
     /// Whose the part is, for which project; its group and its state (gone, paused, running)
@@ -99,13 +105,13 @@ impl TaskManager {
         let ds = pen.ds;
         let (p, px) = (ds.palette, |v: f32| ds.px(v));
         let small = ds.ui_font(type_scale::SECONDARY);
-        let owner_base = ds::optical_baseline(y, px(20.0), &small);
+        let owner_base = ds::optical_baseline(y, px(OWNER_H), &small);
         let (owner_w, _) = ds::draw_ellipsized(
             (pen.layer, pen.text),
             (&self.texts.detail.owner, &small, p.text_muted),
-            ((name_x, owner_base), (right - name_x - px(150.0)).max(px(60.0))),
+            ((name_x, owner_base), (right - name_x - px(OWNER_BUTTONS_ROOM)).max(px(OWNER_LEAST))),
         );
-        let mid = y + px(10.0);
+        let mid = y + px(OWNER_H / 2.0);
         let state = if gone {
             (&self.texts.labels.gone_state, Tone::Danger)
         } else if self.paused() {
@@ -113,12 +119,12 @@ impl TaskManager {
         } else {
             (&self.texts.labels.running, Tone::Accent)
         };
-        let mut bx = name_x + owner_w + px(10.0);
+        let mut bx = name_x + owner_w + px(HEAD_GAP);
         for (label, tone) in [(&self.texts.detail.group, Tone::Neutral), (state.0, state.1)] {
             let r = ds::Badge::new(label).tone(tone).paint(pen, bx, mid);
-            bx = r.max_x() + px(6.0);
+            bx = r.max_x() + px(BUTTON_GAP);
         }
-        y + px(30.0)
+        y + px(OWNER_ROOM)
     }
 
     /// What can be done to the part itself (stopping, closing, releasing): its buttons in rows
@@ -140,9 +146,9 @@ impl TaskManager {
             // What doesn't fit goes on the next row.
             if bx + w > right && bx > name_x {
                 bx = name_x;
-                y += px(40.0);
+                y += px(ACTION_ROW);
             }
-            let r = Rect::new((bx, y), (w.min(right - bx), px(30.0)));
+            let r = Rect::new((bx, y), (w.min(right - bx), px(ACTION_H)));
             let hovered = self.hover == Some(Hit::Action(*action));
             if action.confirm {
                 ds::danger_button(pen, (r, label), (true, hovered));
@@ -152,7 +158,7 @@ impl TaskManager {
             self.hits.push((r, Hit::Action(*action)));
             bx = r.max_x() + px(space::SM);
         }
-        y + px(40.0)
+        y + px(ACTION_ROW)
     }
 
     /// The part is gone (its last row kept): a band saying so. Where the next line starts.
@@ -160,10 +166,10 @@ impl TaskManager {
         let ds = pen.ds;
         let (p, px) = (ds.palette, |v: f32| ds.px(v));
         let small = ds.ui_font(type_scale::SECONDARY);
-        let banner = Rect::new((x0, y), (inner, px(30.0)));
+        let banner = Rect::new((x0, y), (inner, px(GONE_H)));
         ds::danger_band((&mut *pen.layer, ds), banner, radius::SM);
         if let Some(id) = pen.icons.id("alert") {
-            let s = px(14.0);
+            let s = px(GONE_ICON);
             let at =
                 (banner.min_x() + px(space::SM), banner.min_y() + (banner.size.height - s) / 2.0);
             ui_kit::draw_icon((pen.layer, pen.icons), (id, Rect::new(at, (s, s)), p.danger));
@@ -172,9 +178,9 @@ impl TaskManager {
         ds::draw_ellipsized(
             (pen.layer, pen.text),
             (&self.texts.labels.gone, &small, p.text),
-            ((banner.min_x() + px(28.0), b), inner - px(36.0)),
+            ((banner.min_x() + px(GONE_TEXT_X), b), inner - px(GONE_TEXT_ROOM)),
         );
-        banner.max_y() + px(10.0)
+        banner.max_y() + px(GONE_GAP)
     }
 
     pub(super) fn paint_detail(
@@ -202,19 +208,19 @@ impl TaskManager {
         let layout = page.detail_layout.unwrap_or(DetailLayout {
             chart_columns: 1,
             stat_columns: 1,
-            chart_height: px(96.0),
+            chart_height: px(CHART_H),
         });
         self.stops.push((rect, Focus::Detail));
         let layer = scene.push_layer(Some(rect));
         layer.quad(
-            Quad::filled(rect, p.text.with_alpha(0.025))
+            Quad::filled(rect, p.text.with_alpha(DETAIL_FILL))
                 .rounded(px(radius::MD))
                 .bordered(ds.line(), p.card_border),
         );
-        let pad = px(14.0);
+        let pad = px(DETAIL_PAD);
         let x0 = rect.min_x() + pad;
         let inner = (rect.size.width - 2.0 * pad).max(0.0);
-        let mut y = rect.min_y() + px(10.0);
+        let mut y = rect.min_y() + px(DETAIL_TOP);
         let head_pen = &mut Pen { layer, text, icons, ds };
         if as_page {
             y = self.paint_back(head_pen, (x0, y));
@@ -228,11 +234,13 @@ impl TaskManager {
             y = self.paint_gone(head_pen, (x0, inner, y));
         }
         ds::Divider::across((x0, x0 + inner), y).paint((layer, ds));
-        y += px(8.0);
+        y += px(space::SM);
 
         // The rest scrolls.
-        let body =
-            Rect::new((rect.min_x(), y), (rect.size.width, (rect.max_y() - y - px(6.0)).max(0.0)));
+        let body = Rect::new(
+            (rect.min_x(), y),
+            (rect.size.width, (rect.max_y() - y - px(DETAIL_BOTTOM)).max(0.0)),
+        );
         let content_top = body.min_y() - self.detail_scroll.round();
         let pen = &mut Pen { layer: scene.push_layer(Some(body)), text, icons, ds };
         let mut y = content_top + px(space::XS);
@@ -249,105 +257,6 @@ impl TaskManager {
         self.detail_max = (content - body.size.height).max(0.0);
         self.detail_scroll = self.detail_scroll.clamp(0.0, self.detail_max);
         self.detail_bar.paint(scene, (p, ds.scale), (body, content, self.detail_scroll.round()));
-    }
-
-    /// A figure's "avg 1.2% · max 4.0%" from `(sx, sb)`, its labels muted.
-    fn paint_pieces(
-        &self,
-        pen: &mut Pen<'_, '_>,
-        (stat, small): (&crate::views::view::texts::Stat, &Font),
-        (mut sx, sb): (f32, f32),
-    ) {
-        let (p, px) = (pen.ds.palette, |v: f32| pen.ds.px(v));
-        let pieces = [(&self.texts.labels.avg, &stat.avg), (&self.texts.labels.max, &stat.max)];
-        for (label, value) in pieces {
-            let lw = pen.text.shape_line(label, small).width;
-            draw_text(pen.layer, (&pen.text.shape_line(label, small), (sx, sb), p.text_muted));
-            let vw = pen.text.shape_line(value, small).width;
-            draw_text(
-                pen.layer,
-                (&pen.text.shape_line(value, small), (sx + lw + px(space::XS), sb), p.text),
-            );
-            sx += lw + vw + px(14.0);
-        }
-    }
-
-    /// The figures: each metric's now, on average, at most.
-    fn paint_stats(
-        &self,
-        pen: &mut Pen<'_, '_>,
-        (x0, inner, y): (f32, f32, f32),
-        columns: usize,
-    ) -> f32 {
-        let ds = pen.ds;
-        let ds = &ds;
-        let p = ds.palette;
-        let px = |v: f32| ds.px(v);
-        let stats = &self.texts.detail.stats;
-        if stats.is_empty() {
-            return y;
-        }
-        let gap = px(10.0);
-        let w = ((inner - gap * (columns - 1) as f32) / columns as f32).floor();
-        let h = px(58.0);
-        let label_font = ds.ui_font(type_scale::LABEL).with_weight(Font::SEMIBOLD);
-        let value_font = ds.ui_font(type_scale::HEADING_SM).with_weight(Font::SEMIBOLD);
-        let small = ds.ui_font(type_scale::LABEL);
-        let pieces_width = |text: &mut TextSystem, stat: &crate::views::view::texts::Stat| -> f32 {
-            [(&self.texts.labels.avg, &stat.avg), (&self.texts.labels.max, &stat.max)]
-                .iter()
-                .map(|(l, v)| {
-                    text.shape_line(l, &small).width + text.shape_line(v, &small).width + px(14.0)
-                })
-                .sum()
-        };
-        // "avg · max" beside every value, or under every one: the same in each figure.
-        let inline = stats.iter().all(|stat| {
-            let value = pen.text.shape_line(&stat.now, &value_font).width;
-            px(10.0) + value + px(10.0) + pieces_width(pen.text, stat) <= w - px(10.0)
-        });
-        for (i, stat) in stats.iter().enumerate() {
-            let (row, col) = (i / columns, i % columns);
-            let r = Rect::new((x0 + col as f32 * (w + gap), y + row as f32 * (h + gap)), (w, h));
-            pen.layer.quad(
-                Quad::filled(r, p.text.with_alpha(0.03))
-                    .rounded(px(radius::SM))
-                    .bordered(ds.line(), p.card_border),
-            );
-            let ix = r.min_x() + px(10.0);
-            let room = r.size.width - px(20.0);
-            if let Some(metric) = stat.metric {
-                let half = px(STAT_DOT) / 2.0;
-                let center = kernel::Point::new(ix + half, r.min_y() + px(space::MD) + half);
-                ds::dot((&mut *pen.layer, ds), (center, STAT_DOT), summary::color(p, metric));
-            }
-            ds::draw_ellipsized(
-                (pen.layer, pen.text),
-                (&stat.label, &label_font, p.text_muted),
-                (
-                    (
-                        ix + px(space::MD),
-                        ds::optical_baseline(r.min_y() + px(6.0), px(16.0), &label_font),
-                    ),
-                    room - px(space::MD),
-                ),
-            );
-            let vb = ds::optical_baseline(r.min_y() + px(22.0), px(22.0), &value_font);
-            let (vw, _) = ds::draw_ellipsized(
-                (pen.layer, pen.text),
-                (&stat.now, &value_font, p.text),
-                ((ix, vb), room),
-            );
-            // "avg 1.2% · max 4.0%" beside the value when there's room, else under it.
-            let at = if inline {
-                (ix + vw + px(10.0), vb)
-            } else {
-                (ix, ds::optical_baseline(r.min_y() + px(42.0), px(14.0), &small))
-            };
-            self.paint_pieces(pen, (stat, &small), at);
-        }
-        let rows = stats.len().div_ceil(columns);
-        y + rows as f32 * (h + gap) + px(6.0)
     }
 
     /// The charts the part reports, in order (CPU, memory, GPU, I/O: network and disk
@@ -388,9 +297,9 @@ impl TaskManager {
             return y;
         }
         let columns = layout.chart_columns.min(count);
-        let gap = px(14.0);
+        let gap = px(CHART_GAP);
         let w = ((inner - gap * (columns - 1) as f32) / columns as f32).floor();
-        let title_h = px(20.0);
+        let title_h = px(CHART_TITLE_H);
         let h = layout.chart_height + title_h;
         self.update_detail_plots();
         let title_font = ds.ui_font(type_scale::LABEL).with_weight(Font::SEMIBOLD);
@@ -542,7 +451,7 @@ impl TaskManager {
             return y;
         }
         let p = ds.palette;
-        let row = ds.px(22.0);
+        let row = ds.px(LINE_ROW);
         let font = ds.ui_font(type_scale::SECONDARY);
         let mut y = y;
         for (label, value) in &line.facts {
@@ -563,7 +472,7 @@ impl TaskManager {
         let ds = pen.ds;
         let ds = &ds;
         let font = ds.ui_font(type_scale::SECONDARY).with_weight(Font::SEMIBOLD);
-        let base = ds::optical_baseline(y, ds.px(22.0), &font);
+        let base = ds::optical_baseline(y, ds.px(LINE_ROW), &font);
         draw_text(pen.layer, (&pen.text.shape_line(title, &font), (x0, base), ds.palette.text));
         y + ds.px(space::XL)
     }
@@ -576,7 +485,7 @@ impl TaskManager {
         let px = |v: f32| ds.px(v);
         let mut y = self.section(pen, (x0, y), &self.texts.labels.threads);
         let mono = ds.code_font(-1.5);
-        let row = px(22.0);
+        let row = px(LINE_ROW);
         if self.texts.detail.threads.is_empty() {
             let small = ds.ui_font(type_scale::LABEL);
             draw_text(
@@ -626,16 +535,16 @@ impl TaskManager {
         }
         let mut y = self.section(pen, (x0, y), &self.texts.labels.programs);
         let mono = ds.code_font(-1.5);
-        let row = px(26.0);
+        let row = px(PROGRAM_ROW);
         let acts = line
             .processes
             .iter()
             .any(|pr| line.actions_on(ActionTarget::Process(pr.pid)).next().is_some());
-        let end = if acts { x0 + inner - px(34.0) } else { x0 + inner };
+        let end = if acts { x0 + inner - px(PROGRAM_ACTIONS_ROOM) } else { x0 + inner };
         for (program, process) in texts.iter().zip(&line.processes) {
             let base = ds::optical_baseline(y, row, &mono);
             if let Some(action) = line.actions_on(ActionTarget::Process(process.pid)).next() {
-                let r = Rect::new((x0 + inner - px(28.0), y), (px(28.0), row));
+                let r = Rect::new((x0 + inner - px(PROGRAM_BUTTON), y), (px(PROGRAM_BUTTON), row));
                 let hit = Hit::Action(*action);
                 let spec = quiet_icon(kind_icon(action.kind)).hovered(self.hover == Some(hit));
                 ds::button(
@@ -656,12 +565,12 @@ impl TaskManager {
             right_text(
                 (pen.layer, pen.text),
                 (&program.cpu, &mono, p.text),
-                (x0 + inner - px(90.0), base),
+                (x0 + inner - px(PROGRAM_STATE_X), base),
             );
             ds::draw_ellipsized(
                 (pen.layer, pen.text),
                 (&program.name, &mono, p.text),
-                ((x0, base), (inner - px(160.0)).max(0.0)),
+                ((x0, base), (inner - px(PROGRAM_NAME_ROOM)).max(0.0)),
             );
             y += row;
         }
@@ -692,7 +601,7 @@ impl TaskManager {
         let small = ds.ui_font(type_scale::LABEL);
         for operation in operations {
             let a = &operation.activity;
-            let base = ds::optical_baseline(y, px(20.0), &font);
+            let base = ds::optical_baseline(y, px(OPERATION_LINE_H), &font);
             let stop = line.actions_on(ActionTarget::Activity(a.id)).next().filter(|_| a.running());
             let inner = match stop {
                 Some(action) => {
@@ -708,7 +617,7 @@ impl TaskManager {
                     if let Some(visible) = r.intersect(&clip) {
                         self.hits.push((visible, hit));
                     }
-                    inner - px(36.0)
+                    inner - px(OPERATION_ROOM)
                 }
                 None => inner,
             };
@@ -728,9 +637,9 @@ impl TaskManager {
                 (None, Some(total)) if total > 0 => a.done as f32 / total as f32,
                 _ => 0.0,
             };
-            let bar = Rect::new((x0, y + px(space::XL)), (inner, px(3.0)));
+            let bar = Rect::new((x0, y + px(space::XL)), (inner, px(OPERATION_BAR_H)));
             ds::ProgressBar::of(fraction).paint_bar(pen.layer, ds, bar);
-            y += px(36.0);
+            y += px(OPERATION_ROW);
         }
         y + px(space::XS)
     }

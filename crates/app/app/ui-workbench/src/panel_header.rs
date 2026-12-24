@@ -21,6 +21,15 @@ const BOTTOM_BUTTON: f32 = 24.0;
 /// What a title keeps at least (logical pixels): shorter, it's cut with `…`; the panel
 /// isn't dragged narrower than its buttons and this.
 const TITLE_MIN: f32 = 56.0;
+/// A panel's header (logical pixels): between its buttons and after the last, around a
+/// group's rule and its height, its title's start, its icon (in the bottom area, on a side).
+const BUTTON_GAP: f32 = 2.0;
+const BUTTONS_END: f32 = 10.0;
+const GROUP_GAP: f32 = 5.0;
+const GROUP_RULE_H: f32 = 16.0;
+const TITLE_X: f32 = 14.0;
+const BOTTOM_ICON: f32 = 15.0;
+const SIDE_ICON: f32 = 16.0;
 
 /// A header button.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -121,9 +130,9 @@ impl PanelHeader {
         };
         let button = px(if self.bottom { BOTTOM_BUTTON } else { ds::button_size::MEDIUM });
         let ctx = ds::Ctx::new(palette, self.scale);
-        let gap = px(2.0);
+        let gap = px(BUTTON_GAP);
         let top = (b.min_y() + (b.size.height - button) / 2.0).round();
-        let mut x = b.max_x() - px(10.0);
+        let mut x = b.max_x() - px(BUTTONS_END);
         for (g, group) in groups.iter().enumerate().rev() {
             for action in group.iter().rev() {
                 x -= button;
@@ -138,22 +147,22 @@ impl PanelHeader {
                 x -= gap;
             }
             if g > 0 {
-                x -= px(5.0);
-                let h = px(16.0);
+                x -= px(GROUP_GAP);
+                let h = px(GROUP_RULE_H);
                 let y = (b.min_y() + (b.size.height - h) / 2.0).round();
                 ds::Divider::down(x, (y, y + h)).paint((layer, &ctx));
-                x -= px(5.0);
+                x -= px(GROUP_GAP);
             }
         }
         // The title in what the buttons leave (up to a little before the first of them),
         // cut with `…` when it doesn't fit.
         let buttons_left = x + gap;
-        let mut x = b.min_x() + px(14.0);
+        let mut x = b.min_x() + px(TITLE_X);
         if let Some(id) = icon {
             let (size, color) = if self.bottom {
-                (px(15.0), palette.accent)
+                (px(BOTTOM_ICON), palette.accent)
             } else {
-                (px(16.0), palette.text_muted)
+                (px(SIDE_ICON), palette.text_muted)
             };
             let r =
                 Rect::new((x, (b.min_y() + (b.size.height - size) / 2.0).round()), (size, size));

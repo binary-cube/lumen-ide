@@ -13,6 +13,10 @@ use render_api::{ImageData, Scene};
 use super::{RelaxScene, SceneColors, dot, rand, smoothstep, sprite};
 use crate::views::art;
 
+/// A star's alpha: at least this, and up to this much more as it twinkles in.
+const STAR_LEAST: f32 = 0.15;
+const STAR_SPAN: f32 = 0.7;
+
 pub const ID: &str = "ribbon";
 
 /// The sine and cosine of one radian (a curve's wiggle is a radian on from the last).
@@ -187,7 +191,8 @@ impl RelaxScene for Ribbon {
             let twinkle = (0.5 + 0.5 * (t * (0.8 + speed * 60.0) + phase).sin()).powi(3);
             let fade = smoothstep(0.0, 0.05, u) * (1.0 - smoothstep(0.95, 1.0, u));
             let diameter = self.scale * (1.2 + 1.8 * twinkle);
-            let color = Rgba::WHITE.mix(tint, 0.3).with_alpha(0.15 + 0.7 * twinkle * fade);
+            let color =
+                Rgba::WHITE.mix(tint, 0.3).with_alpha(STAR_LEAST + STAR_SPAN * twinkle * fade);
             self.placed.push(Placed { x: b.min_x() + u * w, y, diameter, color });
         }
         // The glow along the first ribbon, and the out-of-focus lights.

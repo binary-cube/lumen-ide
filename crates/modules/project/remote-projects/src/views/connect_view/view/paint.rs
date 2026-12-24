@@ -4,6 +4,15 @@ use super::*;
 use ui_components::ds::ScenePen;
 use ui_components::ds::space;
 
+/// The page (logical pixels): its content's start, above the steps, the steps' line and the
+/// room after them, the line under the steps, the footer.
+const PAGE_X: f32 = 28.0;
+const PAGE_TOP: f32 = 18.0;
+const STEPS_H: f32 = 20.0;
+const STEPS_ROOM: f32 = 36.0;
+const STEPS_LINE: f32 = 38.0;
+const FOOTER_H: f32 = 60.0;
+
 impl ConnectView {
     /// Draws the view (its [`Viewer::paint`]).
     pub(super) fn paint_view(&mut self, mut ctx: ViewerPaint<'_>) {
@@ -25,16 +34,16 @@ impl ConnectView {
         // In the app's modal frame (its title, `esc`, the keys): the steps, the step, the
         // buttons.
         let layer = ctx.scene.push_layer(Some(b));
-        let width = (b.size.width - px(56.0)).max(0.0);
-        let x0 = b.min_x() + px(28.0);
-        let mut y = b.min_y() + px(18.0);
+        let width = (b.size.width - px(PAGE_X * 2.0)).max(0.0);
+        let x0 = b.min_x() + px(PAGE_X);
+        let mut y = b.min_y() + px(PAGE_TOP);
         self.paint_steps(
             &mut Pen { layer, text: ctx.text, icons: ctx.icons, ds: &ds },
             (b, x0, width, y),
         );
-        y += px(20.0);
-        y += px(36.0);
-        let footer_h = px(60.0);
+        y += px(STEPS_H);
+        y += px(STEPS_ROOM);
+        let footer_h = px(FOOTER_H);
         let body = Rect::new((b.min_x(), y), (b.size.width, (b.max_y() - footer_h - y).max(0.0)));
         self.paint_step(&mut ctx, (body, Column { x0, width }));
         // The step's list, in the part of the body it shows in.
@@ -102,7 +111,7 @@ impl ConnectView {
             &mut pen.lend(),
             ds::StepperSpec { x: x0, width, mid: y + px(space::MD), labels: &labels, current },
         );
-        ds::Divider::across((b.min_x(), b.max_x()), y + px(38.0))
+        ds::Divider::across((b.min_x(), b.max_x()), y + px(STEPS_LINE))
             .card()
             .paint((&mut *pen.layer, ds));
     }

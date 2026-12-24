@@ -9,6 +9,23 @@ use text_layout::Font;
 use crate::layout::{Align, Builder, Item, Run, Span, Style};
 use crate::select::Sep;
 
+use crate::layout::HAIRLINE;
+use ui_components::ds::space;
+
+/// A code block (logical pixels): its text's inset, its corners, its language's baseline
+/// below its top; the pill saying it scrolls across (its room around the text, its height).
+const CODE_PAD: f32 = 14.0;
+const CODE_RADIUS: f32 = 8.0;
+const LANGUAGE_BASE: f32 = 18.0;
+const PILL_PAD: f32 = 6.0;
+const PILL_H: f32 = 20.0;
+/// A table (logical pixels): a cell's inset, the room a column keeps past its widest text.
+const TABLE_PAD: f32 = 10.0;
+const CELL_SLACK: f32 = 2.0;
+/// A code block's ground and a table's header row (of the text's color).
+const CODE_FILL: f32 = 0.05;
+const HEAD_FILL: f32 = 0.05;
+
 /// The names a code block captured: where each is in its body, and the name.
 type Captures<'a> = Option<&'a [(std::ops::Range<usize>, std::sync::Arc<str>)]>;
 
@@ -132,7 +149,7 @@ pub(crate) fn code_lines(
     let font = Font::new(b.palette.code_font.clone(), (b.palette.code_font_size * b.s).round());
     let metrics = b.text.metrics(&font);
     let line_h = (font.size * 1.5).round();
-    let pad = b.px(14.0);
+    let pad = b.px(CODE_PAD);
     let room = b.right - x0 - 2.0 * pad;
     // Wrapped (the setting): each line cut into rows that fit (a monospace font: by
     // characters); otherwise a line is a row, and the block scrolls across.
@@ -206,7 +223,7 @@ pub(crate) fn table(b: &mut Builder<'_>, table: &TableState, x0: f32) {
     if cols == 0 {
         return;
     }
-    let pad = b.px(10.0);
+    let pad = b.px(TABLE_PAD);
     let available = b.right - x0;
     let widths = table_widths(b, table, (cols, pad, available));
     let width: f32 = widths.iter().sum();
@@ -218,7 +235,7 @@ pub(crate) fn table(b: &mut Builder<'_>, table: &TableState, x0: f32) {
             Some(at)
         })
         .collect();
-    let line = b.px(1.0).max(1.0);
+    let line = b.px(HAIRLINE).max(1.0);
     let top = b.y;
     let mut row_tops = Vec::new();
     let first_item = b.items.len();
@@ -268,7 +285,7 @@ pub(crate) fn table(b: &mut Builder<'_>, table: &TableState, x0: f32) {
                 first_item,
                 Item::Rect {
                     rect: Rect::new((x0, row_top), (width, bottom - row_top)),
-                    color: b.palette.text.with_alpha(0.05),
+                    color: b.palette.text.with_alpha(HEAD_FILL),
                     radius: 0.0,
                 },
             );
@@ -285,16 +302,16 @@ pub(crate) fn table(b: &mut Builder<'_>, table: &TableState, x0: f32) {
 /// label in its corner (placed later: over the text, or over the scrolled text).
 fn code_frame(b: &mut Builder<'_>, (x0, height): (f32, f32), lang: &str) -> (Rect, Option<Item>) {
     let rect = Rect::new((x0, b.y), (b.right - x0, height));
-    let radius = b.px(8.0);
-    b.items.push(Item::Rect { rect, color: b.palette.text.with_alpha(0.05), radius });
-    let width = b.px(1.0).max(1.0);
+    let radius = b.px(CODE_RADIUS);
+    b.items.push(Item::Rect { rect, color: b.palette.text.with_alpha(CODE_FILL), radius });
+    let width = b.px(HAIRLINE).max(1.0);
     b.items.push(Item::Border { rect, color: b.palette.border, width, radius });
     let label = (!lang.is_empty()).then(|| {
         let small = Font::new(b.palette.ui_font.clone(), b.px(b.palette.ui_font_size - 2.0));
         let w = b.text.shape_line(lang, &small).width;
-        let baseline = b.y + b.px(18.0);
+        let baseline = b.y + b.px(LANGUAGE_BASE);
         Item::Text {
-            x: rect.max_x() - w - b.px(12.0),
+            x: rect.max_x() - w - b.px(space::MD),
             baseline,
             text: lang.to_owned(),
             font: small,
@@ -362,7 +379,10 @@ fn scrolled_code(
     // The language over the scrolled text, on the block's color.
     if let Some(Item::Text { x, baseline, text, font, color }) = label {
         let w = b.text.shape_line(&text, &font).width;
-        let pill = Rect::new((x - b.px(6.0), b.y + b.px(4.0)), (w + b.px(12.0), b.px(20.0)));
+        let pill = Rect::new(
+            (x - b.px(PILL_PAD), b.y + b.px(space::XS)),
+            (w + b.px(PILL_PAD * 2.0), b.px(PILL_H)),
+        );
         let bg = b.palette.editor_background.mix(b.palette.text, 0.05);
         let text = Box::new(Item::Text { x, baseline, text, font, color });
         b.items.push(Item::Badge { pill, bg, text });
@@ -383,8 +403,8 @@ fn table_widths(
         let weight = if *head { Font::BOLD } else { Font::NORMAL };
         for (c, cell) in row.iter().enumerate() {
             let (w, widest) = b.measure(cell, b.body, weight);
-            natural[c] = natural[c].max(w + 2.0 * pad + b.px(2.0));
-            least[c] = least[c].max(widest + 2.0 * pad + b.px(2.0));
+            natural[c] = natural[c].max(w + 2.0 * pad + b.px(CELL_SLACK));
+            least[c] = least[c].max(widest + 2.0 * pad + b.px(CELL_SLACK));
         }
     }
     let total: f32 = natural.iter().sum();

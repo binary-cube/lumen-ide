@@ -12,6 +12,10 @@ use ui_components::code_tokens::{self, CodeLine};
 use ui_components::ds::Ctx;
 use ui_kit::TextInputStyle;
 
+/// A match lit in the listing (logical pixels): its room on each side, its corners.
+const MATCH_PAD: f32 = 1.0;
+const MATCH_RADIUS: f32 = 3.0;
+
 /// The search field's style: the app's search pill, room left for its magnifier.
 pub fn search_style(ds: &Ctx<'_>, height: f32) -> TextInputStyle {
     ui_components::ds::search_input_style(ds, height)
@@ -38,10 +42,10 @@ pub fn lit_code(
         }
         let x1 = (x + pen.text.shape_line(&line[..z], font).width).min(max_x);
         let rect = Rect::new(
-            ((x0 - ds.px(1.0)).round(), (top + height / 2.0 - font.size * 0.75).round()),
-            ((x1 - x0 + ds.px(2.0)).round(), (font.size * 1.5).round()),
+            ((x0 - ds.px(MATCH_PAD)).round(), (top + height / 2.0 - font.size * 0.75).round()),
+            ((x1 - x0 + ds.px(MATCH_PAD * 2.0)).round(), (font.size * 1.5).round()),
         );
-        pen.layer.quad(Quad::filled(rect, ds.fade(p.search_match)).rounded(ds.px(3.0)));
+        pen.layer.quad(Quad::filled(rect, ds.fade(p.search_match)).rounded(ds.px(MATCH_RADIUS)));
     }
     let metrics = pen.text.metrics(font);
     let baseline = ui_kit::centered_baseline(top, height, &metrics);

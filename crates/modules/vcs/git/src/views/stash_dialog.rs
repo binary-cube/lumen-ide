@@ -30,6 +30,8 @@ use ui_kit::{TextInput, draw_text};
 use version_control::{Repository, Stash, StashOptions};
 use workbench_model::{CommandHandler, Completion, Notification, WorkbenchHost};
 
+use crate::views::dialog_field::CHECK_ROW_H;
+
 /// The extension of the dialogs' view.
 pub const EXTENSION: &str = "view-git-stash";
 
@@ -278,7 +280,7 @@ impl StashDialog {
     ) -> Rect {
         let ds = pen.ds;
         let px = |v: f32| ds.px(v);
-        let row = Rect::new((x, y), (width, px(28.0)));
+        let row = Rect::new((x, y), (width, px(CHECK_ROW_H)));
         let enabled = self.can_tick(hit);
         let state = if on { ds::Check::On } else { ds::Check::Off };
         let mid = row.min_y() + row.size.height / 2.0;

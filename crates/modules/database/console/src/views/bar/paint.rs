@@ -5,6 +5,14 @@ use super::*;
 use ui_components::ds::Pen;
 use ui_components::ds::type_scale;
 
+/// The console's bar (logical pixels): a tool's pill's height, the status's icon, its text's start
+/// and the room its icon takes, half a divider's height.
+const TOOL_PILL_H: f32 = 28.0;
+const STATUS_ICON: f32 = 13.0;
+const STATUS_TEXT_X: f32 = 20.0;
+const STATUS_ICON_ROOM: f32 = 22.0;
+const DIVIDER_HALF: f32 = 9.0;
+
 /// A notice's chip's height, the room on each side, its fill's and its outline's alpha of
 /// its color (logical pixels).
 const NOTICE_H: f32 = 22.0;
@@ -56,7 +64,7 @@ impl ConsoleBar {
         for &(tool, x, w) in &laid.placed {
             let enabled = self.enabled(tool);
             let hovered = self.hover == Some(tool) && enabled;
-            let r = Rect::new((x, (mid - px(14.0)).round()), (w, px(28.0)));
+            let r = Rect::new((x, (mid - px(TOOL_PILL_H / 2.0)).round()), (w, px(TOOL_PILL_H)));
             match tool {
                 Tool::Run
                 | Tool::History
@@ -91,7 +99,7 @@ impl ConsoleBar {
                 }
                 Tool::Status => {
                     let Some((label, error)) = &texts.status else { continue };
-                    let room = laid.status_room - px(22.0);
+                    let room = laid.status_room - px(STATUS_ICON_ROOM);
                     self.paint_status(
                         &mut Pen { layer, text, icons, ds: &ds },
                         (x, mid, r),
@@ -193,7 +201,7 @@ impl ConsoleBar {
         let font = pen.ds.ui_font(type_scale::SECONDARY);
         let running = self.snapshot.running.is_some();
         let icon_x = x;
-        let s = px(13.0);
+        let s = px(STATUS_ICON);
         if running {
             ds::loader(pen, (icon_x, mid), &ds::Loader { size: 13.0, ..Default::default() });
         } else {
@@ -213,7 +221,7 @@ impl ConsoleBar {
         let shaped = pen.text.shape_line(&line, &font);
         let base = ds::optical_baseline(r.min_y(), r.size.height, &font);
         let color = if error { p.danger } else { p.text_muted };
-        draw_text(pen.layer, (&shaped, ((x + px(20.0)).round(), base), color));
+        draw_text(pen.layer, (&shaped, ((x + px(STATUS_TEXT_X)).round(), base), color));
     }
 }
 
@@ -349,7 +357,8 @@ fn bar_spec<'n>(
 ) -> BarSpec {
     let px = |v: f32| ds.px(v);
     let font = ds.ui_font(type_scale::SECONDARY);
-    let status_w = texts.status.as_ref().map(|(s, _)| text.shape_line(s, &font).width + px(22.0));
+    let status_w =
+        texts.status.as_ref().map(|(s, _)| text.shape_line(s, &font).width + px(STATUS_ICON_ROOM));
     let limited_w = texts.limited.then(|| notice(Tool::Limited).width(text, ds));
     let read_only_w = texts.read_only.then(|| notice(Tool::ReadOnly).width(text, ds));
     let production_w = texts.production.then(|| notice(Tool::Production).width(text, ds));
@@ -378,6 +387,6 @@ fn bar_spec<'n>(
 fn paint_dividers((layer, ds): (&mut render_api::Layer, &Ctx<'_>), xs: &[f32], mid: f32) {
     let px = |v: f32| ds.px(v);
     for x in xs {
-        ds::Divider::down(*x, (mid - px(9.0), mid + px(9.0))).paint((layer, ds));
+        ds::Divider::down(*x, (mid - px(DIVIDER_HALF), mid + px(DIVIDER_HALF))).paint((layer, ds));
     }
 }

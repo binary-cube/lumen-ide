@@ -2,6 +2,12 @@
 
 use super::*;
 
+/// A relation's wide halo (of its color); a label's room kept from its line (logical pixels);
+/// a column that isn't a key (of the text's color).
+const WIDE_ALPHA: f32 = 0.25;
+const LABEL_CLEARANCE: f32 = 5.0;
+const FIELD_INK: f32 = 0.8;
+
 impl RelationsView {
     pub(super) fn paint_diagram(
         &mut self,
@@ -101,7 +107,7 @@ impl RelationsView {
             let mut wide = style;
             if asked(edge.kind) {
                 // The line asked for, thicker under its own.
-                wide.color = color.with_alpha(0.25);
+                wide.color = color.with_alpha(WIDE_ALPHA);
                 wide.dashed = false;
                 wide.head = Head::None;
                 let w = (5.0 * k).max(3.0 * self.view.scale);
@@ -260,7 +266,8 @@ impl RelationsView {
             let label = if whole { whole_label(graph, link) } else { short_label(graph, link) };
             let shaped = text.shape_line(&label, font);
             let (w, h) = (shaped.width + font.size * 1.1, (font.size * 1.75).round());
-            let spots = diagram::label_spots(&edge.points, (w / k, h / k), ds.px(5.0) / k);
+            let spots =
+                diagram::label_spots(&edge.points, (w / k, h / k), ds.px(LABEL_CLEARANCE) / k);
             let clear = spots.iter().map(|&r| clear_of(r, &self.labels.cards)).collect();
             items.push(Label {
                 edge: e,
@@ -317,7 +324,7 @@ impl RelationsView {
             mark: "",
             mark_color: p.text_muted,
             label: &c.name,
-            color: if keyed { p.text } else { p.text.with_alpha(0.8) },
+            color: if keyed { p.text } else { p.text.with_alpha(FIELD_INK) },
             detail,
             hovered,
         };

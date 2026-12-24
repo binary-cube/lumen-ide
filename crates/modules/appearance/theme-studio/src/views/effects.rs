@@ -133,6 +133,25 @@ pub(crate) fn kind_icon(kind: LayerKind) -> &'static str {
 const COST_H: f32 = 22.0;
 const COST_PAD: f32 = 9.0;
 const COST_FILL: f32 = 0.14;
+/// The decorations' list (logical pixels): after its buttons, before its cards, the drop
+/// line's gap from a card and its height.
+const AFTER_BUTTONS: f32 = 14.0;
+const BEFORE_CARDS: f32 = 10.0;
+const DROP_LINE_GAP: f32 = 5.0;
+const DROP_LINE_H: f32 = 2.0;
+/// No effect yet (logical pixels): the card's height, its icon and its place, its title's top
+/// and line, its text's room, its note's top; a note's line; the card's ground (of the text's
+/// color) and its border (of the border's).
+const EMPTY_H: f32 = 120.0;
+const EMPTY_ICON: f32 = 22.0;
+const EMPTY_ICON_TOP: f32 = 22.0;
+const EMPTY_TITLE_TOP: f32 = 52.0;
+const EMPTY_TITLE_H: f32 = 20.0;
+const EMPTY_TEXT_ROOM: f32 = 32.0;
+const EMPTY_NOTE_TOP: f32 = 76.0;
+const NOTE_LINE_H: f32 = 18.0;
+const EMPTY_FILL: f32 = 0.02;
+const EMPTY_EDGE: f32 = 0.7;
 
 /// What an effect costs, said.
 fn cost_label(cost: Cost) -> String {
@@ -305,13 +324,13 @@ impl Studio {
         if can_add {
             self.push_list_hit(add, Hit::Gallery(true));
         }
-        y += bh + px(14.0);
+        y += bh + px(AFTER_BUTTONS);
         if n == 0 {
             y = self.paint_no_effects(pen, col, y);
         }
         for i in 0..n {
             if i > 0 {
-                y += px(10.0);
+                y += px(BEFORE_CARDS);
             }
             y = self.paint_effect((pen, col), (draft, base), (y, i));
         }
@@ -322,16 +341,19 @@ impl Studio {
             && to != drag.layer + 1
         {
             let line_y = match self.cards_at.get(to) {
-                Some((_, r)) => r.min_y() - px(5.0),
-                None => self.cards_at.last().map_or(y, |(_, r)| r.max_y() + px(5.0)),
+                Some((_, r)) => r.min_y() - px(DROP_LINE_GAP),
+                None => self.cards_at.last().map_or(y, |(_, r)| r.max_y() + px(DROP_LINE_GAP)),
             };
             pen.layer.quad(
-                Quad::filled(Rect::new((col.x0, line_y - px(1.0)), (col.w, px(2.0))), p.accent)
-                    .rounded(px(1.0)),
+                Quad::filled(
+                    Rect::new((col.x0, line_y - px(DROP_LINE_H / 2.0)), (col.w, px(DROP_LINE_H))),
+                    p.accent,
+                )
+                .rounded(px(DROP_LINE_H / 2.0)),
             );
         }
         if n > 0 {
-            y += px(16.0);
+            y += px(space::LG);
             y = self.paint_overlay_button(pen, col, y);
         }
         if self.decorations.clone().is_some() {
@@ -345,17 +367,17 @@ impl Studio {
         let ds = col.ds;
         let p = ds.palette;
         let px = |v: f32| ds.px(v);
-        let h = px(120.0);
+        let h = px(EMPTY_H);
         let r = Rect::new((col.x0, y), (col.w, h));
         pen.layer.quad(
-            Quad::filled(r, p.text.with_alpha(0.02))
+            Quad::filled(r, p.text.with_alpha(EMPTY_FILL))
                 .rounded(px(radius::LG))
-                .bordered(ds.line(), p.border.with_alpha(0.7)),
+                .bordered(ds.line(), p.border.with_alpha(EMPTY_EDGE)),
         );
         if let Some(id) = pen.icons.id("sparkles") {
-            let side = px(22.0);
+            let side = px(EMPTY_ICON);
             let at = Rect::new(
-                ((r.min_x() + (r.size.width - side) / 2.0).round(), r.min_y() + px(22.0)),
+                ((r.min_x() + (r.size.width - side) / 2.0).round(), r.min_y() + px(EMPTY_ICON_TOP)),
                 (side, side),
             );
             ui_kit::draw_icon((pen.layer, pen.icons), (id, at, p.text_muted));
@@ -368,13 +390,14 @@ impl Studio {
                 &title,
                 (
                     (r.min_x() + (r.size.width - title.width) / 2.0).round(),
-                    ds::optical_baseline(r.min_y() + px(52.0), px(20.0), &font),
+                    ds::optical_baseline(r.min_y() + px(EMPTY_TITLE_TOP), px(EMPTY_TITLE_H), &font),
                 ),
                 p.text,
             ),
         );
         let small = ds.ui_font(type_scale::LABEL);
-        let line = ds::ellipsize(pen.text, (&t("studio.deco_empty"), &small), col.w - px(32.0));
+        let line =
+            ds::ellipsize(pen.text, (&t("studio.deco_empty"), &small), col.w - px(EMPTY_TEXT_ROOM));
         let line = pen.text.shape_line(&line, &small);
         draw_text(
             pen.layer,
@@ -382,7 +405,7 @@ impl Studio {
                 &line,
                 (
                     (r.min_x() + (r.size.width - line.width) / 2.0).round(),
-                    ds::optical_baseline(r.min_y() + px(76.0), px(18.0), &small),
+                    ds::optical_baseline(r.min_y() + px(EMPTY_NOTE_TOP), px(NOTE_LINE_H), &small),
                 ),
                 p.text_muted,
             ),
@@ -578,7 +601,7 @@ fn colors_label(draft: &ThemeDraft, i: usize, key: &str) -> String {
 pub(crate) fn note((pen, col): (&mut Pen<'_, '_>, &Column<'_>), y: f32, s: &str) -> f32 {
     let ds = &col.ds;
     let font = ds.ui_font(type_scale::LABEL);
-    let line_h = ds.px(18.0);
+    let line_h = ds.px(NOTE_LINE_H);
     let mut y = y;
     for line in ds::wrap(pen.text, (s, &font), (col.w, 2)) {
         let shaped = pen.text.shape_line(&line, &font);

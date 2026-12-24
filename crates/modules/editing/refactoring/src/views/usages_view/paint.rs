@@ -6,6 +6,11 @@ use ui_components::ds::ScenePen;
 use ui_components::ds::space;
 use ui_components::ds::type_scale;
 
+use crate::views::page::{FOOTER_H, HEAD_H, HEAD_MID, NOTE_H, PAGE_MARGINS, PAGE_TOP, WIDE_W};
+
+/// The room the summary takes (logical pixels).
+const SUMMARY_ROOM: f32 = 32.0;
+
 impl UsagesView {
     /// Draws the view (its [`Viewer::paint`]).
     pub(super) fn paint_view(&mut self, ctx: ViewerPaint<'_>) {
@@ -19,11 +24,11 @@ impl UsagesView {
         let layer = ctx.scene.push_layer(Some(b));
         // Rounded like the editor's card it fills (its bottom corners show).
         layer.quad(Quad::filled(b, p.editor_background).rounded(px(radius::CARD)));
-        let width = px(920.0).min(b.size.width - px(48.0));
+        let width = px(WIDE_W).min(b.size.width - px(PAGE_MARGINS));
         let x0 = (b.min_x() + (b.size.width - width) / 2.0).round();
-        let footer_h = px(40.0);
+        let footer_h = px(FOOTER_H);
         // The page above the keys, scrolled when the group is short.
-        let (page_area, mut y) = self.page.begin(b, footer_h, px(28.0));
+        let (page_area, mut y) = self.page.begin(b, footer_h, px(PAGE_TOP));
         let layer = ctx.scene.push_layer(Some(page_area));
         let title_font = ds.ui_font(type_scale::DISPLAY_SM).with_weight(Font::SEMIBOLD);
         let small = ds.ui_font(type_scale::SECONDARY);
@@ -36,18 +41,21 @@ impl UsagesView {
         ds::Badge::new(&name).tone(Tone::Accent).paint(
             &mut Pen { layer, text: ctx.text, icons: ctx.icons, ds: &ds },
             bx,
-            y + px(14.0),
+            y + px(HEAD_MID),
         );
         let close = x0 + width;
         self.close = ds::keycap(
             &mut Pen { layer, text: ctx.text, icons: ctx.icons, ds: &ds },
             ("esc", self.close_hovered),
-            (close, y + px(14.0)),
+            (close, y + px(HEAD_MID)),
         );
-        y += px(48.0);
+        y += px(HEAD_H);
         let summary = ctx.text.shape_line(&self.summary(), &small);
-        draw_text(layer, (&summary, (x0, ds::optical_baseline(y, px(20.0), &small)), p.text_muted));
-        y += px(32.0);
+        draw_text(
+            layer,
+            (&summary, (x0, ds::optical_baseline(y, px(NOTE_H), &small)), p.text_muted),
+        );
+        y += px(SUMMARY_ROOM);
 
         // The keys, at the bottom; the places above them.
         let foot = Rect::new((b.min_x(), b.max_y() - footer_h), (b.size.width, footer_h));

@@ -61,6 +61,12 @@ const SETTLED_ALPHA: f32 = 0.45;
 
 /// How near a column's edge the mouse resizes it (logical pixels, each side).
 pub(super) const GRIP: f32 = 4.0;
+/// The room besides its name a part's row and a process's take (logical pixels); a row's
+/// ground inset in it; a cell with nothing to say (of the muted color).
+const PART_TEXT_ROOM: f32 = 40.0;
+const PROCESS_TEXT_ROOM: f32 = 36.0;
+const ROW_INSET: f32 = 1.0;
+const NONE_INK: f32 = 0.6;
 
 /// A row's place and what it may draw over.
 struct RowArea {
@@ -92,11 +98,11 @@ impl TaskManager {
                     .filter_map(|item| match item {
                         Item::Part { index, .. } => {
                             let name = &model.frame.lines[*index].name;
-                            Some(px(40.0) + text.shape_line(name, &part).width)
+                            Some(px(PART_TEXT_ROOM) + text.shape_line(name, &part).width)
                         }
-                        Item::Process { texts, .. } => {
-                            Some(px(36.0) + text.shape_line(&texts.name, &program).width)
-                        }
+                        Item::Process { texts, .. } => Some(
+                            px(PROCESS_TEXT_ROOM) + text.shape_line(&texts.name, &program).width,
+                        ),
                         Item::Group { .. } | Item::Operation(_) => None,
                     })
                     .fold(0.0_f32, f32::max)
@@ -131,7 +137,7 @@ impl TaskManager {
     /// their ring: one outline).
     fn row_background(&self, (layer, ds): (&mut Layer, &Ctx<'_>), area: &RowArea, selected: bool) {
         let p = ds.palette;
-        let r = inset(area.rect, ds.px(1.0));
+        let r = inset(area.rect, ds.px(ROW_INSET));
         let hovered = self.hover == Some(Hit::Row(area.item));
         let lit = ds::RowHighlight::new(selected, hovered)
             .radius(radius::SM)
@@ -197,7 +203,7 @@ fn cell(
     (right, base): (f32, f32),
 ) {
     let color = match value {
-        None => p.text_muted.with_alpha(0.6),
+        None => p.text_muted.with_alpha(NONE_INK),
         Some(_) if hot => p.warning,
         Some(_) => p.text,
     };

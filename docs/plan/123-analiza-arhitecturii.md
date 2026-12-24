@@ -481,7 +481,14 @@ modul, cu instantanee comparate la cerere.
 - 933 de distanțe adunate la o poziție (`x + px(8.0)`) au devenit `space::*`; razele și fonturile egale cu un jeton au trecut pe el; nouă module nu mai au nicio mărime scrisă ca număr; mărimile repetate dintr-un fișier au devenit constante cu unitatea lor (pe drum, odată cu 123l);
 - `literal-sizes`: 3862 → 2484. Aceleași valori, deci aceiași pixeli.
 
-**Lăsat.** 2484 de `px(număr)` și `with_alpha(număr)` (205 fișiere): înălțimi, lățimi, mărimi de iconițe și transparențe al căror nume ține de locul lor (un `px(28.0)` e un rând aici, o coloană dincolo; transparențele au peste 30 de valori). Un nume pus mecanic ar fi doar numărul rescris, iar o scară mai mică ar muta pixeli. Se numesc modul cu modul, când e atins; lista nu le lasă să crească.
+- **Runda de nume (după commit-ul 94e64987a):** toate cele 2484 au primit un nume după rolul
+  lor, modul cu modul, fiecare în fișierele lui (`const` cu doc și unitatea; cele folosite de mai
+  multe vederi ale aceluiași modul o dată, lângă ele: `views/parts.rs` în clientul HTTP,
+  `views/source_line.rs` în consolă, `views/dialog_field.rs` în git); jetoanele comune
+  (`space::*`) doar unde valoarea chiar e un spațiu. Niciun modul nu folosește constantele
+  altuia. `literal-sizes`: 2484 → 0.
+
+**Lăsat.** Nimic din 123c.
 
 ### 123d — Un singur fel de API în `ds`, fluent
 
@@ -822,8 +829,8 @@ crate-uri. **Verificare:** gate-ul. **Risc:** mic.
 | `platform/database/sources/domain/database` | 123g (porturile), 123p (`profile/`) | done (123p al utilizatorului) |
 | `platform/appearance/theming/domain` | 123g (`catalog.rs`), 123h (`hex`), 123l (`layers`, 490 de rânduri) | done; rămân: presetările și efectele (date) |
 | `platform/files/workspace` | 123q (tabelele despre proiecte) | done (123q: tabelele rămân, cu motivul) |
-| `app/app` (`Workbench`, `app/frame.rs`, `modules.rs`) | 123b (100 de refaceri), 123c (645 de mărimi), 123f, 123l, 123m, 123q | done; rămân: 56 de câmpuri (miezul ferestrei), mărimile scrise ca număr (123c) |
-| `app/app/ui-workbench` | 123b, 123c, 123d (chemătorii) | done; rămân: mărimile scrise ca număr (123c) |
+| `app/app` (`Workbench`, `app/frame.rs`, `modules.rs`) | 123b (100 de refaceri), 123c (645 de mărimi), 123f, 123l, 123m, 123q | done; rămân: 56 de câmpuri (miezul ferestrei) |
+| `app/app/ui-workbench` | 123b, 123c, 123d (chemătorii) | done |
 | `docs/`, `.claude/rules/` | 123s | done |
 
 ### Modulele (grup / modul)
@@ -832,7 +839,7 @@ Cifrele sunt numărătorile de azi. „Rânduri” = `src/` al crate-ului modulu
 
 | Modul | Rânduri | Ce are nevoie | Stare |
 |---|---|---|---|
-| `ai/agent-chat` | 1489 | 123b: 2 refaceri de `Pen`; 123c: 24 mărimi scrise ca număr; 123f: 3 `downcast_ref` în `set_data`; 123g: 5 erori `String`; 123l: 1 funcție ≥ 100 de rânduri | făcut; rămân: 25 mărimi scrise ca număr (123c), 1 eroare `String` în porturi (123g) |
+| `ai/agent-chat` | 1489 | 123b: 2 refaceri de `Pen`; 123c: 24 mărimi scrise ca număr; 123f: 3 `downcast_ref` în `set_data`; 123g: 5 erori `String`; 123l: 1 funcție ≥ 100 de rânduri | făcut; rămân: 1 eroare `String` în porturi (123g) |
 | `ai/agent-sessions` | 4147 | 123b: 8 refaceri de `Pen`; 123c: 5 mărimi scrise ca număr; 123f: 2 `downcast_ref` în `set_data`; 123i: 3 fișiere de desen în afara `src/views/`; 123j: `infra/` ca funcții libere → port; `domain/` gol (123r) | done |
 | `ai/agents/claude` | 555 | 123g: 2 erori `String`; 123i: 2 întrebări puse discului din crate-ul modulului; `domain/` și `infra/` goale (123r) | făcut; rămân: 1 întrebare pusă discului din crate (123i) |
 | `ai/agents/cline` | 258 | `domain/` și `infra/` goale (123r) | done |
@@ -841,38 +848,38 @@ Cifrele sunt numărătorile de azi. „Rânduri” = `src/` al crate-ului modulu
 | `appearance/decorations` | 5549 | 123i: 5 fișiere de desen în afara `src/views/`; 123l: 1 funcție ≥ 100 de rânduri; `domain/` și `infra/` goale (123r) | done |
 | `appearance/file-icons` | 155 | `domain/` și `infra/` goale (123r) | done |
 | `appearance/icon-packs` | 440 | `domain/` și `infra/` goale (123r) | done |
-| `appearance/theme-studio` | 5799 | 123b: 37 refaceri de `Pen`; 123c: 155 mărimi scrise ca număr; 123f: 2 `downcast_ref` în `set_data`; 123i: 1 fișier de desen în afara `src/views/`; 123l: 6 funcții ≥ 100 de rânduri; `domain/` și `infra/` goale (123r) | făcut; rămân: 174 mărimi scrise ca număr (123c), 1 desen în afara `src/views/` (123i), 2 `Pen` desfăcut (123b) |
+| `appearance/theme-studio` | 5799 | 123b: 37 refaceri de `Pen`; 123c: 155 mărimi scrise ca număr; 123f: 2 `downcast_ref` în `set_data`; 123i: 1 fișier de desen în afara `src/views/`; 123l: 6 funcții ≥ 100 de rânduri; `domain/` și `infra/` goale (123r) | făcut; rămân: 1 desen în afara `src/views/` (123i), 2 `Pen` desfăcut (123b) |
 | `appearance/themes-builtin` | 697 | 123g: 1 eroare `String`; 123l: 1 funcție ≥ 100 de rânduri; `domain/` și `infra/` goale (123r) | done |
-| `database/console` | 29317 | 123b: 73 refaceri de `Pen`; 123c: 328 mărimi scrise ca număr; 123f: 10 `downcast_ref` în `set_data`; 123g: 5 erori `String`; 123i: 4 întrebări puse discului din crate-ul modulului; 123i: 9 fișiere de desen în afara `src/views/`; 123j: reguli pure de mutat în `domain/`; 123l: 29 funcții ≥ 100 de rânduri | făcut; rămân: 305 mărimi scrise ca număr (123c), 2 funcții lungi (123l) |
+| `database/console` | 29317 | 123b: 73 refaceri de `Pen`; 123c: 328 mărimi scrise ca număr; 123f: 10 `downcast_ref` în `set_data`; 123g: 5 erori `String`; 123i: 4 întrebări puse discului din crate-ul modulului; 123i: 9 fișiere de desen în afara `src/views/`; 123j: reguli pure de mutat în `domain/`; 123l: 29 funcții ≥ 100 de rânduri | făcut; rămân: 2 funcții lungi (123l) |
 | `database/csv` | 66 | 123l: 1 funcție ≥ 100 de rânduri; `domain/` gol (123r) | done |
-| `database/diagram` | 3293 | 123b: 17 refaceri de `Pen`; 123c: 54 mărimi scrise ca număr; 123g: 1 eroare `String`; 123i: 4 fișiere de desen în afara `src/views/`; 123l: 7 funcții ≥ 100 de rânduri; `domain/` și `infra/` goale (123r) | făcut; rămân: 43 mărimi scrise ca număr (123c), 2 `Pen` desfăcut (123b) |
-| `database/explorer` | 23337 | 123b: 40 refaceri de `Pen`; 123c: 297 mărimi scrise ca număr; 123f: 11 `downcast_ref` în `set_data`; 123g: 32 erori `String`; 123j: reguli pure de mutat în `domain/`; 123j: `infra/` ca funcții libere → port; 123l: 14 funcții ≥ 100 de rânduri; `domain/` gol (123r) | făcut; rămân: 221 mărimi scrise ca număr (123c) |
+| `database/diagram` | 3293 | 123b: 17 refaceri de `Pen`; 123c: 54 mărimi scrise ca număr; 123g: 1 eroare `String`; 123i: 4 fișiere de desen în afara `src/views/`; 123l: 7 funcții ≥ 100 de rânduri; `domain/` și `infra/` goale (123r) | făcut; rămân: 2 `Pen` desfăcut (123b) |
+| `database/explorer` | 23337 | 123b: 40 refaceri de `Pen`; 123c: 297 mărimi scrise ca număr; 123f: 11 `downcast_ref` în `set_data`; 123g: 32 erori `String`; 123j: reguli pure de mutat în `domain/`; 123j: `infra/` ca funcții libere → port; 123l: 14 funcții ≥ 100 de rânduri; `domain/` gol (123r) | done |
 | `database/external` | 163 | 123g: 7 erori `String`; 123l: 1 funcție ≥ 100 de rânduri; `domain/` gol (123r) | done |
-| `database/extractors` | 1975 | 123b: 9 refaceri de `Pen`; 123c: 35 mărimi scrise ca număr; 123i: 1 întrebare pusă discului din crate-ul modulului; 123j: `infra/` ca funcții libere → port; 123l: 1 funcție ≥ 100 de rânduri; 123s: vedere fără model (de hotărât); `domain/` gol (123r) | făcut; rămân: 30 mărimi scrise ca număr (123c) |
+| `database/extractors` | 1975 | 123b: 9 refaceri de `Pen`; 123c: 35 mărimi scrise ca număr; 123i: 1 întrebare pusă discului din crate-ul modulului; 123j: `infra/` ca funcții libere → port; 123l: 1 funcție ≥ 100 de rânduri; 123s: vedere fără model (de hotărât); `domain/` gol (123r) | done |
 | `database/mysql` | 46 | 123l: 1 funcție ≥ 100 de rânduri; `domain/` gol (123r) | done |
 | `database/postgres` | 43 | 123l: 3 funcții ≥ 100 de rânduri; `domain/` gol (123r) | done |
 | `database/sqlite` | 69 | 123l: 2 funcții ≥ 100 de rânduri; `domain/` gol (123r) | done |
-| `diagrams/diagram-editor` | 7458 | 123b: 8 refaceri de `Pen`; 123c: 35 mărimi scrise ca număr; 123g: 4 erori `String`; 123i: 10 fișiere de desen în afara `src/views/`; 123j: reguli pure de mutat în `domain/`; 123l: 3 funcții ≥ 100 de rânduri | făcut; rămân: 32 mărimi scrise ca număr (123c), 1 desen în afara `src/views/` (123i) |
+| `diagrams/diagram-editor` | 7458 | 123b: 8 refaceri de `Pen`; 123c: 35 mărimi scrise ca număr; 123g: 4 erori `String`; 123i: 10 fișiere de desen în afara `src/views/`; 123j: reguli pure de mutat în `domain/`; 123l: 3 funcții ≥ 100 de rânduri | făcut; rămân: 1 desen în afara `src/views/` (123i) |
 | `diagrams/diagram-files` | 1030 | 123c: 1 mărime scrisă ca număr; 123i: 1 fișier de desen în afara `src/views/` | done |
-| `diagrams/diagram-web` | 3200 | 123b: 4 refaceri de `Pen`; 123c: 16 mărimi scrise ca număr; 123g: 9 erori `String`; 123i: 4 fișiere de desen în afara `src/views/`; 123j: `infra/` ca funcții libere → port; `domain/` gol (123r) | făcut; rămân: 19 mărimi scrise ca număr (123c) |
-| `diagrams/diagrams` | 1035 | 123b: 3 refaceri de `Pen`; 123c: 9 mărimi scrise ca număr; 123i: 4 fișiere de desen în afara `src/views/`; 123l: 1 funcție ≥ 100 de rânduri; `domain/` și `infra/` goale (123r) | făcut; rămân: 8 mărimi scrise ca număr (123c), 1 desen în afara `src/views/` (123i) |
+| `diagrams/diagram-web` | 3200 | 123b: 4 refaceri de `Pen`; 123c: 16 mărimi scrise ca număr; 123g: 9 erori `String`; 123i: 4 fișiere de desen în afara `src/views/`; 123j: `infra/` ca funcții libere → port; `domain/` gol (123r) | done |
+| `diagrams/diagrams` | 1035 | 123b: 3 refaceri de `Pen`; 123c: 9 mărimi scrise ca număr; 123i: 4 fișiere de desen în afara `src/views/`; 123l: 1 funcție ≥ 100 de rânduri; `domain/` și `infra/` goale (123r) | făcut; rămân: 1 desen în afara `src/views/` (123i) |
 | `editing/code-templates` | 3879 | 123b: 1 refacere de `Pen`; 123c: 4 mărimi scrise ca număr; 123f: 2 `downcast_ref` în `set_data`; 123g: 18 erori `String`; 123l: 1 funcție ≥ 100 de rânduri | done |
 | `editing/colors` | 675 | 123s: vedere fără model (de hotărât); `domain/` și `infra/` goale (123r) | done |
-| `editing/compare` | 3329 | 123b: 7 refaceri de `Pen`; 123c: 22 mărimi scrise ca număr; 123f: 3 `downcast_ref` în `set_data`; 123i: 1 fișier de desen în afara `src/views/`; 123l: 3 funcții ≥ 100 de rânduri; `domain/` și `infra/` goale (123r) | făcut; rămân: 28 mărimi scrise ca număr (123c), 1 desen în afara `src/views/` (123i) |
+| `editing/compare` | 3329 | 123b: 7 refaceri de `Pen`; 123c: 22 mărimi scrise ca număr; 123f: 3 `downcast_ref` în `set_data`; 123i: 1 fișier de desen în afara `src/views/`; 123l: 3 funcții ≥ 100 de rânduri; `domain/` și `infra/` goale (123r) | făcut; rămân: 1 desen în afara `src/views/` (123i) |
 | `editing/emmet` | 619 | 123l: 1 funcție ≥ 100 de rânduri; `infra/` gol (123r) | done |
 | `editing/language-levels` | 273 | 123s: vedere fără model (de hotărât); `domain/` și `infra/` goale (123r) | done |
-| `editing/language-servers` | 5778 | 123b: 3 refaceri de `Pen`; 123c: 13 mărimi scrise ca număr; 123g: 10 erori `String`; 123i: 4 întrebări puse discului din crate-ul modulului; 123i: 3 fișiere de desen în afara `src/views/`; 123j: `infra/` ca funcții libere → port; 123l: 5 funcții ≥ 100 de rânduri; 123s: vedere fără model (de hotărât); `domain/` gol (123r) | făcut; rămân: 8 mărimi scrise ca număr (123c) |
+| `editing/language-servers` | 5778 | 123b: 3 refaceri de `Pen`; 123c: 13 mărimi scrise ca număr; 123g: 10 erori `String`; 123i: 4 întrebări puse discului din crate-ul modulului; 123i: 3 fișiere de desen în afara `src/views/`; 123j: `infra/` ca funcții libere → port; 123l: 5 funcții ≥ 100 de rânduri; 123s: vedere fără model (de hotărât); `domain/` gol (123r) | done |
 | `editing/quality` | 1566 | 123g: 4 erori `String`; 123i: 2 întrebări puse discului din crate-ul modulului; 123j: `infra/` ca funcții libere → port; 123l: 1 funcție ≥ 100 de rânduri; `domain/` gol (123r) | done |
-| `editing/refactoring` | 3485 | 123b: 27 refaceri de `Pen`; 123c: 87 mărimi scrise ca număr; 123f: 4 `downcast_ref` în `set_data`; 123i: 1 întrebare pusă discului din crate-ul modulului; 123l: 2 funcții ≥ 100 de rânduri; `domain/` și `infra/` goale (123r) | făcut; rămân: 81 mărimi scrise ca număr (123c), 1 întrebare pusă discului din crate (123i), 1 `Pen` desfăcut (123b) |
+| `editing/refactoring` | 3485 | 123b: 27 refaceri de `Pen`; 123c: 87 mărimi scrise ca număr; 123f: 4 `downcast_ref` în `set_data`; 123i: 1 întrebare pusă discului din crate-ul modulului; 123l: 2 funcții ≥ 100 de rânduri; `domain/` și `infra/` goale (123r) | făcut; rămân: 1 întrebare pusă discului din crate (123i), 1 `Pen` desfăcut (123b) |
 | `frameworks/htmx` | 410 | `domain/` și `infra/` goale (123r) | done |
 | `frameworks/laravel` | 560 | `domain/` și `infra/` goale (123r) | done |
 | `frameworks/react` | 340 | `domain/` și `infra/` goale (123r) | done |
 | `frameworks/symfony` | 2166 | 123g: 4 erori `String`; 123j: `infra/` ca funcții libere → port; `domain/` gol (123r) | done |
 | `frameworks/vue` | 395 | `domain/` și `infra/` goale (123r) | done |
 | `frameworks/yii` | 138 | `domain/` și `infra/` goale (123r) | done |
-| `http/http-client` | 13931 | 123b: 32 refaceri de `Pen`; 123c: 112 mărimi scrise ca număr; 123f: 5 `downcast_ref` în `set_data`; 123g: 19 erori `String`; 123j: reguli pure de mutat în `domain/`; 123l: 9 funcții ≥ 100 de rânduri | făcut; rămân: 117 mărimi scrise ca număr (123c), 1 `Pen` desfăcut (123b) |
-| `insight/canvas` | 2881 | 123b: 6 refaceri de `Pen`; 123c: 29 mărimi scrise ca număr; 123f: 2 `downcast_ref` în `set_data`; 123i: 1 fișier de desen în afara `src/views/`; 123l: 1 funcție ≥ 100 de rânduri | făcut; rămân: 31 mărimi scrise ca număr (123c), 1 desen în afara `src/views/` (123i) |
-| `insight/structure` | 1386 | 123b: 9 refaceri de `Pen`; 123c: 30 mărimi scrise ca număr; 123i: 1 fișier de desen în afara `src/views/`; `domain/` și `infra/` goale (123r) | făcut; rămân: 30 mărimi scrise ca număr (123c), 1 desen în afara `src/views/` (123i), 1 `Pen` desfăcut (123b) |
+| `http/http-client` | 13931 | 123b: 32 refaceri de `Pen`; 123c: 112 mărimi scrise ca număr; 123f: 5 `downcast_ref` în `set_data`; 123g: 19 erori `String`; 123j: reguli pure de mutat în `domain/`; 123l: 9 funcții ≥ 100 de rânduri | făcut; rămân: 1 `Pen` desfăcut (123b) |
+| `insight/canvas` | 2881 | 123b: 6 refaceri de `Pen`; 123c: 29 mărimi scrise ca număr; 123f: 2 `downcast_ref` în `set_data`; 123i: 1 fișier de desen în afara `src/views/`; 123l: 1 funcție ≥ 100 de rânduri | făcut; rămân: 1 desen în afara `src/views/` (123i) |
+| `insight/structure` | 1386 | 123b: 9 refaceri de `Pen`; 123c: 30 mărimi scrise ca număr; 123i: 1 fișier de desen în afara `src/views/`; `domain/` și `infra/` goale (123r) | făcut; rămân: 1 desen în afara `src/views/` (123i), 1 `Pen` desfăcut (123b) |
 | `languages/bash` | 95 | `domain/` și `infra/` goale (123r) | done |
 | `languages/blade` | 312 | `domain/` și `infra/` goale (123r) | done |
 | `languages/cpp` | 141 | `domain/` și `infra/` goale (123r) | done |
@@ -894,31 +901,31 @@ Cifrele sunt numărătorile de azi. „Rânduri” = `src/` al crate-ului modulu
 | `languages/yaml` | 72 | `domain/` și `infra/` goale (123r) | done |
 | `languages/zig` | 78 | `domain/` și `infra/` goale (123r) | done |
 | `project/folder-sizes` | 1455 | 123b: 6 refaceri de `Pen`; 123c: 17 mărimi scrise ca număr; 123l: 1 funcție ≥ 100 de rânduri | done |
-| `project/indexing` | 4448 | 123b: 10 refaceri de `Pen`; 123c: 32 mărimi scrise ca număr; 123i: 3 întrebări puse discului din crate-ul modulului; `infra/` gol (123r) | făcut; rămân: 31 mărimi scrise ca număr (123c) |
-| `project/local-history` | 1871 | 123b: 2 refaceri de `Pen`; 123c: 8 mărimi scrise ca număr; 123f: 2 `downcast_ref` în `set_data`; 123i: 1 întrebare pusă discului din crate-ul modulului | făcut; rămân: 7 mărimi scrise ca număr (123c) |
+| `project/indexing` | 4448 | 123b: 10 refaceri de `Pen`; 123c: 32 mărimi scrise ca număr; 123i: 3 întrebări puse discului din crate-ul modulului; `infra/` gol (123r) | done |
+| `project/local-history` | 1871 | 123b: 2 refaceri de `Pen`; 123c: 8 mărimi scrise ca număr; 123f: 2 `downcast_ref` în `set_data`; 123i: 1 întrebare pusă discului din crate-ul modulului | done |
 | `project/notes` | 3427 | 123c: 3 mărimi scrise ca număr; 123l: 1 funcție ≥ 100 de rânduri | done |
 | `project/path-marks` | 505 | 123j: `infra/` ca funcții libere → port; `domain/` gol (123r) | done |
-| `project/remote-projects` | 16233 | 123b: 77 refaceri de `Pen`; 123c: 257 mărimi scrise ca număr; 123f: 7 `downcast_ref` în `set_data`; 123g: 19 erori `String`; 123i: 4 întrebări puse discului din crate-ul modulului; 123l: 8 funcții ≥ 100 de rânduri | făcut; rămân: 199 mărimi scrise ca număr (123c), 1 `Pen` desfăcut (123b) |
-| `project/switcher` | 866 | 123b: 5 refaceri de `Pen`; 123c: 11 mărimi scrise ca număr; 123s: vedere fără model (de hotărât); `domain/` și `infra/` goale (123r) | făcut; rămân: 11 mărimi scrise ca număr (123c) |
-| `project/tree` | 3703 | 123b: 2 refaceri de `Pen`; 123c: 11 mărimi scrise ca număr; 123f: 2 `downcast_ref` în `set_data`; 123g: 1 eroare `String`; 123i: 3 întrebări puse discului din crate-ul modulului; 123i: 5 fișiere de desen în afara `src/views/`; 123l: 2 funcții ≥ 100 de rânduri; `domain/` și `infra/` goale (123r) | făcut; rămân: 8 mărimi scrise ca număr (123c), 1 întrebare pusă discului din crate (123i) |
+| `project/remote-projects` | 16233 | 123b: 77 refaceri de `Pen`; 123c: 257 mărimi scrise ca număr; 123f: 7 `downcast_ref` în `set_data`; 123g: 19 erori `String`; 123i: 4 întrebări puse discului din crate-ul modulului; 123l: 8 funcții ≥ 100 de rânduri | făcut; rămân: 1 `Pen` desfăcut (123b) |
+| `project/switcher` | 866 | 123b: 5 refaceri de `Pen`; 123c: 11 mărimi scrise ca număr; 123s: vedere fără model (de hotărât); `domain/` și `infra/` goale (123r) | done |
+| `project/tree` | 3703 | 123b: 2 refaceri de `Pen`; 123c: 11 mărimi scrise ca număr; 123f: 2 `downcast_ref` în `set_data`; 123g: 1 eroare `String`; 123i: 3 întrebări puse discului din crate-ul modulului; 123i: 5 fișiere de desen în afara `src/views/`; 123l: 2 funcții ≥ 100 de rânduri; `domain/` și `infra/` goale (123r) | făcut; rămân: 1 întrebare pusă discului din crate (123i) |
 | `system/focus-mode` | 388 | `domain/` și `infra/` goale (123r) | done |
 | `system/keep-awake` | 1630 | 123b: 1 refacere de `Pen`; 123l: 1 funcție ≥ 100 de rânduri; 123s: vedere fără model (de hotărât) | done |
 | `system/log-viewer` | 1786 | 123b: 3 refaceri de `Pen`; 123c: 9 mărimi scrise ca număr; 123g: 4 erori `String`; 123j: `infra/` ca funcții libere → port; 123s: vedere fără model (de hotărât); `domain/` gol (123r) | done |
-| `system/profiler` | 3406 | 123b: 14 refaceri de `Pen`; 123c: 37 mărimi scrise ca număr; 123f: 2 `downcast_ref` în `set_data`; 123g: 13 erori `String`; 123l: 3 funcții ≥ 100 de rânduri | făcut; rămân: 32 mărimi scrise ca număr (123c), 1 eroare `String` în porturi (123g) |
-| `system/relax` | 2222 | 123c: 2 mărimi scrise ca număr; 123f: 2 `downcast_ref` în `set_data`; 123l: 1 funcție ≥ 100 de rânduri; 123s: vedere fără model (de hotărât); `domain/` și `infra/` goale (123r) | făcut; rămân: 12 mărimi scrise ca număr (123c) |
-| `system/running-work` | 834 | 123b: 3 refaceri de `Pen`; 123c: 15 mărimi scrise ca număr; 123i: 1 fișier de desen în afara `src/views/`; 123l: 1 funcție ≥ 100 de rânduri; 123s: vedere fără model (de hotărât); `domain/` și `infra/` goale (123r) | făcut; rămân: 12 mărimi scrise ca număr (123c) |
-| `system/services-panel` | 2212 | 123b: 9 refaceri de `Pen`; 123c: 4 mărimi scrise ca număr; 123f: 7 `downcast_ref` în `set_data`; 123l: 1 funcție ≥ 100 de rânduri; 123s: vedere fără model (de hotărât); `domain/` și `infra/` goale (123r) | făcut; rămân: 6 mărimi scrise ca număr (123c), 1 `Pen` desfăcut (123b) |
+| `system/profiler` | 3406 | 123b: 14 refaceri de `Pen`; 123c: 37 mărimi scrise ca număr; 123f: 2 `downcast_ref` în `set_data`; 123g: 13 erori `String`; 123l: 3 funcții ≥ 100 de rânduri | făcut; rămân: 1 eroare `String` în porturi (123g) |
+| `system/relax` | 2222 | 123c: 2 mărimi scrise ca număr; 123f: 2 `downcast_ref` în `set_data`; 123l: 1 funcție ≥ 100 de rânduri; 123s: vedere fără model (de hotărât); `domain/` și `infra/` goale (123r) | done |
+| `system/running-work` | 834 | 123b: 3 refaceri de `Pen`; 123c: 15 mărimi scrise ca număr; 123i: 1 fișier de desen în afara `src/views/`; 123l: 1 funcție ≥ 100 de rânduri; 123s: vedere fără model (de hotărât); `domain/` și `infra/` goale (123r) | done |
+| `system/services-panel` | 2212 | 123b: 9 refaceri de `Pen`; 123c: 4 mărimi scrise ca număr; 123f: 7 `downcast_ref` în `set_data`; 123l: 1 funcție ≥ 100 de rânduri; 123s: vedere fără model (de hotărât); `domain/` și `infra/` goale (123r) | făcut; rămân: 1 `Pen` desfăcut (123b) |
 | `system/sleep-timer` | 355 | `domain/` și `infra/` goale (123r) | done |
-| `system/task-manager` | 9204 | 123b: 39 refaceri de `Pen`; 123c: 185 mărimi scrise ca număr; 123f: 3 `downcast_ref` în `set_data`; 123l: 6 funcții ≥ 100 de rânduri; `infra/` gol (123r) | făcut; rămân: 162 mărimi scrise ca număr (123c), 1 `Pen` desfăcut (123b) |
+| `system/task-manager` | 9204 | 123b: 39 refaceri de `Pen`; 123c: 185 mărimi scrise ca număr; 123f: 3 `downcast_ref` în `set_data`; 123l: 6 funcții ≥ 100 de rânduri; `infra/` gol (123r) | făcut; rămân: 1 `Pen` desfăcut (123b) |
 | `system/updates` | 1560 | 123b: 2 refaceri de `Pen`; 123c: 4 mărimi scrise ca număr; 123g: 4 erori `String`; 123s: vedere fără model (de hotărât); `domain/` și `infra/` goale (123r) | done |
 | `system/web-browsers` | 370 | 123g: 6 erori `String` | done |
 | `terminal/panel` | 4097 | 123b: 1 refacere de `Pen`; 123c: 3 mărimi scrise ca număr; 123f: 2 `downcast_ref` în `set_data`; 123i: 1 întrebare pusă discului din crate-ul modulului; 123i: 4 fișiere de desen în afara `src/views/`; 123l: 4 funcții ≥ 100 de rânduri; 123s: vedere fără model (de hotărât); `domain/` gol (123r) | făcut; rămân: 1 întrebare pusă discului din crate (123i) |
-| `vcs/git` | 18217 | 123b: 77 refaceri de `Pen`; 123c: 201 mărimi scrise ca număr; 123f: 16 `downcast_ref` în `set_data`; 123i: 2 întrebări puse discului din crate-ul modulului; 123j: reguli pure de mutat în `domain/`; 123l: 12 funcții ≥ 100 de rânduri | făcut; rămân: 163 mărimi scrise ca număr (123c), 5 `Pen` desfăcut (123b) |
+| `vcs/git` | 18217 | 123b: 77 refaceri de `Pen`; 123c: 201 mărimi scrise ca număr; 123f: 16 `downcast_ref` în `set_data`; 123i: 2 întrebări puse discului din crate-ul modulului; 123j: reguli pure de mutat în `domain/`; 123l: 12 funcții ≥ 100 de rânduri | făcut; rămân: 5 `Pen` desfăcut (123b) |
 | `viewers/binary-files` | 235 | 123b: 1 refacere de `Pen`; 123c: 2 mărimi scrise ca număr; 123s: vedere fără model (de hotărât); `domain/` și `infra/` goale (123r) | done |
-| `viewers/charts` | 2181 | 123b: 6 refaceri de `Pen`; 123c: 19 mărimi scrise ca număr; 123g: 6 erori `String`; 123l: 2 funcții ≥ 100 de rânduri | făcut; rămân: 17 mărimi scrise ca număr (123c) |
+| `viewers/charts` | 2181 | 123b: 6 refaceri de `Pen`; 123c: 19 mărimi scrise ca număr; 123g: 6 erori `String`; 123l: 2 funcții ≥ 100 de rânduri | done |
 | `viewers/html-preview` | 952 | 123s: vedere fără model (de hotărât); `infra/` gol (123r) | done |
-| `viewers/image` | 1093 | 123b: 1 refacere de `Pen`; 123c: 7 mărimi scrise ca număr; 123g: 1 eroare `String`; 123i: 4 fișiere de desen în afara `src/views/`; `domain/` gol (123r) | făcut; rămân: 11 mărimi scrise ca număr (123c), 1 desen în afara `src/views/` (123i) |
-| `viewers/markdown` | 13370 | 123b: 1 refacere de `Pen`; 123c: 68 mărimi scrise ca număr; 123g: 1 eroare `String`; 123i: 1 întrebare pusă discului din crate-ul modulului; 123i: 5 fișiere de desen în afara `src/views/`; 123j: reguli pure de mutat în `domain/`; 123j: `infra/` ca funcții libere → port; 123l: 21 funcții ≥ 100 de rânduri | făcut; rămân: 108 mărimi scrise ca număr (123c), 1 funcție lungă (123l), 1 desen în afara `src/views/` (123i) |
+| `viewers/image` | 1093 | 123b: 1 refacere de `Pen`; 123c: 7 mărimi scrise ca număr; 123g: 1 eroare `String`; 123i: 4 fișiere de desen în afara `src/views/`; `domain/` gol (123r) | făcut; rămân: 1 desen în afara `src/views/` (123i) |
+| `viewers/markdown` | 13370 | 123b: 1 refacere de `Pen`; 123c: 68 mărimi scrise ca număr; 123g: 1 eroare `String`; 123i: 1 întrebare pusă discului din crate-ul modulului; 123i: 5 fișiere de desen în afara `src/views/`; 123j: reguli pure de mutat în `domain/`; 123j: `infra/` ca funcții libere → port; 123l: 21 funcții ≥ 100 de rânduri | făcut; rămân: 1 funcție lungă (123l), 1 desen în afara `src/views/` (123i) |
 | `web/web-engine-install` | 630 | `domain/` și `infra/` goale (123r) | done |
 
 ## Ce nu propunem
@@ -949,8 +956,11 @@ Cifrele sunt numărătorile de azi. „Rânduri” = `src/` al crate-ului modulu
 ## De hotărât pe drum
 
 - crate-urile goale (123r): **hotărât**, rămân (aceeași anatomie din prima zi);
-- cele 14 module cu vederi fără model (D7): **încă de hotărât** de utilizator (excepție
-  scrisă sau model); nimic schimbat până atunci;
+- cele 14 module cu vederi fără model (D7): **hotărât**, excepție scrisă în
+  `.claude/rules/code.md` — verificat fiecare: 8 nu așteaptă nimic; la 5, ce rulează pe un
+  worker e al unui serviciu, al unei comenzi sau al unui bloc de setări (`keep-awake`,
+  `updates`, `extractors`, `language-servers`, `log-viewer` cu fluxul lui); terminalul își
+  conduce sesiunea vie la fiecare tastă, iar pornirea ei e un singur `Pending`;
 - limita pe funcție: **hotărât**, 80 de rânduri (`.claude/rules/code.md`, păzită de
   `long-functions`);
 - 123p: **făcut** după `cargo build --timings` (`refactor` desprins; `code-intelligence` lăsat, cu motivul).
@@ -964,7 +974,7 @@ Pașii 123a–123s, fiecare cu secțiunea lui de mai sus și cu ce s-a schimbat,
 |---|---|---|
 | `long-functions` (peste 80 de rânduri) | 474 | 23 (date, nu logică) |
 | `pen-destructured` | ~230 | 22 |
-| `literal-sizes` | 3862 | 2484 |
+| `literal-sizes` | 3862 | 0 |
 | `same-type-tuples` (`bool` / `&str`, cum numără acum) | 28 | 0 |
 | `string-errors-in-ports` (`Result<_, String>`, cum numără acum) | 41 de fișiere | 20 de fișiere, 39 (cu motiv) |
 | `data-downcasts` (lanțuri, cum numără acum) | 22 | 0 |
@@ -981,7 +991,6 @@ nu e măsurat ca timp de cadru sau memorie înainte și după: e pasul unui plan
 
 ## Lăsat
 
-- **123c:** cele 2484 de mărimi scrise ca număr se numesc modul cu modul, după rolul lor;
 - **123d:** cele patru funcții vechi de buton (pot muta pixeli; fără comparațiile de
   instantanee nu se poate dovedi egalitatea);
 - **123f:** metodele cu nume pe `Viewer` (un al doilea fel de a face același lucru);
@@ -991,4 +1000,4 @@ nu e măsurat ca timp de cadru sau memorie înainte și după: e pasul unui plan
 - **123m:** miezul lui `Workbench` și metodele care ating mai multe părți;
 - **123n, 123o, 123q:** cântărite și lăsate, cu motivul;
 - **123p:** `code-intelligence` (desprinderea lui cere împărțirea crate-ului întreg);
-- **D7:** cele 14 module cu vederi fără model, de hotărât.
+- **D7:** hotărât (excepția scrisă în reguli, după ce s-a verificat fiecare din cele 14).

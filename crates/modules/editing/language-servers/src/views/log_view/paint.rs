@@ -4,6 +4,10 @@ use super::*;
 use ui_components::ds::Pen;
 use ui_components::ds::space;
 
+/// A log line's row and the room around the lines (logical pixels).
+const ROW_H: f32 = 20.0;
+const PAD: f32 = 10.0;
+
 impl LogView {
     /// Draws the view (its [`Viewer::paint`]).
     pub(super) fn paint_view(&mut self, ctx: ViewerPaint<'_>) {
@@ -21,8 +25,8 @@ impl LogView {
             );
             return;
         };
-        let row_h = px(20.0);
-        let pad = px(10.0);
+        let row_h = px(ROW_H);
+        let pad = px(PAD);
         // Only the rows in view are copied out of the log (up to 2000 lines, each frame).
         let (lines, len, generation) = status.log_window(|len| {
             self.max_scroll = (len as f32 * row_h + 2.0 * pad - b.size.height).max(0.0);

@@ -27,6 +27,24 @@ use crate::views::parts::{Tune, Tuned};
 const ROW_H: f32 = 34.0;
 /// The room between the columns' line and the first row (logical pixels).
 const TABLE_TOP: f32 = 6.0;
+use crate::views::dialog_field::{DIALOG_PAD, DIALOG_STEP, DIALOG_TOP, NOTE_H};
+
+/// The remote's row (logical pixels): its height, its label's column, its field, the room it
+/// takes.
+const REMOTE_ROW_H: f32 = 32.0;
+const REMOTE_LABEL_W: f32 = 130.0;
+const REMOTE_FIELD_W: f32 = 150.0;
+const REMOTE_ROOM: f32 = 44.0;
+/// The branches' table (logical pixels): its headings' line, a name's field inset in its cell
+/// and below its row's top, a tick's column.
+const HEADINGS_H: f32 = 24.0;
+const NAME_FIELD_INSET: f32 = 6.0;
+const NAME_FIELD_TOP: f32 = 3.0;
+const TICK_W: f32 = 52.0;
+/// An option's checkbox row (logical pixels), its label after it.
+const BOX_ROW_H: f32 = 28.0;
+const BOX_GAP: f32 = 6.0;
+
 pub(super) const ROWS_SHOWN: usize = 7;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -216,10 +234,11 @@ impl PushDialog {
             &t("git.push_to_repository"),
             left,
             y,
-            px(32.0),
+            px(REMOTE_ROW_H),
             p.text,
         );
-        let field = Rect::new((left + px(130.0), y), (px(150.0), px(32.0)));
+        let field =
+            Rect::new((left + px(REMOTE_LABEL_W), y), (px(REMOTE_FIELD_W), px(REMOTE_ROW_H)));
         let spec = ds::DropdownSpec {
             value: form.remote_name(),
             open: self.picker.is_open(),
@@ -237,9 +256,9 @@ impl PushDialog {
         let shaped = pen.text.shape_line(&shown, &small);
         draw_text(
             pen.layer,
-            (&shaped, (url_x, ds::optical_baseline(y, px(32.0), &small)), p.text_muted),
+            (&shaped, (url_x, ds::optical_baseline(y, px(REMOTE_ROW_H), &small)), p.text_muted),
         );
-        y + px(44.0)
+        y + px(REMOTE_ROOM)
     }
 
     /// The branches' table from `y`: its heads, a line, then the rows in view (a tick, the
@@ -267,10 +286,10 @@ impl PushDialog {
             let shaped = pen.text.shape_line(head, &small);
             draw_text(
                 pen.layer,
-                (&shaped, (*x, ds::optical_baseline(y, px(24.0), &small)), p.text_muted),
+                (&shaped, (*x, ds::optical_baseline(y, px(HEADINGS_H), &small)), p.text_muted),
             );
         }
-        y += px(24.0);
+        y += px(HEADINGS_H);
         ds::Divider::across((left, left + width), y).paint((&mut *pen.layer, ds));
         // The rows a little below the line (a field never touches it).
         y += px(TABLE_TOP);
@@ -287,13 +306,17 @@ impl PushDialog {
             let state = |on: bool| if on { Check::On } else { Check::Off };
             ds::checkbox(&mut pen.lend(), (left + px(space::XS), mid), (state(line.push), true));
             self.hits.push((Rect::new((left, row_y), (push_w, self.row_h)), Hit::Push(i)));
-            let shown = ds::ellipsize(pen.text, (&line.local, &font), name_w - px(6.0));
+            let shown =
+                ds::ellipsize(pen.text, (&line.local, &font), name_w - px(NAME_FIELD_INSET));
             let shaped = pen.text.shape_line(&shown, &font);
             draw_text(
                 pen.layer,
                 (&shaped, (local_x, ds::optical_baseline(row_y, self.row_h, &font)), p.text),
             );
-            let field = Rect::new((name_x, row_y + px(3.0)), (name_w, self.row_h - px(6.0)));
+            let field = Rect::new(
+                (name_x, row_y + px(NAME_FIELD_TOP)),
+                (name_w, self.row_h - px(NAME_FIELD_TOP * 2.0)),
+            );
             let invalid = line.push
                 && version_control::check_ref_name(line.remote_name.text().trim()).is_err();
             let active = focused && self.typing == Some(i);
@@ -332,14 +355,18 @@ impl PushDialog {
             (t("git.push_force"), if form.force { Check::On } else { Check::Off }, Hit::Force),
         ];
         for (name, state, hit) in boxes {
-            let r = ds::checkbox(&mut pen.lend(), (x, y + px(14.0)), (state, true));
+            let r = ds::checkbox(&mut pen.lend(), (x, y + px(BOX_ROW_H / 2.0)), (state, true));
             let shaped = pen.text.shape_line(&name, &font);
-            let end = r.max_x() + px(6.0) + shaped.width;
+            let end = r.max_x() + px(BOX_GAP) + shaped.width;
             draw_text(
                 pen.layer,
-                (&shaped, (r.max_x() + px(6.0), ds::optical_baseline(y, px(28.0), &font)), p.text),
+                (
+                    &shaped,
+                    (r.max_x() + px(BOX_GAP), ds::optical_baseline(y, px(BOX_ROW_H), &font)),
+                    p.text,
+                ),
             );
-            self.hits.push((Rect::new((x, y), (end - x, px(28.0))), hit));
+            self.hits.push((Rect::new((x, y), (end - x, px(BOX_ROW_H))), hit));
             x = end + px(space::XL);
         }
     }
@@ -348,14 +375,14 @@ impl PushDialog {
         let Pen { layer, text, icons, ds } = pen.lend();
         let p = ds.palette;
         let px = |v: f32| ds.px(v);
-        let pad = px(20.0);
+        let pad = px(DIALOG_PAD);
         let (left, right) = (b.min_x() + pad, b.max_x() - pad);
         self.row_h = px(ROW_H);
         self.hits.clear();
         let Some(mut form) = self.form.take() else { return };
         // The remote and where it leads.
         let small = ds.ui_font(type_scale::SECONDARY);
-        let mut y = b.min_y() + px(10.0);
+        let mut y = b.min_y() + px(DIALOG_TOP);
         y = self.paint_remote_row(&mut Pen { layer, text, icons, ds }, &form, ((left, right), y));
         // The table: a tick, the local branch, its name there, a tick.
         let width = right - left;
@@ -369,7 +396,7 @@ impl PushDialog {
         // The boxes under the table.
         let force_warning = form.force;
         self.paint_boxes(&mut Pen { layer, text, icons, ds }, &form, (left, y));
-        y += px(30.0);
+        y += px(DIALOG_STEP);
         // What stands in the way, or what a force push means.
         let problem = form.problem();
         let remote = form.remote_name().to_owned();
@@ -383,7 +410,7 @@ impl PushDialog {
         if let Some((note, color)) = note {
             let shown = ds::ellipsize(text, (&note, &small), width);
             let shaped = text.shape_line(&shown, &small);
-            draw_text(layer, (&shaped, (left, ds::optical_baseline(y, px(20.0), &small)), color));
+            draw_text(layer, (&shaped, (left, ds::optical_baseline(y, px(NOTE_H), &small)), color));
         }
         self.form = Some(form);
     }
@@ -559,7 +586,7 @@ impl PushColumns {
     /// The columns fitted to the width.
     fn new(ds: &Ctx<'_>, (left, right): (f32, f32)) -> Self {
         let px = |v: f32| ds.px(v);
-        let (push_w, track_w) = (px(52.0), px(52.0));
+        let (push_w, track_w) = (px(TICK_W), px(TICK_W));
         let name_w = ((right - left - push_w - track_w) / 2.0 - px(space::SM)).floor();
         let local_x = left + push_w;
         let name_x = local_x + name_w + px(space::SM);

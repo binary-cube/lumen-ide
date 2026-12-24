@@ -18,6 +18,15 @@ const WIDTH: f32 = 44.0;
 
 /// A button's corners (logical pixels).
 const CORNER: f32 = 8.0;
+/// The tool strip (logical pixels): between buttons, its inset, what else its buttons take; a
+/// button's dot badge (its ring, nudged into the corner); a hovered button's outline taken
+/// opaque, then mixed by its own alpha.
+const BUTTON_GAP: f32 = 6.0;
+const STRIP_INSET: f32 = 10.0;
+const STRIP_EXTRA: f32 = 16.0;
+const BADGE_RING: f32 = 2.0;
+const BADGE_NUDGE: f32 = 1.0;
+const OPAQUE: f32 = 1.0;
 
 /// The strip's appearance; built from the theme or given individually.
 #[derive(Debug, Clone, PartialEq)]
@@ -127,14 +136,14 @@ impl ToolStrip {
         let st = &self.style;
         let size = px(st.button_size);
         let icon = px(st.icon_size);
-        let gap = px(6.0);
+        let gap = px(BUTTON_GAP);
         let x = (b.min_x() + (b.size.width - size) / 2.0).round();
         let layer = scene.push_layer(Some(b));
 
         let (place, lines) = self.place_buttons(buttons, (x, size, gap));
         if !lines.is_empty() {
             let ctx = crate::ds::Ctx::new(palette, self.scale);
-            let (x0, x1) = (b.min_x() + px(10.0), b.max_x() - px(10.0));
+            let (x0, x1) = (b.min_x() + px(STRIP_INSET), b.max_x() - px(STRIP_INSET));
             for line in lines {
                 crate::ds::Divider::across((x0, x1), line)
                     .fade(crate::ds::Fade::BothEnds)
@@ -189,8 +198,8 @@ impl ToolStrip {
         let breaks =
             |side: &[&ToolButton]| side.windows(2).filter(|w| w[0].group != w[1].group).count();
         let count = (top.len() + bottom.len()) as f32;
-        let plain = px(16.0) + count * size + (count - 2.0).max(0.0) * gap;
-        let room = px(10.0);
+        let plain = px(STRIP_EXTRA) + count * size + (count - 2.0).max(0.0) * gap;
+        let room = px(STRIP_INSET);
         let room_all = (breaks(&top) + breaks(&bottom)) as f32 * room;
         let lined = plain + room_all <= b.size.height;
         let mut lines = Vec::new();
@@ -234,16 +243,16 @@ impl ToolStrip {
         // At the icon's top right corner, cut out of what's behind it there: the lit
         // button's own color, the hover's tint over the strip, else the strip.
         // Inside the button, ring and all (nothing of it over the strip beside).
-        let (d, ring) = (px(crate::ds::DOT_BADGE), px(2.0).max(1.0));
+        let (d, ring) = (px(crate::ds::DOT_BADGE), px(BADGE_RING).max(1.0));
         let corner = Point::new(
-            (r.max_x() - px(1.0)).min(rect.max_x() - ring - d / 2.0),
-            (r.min_y() + px(1.0)).max(rect.min_y() + ring + d / 2.0),
+            (r.max_x() - px(BADGE_NUDGE)).min(rect.max_x() - ring - d / 2.0),
+            (r.min_y() + px(BADGE_NUDGE)).max(rect.min_y() + ring + d / 2.0),
         );
         let strip = palette.window_background;
         let outline = if button.active {
             lit
         } else if self.hover == Some(button.id) {
-            strip.mix(st.hover.with_alpha(1.0), st.hover.a)
+            strip.mix(st.hover.with_alpha(OPAQUE), st.hover.a)
         } else {
             strip
         };

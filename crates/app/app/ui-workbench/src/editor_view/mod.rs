@@ -75,6 +75,14 @@ const LONG_LINE: usize = 16 * 1024;
 /// A byte's face: plain, or these bits.
 const BOLD: u8 = 1;
 const ITALIC: u8 = 2;
+/// The badge over a link under ⌘ (logical pixels): the room it takes besides its text, its
+/// height, the room it keeps from the editor's right, its text's start; its border (of the
+/// accent).
+const BADGE_ROOM: f32 = 20.0;
+const BADGE_H: f32 = 26.0;
+const BADGE_MARGIN: f32 = 6.0;
+const BADGE_TEXT_X: f32 = 10.0;
+const BADGE_EDGE: f32 = 0.45;
 
 /// What the strip's mark lines were computed for: the document version, the lists'
 /// generation ([`Decorations::marks_generation`]) and, per list, its length and its first
@@ -514,9 +522,9 @@ impl EditorView {
         let px = |v: f32| (v * s).round();
         let style = palette.key_hints(s);
         let width = ui_kit::key_hints_width(text, &[(&[key], label)], &style);
-        let (w, h) = (width + px(20.0), px(26.0));
+        let (w, h) = (width + px(BADGE_ROOM), px(BADGE_H));
         let b = self.bounds;
-        let x = link.min_x().min(b.max_x() - w - px(6.0)).max(b.min_x() + px(space::XS));
+        let x = link.min_x().min(b.max_x() - w - px(BADGE_MARGIN)).max(b.min_x() + px(space::XS));
         // Above the word; if it doesn't fit (first line), below.
         let mut y = link.min_y() - h - px(space::XS);
         if y < b.min_y() {
@@ -529,9 +537,10 @@ impl EditorView {
         layer.quad(
             Quad::filled(badge, palette.popup_background)
                 .rounded(h / 2.0)
-                .bordered(s.round().max(1.0), palette.accent.with_alpha(0.45)),
+                .bordered(s.round().max(1.0), palette.accent.with_alpha(BADGE_EDGE)),
         );
-        let row = Rect::new((badge.min_x() + px(10.0), badge.min_y()), (badge.size.width, h));
+        let row =
+            Rect::new((badge.min_x() + px(BADGE_TEXT_X), badge.min_y()), (badge.size.width, h));
         let style = ui_kit::KeyHintsStyle { text: palette.accent, ..style };
         ui_kit::paint_key_hints((layer, text), (&[(&[key], label)], row, &style));
     }

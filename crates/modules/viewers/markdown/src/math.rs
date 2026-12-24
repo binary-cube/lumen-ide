@@ -19,6 +19,9 @@ use text_layout::{Font, FontFamily, TextSystem};
 
 use crate::mermaid::scene::{self, Anchor, Line, Prim, Scene, Seg, Text};
 
+/// A formula's ink, whole (its coverage is in the mask).
+const OPAQUE: f32 = 1.0;
+
 /// The math font (STIX Two Math 2.13, SIL Open Font License 1.1: `data/STIXTwoMath-OFL.txt`),
 /// compressed (xz).
 const FONT: &[u8] = include_bytes!("../data/STIXTwoMath-Regular.otf.xz");
@@ -103,7 +106,7 @@ fn masks(
         }
         let Some((cut, place)) = cut_to_ink(&alpha, (w, h)) else { continue };
         let (cw, ch) = (place.size.width as u32, place.size.height as u32);
-        out.push((ImageData::mask((cw, ch), cut, color.with_alpha(1.0)), place));
+        out.push((ImageData::mask((cw, ch), cut, color.with_alpha(OPAQUE)), place));
     }
     out
 }

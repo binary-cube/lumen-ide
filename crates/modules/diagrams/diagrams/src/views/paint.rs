@@ -6,6 +6,18 @@ use ui_components::diagram::{self, CardLook, EdgeStyle, Head, Header, Row};
 use ui_components::ds::space;
 use ui_components::ds::type_scale;
 
+/// The toolbar's sizes (logical pixels): its sides' room, a button's lead before its place and
+/// the room after it; the legend kept this far from the buttons, each relation's sample and
+/// the room before the next.
+const BAR_PAD: f32 = 20.0;
+const BUTTON_LEAD: f32 = 6.0;
+const BUTTON_GAP: f32 = 10.0;
+const LEGEND_CLEARANCE: f32 = 160.0;
+const SAMPLE_W: f32 = 26.0;
+const LEGEND_GAP: f32 = 18.0;
+/// A field's row, quieter than a method's (of the text's color).
+const FIELD_INK: f32 = 0.8;
+
 impl DiagramView {
     pub(crate) fn paint_toolbar(
         &mut self,
@@ -21,12 +33,12 @@ impl DiagramView {
         let layer = scene.push_layer(Some(b));
         let bar = diagram::toolbar((layer, ds), b, TOOLBAR_H);
         let mid = bar.min_y() + bar.size.height / 2.0;
-        let mut x = bar.min_x() + px(20.0);
+        let mut x = bar.min_x() + px(BAR_PAD);
         if !self.history().is_empty() {
-            let r = ds::square_button(ds, (x - px(6.0), mid), ds::button_size::LARGE);
+            let r = ds::square_button(ds, (x - px(BUTTON_LEAD), mid), ds::button_size::LARGE);
             diagram::back_button(Pen { layer, text, icons, ds }, r, self.hover == Some(Hit::Back));
             self.hits.push((r, Hit::Back));
-            x = r.max_x() + px(10.0);
+            x = r.max_x() + px(BUTTON_GAP);
         }
         x = diagram::toolbar_title(
             &mut Pen { layer, text, icons, ds },
@@ -43,7 +55,7 @@ impl DiagramView {
 
         // The legend, on the right.
         let small = ds.ui_font(type_scale::LABEL);
-        let mut right = bar.max_x() - px(20.0);
+        let mut right = bar.max_x() - px(BAR_PAD);
         let items = [
             (t("diagram.extends"), Relation::Extends),
             (t("diagram.implements"), Relation::Implements),
@@ -53,7 +65,7 @@ impl DiagramView {
         for (label, relation) in items.iter().rev() {
             let shaped = text.shape_line(label, &small);
             right -= shaped.width;
-            if right < x + px(160.0) {
+            if right < x + px(LEGEND_CLEARANCE) {
                 break;
             }
             draw_text(
@@ -65,9 +77,9 @@ impl DiagramView {
                 ),
             );
             let x1 = right - px(space::SM);
-            let x0 = x1 - px(26.0);
+            let x0 = x1 - px(SAMPLE_W);
             diagram::legend_sample((layer, ds), ((x0, x1), mid), edge_style(*relation, p));
-            right = x0 - px(18.0);
+            right = x0 - px(LEGEND_GAP);
         }
     }
 
@@ -181,7 +193,7 @@ impl DiagramView {
             };
             let color = match member.kind {
                 SymbolKind::Method => p.text,
-                _ => p.text.with_alpha(0.8),
+                _ => p.text.with_alpha(FIELD_INK),
             };
             let row = Row {
                 mark: visibility_mark(member.visibility),

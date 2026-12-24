@@ -16,6 +16,18 @@ use crate::Painter;
 
 /// The cyan the loading bar's glow leans to from the accent.
 const GLOW: Rgba = Rgba::rgb(0x22d3ee);
+/// The splash's card (logical pixels): its inset, the room it keeps from the window's edges,
+/// its least width; the name's wordmark (its size, its letters' tracking); the status line's
+/// font and its ink (of white); the progress track (its height, above the bottom).
+const SPLASH_PAD: f32 = 30.0;
+const VIEW_MARGIN: f32 = 48.0;
+const CARD_MIN_W: f32 = 200.0;
+const WORDMARK_SIZE: f32 = 40.0;
+const WORDMARK_TRACKING: f32 = 12.0;
+const STATUS_FONT: f32 = 13.0;
+const STATUS_INK: f32 = 0.70;
+const TRACK_H: f32 = 3.0;
+const TRACK_BOTTOM: f32 = 10.0;
 
 #[derive(Debug, Default)]
 pub struct Splash;
@@ -61,8 +73,8 @@ impl Splash {
             Painter { text, scene, palette, icons },
         );
         let layer = scene.push_layer(Some(bounds));
-        let pad = px(30.0);
-        let small = Font::new(palette.ui_font.clone(), px(13.0));
+        let pad = px(SPLASH_PAD);
+        let small = Font::new(palette.ui_font.clone(), px(STATUS_FONT));
         let chip_h = chip.size.height;
         let radius = px(Self::RADIUS);
 
@@ -76,16 +88,16 @@ impl Splash {
                     (card.max_x() - pad - shaped.width).round(),
                     (chip.min_y() + (chip_h + small.size * 0.72) / 2.0).round(),
                 ),
-                fade(Rgba::WHITE.with_alpha(0.70)),
+                fade(Rgba::WHITE.with_alpha(STATUS_INK)),
             ),
         );
 
         // Indeterminate progress bar on the card's bottom edge: a bright segment
         // that travels from left to right.
-        let track_h = px(3.0);
+        let track_h = px(TRACK_H);
         let inset = radius;
         let track = Rect::new(
-            (card.min_x() + inset, card.max_y() - track_h - px(10.0)),
+            (card.min_x() + inset, card.max_y() - track_h - px(TRACK_BOTTOM)),
             (card.size.width - 2.0 * inset, track_h),
         );
         // The piece glides across once every 1/0.7 s, a share of the track wide.
@@ -113,8 +125,8 @@ impl Splash {
         let layer = scene.push_layer(Some(bounds));
         // The card: the illustration's proportions (≈ 2.5 : 1), as large as fits.
         let aspect = art.map_or(Self::ASPECT, |a| a.width as f32 / a.height.max(1) as f32);
-        let card_w = px(Self::WIDTH).min(bounds.size.width - px(48.0)).max(px(200.0));
-        let card_h = (card_w / aspect).min(bounds.size.height - px(48.0)).round();
+        let card_w = px(Self::WIDTH).min(bounds.size.width - px(VIEW_MARGIN)).max(px(CARD_MIN_W));
+        let card_h = (card_w / aspect).min(bounds.size.height - px(VIEW_MARGIN)).round();
         let card = Rect::new(
             (
                 (bounds.min_x() + (bounds.size.width - card_w) / 2.0).round(),
@@ -137,12 +149,12 @@ impl Splash {
         // (The bottom gradient, for text readability, is already in the illustration.)
         // The app's name (`brand.toml`): capitals, large, widely letter-spaced, white;
         // below it, the version.
-        let pad = px(30.0);
-        let baseline = card.max_y() - pad - px(40.0);
+        let pad = px(SPLASH_PAD);
+        let baseline = card.max_y() - pad - px(WORDMARK_SIZE);
         let mark = crate::ds::Wordmark {
             family: &palette.ui_font,
-            size: px(40.0),
-            tracking: px(12.0),
+            size: px(WORDMARK_SIZE),
+            tracking: px(WORDMARK_TRACKING),
             accent: palette.accent,
             opacity,
         };

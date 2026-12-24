@@ -66,6 +66,8 @@ const NAV_GROUP_GAP: f32 = 8.0;
 pub const NAV_TABS_BELOW: f32 = 760.0;
 /// A section's row in the side navigation (logical pixels).
 const NAV_ROW: f32 = 28.0;
+/// A status line's icon (logical pixels).
+const STATUS_ICON: f32 = 15.0;
 
 /// A modal's configuration.
 #[derive(Debug, Clone, Copy)]
@@ -149,7 +151,7 @@ fn status_line(
     let StatusLine { area, mid, icon, color } = at;
     let mut x = area.min_x();
     if let Some(id) = icon.and_then(|name| icons.id(name)) {
-        let s = ctx.px(15.0);
+        let s = ctx.px(STATUS_ICON);
         draw_icon(
             (pen.layer, icons),
             (id, Rect::new((x, (mid - s / 2.0).round()), (s, s)), ctx.fade(color)),

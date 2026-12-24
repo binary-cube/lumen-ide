@@ -17,6 +17,8 @@ pub(super) const FILE_DETAILS: &str = "status.file_details";
 pub(super) const RESOURCES: &str = "status.resources";
 /// The items with a window of their own.
 const POPOVER_ITEMS: [&str; 2] = [FILE_DETAILS, RESOURCES];
+/// The padlock of a file that can't be written (of the muted color).
+const PADLOCK_INK: f32 = 0.35;
 
 /// The prefix of the `…` list's rows for the items with a window (they aren't commands:
 /// chosen, the window opens over the `…`).
@@ -290,7 +292,7 @@ impl Workbench {
                     .clickable(toggle.0)
             }
             None => StatusItem::named(&self.look.icons, "lock-open", String::new())
-                .colored(self.palette.text_muted.with_alpha(0.35))
+                .colored(self.palette.text_muted.with_alpha(PADLOCK_INK))
                 .with_tooltip(crate::commands::label(toggle)),
         }
     }

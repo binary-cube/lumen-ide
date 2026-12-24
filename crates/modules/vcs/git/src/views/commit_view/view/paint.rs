@@ -6,6 +6,13 @@ use ui_components::ds::ScenePen;
 use ui_components::ds::space;
 use ui_components::ds::type_scale;
 
+/// The commit view (logical pixels): the strip of its splitters, its room on both sides
+/// together, its body below its top, the docked part's gap.
+const STRIP_H: f32 = 24.0;
+const MARGINS: f32 = 32.0;
+const BODY_TOP: f32 = 40.0;
+const DOCK_GAP: f32 = 12.0;
+
 impl CommitView {
     /// Draws the view (its [`Viewer::paint`]).
     pub(super) fn paint_view(&mut self, ctx: ViewerPaint<'_>) {
@@ -22,12 +29,12 @@ impl CommitView {
         let card = Quad::filled(b, p.editor_background).rounded(px(radius::CARD));
         ctx.scene.push_layer(Some(b)).quad(card);
         self.opening.set_waker(&ctx.waker);
-        let (style, strip) = (SplitterStyle::from_palette(ctx.palette), px(24.0));
+        let (style, strip) = (SplitterStyle::from_palette(ctx.palette), px(STRIP_H));
         // Docked: the places on the left, the screen in the rest.
         let pen = &mut ScenePen { scene: ctx.scene, text: ctx.text, icons: ctx.icons, ds: &ds };
         let b = self.docked_bounds(pen, (b, style.clone()));
         let layer = ctx.scene.push_layer(Some(b));
-        let width = b.size.width - px(32.0);
+        let width = b.size.width - px(MARGINS);
         let x0 = b.min_x() + px(space::LG);
         let top = b.min_y() + px(space::MD);
         let page = Page { x0, width, small: ds.ui_font(type_scale::SECONDARY) };
@@ -36,7 +43,7 @@ impl CommitView {
             &page,
             top,
         );
-        let body_top = top + px(40.0);
+        let body_top = top + px(BODY_TOP);
         let bottom = b.max_y() - px(space::MD);
         let area = Rect::new((x0, body_top), (width, (bottom - body_top).max(0.0)));
         let [lists, sections, footer, _] = &mut self.dividers.0;
@@ -92,7 +99,7 @@ impl CommitView {
                 (b.min_x() + px(space::SM), b.min_y() + px(space::SM)),
                 (b.size.width - px(space::SM), b.size.height - px(space::LG)),
             );
-            let (side, rest) = self.dividers.0[3].split(inner, px(12.0), (style, pen.ds.scale));
+            let (side, rest) = self.dividers.0[3].split(inner, px(DOCK_GAP), (style, pen.ds.scale));
             self.paint_places(pen, side);
             Rect::new(
                 (rest.min_x() - px(space::SM), b.min_y()),
