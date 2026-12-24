@@ -170,6 +170,13 @@ mărime. Celula: cele trei rulări, în ordine.
 | 124f | primul cadru = editorul gata (5 porniri) | 396 / 332 / 302 / 304 / 286 ms | 393 / 349 / 346 / 299 / 297 ms | la fel (prima pornire mai lentă în amândouă) |
 | 124h | binarul de release | 104,63 MB | 104,78 MB | la fel (+0,15 %) |
 | 124h | build-ul de release, de la zero | 779 s | 639 s | nu se compară: „înainte” a construit și dependențele, „după” le-a găsit compilate |
+| 124h | build de dev al aplicației, de la zero | 227 s | 446 s | nu se compară: o singură rulare pe fiecare, cu încărcarea între 29 și 54 |
+| 124h | recompilare după o schimbare în `kernel` (crate-uri refăcute, timp) | 185 · 22 / 29 s | 200 · 29 / 31 s | la fel (cu 15 crate-uri în plus, din planul 123) |
+| 124h | după o schimbare în `ui-components` | 49 · 16 / 22 s | 49 · 16 / 16 s | la fel |
+| 124h | după o schimbare în `workbench-model` | 74 · 34 / 35 s | 74 · 25 / 24 s | la fel (diferența de timp e din încărcare) |
+| 124h | **după o schimbare într-un algoritm de refactorizare** | **81 · 33 / 38 s** | **27 · 11 / 13 s** | **mai bine: de trei ori mai repede** (desprinderea lui `refactor-model`, 123p) |
+| 124h | după o schimbare în `code-intelligence` | 108 · 58 / 52 s | 110 · 30 / 28 s | la fel în crate-uri; timpul nu se compară (încărcare) |
+| 124h | după o schimbare în modulul git | 2 · 13 / 16 s | 2 · 11 / 22 s | la fel |
 | 124i | codarea unui cadru pe GPU (mediana) | 0,34 / 0,34 / 0,35 ms | 0,34 / 0,33 / 0,33 ms | la fel |
 
 **Concluzia:** planul 123 n-a schimbat nimic din ce se măsoară la rulare: cadrele, deschiderea
@@ -211,6 +218,10 @@ Pornirile cu reparația: 347 / 308 / 302 / 297 / 314 ms; CPU în 60 s de repaus 
   (scena terminalului o citea și consuma restul listei), iar setările nu se pot deschide prin
   `FRAMES_OPEN` (nu sunt o comandă din registru, ci o cerere a aplicației).
 - **124b–124d, 124i:** măsurate prin instantanee, trei runde alternate.
+- **124h:** măsurat pe rând, câte o revizie (o țintă de dev de ~7,7 GB, ștearsă după): un build
+  complet, apoi câte două recompilări după ce se atinge fiecare crate (`touch`), numărând
+  crate-urile refăcute. Singurul câștig așteptat s-a confirmat: o schimbare într-un algoritm de
+  refactorizare reface 27 de crate-uri în loc de 81, în 11–13 s în loc de 33–38 s.
 - **124e, 124f:** măsurate pe aplicația adevărată (5 porniri pe revizie, ultima lăsată 60 s
   neatinsă).
 - **124j:** tabelul de mai sus; singura diferență găsită (tastarea în jurnalul mare) nu venea din
@@ -220,10 +231,9 @@ Pornirile cu reparația: 347 / 308 / 302 / 297 / 314 ms; CPU în 60 s de repaus 
 
 - **Zgomotul.** Mașina a fost ocupată tot timpul (încărcarea între 7 și 62); medianele au rămas
   stabile, dar cele mai lente cadre nu sunt de încredere. O rulare pe mașina liberă le-ar da curat.
-- **124g (`input-to-frame` și discul lent):** nefăcut. Cere o înregistrare de profil cu
-  consimțământ în aplicația adevărată (plan 91) și o imagine de disc montată; câștigul așteptat
-  (linkurile la ⌘ + hover) se vede doar pe un disc lent, nu pe SSD-ul de aici.
-- **124h (recompilările):** nemăsurate din nou. Ar cere încă două ținte de dev (~20 GB fiecare) pe
-  un disc cu 43 GB liberi. Cifrele de la 123p rămân: o schimbare într-un algoritm de
-  refactorizare reface 27 de crate-uri în loc de 81 (39 s → 26–34 s).
+- **124g (`input-to-frame` și discul lent):** nefăcut, și nu se poate face singur. `input-to-frame`
+  vine dintr-o înregistrare de profil, care cere acordul utilizatorului în fereastra ei (plan 91):
+  o face utilizatorul, iar cifrele se citesc din fișierul ei. Un disc lent nu se poate imita
+  cinstit aici: o imagine de disc montată stă tot pe SSD. Câștigul așteptat (linkurile la ⌘ +
+  hover întrebate pe un worker) se vede doar pe un disc lent sau de rețea.
 - **Deschiderea setărilor:** nu se poate măsura cu `FRAMES_OPEN` (vezi 124a).
