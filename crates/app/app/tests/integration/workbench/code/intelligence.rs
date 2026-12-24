@@ -470,3 +470,27 @@ fn tab_on_a_keyword_named_like_a_template_puts_the_template() {
     assert!(wb.edit_key(&mut text, EditKey::Tab { shift: false }));
     assert_eq!(line_of(&wb), "echo foreach", "the suggestion completed the word");
 }
+
+/// In a project with a framework, a plain text file (a log) has nobody to suggest anything:
+/// typing in it never copies its text for the completion (60 MB a key in a large log), while
+/// a PHP file of the same project still asks.
+#[test]
+fn a_framework_suggests_nothing_in_plain_text() {
+    let scratch = kernel::Scratch::new("framework-plain-text");
+    let dir = crate::workbench::canonical(&scratch);
+    std::fs::write(dir.join("composer.json"), r#"{"require": {"laravel/framework": "^11.0"}}"#)
+        .unwrap();
+    let (notes, code) = (dir.join("notes.txt"), dir.join("web.php"));
+    std::fs::write(&notes, "view('home') served\n").unwrap();
+    std::fs::write(&code, "<?php\nview('home');\n").unwrap();
+    let (support, _) = crate::modules::load(&extensions::ModuleSelection::default());
+    let mut wb = Workbench::new(Arc::new(support), Ports::local());
+    wb.keep(scratch);
+    wb.forget_projects();
+    wb.open_project(&dir).unwrap();
+    assert!(!wb.data.frameworks.active().is_empty(), "the project's framework is on");
+    wb.open_file(&notes).unwrap();
+    assert!(!wb.completion_answerable("view('h".len()), "nobody suggests in plain text");
+    wb.open_file(&code).unwrap();
+    assert!(wb.completion_answerable("<?php\nview('h".len()), "the framework still answers in PHP");
+}

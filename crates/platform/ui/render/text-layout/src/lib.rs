@@ -154,6 +154,32 @@ struct LineCache {
 /// How many broken faces one line may drop before it's shaped as it is.
 const MAX_BROKEN_FACES: usize = 4;
 
+/// The paragraph separators the bidi algorithm breaks a line at, which the text's own line
+/// splitting (only at `\r` and `\n`) leaves inside it, each with a space of its own length in
+/// UTF-8: one line is one paragraph (the shaper stops on a line whose paragraphs go different
+/// ways), and every glyph keeps its byte in the text asked for (carets, selections, hits).
+const INLINE_PARAGRAPH_BREAKS: [(char, char); 5] = [
+    ('\u{1c}', ' '),
+    ('\u{1d}', ' '),
+    ('\u{1e}', ' '),
+    ('\u{85}', '\u{a0}'),
+    ('\u{2029}', '\u{2003}'),
+];
+
+/// The text as it's shaped: `text` itself, or (only when it holds one) a copy with each
+/// paragraph separator inside the line as a space of the same length.
+fn one_paragraph(text: &str) -> std::borrow::Cow<'_, str> {
+    let breaks = |c: char| INLINE_PARAGRAPH_BREAKS.iter().any(|(b, _)| *b == c);
+    if !text.contains(breaks) {
+        return std::borrow::Cow::Borrowed(text);
+    }
+    let spaced = text
+        .chars()
+        .map(|c| INLINE_PARAGRAPH_BREAKS.iter().find(|(b, _)| *b == c).map_or(c, |(_, s)| *s))
+        .collect();
+    std::borrow::Cow::Owned(spaced)
+}
+
 /// How many fonts keep their shaped lines.
 const LINE_CACHE_FONTS: usize = 32;
 
@@ -435,6 +461,7 @@ impl TextSystem {
             .style(style);
         self.scratch.set_metrics(Metrics::new(font.size, font.size));
         self.scratch.set_size(None, None);
+        let text = &*one_paragraph(text);
         self.scratch.set_text(text, &attrs, Shaping::Advanced, None);
         self.scratch.shape_until_scroll(&mut self.fonts, false);
         // A face the system calls monospaced whose space has no width (macOS has a bitmap

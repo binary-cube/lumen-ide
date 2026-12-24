@@ -3,6 +3,17 @@
 What changed in each release of Lumen. The full notes of every release, with its downloads,
 are on the [releases page](https://github.com/binary-cube/lumen-ide/releases).
 
+## Unreleased
+
+### Fixed
+
+- **A window no longer closes on a line of text with a paragraph separator** (an invisible
+  character some tools write inside a line) followed by right-to-left words, as in the commit
+  window: the separator shows as a space.
+- **Typing in a large plain text file stays quick** in a project with a framework (a log of
+  60 MB in a Laravel project): the whole text was copied at every key, for suggestions that
+  nobody makes in plain text.
+
 ## 1.0.0-beta.51 — 2026-12-22
 
 ### Fixed

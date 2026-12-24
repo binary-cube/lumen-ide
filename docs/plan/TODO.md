@@ -5,6 +5,25 @@ făcute se șterg.
 
 ## Următorul (cerut)
 
+- **Prioritate mare (cerut 2026-12-24): o fereastră care cade nu dispare fără niciun cuvânt.**
+  Pe 24 decembrie, la 10:24, o fereastră s-a închis singură la câteva secunde după ce se
+  deschisese un proiect. În jurnal: o oprire (`panic`) în biblioteca ce așază textul
+  (`cosmic-text`, `shape.rs:1359`), la desenul ferestrei de commit a git-ului, apoi „the window
+  crashed; closing it, the others stay open”. Nu era niciun raport de crash: procesul a mers mai
+  departe, cu celelalte 9 ferestre.
+  - **Cauza, reparată:** un rând de text cu un separator de paragraf în el (`U+2029`, `U+0085`,
+    `U+001C–1E`: biblioteca desparte rândurile doar la `\r` și `\n`), urmat de cuvinte scrise de
+    la dreapta la stânga. Algoritmul de direcție vede două paragrafe care merg în direcții
+    diferite, iar biblioteca se oprește. Acum `text-layout` așază fiecare rând ca un singur
+    paragraf: separatorul devine un spațiu de aceeași lungime în octeți, deci cursorul și
+    selecția rămân pe aceleași poziții. Testul
+    `a_paragraph_break_inside_a_line_is_shaped_in_place` pica înainte.
+  - **De făcut:** când o fereastră cade, ea se închide fără să spună nimic utilizatorului.
+    Trebuie să se redeschidă cu proiectul ei, cum se redeschide după o actualizare, și să spună
+    într-o notificare că s-a redeschis după o eroare, cu un link la jurnal. Un singur loc, în
+    `windows.rs`, la „the window crashed”. Ca să nu intre într-o buclă, o fereastră care cade
+    din nou în scurt timp nu se mai redeschide.
+
 - **Rămase după fixurile din 2026-12-08 (cerut: „sa le ai notate pe todo”).**
   - **Teste instabile noi la gate**, pe lângă cele de mai jos: `app
     code::servers::the_servers_hints_and_lenses_come_first` (pică sub încărcare, trec toate

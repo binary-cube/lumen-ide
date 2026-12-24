@@ -491,9 +491,10 @@ impl Workbench {
     }
 
     /// Whether anything could suggest at `head` in the active document: its language's
-    /// engine, a language server, a module's assist for it, a framework of the project.
-    /// Only what's already in memory is read.
-    fn completion_answerable(&self, head: usize) -> bool {
+    /// engine, a language server, a module's assist for it, a framework of the project (in
+    /// a file of some language: in plain text, a log, none suggests anything). Only what's
+    /// already in memory is read.
+    pub(in crate::workbench) fn completion_answerable(&self, head: usize) -> bool {
         let assisted = || {
             let Some(tab) = self.tabs.get(self.active) else { return false };
             let own = tab.syntax.language().clone();
@@ -501,8 +502,12 @@ impl Workbench {
                 self.support.assists.iter().any(|a| a.asked_for(language.as_str(), own.as_str()))
             })
         };
+        let framed = || {
+            self.language_at(head).is_some_and(|l| l != LanguageId::PLAIN_TEXT)
+                && !self.data.frameworks.active().is_empty()
+        };
         self.intelligence().is_some()
-            || !self.data.frameworks.active().is_empty()
+            || framed()
             || self.served_at(head).uses_server()
             || assisted()
     }

@@ -153,3 +153,19 @@ fn mixed_latin_and_cjk_lines_are_placed() {
     assert!(text.fonts.db().len() + MAX_BROKEN_FACES >= faces);
     assert_eq!(keys(&text.shape_line("abc", &mono(13.0))), before);
 }
+
+#[test]
+fn a_paragraph_break_inside_a_line_is_shaped_in_place() {
+    let mut text = TextSystem::new();
+    // Separators the text's line splitting leaves inside a line (it breaks only at `\r` and
+    // `\n`), each followed by right-to-left words: the shaper asks every paragraph the
+    // bidi algorithm finds to go the same way as the first.
+    for sep in ['\u{2029}', '\u{85}', '\u{1c}', '\u{1d}', '\u{1e}'] {
+        let line = format!("commit{sep}שלום עולם");
+        let shaped = text.shape_line(&line, &mono(14.0));
+        // The cache's key is the text asked for, and the glyphs keep their places in it.
+        assert_eq!(&*shaped.text, line.as_str());
+        assert!(shaped.glyphs.iter().all(|g| line.is_char_boundary(g.start)), "{sep:?}");
+        assert!(shaped.width > 0.0, "{sep:?}");
+    }
+}
