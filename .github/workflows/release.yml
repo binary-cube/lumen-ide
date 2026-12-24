@@ -209,7 +209,9 @@ jobs:
         env:
           RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
         run: cargo xtask release-manifest --signed
-      - name: The notes, from the commits since the last release
+      - name: The notes, from the changelog and the commits since the last release
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
         run: |
           previous="$(git describe --tags --abbrev=0 --match 'v*' HEAD^ 2>/dev/null || true)"
           # Between the two comments: what the app shows as "What's New" (the page shows it
@@ -218,13 +220,24 @@ jobs:
             echo "<!-- app -->"
             echo "## What's new"
             echo
-            if [[ -n "$previous" ]]; then
+            # The version's section of CHANGELOG.md (written to cover every commit since the
+            # last release), its own heading left out; without one, the commits' titles.
+            section="$(awk -v v="## ${VERSION#v} " 'index($0, v) == 1 { on = 1; next } on && /^## / { exit } on' CHANGELOG.md)"
+            if [[ -n "${section//[[:space:]]/}" ]]; then
+              printf '%s\n' "$section" | sed -e '/./,$!d'
+            elif [[ -n "$previous" ]]; then
               git log --no-merges --format='- %s' "$previous..HEAD"
             else
               echo "The first release."
             fi
             echo "<!-- /app -->"
             echo
+            if [[ -n "$previous" ]]; then
+              echo "## Every change since $previous"
+              echo
+              git log --no-merges --format='- %s' "$previous..HEAD"
+              echo
+            fi
             echo "## Download"
             echo
             echo "- **macOS** (Apple Silicon): \`*-macos-arm64.zip\`"

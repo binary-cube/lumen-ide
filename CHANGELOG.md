@@ -3,19 +3,41 @@
 What changed in each release of Lumen. The full notes of every release, with its downloads,
 are on the [releases page](https://github.com/binary-cube/lumen-ide/releases).
 
-## Unreleased
+## 1.0.0-beta.52 — 2026-12-24
 
 ### Fixed
 
 - **A window that hits an error is opened again in place**, with its project and its files,
   and says so (a button leads to the log's folder); only one that falls again within a
-  minute is closed.
+  minute is closed. Before, the window just disappeared.
 - **A window no longer closes on a line of text with a paragraph separator** (an invisible
   character some tools write inside a line) followed by right-to-left words, as in the commit
   window: the separator shows as a space.
-- **Typing in a large plain text file stays quick** in a project with a framework (a log of
-  60 MB in a Laravel project): the whole text was copied at every key, for suggestions that
-  nobody makes in plain text.
+- **Typing in a large plain text file stays quick** in a project with a framework: in a log of
+  60 MB in a Laravel project a key cost 12–21 ms, the whole text copied each time for
+  suggestions nobody makes in plain text; now 0.2 ms.
+- **An HTTP script that fills its memory with promises** ends soon on every system, saying
+  so where the engine can.
+
+### Changed
+
+- **The window no longer waits for the disk** in a few places where it still did: the links
+  under ⌘ (Ctrl) in the editor and the terminal, a move's destination, the project tree's
+  checks, its delete dialog and its paste are asked in the background, so a slow or network
+  disk doesn't make the window stutter.
+- **Background work that ends in a burst wakes the window once**, not once for each result.
+
+### Under the hood
+
+- **The code was reviewed against its own rules** and reshaped: long functions split into
+  named steps, the components drawn one way (dividers, badges, text sizes and spacings as
+  shared tokens, every size named by its role), the disk and the programs of 20 modules
+  behind ports. Nothing you see changed: measured before and after on the same machine, the
+  frames (0.13 ms at rest), the start (~300 ms), the memory (~150 MB with a project) and the
+  GPU's work are the same.
+- **Building it is quicker** after a change to a refactoring algorithm: 27 parts rebuilt
+  instead of 81 (11–13 s instead of 33–38 s).
+- Tests that failed only on a busy machine now wait for what they test.
 
 ## 1.0.0-beta.51 — 2026-12-22
 

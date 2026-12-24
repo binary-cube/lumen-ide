@@ -40,6 +40,13 @@ Part of the project's rules: [index](project-conventions.md). Related: [modules]
   list, then the package for its system).
 - **The app:** a tag `v<version>` (the version of `Cargo.toml`, bumped in a commit named
   after it) runs `release.yml`: a draft the user reads and publishes.
+- **A release's notes say everything since the one before** (asked 2026-12-24): before the
+  version is bumped, every commit since the last tag is read (`git log v<last>..HEAD`, the
+  messages, not only the titles) and the version's section of `CHANGELOG.md` covers all of
+  them, in the user's words (Added / Changed / Fixed, what's faster with its measured
+  numbers), never only the last commit's. A change the user doesn't see (a refactoring, a
+  test) gets one line saying what it brings, if anything. `release.yml` takes "What's new"
+  (what the app shows) from that section, and lists the commits under it on the page.
 - **The engine:** a tag `web-engine-v<Chromium version>-<engine::BUILD>` runs
   `web-engine.yml`: it builds, signs and packs every system, and makes a draft; running the
   workflow with `publish` and the version moves it to the rolling `web-engine` release (only
