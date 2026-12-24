@@ -197,9 +197,17 @@ fn present(spec: &BarSpec) -> Vec<Tool> {
 
 /// The layout with `hidden` left out, and whether it fits (the status at least its least).
 fn place(spec: &BarSpec, hidden: &[Tool]) -> (BarLayout, bool) {
+    let mut out = BarLayout::default();
+    let left_end = place_left(spec, hidden, &mut out);
+    let fits = place_right(spec, (hidden, left_end), &mut out);
+    (out, fits)
+}
+
+/// The left side, from the edge: Run and its menu, the history, the transaction, Stop, the
+/// mode, the settings and the Services window, "…" when some are put away. Where it ends.
+fn place_left(spec: &BarSpec, hidden: &[Tool], out: &mut BarLayout) -> f32 {
     let m = spec.metrics;
     let shown = |t: Tool| !hidden.contains(&t);
-    let mut out = BarLayout::default();
     let mut x = spec.min_x + m.pad;
     let push = |out: &mut BarLayout, x: &mut f32, tool: Tool, w: f32| {
         let at = x.round();
@@ -211,62 +219,67 @@ fn place(spec: &BarSpec, hidden: &[Tool]) -> (BarLayout, bool) {
         out.dividers.push(x.round());
         *x += m.divider;
     };
-    push(&mut out, &mut x, Tool::Run, m.button);
+    push(out, &mut x, Tool::Run, m.button);
     x -= m.gap;
-    push(&mut out, &mut x, Tool::RunMenu, m.chevron);
+    push(out, &mut x, Tool::RunMenu, m.chevron);
     if shown(Tool::History) {
-        divider(&mut out, &mut x);
-        push(&mut out, &mut x, Tool::History, m.button);
-        push(&mut out, &mut x, Tool::Params, m.button);
+        divider(out, &mut x);
+        push(out, &mut x, Tool::History, m.button);
+        push(out, &mut x, Tool::Params, m.button);
     }
-    divider(&mut out, &mut x);
-    push(&mut out, &mut x, Tool::Tx, spec.tx_w);
+    divider(out, &mut x);
+    push(out, &mut x, Tool::Tx, spec.tx_w);
     if spec.transaction {
-        push(&mut out, &mut x, Tool::Commit, m.button);
-        push(&mut out, &mut x, Tool::Rollback, m.button);
+        push(out, &mut x, Tool::Commit, m.button);
+        push(out, &mut x, Tool::Rollback, m.button);
     }
-    push(&mut out, &mut x, Tool::Stop, m.button);
+    push(out, &mut x, Tool::Stop, m.button);
     if shown(Tool::Mode) {
-        divider(&mut out, &mut x);
-        push(&mut out, &mut x, Tool::Mode, spec.mode_w);
+        divider(out, &mut x);
+        push(out, &mut x, Tool::Mode, spec.mode_w);
     }
     let tail: Vec<Tool> =
         [Tool::Settings, Tool::Services].into_iter().filter(|t| shown(*t)).collect();
     if !tail.is_empty() {
-        divider(&mut out, &mut x);
+        divider(out, &mut x);
         for tool in tail {
-            push(&mut out, &mut x, tool, m.button);
+            push(out, &mut x, tool, m.button);
         }
     }
     let menu = hidden.iter().any(|t| *t != Tool::Status);
     if menu {
-        push(&mut out, &mut x, Tool::More, m.button);
+        push(out, &mut x, Tool::More, m.button);
     }
-    let left_end = x - m.gap;
+    x - m.gap
+}
 
-    // The right side, from the edge.
+/// The right side, from the edge: the place, an attached file's source, production, the
+/// limits, the status in the room left. Whether it fits.
+fn place_right(spec: &BarSpec, (hidden, left_end): (&[Tool], f32), out: &mut BarLayout) -> bool {
+    let m = spec.metrics;
+    let shown = |t: Tool| !hidden.contains(&t);
     let mut right = spec.max_x - m.pad;
     let from_right = |out: &mut BarLayout, right: &mut f32, tool: Tool, w: f32| {
         let at = (*right - w).round();
         out.placed.push((tool, at, w));
         *right = at - m.gap * 3.0;
     };
-    from_right(&mut out, &mut right, Tool::Place, spec.place_w);
+    from_right(out, &mut right, Tool::Place, spec.place_w);
     // An attached file's source: what it runs on, never put away (cut to the room left,
     // its name then shortened).
     if let Some(w) = spec.source_w {
         let room = right - left_end - m.divider * 2.0;
-        from_right(&mut out, &mut right, Tool::Source, w.min(room.max(m.button * 2.0)).round());
+        from_right(out, &mut right, Tool::Source, w.min(room.max(m.button * 2.0)).round());
     }
     // Production: never put away (it's why every write asks).
     if let Some(w) = spec.production_w {
-        from_right(&mut out, &mut right, Tool::Production, w);
+        from_right(out, &mut right, Tool::Production, w);
     }
     if let Some(w) = spec.limited_w.filter(|_| shown(Tool::Limited)) {
-        from_right(&mut out, &mut right, Tool::Limited, w);
+        from_right(out, &mut right, Tool::Limited, w);
     }
     if let Some(w) = spec.read_only_w.filter(|_| shown(Tool::ReadOnly)) {
-        from_right(&mut out, &mut right, Tool::ReadOnly, w);
+        from_right(out, &mut right, Tool::ReadOnly, w);
     }
     let room = right - left_end - m.divider * 2.0;
     let mut fits = room >= 0.0;
@@ -279,7 +292,7 @@ fn place(spec: &BarSpec, hidden: &[Tool]) -> (BarLayout, bool) {
             out.status_room = take;
         }
     }
-    (out, fits)
+    fits
 }
 
 fn finish(mut out: BarLayout, hidden: &[Tool], present: &[Tool]) -> BarLayout {

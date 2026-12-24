@@ -44,3 +44,9 @@ pub fn isolate(root: std::path::PathBuf) {
 pub fn config_dir() -> Option<std::path::PathBuf> {
     files::places::config_dir()
 }
+
+/// A file's text that doesn't read as what's kept there (a TOML error, an entry of the wrong
+/// kind): what the reader said, for the log and a details line.
+pub(crate) fn invalid(detail: impl std::fmt::Display) -> kernel::Failure {
+    kernel::Failure::new(kernel::FailureKind::Invalid).detail(detail)
+}

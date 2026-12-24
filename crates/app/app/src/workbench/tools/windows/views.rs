@@ -176,7 +176,7 @@ impl Workbench {
     /// The bottom view has the keyboard and its window makes views (the terminal): another
     /// one (⌘⇧T), in the current group. `false` if not.
     pub fn new_in_panel(&mut self) -> bool {
-        if self.focus != Focus::Panel {
+        if self.focus.owner != Focus::Panel {
             return false;
         }
         self.tool_new_command().is_some_and(|command| {

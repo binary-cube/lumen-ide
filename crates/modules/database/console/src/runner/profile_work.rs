@@ -105,6 +105,73 @@ impl Inner {
         self.done();
     }
 
+    /// A profile that failed: its statement marked, the error logged (at its place, with its
+    /// link and diagnosis).
+    fn profile_failed(
+        &self,
+        e: &DbError,
+        (document, statement): (&str, &PlannedStatement),
+    ) -> LastRun {
+        self.mark(statement, MarkState::Failed);
+        let why = self.log_failure(e, (document, statement), false);
+        failed(why, 1)
+    }
+
+    /// A profile analyzed (39h3): what the rules need read on the same connection, the
+    /// findings against the recent runs; its fingerprint (`rules_flavor`: the session's
+    /// dialect).
+    fn analyzed(
+        &self,
+        (session, cancel): (&mut dyn database::Session, &Cancel),
+        (mut profile, statement, rules_flavor): (
+            database::profile::Profile,
+            &PlannedStatement,
+            sql::Flavor,
+        ),
+        options: &ProfileOptions,
+    ) -> (Arc<database::profile::derive::ProfileReport>, database::profile::rules::Facts, u64) {
+        let sent = statement.sent();
+        profile.sum_io();
+        // The analysis (39h3): what it needs read on the same connection, the rules.
+        let (analysis, recent) = {
+            let state = self.state();
+            (state.analysis.clone(), state.recent.clone())
+        };
+        let facts = crate::profile::analysis::gather(
+            (session, cancel),
+            (&profile, sent, rules_flavor),
+            (options.statement_history, analysis.notes.clone()),
+        );
+        let fingerprint = sql::fingerprint(sent, rules_flavor).hash;
+        let report = database::profile::derive(profile);
+        let findings = crate::profile::analysis::analyze(
+            (&report, &facts),
+            (statement, rules_flavor),
+            (&recent, analysis.production),
+        );
+        let report = crate::profile::analysis::with_findings(report, findings);
+        (report, facts, fingerprint)
+    }
+
+    /// The profile's connection, made or reused; one that can't be had is logged as the run's
+    /// failure (and the work ends).
+    fn profile_session(
+        self: &Arc<Self>,
+        connector: &Connector,
+        source_name: &str,
+    ) -> Option<Box<dyn database::Session>> {
+        match self.session(connector, source_name) {
+            Ok(session) => Some(session),
+            Err(e) => {
+                let why = message(&e);
+                self.log.push(self.line(LogKind::Error, why.clone()));
+                self.state().snapshot.last = Some(failed(why, 1));
+                self.done();
+                None
+            }
+        }
+    }
+
     pub(super) fn profile(
         self: &Arc<Self>,
         (statement, options): (&PlannedStatement, &ProfileOptions),
@@ -112,16 +179,7 @@ impl Inner {
         (flavor, document): (sql::Flavor, &str),
     ) {
         let cancel = self.cancel.locked().clone();
-        let mut session = match self.session(connector, source_name) {
-            Ok(session) => session,
-            Err(e) => {
-                let why = message(&e);
-                self.log.push(self.line(LogKind::Error, why.clone()));
-                self.state().snapshot.last = Some(failed(why, 1));
-                self.done();
-                return;
-            }
-        };
+        let Some(mut session) = self.profile_session(connector, source_name) else { return };
         self.mark(statement, MarkState::Running);
         self.changed();
         let prefix = prefix(&self.state().snapshot.place);
@@ -149,26 +207,12 @@ impl Inner {
                 if self.runtime.is_frozen() {
                     crate::profile::sample::freeze_times(&mut profile);
                 }
-                profile.sum_io();
-                // The analysis (39h3): what it needs read on the same connection, the rules.
                 let rules_flavor = session.dialect().map_or(flavor, |d| d.flavor());
-                let (analysis, recent) = {
-                    let state = self.state();
-                    (state.analysis.clone(), state.recent.clone())
-                };
-                let facts = crate::profile::analysis::gather(
+                let (report, facts, fingerprint) = self.analyzed(
                     (&mut *session, &cancel),
-                    (&profile, sent, rules_flavor),
-                    (options.statement_history, analysis.notes.clone()),
+                    (profile, statement, rules_flavor),
+                    options,
                 );
-                let fingerprint = sql::fingerprint(sent, rules_flavor).hash;
-                let report = database::profile::derive(profile);
-                let findings = crate::profile::analysis::analyze(
-                    (&report, &facts),
-                    (statement, rules_flavor),
-                    (&recent, analysis.production),
-                );
-                let report = crate::profile::analysis::with_findings(report, findings);
                 let plan = report.profile.plan_nodes();
                 let mut steps = 0;
                 for node in &plan {
@@ -191,19 +235,7 @@ impl Inner {
                     fingerprint,
                 };
                 let id = self.keep_profile(shown, plan);
-                let last = LastRun {
-                    ok: true,
-                    done: 1,
-                    total: 1,
-                    rows: None,
-                    truncated: false,
-                    affected: None,
-                    elapsed,
-                    error: None,
-                    cancelled: false,
-                    plan_steps: Some(steps),
-                };
-                (last, Some(id))
+                (profiled(elapsed, steps), Some(id))
             }
             Err(DbError::Cancelled) => {
                 self.mark(statement, MarkState::Failed);
@@ -212,25 +244,7 @@ impl Inner {
                 last.cancelled = true;
                 (last, None)
             }
-            Err(e) => {
-                self.mark(statement, MarkState::Failed);
-                // Its place in the user's text (the values written in taken back out).
-                let place = error_place(&e, document, statement);
-                let why = error_text(&e, place);
-                let mut line = self.line(LogKind::Error, why.clone());
-                let file = self.state().context.file.clone();
-                if let Some(file) = file {
-                    let at =
-                        place.unwrap_or_else(|| TextPosition::of(document, statement.range.start));
-                    line = line.with_link(ViewerAction::Open(
-                        workbench_model::FileOpening::of(file)
-                            .at(at.line as u32, Some(at.column as u32)),
-                    ));
-                }
-                self.log.push(line);
-                self.diagnose((&e, place), (document, statement));
-                (failed(why, 1), None)
-            }
+            Err(e) => (self.profile_failed(&e, (document, statement)), None),
         };
         let mut state = self.state();
         state.snapshot.last = Some(last);
@@ -238,5 +252,21 @@ impl Inner {
         drop(state);
         self.put_back(session);
         self.done();
+    }
+}
+
+/// A profile's run, done: one statement, its plan's steps written to the log.
+fn profiled(elapsed: std::time::Duration, steps: usize) -> LastRun {
+    LastRun {
+        ok: true,
+        done: 1,
+        total: 1,
+        rows: None,
+        truncated: false,
+        affected: None,
+        elapsed,
+        error: None,
+        cancelled: false,
+        plan_steps: Some(steps),
     }
 }

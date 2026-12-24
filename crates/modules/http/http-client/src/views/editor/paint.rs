@@ -7,6 +7,8 @@ use kernel::{Rect, Rgba};
 use render_api::{Layer, Quad};
 use text_layout::{Font, TextSystem};
 use ui_components::ds::Pen;
+use ui_components::ds::space;
+use ui_components::ds::type_scale;
 use ui_components::ds::{
     self, ButtonKind, ButtonSpec, Check, Ctx, DropdownSpec, Tone, button_size,
 };
@@ -118,6 +120,22 @@ const TRASH_CENTER: f32 = 20.0;
 /// Where each part drawn answers a click.
 type Hits<'a> = &'a mut Vec<(Rect, Hit)>;
 
+/// A multipart field's kind (file or text) as a button from `(x, y)` on its row: its room.
+fn paint_part_kind(
+    pen: &mut Pen<'_, '_>,
+    (file, hovered): (bool, bool),
+    (x, y): (f32, f32),
+) -> Rect {
+    let px = |v: f32| pen.ds.px(v);
+    let label = t(if file { "http.part_file" } else { "http.part_text" });
+    let shaped = pen.text.shape_line(&label, &pen.ds.ui_font(type_scale::SECONDARY));
+    let r = Rect::new((x, y + px(6.0)), (shaped.width + px(14.0), px(ROW) - px(space::MD)));
+    let spec =
+        ButtonSpec::new(ButtonKind::Soft).label(&label).rest_tone(Tone::Neutral).hovered(hovered);
+    ds::button(pen, r, spec);
+    r
+}
+
 /// A table's rows: the name, the value, on / off, remove (a multipart field: file or text).
 fn paint_rows(
     ((layer, text, icons), ds): ((&mut Layer, &mut TextSystem, &icons::Icons), &Ctx<'_>),
@@ -173,16 +191,10 @@ fn paint_rows(
         let mid = y + row_h / 2.0;
         let mut x = value_r.max_x() + px(10.0);
         if table == Table::Multipart {
-            let label = t(if row.file { "http.part_file" } else { "http.part_text" });
-            let shaped = text.shape_line(&label, &ds.ui_font(-1.0));
-            let r = Rect::new((x, y + px(6.0)), (shaped.width + px(14.0), row_h - px(12.0)));
-            let spec = ButtonSpec::new(ButtonKind::Soft)
-                .label(&label)
-                .rest_tone(Tone::Neutral)
-                .hovered(hover == Some(Hit::FileToggle(i)));
-            ds::button(&mut Pen { layer, text, icons, ds }, r, spec);
+            let pen = &mut Pen { layer, text, icons, ds };
+            let r = paint_part_kind(pen, (row.file, hover == Some(Hit::FileToggle(i))), (x, y));
             hits.push((r, Hit::FileToggle(i)));
-            x = r.max_x() + px(8.0);
+            x = r.max_x() + px(space::SM);
         }
         let check = ds::checkbox(
             &mut Pen { layer, text, icons, ds },
@@ -204,6 +216,6 @@ fn paint_rows(
             .hovered(lit);
         ds::button(&mut Pen { layer, text, icons, ds }, trash, spec);
         hits.push((trash, Hit::Remove(table, i)));
-        ds::divider((layer, ds), (area.min_x(), area.max_x()), y + row_h);
+        ds::Divider::across((area.min_x(), area.max_x()), y + row_h).paint((layer, ds));
     }
 }

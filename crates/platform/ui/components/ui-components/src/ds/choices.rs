@@ -1,6 +1,7 @@
 //! Choices: the pills (with a dot), a choice's cell, the row with a ✓.
 
 use super::*;
+use crate::ds::type_scale;
 
 /// What [`choice`] draws, and where.
 #[derive(Debug, Clone, Copy)]
@@ -30,14 +31,14 @@ impl<'a> ChoiceSpec<'a> {
 
 /// A [`choice`] pill's width for `label` (to lay pills out before drawing them).
 pub fn choice_width(text: &mut TextSystem, ctx: &Ctx<'_>, label: &str) -> f32 {
-    (text.shape_line(label, &ctx.ui_font(0.0)).width + ctx.px(2.0 * CHOICE_PAD)).round()
+    (text.shape_line(label, &ctx.ui_font(type_scale::BODY)).width + ctx.px(2.0 * CHOICE_PAD))
+        .round()
 }
 
 /// An option in a choice group (pill), vertically centered on `mid`; the selected one
 /// is in the accent color. Returns its area.
 pub fn choice(pen: &mut Pen<'_, '_>, spec: ChoiceSpec<'_>) -> Rect {
-    let Pen { layer, text, icons, ds: ctx } = pen.lend();
-    paint_choice(&mut Pen { layer, text, icons, ds: ctx }, spec, None)
+    paint_choice(pen, spec, None)
 }
 
 /// A choice pill's leading dot, and the room after it (logical pixels).
@@ -55,15 +56,14 @@ pub fn choice_width_with_dot(text: &mut TextSystem, ctx: &Ctx<'_>, label: &str) 
 
 /// [`choice`] with a color dot before its label (a severity, a status).
 pub fn choice_with_dot(pen: &mut Pen<'_, '_>, spec: ChoiceSpec<'_>, dot: Rgba) -> Rect {
-    let Pen { layer, text, icons, ds: ctx } = pen.lend();
-    paint_choice(&mut Pen { layer, text, icons, ds: ctx }, spec, Some(dot))
+    paint_choice(pen, spec, Some(dot))
 }
 
 fn paint_choice(pen: &mut Pen<'_, '_>, spec: ChoiceSpec<'_>, dot: Option<Rgba>) -> Rect {
-    let Pen { layer, text, ds: ctx, .. } = pen.lend();
+    let ctx = pen.ds;
     let ChoiceSpec { x, mid, label, selected, hovered } = spec;
-    let font = ctx.ui_font(0.0);
-    let shaped = text.shape_line(label, &font);
+    let font = ctx.ui_font(type_scale::BODY);
+    let shaped = pen.text.shape_line(label, &font);
     let h = ctx.px(CHOICE_H);
     let lead = dot.map_or(0.0, |_| ctx.px(CHOICE_DOT + CHOICE_DOT_GAP));
     let rect = Rect::new(
@@ -83,7 +83,7 @@ fn paint_choice(pen: &mut Pen<'_, '_>, spec: ChoiceSpec<'_>, dot: Option<Rgba>) 
     } else {
         (Rgba::TRANSPARENT, p.border, p.text)
     };
-    layer.quad(
+    pen.layer.quad(
         Quad::filled(rect, ctx.fade(fill))
             .rounded(ctx.px(radius::MD))
             .bordered(ctx.line(), ctx.fade(border)),
@@ -91,10 +91,10 @@ fn paint_choice(pen: &mut Pen<'_, '_>, spec: ChoiceSpec<'_>, dot: Option<Rgba>) 
     if let Some(dot) = dot {
         let d = ctx.px(CHOICE_DOT);
         let at = Rect::new((rect.min_x() + ctx.px(CHOICE_PAD), (mid - d / 2.0).round()), (d, d));
-        layer.quad(Quad::filled(at, ctx.fade(dot)).rounded(d / 2.0));
+        pen.layer.quad(Quad::filled(at, ctx.fade(dot)).rounded(d / 2.0));
     }
     draw_text(
-        layer,
+        pen.layer,
         (
             &shaped,
             (rect.min_x() + ctx.px(CHOICE_PAD) + lead, optical_baseline(rect.min_y(), h, &font)),
@@ -121,7 +121,7 @@ const CHOICE_CELL_PAD: f32 = 7.0;
 /// A choice filling `rect` (a cell of a grid of them), its label centered and cut with "…":
 /// the one in force filled in the accent, one under the mouse or the keys tinted.
 pub fn choice_cell(pen: &mut Pen<'_, '_>, rect: Rect, cell: ChoiceCell<'_>) {
-    let Pen { layer, text, ds: ctx, .. } = pen.lend();
+    let ctx = pen.ds;
     let ChoiceCell { label, selected, hovered, active } = cell;
     let _told = ui_kit::access::open(|| {
         use ui_kit::access::{Described, Role};
@@ -135,21 +135,21 @@ pub fn choice_cell(pen: &mut Pen<'_, '_>, rect: Rect, cell: ChoiceCell<'_>) {
     } else {
         (p.text.with_alpha(0.035), p.border)
     };
-    layer.quad(
+    pen.layer.quad(
         Quad::filled(rect, ctx.fade(fill))
             .rounded(ctx.px(radius::MD))
             .bordered(ctx.line(), ctx.fade(border)),
     );
-    let font = ctx.ui_font(-0.5);
+    let font = ctx.ui_font(type_scale::FIELD);
     let font = if selected { font.with_weight(Font::SEMIBOLD) } else { font };
     let room = (rect.size.width - 2.0 * ctx.px(CHOICE_CELL_PAD)).max(0.0);
-    let w = ellipsized_width(text, (label, &font), room);
+    let w = ellipsized_width(pen.text, (label, &font), room);
     let at = (
         (rect.min_x() + (rect.size.width - w) / 2.0).round(),
         optical_baseline(rect.min_y(), rect.size.height, &font),
     );
     let color = ctx.fade(if selected { Rgba::WHITE } else { p.text });
-    draw_ellipsized((layer, text), (label, &font, color), (at, room));
+    draw_ellipsized((pen.layer, pen.text), (label, &font, color), (at, room));
 }
 
 /// What [`check_row`] draws: its label and state, and, for a list that differs, its
@@ -249,7 +249,6 @@ const CHECK_HOVER: f32 = 0.06;
 /// left after a ✓'s gutter, the chosen one tinted in the accent with its ✓, the one under
 /// the mouse lit.
 pub fn check_row(pen: &mut Pen<'_, '_>, rect: Rect, spec: CheckRowSpec<'_>) {
-    let Pen { layer, text, icons, ds: ctx } = pen.lend();
     // A choice to a screen reader: named by its label, checked when it's the one chosen.
     let described = || {
         use ui_kit::access::{Described, Role};
@@ -257,21 +256,19 @@ pub fn check_row(pen: &mut Pen<'_, '_>, rect: Rect, spec: CheckRowSpec<'_>) {
             .selected(spec.checked)
             .checked(spec.checked)
     };
-    ui_kit::access::group(described, || {
-        paint_check_row(&mut Pen { layer, text, icons, ds: ctx }, rect, spec)
-    });
+    ui_kit::access::group(described, || paint_check_row(pen, rect, spec));
 }
 
 fn paint_check_row(pen: &mut Pen<'_, '_>, rect: Rect, spec: CheckRowSpec<'_>) {
-    let Pen { layer, text, icons, ds: ctx } = pen.lend();
+    let (icons, ctx) = (pen.icons, pen.ds);
     let p = ctx.palette;
     let h = rect.size.height;
     let r = ctx.px(spec.radius);
     if spec.checked && spec.tinted {
-        layer.quad(Quad::filled(rect, ctx.fade(p.accent.with_alpha(CHECK_TINT))).rounded(r));
+        pen.layer.quad(Quad::filled(rect, ctx.fade(p.accent.with_alpha(CHECK_TINT))).rounded(r));
     } else if spec.hovered || spec.active {
         let fill = spec.hover_fill.unwrap_or(p.text.with_alpha(CHECK_HOVER));
-        layer.quad(Quad::filled(rect, ctx.fade(fill)).rounded(r));
+        pen.layer.quad(Quad::filled(rect, ctx.fade(fill)).rounded(r));
     }
     let s = ctx.px(spec.icon);
     if spec.checked
@@ -281,17 +278,21 @@ fn paint_check_row(pen: &mut Pen<'_, '_>, rect: Rect, spec: CheckRowSpec<'_>) {
             (rect.min_x() + ctx.px(CHECK_INSET), (rect.min_y() + (h - s) / 2.0).round()),
             (s, s),
         );
-        ui_kit::draw_icon((layer, icons), (id, at, ctx.fade(p.accent)));
+        ui_kit::draw_icon((pen.layer, icons), (id, at, ctx.fade(p.accent)));
     }
-    let font = ctx.ui_font(-0.5);
+    let font = ctx.ui_font(type_scale::FIELD);
     let x = rect.min_x() + ctx.px(CHECK_LABEL_X);
     let base = optical_baseline(rect.min_y(), h, &font);
     let color = ctx.fade(if spec.checked && spec.label_tinted { p.accent } else { p.text });
     match spec.trailing {
         Some(trailing) => {
             let room = (rect.max_x() - x - ctx.px(trailing)).max(0.0);
-            super::draw_ellipsized((layer, text), (spec.label, &font, color), ((x, base), room));
+            super::draw_ellipsized(
+                (pen.layer, pen.text),
+                (spec.label, &font, color),
+                ((x, base), room),
+            );
         }
-        None => draw_text(layer, (&text.shape_line(spec.label, &font), (x, base), color)),
+        None => draw_text(pen.layer, (&pen.text.shape_line(spec.label, &font), (x, base), color)),
     }
 }

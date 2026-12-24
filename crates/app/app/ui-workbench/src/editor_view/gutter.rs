@@ -73,14 +73,13 @@ impl EditorView {
     /// change bars and folding arrows.
     pub(super) fn paint_gutter(&mut self, f: &Frame<'_>, pen: &mut ScenePen<'_, '_>) {
         let palette = pen.ds.palette;
-        let ScenePen { scene, text, .. } = pen.lend();
         let (b, buffer) = (f.bounds, f.doc.buffer());
         self.swatch_rects.clear();
         self.vcs_rects.clear();
         self.bulb_rect = None;
         self.annotation_rects.clear();
         self.statement_rects.clear();
-        let gutter = scene.push_layer(Some(Rect::new(
+        let gutter = pen.scene.push_layer(Some(Rect::new(
             (b.min_x(), b.min_y()),
             (f.layout.gutter_width, b.size.height),
         )));
@@ -95,19 +94,19 @@ impl EditorView {
                 self.paint_change_bar((f, row), gutter, palette);
                 self.paint_wrap_goes_on(
                     f,
-                    &mut Pen { layer: gutter, text, icons: f.icons, ds: &f.ds },
+                    &mut Pen { layer: gutter, text: pen.text, icons: f.icons, ds: &f.ds },
                     row,
                 );
                 continue;
             }
             self.paint_line_number(
                 f,
-                &mut Pen { layer: gutter, text, icons: f.icons, ds: &f.ds },
+                &mut Pen { layer: gutter, text: pen.text, icons: f.icons, ds: &f.ds },
                 row,
             );
             self.paint_annotation(
                 f,
-                &mut Pen { layer: gutter, text, icons: f.icons, ds: &f.ds },
+                &mut Pen { layer: gutter, text: pen.text, icons: f.icons, ds: &f.ds },
                 row,
             );
             // The bulb takes the swatch's place on its line.
@@ -118,7 +117,7 @@ impl EditorView {
             self.paint_change_bar((f, row), gutter, palette);
             self.paint_statement_mark(
                 f,
-                &mut Pen { layer: gutter, text, icons: f.icons, ds: &f.ds },
+                &mut Pen { layer: gutter, text: pen.text, icons: f.icons, ds: &f.ds },
                 row,
             );
             self.paint_fold_arrow((f, row), gutter, palette);
@@ -159,32 +158,29 @@ impl EditorView {
     /// On a wrapped line's later row, where its number would be: the mark that it goes on.
     fn paint_wrap_goes_on(&self, f: &Frame<'_>, pen: &mut Pen<'_, '_>, row: Row) {
         let palette = pen.ds.palette;
-        let Pen { layer: gutter, text, .. } = pen.lend();
-        let shaped = text.shape_line(super::text::WRAP_GOES_ON, &f.font);
+        let shaped = pen.text.shape_line(super::text::WRAP_GOES_ON, &f.font);
         let x = (f.bounds.min_x() + f.layout.gutter_width - f.layout.advance * 2.6 - shaped.width)
             .round();
-        draw_text(gutter, (&shaped, (x, row.baseline), palette.gutter_text.with_alpha(0.6)));
+        draw_text(pen.layer, (&shaped, (x, row.baseline), palette.gutter_text.with_alpha(0.6)));
     }
 
     /// A row's line number, brighter on a cursor's line.
     pub(super) fn paint_line_number(&mut self, f: &Frame<'_>, pen: &mut Pen<'_, '_>, row: Row) {
         let palette = pen.ds.palette;
-        let Pen { layer: gutter, text, .. } = pen.lend();
         self.number.clear();
         let _ = write!(self.number, "{}", row.line + 1);
         let active = self.cursor_lines.binary_search(&(row.line as usize)).is_ok();
         let color = if active { palette.gutter_text_active } else { palette.gutter_text };
-        let shaped = text.shape_line(&self.number, &f.font);
+        let shaped = pen.text.shape_line(&self.number, &f.font);
         let x = (f.bounds.min_x() + f.layout.gutter_width - f.layout.advance * 2.6 - shaped.width)
             .round();
-        draw_text(gutter, (&shaped, (x, row.baseline), color));
+        draw_text(pen.layer, (&shaped, (x, row.baseline), color));
     }
 
     /// The annotation (blame): the commit's date and author, on the block's first line;
     /// a thin strip whose strength shows how recent the change is.
     pub(super) fn paint_annotation(&mut self, f: &Frame<'_>, pen: &mut Pen<'_, '_>, row: Row) {
         let palette = pen.ds.palette;
-        let Pen { layer: gutter, text, .. } = pen.lend();
         let (b, layout, font) = (f.bounds, &f.layout, &f.font);
         if layout.annotation <= 0.0 {
             return;
@@ -196,13 +192,13 @@ impl EditorView {
             ((2.0 * self.scale).round().max(1.0), layout.line_height),
         );
         let strength = 0.15 + 0.6 * (1.0 - a.age.clamp(0.0, 1.0));
-        gutter.quad(Quad::filled(strip, palette.accent.with_alpha(strength)));
+        pen.layer.quad(Quad::filled(strip, palette.accent.with_alpha(strength)));
         // On every line; brighter on the first line of each commit's block.
         let small = Font::new(font.family.clone(), (font.size * 0.86).round());
-        let label = text.shape_line(&a.text, &small);
+        let label = pen.text.shape_line(&a.text, &small);
         let color = if a.first { palette.gutter_text_active } else { palette.gutter_text };
         draw_text(
-            gutter,
+            pen.layer,
             (&label, ((b.min_x() + layout.advance * 1.2).round(), row.baseline), color),
         );
         if let Some(area) = area.intersect(&b) {
@@ -321,7 +317,6 @@ impl EditorView {
     /// dot green once done, red when it failed. Clickable (its module decides what it does).
     pub(super) fn paint_statement_mark(&mut self, f: &Frame<'_>, pen: &mut Pen<'_, '_>, row: Row) {
         let palette = pen.ds.palette;
-        let Pen { layer: gutter, text, .. } = pen.lend();
         use ui_components::editor_toolbar::MarkState;
         let line = row.line as usize;
         let marks = f.deco.statements;
@@ -345,9 +340,9 @@ impl EditorView {
         }
         if mark.state == MarkState::Runnable {
             let font = Font { size: (layout.line_height * 0.6).round(), ..f.ui_font.clone() };
-            let shaped = text.shape_line("\u{25B6}", &font);
+            let shaped = pen.text.shape_line("\u{25B6}", &font);
             let x = (r.min_x() + (size - shaped.width) / 2.0).round();
-            ui_kit::draw_text(gutter, (&shaped, (x, row.baseline), palette.vcs_added));
+            ui_kit::draw_text(pen.layer, (&shaped, (x, row.baseline), palette.vcs_added));
             return;
         }
         let quad = match mark.state {
@@ -358,7 +353,7 @@ impl EditorView {
             MarkState::Done => Quad::filled(r, palette.vcs_added).rounded(size / 2.0),
             MarkState::Failed => Quad::filled(r, palette.danger).rounded(size / 2.0),
         };
-        gutter.quad(quad);
+        pen.layer.quad(quad);
     }
 
     /// The folding arrow: visible (secondary text color), with a background on hover;

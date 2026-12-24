@@ -160,7 +160,7 @@ fn a_fold_card_s_header_keeps_its_parts_apart() {
     assert!(area.menu.max_x() < 910.0);
     assert!(layer.glyphs.len() > "MatrixBackground".len(), "the title and the summary");
     // Its background: ringed while dragged.
-    let quad = fold_card_quad(&ctx, area.header, (false, true));
+    let quad = fold_card_quad(&ctx, area.header, CardState { hovered: false, dragging: true });
     assert_eq!(quad.border_width, ctx.px(1.5));
 }
 

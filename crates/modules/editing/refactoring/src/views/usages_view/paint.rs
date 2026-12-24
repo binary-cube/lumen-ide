@@ -3,6 +3,8 @@
 use super::*;
 use ui_components::ds::Pen;
 use ui_components::ds::ScenePen;
+use ui_components::ds::space;
+use ui_components::ds::type_scale;
 
 impl UsagesView {
     /// Draws the view (its [`Viewer::paint`]).
@@ -23,23 +25,18 @@ impl UsagesView {
         // The page above the keys, scrolled when the group is short.
         let (page_area, mut y) = self.page.begin(b, footer_h, px(28.0));
         let layer = ctx.scene.push_layer(Some(page_area));
-        let title_font = ds.ui_font(4.0).with_weight(Font::SEMIBOLD);
-        let small = ds.ui_font(-1.0);
+        let title_font = ds.ui_font(type_scale::DISPLAY_SM).with_weight(Font::SEMIBOLD);
+        let small = ds.ui_font(type_scale::SECONDARY);
 
         // Header: the title, the symbol, `esc`.
         let title = ctx.text.shape_line(&t("refactor.usages_title"), &title_font);
         draw_text(layer, (&title, (x0, y + title_font.size), p.text));
         let name = self.context.as_ref().map_or(String::new(), |c| c.target.name.clone());
-        let bx = x0 + title.width + px(12.0);
-        ds::badge(
+        let bx = x0 + title.width + px(space::MD);
+        ds::Badge::new(&name).tone(Tone::Accent).paint(
             &mut Pen { layer, text: ctx.text, icons: ctx.icons, ds: &ds },
-            ds::BadgeSpec {
-                label: &name,
-                x: bx,
-                mid: y + px(14.0),
-                align_right: false,
-                tone: Tone::Accent,
-            },
+            bx,
+            y + px(14.0),
         );
         let close = x0 + width;
         self.close = ds::keycap(
@@ -61,7 +58,7 @@ impl UsagesView {
             (foot, radius::CARD),
             hints,
         );
-        let bottom = foot.min_y() - px(8.0);
+        let bottom = foot.min_y() - px(space::SM);
         let area = self.page.list_area((x0, width), (y, bottom), px(MIN_LIST));
         self.page.paint_bar(ctx.scene, p, ctx.scale);
         let Some(plan) = self.shown.model().plan.get() else { return };

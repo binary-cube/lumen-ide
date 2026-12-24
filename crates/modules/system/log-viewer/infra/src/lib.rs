@@ -67,8 +67,18 @@ impl LogFile {
 }
 
 /// The files in `path`'s folder: their names and paths (none if it can't be read).
-pub fn beside(path: &Path) -> Vec<(String, PathBuf)> {
+pub(crate) fn beside(path: &Path) -> Vec<(String, PathBuf)> {
     let Some(dir) = path.parent() else { return Vec::new() };
     let Ok(entries) = std::fs::read_dir(dir) else { return Vec::new() };
     entries.flatten().filter_map(|e| Some((e.file_name().into_string().ok()?, e.path()))).collect()
+}
+
+/// The local system, as the module's domain asks it ([`log_viewer_domain::Outside`]).
+#[derive(Debug, Default, Clone, Copy)]
+pub struct Local;
+
+impl log_viewer_domain::Outside for Local {
+    fn beside(&self, path: &Path) -> Vec<(String, PathBuf)> {
+        beside(path)
+    }
 }

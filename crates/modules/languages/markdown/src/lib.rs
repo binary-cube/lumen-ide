@@ -59,6 +59,7 @@ impl Module for MarkdownModule {
 
 pub fn descriptor() -> LanguageDescriptor {
     LanguageDescriptor::new("markdown", "Markdown")
+        .aliases(&["md"])
         .icon_sample(4, "README.md")
         .word_chars("-")
         .extensions(&["md", "markdown", "mdown", "mkd", "mdx"])

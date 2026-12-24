@@ -52,7 +52,7 @@ fn a_notification_shows_over_a_modal_and_closes_with_its_x() {
     settled(&mut wb, &mut text);
     assert!(wb.modal_open(), "the modal is still the one on top for the keys");
     assert_eq!(wb.active_overlay(), Some(Overlay::About));
-    let card = wb.toasts.bounds().expect("drawn over the modal");
+    let card = wb.toasts.stack.bounds().expect("drawn over the modal");
     // A click on the card (not its ×) does nothing, and doesn't reach the modal.
     let on_card = Point::new(card.min_x() + 30.0, card.min_y() + card.size.height / 2.0);
     assert_eq!(wb.mouse_down(&mut text, (on_card, 1), (false, false, false)), MouseResult::None);
@@ -80,7 +80,7 @@ fn an_action_runs_its_command_and_esc_over_the_stack_closes_them() {
             .with_action("Show", crate::commands::REVEAL_IN_PROJECT),
     );
     settled(&mut wb, &mut text);
-    let card = wb.toasts.bounds().unwrap();
+    let card = wb.toasts.stack.bounds().unwrap();
     // The first action sits under the text, at the card's bottom.
     let at = Point::new(card.min_x() + 56.0 + 8.0, card.max_y() - 12.0 - 13.0);
     let (_, icon) = wb.hover(at);
@@ -96,7 +96,7 @@ fn an_action_runs_its_command_and_esc_over_the_stack_closes_them() {
     settled(&mut wb, &mut text);
     wb.hover(Point::new(5.0, 790.0));
     assert!(!wb.escape_toasts());
-    let card = wb.toasts.bounds().unwrap();
+    let card = wb.toasts.stack.bounds().unwrap();
     wb.hover(Point::new(card.min_x() + 30.0, card.min_y() + 10.0));
     assert!(wb.edit_key(&mut text, EditKey::Escape));
     settled(&mut wb, &mut text);
@@ -110,7 +110,7 @@ fn time_stands_still_under_the_mouse() {
     wb.notify(Notification::info("Copied"));
     settled(&mut wb, &mut text);
     assert!(wb.toast_deadline().is_some(), "its ring asks for frames");
-    let card = wb.toasts.bounds().unwrap();
+    let card = wb.toasts.stack.bounds().unwrap();
     wb.hover(Point::new(card.min_x() + 30.0, card.min_y() + 10.0));
     let left = wb.data.notifications.shown().next().unwrap().remaining();
     settled(&mut wb, &mut text);
@@ -162,7 +162,7 @@ fn the_stack_goes_to_the_edge_chosen() {
     for position in ToastPosition::ALL {
         wb.place_toasts_at(position);
         settled(&mut wb, &mut text);
-        let card = wb.toasts.bounds().unwrap();
+        let card = wb.toasts.stack.bounds().unwrap();
         if position.top() {
             assert!(card.min_y() >= tab_bar_bottom, "{position:?}: under the tab bar");
             assert!(card.min_y() < tab_bar_bottom + 30.0, "{position:?}");

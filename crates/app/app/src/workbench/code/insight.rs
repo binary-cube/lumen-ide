@@ -166,7 +166,7 @@ impl Workbench {
         let text = tab.text();
         let index = self.data.symbols.read().map(|i| i.clone()).unwrap_or_default();
         let input = HintsInput { intel, index, path, text, range };
-        let wake = self.waker.as_ref().map(|w| Arc::clone(&w.0));
+        let wake = self.from_app.waker.as_ref().map(|w| Arc::clone(&w.0));
         let data = &mut self.data;
         let runner = Runner { pool: &data.jobs.modules, cancel: &data.jobs.cancel, wake };
         data.insight.run_hints(key, input, runner);
@@ -234,7 +234,7 @@ impl Workbench {
         let queries = self.queries();
         let index = self.data.symbols.read().map(|i| i.clone()).unwrap_or_default();
         let input = LensInput { intel, index, path, text, root, queries, generation: key.3 };
-        let wake = self.waker.as_ref().map(|w| Arc::clone(&w.0));
+        let wake = self.from_app.waker.as_ref().map(|w| Arc::clone(&w.0));
         let data = &mut self.data;
         let runner = Runner { pool: &data.jobs.modules, cancel: &data.jobs.cancel, wake };
         data.insight.run_lenses(key, input, runner);

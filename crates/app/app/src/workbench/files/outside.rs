@@ -47,13 +47,13 @@ impl Workbench {
     /// The files outside the project watched as the tabs are now: a watcher made only when
     /// they changed (nothing made each frame: the tabs compared with what's watched).
     pub(in crate::workbench) fn watch_outside_files(&mut self) {
-        let mut watch = self.outside_watcher.take();
+        let mut watch = self.watchers.outside.take();
         let same = match &mut watch {
             Some(watch) => watch.watches(self.files_outside()),
             None => self.files_outside().next().is_none(),
         };
         if same {
-            self.outside_watcher = watch;
+            self.watchers.outside = watch;
             return;
         }
         // The old one goes first (its looks stop).
@@ -64,20 +64,20 @@ impl Workbench {
         if files.is_empty() {
             return;
         }
-        let waker: Arc<dyn Fn() + Send + Sync> = match &self.waker {
+        let waker: Arc<dyn Fn() + Send + Sync> = match &self.from_app.waker {
             Some(w) => Arc::clone(&w.0),
             None => Arc::new(|| {}),
         };
         // Can't be watched: kept as asked all the same, so it isn't tried again each frame.
         let watcher =
             self.ports.watching.watch_files(&files, waker).unwrap_or_else(|| Box::new(Unwatched));
-        self.outside_watcher = Some(OutsideWatch::new(files, watcher));
+        self.watchers.outside = Some(OutsideWatch::new(files, watcher));
     }
 
     /// What was written to the files outside the project: their tabs read again (all of them
     /// once the watching starts: what was written before it was missed). `true`: a redraw.
     pub(in crate::workbench) fn poll_outside_files(&mut self) -> bool {
-        let Some(watch) = &self.outside_watcher else { return false };
+        let Some(watch) = &self.watchers.outside else { return false };
         let written = if watch.watcher.take_rescan() {
             let _ = watch.watcher.drain_written();
             watch.files.clone()

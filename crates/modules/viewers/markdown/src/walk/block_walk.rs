@@ -77,25 +77,8 @@ impl Walk<'_> {
             TagEnd::Item => self.flush_item(),
             TagEnd::BlockQuote(_) => self.quote_end(),
             TagEnd::CodeBlock => {
-                if let Some((lang, body, start)) = self.code.take() {
-                    let x0 = self.indent();
-                    if lang.eq_ignore_ascii_case("math") {
-                        self.display_math(&body);
-                        return;
-                    }
-                    if lang.eq_ignore_ascii_case("mermaid") {
-                        let line = self.source[..start].matches('\n').count();
-                        crate::diagrams::block(self, (&body, line), x0);
-                        self.b.y += self.gap();
-                        return;
-                    }
-                    let highlight = self.highlight(&lang, &body);
-                    blocks::code_block(
-                        &mut self.b,
-                        (&lang, &body, highlight.as_deref().map(Vec::as_slice)),
-                        x0,
-                    );
-                    self.b.y += self.gap();
+                if let Some(code) = self.code.take() {
+                    self.code_end(code);
                 }
             }
             TagEnd::HtmlBlock => {
@@ -147,6 +130,28 @@ impl Walk<'_> {
             TagEnd::DefinitionList => self.b.y += self.gap(),
             TagEnd::TableHead | TagEnd::TableRow | TagEnd::FootnoteDefinition => {}
         }
+    }
+
+    /// A code block ended: a formula (`math`), a diagram (`mermaid`), or code in its colors.
+    fn code_end(&mut self, (lang, body, start): (String, String, usize)) {
+        let x0 = self.indent();
+        if lang.eq_ignore_ascii_case("math") {
+            self.display_math(&body);
+            return;
+        }
+        if lang.eq_ignore_ascii_case("mermaid") {
+            let line = self.source[..start].matches('\n').count();
+            crate::diagrams::block(self, (&body, line), x0);
+            self.b.y += self.gap();
+            return;
+        }
+        let highlight = self.highlight(&lang, &body);
+        blocks::code_block(
+            &mut self.b,
+            (&lang, &body, highlight.as_deref().map(Vec::as_slice)),
+            x0,
+        );
+        self.b.y += self.gap();
     }
 
     pub(super) fn heading_start(&mut self, level: HeadingLevel) {

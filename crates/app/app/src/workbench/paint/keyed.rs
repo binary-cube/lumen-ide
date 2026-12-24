@@ -20,7 +20,7 @@ impl Workbench {
         if self.keyboard_in_overlay() {
             return None;
         }
-        match self.focus {
+        match self.focus.owner {
             // The editor, or its find bar (in the editor's card).
             Focus::Editor | Focus::Find => Some(KeyedCard { card: self.card, shown: None }),
             Focus::Panel => {

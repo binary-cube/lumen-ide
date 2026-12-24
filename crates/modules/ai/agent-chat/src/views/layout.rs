@@ -19,6 +19,18 @@ pub enum Ink {
     Danger,
 }
 
+impl Ink {
+    /// Its color in palette `p`.
+    pub fn color(self, p: &ui_components::Palette) -> kernel::Rgba {
+        match self {
+            Self::Text => p.text,
+            Self::Muted => p.text_muted,
+            Self::Accent => p.accent,
+            Self::Danger => p.danger,
+        }
+    }
+}
+
 /// What a click on a line does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Link {

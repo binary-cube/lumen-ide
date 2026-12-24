@@ -5,6 +5,7 @@ use super::completion::receiver_class;
 use super::{Project, in_language, is_vendor, location};
 use crate::LanguageIntelligence;
 use crate::Naming;
+use crate::Receiver;
 use crate::Target;
 use crate::index::Location;
 use crate::index::SymbolIndex;
@@ -58,33 +59,18 @@ pub fn definition_of(
     // script's `window.addEventListener` is never a PHP class's method of that name).
     let own = intelligence.language();
     let language = Some(own.as_str());
+    let looking = Looking {
+        intelligence,
+        index,
+        project,
+        file,
+        naming: &naming,
+        place: (path, text, offset),
+        called,
+        language,
+    };
     let mut found: Vec<Location> = match target {
-        Target::Class(name) => {
-            let fqn = file.resolve_class(name, offset, &naming);
-            // Written whole (`\App\Shop`, PHP's strings name classes so): that class or
-            // nothing — no other one by its short name; a global one (`\Cart`) by its case
-            // too (`'cart'` isn't it).
-            let absolute = naming.absolute(name).is_some();
-            let global = absolute && naming.namespace_separator.is_none_or(|s| !fqn.contains(s));
-            match index.type_by_fqn(&fqn).filter(|(_, s)| !global || *s.fqn == *fqn) {
-                Some((p, s)) => vec![location(p, s)],
-                None if global => Vec::new(),
-                None => {
-                    // The autoloader (e.g. PSR-4): the file in which the class should be.
-                    let located: Vec<Location> = intelligence
-                        .locate(project, &fqn)
-                        .into_iter()
-                        .filter(|p| project.exists(p))
-                        .map(|path| Location { path, offset: 0, line: 0 })
-                        .collect();
-                    if located.is_empty() && !absolute {
-                        by_short_name(index, (naming.short_name(name), language), |k| k.is_type())
-                    } else {
-                        located
-                    }
-                }
-            }
-        }
+        Target::Class(name) => class_definition(&looking, name),
         Target::Function(name) => {
             let local = file.namespace.as_ref().zip(naming.namespace_separator);
             let local = local.map(|(ns, separator)| format!("{ns}{separator}{name}"));
@@ -97,23 +83,7 @@ pub fn definition_of(
                     by_short_name(index, (global, language), |k| k == SymbolKind::Function)
                 })
         }
-        Target::Member { receiver, name } => {
-            let types = crate::Types { index, path };
-            let owned = intelligence
-                .member_owner(text, offset, &types)
-                .map(|owner| member(index, (&owner, name), (&naming, called)))
-                .filter(|found| !found.is_empty());
-            let inferred = || intelligence.receiver_type(text, offset, &types);
-            match owned {
-                Some(found) => found,
-                None => {
-                    match inferred().or_else(|| receiver_class((receiver, file), offset, &naming)) {
-                        Some(class) => member(index, (&class, name), (&naming, called)),
-                        None => by_short_name(index, (name, language), SymbolKind::is_member),
-                    }
-                }
-            }
-        }
+        Target::Member { receiver, name } => member_definition(&looking, (receiver, name)),
         Target::Static { class, name } => {
             // No class written (PHP's `[$obj, 'name']`): the language's answer alone.
             let found = match class.is_empty() {
@@ -139,6 +109,74 @@ pub fn definition_of(
     };
     found.sort_by_key(|l| is_vendor(&l.path));
     found
+}
+
+/// What a definition is looked for with: the language, the index, the project, the file's
+/// symbols, the naming; where (the file, its text, the offset), whether the name is called,
+/// the language's name.
+#[derive(Clone, Copy)]
+struct Looking<'a> {
+    intelligence: &'a dyn LanguageIntelligence,
+    index: &'a SymbolIndex,
+    project: &'a Project<'a>,
+    file: &'a FileSymbols,
+    naming: &'a Naming,
+    place: (&'a Path, &'a str, usize),
+    called: bool,
+    language: Option<&'a str>,
+}
+
+/// Where class `name` is declared: written whole (`\App\Shop`, PHP's strings name classes
+/// so), that class or nothing — no other one by its short name; a global one (`\Cart`) by its
+/// case too (`'cart'` isn't it). Not indexed: the autoloader's file (e.g. PSR-4), else one of
+/// its short name.
+fn class_definition(looking: &Looking<'_>, name: &str) -> Vec<Location> {
+    let Looking { intelligence, index, project, file, naming, place, language, .. } = *looking;
+    let (_, _, offset) = place;
+    let fqn = file.resolve_class(name, offset, naming);
+    // Written whole (`\App\Shop`, PHP's strings name classes so): that class or
+    // nothing — no other one by its short name; a global one (`\Cart`) by its case
+    // too (`'cart'` isn't it).
+    let absolute = naming.absolute(name).is_some();
+    let global = absolute && naming.namespace_separator.is_none_or(|s| !fqn.contains(s));
+    match index.type_by_fqn(&fqn).filter(|(_, s)| !global || *s.fqn == *fqn) {
+        Some((p, s)) => vec![location(p, s)],
+        None if global => Vec::new(),
+        None => {
+            // The autoloader (e.g. PSR-4): the file in which the class should be.
+            let located: Vec<Location> = intelligence
+                .locate(project, &fqn)
+                .into_iter()
+                .filter(|p| project.exists(p))
+                .map(|path| Location { path, offset: 0, line: 0 })
+                .collect();
+            if located.is_empty() && !absolute {
+                by_short_name(index, (naming.short_name(name), language), |k| k.is_type())
+            } else {
+                located
+            }
+        }
+    }
+}
+
+/// Where member `name` is declared: on its owner as the language finds it, else on the
+/// receiver's type (inferred, or a class written), else any member of that name.
+fn member_definition(looking: &Looking<'_>, (receiver, name): (&Receiver, &str)) -> Vec<Location> {
+    let Looking { intelligence, index, file, naming, place, called, language, .. } = *looking;
+    let (path, text, offset) = place;
+    let types = crate::Types { index, path };
+    let owned = intelligence
+        .member_owner(text, offset, &types)
+        .map(|owner| member(index, (&owner, name), (naming, called)))
+        .filter(|found| !found.is_empty());
+    let inferred = || intelligence.receiver_type(text, offset, &types);
+    match owned {
+        Some(found) => found,
+        None => match inferred().or_else(|| receiver_class((receiver, file), offset, naming)) {
+            Some(class) => member(index, (&class, name), (naming, called)),
+            None => by_short_name(index, (name, language), SymbolKind::is_member),
+        },
+    }
 }
 
 /// The member `name` of `class`: a method where it's `called` (`->cart(`), else a property,

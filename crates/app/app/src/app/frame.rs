@@ -4,13 +4,143 @@
 
 use super::floating::FLOATING_SHADOW;
 use super::*;
+use whole::{WholeFrame, paint_whole};
 
 /// The views' soonest time, counted per view (`probe_frame_askers`), not as one more.
 const VIEWS: &str = "views";
 
+/// A frame begun: when, the window's size and scale, and whether only the theme's
+/// decorations or only the pages' frames are new (the scene kept).
+struct Begun {
+    frame_start: Instant,
+    viewport: kernel::Size,
+    scale: f32,
+    only_decorations: bool,
+    only_pages: bool,
+}
+
 impl EditorApp {
+    /// The accessibility tree's frame begun (none while no screen reader asks, nor for a
+    /// frame that only moves the decorations); the pages' own trees made only while one
+    /// runs, the last let go with it (once: nothing held after).
+    fn begin_access(&mut self, only_decorations: bool) -> Option<(u64, ui_kit::access::Recording)> {
+        let access =
+            access::begin(self.window.as_deref(), &mut self.frames.access, only_decorations);
+        // The pages' own trees made only while a screen reader runs.
+        let reading = self.window.as_deref().and_then(|w| w.access_asked()).is_some();
+        self.web_views.set_access(reading);
+        if access.is_some() {
+            self.workbench.set_page_access(self.web_views.access_trees());
+        } else if !reading {
+            // The last trees let go with the screen reader (once: nothing held after).
+            self.workbench.clear_page_access();
+        }
+        access
+    }
+
+    /// A window left standing gives its kept frame back (and the floating layer its own:
+    /// the sooner of the two, `kept` the window's): one redraw at that moment.
+    fn ask_kept_release(
+        &mut self,
+        window: &Arc<dyn Window>,
+        (kept, frame_start): (Option<Instant>, Instant),
+    ) {
+        let floating_at =
+            self.frames.floating.as_ref().and_then(|f| f.renderer.kept_frame_release_at());
+        let release_at = match (kept, floating_at) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        };
+        if let Some(at) = release_at
+            && self.frames.kept_frame_check.is_none_or(|check| check <= frame_start)
+        {
+            self.frames.kept_frame_check = Some(at);
+            window.request_redraw_at(at);
+        }
+    }
+
     pub(super) fn render(&mut self) {
         let Some(window) = self.window.clone() else { return };
+        let Some(Begun { frame_start, viewport, scale, only_decorations, only_pages }) =
+            self.begin_frame(&window)
+        else {
+            return;
+        };
+        self.ensure_text();
+        self.workbench.paint_phases.mark("text_system");
+        // A page on screen: what floats is drawn on the layer over it.
+        if !only_decorations && !only_pages {
+            self.sync_floating(&window);
+        }
+        let shared = Rc::clone(&self.shared);
+        let mut fonts = shared.fonts.borrow_mut();
+        let (Fonts::Ready(text), true) = (&mut *fonts, self.frames.renderer.is_some()) else {
+            return;
+        };
+        let only_decorations =
+            only_decorations && self.workbench.repaint_decorations(&mut self.frames.scene);
+        // The scene kept (its decorations drawn again, or only the pages' frames new).
+        let only_decorations = only_decorations || only_pages;
+        let access = self.begin_access(only_decorations);
+        // The earliest moment the next whole frame is needed, whatever happens meanwhile.
+        let looks_ahead = frame_start + Duration::from_secs(1);
+        let mut full_due = looks_ahead;
+        if !only_decorations {
+            paint_whole(WholeFrame {
+                frames: &mut self.frames,
+                workbench: &mut self.workbench,
+                web_views: &mut self.web_views,
+                startup: &mut self.startup,
+                window: &window,
+                text,
+                at: (frame_start, viewport, scale),
+                full_due: &mut full_due,
+            });
+        } else {
+            self.frames.decoration_frames += 1;
+        }
+
+        self.workbench.paint_phases.end();
+        // A change held back (told at most ten times a second): a frame when it's due.
+        let access_due = access::end(
+            (access, &mut self.frames.access),
+            (self.window.as_deref(), &self.window_state.title),
+            |p| self.workbench.access_tip(p),
+        );
+        if let Some(at) = access_due {
+            window.request_redraw_at(at);
+        }
+        let Some(renderer) = &mut self.frames.renderer else { return };
+        let mut glyphs = WithIcons { text: &mut **text, icons: self.workbench.icons() };
+        let painted = frame_start.elapsed();
+        // A profile recording's step: the scene handed to the GPU and shown.
+        let rendering = kernel::probe::time("app", "render");
+        let result = renderer.render(&self.frames.scene, &mut glyphs);
+        // What floats, on its layer over the pages (shown once it has a frame).
+        if !only_decorations && let Some(floating) = &mut self.frames.floating {
+            render_floating(floating, &mut glyphs, &window);
+        }
+        drop(rendering);
+        log_slow_frame(&self.workbench, (frame_start, painted));
+        let kept = renderer.kept_frame_release_at();
+        self.ask_kept_release(&window, (kept, frame_start));
+        match self.frame_ended(&window, (result, frame_start)) {
+            Some(true) => full_due = frame_start,
+            Some(false) => {}
+            None => {
+                drop(fonts);
+                self.recover_renderer(&window);
+                return;
+            }
+        }
+        drop(fonts);
+        self.after_frame(&window, (frame_start, only_decorations), (looks_ahead, full_due));
+    }
+
+    /// What comes before a frame: the focus the pages follow, an autosave due, a capture
+    /// asked, the views polled for a due moment, the pages' events, the idle actions, the
+    /// window's decorations. `None`: no frame now (the window hidden, the kept frame released).
+    fn begin_frame(&mut self, window: &Arc<dyn Window>) -> Option<Begun> {
         // The app moved its focus since (a command, a tab opened): the pages give the
         // keyboard back.
         self.pages_follow_focus();
@@ -22,7 +152,7 @@ impl EditorApp {
             window.toggle_fullscreen();
         }
         if self.window_state.occluded {
-            return;
+            return None;
         }
         // A module asked for this window's picture: taken from the frame on screen, before
         // this one (a view just opened over it) is drawn.
@@ -65,13 +195,13 @@ impl EditorApp {
         }
         let viewport = window.inner_size().to_size();
         let scale = window.scale_factor() as f32;
-        self.sync_decorations_window(&window, frame_start);
+        self.sync_decorations_window(window, frame_start);
         if self.release_without_frame(frame_start) {
             // A renderer not due yet (the floating layer's, the window's): looked at again then.
             if let Some(at) = self.frames.kept_frame_check {
                 window.request_redraw_at(at);
             }
-            return;
+            return None;
         }
         // Nothing happened since the last whole frame and nothing else is due: only the
         // theme's decorations are drawn again, over the scene kept.
@@ -84,329 +214,96 @@ impl EditorApp {
         // renderer redraws only where its image changed), nothing of the window repainted.
         let only_pages =
             std::mem::take(&mut self.frames.only_pages) && quiet && !self.workbench.animating();
+        Some(Begun { frame_start, viewport, scale, only_decorations, only_pages })
+    }
 
-        self.ensure_text();
-        self.workbench.paint_phases.mark("text_system");
-        // A page on screen: what floats is drawn on the layer over it.
-        if !only_decorations && !only_pages {
-            self.sync_floating(&window);
-        }
-        let shared = Rc::clone(&self.shared);
-        let mut fonts = shared.fonts.borrow_mut();
-        let (Fonts::Ready(text), Some(renderer)) = (&mut *fonts, &mut self.frames.renderer) else {
-            return;
-        };
-        let only_decorations =
-            only_decorations && self.workbench.repaint_decorations(&mut self.frames.scene);
-        // The scene kept (its decorations drawn again, or only the pages' frames new).
-        let only_decorations = only_decorations || only_pages;
-        let access =
-            access::begin(self.window.as_deref(), &mut self.frames.access, only_decorations);
-        // The pages' own trees made only while a screen reader runs.
-        let reading = self.window.as_deref().and_then(|w| w.access_asked()).is_some();
-        self.web_views.set_access(reading);
-        if access.is_some() {
-            self.workbench.set_page_access(self.web_views.access_trees());
-        } else if !reading {
-            // The last trees let go with the screen reader (once: nothing held after).
-            self.workbench.clear_page_access();
-        }
-        // The earliest moment the next whole frame is needed, whatever happens meanwhile.
-        let looks_ahead = frame_start + Duration::from_secs(1);
-        let mut full_due = looks_ahead;
-        if !only_decorations {
-            self.frames.whole_frames += 1;
-            // The glyph keys only grow (sizes, zoom, scripts seen): past a bound they're
-            // reset, with the atlas that refers to them, in the same step.
-            const MAX_GLYPH_KEYS: usize = 200_000;
-            if text.glyph_key_count() > MAX_GLYPH_KEYS {
-                use kernel::Purge;
-                tracing::debug!("too many glyph keys; clearing the shaped text and the atlas");
-                text.purge();
-                renderer.purge_caches();
-            }
-            self.frames.scene.reset(self.workbench.background());
-            // The window's corners (Windows' radius): rounded unless it fills the screen;
-            // cut where the surface is transparent (the splash's frames too).
-            if window.window_controls() && !window.is_fullscreen() && !window.is_maximized() {
-                self.frames.scene.window_corners = (WINDOW_CORNER_RADIUS * scale).round();
-            }
-            // The splash, only while the workbench isn't ready: alone, then faded over it.
-            // (The active tab is sent to parsing even while nothing of the workbench is drawn.)
-            let ready = self.startup.splash.is_gone() || {
-                self.workbench.sync_syntax();
-                self.workbench.poll_syntax();
-                self.workbench.first_paint_ready()
-            };
-            let show = self.startup.splash_at(frame_start, ready);
-            let workbench = match show {
-                splash::SplashShow::Workbench => true,
-                splash::SplashShow::Splash { opacity, .. } => opacity < 1.0,
-                splash::SplashShow::Background => false,
-            };
-            self.workbench.paint_phases.mark("before_workbench");
-            if workbench {
-                // The window's own buttons in the top bar (Windows), as it is now.
-                self.workbench
-                    .set_window_controls(window.window_controls().then(|| window.is_maximized()));
-                let full_screen = window.is_fullscreen();
-                self.workbench.set_full_screen(full_screen);
-                self.workbench.set_maximize_hovered(window.maximize_hovered());
-                self.workbench.set_page_holes(window.web_view_holes());
-                let floating = self.frames.floating.as_mut().map(|f| {
-                    f.scene.reset(kernel::Rgba::TRANSPARENT);
-                    &mut f.scene
-                });
-                self.workbench.paint_with_floating(text, &mut self.frames.scene, floating);
-                // The pages over the views, where the views just drew themselves; a page
-                // something opened over, its picture in its place from the next frame.
-                // Asked of the renderer only when a page is made (it copies the frames).
-                let drawing: &dyn render_api::Renderer = &**renderer;
-                self.web_views.set_scale(scale);
-                // The engine just installed: the system's pages made again by it.
-                if web_engine::became_usable(self.web_views.engine_seen()) {
-                    self.web_views.let_go_system_pages();
-                }
-                self.web_views.set_waker(|| window.waker());
-                let pictured = self.web_views.sync(
-                    self.workbench.web_pages(),
-                    (self.workbench.overlay_open(), frame_start),
-                    |(source, engine), area, inbox| {
-                        let source = match source {
-                            ui_workbench::WebSource::Html(html) => {
-                                platform_api::WebSource::Html(html)
-                            }
-                            ui_workbench::WebSource::App { root, entry } => {
-                                platform_api::WebSource::App { root, entry }
-                            }
-                            ui_workbench::WebSource::File { root, entry, scripts } => {
-                                platform_api::WebSource::File { root, entry, scripts: *scripts }
-                            }
-                        };
-                        // Drawn by the app's own engine when it's there and not refused; else
-                        // the system's, unless the page asked for the app's own.
-                        let own = engine != ui_workbench::WebEngine::System && web_engine::usable();
-                        let importer = own.then(|| drawing.frame_importer());
-                        if let Some(importer) = importer.flatten() {
-                            let made = web_engine::Made {
-                                source: &source,
-                                area,
-                                scale,
-                                inbox,
-                                wake: window.waker(),
-                                importer,
-                            };
-                            let page = web_engine::EnginePage::new(made);
-                            let drawn = Some(page.image().clone());
-                            let popup = Some(page.popup_image().clone());
-                            let view = Box::new(page);
-                            return Some(web_views::MadePage { view, drawn, popup });
-                        }
-                        if engine == ui_workbench::WebEngine::Own {
-                            return None;
-                        }
-                        let view =
-                            window.web_view((source, area), (&web_views::data_dir(), inbox))?;
-                        Some(web_views::MadePage { view, drawn: None, popup: None })
-                    },
-                );
-                if pictured {
-                    let popups = self.web_views.popups();
-                    self.workbench.set_page_pictures(&self.web_views.pictures(), &popups);
-                    window.request_redraw();
-                }
-                // What floats over the system's pages: drawn over them on the floating
-                // layer, else cut out of them (shows through). The app's engine's pages are
-                // drawn under it by the app: nothing to cut.
-                let holes = match self.web_views.any_shown() {
-                    true => self.workbench.page_holes(),
-                    false => Vec::new(),
-                };
-                self.web_views.set_holes(&holes, self.frames.floating.is_none());
-                // Their corners as the cards they're in.
-                let workbench = &self.workbench;
-                self.web_views.set_corners(|area| workbench.page_corners(area));
-                if let Some(floating) = &self.frames.floating {
-                    // Something open over the views (a menu, a dialog; the pages hidden
-                    // under it): all of the layer; else only where something floats — while
-                    // the layer is there, even on the frame the last system page hides
-                    // (what floats was drawn on it: shown nowhere else).
-                    let shapes = match () {
-                        _ if self.workbench.overlay_open() => {
-                            vec![(kernel::Rect::from_size(viewport), 0.0)]
-                        }
-                        _ if self.web_views.any_shown() => holes,
-                        _ => self.workbench.page_holes(),
-                    };
-                    floating.layer.set_shapes(&shapes, (FLOATING_SHADOW * scale).ceil());
-                    floating.layer.raise();
-                }
-                // What the views have for their app pages, once those are placed.
-                self.web_views.send(self.workbench.take_web_sends());
-                // Its maximize button is the system's (Windows' snap layouts on hover); full
-                // screen, it's ours (it leaves full screen).
-                if window.window_controls() {
-                    let button = self.workbench.maximize_button().filter(|_| !full_screen);
-                    window.set_maximize_button(button);
-                }
-                // Transitions (hover on separators) request frames only while they last: the
-                // next at once while they show (the display paces what's presented), else a
-                // display's frame later — something saying it moves while nothing changes
-                // must not spin the processor at thousands of frames a second.
-                if self.workbench.animating() {
-                    if self.frames.last_skipped {
-                        let at = frame_start + ANIMATION_FLOOR;
-                        window.request_redraw_at(at);
-                        full_due = full_due.min(at);
-                    } else {
-                        window.request_redraw();
-                        full_due = frame_start;
-                    }
-                } else if self.workbench.loading() {
-                    // A loader turning, a progress bar sweeping: about 30 frames a second
-                    // (smooth to the eye; only while work goes on).
-                    const LOADER_FRAME: std::time::Duration = std::time::Duration::from_millis(33);
-                    let at = std::time::Instant::now() + LOADER_FRAME;
-                    window.request_redraw_at(at);
-                    full_due = full_due.min(at);
-                }
-            }
-            if let splash::SplashShow::Splash { elapsed, opacity } = show {
-                let version = concat!("v", env!("CARGO_PKG_VERSION"));
-                let frame = ui_workbench::SplashFrame {
-                    bounds: kernel::Rect::from_size(viewport),
-                    scale,
-                    phase: elapsed.as_secs_f32(),
-                    opacity,
-                };
-                let painter = ui_workbench::Painter {
-                    text,
-                    scene: &mut self.frames.scene,
-                    palette: self.workbench.palette(),
-                    icons: self.workbench.icons(),
-                };
-                let art = crate::resources::splash_art();
-                Splash.paint(frame, (version, &i18n::t("splash.preparing"), art.as_ref()), painter);
-                // The splash animation requests frames until it's gone.
-                window.request_redraw();
-                full_due = frame_start;
-            } else if show == splash::SplashShow::Background {
-                // Waiting to be ready (or for the splash's turn): the next frame looks again.
-                window.request_redraw();
-                full_due = frame_start;
-            }
-            let area = self.workbench.overlay_area();
-            let (palette, icons) = (self.workbench.palette(), self.workbench.icons());
-            let scene = &mut self.frames.scene;
-            let painter = ui_workbench::Painter { text, scene, palette, icons };
-            self.frames.overlay.paint(painter, (area, viewport, scale));
-            // Drawn after the window's parts: what it wished (its ×'s tooltip) joins theirs.
-            self.workbench.join_wish(self.frames.scene.frame_wish());
-        } else {
-            self.frames.decoration_frames += 1;
-        }
-
-        self.workbench.paint_phases.end();
-        // A change held back (told at most ten times a second): a frame when it's due.
-        let access_due = access::end(
-            (access, &mut self.frames.access),
-            (self.window.as_deref(), &self.window_state.title),
-            |p| self.workbench.access_tip(p),
-        );
-        if let Some(at) = access_due {
-            window.request_redraw_at(at);
-        }
-        let mut glyphs = WithIcons { text: &mut **text, icons: self.workbench.icons() };
-        let painted = frame_start.elapsed();
-        // A profile recording's step: the scene handed to the GPU and shown.
-        let rendering = kernel::probe::time("app", "render");
-        let result = renderer.render(&self.frames.scene, &mut glyphs);
-        // What floats, on its layer over the pages (shown once it has a frame).
-        if !only_decorations && let Some(floating) = &mut self.frames.floating {
-            match floating.renderer.render(&floating.scene, &mut glyphs) {
-                Ok(stats) if stats.retry => window.request_redraw(),
-                Ok(_) => floating.layer.set_visible(true),
-                Err(e) => tracing::warn!(error = %e, "the floating layer's frame"),
-            }
-        }
-        drop(rendering);
-        // A long frame says which half took the time (the scene, the GPU).
-        if frame_start.elapsed() >= Duration::from_millis(500) {
-            let phases = self.workbench.paint_phases.text();
-            tracing::info!(?painted, total = ?frame_start.elapsed(), phases, "a slow frame");
-        }
-        // A window left standing gives its kept frame back: one redraw at that moment.
-        // The floating layer keeps one too: the sooner of the two.
-        let floating_at =
-            self.frames.floating.as_ref().and_then(|f| f.renderer.kept_frame_release_at());
-        let release_at = match (renderer.kept_frame_release_at(), floating_at) {
-            (Some(a), Some(b)) => Some(a.min(b)),
-            (a, b) => a.or(b),
-        };
-        if let Some(at) = release_at
-            && self.frames.kept_frame_check.is_none_or(|check| check <= frame_start)
-        {
-            self.frames.kept_frame_check = Some(at);
-            window.request_redraw_at(at);
-        }
+    /// What the GPU said of the frame: shown (whether the next whole one is due at once; a
+    /// resize's test records it), an error logged, or the device lost (`None`: the renderer is
+    /// to be made again).
+    fn frame_ended(
+        &mut self,
+        window: &Arc<dyn Window>,
+        (result, frame_start): (Result<render_api::FrameStats, RenderError>, Instant),
+    ) -> Option<bool> {
         if let (Some(test), Ok(stats)) = (&mut self.frames.resize_test, &result) {
             test.record(frame_start.elapsed(), stats.skipped);
         }
         match result {
-            Ok(stats) => {
-                self.frames.last_skipped = stats.skipped;
-                // A part saying it moves while nothing changes: told (once) by its name.
-                let moving = stats.skipped && self.workbench.animating();
-                let workbench = &self.workbench;
-                if let Some(parts) =
-                    self.frames
-                        .unseen_motion
-                        .frame(frame_start, (moving, stats.skipped), || workbench.moving_parts())
-                {
-                    tracing::warn!(?parts, "parts say they move while nothing on screen changes");
-                }
-                self.frames.overlay.record(frame_start.elapsed(), stats);
-                if !stats.skipped {
-                    self.frames.pace.shown(frame_start);
-                    kernel::probe::frame(frame_start.elapsed());
-                    record_frame(&stats, self.frames.scene.layers().len());
-                }
-                if stats.retry {
-                    window.request_redraw();
-                    full_due = frame_start;
-                } else if !stats.skipped
-                    && let Some(input) = self.frames.pending_input.take()
-                {
-                    self.frames.overlay.record_latency(input.elapsed());
-                    // A profile's "key to frame": from the input to the frame showing it.
-                    kernel::probe::took("app", "input-to-frame", input.elapsed());
-                }
-                if !self.startup.ready_logged
-                    && !stats.skipped
-                    && self.workbench.first_paint_ready()
-                {
-                    self.startup.ready_logged = true;
-                    crate::startup::mark("editor ready");
-                }
-                if !self.startup.first_frame_logged && !stats.skipped {
-                    self.startup.first_frame_logged = true;
-                    tracing::info!(elapsed = ?self.shared.started.elapsed(), "first frame shown");
-                    // Diagnostics: `EDITOR_DEBUG_EYEDROPPER=1` starts the screen eyedropper.
-                    if std::env::var_os("EDITOR_DEBUG_EYEDROPPER").is_some() {
-                        let started = window.sample_screen_color();
-                        self.window_state.sampling = started;
-                        tracing::debug!(started, "eyedropper (diagnostic)");
-                    }
-                }
-            }
+            Ok(stats) => Some(self.frame_shown(window, (stats, frame_start))),
             Err(RenderError::DeviceLost) => {
                 tracing::error!("the GPU device was lost; recreating the renderer");
-                drop(fonts);
-                self.recover_renderer(&window);
-                return;
+                None
             }
-            Err(e) => tracing::error!(error = %e, "render error"),
+            Err(e) => {
+                tracing::error!(error = %e, "render error");
+                Some(false)
+            }
         }
+    }
+
+    /// A frame shown (or skipped by the renderer): what moves unseen told, the overlay's and
+    /// the profile's figures, the input's latency, the first frame and the editor ready
+    /// logged. `true`: another frame is needed at once (the renderer asked to retry).
+    fn frame_shown(
+        &mut self,
+        window: &Arc<dyn Window>,
+        (stats, frame_start): (render_api::FrameStats, Instant),
+    ) -> bool {
+        self.frames.last_skipped = stats.skipped;
+        // A part saying it moves while nothing changes: told (once) by its name.
+        let moving = stats.skipped && self.workbench.animating();
+        let workbench = &self.workbench;
+        if let Some(parts) =
+            self.frames
+                .unseen_motion
+                .frame(frame_start, (moving, stats.skipped), || workbench.moving_parts())
+        {
+            tracing::warn!(?parts, "parts say they move while nothing on screen changes");
+        }
+        self.frames.overlay.record(frame_start.elapsed(), stats);
+        if !stats.skipped {
+            self.frames.pace.shown(frame_start);
+            kernel::probe::frame(frame_start.elapsed());
+            record_frame(&stats, self.frames.scene.layers().len());
+        }
+        if stats.retry {
+            window.request_redraw();
+        } else if !stats.skipped
+            && let Some(input) = self.frames.pending_input.take()
+        {
+            self.frames.overlay.record_latency(input.elapsed());
+            // A profile's "key to frame": from the input to the frame showing it.
+            kernel::probe::took("app", "input-to-frame", input.elapsed());
+        }
+        if !self.startup.ready_logged && !stats.skipped && self.workbench.first_paint_ready() {
+            self.startup.ready_logged = true;
+            crate::startup::mark("editor ready");
+        }
+        if !self.startup.first_frame_logged && !stats.skipped {
+            self.startup.first_frame_logged = true;
+            tracing::info!(elapsed = ?self.shared.started.elapsed(), "first frame shown");
+            // Diagnostics: `EDITOR_DEBUG_EYEDROPPER=1` starts the screen eyedropper.
+            if std::env::var_os("EDITOR_DEBUG_EYEDROPPER").is_some() {
+                let started = window.sample_screen_color();
+                self.window_state.sampling = started;
+                tracing::debug!(started, "eyedropper (diagnostic)");
+            }
+        }
+        stats.retry
+    }
+
+    /// After a frame: the decorations' figures now and then, the caret's place for the
+    /// input methods, and every redraw asked for (the views' wishes, the pages' clock, the
+    /// decorations) with the next whole frame's moment.
+    fn after_frame(
+        &mut self,
+        window: &Arc<dyn Window>,
+        (frame_start, only_decorations): (Instant, bool),
+        (looks_ahead, mut full_due): (Instant, Instant),
+    ) {
+        let shared = Rc::clone(&self.shared);
+        let mut fonts = shared.fonts.borrow_mut();
+        let Fonts::Ready(text) = &mut *fonts else { return };
         // Now and then, how the decorations' frames went (`RUST_LOG=debug`).
         if only_decorations && self.frames.decoration_frames.is_multiple_of(75) {
             tracing::debug!(
@@ -652,3 +549,199 @@ pub(super) fn record_frame(stats: &render_api::FrameStats, layers: usize) {
     level(OWNER, "draw calls a frame", n(stats.draw_calls));
     level(OWNER, "glyphs cached", n(stats.cached_glyphs));
 }
+
+/// What drawing the workbench over a frame needs, lent by the app: its parts, the pages, the
+/// layers it draws on, the renderer (asked to import a page's frames), the window, when and
+/// how big, and the next whole frame's moment (made sooner by what moves).
+struct WorkbenchFrame<'a> {
+    workbench: &'a mut Workbench,
+    web_views: &'a mut web_views::WebViews,
+    floating: &'a mut Option<super::state::Floating>,
+    scene: &'a mut render_api::Scene,
+    /// The last frame showed nothing new: an animation's next frame waits a display's frame.
+    last_skipped: bool,
+    drawing: &'a dyn render_api::Renderer,
+    window: &'a Arc<dyn Window>,
+    text: &'a mut TextSystem,
+    /// The frame's start, the window's size and its scale.
+    at: (Instant, kernel::Size, f32),
+    full_due: &'a mut Instant,
+}
+
+/// The workbench drawn (with the floating layer), the pages placed over its views and given
+/// their holes, corners and messages, and the frames asked for while something moves or loads.
+fn paint_workbench(parts: WorkbenchFrame<'_>) {
+    let WorkbenchFrame { text, at: (frame_start, viewport, scale), .. } = parts;
+
+    // The window's own buttons in the top bar (Windows), as it is now.
+    parts
+        .workbench
+        .set_window_controls(parts.window.window_controls().then(|| parts.window.is_maximized()));
+    let full_screen = parts.window.is_fullscreen();
+    parts.workbench.set_full_screen(full_screen);
+    parts.workbench.set_maximize_hovered(parts.window.maximize_hovered());
+    parts.workbench.set_page_holes(parts.window.web_view_holes());
+    let floating = parts.floating.as_mut().map(|f| {
+        f.scene.reset(kernel::Rgba::TRANSPARENT);
+        &mut f.scene
+    });
+    parts.workbench.paint_with_floating(text, parts.scene, floating);
+    // The pages over the views, where the views just drew themselves; a page
+    // something opened over, its picture in its place from the next frame.
+    // Asked of the renderer only when a page is made (it copies the frames).
+    let drawing: &dyn render_api::Renderer = parts.drawing;
+    parts.web_views.set_scale(scale);
+    // The engine just installed: the system's pages made again by it.
+    if web_engine::became_usable(parts.web_views.engine_seen()) {
+        parts.web_views.let_go_system_pages();
+    }
+    parts.web_views.set_waker(|| parts.window.waker());
+    let pictured = parts.web_views.sync(
+        parts.workbench.web_pages(),
+        (parts.workbench.overlay_open(), frame_start),
+        |asked, area, inbox| make_page((parts.window, drawing, scale), (asked, area, inbox)),
+    );
+    if pictured {
+        let popups = parts.web_views.popups();
+        parts.workbench.set_page_pictures(&parts.web_views.pictures(), &popups);
+        parts.window.request_redraw();
+    }
+    // What floats over the system's pages: drawn over them on the floating
+    // layer, else cut out of them (shows through). The app's engine's pages are
+    // drawn under it by the app: nothing to cut.
+    let holes = match parts.web_views.any_shown() {
+        true => parts.workbench.page_holes(),
+        false => Vec::new(),
+    };
+    parts.web_views.set_holes(&holes, parts.floating.is_none());
+    // Their corners as the cards they're in.
+    let workbench = &parts.workbench;
+    parts.web_views.set_corners(|area| workbench.page_corners(area));
+    if let Some(floating) = &parts.floating {
+        // Something open over the views (a menu, a dialog; the pages hidden
+        // under it): all of the layer; else only where something floats — while
+        // the layer is there, even on the frame the last system page hides
+        // (what floats was drawn on it: shown nowhere else).
+        let shapes = match () {
+            _ if parts.workbench.overlay_open() => {
+                vec![(kernel::Rect::from_size(viewport), 0.0)]
+            }
+            _ if parts.web_views.any_shown() => holes,
+            _ => parts.workbench.page_holes(),
+        };
+        floating.layer.set_shapes(&shapes, (FLOATING_SHADOW * scale).ceil());
+        floating.layer.raise();
+    }
+    // What the views have for their app pages, once those are placed.
+    parts.web_views.send(parts.workbench.take_web_sends());
+    // Its maximize button is the system's (Windows' snap layouts on hover); full
+    // screen, it's ours (it leaves full screen).
+    if parts.window.window_controls() {
+        let button = parts.workbench.maximize_button().filter(|_| !full_screen);
+        parts.window.set_maximize_button(button);
+    }
+    let motion = (parts.last_skipped, frame_start);
+    ask_motion_frames((parts.workbench, parts.window), motion, parts.full_due);
+}
+
+/// A page made where a view asked for it: by the app's own engine when it's there and not
+/// refused (its frames imported by the renderer), else by the system's, unless the page asked
+/// for the app's own (`None` then).
+fn make_page(
+    (window, drawing, scale): (&Arc<dyn Window>, &dyn render_api::Renderer, f32),
+    ((source, engine), area, inbox): (
+        (&ui_workbench::WebSource, ui_workbench::WebEngine),
+        kernel::Rect,
+        platform_api::WebInbox,
+    ),
+) -> Option<web_views::MadePage> {
+    let source = match source {
+        ui_workbench::WebSource::Html(html) => platform_api::WebSource::Html(html),
+        ui_workbench::WebSource::App { root, entry } => {
+            platform_api::WebSource::App { root, entry }
+        }
+        ui_workbench::WebSource::File { root, entry, scripts } => {
+            platform_api::WebSource::File { root, entry, scripts: *scripts }
+        }
+    };
+    // Drawn by the app's own engine when it's there and not refused; else
+    // the system's, unless the page asked for the app's own.
+    let own = engine != ui_workbench::WebEngine::System && web_engine::usable();
+    let importer = own.then(|| drawing.frame_importer());
+    if let Some(importer) = importer.flatten() {
+        let made = web_engine::Made {
+            source: &source,
+            area,
+            scale,
+            inbox,
+            wake: window.waker(),
+            importer,
+        };
+        let page = web_engine::EnginePage::new(made);
+        let drawn = Some(page.image().clone());
+        let popup = Some(page.popup_image().clone());
+        let view = Box::new(page);
+        return Some(web_views::MadePage { view, drawn, popup });
+    }
+    if engine == ui_workbench::WebEngine::Own {
+        return None;
+    }
+    let view = window.web_view((source, area), (&web_views::data_dir(), inbox))?;
+    Some(web_views::MadePage { view, drawn: None, popup: None })
+}
+
+/// The frames asked while something moves or loads. Transitions (hover on separators) ask
+/// only while they last: the next at once while they show (the display paces what's
+/// presented), else a display's frame later — something saying it moves while nothing
+/// changes must not spin the processor at thousands of frames a second.
+fn ask_motion_frames(
+    (workbench, window): (&Workbench, &Arc<dyn Window>),
+    (last_skipped, frame_start): (bool, Instant),
+    full_due: &mut Instant,
+) {
+    if workbench.animating() {
+        if last_skipped {
+            let at = frame_start + ANIMATION_FLOOR;
+            window.request_redraw_at(at);
+            *full_due = (*full_due).min(at);
+        } else {
+            window.request_redraw();
+            *full_due = frame_start;
+        }
+    } else if workbench.loading() {
+        // A loader turning, a progress bar sweeping: about 30 frames a second
+        // (smooth to the eye; only while work goes on).
+        const LOADER_FRAME: std::time::Duration = std::time::Duration::from_millis(33);
+        let at = std::time::Instant::now() + LOADER_FRAME;
+        window.request_redraw_at(at);
+        *full_due = (*full_due).min(at);
+    }
+}
+
+/// What floats, rendered on its layer over the pages (shown once it has a frame; a frame
+/// the GPU wasn't ready for asked again).
+fn render_floating(
+    floating: &mut super::state::Floating,
+    glyphs: &mut WithIcons<'_, TextSystem>,
+    window: &Arc<dyn Window>,
+) {
+    match floating.renderer.render(&floating.scene, glyphs) {
+        Ok(stats) if stats.retry => window.request_redraw(),
+        Ok(_) => floating.layer.set_visible(true),
+        Err(e) => tracing::warn!(error = %e, "the floating layer's frame"),
+    }
+}
+
+/// A long frame (half a second or more) logged with which half took the time (`painted`:
+/// the scene's; the rest, the GPU's) and the phases of its painting.
+fn log_slow_frame(workbench: &Workbench, (frame_start, painted): (Instant, Duration)) {
+    if frame_start.elapsed() >= SLOW_FRAME {
+        let phases = workbench.paint_phases.text();
+        tracing::info!(?painted, total = ?frame_start.elapsed(), phases, "a slow frame");
+    }
+}
+
+/// A frame this long is logged as slow.
+const SLOW_FRAME: Duration = Duration::from_millis(500);
+
+mod whole;

@@ -125,51 +125,30 @@ impl Module for KeepAwakeModule {
                 handler: Arc::new(handlers::For(minutes)),
             });
         }
-        ctx.contribute(CommandContribution {
-            spec: CommandSpec { id: DIM_NOW, label: "Dim the Screen", menu: None, shortcuts: &[] },
-            icon: Some(ICON),
-            handler: Arc::new(handlers::DimNow),
-        });
-        ctx.contribute(CommandContribution {
-            spec: CommandSpec {
-                id: WHILE_WORKING,
-                label: "Keep Awake Only While Work Runs",
-                menu: None,
-                shortcuts: &[],
-            },
-            icon: Some("activity"),
-            handler: Arc::new(handlers::WhileWorking),
-        });
-        ctx.contribute(CommandContribution {
-            spec: CommandSpec {
-                id: SCREEN,
-                label: "Keep the Screen On Too",
-                menu: None,
-                shortcuts: &[],
-            },
-            icon: Some("monitor"),
-            handler: Arc::new(handlers::KeepScreen),
-        });
-        ctx.contribute(CommandContribution {
-            spec: CommandSpec {
-                id: SCENE,
-                label: "Full-Screen Scene Instead of Dimming",
-                menu: None,
-                shortcuts: &[],
-            },
-            icon: Some("moon"),
-            handler: Arc::new(handlers::ShowScene),
-        });
-        ctx.contribute(CommandContribution {
-            spec: CommandSpec {
-                id: SETTINGS,
-                label: "Keep Awake Settings…",
-                menu: None,
-                shortcuts: &[],
-            },
-            icon: Some("settings"),
-            handler: Arc::new(handlers::OpenSettings),
-        });
+        let plain: [(
+            CommandId,
+            &'static str,
+            &'static str,
+            Arc<dyn workbench_model::CommandHandler>,
+        ); 5] = [
+            (DIM_NOW, "Dim the Screen", ICON, Arc::new(handlers::DimNow)),
+            (
+                WHILE_WORKING,
+                "Keep Awake Only While Work Runs",
+                "activity",
+                Arc::new(handlers::WhileWorking),
+            ),
+            (SCREEN, "Keep the Screen On Too", "monitor", Arc::new(handlers::KeepScreen)),
+            (SCENE, "Full-Screen Scene Instead of Dimming", "moon", Arc::new(handlers::ShowScene)),
+            (SETTINGS, "Keep Awake Settings…", "settings", Arc::new(handlers::OpenSettings)),
+        ];
+        for (id, label, icon, handler) in plain {
+            ctx.contribute(CommandContribution {
+                spec: CommandSpec { id, label, menu: None, shortcuts: &[] },
+                icon: Some(icon),
+                handler,
+            });
+        }
         // Its button's right-click menu: the same commands.
         const STRIP: &[MenuPlace] = &[MenuPlace::ToolStrip];
         ctx.contribute(MenuContribution {

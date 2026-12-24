@@ -66,11 +66,11 @@ impl Workbench {
                 (ui_workbench::Choice { icon, label, value, shortcut: None, group }, pick)
             })
             .unzip();
-        self.code_hover.hide();
-        self.completion.close();
-        self.choice_menu.open((title, subject.as_str(), icon, action.as_str()), choices, None);
-        self.choice_purpose = ChoicePurpose::Format(doc, picks);
-        self.choice_menu.is_open()
+        self.tips.code.hide();
+        self.completion.popup.close();
+        self.menus.choice.open((title, subject.as_str(), icon, action.as_str()), choices, None);
+        self.menus.purpose = ChoicePurpose::Format(doc, picks);
+        self.menus.choice.is_open()
     }
 
     /// The languages, the file's checked first.
@@ -215,26 +215,24 @@ impl Workbench {
             let bytes = document::DocumentStorage::read(&*disk, &path).ok()?;
             Some((path, stamp, document::decode_as(&bytes, encoding)))
         };
-        let Some(waker) = self.waker.as_ref().map(|w| std::sync::Arc::clone(&w.0)) else {
+        let Some(waker) = self.from_app.waker.as_ref().map(|w| std::sync::Arc::clone(&w.0)) else {
             // No window to wake (tests): here.
             if let Some(read) = read() {
                 self.apply_read_as(read);
             }
             return;
         };
-        let tx = self.format_reads.0.clone();
+        let back = self.inboxes.format_reads.to(waker);
         kernel::work::run(READ_THREAD, move || {
-            if let Some(read) = read()
-                && tx.send(read).is_ok()
-            {
-                waker();
+            if let Some(read) = read() {
+                back.send(read);
             }
         });
     }
 
     /// The files read again as an encoding, applied to their tabs. `true`: a redraw.
     pub(crate) fn poll_format_reads(&mut self) -> bool {
-        let done: Vec<FormatRead> = self.format_reads.1.try_iter().collect();
+        let done: Vec<FormatRead> = self.inboxes.format_reads.drain();
         let any = !done.is_empty();
         for read in done {
             self.apply_read_as(read);

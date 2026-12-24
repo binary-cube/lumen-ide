@@ -31,7 +31,7 @@ impl Workbench {
         if !self.open_bare_view(extension, data, false) {
             return false;
         }
-        self.everywhere =
+        self.over_editor.everywhere =
             Everywhere { shown: Some(extension.to_owned()), opened: true, ..Everywhere::default() };
         true
     }
@@ -41,7 +41,7 @@ impl Workbench {
         if !self.open_bare_view(extension, &(), false) {
             return false;
         }
-        self.everywhere = Everywhere {
+        self.over_editor.everywhere = Everywhere {
             shown: Some(extension.to_owned()),
             opened: true,
             full: true,
@@ -52,16 +52,16 @@ impl Workbench {
 
     /// This window shows the view over every window on the whole screen, opened here.
     pub fn everywhere_full(&self) -> bool {
-        self.everywhere.full && self.everywhere.shown.is_some()
+        self.over_editor.everywhere.full && self.over_editor.everywhere.shown.is_some()
     }
 
     /// A key or a click here while the view is shown by another window: closed for all
     /// (told at the next [`Self::everywhere_changed`]). `true` if it was.
     pub fn everywhere_input(&mut self) -> bool {
-        if !self.everywhere.elsewhere || self.everywhere.shown.is_none() {
+        if !self.over_editor.everywhere.elsewhere || self.over_editor.everywhere.shown.is_none() {
             return false;
         }
-        self.everywhere.closed_here = true;
+        self.over_editor.everywhere.closed_here = true;
         true
     }
 
@@ -69,12 +69,12 @@ impl Workbench {
     /// leaves its own as it is (its own showing it, given way: closed). `true` if what it
     /// shows changed.
     pub fn follow_elsewhere(&mut self, extension: &str) -> bool {
-        let showing = self.modal_view.as_ref().is_some_and(|m| m.extension == extension)
-            && self.everywhere.shown.as_deref() == Some(extension);
+        let showing = self.over_editor.modal.as_ref().is_some_and(|m| m.extension == extension)
+            && self.over_editor.everywhere.shown.as_deref() == Some(extension);
         if showing {
-            self.modal_view = None;
+            self.over_editor.modal = None;
         }
-        self.everywhere = Everywhere {
+        self.over_editor.everywhere = Everywhere {
             shown: Some(extension.to_owned()),
             elsewhere: true,
             ..Everywhere::default()
@@ -85,22 +85,22 @@ impl Workbench {
     /// What every window should show now, if this one changed it since it was last asked:
     /// `Some(Some(extension))` opened here, `Some(None)` closed here.
     pub fn everywhere_changed(&mut self) -> Option<Option<String>> {
-        if std::mem::take(&mut self.everywhere.opened) {
-            return Some(self.everywhere.shown.clone());
+        if std::mem::take(&mut self.over_editor.everywhere.opened) {
+            return Some(self.over_editor.everywhere.shown.clone());
         }
-        if std::mem::take(&mut self.everywhere.closed_here) {
-            self.everywhere = Everywhere::default();
+        if std::mem::take(&mut self.over_editor.everywhere.closed_here) {
+            self.over_editor.everywhere = Everywhere::default();
             return Some(None);
         }
-        let shown = self.everywhere.shown.as_deref()?;
-        if self.everywhere.elsewhere {
+        let shown = self.over_editor.everywhere.shown.as_deref()?;
+        if self.over_editor.everywhere.elsewhere {
             return None;
         }
-        if self.modal_view.as_ref().is_some_and(|m| m.extension == shown) {
+        if self.over_editor.modal.as_ref().is_some_and(|m| m.extension == shown) {
             return None;
         }
         // Closed here (input, its own `Close`): closed in all.
-        self.everywhere = Everywhere::default();
+        self.over_editor.everywhere = Everywhere::default();
         Some(None)
     }
 
@@ -108,31 +108,31 @@ impl Workbench {
     /// closed. A window with another view over it (a wizard) keeps that one. `true` if what
     /// it shows changed.
     pub fn follow_everywhere(&mut self, wanted: Option<&str>) -> bool {
-        if self.everywhere.elsewhere {
+        if self.over_editor.everywhere.elsewhere {
             // Shown elsewhere until now: nothing of it here to close.
-            self.everywhere.elsewhere = false;
+            self.over_editor.everywhere.elsewhere = false;
             if wanted.is_none() {
-                self.everywhere.shown = None;
+                self.over_editor.everywhere.shown = None;
                 return false;
             }
-            self.everywhere.shown = None;
+            self.over_editor.everywhere.shown = None;
         }
-        if self.everywhere.shown.as_deref() == wanted {
+        if self.over_editor.everywhere.shown.as_deref() == wanted {
             return false;
         }
-        self.everywhere.full = false;
+        self.over_editor.everywhere.full = false;
         let mut changed = false;
-        if let Some(shown) = self.everywhere.shown.take()
-            && self.modal_view.as_ref().is_some_and(|m| m.extension == shown)
+        if let Some(shown) = self.over_editor.everywhere.shown.take()
+            && self.over_editor.modal.as_ref().is_some_and(|m| m.extension == shown)
         {
-            self.modal_view = None;
+            self.over_editor.modal = None;
             changed = true;
         }
         if let Some(extension) = wanted
-            && self.modal_view.is_none()
+            && self.over_editor.modal.is_none()
             && self.open_bare_view(extension, &(), false)
         {
-            self.everywhere.shown = Some(extension.to_owned());
+            self.over_editor.everywhere.shown = Some(extension.to_owned());
             changed = true;
         }
         changed

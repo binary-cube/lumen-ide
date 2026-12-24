@@ -188,7 +188,7 @@ fn a_file_shown_is_read_on_a_worker() {
     wb.show_file(&dir.join("a.php")).unwrap();
     assert!(eventually(|| {
         wb.poll_opening();
-        wb.tabs.len() > before && wb.opening.is_empty()
+        wb.tabs.len() > before && wb.file_work.opening.is_empty()
     }));
     assert_eq!(wb.tabs.len(), before + 1, "one tab");
     let tab = &wb.tabs[wb.active];

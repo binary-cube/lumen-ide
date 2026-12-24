@@ -181,96 +181,8 @@ impl State {
         let t = line.text.trim();
         let word = t.split_whitespace().next().unwrap_or_default();
         let rest = t[word.len()..].trim();
-        match word {
-            "direction" => {
-                self.d.direction = Direction::parse(rest).ok_or_else(|| Error::unexpected(line))?;
-                return Ok(());
-            }
-            "class" => {
-                let (head, open) = match rest.strip_suffix('{') {
-                    Some(h) => (h.trim(), true),
-                    None => (rest, false),
-                };
-                let (head, class_name) = match head.split_once(":::") {
-                    Some((h, c)) => (h.trim(), Some(c.trim())),
-                    None => (head, None),
-                };
-                let (id, shown) = match head.split_once('[') {
-                    Some((id, l)) => (id.trim(), Some(label(l.trim_end_matches(']')))),
-                    None => (head, None),
-                };
-                let c = self.class(id);
-                if let Some(shown) = shown {
-                    self.d.classes[c].label = shown;
-                }
-                if let Some(name) = class_name {
-                    self.given.push((c, name.to_owned()));
-                }
-                if open {
-                    self.body = Some((c, line.number));
-                }
-                return Ok(());
-            }
-            "namespace" => {
-                let name = rest.trim_end_matches('{').trim().to_owned();
-                self.d.namespaces.push((name, Vec::new()));
-                self.namespace = Some((self.d.namespaces.len() - 1, line.number));
-                return Ok(());
-            }
-            "}" if self.namespace.is_some() => {
-                self.namespace = None;
-                return Ok(());
-            }
-            "note" => {
-                let (class, text) = match rest.strip_prefix("for ") {
-                    Some(r) => {
-                        let (id, text) =
-                            r.trim().split_once(char::is_whitespace).unwrap_or((r, ""));
-                        (Some(self.class(id)), text)
-                    }
-                    None => (None, rest),
-                };
-                self.d.notes.push(Note { class, text: label(text.trim()) });
-                return Ok(());
-            }
-            "classDef" => {
-                let (names, style) = rest.split_once(char::is_whitespace).unwrap_or((rest, ""));
-                for name in names.split(',') {
-                    self.classes.entry(name.trim().to_owned()).or_default().apply(style);
-                }
-                return Ok(());
-            }
-            "cssClass" => {
-                let parts: Vec<&str> = rest.split('"').collect();
-                if let (Some(ids), Some(name)) = (parts.get(1), parts.get(2)) {
-                    for id in ids.split(',') {
-                        let c = self.class(id);
-                        self.given.push((c, name.trim().to_owned()));
-                    }
-                }
-                return Ok(());
-            }
-            "style" => {
-                let (id, style) = rest.split_once(char::is_whitespace).unwrap_or((rest, ""));
-                let c = self.class(id);
-                let s = Style::parse(style);
-                let class = &mut self.d.classes[c];
-                class.style = class.style.merged(&s);
-                return Ok(());
-            }
-            "click" | "link" => {
-                let mut parts = rest.splitn(2, char::is_whitespace);
-                let id = parts.next().unwrap_or_default();
-                let r = parts.next().unwrap_or_default().trim();
-                let r = r.strip_prefix("href").map(str::trim).unwrap_or(r);
-                if let Some(url) = r.split('"').nth(1) {
-                    let c = self.class(id);
-                    self.d.classes[c].link = Some(url.to_owned());
-                }
-                return Ok(());
-            }
-            "callback" => return Ok(()),
-            _ => {}
+        if let Some(done) = self.keyword((word, rest), line) {
+            return done;
         }
         if let Some(a) = t.strip_prefix("<<")
             && let Some((annotation, id)) = a.split_once(">>")
@@ -298,6 +210,108 @@ impl State {
             return Ok(());
         }
         Err(Error::unexpected(line))
+    }
+
+    /// A keyword's statement (`direction`, `class`, `namespace`, its `}`, `note`, `classDef`,
+    /// `cssClass`, `style`, `click` / `link`, `callback`). `None`: not a keyword.
+    fn keyword(
+        &mut self,
+        (word, rest): (&str, &str),
+        line: &Line<'_>,
+    ) -> Option<Result<(), Error>> {
+        match word {
+            "direction" => match Direction::parse(rest) {
+                Some(d) => self.d.direction = d,
+                None => return Some(Err(Error::unexpected(line))),
+            },
+            "class" => self.class_statement(rest, line.number),
+            "namespace" => {
+                let name = rest.trim_end_matches('{').trim().to_owned();
+                self.d.namespaces.push((name, Vec::new()));
+                self.namespace = Some((self.d.namespaces.len() - 1, line.number));
+            }
+            "}" if self.namespace.is_some() => self.namespace = None,
+            "note" => self.note_statement(rest),
+            "classDef" => {
+                let (names, style) = rest.split_once(char::is_whitespace).unwrap_or((rest, ""));
+                for name in names.split(',') {
+                    self.classes.entry(name.trim().to_owned()).or_default().apply(style);
+                }
+            }
+            "cssClass" => self.css_class(rest),
+            "style" => {
+                let (id, style) = rest.split_once(char::is_whitespace).unwrap_or((rest, ""));
+                let c = self.class(id);
+                let s = Style::parse(style);
+                let class = &mut self.d.classes[c];
+                class.style = class.style.merged(&s);
+            }
+            "click" | "link" => self.link_statement(rest),
+            "callback" => {}
+            _ => return None,
+        }
+        Some(Ok(()))
+    }
+
+    /// `class Id["label"]:::style {`: the class, its label, its style class, its body opened.
+    fn class_statement(&mut self, rest: &str, number: usize) {
+        let (head, open) = match rest.strip_suffix('{') {
+            Some(h) => (h.trim(), true),
+            None => (rest, false),
+        };
+        let (head, class_name) = match head.split_once(":::") {
+            Some((h, c)) => (h.trim(), Some(c.trim())),
+            None => (head, None),
+        };
+        let (id, shown) = match head.split_once('[') {
+            Some((id, l)) => (id.trim(), Some(label(l.trim_end_matches(']')))),
+            None => (head, None),
+        };
+        let c = self.class(id);
+        if let Some(shown) = shown {
+            self.d.classes[c].label = shown;
+        }
+        if let Some(name) = class_name {
+            self.given.push((c, name.to_owned()));
+        }
+        if open {
+            self.body = Some((c, number));
+        }
+    }
+
+    /// `note for Id text` (tied to its class) or `note text`.
+    fn note_statement(&mut self, rest: &str) {
+        let (class, text) = match rest.strip_prefix("for ") {
+            Some(r) => {
+                let (id, text) = r.trim().split_once(char::is_whitespace).unwrap_or((r, ""));
+                (Some(self.class(id)), text)
+            }
+            None => (None, rest),
+        };
+        self.d.notes.push(Note { class, text: label(text.trim()) });
+    }
+
+    /// `cssClass "A,B" name`: the classes given a style class.
+    fn css_class(&mut self, rest: &str) {
+        let parts: Vec<&str> = rest.split('"').collect();
+        if let (Some(ids), Some(name)) = (parts.get(1), parts.get(2)) {
+            for id in ids.split(',') {
+                let c = self.class(id);
+                self.given.push((c, name.trim().to_owned()));
+            }
+        }
+    }
+
+    /// `click Id href "url"` / `link Id "url"`: the class's link.
+    fn link_statement(&mut self, rest: &str) {
+        let mut parts = rest.splitn(2, char::is_whitespace);
+        let id = parts.next().unwrap_or_default();
+        let r = parts.next().unwrap_or_default().trim();
+        let r = r.strip_prefix("href").map(str::trim).unwrap_or(r);
+        if let Some(url) = r.split('"').nth(1) {
+            let c = self.class(id);
+            self.d.classes[c].link = Some(url.to_owned());
+        }
     }
 
     /// `A "1" <|-- "many" B : label`.

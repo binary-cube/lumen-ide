@@ -3,6 +3,8 @@
 use super::*;
 use ui_components::ds::Pen;
 use ui_components::ds::ScenePen;
+use ui_components::ds::space;
+use ui_components::ds::type_scale;
 
 impl ChangesList {
     /// Draws the view (its [`Viewer::paint`]).
@@ -16,12 +18,12 @@ impl ChangesList {
         layer.quad(Quad::filled(b, p.editor_background).rounded(px(radius::CARD)));
         // The header: the title (or that it's being read), "Commit…".
         let header_h = px(44.0);
-        let strong = ds.ui_font(0.0).with_weight(Font::SEMIBOLD);
+        let strong = ds.ui_font(type_scale::BODY).with_weight(Font::SEMIBOLD);
         let title =
             if self.generation == 0 { t("git.changes_reading") } else { t("git.changes_tab") };
         let shaped = ctx.text.shape_line(&title, &strong);
         let baseline = ds::optical_baseline(b.min_y(), header_h, &strong);
-        draw_text(layer, (&shaped, (b.min_x() + px(16.0), baseline), p.text));
+        draw_text(layer, (&shaped, (b.min_x() + px(space::LG), baseline), p.text));
         self.commit = Rect::default();
         if !self.files.is_empty() {
             // A header's button, as the log's; in the accent: the main action.
@@ -29,7 +31,7 @@ impl ChangesList {
             let width = ds::toolbar_button_width(ctx.text, &ds, &label);
             let h = px(ds::TOOLBAR_BUTTON_H);
             let top = b.min_y() + ((header_h - h) / 2.0).round();
-            let button = Rect::new((b.max_x() - px(16.0) - width, top), (width, h));
+            let button = Rect::new((b.max_x() - px(space::LG) - width, top), (width, h));
             let spec = ds::ToolbarButton {
                 label: &label,
                 icon: "git-commit",
@@ -43,7 +45,9 @@ impl ChangesList {
             );
             self.commit = button;
         }
-        ds::divider_card((layer, &ds), (b.min_x(), b.max_x()), b.min_y() + header_h);
+        ds::Divider::across((b.min_x(), b.max_x()), b.min_y() + header_h)
+            .card()
+            .paint((layer, &ds));
         let list =
             Rect::new((b.min_x(), b.min_y() + header_h), (b.size.width, b.size.height - header_h));
         if self.files.is_empty() {

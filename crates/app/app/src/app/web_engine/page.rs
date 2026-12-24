@@ -263,6 +263,75 @@ impl EnginePage {
 
     /// A composition given up just before (the input method's empty one) not followed by
     /// its text: told to the page now, before what comes instead.
+    /// A mouse event as the page takes it: at its CSS point, its button, its modifiers.
+    fn mouse_of(&self, mouse: &platform_api::PageMouse) -> Mouse {
+        let at = self.css(mouse.at);
+        let button = |b: platform_api::MouseButton| match b {
+            platform_api::MouseButton::Left => Button::Left,
+            platform_api::MouseButton::Middle => Button::Middle,
+            platform_api::MouseButton::Right => Button::Right,
+        };
+        let action = match mouse.action {
+            PageMouseAction::Move => MouseAction::Move,
+            PageMouseAction::Leave => MouseAction::Leave,
+            PageMouseAction::Down(b) => MouseAction::Down(button(b)),
+            PageMouseAction::Up(b) => MouseAction::Up(button(b)),
+        };
+        let modifiers = web_keys::modifiers(mouse.modifiers);
+        Mouse { action, x: at.x, y: at.y, clicks: mouse.clicks, modifiers }
+    }
+
+    /// The input method's text: in place of what it composed, else typed at the caret
+    /// (Chromium takes a commit only while something is composed).
+    fn text_input(&self, page: &WebPage, text: String) {
+        let (composition, step) = self.composition.get().text();
+        self.composition.set(composition);
+        match step {
+            TextStep::Commit => page.ime(Ime::Commit { text }),
+            TextStep::Type => {
+                let modifiers = web_keys::modifiers(Default::default());
+                for key in web_keys::text_events(&text, modifiers) {
+                    page.key(key);
+                }
+            }
+        }
+    }
+
+    /// The input method composing: told to the page with its selection in UTF-16 units.
+    fn compose_input(&self, page: &WebPage, compose: platform_api::PageCompose) {
+        let (composition, step) = self.composition.get().compose(compose.text.is_empty());
+        self.composition.set(composition);
+        if step == ImeStep::Compose {
+            let text = compose.text;
+            let selection =
+                compose.cursor.map(|(from, to)| (utf16_at(&text, from), utf16_at(&text, to)));
+            page.ime(Ime::Compose { text, selection });
+        }
+    }
+
+    /// Files dragged over the page, at its CSS points.
+    fn drag_of(&self, drag: platform_api::PageDrag) -> Drag {
+        let at = |p: kernel::Point| {
+            let css = self.css(p);
+            (css.x as i32, css.y as i32)
+        };
+        match drag {
+            platform_api::PageDrag::Enter { files, at: p } => {
+                let (x, y) = at(p);
+                Drag::Enter { files, x, y }
+            }
+            platform_api::PageDrag::Over { at: p } => {
+                let (x, y) = at(p);
+                Drag::Over { x, y }
+            }
+            platform_api::PageDrag::Leave => Drag::Leave,
+            platform_api::PageDrag::Drop { at: p } => {
+                let (x, y) = at(p);
+                Drag::Drop { x, y }
+            }
+        }
+    }
+
     fn settle_composition(&self, page: &WebPage) {
         let (settled, cancel) = self.composition.get().settle();
         self.composition.set(settled);
@@ -423,22 +492,7 @@ impl platform_api::WebView for EnginePage {
             self.composition.set(Composition::default());
         }
         match input {
-            PageInput::Mouse(mouse) => {
-                let at = self.css(mouse.at);
-                let button = |b: platform_api::MouseButton| match b {
-                    platform_api::MouseButton::Left => Button::Left,
-                    platform_api::MouseButton::Middle => Button::Middle,
-                    platform_api::MouseButton::Right => Button::Right,
-                };
-                let action = match mouse.action {
-                    PageMouseAction::Move => MouseAction::Move,
-                    PageMouseAction::Leave => MouseAction::Leave,
-                    PageMouseAction::Down(b) => MouseAction::Down(button(b)),
-                    PageMouseAction::Up(b) => MouseAction::Up(button(b)),
-                };
-                let modifiers = web_keys::modifiers(mouse.modifiers);
-                page.mouse(Mouse { action, x: at.x, y: at.y, clicks: mouse.clicks, modifiers });
-            }
+            PageInput::Mouse(mouse) => page.mouse(self.mouse_of(&mouse)),
             PageInput::Wheel(wheel) => {
                 let at = self.css(wheel.at);
                 let delta = self.css(kernel::Point::new(wheel.delta.0, wheel.delta.1));
@@ -450,32 +504,8 @@ impl platform_api::WebView for EnginePage {
                     page.key(key);
                 }
             }
-            // The input method's text: in place of what it composed, else typed at the caret
-            // (Chromium takes a commit only while something is composed).
-            PageInput::Text(text) => {
-                let (composition, step) = self.composition.get().text();
-                self.composition.set(composition);
-                match step {
-                    TextStep::Commit => page.ime(Ime::Commit { text }),
-                    TextStep::Type => {
-                        let modifiers = web_keys::modifiers(Default::default());
-                        for key in web_keys::text_events(&text, modifiers) {
-                            page.key(key);
-                        }
-                    }
-                }
-            }
-            PageInput::Compose(compose) => {
-                let (composition, step) = self.composition.get().compose(compose.text.is_empty());
-                self.composition.set(composition);
-                if step == ImeStep::Compose {
-                    let text = compose.text;
-                    let selection = compose
-                        .cursor
-                        .map(|(from, to)| (utf16_at(&text, from), utf16_at(&text, to)));
-                    page.ime(Ime::Compose { text, selection });
-                }
-            }
+            PageInput::Text(text) => self.text_input(page, text),
+            PageInput::Compose(compose) => self.compose_input(page, compose),
             PageInput::Focus(focused) => {
                 // Its caret goes with the keyboard (told again as it comes back).
                 if !focused {
@@ -483,27 +513,7 @@ impl platform_api::WebView for EnginePage {
                 }
                 page.focus(focused);
             }
-            PageInput::Drag(drag) => {
-                let at = |p: kernel::Point| {
-                    let css = self.css(p);
-                    (css.x as i32, css.y as i32)
-                };
-                page.drag(match drag {
-                    platform_api::PageDrag::Enter { files, at: p } => {
-                        let (x, y) = at(p);
-                        Drag::Enter { files, x, y }
-                    }
-                    platform_api::PageDrag::Over { at: p } => {
-                        let (x, y) = at(p);
-                        Drag::Over { x, y }
-                    }
-                    platform_api::PageDrag::Leave => Drag::Leave,
-                    platform_api::PageDrag::Drop { at: p } => {
-                        let (x, y) = at(p);
-                        Drag::Drop { x, y }
-                    }
-                });
-            }
+            PageInput::Drag(drag) => page.drag(self.drag_of(drag)),
             PageInput::Edit(edit) => page.edit(match edit {
                 platform_api::PageEdit::Undo => EditAction::Undo,
                 platform_api::PageEdit::Redo => EditAction::Redo,

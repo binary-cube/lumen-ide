@@ -170,6 +170,33 @@ impl ChangesList {
         }
         rows
     }
+
+    /// Made again at a start: its project's repository found again (none: it's gone).
+    fn restore(&mut self, restored: &ui_components::Restored) {
+        let repo = restored.project.as_deref().and_then(git::GitRepository::discover);
+        match (restored.id, repo) {
+            (Some(project), Some(repo)) => {
+                let data = ChangesData {
+                    project,
+                    repo: Arc::new(repo),
+                    queries: restored.queries.clone(),
+                };
+                self.show_changes(&data);
+            }
+            _ => self.gone = true,
+        }
+    }
+
+    /// The changes of the repository `data` names, read again.
+    fn show_changes(&mut self, data: &ChangesData) {
+        self.project = Some(data.project);
+        self.repo = Some(Arc::clone(&data.repo));
+        self.queries.clone_from(&data.queries);
+        if let Some(changes) = crate::status::changes(data.project) {
+            changes.stale();
+        }
+        self.poll();
+    }
 }
 
 impl ChangesList {
@@ -208,36 +235,15 @@ impl Viewer for ChangesList {
     }
 
     fn set_data(&mut self, data: &dyn std::any::Any) {
-        if let Some(sizes) = data.downcast_ref::<workbench_model::LayoutSizes>() {
-            self.tree
-                .set_flat(sizes.get(crate::views::files_tree::LIST_MODE).is_some_and(|v| v > 0.5));
-            self.sizes = Some(sizes.clone());
-            return;
-        }
-        // Made again at a start: its project's repository found again.
-        if let Some(restored) = data.downcast_ref::<ui_components::Restored>() {
-            let repo = restored.project.as_deref().and_then(git::GitRepository::discover);
-            match (restored.id, repo) {
-                (Some(project), Some(repo)) => {
-                    let data = ChangesData {
-                        project,
-                        repo: Arc::new(repo),
-                        queries: restored.queries.clone(),
-                    };
-                    self.set_data(&data);
-                }
-                _ => self.gone = true,
-            }
-            return;
-        }
-        let Some(data) = data.downcast_ref::<ChangesData>() else { return };
-        self.project = Some(data.project);
-        self.repo = Some(Arc::clone(&data.repo));
-        self.queries.clone_from(&data.queries);
-        if let Some(changes) = crate::status::changes(data.project) {
-            changes.stale();
-        }
-        self.poll();
+        ui_components::Given::of(data)
+            .on(|sizes: &workbench_model::LayoutSizes| {
+                let flat = sizes.get(crate::views::files_tree::LIST_MODE).is_some_and(|v| v > 0.5);
+                self.tree.set_flat(flat);
+                self.sizes = Some(sizes.clone());
+            })
+            // Made again at a start: its project's repository found again.
+            .on(|restored: &ui_components::Restored| self.restore(restored))
+            .on(|data: &ChangesData| self.show_changes(data));
     }
 
     /// The project's list, when it was read again.

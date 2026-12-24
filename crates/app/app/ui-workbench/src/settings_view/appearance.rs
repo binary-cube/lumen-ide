@@ -2,7 +2,10 @@
 //! languages.
 
 use super::*;
+use crate::ds::radius;
+use crate::ds::space;
 use ui_components::ds::Pen;
+use ui_components::ds::type_scale;
 
 impl SettingsView {
     /// The Language section: the interface's languages, as choices.
@@ -74,21 +77,18 @@ impl SettingsView {
     /// The "Icons" section: the icon sets, each a card drawing a few icons in its style.
     pub(super) fn paint_icon_sets(&mut self, model: &SettingsModel, area: SectionArea<'_, '_>) {
         let SectionArea { layer, text, icons, ctx, x0, top, width } = area;
-        let palette = ctx.palette;
         let px = |v: f32| ctx.px(v);
         let y = ds::section_title(
             &mut Pen { layer, text, icons, ds: ctx },
             (x0, top),
             (&i18n::t("settings.icons"), Some(&i18n::t("settings.icons_detail"))),
-        ) + px(16.0);
-        const SAMPLE: &[&str] =
-            &["folder", "file-code", "search", "git-branch", "terminal", "palette", "pin"];
+        ) + px(space::LG);
         let cols = GRID_COLUMNS;
         let gap = px(14.0);
         let card_w = ((width - gap * (cols - 1) as f32) / cols as f32).floor();
         let card_h = px(108.0);
-        let font = ctx.ui_font(0.0);
-        let small = ctx.ui_font(-1.0);
+        let font = ctx.ui_font(type_scale::BODY);
+        let small = ctx.ui_font(type_scale::SECONDARY);
         for (i, choice) in model.icon_looks.iter().enumerate() {
             let look = choice.look;
             let (c, r) = (i % cols, i / cols);
@@ -98,47 +98,12 @@ impl SettingsView {
             );
             let selected = look == model.icon_look;
             let hovered = self.hover == Some(SettingsAction::SelectIcons(look));
-            let (border, line) = if selected {
-                (palette.accent, px(2.0))
-            } else if hovered {
-                (palette.text_muted.with_alpha(0.6), ctx.line())
-            } else {
-                (palette.border, ctx.line())
-            };
-            layer.quad(
-                Quad::filled(card, ctx.fade(palette.popup_background))
-                    .rounded(px(12.0))
-                    .bordered(line, ctx.fade(border)),
-            );
-            // The sample, drawn in the card's style.
-            let size = px(22.0);
-            let mut x = card.min_x() + px(16.0);
-            for name in SAMPLE {
-                let Some(id) = icons.id(name) else { continue };
-                if x + size > card.max_x() - px(12.0) {
-                    break;
-                }
-                let key = icons.key_in(id, size as u16, look);
-                layer.glyphs.push(render_api::GlyphInstance {
-                    key,
-                    origin: kernel::Point::new(x.round(), (card.min_y() + px(18.0) + size).round()),
-                    color: ctx.fade(if selected { palette.accent } else { palette.text }),
-                });
-                x += size + px(14.0);
-            }
-            let name = ds::ellipsize(text, (&choice.name, &font), card.size.width - px(32.0));
-            let name = text.shape_line(&name, &font);
-            let baseline = card.max_y() - px(36.0);
-            draw_text(layer, (&name, (card.min_x() + px(16.0), baseline), ctx.fade(palette.text)));
-            let about = ds::ellipsize(text, (&choice.detail, &small), card.size.width - px(32.0));
-            let about = text.shape_line(&about, &small);
-            draw_text(
-                layer,
-                (
-                    &about,
-                    (card.min_x() + px(16.0), card.max_y() - px(15.0)),
-                    ctx.fade(palette.text_muted),
-                ),
+            paint_card_frame((layer, ctx), card, (selected, hovered));
+            paint_icon_sample((layer, icons, ctx), card, (look, selected));
+            paint_card_texts(
+                (layer, text, ctx),
+                card,
+                ((&choice.name, &choice.detail), (&font, &small)),
             );
             self.icon_cards.push((card, look));
         }
@@ -166,21 +131,18 @@ impl SettingsView {
         area: SectionArea<'_, '_>,
     ) {
         let SectionArea { layer, text, icons, ctx, x0, top, width } = area;
-        let palette = ctx.palette;
         let px = |v: f32| ctx.px(v);
         let y = ds::section_title(
             &mut Pen { layer, text, icons, ds: ctx },
             (x0, top),
             (&i18n::t("settings.file_icons"), Some(&i18n::t("settings.file_icons_detail"))),
-        ) + px(16.0);
-        // A few folders, then the files the languages show there (name, icon, language).
-        const FOLDERS: &[&str] = &["src", "tests"];
+        ) + px(space::LG);
         let cols = GRID_COLUMNS;
         let gap = px(14.0);
         let card_w = ((width - gap * (cols - 1) as f32) / cols as f32).floor();
         let card_h = px(108.0);
-        let font = ctx.ui_font(0.0);
-        let small = ctx.ui_font(-1.0);
+        let font = ctx.ui_font(type_scale::BODY);
+        let small = ctx.ui_font(type_scale::SECONDARY);
         for (i, choice) in model.file_icon_sets.iter().enumerate() {
             let (c, r) = (i % cols, i / cols);
             let card = Rect::new(
@@ -189,61 +151,12 @@ impl SettingsView {
             );
             let selected = choice.set == model.file_icon_set;
             let hovered = self.hover == Some(SettingsAction::SelectFileIcons(choice.set));
-            let (border, line) = if selected {
-                (palette.accent, px(2.0))
-            } else if hovered {
-                (palette.text_muted.with_alpha(0.6), ctx.line())
-            } else {
-                (palette.border, ctx.line())
-            };
-            layer.quad(
-                Quad::filled(card, ctx.fade(palette.popup_background))
-                    .rounded(px(12.0))
-                    .bordered(line, ctx.fade(border)),
-            );
-            // The sample: the folders then the files, as the set (or ours) draws them.
-            let ours =
-                |name: &str, tint: icons::Tint| (icons.id_or_file(name), palette.tint(&tint));
-            let sample = FOLDERS
-                .iter()
-                .map(|f| match choice.set.and_then(|s| icons.folder_icon_in(s, f, false)) {
-                    Some(id) => (id, palette.tint(&icons::Tint::Own)),
-                    None => ours("folder", icons::Tint::Folder),
-                })
-                .chain(model.icon_samples.iter().map(|(name, icon, language)| {
-                    match choice.set.and_then(|s| icons.file_icon_in(s, name, language)) {
-                        Some(id) => (id, palette.tint(&icons::Tint::Own)),
-                        None => ours(icon, icons::Tint::Language(language.clone())),
-                    }
-                }));
-            let size = px(20.0);
-            let mut x = card.min_x() + px(16.0);
-            for (id, color) in sample {
-                if x + size > card.max_x() - px(12.0) {
-                    break;
-                }
-                layer.glyphs.push(render_api::GlyphInstance {
-                    key: icons.key(id, size as u16),
-                    origin: kernel::Point::new(x.round(), (card.min_y() + px(19.0) + size).round()),
-                    color: ctx.fade(color),
-                });
-                x += size + px(12.0);
-            }
-            let name = ds::ellipsize(text, (&choice.name, &font), card.size.width - px(32.0));
-            let name = text.shape_line(&name, &font);
-            draw_text(
-                layer,
-                (&name, (card.min_x() + px(16.0), card.max_y() - px(36.0)), ctx.fade(palette.text)),
-            );
-            let about = ds::ellipsize(text, (&choice.detail, &small), card.size.width - px(32.0));
-            let about = text.shape_line(&about, &small);
-            draw_text(
-                layer,
-                (
-                    &about,
-                    (card.min_x() + px(16.0), card.max_y() - px(15.0)),
-                    ctx.fade(palette.text_muted),
-                ),
+            paint_card_frame((layer, ctx), card, (selected, hovered));
+            paint_file_sample((layer, icons, ctx), card, (choice.set, &model.icon_samples));
+            paint_card_texts(
+                (layer, text, ctx),
+                card,
+                ((&choice.name, &choice.detail), (&font, &small)),
             );
             self.file_icon_cards.push((card, choice.set));
         }
@@ -253,7 +166,7 @@ impl SettingsView {
         let SectionArea { layer, text, icons, ctx, x0, top, width } = area;
         let palette = ctx.palette;
         let px = |v: f32| ctx.px(v);
-        let font = ctx.ui_font(0.0);
+        let font = ctx.ui_font(type_scale::BODY);
         let cols = GRID_COLUMNS;
         let gap = px(14.0);
         let card_w = ((width - gap * (cols - 1) as f32) / cols as f32).floor();
@@ -269,21 +182,10 @@ impl SettingsView {
             );
             let selected = theme.id == model.current_theme;
             let hovered = self.hover == Some(SettingsAction::SelectTheme(theme.id.clone()));
-            let (border, width) = if selected {
-                (palette.accent, px(2.0))
-            } else if hovered {
-                (palette.text_muted.with_alpha(0.6), ctx.line())
-            } else {
-                (palette.border, ctx.line())
-            };
-            layer.quad(
-                Quad::filled(card, ctx.fade(palette.popup_background))
-                    .rounded(px(12.0))
-                    .bordered(width, ctx.fade(border)),
-            );
+            paint_card_frame((layer, ctx), card, (selected, hovered));
             let preview = Rect::new(
-                (card.min_x() + px(8.0), card.min_y() + px(8.0)),
-                (card.size.width - px(16.0), preview_h),
+                (card.min_x() + px(space::SM), card.min_y() + px(space::SM)),
+                (card.size.width - px(space::LG), preview_h),
             );
             paint_preview(layer, preview, (&theme.preview, ctx.scale));
             let row = Rect::new(
@@ -292,39 +194,42 @@ impl SettingsView {
             );
             let kind = i18n::t(if theme.dark { "settings.dark" } else { "settings.light" });
             // The name, as much as fits beside its kind.
-            let kind_w = text.shape_line(&kind, &ctx.ui_font(-1.5)).width + px(36.0);
+            let kind_w = text.shape_line(&kind, &ctx.ui_font(type_scale::LABEL)).width + px(36.0);
             let room = (card.size.width - px(14.0) - kind_w).max(0.0);
             let name = ds::ellipsize(text, (&theme.name, &font), room);
             let label = text.shape_line(&name, &font);
             let baseline = ds::optical_baseline(row.min_y(), row.size.height, &font);
             draw_text(layer, (&label, (card.min_x() + px(14.0), baseline), ctx.fade(palette.text)));
-            ds::badge(
+            ds::Badge::new(&kind).tone(ds::Tone::Neutral).paint_right(
                 &mut Pen { layer, text, icons, ds: ctx },
-                ds::BadgeSpec {
-                    label: &kind,
-                    x: card.max_x() - px(12.0),
-                    mid: row.min_y() + row.size.height / 2.0,
-                    align_right: true,
-                    tone: ds::Tone::Neutral,
-                },
+                card.max_x() - px(space::MD),
+                row.min_y() + row.size.height / 2.0,
             );
             if selected {
-                ds::badge(
+                ds::Badge::new("✓").tone(ds::Tone::Accent).paint_right(
                     &mut Pen { layer, text, icons, ds: ctx },
-                    ds::BadgeSpec {
-                        label: "✓",
-                        x: card.max_x() - px(12.0),
-                        mid: card.min_y() + px(22.0),
-                        align_right: true,
-                        tone: ds::Tone::Accent,
-                    },
+                    card.max_x() - px(space::MD),
+                    card.min_y() + px(22.0),
                 );
             }
             self.cards.push((card, theme.id.clone()));
         }
-        // Follow the system theme: toggle + text.
         let rows = shown.len().div_ceil(cols) as f32;
         let mid = top + rows * (card_h + gap) + px(18.0);
+        self.paint_follow_and_studio(
+            model,
+            SectionArea { layer, text, icons, ctx, x0, top: mid, width },
+        );
+    }
+
+    /// Following the system's theme: its switch and text; then the theme configurator (a
+    /// custom theme, starting from the current one) while it's there. Its switch's middle is
+    /// the area's `top`.
+    fn paint_follow_and_studio(&mut self, model: &SettingsModel, area: SectionArea<'_, '_>) {
+        let SectionArea { layer, text, icons, ctx, x0, top: mid, .. } = area;
+        let palette = ctx.palette;
+        let px = |v: f32| ctx.px(v);
+        let font = ctx.ui_font(type_scale::BODY);
         let hovered = self.hover == Some(SettingsAction::ToggleFollowSystem);
         let switch = ds::switch((layer, ctx), (x0, mid), (model.follow_system, hovered));
         let label = text.shape_line(&i18n::t("settings.follow_system"), &font);
@@ -333,7 +238,7 @@ impl SettingsView {
             (
                 &label,
                 (
-                    switch.max_x() + px(12.0),
+                    switch.max_x() + px(space::MD),
                     ds::optical_baseline(switch.min_y(), switch.size.height, &font),
                 ),
                 ctx.fade(palette.text),
@@ -348,7 +253,7 @@ impl SettingsView {
         }
         self.toggle = Rect::new(
             (x0, switch.min_y() - px(6.0)),
-            (switch.size.width + px(12.0) + label.width, switch.size.height + px(12.0)),
+            (switch.size.width + px(space::MD) + label.width, switch.size.height + px(space::MD)),
         );
         self.anchors.push(("follow", self.toggle));
         // The theme configurator: a custom theme, starting from the current one.
@@ -371,18 +276,131 @@ impl SettingsView {
     }
 }
 
+/// A card's frame: its accent's border while it's chosen, a muted one under the mouse.
+fn paint_card_frame(
+    (layer, ctx): (&mut Layer, &Ctx<'_>),
+    card: Rect,
+    (selected, hovered): (bool, bool),
+) {
+    let palette = ctx.palette;
+    let px = |v: f32| ctx.px(v);
+    let (border, line) = if selected {
+        (palette.accent, px(2.0))
+    } else if hovered {
+        (palette.text_muted.with_alpha(0.6), ctx.line())
+    } else {
+        (palette.border, ctx.line())
+    };
+    layer.quad(
+        Quad::filled(card, ctx.fade(palette.popup_background))
+            .rounded(px(radius::LG))
+            .bordered(line, ctx.fade(border)),
+    );
+}
+
+/// A card's name and, under it, muted, what it is.
+fn paint_card_texts(
+    (layer, text, ctx): (&mut Layer, &mut TextSystem, &Ctx<'_>),
+    card: Rect,
+    ((name, detail), (font, small)): ((&str, &str), (&text_layout::Font, &text_layout::Font)),
+) {
+    let palette = ctx.palette;
+    let px = |v: f32| ctx.px(v);
+    let name = ds::ellipsize(text, (name, font), card.size.width - px(32.0));
+    let name = text.shape_line(&name, font);
+    draw_text(
+        layer,
+        (&name, (card.min_x() + px(space::LG), card.max_y() - px(36.0)), ctx.fade(palette.text)),
+    );
+    let about = ds::ellipsize(text, (detail, small), card.size.width - px(32.0));
+    let about = text.shape_line(&about, small);
+    draw_text(
+        layer,
+        (
+            &about,
+            (card.min_x() + px(space::LG), card.max_y() - px(15.0)),
+            ctx.fade(palette.text_muted),
+        ),
+    );
+}
+
+/// An icon set's sample, drawn in its style (in the accent while it's chosen).
+fn paint_icon_sample(
+    (layer, icons, ctx): (&mut Layer, &icons::Icons, &Ctx<'_>),
+    card: Rect,
+    (look, selected): (icons::IconLook, bool),
+) {
+    let palette = ctx.palette;
+    let px = |v: f32| ctx.px(v);
+    const SAMPLE: &[&str] =
+        &["folder", "file-code", "search", "git-branch", "terminal", "palette", "pin"];
+    let size = px(22.0);
+    let mut x = card.min_x() + px(space::LG);
+    for name in SAMPLE {
+        let Some(id) = icons.id(name) else { continue };
+        if x + size > card.max_x() - px(space::MD) {
+            break;
+        }
+        let key = icons.key_in(id, size as u16, look);
+        layer.glyphs.push(render_api::GlyphInstance {
+            key,
+            origin: kernel::Point::new(x.round(), (card.min_y() + px(18.0) + size).round()),
+            color: ctx.fade(if selected { palette.accent } else { palette.text }),
+        });
+        x += size + px(14.0);
+    }
+}
+
+/// A file icon set's sample: the folders then the files, as the set (or ours) draws them.
+fn paint_file_sample(
+    (layer, icons, ctx): (&mut Layer, &icons::Icons, &Ctx<'_>),
+    card: Rect,
+    (set, samples): (Option<u8>, &[(String, &'static str, String)]),
+) {
+    let palette = ctx.palette;
+    let px = |v: f32| ctx.px(v);
+    // A few folders, then the files the languages show there (name, icon, language).
+    const FOLDERS: &[&str] = &["src", "tests"];
+    let ours = |name: &str, tint: icons::Tint| (icons.id_or_file(name), palette.tint(&tint));
+    let sample = FOLDERS
+        .iter()
+        .map(|f| match set.and_then(|s| icons.folder_icon_in(s, f, false)) {
+            Some(id) => (id, palette.tint(&icons::Tint::Own)),
+            None => ours("folder", icons::Tint::Folder),
+        })
+        .chain(samples.iter().map(|(name, icon, language)| {
+            match set.and_then(|s| icons.file_icon_in(s, name, language)) {
+                Some(id) => (id, palette.tint(&icons::Tint::Own)),
+                None => ours(icon, icons::Tint::Language(language.clone())),
+            }
+        }));
+    let size = px(20.0);
+    let mut x = card.min_x() + px(space::LG);
+    for (id, color) in sample {
+        if x + size > card.max_x() - px(space::MD) {
+            break;
+        }
+        layer.glyphs.push(render_api::GlyphInstance {
+            key: icons.key(id, size as u16),
+            origin: kernel::Point::new(x.round(), (card.min_y() + px(19.0) + size).round()),
+            color: ctx.fade(color),
+        });
+        x += size + px(space::MD);
+    }
+}
+
 /// Mini editor in the theme's colors: the window, the editor card, a few "code rows".
 pub(super) fn paint_preview(layer: &mut Layer, r: Rect, (t, scale): (&ThemePreview, f32)) {
     let px = |v: f32| (v * scale).round();
-    layer.quad(Quad::filled(r, t.window).rounded(px(6.0)));
+    layer.quad(Quad::filled(r, t.window).rounded(px(radius::SM)));
     let editor = Rect::new(
-        (r.min_x() + px(18.0), r.min_y() + px(8.0)),
-        (r.size.width - px(26.0), r.size.height - px(16.0)),
+        (r.min_x() + px(18.0), r.min_y() + px(space::SM)),
+        (r.size.width - px(26.0), r.size.height - px(space::LG)),
     );
     layer.quad(Quad::filled(editor, t.editor).rounded(px(5.0)));
     layer.quad(
         Quad::filled(
-            Rect::new((r.min_x() + px(6.0), r.min_y() + px(8.0)), (px(6.0), px(6.0))),
+            Rect::new((r.min_x() + px(6.0), r.min_y() + px(space::SM)), (px(6.0), px(6.0))),
             t.accent,
         )
         .rounded(px(2.0)),
@@ -394,10 +412,10 @@ pub(super) fn paint_preview(layer: &mut Layer, r: Rect, (t, scale): (&ThemePrevi
         &[(0.16, t.keyword), (0.12, t.accent)],
         &[(0.24, t.text)],
     ];
-    let line_h = ((editor.size.height - px(12.0)) / rows.len() as f32).floor();
+    let line_h = ((editor.size.height - px(space::MD)) / rows.len() as f32).floor();
     for (i, row) in rows.iter().enumerate() {
         let mut x = editor.min_x() + px(10.0);
-        let y = editor.min_y() + px(8.0) + i as f32 * line_h;
+        let y = editor.min_y() + px(space::SM) + i as f32 * line_h;
         for &(w, color) in row.iter() {
             let width = (editor.size.width * w).round();
             layer.quad(

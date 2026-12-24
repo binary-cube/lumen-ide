@@ -4,6 +4,7 @@
 //! from the theme ([`SliderStyle::from_palette`]) and can be changed.
 
 use crate::ds::Pen;
+use crate::ds::type_scale;
 use kernel::{Rect, Rgba};
 use render_api::Quad;
 use text_layout::Font;
@@ -121,7 +122,7 @@ impl<'a> SliderSpec<'a> {
 /// Draws a slider at `x`, `top`, at most `width` wide, its stops named `labels`, at stop
 /// `current`; `hovered`: the mouse is over it (the thumb gets its ring).
 pub fn slider(pen: &mut Pen<'_, '_>, spec: SliderSpec<'_>) -> SliderArea {
-    let Pen { layer, text, ds: ctx, .. } = pen.lend();
+    let ctx = pen.ds;
     let SliderSpec { x, top, width, labels, current, hovered, style } = spec;
     let px = |v: f32| ctx.px(v);
     let width = width.min(px(style.max_width));
@@ -152,40 +153,43 @@ pub fn slider(pen: &mut Pen<'_, '_>, spec: SliderSpec<'_>) -> SliderArea {
     // The track, filled up to the current stop.
     let h = px(style.track_height).max(2.0);
     let track = Rect::new((start, (mid - h / 2.0).round()), (end - start, h));
-    layer.quad(Quad::filled(track, ctx.fade(style.track)).rounded(h / 2.0));
+    pen.layer.quad(Quad::filled(track, ctx.fade(style.track)).rounded(h / 2.0));
     let filled = Rect::new((start, track.min_y()), (at - start, h));
     if filled.size.width > 0.0 {
-        layer.quad(Quad::filled(filled, ctx.fade(style.fill)).rounded(h / 2.0));
+        pen.layer.quad(Quad::filled(filled, ctx.fade(style.fill)).rounded(h / 2.0));
     }
     // A tick at each stop (on the fill, a lighter one).
     let tick = px(4.0);
     for (i, &sx) in stops.iter().enumerate().filter(|_| style.ticks) {
         let color = if i < current { style.tick_passed } else { style.tick };
         let r = Rect::new(((sx - tick / 2.0).round(), (mid - tick / 2.0).round()), (tick, tick));
-        layer.quad(Quad::filled(r, ctx.fade(color)).rounded(tick / 2.0));
+        pen.layer.quad(Quad::filled(r, ctx.fade(color)).rounded(tick / 2.0));
     }
     // The thumb (a ring around it under the mouse).
     if hovered {
         let ring = thumb + px(10.0);
         let r = Rect::new(((at - ring / 2.0).round(), (mid - ring / 2.0).round()), (ring, ring));
-        layer.quad(Quad::filled(r, ctx.fade(style.halo)).rounded(ring / 2.0));
+        pen.layer.quad(Quad::filled(r, ctx.fade(style.halo)).rounded(ring / 2.0));
     }
     let r = Rect::new(((at - thumb / 2.0).round(), (mid - thumb / 2.0).round()), (thumb, thumb));
-    layer.quad(
+    pen.layer.quad(
         Quad::filled(r, ctx.fade(style.thumb))
             .rounded(thumb / 2.0)
             .bordered(px(2.0), ctx.fade(style.thumb_border)),
     );
     // The values, under their stops.
-    let font = ctx.ui_font(-1.0);
+    let font = ctx.ui_font(type_scale::SECONDARY);
     let strong = font.clone().with_weight(Font::SEMIBOLD);
     let row = mid + thumb / 2.0 + px(4.0);
     for (i, (&sx, label)) in stops.iter().zip(labels).enumerate().filter(|_| style.labels) {
         let (font, color) =
             if i == current { (&strong, style.label_current) } else { (&font, style.label) };
-        let shaped = text.shape_line(label, font);
+        let shaped = pen.text.shape_line(label, font);
         let lx = (sx - shaped.width / 2.0).round();
-        draw_text(layer, (&shaped, (lx, optical_baseline(row, px(18.0), font)), ctx.fade(color)));
+        draw_text(
+            pen.layer,
+            (&shaped, (lx, optical_baseline(row, px(18.0), font)), ctx.fade(color)),
+        );
     }
     let rect = Rect::new((x, top), (width, px(height(style))));
     SliderArea { rect, stops }

@@ -81,7 +81,9 @@ interaction, accessibility, cost, example, don't). Start from [the guide](../REA
 - [control](control.md)
 - [viewer](viewer.md)
 - [capabilities](capabilities.md)
+- [asked](asked.md)
 - [deferred](deferred.md)
+- [given](given.md)
 - [anim](anim.md)
 
 ## Colors and panels

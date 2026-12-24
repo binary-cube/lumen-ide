@@ -25,7 +25,7 @@ In short, each pattern and where the project uses it (the example to follow):
 | Abstract Factory | a family of related objects made together, without naming their types | `Ports::local()` (`app/src/ports.rs`: the disk, the clock… of one environment) |
 | Builder | a complex object built step by step, the same steps giving several shapes; a fluent interface (each step gives the value back) | `ButtonSpec`, `process::Run::new(…).dir(…).env(…)`, `Work::on(pool).priority(…)`; `kernel::Text::of(s).one_line().limit(100)` (every change a string needs: one place, chained) |
 | Prototype | a new object copied from an existing one, not built from its type | a document's snapshot for undo; rarely needed otherwise |
-| Singleton | one instance, reached from everywhere | **avoided**: process-wide state only where it truly is the process's, said in a comment (`// process-wide: why`, [modules](modules.md)) |
+| Singleton | one instance, reached from everywhere | **avoided**: process-wide state only where it truly is the process's, said in a comment (`// process-wide: why`, [modules](modules.md)); the ones there are counted per file and can't grow (plan 123a, `xtask/data/ratchets/process-wide-statics.txt`): a new one is refused even with its comment |
 
 ## Structural
 
@@ -37,7 +37,7 @@ In short, each pattern and where the project uses it (the example to follow):
 | Decorator | behavior added around an object, keeping its interface | `workbench_model::Requiring` around a `CommandHandler` |
 | Facade | one simple interface over a subsystem | `WorkbenchHost` (what a module may ask of the app) |
 | Flyweight | many fine objects sharing their common state | `GlyphAtlas` (render-wgpu), shaped lines shared in `LineCache`, icons by `IconId` |
-| Proxy | a stand-in controlling access to the real object | tool windows made on first show (`ToolWindowProvider`); a sleeping view's slot (`SleepPart`) |
+| Proxy | a stand-in controlling access to the real object | tool windows made on first show (`ToolWindowProvider`); a sleeping view's slot (`SleepPart`); a disk question answered on a worker and kept by key (`ui_components::asked::Asked`) |
 
 ## Behavioral
 
@@ -52,7 +52,7 @@ In short, each pattern and where the project uses it (the example to follow):
 | State | behavior changing with an internal state, each state its own type | a model's phases (`Phase::Quiet / Reading`), as an enum matched |
 | Strategy | interchangeable algorithms behind one interface | `kernel::transforms::TextTransform` (case changes, run by the editor and every field); `SizesDisk` |
 | Template Method | an algorithm's skeleton, its steps overridden | traits with default methods (`Viewer`, `Control`: implement what you use; `ui_kit::EditableText`: a field gives its few basic operations, the edit commands and transforms come once) |
-| Visitor | an operation over a structure, without changing its types | not in its classic form: trees are walked by functions matching the node's kind (a language's extractor); use it when operations multiply over stable node types |
+| Visitor | an operation over a structure, without changing its types not in its classic form: trees are walked by functions matching the node's kind (a language's extractor); use it when operations multiply over stable node types |
 
 ## How to apply
 

@@ -11,6 +11,40 @@ use ui_components::ViewerKey;
 use ui_components::control::{Control, Press};
 use ui_components::tools::panel::KeyReach;
 use ui_kit::TextInput;
+use ui_kit::TextInputStyle;
+
+/// The text's room inside a preview's field, in points.
+const FIELD_PAD: f32 = 12.0;
+/// The caret's width in a preview's field, in points.
+const CARET_W: f32 = 1.5;
+
+/// The look of a preview's field (the new name, the destination): the editor's input on the
+/// form, its border in the accent while what's in it will do (`ok`), in the danger color
+/// when not.
+pub fn field_style(
+    ds: &ui_components::ds::Ctx<'_>,
+    font: text_layout::Font,
+    ok: bool,
+) -> TextInputStyle {
+    let p = ds.palette;
+    let px = |v: f32| ds.px(v);
+    TextInputStyle {
+        font,
+        background: p.input_background,
+        border: p.input_border,
+        border_focused: if ok { p.accent } else { p.danger },
+        text: p.text,
+        placeholder: p.text_muted,
+        selection: p.selection,
+        caret: p.caret,
+        radius: px(ui_components::ds::radius::MD),
+        border_width: ds.line(),
+        padding: px(FIELD_PAD),
+        caret_width: px(CARET_W).max(1.0),
+        lead: 0.0,
+        trail: 0.0,
+    }
+}
 
 /// The edit command choosing the whole field.
 const SELECT_ALL: &str = "select_all";

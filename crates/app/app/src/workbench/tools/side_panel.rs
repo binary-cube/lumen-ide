@@ -15,13 +15,13 @@ impl Workbench {
             tab.symbols_version,
             tab.editor_visible(),
             tab.title(),
-            self.theme_generation,
-            self.icons.file_set(),
+            self.theming.generation,
+            self.look.icons.file_set(),
         );
         let (support, icons, palette, symbols) =
-            (&self.support, &self.icons, &self.palette, &self.data.symbols);
-        let (file_icons, theme) = (&mut self.file_icons, self.theme_generation);
-        let (crumbs, _) = self.crumbs.get_or_update(key, || {
+            (&self.support, &self.look.icons, &self.palette, &self.data.symbols);
+        let (file_icons, theme) = (&mut self.look.file_icons, self.theming.generation);
+        let (crumbs, _) = self.crumbs.laid.get_or_update(key, || {
             let title = tab.title();
             let icon = file_icons.get(support, (icons, palette, theme), &tab.icon_name());
             // A module's bar starts it (a console: `Database Consoles › shop › console`), the
@@ -95,7 +95,7 @@ impl Workbench {
         {
             // What a panel may need from the app (the Task Manager: the resources).
             panel.set_data(&workbench_model::ResourceData(
-                Arc::clone(&self.task_data) as Arc<dyn workbench_model::ResourceSource>
+                Arc::clone(&self.task.data) as Arc<dyn workbench_model::ResourceSource>
             ));
             panel.set_data(&workbench_model::LoadedData(Arc::clone(&self.support.loaded)));
             self.park_side(dock);
@@ -136,11 +136,11 @@ impl Workbench {
     pub(in crate::workbench) fn close_side_panel(&mut self, id: &str) {
         let Some(i) = self.tools.sides.iter().position(|s| s.id == id) else { return };
         let mut side = self.tools.sides.remove(i);
-        if self.focus == Focus::Side(side.dock) {
+        if self.focus.owner == Focus::Side(side.dock) {
             self.move_focus(Focus::Editor);
         }
         side.dragging = false;
-        self.side_drop = None;
+        self.side.drop = None;
         side.panel.parked();
         side.parked_since = Some(kernel::time::now());
         if side.dock == ui_workbench::Dock::Bottom && self.tools.bottom.as_deref() == Some(id) {
@@ -166,7 +166,7 @@ impl Workbench {
 
     /// The side panel having the keyboard.
     pub(in crate::workbench) fn focused_side(&mut self) -> Option<&mut SidePanel> {
-        let Focus::Side(dock) = self.focus else { return None };
+        let Focus::Side(dock) = self.focus.owner else { return None };
         if self.keyboard_in_overlay() {
             return None;
         }
@@ -222,7 +222,7 @@ impl Workbench {
             changed |= side.panel.poll();
             // What its poll prepared (a row rested on from the keys, shown): done at this
             // wake's next step, with the text system.
-            self.side_actions.extend(side.panel.take_action());
+            self.side.actions.extend(side.panel.take_action());
         }
         changed
     }
@@ -308,34 +308,14 @@ impl Workbench {
         let line_of = |o: usize| buffer.line_of(o.min(buffer.len())) as u32;
         // The declaration's header (up to `{` / `;`), with syntax colors.
         let header = current.filter(|s| !s.range.is_empty()).and_then(|s| {
-            let start = s.range.start.min(buffer.len());
-            // A few lines at most (line ends are always character boundaries).
-            let last = (buffer.line_of(start) + 5).min(buffer.line_count().saturating_sub(1));
-            let mut end = s.range.end.min(buffer.line_end(last));
-            let raw = buffer.slice(start..end);
-            if let Some(cut) = raw.find(['{', ';']) {
-                end = start + cut;
-            }
-            let raw = &raw[..end - start];
-            let mut colors = Vec::new();
-            if let Some(snapshot) = tab.syntax.snapshot() {
-                let text_snapshot = buffer.snapshot();
-                self.highlighter.highlight((snapshot, &text_snapshot), start..end, &mut self.spans);
-                for span in &self.spans {
-                    let color = *self.scope_colors.entry(span.scope).or_insert_with(|| {
-                        scope_color(&self.support, self.theme.as_ref(), span.scope)
-                    });
-                    if let Some(color) = color.map(|s| s.color) {
-                        let r =
-                            span.range.start.max(start) - start..span.range.end.min(end) - start;
-                        if r.start < r.end {
-                            colors.push((r, color));
-                        }
-                    }
-                }
-            }
-            let (header, colors) = collapse_whitespace(raw, &colors);
-            (!header.is_empty()).then_some((header, colors))
+            let colors = Coloring {
+                highlighter: &mut self.highlighting.highlighter,
+                spans: &mut self.highlighting.spans,
+                scope_colors: &mut self.highlighting.scope_colors,
+                support: &self.support,
+                theme: self.theming.resolved.as_ref(),
+            };
+            declaration_header((buffer, tab.syntax.snapshot()), s.range.clone(), colors)
         });
         let problems: Vec<ui_workbench::Problem> = tab
             .diagnostics
@@ -401,7 +381,7 @@ impl Workbench {
                 // As a view's (a file at a line, a command, a request for the app).
                 match self.viewer_action(text, action) {
                     MouseResult::None | MouseResult::Redraw => {}
-                    request => self.request = Some(request),
+                    request => self.actions.request = Some(request),
                 }
             }
             // It searches the project: the files indexed (if they aren't), a fresh view of
@@ -473,7 +453,7 @@ impl Workbench {
         // It asks for text now (a name to type in place): the keyboard is its, at once,
         // whichever menu it came from (its header's `+` too, not only a right click).
         if side.panel.wants_text() {
-            Self::focus_to(&mut self.focus, &mut self.focus_moves, Focus::Side(side.dock));
+            Self::focus_to(&mut self.focus.owner, &mut self.focus.moves, Focus::Side(side.dock));
         }
         if let Some(action) = side.panel.take_action() {
             self.side_action(text, action);
@@ -530,7 +510,7 @@ impl Workbench {
     /// The side panel having the keyboard, when its own commands work there
     /// ([`ui_workbench::ToolPanel::keyed`]).
     pub(in crate::workbench) fn keyed_side(&self) -> Option<&SidePanel> {
-        let Focus::Side(dock) = self.focus else { return None };
+        let Focus::Side(dock) = self.focus.owner else { return None };
         self.tools.side_on(dock).filter(|s| s.panel.keyed())
     }
 
@@ -565,4 +545,54 @@ fn panel_menu(entries: Vec<ui_workbench::ViewMenuEntry>) -> Vec<ui_workbench::Me
             ViewMenuEntry::Separator => MenuEntry::Separator,
         })
         .collect()
+}
+
+/// What colors a piece of code: the highlighter and its spans' buffer, the colors kept by
+/// scope, the languages and the theme they come from.
+struct Coloring<'a> {
+    highlighter: &'a mut Highlighter,
+    spans: &'a mut Vec<HighlightSpan>,
+    scope_colors: &'a mut HashMap<ScopeKey, Option<ScopeStyle>>,
+    support: &'a LanguageSupport,
+    theme: Option<&'a ResolvedTheme>,
+}
+
+/// A declaration's header: its text, and its colors by byte range in it.
+type Header = (String, Vec<(std::ops::Range<usize>, Rgba)>);
+
+/// A declaration's header as the side panel shows it: its text from `range`'s start up to its
+/// `{` or `;` (a few lines at most), its whitespace collapsed, with its syntax colors.
+fn declaration_header(
+    (buffer, syntax): (&document::TextBuffer, Option<&syntax_ts::SyntaxSnapshot>),
+    range: std::ops::Range<usize>,
+    c: Coloring<'_>,
+) -> Option<Header> {
+    let start = range.start.min(buffer.len());
+    // A few lines at most (line ends are always character boundaries).
+    let last = (buffer.line_of(start) + 5).min(buffer.line_count().saturating_sub(1));
+    let mut end = range.end.min(buffer.line_end(last));
+    let raw = buffer.slice(start..end);
+    if let Some(cut) = raw.find(['{', ';']) {
+        end = start + cut;
+    }
+    let raw = &raw[..end - start];
+    let mut colors = Vec::new();
+    if let Some(snapshot) = syntax {
+        let text_snapshot = buffer.snapshot();
+        c.highlighter.highlight((snapshot, &text_snapshot), start..end, c.spans);
+        for span in &*c.spans {
+            let color = *c
+                .scope_colors
+                .entry(span.scope)
+                .or_insert_with(|| scope_color(c.support, c.theme, span.scope));
+            if let Some(color) = color.map(|s| s.color) {
+                let r = span.range.start.max(start) - start..span.range.end.min(end) - start;
+                if r.start < r.end {
+                    colors.push((r, color));
+                }
+            }
+        }
+    }
+    let (header, colors) = collapse_whitespace(raw, &colors);
+    (!header.is_empty()).then_some((header, colors))
 }

@@ -391,7 +391,7 @@ impl Workbench {
         if let Some(window) = self.tools.window_mut() {
             window.hidden_since = Some(kernel::time::now());
         }
-        if self.focus == Focus::Panel {
+        if self.focus.owner == Focus::Panel {
             self.move_focus(Focus::Editor);
         }
         // A panel shown at the bottom (Services) is set aside for what comes in its place.
@@ -512,7 +512,7 @@ impl Workbench {
                     let seen = here && i == current;
                     if !seen && view.viewer.wants_poll() {
                         view.viewer.poll();
-                        self.panel_actions.extend(view.viewer.take_action());
+                        self.actions.panel.extend(view.viewer.take_action());
                     }
                 }
             }
@@ -521,7 +521,7 @@ impl Workbench {
                     if let Some(view) = group.active_view_mut() {
                         busy |= view.viewer.poll();
                         // What its background work prepared: done at the wake's next step.
-                        self.panel_actions.extend(view.viewer.take_action());
+                        self.actions.panel.extend(view.viewer.take_action());
                     }
                 }
             } else if !window.purged
@@ -553,7 +553,7 @@ impl Workbench {
     /// Next Group / Previous Group: the keyboard to the bottom window's next (previous)
     /// group when it has it, else to the editor's. `false` if there's no other one.
     pub fn cycle_group(&mut self, forward: bool) -> bool {
-        if self.focus == Focus::Panel
+        if self.focus.owner == Focus::Panel
             && let Some(window) = self.tools.window_mut()
         {
             let n = window.groups.len();
@@ -576,7 +576,7 @@ impl Workbench {
     /// views move to the neighbour (alone, they stay). `false` if the bottom window doesn't
     /// have the keyboard.
     pub fn close_group(&mut self) -> bool {
-        if self.focus != Focus::Panel || !self.tool_window_shown() {
+        if self.focus.owner != Focus::Panel || !self.tool_window_shown() {
             return false;
         }
         let g = self.tools.window().map_or(0, |w| w.current);

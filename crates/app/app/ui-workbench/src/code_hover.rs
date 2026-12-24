@@ -7,6 +7,7 @@
 //! its scrollbar).
 
 mod params;
+use crate::ds::space;
 use std::ops::Range;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -248,15 +249,15 @@ impl CodeHover {
         let px = |v: f32| (v * scale).round();
         let (w, content_h) = layout.size;
         let at = shown.at;
-        let x = at.x.min(bounds.max_x() - w - px(8.0)).max(bounds.min_x() + px(4.0));
+        let x = at.x.min(bounds.max_x() - w - px(space::SM)).max(bounds.min_x() + px(space::XS));
         // Below the mouse, else above; when it fits on neither side, on the roomier one, as
         // high as it has room for (then it scrolls).
-        let below = (bounds.max_y() - px(4.0) - (at.y + px(20.0))).max(0.0);
-        let above = (at.y - px(12.0) - (bounds.min_y() + px(4.0))).max(0.0);
+        let below = (bounds.max_y() - px(space::XS) - (at.y + px(20.0))).max(0.0);
+        let above = (at.y - px(space::MD) - (bounds.min_y() + px(space::XS))).max(0.0);
         let fits = |room: f32| content_h.min(px(MAX_H)) <= room;
         let on_below = fits(below) || (!fits(above) && below >= above);
         let h = content_h.min(px(MAX_H)).min(if on_below { below } else { above }).round();
-        let y = if on_below { at.y + px(20.0) } else { at.y - px(12.0) - h };
+        let y = if on_below { at.y + px(20.0) } else { at.y - px(space::MD) - h };
         let card = Rect::new((x.round(), y.round()), (w, h));
         shown.max_scroll = (content_h - h).max(0.0);
         shown.scroll = shown.scroll.min(shown.max_scroll);
@@ -300,7 +301,7 @@ impl CodeHover {
         if shown.max_scroll > 0.0 {
             let lane = Rect::new(
                 (card.min_x(), card.min_y() + px(6.0)),
-                (card.size.width - px(2.0), card.size.height - px(12.0)),
+                (card.size.width - px(2.0), card.size.height - px(space::MD)),
             );
             // The lane is the card less its corners: the content as much less, so the
             // offsets the bar gives back (a press, a drag) are the card's.
@@ -555,7 +556,7 @@ impl<'a> Builder<'a> {
                 line: shaped,
                 color,
             });
-            x += size + px(8.0);
+            x += size + px(space::SM);
         }
         let font = self.ui.clone().with_weight(Font::SEMIBOLD);
         // Single-line texts (a declaration's name or type may be written over lines).
@@ -582,7 +583,7 @@ impl<'a> Builder<'a> {
             x += shaped.width;
         }
         self.widest = self.widest.max(x - pad);
-        self.y += ui_h + px(8.0);
+        self.y += ui_h + px(space::SM);
     }
 
     /// The code, on a soft panel (its width is set once the card's is known).
@@ -713,7 +714,7 @@ fn code_fill(
     (scale, palette): (f32, &Palette),
 ) -> Op {
     let px = |v: f32| (v * scale).round();
-    let inset = pad - px(4.0);
+    let inset = pad - px(space::XS);
     Op::Fill {
         rect: Rect::new((inset, top), (card_w - 2.0 * inset, bottom - top)),
         color: palette.text.with_alpha(0.05),

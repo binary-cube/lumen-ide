@@ -27,7 +27,7 @@ impl WorkbenchHost for Workbench {
     }
 
     fn active_file(&self) -> Option<ActiveFile> {
-        if self.menu_context.is_some() {
+        if self.menu_asked.context.is_some() {
             return self.menu_target_file();
         }
         let tab = self.tabs.get(self.active)?;
@@ -42,7 +42,7 @@ impl WorkbenchHost for Workbench {
     }
 
     fn active_path(&self) -> Option<PathBuf> {
-        if self.menu_context.is_some() {
+        if self.menu_asked.context.is_some() {
             return self.menu_target_text_path();
         }
         let tab = self.tabs.get(self.active)?;
@@ -101,14 +101,14 @@ impl WorkbenchHost for Workbench {
             check: None,
             list: question.list,
         });
-        self.dialogs.confirming = Some(Confirming(then));
+        self.over_editor.dialogs.confirming = Some(Confirming(then));
         true
     }
 
     fn set_progress(&mut self, id: &'static str, progress: Option<workbench_model::Progress>) {
-        self.progress.retain(|(p, _)| *p != id);
+        self.status_area.progress.retain(|(p, _)| *p != id);
         if let Some(progress) = progress {
-            self.progress.push((id, progress));
+            self.status_area.progress.push((id, progress));
         }
     }
 
@@ -131,19 +131,19 @@ impl WorkbenchHost for Workbench {
         then: workbench_model::OnYes,
     ) -> bool {
         let owner = owner.to_owned();
-        self.running_request = Some(super::running::RunningRequest { project, owner, then });
+        self.actions.running = Some(super::running::RunningRequest { project, owner, then });
         true
     }
 
     fn request_command(&mut self, id: command_model::CommandId) {
-        self.request = Some(MouseResult::Command(id.0));
+        self.actions.request = Some(MouseResult::Command(id.0));
     }
 
     fn request_command_named(&mut self, id: &str) -> bool {
         let Some(found) = self.support.commands.iter().find(|c| c.spec.id.0 == id) else {
             return false;
         };
-        self.request = Some(MouseResult::Command(found.spec.id.0));
+        self.actions.request = Some(MouseResult::Command(found.spec.id.0));
         true
     }
 
@@ -182,17 +182,17 @@ impl WorkbenchHost for Workbench {
                 group: 0,
             })
             .collect();
-        self.code_hover.hide();
-        self.completion.close();
+        self.tips.code.hide();
+        self.completion.popup.close();
         let header = (list.title.as_str(), list.subject.as_str(), list.icon, list.action.as_str());
-        self.choice_menu.open(header, choices, None);
-        self.choice_purpose = ChoicePurpose::Contributed(then);
-        self.choice_menu.is_open()
+        self.menus.choice.open(header, choices, None);
+        self.menus.purpose = ChoicePurpose::Contributed(then);
+        self.menus.choice.is_open()
     }
 
     fn spawn(&mut self, job: Job) {
         let tx = self.data.jobs.tx.clone();
-        let waker = self.waker.as_ref().map(|w| Arc::clone(&w.0));
+        let waker = self.from_app.waker.as_ref().map(|w| Arc::clone(&w.0));
         // A command's result: the user waits for it.
         self.data.jobs.modules.spawn(
             kernel::Priority::Soon,
@@ -379,7 +379,7 @@ impl ViewHost for Workbench {
         let Some(side) = self.tools.sides.iter_mut().find(|s| s.id == tool) else { return false };
         side.panel.set_data(data);
         if focus {
-            Self::focus_to(&mut self.focus, &mut self.focus_moves, Focus::Side(side.dock));
+            Self::focus_to(&mut self.focus.owner, &mut self.focus.moves, Focus::Side(side.dock));
         }
         true
     }
@@ -467,7 +467,7 @@ impl EditorHost for Workbench {
         use crate::workbench::files::browsing::Ready;
         use crate::workbench::files::place::Place;
         let Ready::Open { browsed } = self.ready_for(&asked) else { return false };
-        let keys = self.focus;
+        let keys = self.focus.owner;
         let opened = match &browsed {
             Some(path) => self.as_browsed(path, |wb| Workbench::open_file(wb, &asked.path)),
             None => Workbench::open_file(self, &asked.path),
@@ -492,7 +492,7 @@ impl EditorHost for Workbench {
                 Some(column) => Place::Position(line as usize, column as usize),
                 None => Place::Line(line as usize),
             };
-            self.pending_place = Some((path, place));
+            self.going_to.place = Some((path, place));
         }
         true
     }
@@ -507,7 +507,7 @@ impl EditorHost for Workbench {
 
     fn active_document(&self) -> Option<DocumentId> {
         // A tree file's menu: only the editor's commands use it.
-        if self.menu_context.is_some() {
+        if self.menu_asked.context.is_some() {
             return None;
         }
         self.tabs.get(self.active).map(|t| t.doc.id())
@@ -569,7 +569,7 @@ impl ServicesHost for Workbench {
     }
 
     fn resources(&self) -> Option<Arc<dyn workbench_model::ResourceSource>> {
-        Some(Arc::clone(&self.task_data) as Arc<dyn workbench_model::ResourceSource>)
+        Some(Arc::clone(&self.task.data) as Arc<dyn workbench_model::ResourceSource>)
     }
 
     fn themes(&self) -> Option<theming::studio::StudioInput> {
@@ -579,29 +579,29 @@ impl ServicesHost for Workbench {
 
 impl SystemHost for Workbench {
     fn clipboard_text(&self) -> Option<String> {
-        self.clipboard.as_ref().and_then(|read| (read.0)())
+        self.from_app.clipboard.as_ref().and_then(|read| (read.0)())
     }
 
     fn set_clipboard_text(&mut self, text: &str) {
-        self.request = Some(MouseResult::CopyText(text.to_owned()));
+        self.actions.request = Some(MouseResult::CopyText(text.to_owned()));
     }
 
     fn clipboard_files(&self) -> Vec<PathBuf> {
-        self.files_clipboard.as_ref().map(|c| (c.read)()).unwrap_or_default()
+        self.file_exchange.clipboard.as_ref().map(|c| (c.read)()).unwrap_or_default()
     }
 
     fn clipboard_image_reader(&self) -> Option<workbench_model::ClipboardImageReader> {
-        self.files_clipboard.as_ref().and_then(|c| (c.image)())
+        self.file_exchange.clipboard.as_ref().and_then(|c| (c.image)())
     }
 
     fn set_clipboard_files(&mut self, paths: &[PathBuf]) {
-        if let Some(clipboard) = &self.files_clipboard {
+        if let Some(clipboard) = &self.file_exchange.clipboard {
             (clipboard.write)(paths);
         }
     }
 
     fn reveal_in_file_manager(&mut self, path: &Path) {
-        self.request = Some(MouseResult::Reveal(path.to_path_buf()));
+        self.actions.request = Some(MouseResult::Reveal(path.to_path_buf()));
     }
 
     fn reveal_in_project(&mut self, path: &Path) -> bool {
@@ -610,45 +610,45 @@ impl SystemHost for Workbench {
 
     fn open_project(&mut self, root: &Path) -> bool {
         // The app opens it (its dialog, the session, the theme).
-        self.request = Some(MouseResult::OpenProject(root.to_path_buf()));
+        self.actions.request = Some(MouseResult::OpenProject(root.to_path_buf()));
         true
     }
 
     fn open_projects(&self) -> Vec<workbench_model::ProjectWindow> {
-        self.project_windows.clone()
+        self.following.project_windows.clone()
     }
 
     fn set_project_number(&mut self, number: u8) -> bool {
         if !(1..=workbench_model::windows::NUMBERED).contains(&number) {
             return false;
         }
-        self.request = Some(MouseResult::NumberProject(number));
+        self.actions.request = Some(MouseResult::NumberProject(number));
         true
     }
 
     fn capture_window(&mut self) -> bool {
-        self.capture_wanted = true;
+        self.window_state.capture_wanted = true;
         true
     }
 
     fn focus_project(&mut self, window: u64) -> bool {
-        if !self.project_windows.iter().any(|p| p.window == window) {
+        if !self.following.project_windows.iter().any(|p| p.window == window) {
             return false;
         }
-        self.request = Some(MouseResult::FocusWindow(window));
+        self.actions.request = Some(MouseResult::FocusWindow(window));
         true
     }
 
     fn restart_to_update(&mut self, staged: &Path) -> bool {
         let request = ui_workbench::AppRequest::RestartToUpdate(staged.to_path_buf());
-        self.request = Some(MouseResult::ViewerRequest(request));
+        self.actions.request = Some(MouseResult::ViewerRequest(request));
         true
     }
 
     fn open_settings_page(&mut self, page: &str) -> bool {
         // The app opens them (it makes their model).
         let request = ui_workbench::AppRequest::OpenSettings(page.to_owned());
-        self.request = Some(MouseResult::ViewerRequest(request));
+        self.actions.request = Some(MouseResult::ViewerRequest(request));
         true
     }
 }
@@ -656,17 +656,17 @@ impl SystemHost for Workbench {
 impl Workbench {
     /// The windows' projects, as the app tells (this one's marked).
     pub fn set_project_windows(&mut self, windows: Vec<workbench_model::ProjectWindow>) {
-        self.project_windows = windows;
+        self.following.project_windows = windows;
     }
 
     /// This window's id among the windows with a project (`None`: no project open here).
     pub fn this_window(&self) -> Option<u64> {
-        self.project_windows.iter().find(|p| p.current).map(|p| p.window)
+        self.following.project_windows.iter().find(|p| p.current).map(|p| p.window)
     }
 
     /// Whether a module asked for this window's picture since the last call.
     pub fn take_capture_wanted(&mut self) -> bool {
-        std::mem::take(&mut self.capture_wanted)
+        std::mem::take(&mut self.window_state.capture_wanted)
     }
 
     /// The number this project prefers among the open ones (`[project] number`).
@@ -719,7 +719,7 @@ impl Workbench {
 
     /// Row `i` of the choice list was chosen.
     pub(super) fn choice_picked(&mut self, i: usize) -> MouseResult {
-        match std::mem::take(&mut self.choice_purpose) {
+        match std::mem::take(&mut self.menus.purpose) {
             ChoicePurpose::Copy(values) => {
                 values.get(i).cloned().map_or(MouseResult::Redraw, MouseResult::CopyText)
             }

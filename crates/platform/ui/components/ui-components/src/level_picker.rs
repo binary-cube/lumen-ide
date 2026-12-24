@@ -5,6 +5,7 @@
 //! the app as [`AppRequest::SetLevel`](crate::AppRequest::SetLevel).
 
 use crate::ds::Pen;
+use crate::ds::type_scale;
 
 use kernel::{Point, Rect};
 use render_api::Layer;
@@ -311,7 +312,7 @@ impl LevelPicker {
             field_h,
             footer_h,
             scope,
-            small: ctx.ui_font(-1.5),
+            small: ctx.ui_font(type_scale::LABEL),
         };
         let layer = scene.push_layer(None);
         ds::surface((layer, &ctx), panel, (Elevation::Medium, radius::LG));
@@ -377,7 +378,7 @@ impl LevelPicker {
         chips: Vec<(String, Option<String>, bool)>,
         (y, frame): (f32, &Frame),
     ) {
-        let Pen { layer, text, icons, ds: ctx } = pen.lend();
+        let ctx = pen.ds;
         let p = ctx.palette;
         let (panel, pad, columns) = (frame.panel, frame.pad, frame.columns);
         let (chip_h, gap) = (frame.chip_h, frame.gap);
@@ -385,9 +386,9 @@ impl LevelPicker {
         let chip_w = ((w - 2.0 * pad - gap * (columns - 1) as f32) / columns as f32).floor();
         if chips.is_empty() {
             let small = &frame.small;
-            let shaped = text.shape_line(&i18n::t("level.nothing"), small);
+            let shaped = pen.text.shape_line(&i18n::t("level.nothing"), small);
             draw_text(
-                layer,
+                pen.layer,
                 (
                     &shaped,
                     (panel.min_x() + pad, ds::optical_baseline(y, chip_h, small)),
@@ -410,7 +411,7 @@ impl LevelPicker {
                 hovered: self.hover == Some(Hit::Chip(i)),
                 active: i == self.selected,
             };
-            ds::choice_cell(&mut Pen { layer, text, icons, ds: ctx }, r, cell);
+            ds::choice_cell(pen, r, cell);
             self.chips.push((r, level));
             self.hits.push((r, Hit::Chip(i)));
         }
@@ -474,7 +475,7 @@ fn paint_header(
 ) {
     let px = |v: f32| ctx.px(v);
     let (panel, pad) = (frame.panel, frame.pad);
-    let title_font = ctx.ui_font(1.0).with_weight(Font::SEMIBOLD);
+    let title_font = ctx.ui_font(type_scale::HEADING_SM).with_weight(Font::SEMIBOLD);
     let title =
         text.shape_line(&i18n::tr!("level.title", name = choices.name.as_str()), &title_font);
     draw_text(
@@ -510,7 +511,7 @@ fn paint_footer(
     let (panel, footer_h) = (frame.panel, frame.footer_h);
     let w = panel.size.width;
     let footer = Rect::new((panel.min_x(), panel.max_y() - footer_h), (w, footer_h));
-    ds::divider((layer, ctx), (footer.min_x(), footer.max_x()), footer.min_y());
+    ds::Divider::across((footer.min_x(), footer.max_x()), footer.min_y()).paint((layer, ctx));
     let [mv, pick, close, scope_hint] = [
         i18n::t("home.hint_move"),
         i18n::t("level.hint_pick"),

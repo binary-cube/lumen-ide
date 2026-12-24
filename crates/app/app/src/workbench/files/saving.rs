@@ -33,7 +33,7 @@ impl Workbench {
         // A large text (over its file) is written on the worker: seconds of writing for
         // gigabytes, the window never waiting for them. A save of it under way already
         // writes what it holds (locked meanwhile): nothing waits for it.
-        if tab.doc.buffer().is_outside() && self.waker.is_some() {
+        if tab.doc.buffer().is_outside() && self.from_app.waker.is_some() {
             self.save_in_background_to(i, path);
             return Ok(());
         }
@@ -61,13 +61,22 @@ impl Workbench {
         let saved = save_document(&mut tab.doc, path, &*self.ports.disk);
         tab.doc.set_save_cleanup(cleanup);
         saved?;
+        self.saved_tab(i, encoding);
+        Ok(())
+    }
+
+    /// What follows a tab's save: its state on disk kept (to tell a later change), the bytes
+    /// written counted (the Task Manager), the same file's copies in other groups following,
+    /// the save announced (the indexer, git: the watcher reports it later anyway), and a text
+    /// read in another encoding said to be written as UTF-8 now.
+    fn saved_tab(&mut self, i: usize, encoding: document::Encoding) {
+        let tab = &mut self.tabs[i];
         let reencoded = tab.doc.encoding() != encoding;
         tab.disk_changed = false;
         tab.seen_on_disk(&*self.ports.disk);
         tab.saved_text = Some(text_fingerprint(tab.doc.buffer().chunks()));
         tab.untitled = None;
         tracing::info!(path = ?tab.doc.path(), "file saved");
-        // What was written (for the Task Manager).
         if let Some((len, _)) = tab.doc.path().and_then(|p| self.ports.disk.stamp(p)) {
             self.data.disk.written(len);
         }
@@ -78,7 +87,6 @@ impl Workbench {
         if let (Some(path), Some(text)) = saved {
             self.saved_everywhere(&path, text, format);
         }
-        // Whoever cares (the indexer, git) is subscribed; the watcher reports it later anyway.
         if let Some(path) = self.tabs[i].doc.path() {
             let event = document::events::FileSaved { path: path.to_path_buf() };
             self.data.events.publish(&event);
@@ -91,7 +99,6 @@ impl Workbench {
                 workbench_model::Notification::info(message),
             );
         }
-        Ok(())
     }
 
     /// Automatic saving: once typing has paused (`now`: at once — another tab, the window
@@ -103,7 +110,7 @@ impl Workbench {
         if !now && self.autosave_deadline().is_none_or(|at| kernel::time::now() < at) {
             return false;
         }
-        self.last_edit = None;
+        self.edit_moments.last = None;
         // Every group's tabs, not only the current one's. A file open in several groups is
         // written once, from the current group (where typing happens: the others' copies
         // only follow it, and may not have caught up yet).
@@ -163,7 +170,7 @@ impl Workbench {
         if !crate::autosave::enabled() {
             return None;
         }
-        self.last_edit.map(|at| at + crate::autosave::IDLE)
+        self.edit_moments.last.map(|at| at + crate::autosave::IDLE)
     }
 
     /// Closes the tab without asking (the app handles confirming changes).
@@ -196,7 +203,7 @@ impl Workbench {
     /// symbols the index), its hint and its tint go. A provisional tab a file browsed took
     /// the place of goes this way only: browsing never fills "Reopen Closed Tab".
     pub(in crate::workbench) fn release_tab(&mut self, tab: Tab) {
-        if let Some(worker) = &self.worker {
+        if let Some(worker) = &self.syntax_work.worker {
             worker.forget(tab.doc.id());
         }
         // An unsaved document's symbols have no reason to stay in the index.

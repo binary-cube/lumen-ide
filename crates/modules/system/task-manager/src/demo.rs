@@ -135,10 +135,9 @@ fn project_parts(project: &OpenProject, now: Instant, busy: f32) -> Vec<Line> {
     vec![index, terminal, git, remote]
 }
 
-/// The look shown: this project's (`shop`) parts and the app's — or, `all`, both projects'.
-pub fn frame(all: bool, now: Instant) -> Frame {
-    let [shop, blog] = projects();
-    let mut lines = vec![
+/// The app's own parts: the window, the files, the render, the syntax.
+fn app_parts() -> Vec<Line> {
+    vec![
         part(
             (&t("tasks.ui"), "app", APP, None),
             ((3.1, Some(96 * MB)), &[("main", 3.1)], "The window, its events, the layout"),
@@ -163,7 +162,13 @@ pub fn frame(all: bool, now: Instant) -> Frame {
             (&t("tasks.syntax"), "app", APP, None),
             ((0.2, Some(22 * MB)), &[("syntax", 0.2)], "6 grammars loaded"),
         ),
-    ];
+    ]
+}
+
+/// The look shown: this project's (`shop`) parts and the app's — or, `all`, both projects'.
+pub fn frame(all: bool, now: Instant) -> Frame {
+    let [shop, blog] = projects();
+    let mut lines = app_parts();
     lines.extend(project_parts(&shop, now, 1.0));
     if all {
         lines.extend(project_parts(&blog, now, 0.4));

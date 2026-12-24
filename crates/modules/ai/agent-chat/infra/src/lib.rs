@@ -379,9 +379,11 @@ impl AgentLink for AgentProcess {
 pub struct Processes;
 
 impl AgentStarter for Processes {
-    fn start(&self, start: Start<'_>) -> Result<Box<dyn AgentLink>, String> {
+    fn start(&self, start: Start<'_>) -> Result<Box<dyn AgentLink>, kernel::Failure> {
         let Start { launch, cwd, resume, wake } = start;
-        Ok(Box::new(AgentProcess::start((launch, cwd, resume), wake)?))
+        let process = AgentProcess::start((launch, cwd, resume), wake)
+            .map_err(|why| kernel::Failure::new(kernel::FailureKind::Other).detail(why))?;
+        Ok(Box::new(process))
     }
 }
 

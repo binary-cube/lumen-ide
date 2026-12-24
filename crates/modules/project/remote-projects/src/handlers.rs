@@ -308,7 +308,11 @@ impl Reload {
     ) -> Option<(std::path::PathBuf, std::path::PathBuf)> {
         let root = host.project_root()?;
         let target = host.target_path()?;
-        let dir = if target.is_file() { target.parent()?.to_path_buf() } else { target };
+        let dir = if crate::DISK_FOLDERS.is_file(&target) {
+            target.parent()?.to_path_buf()
+        } else {
+            target
+        };
         dir.starts_with(&root).then_some((root, dir))
     }
 }

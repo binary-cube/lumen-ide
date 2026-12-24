@@ -301,96 +301,12 @@ impl SettingsContribution for DisplaySettings {
 
     fn block(&self, scope: SettingsScope<'_>) -> SettingsBlock {
         let settings = scope.settings;
-        let index = |ids: &[&str], value: String| {
-            ids.iter().position(|id| *id == value).unwrap_or(0) as i64
-        };
-        let named = |keys: &[&str]| -> Vec<(i64, String)> {
-            keys.iter().enumerate().map(|(i, k)| (i as i64, t(k))).collect()
-        };
-        let stops = |values: &[i64], label: &dyn Fn(i64) -> String| -> Vec<(i64, String)> {
-            values.iter().map(|&v| (v, label(v))).collect()
-        };
+        let mut rows = look_rows(settings);
+        rows.extend(text_rows(settings));
         SettingsBlock {
             title: t("settings.terminal_display"),
             detail: t("settings.terminal_display_detail"),
-            rows: vec![
-                SettingsRow::Choices {
-                    key: "colors",
-                    detail: t("settings.terminal_colors_detail"),
-                    default: Some(index(&COLOR_IDS, COLORS.default_value())),
-                    label: t("settings.terminal_colors"),
-                    choices: named(&[
-                        "settings.terminal_colors_theme",
-                        "settings.terminal_colors_classic",
-                        "settings.terminal_colors_contrast",
-                    ]),
-                    current: index(&COLOR_IDS, settings.get(&COLORS)),
-                },
-                SettingsRow::Choices {
-                    key: "cursor",
-                    detail: t("settings.terminal_cursor_detail"),
-                    default: Some(index(&CURSOR_IDS, CURSOR.default_value())),
-                    label: t("settings.terminal_cursor"),
-                    choices: named(&[
-                        "settings.terminal_cursor_block",
-                        "settings.terminal_cursor_bar",
-                        "settings.terminal_cursor_underline",
-                    ]),
-                    current: index(&CURSOR_IDS, settings.get(&CURSOR)),
-                },
-                SettingsRow::Toggle {
-                    key: "cursor_blink",
-                    detail: t("settings.terminal_blink_detail"),
-                    default: Some(BLINK.default_value()),
-                    label: t("settings.terminal_blink"),
-                    on: settings.get(&BLINK),
-                },
-                SettingsRow::Slider {
-                    key: "font_size",
-                    detail: t("settings.terminal_font_size_detail"),
-                    default: Some(FONT_SIZE.default_value()),
-                    label: t("settings.terminal_font_size"),
-                    stops: stops(&FONT_SIZES, &|n| {
-                        if n == 0 { t("settings.terminal_font_editor") } else { n.to_string() }
-                    }),
-                    current: settings.get(&FONT_SIZE),
-                },
-                SettingsRow::Slider {
-                    key: "line_height",
-                    detail: t("settings.terminal_line_height_detail"),
-                    default: Some(LINE_HEIGHT.default_value()),
-                    label: t("settings.terminal_line_height"),
-                    stops: stops(&LINE_HEIGHTS, &|n| format!("{:.2}", n as f32 / 100.0)),
-                    current: settings.get(&LINE_HEIGHT),
-                },
-                SettingsRow::Toggle {
-                    key: "bold_bright",
-                    detail: t("settings.terminal_bold_bright_detail"),
-                    default: Some(BOLD_BRIGHT.default_value()),
-                    label: t("settings.terminal_bold_bright"),
-                    on: settings.get(&BOLD_BRIGHT),
-                },
-                SettingsRow::Slider {
-                    key: "scrollback",
-                    detail: t("settings.terminal_scrollback_detail"),
-                    default: Some(SCROLLBACK.default_value()),
-                    label: t("settings.terminal_scrollback"),
-                    stops: stops(&SCROLLBACKS, &|n| format!("{}k", n / 1_000)),
-                    current: settings.get(&SCROLLBACK),
-                },
-                SettingsRow::Choices {
-                    key: "history_clear",
-                    detail: t("settings.terminal_history_clear_detail"),
-                    default: Some(index(&HISTORY_CLEAR_IDS, HISTORY_CLEAR.default_value())),
-                    label: t("settings.terminal_history_clear"),
-                    choices: named(&[
-                        "settings.terminal_history_clear_standard",
-                        "settings.terminal_history_clear_running",
-                        "settings.terminal_history_clear_always",
-                    ]),
-                    current: index(&HISTORY_CLEAR_IDS, settings.get(&HISTORY_CLEAR)),
-                },
-            ],
+            rows,
         }
     }
 
@@ -566,3 +482,107 @@ fn sleep_label(minutes: i64) -> String {
 #[cfg(test)]
 #[path = "../tests/unit/settings.rs"]
 mod tests;
+
+/// Choice `value`'s place among `ids` (unknown: the first).
+fn index(ids: &[&str], value: String) -> i64 {
+    ids.iter().position(|id| *id == value).unwrap_or(0) as i64
+}
+
+/// Choices named by their keys, in order.
+fn named(keys: &[&str]) -> Vec<(i64, String)> {
+    keys.iter().enumerate().map(|(i, k)| (i as i64, t(k))).collect()
+}
+
+/// A slider's stops: each value with its label.
+fn stops(values: &[i64], label: &dyn Fn(i64) -> String) -> Vec<(i64, String)> {
+    values.iter().map(|&v| (v, label(v))).collect()
+}
+
+/// The display's rows about its look: the colors, the cursor and its blinking.
+fn look_rows(settings: &SettingsService) -> Vec<SettingsRow> {
+    vec![
+        SettingsRow::Choices {
+            key: "colors",
+            detail: t("settings.terminal_colors_detail"),
+            default: Some(index(&COLOR_IDS, COLORS.default_value())),
+            label: t("settings.terminal_colors"),
+            choices: named(&[
+                "settings.terminal_colors_theme",
+                "settings.terminal_colors_classic",
+                "settings.terminal_colors_contrast",
+            ]),
+            current: index(&COLOR_IDS, settings.get(&COLORS)),
+        },
+        SettingsRow::Choices {
+            key: "cursor",
+            detail: t("settings.terminal_cursor_detail"),
+            default: Some(index(&CURSOR_IDS, CURSOR.default_value())),
+            label: t("settings.terminal_cursor"),
+            choices: named(&[
+                "settings.terminal_cursor_block",
+                "settings.terminal_cursor_bar",
+                "settings.terminal_cursor_underline",
+            ]),
+            current: index(&CURSOR_IDS, settings.get(&CURSOR)),
+        },
+        SettingsRow::Toggle {
+            key: "cursor_blink",
+            detail: t("settings.terminal_blink_detail"),
+            default: Some(BLINK.default_value()),
+            label: t("settings.terminal_blink"),
+            on: settings.get(&BLINK),
+        },
+    ]
+}
+
+/// The display's rows about its text: its size and line height, bold in bright colors, the
+/// history kept and how a program clears it.
+fn text_rows(settings: &SettingsService) -> Vec<SettingsRow> {
+    vec![
+        SettingsRow::Slider {
+            key: "font_size",
+            detail: t("settings.terminal_font_size_detail"),
+            default: Some(FONT_SIZE.default_value()),
+            label: t("settings.terminal_font_size"),
+            stops: stops(&FONT_SIZES, &|n| {
+                if n == 0 { t("settings.terminal_font_editor") } else { n.to_string() }
+            }),
+            current: settings.get(&FONT_SIZE),
+        },
+        SettingsRow::Slider {
+            key: "line_height",
+            detail: t("settings.terminal_line_height_detail"),
+            default: Some(LINE_HEIGHT.default_value()),
+            label: t("settings.terminal_line_height"),
+            stops: stops(&LINE_HEIGHTS, &|n| format!("{:.2}", n as f32 / 100.0)),
+            current: settings.get(&LINE_HEIGHT),
+        },
+        SettingsRow::Toggle {
+            key: "bold_bright",
+            detail: t("settings.terminal_bold_bright_detail"),
+            default: Some(BOLD_BRIGHT.default_value()),
+            label: t("settings.terminal_bold_bright"),
+            on: settings.get(&BOLD_BRIGHT),
+        },
+        SettingsRow::Slider {
+            key: "scrollback",
+            detail: t("settings.terminal_scrollback_detail"),
+            default: Some(SCROLLBACK.default_value()),
+            label: t("settings.terminal_scrollback"),
+            stops: stops(&SCROLLBACKS, &|n| format!("{}k", n / 1_000)),
+            current: settings.get(&SCROLLBACK),
+        },
+        SettingsRow::Choices {
+            key: "history_clear",
+            detail: t("settings.terminal_history_clear_detail"),
+            default: Some(index(&HISTORY_CLEAR_IDS, HISTORY_CLEAR.default_value())),
+            label: t("settings.terminal_history_clear"),
+            choices: named(&[
+                "settings.terminal_history_clear_standard",
+                "settings.terminal_history_clear_running",
+                "settings.terminal_history_clear_always",
+            ]),
+            current: index(&HISTORY_CLEAR_IDS, settings.get(&HISTORY_CLEAR)),
+        },
+    ]
+}

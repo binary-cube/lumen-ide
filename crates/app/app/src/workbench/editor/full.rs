@@ -17,7 +17,7 @@ impl Workbench {
     /// The editor area all the width (`width`), all the height (`height`), or both — or,
     /// taking the window already, back as it was. `true`: something changed.
     pub fn toggle_editor_full(&mut self, width: bool, height: bool) -> bool {
-        if let Some(hidden) = self.editor_full.take() {
+        if let Some(hidden) = self.editor_frame.full.take() {
             for id in hidden.sides {
                 if !self.tools.sides.iter().any(|s| s.id == id) {
                     self.toggle_side_panel(id);
@@ -60,14 +60,14 @@ impl Workbench {
         if hidden == Hidden::default() {
             return false;
         }
-        self.editor_full = Some(hidden);
+        self.editor_frame.full = Some(hidden);
         self.layout();
         true
     }
 
     /// The editor area takes the window now.
     pub fn editor_full(&self) -> bool {
-        self.editor_full.is_some()
+        self.editor_frame.full.is_some()
     }
 }
 

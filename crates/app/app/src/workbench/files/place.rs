@@ -69,7 +69,7 @@ impl Workbench {
             return self.go_to(text, place);
         }
         let open = self.tabs.iter().any(|t| t.doc.path() == Some(path) && !t.partial);
-        if open || self.waker.is_none() {
+        if open || self.from_app.waker.is_none() {
             if let Err(e) = self.open_file(path) {
                 tracing::warn!(path = %path.display(), error = %e, "can't open");
                 return false;
@@ -88,8 +88,8 @@ impl Workbench {
     /// before a frame). A file browsed (its tab provisional) leaves the keys where the
     /// browsing goes on, as it did when it was asked.
     pub(in crate::workbench) fn go_to_pending_place(&mut self, text: &mut TextSystem) {
-        let Some((path, place)) = self.pending_place.take() else { return };
-        let keys = self.focus;
+        let Some((path, place)) = self.going_to.place.take() else { return };
+        let keys = self.focus.owner;
         let browsed = self.tabs.iter().any(|t| {
             t.doc.path() == Some(path.as_path())
                 && t.keeping == crate::workbench::tab::keeping::Keeping::Provisional

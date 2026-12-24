@@ -2,6 +2,7 @@
 
 use super::*;
 use ui_components::ds::Pen;
+use ui_components::ds::space;
 
 impl RecordingsView {
     /// Draws the view (its [`Viewer::paint`]).
@@ -60,7 +61,7 @@ impl RecordingsView {
             let layer = page.scene.push_layer(Some(b));
             ds::loader(
                 &mut Pen { layer, text: page.text, icons: page.icons, ds: &ds },
-                (x, page.y + ds.px(12.0)),
+                (x, page.y + ds.px(space::MD)),
                 &loader,
             );
         } else if count == 0 {
@@ -72,34 +73,36 @@ impl RecordingsView {
                 (&t("profiler.no_recordings"), Some(&t("profiler.no_recordings_hint"))),
             );
         } else {
-            let rows: Vec<Vec<Cell>> = shown
-                .iter()
-                .map(|r| {
-                    vec![
-                        Cell::Text(r.when.clone()),
-                        Cell::Muted(r.name.clone()),
-                        Cell::Text(i18n::bytes(r.size)),
-                    ]
-                })
-                .collect();
-            let (c_when, c_file, c_size) =
-                (t("profiler.col_when"), t("profiler.col_file"), t("profiler.col_size"));
-            let (s_when, s_file, s_size) = (
-                t("profiler.col_when_sub"),
-                t("profiler.col_file_sub"),
-                t("profiler.col_size_sub"),
-            );
-            page.table(
-                &[
-                    Col { name: &c_when, sub: &s_when, share: 0.3, right: false },
-                    Col { name: &c_file, sub: &s_file, share: 0.5, right: false },
-                    Col { name: &c_size, sub: &s_size, share: 0.2, right: true },
-                ],
-                &rows,
-            );
+            paint_recordings(&mut page, &shown);
         }
         self.content_h = page.y - top + ds.px(crate::views::view::page::PAD);
         self.drawn = std::mem::take(&mut page.rows);
         self.bar.paint(scene, (palette, scale), (b, self.content_h, self.scroll));
     }
+}
+
+/// The recordings shown, as a table: when each was made, its file, its size.
+fn paint_recordings(page: &mut Page<'_, '_>, shown: &[Listed]) {
+    let rows: Vec<Vec<Cell>> = shown
+        .iter()
+        .map(|r| {
+            vec![
+                Cell::Text(r.when.clone()),
+                Cell::Muted(r.name.clone()),
+                Cell::Text(i18n::bytes(r.size)),
+            ]
+        })
+        .collect();
+    let (c_when, c_file, c_size) =
+        (t("profiler.col_when"), t("profiler.col_file"), t("profiler.col_size"));
+    let (s_when, s_file, s_size) =
+        (t("profiler.col_when_sub"), t("profiler.col_file_sub"), t("profiler.col_size_sub"));
+    page.table(
+        &[
+            Col { name: &c_when, sub: &s_when, share: 0.3, right: false },
+            Col { name: &c_file, sub: &s_file, share: 0.5, right: false },
+            Col { name: &c_size, sub: &s_size, share: 0.2, right: true },
+        ],
+        &rows,
+    );
 }

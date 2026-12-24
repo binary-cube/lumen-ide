@@ -149,6 +149,29 @@ impl<'a> Scan<'a> {
     }
 
     pub(super) fn level_token(&mut self, l: usize, i: usize) -> usize {
+        if let Some(next) = self.punctuation(l, i) {
+            return next;
+        }
+        let Some(w) = self.word(i) else { return i + 1 };
+        let st = self.levels[l].state.clone();
+        let prev = i.checked_sub(1).and_then(|p| self.word(p));
+        let read = (w.as_str(), &st, prev.as_deref());
+        // In the arms' order: the first that takes the word wins.
+        if self.select_word((l, i), read)
+            || self.join_word((l, i), read)
+            || self.clause_word((l, i), read)
+            || self.change_word((l, i), read)
+            || self.statement_word((l, i), read)
+            || self.command_word((l, i), read)
+            || self.ddl_word((l, i), read)
+        {
+            return i + 1;
+        }
+        self.name_token(l, i)
+    }
+
+    /// A comma, an `=`, a quoted name: what they change; `None`: a word, read by its kind.
+    fn punctuation(&mut self, l: usize, i: usize) -> Option<usize> {
         let t = self.sig[i];
         match t.kind {
             TokenKind::Comma => {
@@ -172,20 +195,26 @@ impl<'a> Scan<'a> {
                     Clause::Set => st.set_left = true,
                     _ => {}
                 }
-                return i + 1;
+                return Some(i + 1);
             }
             TokenKind::Operator if t.text(self.text) == "=" => {
                 self.state(l).set_left = false;
-                return i + 1;
+                return Some(i + 1);
             }
             TokenKind::Word => {}
-            TokenKind::QuotedIdent => return self.name_token(l, i),
-            _ => return i + 1,
+            TokenKind::QuotedIdent => return Some(self.name_token(l, i)),
+            _ => return Some(i + 1),
         }
-        let Some(w) = self.word(i) else { return i + 1 };
-        let st = self.levels[l].state.clone();
-        let prev = i.checked_sub(1).and_then(|p| self.word(p));
-        match w.as_str() {
+        None
+    }
+
+    /// A query's start: `WITH`, `SELECT`, `DISTINCT`, `FROM`. `false`: not one of them here.
+    fn select_word(
+        &mut self,
+        (l, i): (usize, usize),
+        (w, st, prev): (&str, &State, Option<&str>),
+    ) -> bool {
+        match w {
             "WITH" if matches!(st.clause, Clause::Start) => {
                 let st = self.state(l);
                 st.clause = Clause::With;
@@ -211,7 +240,7 @@ impl<'a> Scan<'a> {
             "DISTINCT" | "ALL" if st.clause == Clause::Select && st.item == i => {
                 self.state(l).item = i + 1;
             }
-            "FROM" if prev.as_deref() == Some("DISTINCT") && st.clause != Clause::Select => {}
+            "FROM" if prev == Some("DISTINCT") && st.clause != Clause::Select => {}
             "FROM" => {
                 self.finish_item(l, i);
                 let st = self.state(l);
@@ -224,6 +253,18 @@ impl<'a> Scan<'a> {
                     st.join = None;
                 }
             }
+            _ => return false,
+        }
+        true
+    }
+
+    /// The joins: `JOIN` and its kinds, `LATERAL`, `ON`, `USING`. `false`: not one of them here.
+    fn join_word(
+        &mut self,
+        (l, _): (usize, usize),
+        (w, st, _): (&str, &State, Option<&str>),
+    ) -> bool {
+        match w {
             "JOIN" | "STRAIGHT_JOIN" => {
                 let st = self.state(l);
                 st.clause = Clause::Join;
@@ -283,6 +324,19 @@ impl<'a> Scan<'a> {
                 st.clause = Clause::Using;
                 st.from = FromState::AfterAlias;
             }
+            _ => return false,
+        }
+        true
+    }
+
+    /// A query's later clauses: `WHERE`, `GROUP` / `ORDER BY`, `HAVING`, `WINDOW`, `LIMIT`,
+    /// `FOR`, the set operations, `RETURNING`. `false`: not one of them here.
+    fn clause_word(
+        &mut self,
+        (l, i): (usize, usize),
+        (w, st, _): (&str, &State, Option<&str>),
+    ) -> bool {
+        match w {
             "WHERE" => {
                 self.finish_item(l, i);
                 let st = self.state(l);
@@ -330,6 +384,18 @@ impl<'a> Scan<'a> {
                 st.clause = Clause::Returning;
                 st.from = FromState::None;
             }
+            _ => return false,
+        }
+        true
+    }
+
+    /// A change's first words: `SET`, `VALUES`, `INTO`. `false`: not one of them here.
+    fn change_word(
+        &mut self,
+        (l, i): (usize, usize),
+        (w, st, _): (&str, &State, Option<&str>),
+    ) -> bool {
+        match w {
             "SET"
                 if matches!(st.statement, Clause::Update | Clause::Merge)
                     || st.clause == Clause::Conflict
@@ -364,6 +430,18 @@ impl<'a> Scan<'a> {
                 self.finish_item(l, i);
                 self.state(l).clause = Clause::Into;
             }
+            _ => return false,
+        }
+        true
+    }
+
+    /// A statement's first word: `INSERT`, `UPDATE`, `DELETE`, `MERGE`, `WHEN`. `false`: not one of them here.
+    fn statement_word(
+        &mut self,
+        (l, _): (usize, usize),
+        (w, st, _): (&str, &State, Option<&str>),
+    ) -> bool {
+        match w {
             "INSERT" | "REPLACE" if st.statement == Clause::Merge => {
                 // `MERGE … WHEN NOT MATCHED THEN INSERT (…)`: the target's columns.
                 let st = self.state(l);
@@ -407,6 +485,18 @@ impl<'a> Scan<'a> {
                 st.clause = Clause::On;
                 st.from = FromState::None;
             }
+            _ => return false,
+        }
+        true
+    }
+
+    /// `EXPLAIN`, `TABLE`, `CREATE`, `DROP` and the like. `false`: not one of them here.
+    fn command_word(
+        &mut self,
+        (l, i): (usize, usize),
+        (w, st, prev): (&str, &State, Option<&str>),
+    ) -> bool {
+        match w {
             "EXPLAIN" | "ANALYZE" | "VERBOSE" | "QUERY" | "PLAN"
                 if matches!(st.clause, Clause::Start) && st.ddl == Ddl::None =>
             {
@@ -441,10 +531,23 @@ impl<'a> Scan<'a> {
                 st.clause = Clause::Ddl;
                 st.statement = Clause::Ddl;
                 st.ddl = Ddl::Existing;
-                if matches!(w.as_str(), "TRUNCATE" | "VACUUM" | "LOCK") {
+                if matches!(w, "TRUNCATE" | "VACUUM" | "LOCK") {
                     st.from = FromState::ExpectTable;
                 }
             }
+            _ => return false,
+        }
+        true
+    }
+
+    /// Inside a definition: `TABLE` / `VIEW`, `IF EXISTS` and the like, `REFERENCES`, an
+    /// alias's `AS`; and the transactions' and the server's commands. `false`: not one of them here.
+    fn ddl_word(
+        &mut self,
+        (l, _): (usize, usize),
+        (w, st, _): (&str, &State, Option<&str>),
+    ) -> bool {
+        match w {
             "TABLE" | "VIEW" if st.ddl == Ddl::Existing => {
                 self.state(l).from = FromState::ExpectTable;
             }
@@ -468,9 +571,9 @@ impl<'a> Scan<'a> {
                 st.clause = Clause::Other;
                 st.statement = Clause::Other;
             }
-            _ => return self.name_token(l, i),
+            _ => return false,
         }
-        i + 1
+        true
     }
 
     /// A name read at the level: a table where one is expected, its alias, a CTE's name.

@@ -141,10 +141,10 @@ fn paint_pill(
     if pill.text.is_empty() {
         return Rect::default();
     }
-    let Pen { layer, text, ds: ctx, .. } = pen.lend();
+    let ctx = pen.ds;
     let font = ctx.ui_font(PILL_FONT_DELTA);
-    let metrics = text.metrics(&font);
-    let shaped = text.shape_line(pill.text, &font);
+    let metrics = pen.text.metrics(&font);
+    let shaped = pen.text.shape_line(pill.text, &font);
     let pad = ctx.px(PILL_PAD);
     let wanted = (shaped.width + pad * 2.0).round();
     let (w, appear) = match motion {
@@ -165,7 +165,7 @@ fn paint_pill(
     ui_kit::access::group(
         || ui_kit::access::Described::new(ui_kit::access::Role::Label, pill.text, rect),
         || {
-            layer.quad(
+            pen.layer.quad(
                 Quad::filled(rect, palette.popup_background.with_alpha(PILL_ALPHA))
                     .rounded(h / 2.0)
                     .bordered(ctx.line(), palette.popup_border),
@@ -174,7 +174,7 @@ fn paint_pill(
             // Centered in the pill, what's past its inside not drawn (while it grows).
             let left = (rect.center().x - shaped.width / 2.0).round();
             let inside = (rect.min_x() + pad / 2.0, rect.max_x() - pad / 2.0);
-            draw_text_within(layer, (&shaped, (left, baseline)), (color, inside));
+            draw_text_within(pen.layer, (&shaped, (left, baseline)), (color, inside));
         },
     );
     rect

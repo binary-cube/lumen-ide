@@ -3,6 +3,8 @@
 
 use super::*;
 use ui_components::ds::Pen;
+use ui_components::ds::space;
+use ui_components::ds::type_scale;
 
 impl ChatView {
     /// The foot: the permission waited for, the field, the status line. Returns where the
@@ -13,14 +15,47 @@ impl ChatView {
         ds: &Ctx<'_>,
         column: Rect,
     ) -> f32 {
-        let p = ds.palette;
         let px = |v: f32| ds.px(v);
         let b = ctx.bounds;
         let layer = ctx.scene.push_layer(Some(b));
         let status_h = px(30.0);
-        let status_top = b.max_y() - px(8.0) - status_h;
+        let status_top = b.max_y() - px(space::SM) - status_h;
         // The status line: who, how it stands; "Terminal" on its right.
-        let small = ds.ui_font(-1.0);
+        self.paint_status((layer, ctx.text, ctx.icons), ds, (column, status_top, status_h));
+        // The field, with send (or stop while a turn runs).
+        let field =
+            self.paint_field((layer, ctx.text, ctx.icons), ds, (column, status_top, ctx.focused));
+        let mut bottom = field.min_y() - px(10.0);
+        // A permission waited for: what for, its choices.
+        if let Some(permission) = self.conversation().permission.clone() {
+            bottom = self.paint_permission(
+                (layer, ctx.text, ctx.icons),
+                ds,
+                ((column, bottom), &permission),
+            );
+        }
+        // Its adapter missing: how it's installed.
+        if let Phase::Missing(install) = self.phase() {
+            let install = install.clone();
+            bottom = self.paint_missing(
+                (layer, ctx.text, ctx.icons),
+                ds,
+                ((column, bottom), install.as_ref()),
+            );
+        }
+        bottom
+    }
+
+    /// The status line: who, how it stands; "Terminal" on its right.
+    fn paint_status(
+        &mut self,
+        (layer, text, icons): (&mut render_api::Layer, &mut text_layout::TextSystem, &icons::Icons),
+        ds: &Ctx<'_>,
+        (column, status_top, status_h): (Rect, f32, f32),
+    ) {
+        let p = ds.palette;
+        let px = |v: f32| ds.px(v);
+        let small = ds.ui_font(type_scale::SECONDARY);
         let name = self.agent().map(|a| a.name()).unwrap_or_default();
         let state = match self.phase() {
             Phase::Idle | Phase::Starting => t("chat.starting"),
@@ -35,8 +70,8 @@ impl ChatView {
         };
         let line = if name.is_empty() { state } else { format!("{name} · {state}") };
         let room = column.size.width - px(120.0);
-        let line = ds::ellipsize(ctx.text, (&line, &small), room.max(0.0));
-        let shaped = ctx.text.shape_line(&line, &small);
+        let line = ds::ellipsize(text, (&line, &small), room.max(0.0));
+        let shaped = text.shape_line(&line, &small);
         draw_text(
             layer,
             (
@@ -48,26 +83,34 @@ impl ChatView {
         if self.start.is_some() && !matches!(self.phase(), Phase::Moved) {
             let label = t("chat.terminal");
             let width = ds::button_width(
-                (ctx.text, ds),
+                (text, ds),
                 &ButtonSpec::new(ButtonKind::Secondary).label(&label),
                 px(TEXT_BUTTON_H),
             );
             let x = column.max_x() - width;
             let hovered = self.hover == Some(Hit::Terminal);
             let r = text_button(
-                (layer, (ctx.text, ctx.icons), ds),
+                (layer, (text, icons), ds),
                 ((x, status_top + status_h / 2.0), &label),
                 (hovered, false),
             );
             self.hits.push((r, Hit::Terminal));
         }
-        // The field, with send (or stop while a turn runs).
+    }
+
+    /// The field, with send (or stop while a turn runs) in its room on the right. Its place.
+    fn paint_field(
+        &mut self,
+        (layer, text, icons): (&mut render_api::Layer, &mut text_layout::TextSystem, &icons::Icons),
+        ds: &Ctx<'_>,
+        (column, status_top, focused): (Rect, f32, bool),
+    ) -> Rect {
+        let px = |v: f32| ds.px(v);
         let field = Rect::new(
             (column.min_x(), status_top - px(6.0) - px(FIELD_H)),
             (column.size.width, px(FIELD_H)),
         );
         self.field = field;
-        let focused = ctx.focused;
         let size = px(button_size::SPACIOUS);
         let button = Rect::new((field.max_x() - px(36.0), field.min_y() + px(6.0)), (size, size));
         let running = self.conversation().running;
@@ -89,64 +132,84 @@ impl ChatView {
             radius: px(radius::LG),
             padding: px(FIELD_PADDING),
             trail: field.max_x() - button.min_x() - px(FIELD_PADDING) * 0.5 + px(SEND_GAP),
-            ..ds::field_style(ds, ds.ui_font(0.0), false)
+            ..ds::field_style(ds, ds.ui_font(type_scale::BODY), false)
         };
-        self.input.paint((layer, ctx.text), (field, focused), (&t("chat.placeholder"), &style));
-        ds::button(&mut Pen { layer, text: ctx.text, icons: ctx.icons, ds }, button, spec);
+        self.input.paint((layer, text), (field, focused), (&t("chat.placeholder"), &style));
+        ds::button(&mut Pen { layer, text, icons, ds }, button, spec);
         self.hits.push((button, hit));
-        let mut bottom = field.min_y() - px(10.0);
-        // A permission waited for: what for, its choices.
-        if let Some(permission) = self.conversation().permission.clone() {
-            let card_h = px(76.0);
-            let card = Rect::new((column.min_x(), bottom - card_h), (column.size.width, card_h));
-            layer.quad(
-                Quad::filled(card, p.accent.with_alpha(0.06))
-                    .rounded(px(radius::LG))
-                    .bordered(ds.line(), p.accent.with_alpha(0.3)),
+        field
+    }
+
+    /// A permission waited for, in a card over `bottom`: what for, its choices. Where the
+    /// conversation ends now.
+    fn paint_permission(
+        &mut self,
+        (layer, text, icons): (&mut render_api::Layer, &mut text_layout::TextSystem, &icons::Icons),
+        ds: &Ctx<'_>,
+        ((column, bottom), permission): ((Rect, f32), &acp::conversation::Permission),
+    ) -> f32 {
+        let p = ds.palette;
+        let px = |v: f32| ds.px(v);
+        let card_h = px(76.0);
+        let card = Rect::new((column.min_x(), bottom - card_h), (column.size.width, card_h));
+        layer.quad(
+            Quad::filled(card, p.accent.with_alpha(0.06))
+                .rounded(px(radius::LG))
+                .bordered(ds.line(), p.accent.with_alpha(0.3)),
+        );
+        let font = ds.ui_font(type_scale::FIELD);
+        let what = if permission.title.is_empty() {
+            t("chat.permission")
+        } else {
+            permission.title.clone()
+        };
+        let what = ds::ellipsize(text, (&what, &font), card.size.width - px(28.0));
+        let shaped = text.shape_line(&what, &font);
+        draw_text(
+            layer,
+            (&shaped, (card.min_x() + px(14.0), card.min_y() + px(space::XL)), p.text),
+        );
+        let mut x = card.min_x() + px(14.0);
+        let mid = card.max_y() - px(22.0);
+        for (i, choice) in permission.choices.iter().enumerate() {
+            let primary = choice.kind.starts_with("allow");
+            let hovered = self.hover == Some(Hit::Choice(i));
+            let r = text_button(
+                (layer, (text, icons), ds),
+                ((x, mid), &choice.name),
+                (hovered, primary),
             );
-            let font = ds.ui_font(-0.5);
-            let what = if permission.title.is_empty() {
-                t("chat.permission")
-            } else {
-                permission.title.clone()
-            };
-            let what = ds::ellipsize(ctx.text, (&what, &font), card.size.width - px(28.0));
-            let shaped = ctx.text.shape_line(&what, &font);
-            draw_text(layer, (&shaped, (card.min_x() + px(14.0), card.min_y() + px(24.0)), p.text));
-            let mut x = card.min_x() + px(14.0);
-            let mid = card.max_y() - px(22.0);
-            for (i, choice) in permission.choices.iter().enumerate() {
-                let primary = choice.kind.starts_with("allow");
-                let hovered = self.hover == Some(Hit::Choice(i));
-                let r = text_button(
-                    (layer, (ctx.text, ctx.icons), ds),
-                    ((x, mid), &choice.name),
-                    (hovered, primary),
-                );
-                self.hits.push((r, Hit::Choice(i)));
-                x = r.max_x() + px(8.0);
-            }
-            bottom = card.min_y() - px(10.0);
+            self.hits.push((r, Hit::Choice(i)));
+            x = r.max_x() + px(space::SM);
         }
-        // Its adapter missing: how it's installed.
-        if let Phase::Missing(install) = self.phase() {
-            let font = ds.ui_font(-0.5);
-            let says = install.as_ref().map_or_else(|| t("chat.missing_detail"), |l| l.display());
-            let says = ds::ellipsize(ctx.text, (&says, &font), column.size.width);
-            let shaped = ctx.text.shape_line(&says, &font);
-            draw_text(layer, (&shaped, (column.min_x(), bottom - px(48.0)), p.text_muted));
-            if install.is_some() {
-                let hovered = self.hover == Some(Hit::Install);
-                let r = text_button(
-                    (layer, (ctx.text, ctx.icons), ds),
-                    ((column.min_x(), bottom - px(20.0)), &t("chat.install")),
-                    (hovered, true),
-                );
-                self.hits.push((r, Hit::Install));
-            }
-            bottom -= px(64.0);
+        card.min_y() - px(10.0)
+    }
+
+    /// Its adapter missing: how it's installed (its button when it can be). Where the
+    /// conversation ends now.
+    fn paint_missing(
+        &mut self,
+        (layer, text, icons): (&mut render_api::Layer, &mut text_layout::TextSystem, &icons::Icons),
+        ds: &Ctx<'_>,
+        ((column, bottom), install): ((Rect, f32), Option<&agents::Launch>),
+    ) -> f32 {
+        let p = ds.palette;
+        let px = |v: f32| ds.px(v);
+        let font = ds.ui_font(type_scale::FIELD);
+        let says = install.map_or_else(|| t("chat.missing_detail"), |l| l.display());
+        let says = ds::ellipsize(text, (&says, &font), column.size.width);
+        let shaped = text.shape_line(&says, &font);
+        draw_text(layer, (&shaped, (column.min_x(), bottom - px(48.0)), p.text_muted));
+        if install.is_some() {
+            let hovered = self.hover == Some(Hit::Install);
+            let r = text_button(
+                (layer, (text, icons), ds),
+                ((column.min_x(), bottom - px(20.0)), &t("chat.install")),
+                (hovered, true),
+            );
+            self.hits.push((r, Hit::Install));
         }
-        bottom
+        bottom - px(64.0)
     }
 
     pub(super) fn paint_items(
@@ -156,7 +219,7 @@ impl ChatView {
     ) {
         let p = ds.palette;
         let px = |v: f32| ds.px(v);
-        let font = ds.ui_font(0.0);
+        let font = ds.ui_font(type_scale::BODY);
         let line_h = (font.size * LINE).round();
         let gap = px(14.0);
         let bubble_pad = px(10.0);
@@ -170,7 +233,7 @@ impl ChatView {
             .iter()
             .map(|l| l.lines.len() as f32 * line_h + if l.bubble { bubble_pad * 2.0 } else { 0.0 })
             .collect();
-        let content = heights.iter().sum::<f32>() + gap * heights.len() as f32 + px(16.0);
+        let content = heights.iter().sum::<f32>() + gap * heights.len() as f32 + px(space::LG);
         self.max_scroll = (content - self.area.size.height).max(0.0);
         if self.following {
             self.scroll = self.max_scroll;
@@ -178,7 +241,7 @@ impl ChatView {
         self.scroll = self.scroll.min(self.max_scroll);
         let scroll = self.scroll.round();
         let layer = ctx.scene.push_layer(Some(self.area));
-        let mut y = self.area.min_y() + px(16.0) - scroll;
+        let mut y = self.area.min_y() + px(space::LG) - scroll;
         for (laid, h) in self.laid.iter().zip(&heights) {
             if y > self.area.max_y() {
                 break;
@@ -202,12 +265,7 @@ impl ChatView {
                 top += bubble_pad;
             }
             for line in &laid.lines {
-                let color = match line.ink {
-                    Ink::Text => p.text,
-                    Ink::Muted => p.text_muted,
-                    Ink::Accent => p.accent,
-                    Ink::Danger => p.danger,
-                };
+                let color = line.ink.color(p);
                 let mut lx = x + px(line.indent);
                 if let Some(id) = line.icon.and_then(|i| ctx.icons.id(i)) {
                     let s = px(13.0);

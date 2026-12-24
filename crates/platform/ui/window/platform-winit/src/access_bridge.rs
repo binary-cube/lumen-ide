@@ -86,49 +86,7 @@ pub(crate) fn tree_update(frame: &Frame, title: &str, previous: Option<&Frame>) 
     root.set_children(children.remove(&ROOT).map(|c| ids(&c)).unwrap_or_default());
     update.push((KitId(ROOT.0), root));
     for (n, _) in nodes.iter().zip(&sent).filter(|(_, s)| **s) {
-        let mut node = KitNode::new(role(n.role));
-        if !n.name.is_empty() {
-            node.set_label(&*n.name);
-        }
-        if let Some(value) = &n.value {
-            node.set_value(&**value);
-        }
-        node.set_bounds(kit_rect(n.bounds));
-        if let Some(keys) = &n.shortcut {
-            node.set_keyboard_shortcut(&**keys);
-        }
-        place(&mut node, n.role, n.place);
-        if n.state.disabled {
-            node.set_disabled();
-        }
-        // A dialog over the window: what's behind it isn't read while it's open.
-        if n.role == Role::Dialog {
-            node.set_modal();
-        }
-        if n.state.selected {
-            node.set_selected(true);
-        }
-        if n.state.mixed {
-            node.set_toggled(Toggled::Mixed);
-        } else if let Some(checked) = n.state.checked {
-            node.set_toggled(if checked { Toggled::True } else { Toggled::False });
-        }
-        if let Some(expanded) = n.state.expanded {
-            node.set_expanded(expanded);
-        }
-        if n.actions.press {
-            node.add_action(Action::Click);
-        }
-        if n.actions.focus {
-            node.add_action(Action::Focus);
-        }
-        if n.actions.set_value {
-            node.add_action(Action::SetValue);
-        }
-        // A field telling its text by lines: its caret and selection may be set from there.
-        if n.lines.is_some() {
-            node.add_action(Action::SetTextSelection);
-        }
+        let mut node = kit_node(n);
         let mut kids = children.remove(&n.id).map(|c| ids(&c)).unwrap_or_default();
         if let (Some(lines), Some(value)) = (&n.lines, &n.value) {
             text_runs((n.id, lines, value), (&mut node, &mut kids, &mut update));
@@ -144,6 +102,55 @@ pub(crate) fn tree_update(frame: &Frame, title: &str, previous: Option<&Frame>) 
         tree_id: TreeId::ROOT,
         focus: KitId(frame.focused().unwrap_or(ROOT).0),
     }
+}
+
+/// A node as AccessKit takes it, without its children: its role, name, value, place, state
+/// and actions.
+fn kit_node(n: &platform_api::access::Node) -> KitNode {
+    let mut node = KitNode::new(role(n.role));
+    if !n.name.is_empty() {
+        node.set_label(&*n.name);
+    }
+    if let Some(value) = &n.value {
+        node.set_value(&**value);
+    }
+    node.set_bounds(kit_rect(n.bounds));
+    if let Some(keys) = &n.shortcut {
+        node.set_keyboard_shortcut(&**keys);
+    }
+    place(&mut node, n.role, n.place);
+    if n.state.disabled {
+        node.set_disabled();
+    }
+    // A dialog over the window: what's behind it isn't read while it's open.
+    if n.role == Role::Dialog {
+        node.set_modal();
+    }
+    if n.state.selected {
+        node.set_selected(true);
+    }
+    if n.state.mixed {
+        node.set_toggled(Toggled::Mixed);
+    } else if let Some(checked) = n.state.checked {
+        node.set_toggled(if checked { Toggled::True } else { Toggled::False });
+    }
+    if let Some(expanded) = n.state.expanded {
+        node.set_expanded(expanded);
+    }
+    if n.actions.press {
+        node.add_action(Action::Click);
+    }
+    if n.actions.focus {
+        node.add_action(Action::Focus);
+    }
+    if n.actions.set_value {
+        node.add_action(Action::SetValue);
+    }
+    // A field telling its text by lines: its caret and selection may be set from there.
+    if n.lines.is_some() {
+        node.add_action(Action::SetTextSelection);
+    }
+    node
 }
 
 /// Where each node of `frame` is (its place in the frame's list), by its identity.

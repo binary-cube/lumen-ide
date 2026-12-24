@@ -365,26 +365,17 @@ impl ProjectServers {
         }
     }
 
-    /// Starts server `spec` at `root`.
-    fn start(
+    /// The client's settings for server `spec` at `root`: what it's told, its timeouts and
+    /// idling, its secrets (read on its thread when it starts: never here, the keychain may
+    /// wait), the wake.
+    fn client_config(
         &self,
-        (spec, launch): (ServerSpec, &Launch),
-        (root, bundle): (PathBuf, Option<&lsp_client::bundle::Bundle>),
-    ) -> Option<Running> {
-        let id = kernel::id::new_uuid();
-        let config = settings::config();
-        let excluded = self.excluded_paths();
-        let launch = &launch.excluding(&spec, &excluded);
-        // Its own folders (its log, what it generates): in the project's data folder, in the
-        // app's.
-        for dir in launch.cache.iter().chain(&launch.data) {
-            if let Err(e) = language_servers_infra::make_dir(dir) {
-                tracing::warn!(server = %spec.name, dir = %dir.display(), error = %e, "its folder can't be made");
-            }
-        }
-        let client_config = Config {
+        (spec, launch): (&ServerSpec, &Launch),
+        root: &std::path::Path,
+    ) -> Config {
+        Config {
             name: spec.name.clone(),
-            root: root.clone(),
+            root: root.to_path_buf(),
             project_root: self.root.clone(),
             initialization_options: launch.initialization_options.clone(),
             settings: launch.settings.clone(),
@@ -401,20 +392,26 @@ impl ProjectServers {
                 ..Timeouts::default()
             },
             restart: RestartPolicy::default(),
-            idle: IDLE_AFTER.lock().ok().and_then(|t| *t).or(config.idle),
+            idle: IDLE_AFTER.lock().ok().and_then(|t| *t).or(settings::config().idle),
             trace: settings::tracing_flag(),
             secret_options: launch.secret_options.clone(),
             // Read on its thread when it starts (never here: the keychain may wait).
             secrets: (!launch.secret_options.is_empty()).then(crate::licence::store),
             show_messages: launch.show_messages,
             wake: Arc::clone(&self.wake),
-        };
+        }
+    }
+
+    /// What server `id` (`name`) says, followed: its diagnostics published on the project's
+    /// bus, the edits it asks made on the UI thread, its end forgotten (its documents freed),
+    /// its messages shown.
+    fn on_event(&self, id: u128, name: &str) -> Arc<dyn Fn(Event) + Send + Sync> {
         let me = self.me.clone();
         let events = self.events.clone();
-        let source = source(&spec.name);
+        let source = source(name);
         let notifier = Arc::clone(&self.notifier);
-        let server_name = spec.name.clone();
-        let on_event = Arc::new(move |event: Event| match event {
+        let server_name = name.to_owned();
+        Arc::new(move |event: Event| match event {
             Event::Diagnostics { path, diagnostics } => {
                 events.publish(&DiagnosticsFound {
                     source: source.clone(),
@@ -460,23 +457,46 @@ impl ProjectServers {
                 };
                 notifier.show(notification.with_detail(text));
             }
-        });
+        })
+    }
+
+    /// The server's log kept on disk too (`<project>/<project dir>/lsp/logs/<server>.log`),
+    /// opened off this thread.
+    fn keep_log(&self, server: &str, client: &Client) {
+        let log = kernel::paths::project_data(&self.root).join("lsp").join("logs");
+        let name: String = server
+            .chars()
+            .map(|c| if c.is_ascii_alphanumeric() || "._-".contains(c) { c } else { '-' })
+            .collect();
+        let log = log.join(format!("{name}.log"));
+        let status = Arc::clone(client.status());
+        let project = self.root.clone();
+        kernel::work::run("lsp-log", move || status.keep_log_in((&project, &log)));
+    }
+
+    /// Starts server `spec` at `root`.
+    fn start(
+        &self,
+        (spec, launch): (ServerSpec, &Launch),
+        (root, bundle): (PathBuf, Option<&lsp_client::bundle::Bundle>),
+    ) -> Option<Running> {
+        let id = kernel::id::new_uuid();
+        let excluded = self.excluded_paths();
+        let launch = &launch.excluding(&spec, &excluded);
+        // Its own folders (its log, what it generates): in the project's data folder, in the
+        // app's.
+        for dir in launch.cache.iter().chain(&launch.data) {
+            if let Err(e) = crate::OUTSIDE.make_dir(dir) {
+                tracing::warn!(server = %spec.name, dir = %dir.display(), error = %e, "its folder can't be made");
+            }
+        }
+        let client_config = self.client_config((&spec, launch), &root);
+        let on_event = self.on_event(id, &spec.name);
         let version = catalog::bundled_version(bundle, &spec);
         match Client::start(client_config, launcher(&spec, launch, &root), on_event) {
             Ok(client) => {
                 tracing::info!(server = %spec.name, root = %root.display(), "language server started");
-                // Its log kept on disk too (`<project>/<project dir>/lsp/logs/<server>.log`),
-                // opened off this thread.
-                let log = kernel::paths::project_data(&self.root).join("lsp").join("logs");
-                let name: String = spec
-                    .name
-                    .chars()
-                    .map(|c| if c.is_ascii_alphanumeric() || "._-".contains(c) { c } else { '-' })
-                    .collect();
-                let log = log.join(format!("{name}.log"));
-                let status = Arc::clone(client.status());
-                let project = self.root.clone();
-                kernel::work::run("lsp-log", move || status.keep_log_in((&project, &log)));
+                self.keep_log(&spec.name, &client);
                 Some(Running {
                     id,
                     spec,

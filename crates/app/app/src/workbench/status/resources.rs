@@ -17,10 +17,10 @@ impl Workbench {
         if let Some(item) = self.status_popover_anchor(RESOURCES) {
             corner.x = corner.x.min(item.max_x());
         }
-        self.resource_pills.paint_pills(
+        self.resources.pills.paint_pills(
             (scene, text),
             ui_workbench::PopoverLook {
-                icons: &self.icons,
+                icons: &self.look.icons,
                 palette: &self.palette,
                 scale: self.scale,
             },
@@ -40,10 +40,10 @@ impl Workbench {
     /// change: over it, its window with the last minute's graphs; a click pins it (the pills
     /// in the editor's corner) or unpins it.
     pub(super) fn push_resource_items(&self, right: &mut Vec<StatusItem>) {
-        let Some((sample, gpu)) = &self.resources else { return };
+        let Some((sample, gpu)) = &self.resources.sample else { return };
         let palette = &self.palette;
         let color = |s| ui_workbench::charts::spark::series_color(palette, s);
-        let trail = &self.resource_trail;
+        let trail = &self.resources.trail;
         let mut bars = vec![
             ((sample.cpu / 100.0).clamp(0.0, 1.0), color(Series::Cpu)),
             (level(sample.ram_bytes as f32, &trail.ram), color(Series::Memory)),
@@ -62,7 +62,7 @@ impl Workbench {
 
     /// The resources window's rows: the last minute of each, as a graph, and its value now.
     pub(super) fn resource_rows(&self) -> Vec<PopoverRow> {
-        let Some((sample, gpu)) = &self.resources else { return Vec::new() };
+        let Some((sample, gpu)) = &self.resources.sample else { return Vec::new() };
         let palette = &self.palette;
         let columns = (150.0 * self.scale) as usize;
         let (cpu, ram, gpu_text) = resource_texts(sample, gpu.as_ref());
@@ -95,7 +95,7 @@ impl Workbench {
                 step: 1,
             }
         };
-        let trail = &self.resource_trail;
+        let trail = &self.resources.trail;
         let mb = 1_048_576.0;
         let mut rows = vec![
             series("status.cpu", &trail.cpu, (Reduce::Max, percent_text), Series::Cpu, cpu, 5.0),
@@ -138,7 +138,7 @@ impl Workbench {
 
     /// The resources as the pinned pills say them: each value in its series' color.
     pub(in crate::workbench) fn resource_pills(&self) -> Vec<ui_workbench::status_popover::Pill> {
-        let Some((sample, gpu)) = &self.resources else { return Vec::new() };
+        let Some((sample, gpu)) = &self.resources.sample else { return Vec::new() };
         let (cpu, ram, gpu_text) = resource_texts(sample, gpu.as_ref());
         let color = |s| ui_workbench::charts::spark::series_color(&self.palette, s);
         let pill = |label: &str, value: String, s| ui_workbench::status_popover::Pill {
@@ -162,17 +162,12 @@ impl Workbench {
 
     /// The resources window pinned (the setting, read once).
     pub(in crate::workbench) fn resources_pinned(&mut self) -> bool {
-        *self.resources_pinned.get_or_insert_with(|| {
-            crate::config::settings().get(&crate::settings::RESOURCES_PINNED)
-        })
+        self.resources.is_pinned()
     }
 
     /// The resources window pinned or not, kept for the next start.
     pub(in crate::workbench) fn pin_resources(&mut self, pinned: bool) {
-        self.resources_pinned = Some(pinned);
-        if let Err(e) = crate::config::settings().set(&crate::settings::RESOURCES_PINNED, pinned) {
-            tracing::warn!(error = %e, "the resources window's pin wasn't saved");
-        }
+        self.resources.pin(pinned);
     }
 
     /// Where the bar's windows and the resources' pills end (bottom-right, physical): the
@@ -181,7 +176,7 @@ impl Workbench {
     /// seem to belong to the cards.
     pub(in crate::workbench) fn cards_corner(&self) -> kernel::Point {
         let gap = (ui_workbench::ds::POPOVER_GAP * self.scale).round();
-        let bottom = self.status.bounds().min_y() - gap;
+        let bottom = self.status_area.bar.bounds().min_y() - gap;
         let cards = std::iter::once(self.card)
             .chain(std::iter::once(self.tools.bottom_bounds))
             .chain(self.tools.sides.iter().map(|s| s.bounds))
@@ -197,14 +192,14 @@ impl Workbench {
     /// their window's pin and the pills' pin do), their window closed either way.
     pub(in crate::workbench) fn toggle_resources_pin(&mut self) {
         let pinned = !self.resources_pinned();
-        self.status_popover.close();
+        self.status_area.popover.close();
         if !pinned {
-            self.resource_pills.close();
-        } else if self.resources.is_some() && !self.resource_pills.is_open() {
+            self.resources.pills.close();
+        } else if self.resources.sample.is_some() && !self.resources.pills.is_open() {
             // Their pills at once (not at the next frame: the mouse moving meanwhile would
             // open their window over the meter as well).
-            self.resource_pills.open(RESOURCES, Rect::default());
-            self.resource_pills.set_pinned(true);
+            self.resources.pills.open(RESOURCES, Rect::default());
+            self.resources.pills.set_pinned(true);
         }
         self.pin_resources(pinned);
     }

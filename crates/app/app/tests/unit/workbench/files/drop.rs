@@ -319,7 +319,7 @@ fn files_over_a_view_that_takes_them_go_to_it() {
     let given: Arc<std::sync::Mutex<Vec<PathBuf>>> = Arc::default();
     let mut doc = Document::new("");
     doc.mark_saved(PathBuf::from("/virtual/taking"));
-    let mut tab = Tab::new((doc, LanguageId::PLAIN_TEXT), (wb.code_font.clone(), None));
+    let mut tab = Tab::new((doc, LanguageId::PLAIN_TEXT), (wb.look.code_font.clone(), None));
     tab.viewer = Some(TabViewer::new(
         Box::new(Taking(Arc::clone(&given))),
         ("test", ui_workbench::ViewerKind::Replace),

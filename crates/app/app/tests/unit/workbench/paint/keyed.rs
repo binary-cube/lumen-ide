@@ -22,24 +22,24 @@ fn one_card_at_most_says_where_the_keys_are() {
         (Focus::Find, Some(wb.card)),
         (Focus::Side(dock), wb.tools.sides.first().map(|s| s.bounds)),
     ] {
-        wb.focus = focus;
+        wb.focus.owner = focus;
         assert_eq!(wb.keyed_card().map(|k| k.card), wanted, "{focus:?}");
         let drawn = rings(&mut wb);
         assert_eq!(drawn.len(), 1, "{focus:?}: {drawn:?}");
     }
     // The bottom window hidden: its focus outlines nothing.
-    wb.focus = Focus::Panel;
+    wb.focus.owner = Focus::Panel;
     assert!(!wb.tool_window_shown());
     assert_eq!(wb.keyed_card(), None);
     assert!(rings(&mut wb).is_empty());
     // Shown and having the keys: its card outlined, and only it.
     assert!(wb.toggle_tool(bottom_window(&wb)));
-    wb.focus = Focus::Panel;
+    wb.focus.owner = Focus::Panel;
     let drawn = rings(&mut wb);
     assert_eq!(drawn.len(), 1, "{drawn:?}");
     assert_eq!(drawn[0].bounds, wb.tools.bottom_bounds, "the bottom window's card");
     // A modal over everything takes the keys: no card outlined.
-    wb.focus = Focus::Editor;
+    wb.focus.owner = Focus::Editor;
     wb.open_about();
     assert_eq!(wb.keyed_card(), None, "the modal has the keys");
     assert!(rings(&mut wb).is_empty(), "none drawn");

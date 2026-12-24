@@ -340,8 +340,56 @@ pub fn unpack_zip<R: Read + Seek>(
     (rules, stop): (&Rules<'_>, &AtomicBool),
 ) -> Result<Written, String> {
     std::fs::create_dir_all(into).map_err(|e| format!("{}: {e}", into.display()))?;
-    let bad = |what: &str| format!("not a readable zip: {what}");
-    let io = |e: std::io::Error| bad(&e.to_string());
+    let (entries, dir) = zip_directory(file)?;
+    let mut written = Written::default();
+    let mut i = 0usize;
+    for _ in 0..entries {
+        if stop.load(Ordering::Relaxed) {
+            return Err("stopped".into());
+        }
+        let entry = zip_entry(&dir, i)?;
+        i = entry.next;
+        if entry.flags & 1 != 0 {
+            return Err(zip_bad("an encrypted entry"));
+        }
+        // The Unix mode, when it was made on Unix.
+        let unix = (entry.made_by >> 8 == 3).then_some(entry.external >> 16);
+        if unix.is_some_and(|m| m & 0o170_000 == 0o120_000) {
+            // A link: skipped.
+            continue;
+        }
+        let Some(relative) = place(&entry.name, rules)? else { continue };
+        if entry.name.ends_with('/') {
+            let path = path_in(into, &relative);
+            std::fs::create_dir_all(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+            continue;
+        }
+        let exec = unix.is_some_and(|m| m & 0o111 != 0);
+        zip_write((file, &entry), (into, &relative, exec), (&mut written, stop))?;
+    }
+    Ok(written)
+}
+
+/// Why a zip can't be read.
+fn zip_bad(what: &str) -> String {
+    format!("not a readable zip: {what}")
+}
+
+/// Little-endian numbers at `i` of `b`.
+fn u16_at(b: &[u8], i: usize) -> u16 {
+    u16::from_le_bytes([b[i], b[i + 1]])
+}
+fn u32_at(b: &[u8], i: usize) -> u32 {
+    u32::from_le_bytes([b[i], b[i + 1], b[i + 2], b[i + 3]])
+}
+fn u64_at(b: &[u8], i: usize) -> u64 {
+    u64::from_le_bytes(b[i..i + 8].try_into().unwrap_or([0; 8]))
+}
+
+/// The zip's central directory: how many entries, and its bytes (its end found in the last
+/// 64 KiB, zip64's own end record followed; one outside the file refused).
+fn zip_directory<R: Read + Seek>(file: &mut R) -> Result<(u64, Vec<u8>), String> {
+    let io = |e: std::io::Error| zip_bad(&e.to_string());
     let len = file.seek(SeekFrom::End(0)).map_err(io)?;
     // The end of the central directory: in the last 64 KiB (its comment) + 22 bytes.
     let tail_len = len.min(65_557);
@@ -351,119 +399,127 @@ pub fn unpack_zip<R: Read + Seek>(
     let at = (0..tail.len().saturating_sub(21))
         .rev()
         .find(|&i| tail[i..i + 4] == [0x50, 0x4b, 0x05, 0x06])
-        .ok_or_else(|| bad("no end of its directory"))?;
-    let u16_at = |b: &[u8], i: usize| u16::from_le_bytes([b[i], b[i + 1]]);
-    let u32_at = |b: &[u8], i: usize| u32::from_le_bytes([b[i], b[i + 1], b[i + 2], b[i + 3]]);
-    let u64_at = |b: &[u8], i: usize| u64::from_le_bytes(b[i..i + 8].try_into().unwrap_or([0; 8]));
+        .ok_or_else(|| zip_bad("no end of its directory"))?;
     let eocd = &tail[at..];
     let mut entries = u64::from(u16_at(eocd, 10));
     let mut dir_size = u64::from(u32_at(eocd, 12));
     let mut dir_offset = u64::from(u32_at(eocd, 16));
     if entries == 0xFFFF || dir_offset == 0xFFFF_FFFF || dir_size == 0xFFFF_FFFF {
         // zip64: its locator just before, pointing at its own end record.
-        let locator = at.checked_sub(20).ok_or_else(|| bad("no zip64 locator"))?;
+        let locator = at.checked_sub(20).ok_or_else(|| zip_bad("no zip64 locator"))?;
         if tail[locator..locator + 4] != [0x50, 0x4b, 0x06, 0x07] {
-            return Err(bad("no zip64 locator"));
+            return Err(zip_bad("no zip64 locator"));
         }
         let record = u64_at(&tail, locator + 8);
         file.seek(SeekFrom::Start(record)).map_err(io)?;
         let mut end = [0u8; 56];
         file.read_exact(&mut end).map_err(io)?;
         if end[..4] != [0x50, 0x4b, 0x06, 0x06] {
-            return Err(bad("no zip64 end record"));
+            return Err(zip_bad("no zip64 end record"));
         }
         entries = u64_at(&end, 32);
         dir_size = u64_at(&end, 40);
         dir_offset = u64_at(&end, 48);
     }
     if dir_size > 256 * 1024 * 1024 || dir_offset.saturating_add(dir_size) > len {
-        return Err(bad("its directory is outside it"));
+        return Err(zip_bad("its directory is outside it"));
     }
     file.seek(SeekFrom::Start(dir_offset)).map_err(io)?;
     let mut dir = vec![0u8; dir_size as usize];
     file.read_exact(&mut dir).map_err(io)?;
-    let mut written = Written::default();
-    let mut i = 0usize;
-    for _ in 0..entries {
-        if stop.load(Ordering::Relaxed) {
-            return Err("stopped".into());
-        }
-        if i + 46 > dir.len() || dir[i..i + 4] != [0x50, 0x4b, 0x01, 0x02] {
-            return Err(bad("a broken directory entry"));
-        }
-        let made_by = u16_at(&dir, i + 4);
-        let flags = u16_at(&dir, i + 8);
-        let method = u16_at(&dir, i + 10);
-        let mut compressed = u64::from(u32_at(&dir, i + 20));
-        let mut size = u64::from(u32_at(&dir, i + 24));
-        let name_len = usize::from(u16_at(&dir, i + 28));
-        let extra_len = usize::from(u16_at(&dir, i + 30));
-        let comment_len = usize::from(u16_at(&dir, i + 32));
-        let external = u32_at(&dir, i + 38);
-        let mut offset = u64::from(u32_at(&dir, i + 42));
-        let name_end = i + 46 + name_len;
-        let extra_end = name_end + extra_len;
-        if extra_end + comment_len > dir.len() {
-            return Err(bad("a broken directory entry"));
-        }
-        let name = String::from_utf8_lossy(&dir[i + 46..name_end]).into_owned();
-        // zip64's extra field: the sizes and the offset that didn't fit, in that order.
-        let mut extra = &dir[name_end..extra_end];
-        while extra.len() >= 4 {
-            let (id, len) = (u16_at(extra, 0), usize::from(u16_at(extra, 2)));
-            let data = extra.get(4..4 + len).unwrap_or(&[]);
-            if id == 1 {
-                let mut values = data.as_chunks::<8>().0.iter().map(|c| u64::from_le_bytes(*c));
-                if size == 0xFFFF_FFFF {
-                    size = values.next().unwrap_or(size);
-                }
-                if compressed == 0xFFFF_FFFF {
-                    compressed = values.next().unwrap_or(compressed);
-                }
-                if offset == 0xFFFF_FFFF {
-                    offset = values.next().unwrap_or(offset);
-                }
-            }
-            extra = extra.get(4 + len..).unwrap_or(&[]);
-        }
-        i = extra_end + comment_len;
-        if flags & 1 != 0 {
-            return Err(bad("an encrypted entry"));
-        }
-        // The Unix mode, when it was made on Unix.
-        let unix = (made_by >> 8 == 3).then_some(external >> 16);
-        if unix.is_some_and(|m| m & 0o170_000 == 0o120_000) {
-            // A link: skipped.
-            continue;
-        }
-        let Some(relative) = place(&name, rules)? else { continue };
-        if name.ends_with('/') {
-            let path = path_in(into, &relative);
-            std::fs::create_dir_all(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-            continue;
-        }
-        // The entry's own header, then its data.
-        file.seek(SeekFrom::Start(offset)).map_err(io)?;
-        let mut local = [0u8; 30];
-        file.read_exact(&mut local).map_err(io)?;
-        if local[..4] != [0x50, 0x4b, 0x03, 0x04] {
-            return Err(bad("a broken entry"));
-        }
-        let skip_len = u64::from(u16_at(&local, 26)) + u64::from(u16_at(&local, 28));
-        file.seek(SeekFrom::Current(skip_len as i64)).map_err(io)?;
-        let exec = unix.is_some_and(|m| m & 0o111 != 0);
-        let mut data = (&mut *file).take(compressed);
-        match method {
-            0 => write_file((into, &relative), (&mut data, exec), (&mut written, stop))?,
-            8 => write_file(
-                (into, &relative),
-                (&mut flate2::read::DeflateDecoder::new(data).take(size.max(1) * 2 + 1024), exec),
-                (&mut written, stop),
-            )?,
-            m => return Err(bad(&format!("{name}: compression method {m}"))),
-        }
+    Ok((entries, dir))
+}
+
+/// An entry of the central directory, as read.
+struct ZipEntry {
+    name: String,
+    made_by: u16,
+    flags: u16,
+    method: u16,
+    compressed: u64,
+    size: u64,
+    external: u32,
+    offset: u64,
+    /// Where the next entry starts.
+    next: usize,
+}
+
+/// The entry at `i` of the directory (zip64's sizes and offset read from its extra field).
+fn zip_entry(dir: &[u8], i: usize) -> Result<ZipEntry, String> {
+    if i + 46 > dir.len() || dir[i..i + 4] != [0x50, 0x4b, 0x01, 0x02] {
+        return Err(zip_bad("a broken directory entry"));
     }
-    Ok(written)
+    let mut compressed = u64::from(u32_at(dir, i + 20));
+    let mut size = u64::from(u32_at(dir, i + 24));
+    let name_len = usize::from(u16_at(dir, i + 28));
+    let extra_len = usize::from(u16_at(dir, i + 30));
+    let comment_len = usize::from(u16_at(dir, i + 32));
+    let mut offset = u64::from(u32_at(dir, i + 42));
+    let name_end = i + 46 + name_len;
+    let extra_end = name_end + extra_len;
+    if extra_end + comment_len > dir.len() {
+        return Err(zip_bad("a broken directory entry"));
+    }
+    let name = String::from_utf8_lossy(&dir[i + 46..name_end]).into_owned();
+    // zip64's extra field: the sizes and the offset that didn't fit, in that order.
+    let mut extra = &dir[name_end..extra_end];
+    while extra.len() >= 4 {
+        let (id, len) = (u16_at(extra, 0), usize::from(u16_at(extra, 2)));
+        let data = extra.get(4..4 + len).unwrap_or(&[]);
+        if id == 1 {
+            let mut values = data.as_chunks::<8>().0.iter().map(|c| u64::from_le_bytes(*c));
+            if size == 0xFFFF_FFFF {
+                size = values.next().unwrap_or(size);
+            }
+            if compressed == 0xFFFF_FFFF {
+                compressed = values.next().unwrap_or(compressed);
+            }
+            if offset == 0xFFFF_FFFF {
+                offset = values.next().unwrap_or(offset);
+            }
+        }
+        extra = extra.get(4 + len..).unwrap_or(&[]);
+    }
+    Ok(ZipEntry {
+        name,
+        made_by: u16_at(dir, i + 4),
+        flags: u16_at(dir, i + 8),
+        method: u16_at(dir, i + 10),
+        compressed,
+        size,
+        external: u32_at(dir, i + 38),
+        offset,
+        next: extra_end + comment_len,
+    })
+}
+
+/// An entry's data written to `relative` under `into`: past its own header, stored or
+/// inflated (bounded by what it says it holds).
+fn zip_write<R: Read + Seek>(
+    (file, entry): (&mut R, &ZipEntry),
+    (into, relative, exec): (&Path, &str, bool),
+    (written, stop): (&mut Written, &AtomicBool),
+) -> Result<(), String> {
+    let io = |e: std::io::Error| zip_bad(&e.to_string());
+    // The entry's own header, then its data.
+    file.seek(SeekFrom::Start(entry.offset)).map_err(io)?;
+    let mut local = [0u8; 30];
+    file.read_exact(&mut local).map_err(io)?;
+    if local[..4] != [0x50, 0x4b, 0x03, 0x04] {
+        return Err(zip_bad("a broken entry"));
+    }
+    let skip_len = u64::from(u16_at(&local, 26)) + u64::from(u16_at(&local, 28));
+    file.seek(SeekFrom::Current(skip_len as i64)).map_err(io)?;
+    let mut data = (&mut *file).take(entry.compressed);
+    match entry.method {
+        0 => write_file((into, relative), (&mut data, exec), (written, stop)),
+        8 => write_file(
+            (into, relative),
+            (&mut flate2::read::DeflateDecoder::new(data).take(entry.size.max(1) * 2 + 1024), exec),
+            (written, stop),
+        ),
+        m => Err(zip_bad(&format!("{}: compression method {m}", entry.name))),
+    }
 }
 
 #[cfg(test)]

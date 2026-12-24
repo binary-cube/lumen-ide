@@ -142,3 +142,18 @@ fn a_gone_project_s_data_folder_is_not_made_again() {
     assert!(make_project_dir(&root, &root.join(".data/index")).is_err());
     assert!(!root.exists(), "not made again");
 }
+
+#[test]
+fn a_path_under_its_root_is_named_with_slashes() {
+    let root = Path::new("/p");
+    assert_eq!(relative(root, &root.join("src").join("main.rs")).as_deref(), Some("src/main.rs"));
+    assert_eq!(relative(root, root), None);
+    assert_eq!(relative(root, Path::new("/elsewhere/a")), None);
+}
+
+#[test]
+fn the_same_name_as_the_disk_takes_it() {
+    assert!(same_name("a.txt", "a.txt"));
+    assert_eq!(same_name("A.txt", "a.txt"), cfg!(any(target_os = "macos", windows)));
+    assert!(!same_name("a.txt", "b.txt"));
+}

@@ -10,6 +10,35 @@ pub fn thread_time() -> Option<Duration> {
     imp::thread_time()
 }
 
+/// A stopwatch for a piece of work: the time it took is its thread's CPU time where the
+/// system tells it (a machine busy with other programs doesn't count against it), else the
+/// clock's. What a test's time budget is measured with.
+#[derive(Debug, Clone, Copy)]
+pub struct Spent {
+    /// The thread's CPU time when it started (`None`: the system can't say).
+    cpu: Option<Duration>,
+    /// The clock's time when it started, for when it can't.
+    clock: std::time::Instant,
+}
+
+impl Spent {
+    /// Started now.
+    #[must_use]
+    pub fn now() -> Self {
+        // real time: a measurement of the work itself, never the test clock's.
+        Self { cpu: thread_time(), clock: std::time::Instant::now() }
+    }
+
+    /// The time taken since it started.
+    #[must_use]
+    pub fn took(&self) -> Duration {
+        match (self.cpu, thread_time()) {
+            (Some(before), Some(after)) => after.saturating_sub(before),
+            _ => self.clock.elapsed(),
+        }
+    }
+}
+
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 mod imp {
     use std::ffi::{c_int, c_long};

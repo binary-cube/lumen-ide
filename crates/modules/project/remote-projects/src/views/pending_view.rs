@@ -17,6 +17,8 @@ use std::sync::Arc;
 use ui_components::Pointing;
 use ui_components::ds::Pen;
 use ui_components::ds::ScenePen;
+use ui_components::ds::space;
+use ui_components::ds::type_scale;
 
 use i18n::{t, tr};
 use kernel::{Point, Rect};
@@ -82,13 +84,21 @@ enum Button {
 /// The place of the files tree among the view's parts (see [`PendingList::with_controls`]).
 const TREE: usize = 1;
 
-/// A button's rows still going (its spinner turns; pressed, it does nothing), from what
-/// "Upload all" and "Upload N files" had going at the last paint.
-fn is_busy(busy: (bool, bool), button: Button) -> bool {
-    match button {
-        Button::Switch => false,
-        Button::All => busy.0,
-        Button::Chosen => busy.1,
+/// What "Upload all" and "Upload N files" had going at the last paint.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+struct Busy {
+    all: bool,
+    chosen: bool,
+}
+
+impl Busy {
+    /// A button's rows still going (its spinner turns; pressed, it does nothing).
+    fn of(self, button: Button) -> bool {
+        match button {
+            Button::Switch => false,
+            Button::All => self.all,
+            Button::Chosen => self.chosen,
+        }
     }
 }
 
@@ -96,7 +106,7 @@ fn is_busy(busy: (bool, bool), button: Button) -> bool {
 /// the one pressed (not busy) is written to `pressed`.
 struct HeaderButtons<'a> {
     buttons: &'a [(Rect, Button)],
-    busy: (bool, bool),
+    busy: Busy,
     hover: &'a mut Option<Button>,
     pressed: &'a mut Option<Button>,
 }
@@ -114,7 +124,7 @@ impl Control for HeaderButtons<'_> {
 
     fn press(&mut self, p: Point, _clicks: u32) -> Press {
         let Some(button) = self.at(p) else { return Press::Ignored };
-        if !is_busy(self.busy, button) {
+        if !self.busy.of(button) {
             *self.pressed = Some(button);
         }
         Press::Took
@@ -127,7 +137,7 @@ impl Control for HeaderButtons<'_> {
 
     fn cursor(&self, p: Point) -> Option<ui_components::ViewerCursor> {
         let button = self.at(p)?;
-        (!is_busy(self.busy, button)).then_some(ui_components::ViewerCursor::Pointer)
+        (!self.busy.of(button)).then_some(ui_components::ViewerCursor::Pointer)
     }
 }
 
@@ -146,7 +156,7 @@ pub struct PendingList {
     controls: Controls,
     /// "Upload all" and "Upload N files" still going, as of the last paint (what the mouse
     /// and a press look at: nothing read per move).
-    busy: (bool, bool),
+    busy: Busy,
     hover: Option<Button>,
     /// What the right-clicked menu acts on.
     menu: Option<MenuTarget>,
@@ -174,7 +184,7 @@ impl Default for PendingList {
             tree,
             buttons: Vec::new(),
             controls: Controls::default(),
-            busy: (false, false),
+            busy: Busy::default(),
             hover: None,
             menu: None,
             action: None,
@@ -277,7 +287,7 @@ impl PendingList {
             let all = !s.sending.get().is_empty();
             (all, all && s.sending_among(chosen.into_iter()))
         });
-        self.busy = (all, chosen);
+        self.busy = Busy { all, chosen };
     }
 
     /// `rows` sent to the server (see [`crate::session::State::send`]).
@@ -509,6 +519,80 @@ impl Viewer for PendingList {
 }
 
 impl PendingList {
+    /// The header in `head`: the title; on the right "Upload all" (the main action, in the
+    /// accent), "Upload N files" (some chosen), the "Upload on save" switch with its label.
+    fn paint_pending_header(
+        &mut self,
+        pen: &mut Pen<'_, '_>,
+        state: &crate::session::State,
+        head: Rect,
+    ) {
+        let ds = pen.ds;
+        let (p, px) = (ds.palette, |v: f32| ds.px(v));
+        let (b, header_h) = (head, head.size.height);
+        let strong = ds.ui_font(type_scale::BODY).with_weight(Font::SEMIBOLD);
+        let shaped = pen.text.shape_line(&t("remote.pending_tab"), &strong);
+        let baseline = ds::optical_baseline(b.min_y(), header_h, &strong);
+        draw_text(pen.layer, (&shaped, (b.min_x() + px(space::LG), baseline), p.text));
+        let h = px(ds::TOOLBAR_BUTTON_H);
+        let top = b.min_y() + ((header_h - h) / 2.0).round();
+        let mut right = b.max_x() - px(space::LG);
+        let chosen = self.tree.chosen().len();
+        self.look_busy(state);
+        if !self.rows.is_empty() {
+            let all = (Button::All, t("remote.upload_all"), true);
+            right = self.header_button(pen, all, (right, top, h));
+            if chosen > 0 && chosen < self.rows.len() {
+                let label = tr!("remote.upload_selected", count = chosen);
+                right = self.header_button(pen, (Button::Chosen, label, false), (right, top, h));
+            }
+            right -= px(8.0);
+        }
+        // "Upload on save": the switch, its label before it.
+        let small = ds.ui_font(type_scale::SECONDARY);
+        let label = pen.text.shape_line(&t("remote.auto_upload_switch"), &small);
+        let lit = self.hover == Some(Button::Switch);
+        let mid = b.min_y() + header_h / 2.0;
+        let on = state.with_shown(|s| *s.auto_upload.get());
+        let toggle = ds::switch((&mut *pen.layer, ds), (right - px(36.0), mid), (on, lit));
+        let label_x = toggle.min_x() - px(space::SM) - label.width;
+        let label_base = ds::optical_baseline(b.min_y(), header_h, &small);
+        let color = if lit { p.text } else { p.text_muted };
+        draw_text(pen.layer, (&label, (label_x, label_base), color));
+        let switch = Rect::new((label_x, b.min_y()), (toggle.max_x() - label_x, header_h));
+        self.buttons.push((switch, Button::Switch));
+        ds::Divider::across((b.min_x(), b.max_x()), b.min_y() + header_h)
+            .card()
+            .paint((&mut *pen.layer, ds));
+    }
+
+    /// An upload button of the header, ending at `right` (busy while its upload runs; in the
+    /// accent when it's the main action). Where the next one ends.
+    fn header_button(
+        &mut self,
+        pen: &mut Pen<'_, '_>,
+        (control, label, accent): (Button, String, bool),
+        (right, top, h): (f32, f32, f32),
+    ) -> f32 {
+        let ds = pen.ds;
+        let width = ds::toolbar_button_width(pen.text, ds, &label);
+        let at = Rect::new((right - width, top), (width, h));
+        let hovered = self.hover == Some(control);
+        let spec = ds::ToolbarButton { label: &label, icon: "upload", accent, hovered };
+        let busy = match control {
+            Button::All => self.busy.all,
+            Button::Chosen => self.busy.chosen,
+            Button::Switch => false,
+        };
+        if busy {
+            ds::busy_toolbar_button(pen, at, spec);
+        } else {
+            ds::toolbar_button(pen, at, spec);
+        }
+        self.buttons.push((at, control));
+        at.min_x() - ds.px(space::SM)
+    }
+
     fn paint_list(&mut self, ctx: ViewerPaint<'_>) {
         let ds = Ctx::new(ctx.palette, ctx.scale);
         let p = ctx.palette;
@@ -527,64 +611,12 @@ impl PendingList {
         };
         // The header: the title; on the right "Upload all", "Upload N files", the switch.
         let header_h = px(44.0);
-        let strong = ds.ui_font(0.0).with_weight(Font::SEMIBOLD);
-        let shaped = ctx.text.shape_line(&t("remote.pending_tab"), &strong);
-        let baseline = ds::optical_baseline(b.min_y(), header_h, &strong);
-        draw_text(layer, (&shaped, (b.min_x() + px(16.0), baseline), p.text));
-        let h = px(ds::TOOLBAR_BUTTON_H);
-        let top = b.min_y() + ((header_h - h) / 2.0).round();
-        let mut right = b.max_x() - px(16.0);
-        let chosen = self.tree.chosen().len();
-        self.look_busy(&state);
-        let (all_busy, chosen_busy) = self.busy;
-        let mut button = |layer: &mut render_api::Layer, control, label: String, icon, accent| {
-            let width = ds::toolbar_button_width(ctx.text, &ds, &label);
-            let at = Rect::new((right - width, top), (width, h));
-            let hovered = self.hover == Some(control);
-            let spec = ds::ToolbarButton { label: &label, icon, accent, hovered };
-            let busy = match control {
-                Button::All => all_busy,
-                Button::Chosen => chosen_busy,
-                Button::Switch => false,
-            };
-            if busy {
-                ds::busy_toolbar_button(
-                    &mut Pen { layer, text: ctx.text, icons: ctx.icons, ds: &ds },
-                    at,
-                    spec,
-                );
-            } else {
-                ds::toolbar_button(
-                    &mut Pen { layer, text: ctx.text, icons: ctx.icons, ds: &ds },
-                    at,
-                    spec,
-                );
-            }
-            self.buttons.push((at, control));
-            right = at.min_x() - px(8.0);
-        };
-        if !self.rows.is_empty() {
-            // In the accent: the main action.
-            button(layer, Button::All, t("remote.upload_all"), "upload", true);
-            if chosen > 0 && chosen < self.rows.len() {
-                let label = tr!("remote.upload_selected", count = chosen);
-                button(layer, Button::Chosen, label, "upload", false);
-            }
-            right -= px(8.0);
-        }
-        // "Upload on save": the switch, its label before it.
-        let small = ds.ui_font(-1.0);
-        let label = ctx.text.shape_line(&t("remote.auto_upload_switch"), &small);
-        let lit = self.hover == Some(Button::Switch);
-        let mid = b.min_y() + header_h / 2.0;
-        let on = state.with_shown(|s| *s.auto_upload.get());
-        let toggle = ds::switch((layer, &ds), (right - px(36.0), mid), (on, lit));
-        let label_x = toggle.min_x() - px(8.0) - label.width;
-        let label_base = ds::optical_baseline(b.min_y(), header_h, &small);
-        draw_text(layer, (&label, (label_x, label_base), if lit { p.text } else { p.text_muted }));
-        let switch = Rect::new((label_x, b.min_y()), (toggle.max_x() - label_x, header_h));
-        self.buttons.push((switch, Button::Switch));
-        ds::divider_card((layer, &ds), (b.min_x(), b.max_x()), b.min_y() + header_h);
+        let head = Rect::new((b.min_x(), b.min_y()), (b.size.width, header_h));
+        self.paint_pending_header(
+            &mut Pen { layer, text: ctx.text, icons: ctx.icons, ds: &ds },
+            &state,
+            head,
+        );
         let list =
             Rect::new((b.min_x(), b.min_y() + header_h), (b.size.width, b.size.height - header_h));
         if self.rows.is_empty() {

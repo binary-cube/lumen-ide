@@ -36,8 +36,8 @@ fn a_hint_floats_by_its_anchor_and_closes_for_the_run() {
     assert!(wb.show_hint(HINT));
     assert!(!wb.show_hint(HINT), "one at a time");
     paint(&mut wb, &mut text);
-    let card = wb.hint_card.bounds().expect("drawn");
-    let tab = wb.tab_bar.tab_rect(wb.active).unwrap();
+    let card = wb.cards.hint.card.bounds().expect("drawn");
+    let tab = wb.tab_strip.bar.tab_rect(wb.active).unwrap();
     assert!(card.min_y() > tab.max_y(), "under the active tab");
     // Floating: the editor keeps its keys, nothing is blocked.
     assert_eq!(wb.overlay_for_key(&EditKey::Escape), None);
@@ -49,7 +49,7 @@ fn a_hint_floats_by_its_anchor_and_closes_for_the_run() {
     // A click on it: it has the keyboard; Esc closes it — for this run only.
     let on_card = Point::new(card.min_x() + 20.0, card.min_y() + 40.0);
     wb.mouse_down(&mut text, (on_card, 1), (false, false, false));
-    assert!(wb.hint_focused);
+    assert!(wb.cards.hint.focused);
     assert_eq!(wb.overlay_for_key(&EditKey::Escape), Some(Overlay::Hint));
     assert!(Overlay::Hint.slot().key(&mut wb, &mut text, EditKey::Escape));
     assert_eq!(wb.hint_shown(), None);
@@ -63,7 +63,7 @@ fn a_hint_s_action_runs_its_command_and_is_remembered() {
     assert!(wb.show_hint(HINT));
     paint(&mut wb, &mut text);
     // Its keys: ↵ presses the main one ("Turn on").
-    let card = wb.hint_card.bounds().unwrap();
+    let card = wb.cards.hint.card.bounds().unwrap();
     wb.mouse_down(
         &mut text,
         (Point::new(card.min_x() + 20.0, card.min_y() + 40.0), 1),
@@ -81,10 +81,10 @@ fn a_hint_s_dont_show_again_is_remembered() {
     assert!(wb.show_hint(HINT));
     paint(&mut wb, &mut text);
     // Its first button ("Don't show again"), on the left of the footer.
-    let card = wb.hint_card.bounds().unwrap();
+    let card = wb.cards.hint.card.bounds().unwrap();
     let p = (0..card.size.width as i32)
         .map(|x| Point::new(card.min_x() + x as f32, card.max_y() - 25.0))
-        .find(|p| wb.hint_card.hit(*p) == Some(ui_workbench::hint_card::CardHit::Button(0)))
+        .find(|p| wb.cards.hint.card.hit(*p) == Some(ui_workbench::hint_card::CardHit::Button(0)))
         .expect("its button");
     assert_eq!(wb.mouse_down(&mut text, (p, 1), (false, false, false)), MouseResult::Redraw);
     assert_eq!(wb.hint_shown(), None);
@@ -98,7 +98,7 @@ fn a_hint_stays_under_menus_and_modals() {
     let (mut wb, mut text) = opened("under");
     assert!(wb.show_hint(HINT));
     paint(&mut wb, &mut text);
-    let card = wb.hint_card.bounds().unwrap();
+    let card = wb.cards.hint.card.bounds().unwrap();
     let at = Point::new(card.min_x() + 30.0, card.min_y() + 30.0);
     let row = ui_workbench::MenuEntry::Item {
         id: "menu-row".into(),
@@ -112,17 +112,17 @@ fn a_hint_stays_under_menus_and_modals() {
     paint(&mut wb, &mut text);
     assert_ne!(wb.floating_at(at), Some(Overlay::Hint), "the menu's, not the hint's");
     wb.mouse_down(&mut text, (Point::new(at.x + 20.0, at.y + 12.0), 1), (false, false, false));
-    assert!(!wb.hint_focused, "the click was the menu's");
+    assert!(!wb.cards.hint.focused, "the click was the menu's");
     assert_eq!(wb.hint_shown(), Some(HINT));
-    wb.context_menu.close();
+    wb.menus.context.close();
     wb.open_about();
     paint(&mut wb, &mut text);
     assert!(!Overlay::Hint.slot().is_open(&wb), "hidden under a modal");
-    assert!(wb.hint_card.bounds().is_none());
+    assert!(wb.cards.hint.card.bounds().is_none());
     assert!(Overlay::About.slot().key(&mut wb, &mut text, EditKey::Escape));
     paint(&mut wb, &mut text);
     assert!(Overlay::Hint.slot().is_open(&wb), "back once it closed");
-    assert!(wb.hint_card.bounds().is_some());
+    assert!(wb.cards.hint.card.bounds().is_some());
 }
 
 /// A hint about a tab tints that tab (no ring drawn over it) while it shows, and lets the
@@ -135,16 +135,16 @@ fn a_hint_about_a_tab_tints_it_while_it_shows() {
     let tab = workbench_model::HintAnchor::Tab(workbench_model::ViewTab::new("a", "txt"));
     assert!(wb.show_hint_by(HINT, Some(tab)));
     let now = std::time::Instant::now();
-    let id = wb.hint_tab.expect("its tab found");
+    let id = wb.cards.hint.tab.expect("its tab found");
     assert_eq!(
-        wb.tab_tints.of(id, now).map(|(tone, _)| tone),
+        wb.tab_strip.tints.of(id, now).map(|(tone, _)| tone),
         Some(workbench_model::TabTone::Accent)
     );
     paint(&mut wb, &mut text);
-    assert!(wb.hint_card.bounds().is_some(), "drawn by its tab");
+    assert!(wb.cards.hint.card.bounds().is_some(), "drawn by its tab");
     wb.close_hint(false);
     let later = std::time::Instant::now() + std::time::Duration::from_secs(2);
-    assert_eq!(wb.tab_tints.of(id, later), None, "faded out");
+    assert_eq!(wb.tab_strip.tints.of(id, later), None, "faded out");
 }
 
 /// Its tab closed, a hint about it is let go whole (card, tint) without counting as closed
@@ -154,13 +154,13 @@ fn a_hint_whose_tab_closes_is_let_go_and_can_show_again() {
     let (mut wb, mut text) = opened("orphan");
     let tab = workbench_model::HintAnchor::Tab(workbench_model::ViewTab::new("a", "txt"));
     assert!(wb.show_hint_by(HINT, Some(tab)));
-    let id = wb.hint_tab.expect("its tab found");
+    let id = wb.cards.hint.tab.expect("its tab found");
     paint(&mut wb, &mut text);
     wb.close_tab(wb.active);
     assert_eq!(wb.hint_shown(), None, "let go with its tab");
-    assert!(wb.hint_card.bounds().is_none());
+    assert!(wb.cards.hint.card.bounds().is_none());
     let later = std::time::Instant::now() + std::time::Duration::from_secs(2);
-    assert_eq!(wb.tab_tints.of(id, later), None);
+    assert_eq!(wb.tab_strip.tints.of(id, later), None);
     assert!(wb.show_hint(HINT), "not counted as closed: it shows again");
 }
 
@@ -175,5 +175,5 @@ fn a_hint_knows_its_tab_by_identity() {
     assert!(ids.iter().all(|id| *id != 0));
     let tab = workbench_model::HintAnchor::Tab(workbench_model::ViewTab::new("a", "txt"));
     assert!(wb.show_hint_by(HINT, Some(tab)));
-    assert_eq!(wb.hint_tab, Some(wb.tabs[wb.active].id));
+    assert_eq!(wb.cards.hint.tab, Some(wb.tabs[wb.active].id));
 }

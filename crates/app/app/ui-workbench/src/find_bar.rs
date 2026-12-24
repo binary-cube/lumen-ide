@@ -1,5 +1,6 @@
 //! The Find / Replace bar: a strip across the full editor width, below the tabs.
 
+use crate::ds::space;
 use document::SearchQuery;
 use i18n::{t, tr};
 use icons::Icons;
@@ -8,6 +9,7 @@ use render_api::Quad;
 use text_layout::{Font, TextSystem};
 use ui_components::control::{Control, Controls, Shown};
 use ui_components::ds::Pen;
+use ui_components::ds::type_scale;
 use ui_components::search_field::{SearchExtras, SearchField};
 use ui_kit::{TextInput, centered_baseline, draw_text};
 
@@ -209,12 +211,12 @@ impl FindBar {
         // ── Row 1 ──
         let top = bounds.min_y() + (row - field_h) / 2.0;
         let (chevron, prev) = self.paint_buttons((layer, text), (&look, bounds, top));
-        let counter_right = prev.min_x() - px(12.0);
+        let counter_right = prev.min_x() - px(space::MD);
         self.paint_counter((layer, text), (&look, &spec), (counter_right, top));
         // The field: everything between the chevron and the counter.
         let left = chevron.max_x() + px(6.0);
         let counter_w = px(110.0);
-        let field_w = (counter_right - counter_w - px(12.0) - left).max(px(160.0));
+        let field_w = (counter_right - counter_w - px(space::MD) - left).max(px(160.0));
         self.paint_query_field(
             (layer, text),
             (&look, &spec),
@@ -238,7 +240,7 @@ impl FindBar {
         let px = |v: f32| look.px(v);
         let button = look.button;
         let chevron = Rect::new(
-            (bounds.min_x() + px(8.0), top + (look.field_h - button) / 2.0),
+            (bounds.min_x() + px(space::SM), top + (look.field_h - button) / 2.0),
             (button, button),
         );
         let chevron_icon = if self.show_replace { "chevron-down" } else { "chevron-right" };
@@ -248,7 +250,7 @@ impl FindBar {
             Rect::new((bounds.max_x() - px(10.0) - button, chevron.min_y()), (button, button));
         look.icon_button((layer, text), hits, (close, "x", FindHit::Close));
         let next =
-            Rect::new((close.min_x() - px(12.0) - button, chevron.min_y()), (button, button));
+            Rect::new((close.min_x() - px(space::MD) - button, chevron.min_y()), (button, button));
         let prev = Rect::new((next.min_x() - px(2.0) - button, chevron.min_y()), (button, button));
         look.icon_button((layer, text), hits, (prev, "chevron-up", FindHit::Prev));
         look.icon_button((layer, text), hits, (next, "chevron-down", FindHit::Next));
@@ -350,13 +352,13 @@ impl FindBar {
         // magnifier takes there).
         let ctx = look.ctx();
         let style = ui_kit::TextInputStyle {
-            font: ctx.ui_font(-0.5),
+            font: ctx.ui_font(type_scale::FIELD),
             ..ds::search_input_style(&ctx, field_h)
         };
         let placeholder = t("find.replace_placeholder");
         self.replace.paint((layer, text), (field, replace_focused), (&placeholder, &style));
 
-        let mut x = field.max_x() + px(12.0);
+        let mut x = field.max_x() + px(space::MD);
         for (label, hit) in
             [(t("find.replace"), FindHit::ReplaceOne), (t("find.replace_all"), FindHit::ReplaceAll)]
         {
@@ -367,7 +369,7 @@ impl FindBar {
                 .hovered(look.hover == Some(hit));
             ds::button(&mut Pen { layer, text, icons: look.icons, ds: &look.ctx() }, b, spec);
             self.hits.push((b, hit));
-            x = b.max_x() + px(8.0);
+            x = b.max_x() + px(space::SM);
         }
     }
 }

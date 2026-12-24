@@ -365,18 +365,6 @@ impl SettingsContribution for KeepAwakeSettings {
 
     fn block(&self, scope: SettingsScope<'_>) -> SettingsBlock {
         let s = scope.settings;
-        let minutes = DIM_MINUTES
-            .into_iter()
-            .map(|m| {
-                let label = if m == 0 {
-                    t("keep_awake.dim_never")
-                } else {
-                    i18n::tr!("keep_awake.minutes", count = m)
-                };
-                (m, label)
-            })
-            .collect();
-        let levels = LEVELS.into_iter().map(|p| (p, format!("{p} %"))).collect();
         let config = Config::read(s);
         let mut rows = vec![
             SettingsRow::Toggle {
@@ -394,95 +382,29 @@ impl SettingsContribution for KeepAwakeSettings {
                 current: s.get(&LENGTH),
                 default: Some(LENGTH.default_value()),
             },
-            SettingsRow::Segmented {
-                key: "when",
-                label: t("keep_awake.when"),
-                detail: t("keep_awake.when_detail"),
-                choices: vec![(0, t("keep_awake.when_always")), (1, t("keep_awake.when_working"))],
-                current: i64::from(Mode::parse(&s.get(&WHEN)) == Some(Mode::WhileWorking)),
-                default: Some(0),
-            },
-            SettingsRow::Toggle {
-                key: "screen",
-                label: t("keep_awake.screen"),
-                detail: t("keep_awake.screen_detail"),
-                on: s.get(&SCREEN),
-                default: Some(SCREEN.default_value()),
-            },
-            SettingsRow::Segmented {
-                key: "dim",
-                label: t("keep_awake.dim"),
-                detail: t("keep_awake.dim_detail"),
-                choices: minutes,
-                current: s.get(&DIM),
-                default: Some(DIM.default_value()),
-            },
-            SettingsRow::Segmented {
-                key: "level",
-                label: t("keep_awake.level"),
-                detail: t("keep_awake.level_detail"),
-                choices: levels,
-                current: s.get(&LEVEL),
-                default: Some(LEVEL.default_value()),
-            },
-            SettingsRow::Toggle {
-                key: "drift",
-                label: t("keep_awake.drift"),
-                detail: t("keep_awake.drift_detail"),
-                on: s.get(&DRIFT),
-                default: Some(DRIFT.default_value()),
-            },
-            SettingsRow::Notes(vec![t("keep_awake.notes_screen"), t("keep_awake.notes_shortcut")]),
         ];
         // Its hours, only when it's kept awake between them; until when, while on.
-        let mut at = 2;
         if s.get(&LENGTH) == BETWEEN {
-            for (key, setting) in [("from", &FROM), ("to", &TO)] {
-                rows.insert(
-                    at,
-                    SettingsRow::Text {
-                        key,
-                        label: t(if key == "from" { "keep_awake.from" } else { "keep_awake.to" }),
-                        detail: t(if key == "from" {
-                            "keep_awake.from_detail"
-                        } else {
-                            "keep_awake.to_detail"
-                        }),
-                        value: s.get(setting),
-                        placeholder: setting.default_value(),
-                    },
-                );
-                at += 1;
-            }
-            rows.insert(
-                at,
-                SettingsRow::Toggle {
-                    key: "daily",
-                    label: t("keep_awake.daily"),
-                    detail: t("keep_awake.daily_detail"),
-                    on: s.get(&DAILY),
-                    default: Some(DAILY.default_value()),
-                },
-            );
-            at += 1;
+            rows.extend(hours_rows(s));
         }
         if let Some(text) = span_text(&config) {
-            rows.insert(at, SettingsRow::Status { text, button: None });
+            rows.push(SettingsRow::Status { text, button: None });
         }
+        rows.extend(screen_rows(s));
         // Only while someone has a scene to show.
         if workbench_model::presence::request::<contracts::scenes::ShowCalmScene>() {
-            let at = rows.len() - 1;
-            rows.insert(
-                at,
-                SettingsRow::Toggle {
-                    key: "scene",
-                    label: t("keep_awake.scene"),
-                    detail: t("keep_awake.scene_detail"),
-                    on: s.get(&SCENE),
-                    default: Some(SCENE.default_value()),
-                },
-            );
+            rows.push(SettingsRow::Toggle {
+                key: "scene",
+                label: t("keep_awake.scene"),
+                detail: t("keep_awake.scene_detail"),
+                on: s.get(&SCENE),
+                default: Some(SCENE.default_value()),
+            });
         }
+        rows.push(SettingsRow::Notes(vec![
+            t("keep_awake.notes_screen"),
+            t("keep_awake.notes_shortcut"),
+        ]));
         SettingsBlock {
             title: t("keep_awake.settings_title"),
             detail: t("keep_awake.settings_detail"),
@@ -555,3 +477,86 @@ pub fn length_label(minutes: i64) -> String {
 #[cfg(test)]
 #[path = "../tests/unit/settings.rs"]
 mod tests;
+
+/// The hours it's kept awake between (from, to) and whether every day.
+fn hours_rows(s: &SettingsService) -> Vec<SettingsRow> {
+    let mut rows: Vec<SettingsRow> = [("from", &FROM), ("to", &TO)]
+        .into_iter()
+        .map(|(key, setting)| SettingsRow::Text {
+            key,
+            label: t(if key == "from" { "keep_awake.from" } else { "keep_awake.to" }),
+            detail: t(if key == "from" {
+                "keep_awake.from_detail"
+            } else {
+                "keep_awake.to_detail"
+            }),
+            value: s.get(setting),
+            placeholder: setting.default_value(),
+        })
+        .collect();
+    rows.push(SettingsRow::Toggle {
+        key: "daily",
+        label: t("keep_awake.daily"),
+        detail: t("keep_awake.daily_detail"),
+        on: s.get(&DAILY),
+        default: Some(DAILY.default_value()),
+    });
+    rows
+}
+
+/// When it holds (always, or while work runs), the screen kept on, its dimming (after how
+/// long, how dark, drifting).
+fn screen_rows(s: &SettingsService) -> Vec<SettingsRow> {
+    let minutes = DIM_MINUTES
+        .into_iter()
+        .map(|m| {
+            let label = if m == 0 {
+                t("keep_awake.dim_never")
+            } else {
+                i18n::tr!("keep_awake.minutes", count = m)
+            };
+            (m, label)
+        })
+        .collect();
+    let levels = LEVELS.into_iter().map(|p| (p, format!("{p} %"))).collect();
+    vec![
+        SettingsRow::Segmented {
+            key: "when",
+            label: t("keep_awake.when"),
+            detail: t("keep_awake.when_detail"),
+            choices: vec![(0, t("keep_awake.when_always")), (1, t("keep_awake.when_working"))],
+            current: i64::from(Mode::parse(&s.get(&WHEN)) == Some(Mode::WhileWorking)),
+            default: Some(0),
+        },
+        SettingsRow::Toggle {
+            key: "screen",
+            label: t("keep_awake.screen"),
+            detail: t("keep_awake.screen_detail"),
+            on: s.get(&SCREEN),
+            default: Some(SCREEN.default_value()),
+        },
+        SettingsRow::Segmented {
+            key: "dim",
+            label: t("keep_awake.dim"),
+            detail: t("keep_awake.dim_detail"),
+            choices: minutes,
+            current: s.get(&DIM),
+            default: Some(DIM.default_value()),
+        },
+        SettingsRow::Segmented {
+            key: "level",
+            label: t("keep_awake.level"),
+            detail: t("keep_awake.level_detail"),
+            choices: levels,
+            current: s.get(&LEVEL),
+            default: Some(LEVEL.default_value()),
+        },
+        SettingsRow::Toggle {
+            key: "drift",
+            label: t("keep_awake.drift"),
+            detail: t("keep_awake.drift_detail"),
+            on: s.get(&DRIFT),
+            default: Some(DRIFT.default_value()),
+        },
+    ]
+}

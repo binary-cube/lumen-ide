@@ -6,6 +6,7 @@
 
 use crate::*;
 use text_layout::TextSystem;
+use ui_components::ds::type_scale;
 use ui_components::ds::{ButtonKind, ButtonSpec, SegmentedSpec, button_size};
 
 /// The toolbar's height on one row (logical pixels).
@@ -94,8 +95,8 @@ impl Compare {
     }
 
     pub(crate) fn paint_toolbar(&mut self, pen: &mut Pen<'_, '_>, bar: Rect) {
-        let Pen { layer, text, icons, ds } = pen.lend();
-        ds::divider((layer, ds), (bar.min_x(), bar.max_x()), bar.max_y());
+        let (icons, ds) = (pen.icons, pen.ds);
+        ds::Divider::across((bar.min_x(), bar.max_x()), bar.max_y()).paint((pen.layer, ds));
         let two_rows = bar.size.height > ds.px(ONE_ROW_H) + 0.5;
         let title_row = if two_rows {
             Rect::new((bar.min_x(), bar.min_y()), (bar.size.width, ds.px(TITLE_ROW_H)))
@@ -105,7 +106,7 @@ impl Compare {
         // The groups first: the title takes what they leave.
         let start = bar.max_x() - ds.px(EDGE);
         let (mut right, mut on_row) = (start, 0);
-        for (group, row) in self.groups_placed((text, ds), bar.size.width) {
+        for (group, row) in self.groups_placed((pen.text, ds), bar.size.width) {
             let Some(row) = row else { continue };
             let mid = if two_rows {
                 title_row.max_y() + (row as f32 + 0.5) * ds.px(GROUPS_ROW_H)
@@ -115,13 +116,18 @@ impl Compare {
             if two_rows && row != on_row {
                 (right, on_row) = (start, row);
             }
-            self.paint_group(Pen { layer, text, icons, ds }, (mid, &mut right), group);
+            self.paint_group(
+                Pen { layer: pen.layer, text: pen.text, icons, ds },
+                (mid, &mut right),
+                group,
+            );
         }
         let end = if two_rows { start } else { right + ds.px(GROUP_GAP) };
         let room = end - bar.min_x() - ds.px(EDGE) - 2.0 * ds.px(STEP_ADVANCE);
-        let x = self.paint_title(Pen { layer, text, icons, ds }, (title_row, room));
+        let x = self
+            .paint_title(Pen { layer: pen.layer, text: pen.text, icons, ds }, (title_row, room));
         let title_mid = title_row.min_y() + title_row.size.height / 2.0;
-        self.paint_steps(Pen { layer, text, icons, ds }, x, title_mid);
+        self.paint_steps(Pen { layer: pen.layer, text: pen.text, icons, ds }, x, title_mid);
     }
 
     /// The groups the mode asks for, from the right, each with whether it's shown.
@@ -225,7 +231,7 @@ impl Compare {
 
     /// How wide the title is uncut, its room after it included.
     fn title_width(&self, text: &mut TextSystem, ds: &Ctx<'_>) -> f32 {
-        let font = ds.ui_font(-0.5);
+        let font = ds.ui_font(type_scale::FIELD);
         let strong = font.clone().with_weight(Font::SEMIBOLD);
         let (names, summary) = self.title_parts();
         let names: f32 = names.iter().map(|n| text.shape_line(n, &strong).width).sum();
@@ -240,7 +246,7 @@ impl Compare {
         let Pen { layer, text, ds, .. } = pen;
         let p = ds.palette;
         let px = |v: f32| ds.px(v);
-        let font = ds.ui_font(-0.5);
+        let font = ds.ui_font(type_scale::FIELD);
         let strong = font.clone().with_weight(Font::SEMIBOLD);
         let (mut names, summary) = self.title_parts();
         let arrow = text.shape_line("↔", &font);

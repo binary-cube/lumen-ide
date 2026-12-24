@@ -3,6 +3,8 @@
 use super::*;
 use ui_components::ds::Pen;
 use ui_components::ds::ScenePen;
+use ui_components::ds::space;
+use ui_components::ds::type_scale;
 
 impl ConsentView {
     /// Draws the view (its [`Viewer::paint`]).
@@ -17,15 +19,17 @@ impl ConsentView {
             (b.min_x() + px(PAD), b.min_y() + px(PAD) * 0.6),
             (
                 b.size.width - 2.0 * px(PAD),
-                (foot.min_y() - b.min_y() - px(PAD) - px(ROW_H) - px(16.0)).max(0.0),
+                (foot.min_y() - b.min_y() - px(PAD) - px(ROW_H) - px(space::LG)).max(0.0),
             ),
         );
         self.text.paint(&mut ScenePen { scene, text, icons, ds: &ds }, inner);
         // The length: its label, its field.
-        let row =
-            Rect::new((inner.min_x(), inner.max_y() + px(8.0)), (inner.size.width, px(ROW_H)));
+        let row = Rect::new(
+            (inner.min_x(), inner.max_y() + px(space::SM)),
+            (inner.size.width, px(ROW_H)),
+        );
         let layer = scene.push_layer(Some(b));
-        let font = ds.ui_font(0.0);
+        let font = ds.ui_font(type_scale::BODY);
         let label = text.shape_line(&t("profiler.length"), &font);
         ui_kit::draw_text(
             layer,

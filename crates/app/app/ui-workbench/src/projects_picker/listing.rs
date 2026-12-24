@@ -40,32 +40,7 @@ impl ProjectsPicker {
         let filter = ui_kit::ListFilter::new(self.query.text());
         let matches = |s: &str| filter.matches(s);
         let mut items = Vec::new();
-        let mut actions = vec![
-            (
-                i18n::t("home.open_project"),
-                "folder-open",
-                shortcut(true, true, "O"),
-                PickerAction::OpenProject,
-            ),
-            (i18n::t("home.open_remote"), "server", String::new(), PickerAction::OpenRemote),
-            (i18n::t("home.open_file"), "file", shortcut(true, false, "O"), PickerAction::OpenFile),
-            (i18n::t("home.new_file"), "plus", shortcut(true, false, "N"), PickerAction::NewFile),
-        ];
-        if !workbench_model::presence::command(workbench_model::OPEN_REMOTE_PROJECT) {
-            actions.retain(|(_, _, _, action)| !matches!(action, PickerAction::OpenRemote));
-        }
-        // A project open here (the top bar's list): its kind's settings (a remote one's
-        // connection), and it can be closed from it.
-        if let Some(c) = current
-            && let Some(edit) = c.kind.as_ref().and_then(|k| k.edit.as_ref())
-        {
-            let action = PickerAction::EditProject(c.path.clone());
-            actions.push((edit.label.clone(), edit.icon, String::new(), action));
-        }
-        if current.is_some() {
-            let label = i18n::t("home.close_project");
-            actions.push((label, "folder-x", String::new(), PickerAction::CloseProject));
-        }
+        let actions = picker_actions(current);
         for (label, icon, shortcut, action) in actions {
             if matches(&label) {
                 items.push(Item::Action { label, icon, shortcut, action });
@@ -134,3 +109,38 @@ impl ProjectsPicker {
         self.files_first = false;
     }
 }
+
+/// The actions on top: open a project, a remote one (while something opens them), a
+/// file, a new file; a project open here: its kind's settings, and closing it.
+fn picker_actions(current: Option<&RecentProject>) -> Vec<PickerActionRow> {
+    let mut actions = vec![
+        (
+            i18n::t("home.open_project"),
+            "folder-open",
+            shortcut(true, true, "O"),
+            PickerAction::OpenProject,
+        ),
+        (i18n::t("home.open_remote"), "server", String::new(), PickerAction::OpenRemote),
+        (i18n::t("home.open_file"), "file", shortcut(true, false, "O"), PickerAction::OpenFile),
+        (i18n::t("home.new_file"), "plus", shortcut(true, false, "N"), PickerAction::NewFile),
+    ];
+    if !workbench_model::presence::command(workbench_model::OPEN_REMOTE_PROJECT) {
+        actions.retain(|(_, _, _, action)| !matches!(action, PickerAction::OpenRemote));
+    }
+    // A project open here (the top bar's list): its kind's settings (a remote one's
+    // connection), and it can be closed from it.
+    if let Some(c) = current
+        && let Some(edit) = c.kind.as_ref().and_then(|k| k.edit.as_ref())
+    {
+        let action = PickerAction::EditProject(c.path.clone());
+        actions.push((edit.label.clone(), edit.icon, String::new(), action));
+    }
+    if current.is_some() {
+        let label = i18n::t("home.close_project");
+        actions.push((label, "folder-x", String::new(), PickerAction::CloseProject));
+    }
+    actions
+}
+
+/// An action's row: its label, its icon, its shortcut, what it does.
+type PickerActionRow = (String, &'static str, String, PickerAction);

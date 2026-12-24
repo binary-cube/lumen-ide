@@ -22,9 +22,9 @@ impl Workbench {
         text: &mut TextSystem,
         p: Point,
     ) -> bool {
-        let was = self.side_drop.is_some();
-        self.side_drop = self.side_drop_at(text, p);
-        was || self.side_drop.is_some()
+        let was = self.side.drop.is_some();
+        self.side.drop = self.side_drop_at(text, p);
+        was || self.side.drop.is_some()
     }
 
     fn side_drop_at(&mut self, text: &mut TextSystem, p: Point) -> Option<SideDrop> {
@@ -56,8 +56,8 @@ impl Workbench {
 
     /// The text scrolled under a panel's drag: where it would go worked out again.
     pub fn refresh_side_drop(&mut self, text: &mut TextSystem) {
-        if let Some(at) = self.side_drop.as_ref().map(|d| d.at) {
-            self.side_drop = self.side_drop_at(text, at);
+        if let Some(at) = self.side.drop.as_ref().map(|d| d.at) {
+            self.side.drop = self.side_drop_at(text, at);
         }
     }
 
@@ -67,7 +67,7 @@ impl Workbench {
     pub(in crate::workbench) fn drop_files_on_text(&mut self, text: &mut TextSystem) -> bool {
         // Worked out again where the mouse is now: the text may have scrolled, or another
         // tab come forward, since it last moved.
-        let Some(drop) = self.side_drop.take() else { return false };
+        let Some(drop) = self.side.drop.take() else { return false };
         let Some(drop) = self.side_drop_at(text, drop.at) else { return false };
         let Some(side) = self.tools.sides.iter_mut().find(|s| s.dragging) else { return false };
         let files = side.panel.dragged_files();
@@ -85,7 +85,7 @@ impl Workbench {
         if let Some(action) = action {
             match self.toolbar_action(text, action) {
                 MouseResult::None | MouseResult::Redraw => {}
-                result => self.request = Some(result),
+                result => self.actions.request = Some(result),
             }
         }
         self.move_focus(Focus::Editor);
@@ -95,7 +95,7 @@ impl Workbench {
     /// Where the dragged files would go: a caret in the accent at the byte, the row's name
     /// by the mouse; over everything.
     pub(in crate::workbench) fn paint_side_drop(&self, text: &mut TextSystem, scene: &mut Scene) {
-        let Some(drop) = &self.side_drop else { return };
+        let Some(drop) = &self.side.drop else { return };
         // Only while a panel's drag goes on (one closed meanwhile shows nothing).
         if !self.tools.sides.iter().any(|s| s.dragging) {
             return;
@@ -106,7 +106,7 @@ impl Workbench {
             (width, drop.caret.size.height),
         );
         scene.push_layer(None).quad(Quad::filled(caret, self.palette.accent).rounded(width / 2.0));
-        let icon = self.icons.id("file").map(|id| (id, self.palette.accent));
+        let icon = self.look.icons.id("file").map(|id| (id, self.palette.accent));
         self.paint_drag_pill((text, scene), (&drop.name, icon), drop.at);
     }
 }

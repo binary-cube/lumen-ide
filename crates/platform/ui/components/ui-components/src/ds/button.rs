@@ -14,6 +14,7 @@
 //! stands on, a × of its own ([`chip`]).
 
 mod spec;
+use crate::ds::type_scale;
 use icons::IconId;
 pub use spec::*;
 
@@ -232,7 +233,7 @@ pub fn fit_label(
 /// The font of a ghost or soft button's label: what a view measures or cuts a label with
 /// ([`ellipsize`]) before giving it to the button.
 pub fn button_label_font(ctx: &Ctx<'_>) -> Font {
-    ctx.ui_font(-1.0).with_weight(BUTTON_WEIGHT)
+    ctx.ui_font(type_scale::SECONDARY).with_weight(BUTTON_WEIGHT)
 }
 
 /// A light button's label font: the one it was given, or its own, or the dialogs' when
@@ -264,9 +265,9 @@ pub struct ChipRects {
 /// force: in the accent), `hovered` (its body) and `clear_hovered`; its menu and × are
 /// added. Returns its two hits.
 pub fn chip(pen: &mut Pen<'_, '_>, rect: Rect, spec: ButtonSpec<'_>) -> ChipRects {
-    let Pen { layer, text, icons, ds: ctx } = pen.lend();
+    let ctx = pen.ds;
     let spec = ButtonSpec { menu: true, clearable: true, ..spec };
-    button(&mut Pen { layer, text, icons, ds: ctx }, rect, spec);
+    button(pen, rect, spec);
     let clear = clear_rect(ctx, rect);
     let body = Rect::new(
         (rect.min_x(), rect.min_y()),
@@ -291,23 +292,18 @@ pub fn chip_spec<'a>(
 }
 
 pub fn button(pen: &mut Pen<'_, '_>, rect: Rect, spec: ButtonSpec<'_>) {
-    let Pen { layer, text, icons, ds: ctx } = pen.lend();
     // Its label is its name: drawn under it, not read a second time.
-    ui_kit::access::group(
-        || spec.described(rect),
-        || paint_button(&mut Pen { layer, text, icons, ds: ctx }, rect, spec),
-    );
+    ui_kit::access::group(|| spec.described(rect), || paint_button(pen, rect, spec));
 }
 
 fn paint_button(pen: &mut Pen<'_, '_>, rect: Rect, spec: ButtonSpec<'_>) {
-    let Pen { layer, text, icons, ds: ctx } = pen.lend();
     let lit = spec.lit();
     let heavy =
         matches!(spec.kind, ButtonKind::Primary | ButtonKind::Danger | ButtonKind::Secondary);
     if spec.shape == ButtonShape::Round
         && matches!(spec.kind, ButtonKind::Primary | ButtonKind::Danger)
     {
-        return round_filled(&mut Pen { layer, text, icons, ds: ctx }, rect, spec);
+        return round_filled(pen, rect, spec);
     }
     // A busy dialog button (primary, danger, secondary) draws its label after its spinner,
     // without its key or chevron (nothing over the spinner).
@@ -319,45 +315,29 @@ fn paint_button(pen: &mut Pen<'_, '_>, rect: Rect, spec: ButtonSpec<'_>) {
     match spec.kind {
         ButtonKind::Primary if busy_heavy => {
             let hovered = spec.hovered && spec.enabled;
-            busy_primary_button(
-                &mut Pen { layer, text, icons, ds: ctx },
-                (rect, label),
-                (spec.busy_now(), hovered),
-            );
+            busy_primary_button(pen, (rect, label), (spec.busy_now(), hovered));
         }
         ButtonKind::Danger | ButtonKind::Secondary if busy_heavy => {
-            busy_heavy_button(&mut Pen { layer, text, icons, ds: ctx }, rect, &spec);
+            busy_heavy_button(pen, rect, &spec);
         }
-        ButtonKind::Primary => primary_button(
-            &mut Pen { layer, text, icons, ds: ctx },
-            (rect, label),
-            (spec.enabled, lit),
-        ),
-        ButtonKind::Danger => danger_button(
-            &mut Pen { layer, text, icons, ds: ctx },
-            (rect, label),
-            (spec.enabled, lit),
-        ),
-        ButtonKind::Secondary => secondary_button(
-            &mut Pen { layer, text, icons, ds: ctx },
-            (rect, label),
-            (spec.enabled, lit),
-        ),
+        ButtonKind::Primary => primary_button(pen, (rect, label), (spec.enabled, lit)),
+        ButtonKind::Danger => danger_button(pen, (rect, label), (spec.enabled, lit)),
+        ButtonKind::Secondary => secondary_button(pen, (rect, label), (spec.enabled, lit)),
         ButtonKind::Toolbar => {
             let icon = spec.icon.unwrap_or_default();
             let toolbar = ToolbarButton { label, icon, accent: spec.on, hovered: lit };
             if spec.busy_now() >= LIT_AT {
-                busy_toolbar_button(&mut Pen { layer, text, icons, ds: ctx }, rect, toolbar);
+                busy_toolbar_button(pen, rect, toolbar);
             } else {
-                toolbar_button(&mut Pen { layer, text, icons, ds: ctx }, rect, toolbar);
+                toolbar_button(pen, rect, toolbar);
             }
         }
         ButtonKind::Ghost | ButtonKind::Soft | ButtonKind::Raised => {
-            return light_button(&mut Pen { layer, text, icons, ds: ctx }, rect, spec);
+            return light_button(pen, rect, spec);
         }
     }
     if !busy_heavy && (spec.menu || spec.key.is_some()) {
-        heavy_trailing(&mut Pen { layer, text, icons, ds: ctx }, rect, spec);
+        heavy_trailing(pen, rect, spec);
     }
 }
 
@@ -365,29 +345,25 @@ fn paint_button(pen: &mut Pen<'_, '_>, rect: Rect, spec: ButtonSpec<'_>) {
 /// danger one filled in its color, the secondary bordered and transparent; the mouse's light
 /// fading out as it gets busy, its spinner and label in its content's color.
 fn busy_heavy_button(pen: &mut Pen<'_, '_>, rect: Rect, spec: &ButtonSpec<'_>) {
-    let Pen { layer, text, icons, ds: ctx } = pen.lend();
+    let ctx = pen.ds;
     let p = ctx.palette;
     let busy = spec.busy_now();
     let lit = if spec.hovered && spec.enabled { 1.0 - busy } else { 0.0 };
     let radius = ctx.px(radius::MD);
     let color = if spec.kind == ButtonKind::Danger {
         let fill = p.danger.mix(Rgba::WHITE, FILLED_HOVER_MIX * lit);
-        layer.quad(Quad::filled(rect, ctx.fade(fill)).rounded(radius));
+        pen.layer.quad(Quad::filled(rect, ctx.fade(fill)).rounded(radius));
         Rgba::WHITE
     } else {
         let fill = p.text.with_alpha(SECONDARY_HOVER * lit);
-        layer.quad(
+        pen.layer.quad(
             Quad::filled(rect, ctx.fade(fill))
                 .rounded(radius)
                 .bordered(ctx.line(), ctx.fade(p.border)),
         );
         if spec.enabled { p.text } else { p.text_muted }
     };
-    busy_label(
-        &mut Pen { layer, text, icons, ds: ctx },
-        rect,
-        ((spec.label.unwrap_or_default(), color), busy),
-    );
+    busy_label(pen, rect, ((spec.label.unwrap_or_default(), color), busy));
 }
 
 /// A secondary button's back under the mouse (the text's color).
@@ -396,7 +372,7 @@ const SECONDARY_HOVER: f32 = 0.08;
 /// A filled, secondary or toolbar button's label (in what its key and chevron leave), its
 /// key cap and its chevron, over the back its kind drew.
 fn heavy_trailing(pen: &mut Pen<'_, '_>, rect: Rect, spec: ButtonSpec<'_>) {
-    let Pen { layer, text, icons, ds: ctx } = pen.lend();
+    let (icons, ctx) = (pen.icons, pen.ds);
     let p = ctx.palette;
     let lit = spec.lit();
     let filled = matches!(spec.kind, ButtonKind::Primary | ButtonKind::Danger);
@@ -410,36 +386,28 @@ fn heavy_trailing(pen: &mut Pen<'_, '_>, rect: Rect, spec: ButtonSpec<'_>) {
     let menu = menu_room(ctx, &spec);
     let pad = ctx.px(PAD);
     let mid = rect.min_y() + rect.size.height / 2.0;
-    let key_w = spec.key.map(|k| (k, key_width(text, ctx, k)));
+    let key_w = spec.key.map(|k| (k, key_width(pen.text, ctx, k)));
     if spec.kind == ButtonKind::Toolbar {
         if let Some((key, w)) = key_w {
             let x = rect.max_x() - pad - menu - w;
-            key_cap(
-                &mut Pen { layer, text, icons, ds: ctx },
-                (x, mid),
-                ((key, w), (filled, spec.enabled)),
-            );
+            key_cap(pen, (x, mid), ((key, w), (filled, spec.enabled)));
         }
     } else {
         // The label and its key centered together in what the chevron leaves.
         let font = button_font(ctx);
-        let shaped = text.shape_line(spec.label.unwrap_or_default(), &font);
+        let shaped = pen.text.shape_line(spec.label.unwrap_or_default(), &font);
         let keyed = key_w.map_or(0.0, |(_, w)| ctx.px(KEY_GAP) + w);
         let room = rect.size.width - menu;
         let x = (rect.min_x() + (room - shaped.width - keyed) / 2.0).round();
         let baseline = optical_baseline(rect.min_y(), rect.size.height, &font);
-        draw_text(layer, (&shaped, (x, baseline), ctx.fade(color)));
+        draw_text(pen.layer, (&shaped, (x, baseline), ctx.fade(color)));
         if let Some((key, w)) = key_w {
             let kx = x + shaped.width + ctx.px(KEY_GAP);
-            key_cap(
-                &mut Pen { layer, text, icons, ds: ctx },
-                (kx, mid),
-                ((key, w), (filled, spec.enabled)),
-            );
+            key_cap(pen, (kx, mid), ((key, w), (filled, spec.enabled)));
         }
     }
     if spec.menu {
-        chevron((layer, icons, ctx), (rect.max_x() - pad - ctx.px(MENU_CHEVRON), rect), color);
+        chevron((pen.layer, icons, ctx), (rect.max_x() - pad - ctx.px(MENU_CHEVRON), rect), color);
     }
 }
 
@@ -450,7 +418,7 @@ fn key_cap(
     (x, mid): (f32, f32),
     ((key, w), (filled, enabled)): ((&str, f32), (bool, bool)),
 ) {
-    let Pen { layer, text, ds: ctx, .. } = pen.lend();
+    let ctx = pen.ds;
     let p = ctx.palette;
     let (back, color) = match (filled, enabled) {
         (true, true) => {
@@ -461,13 +429,13 @@ fn key_cap(
     let h = ctx.px(KEY_H);
     let tile = Rect::new((x.round(), (mid - h / 2.0).round()), (w, h));
     let font = key_font(ctx);
-    let shaped = text.shape_line(key, &font);
+    let shaped = pen.text.shape_line(key, &font);
     let look = inline_key_look(ctx, back, color);
     let at = (
         ui_kit::keycap_label_x(tile.min_x(), w, shaped.width),
         optical_baseline(tile.min_y(), h, &font),
     );
-    ui_kit::paint_keycap(layer, (tile, &shaped), (at, &look));
+    ui_kit::paint_keycap(pen.layer, (tile, &shaped), (at, &look));
 }
 
 /// A key inside a button: a flat tile in `back`, its label in `color`, small corners.
@@ -490,7 +458,7 @@ fn chevron(
 
 /// A round primary or danger button (a send arrow): a filled circle, its content in white.
 fn round_filled(pen: &mut Pen<'_, '_>, rect: Rect, spec: ButtonSpec<'_>) {
-    let Pen { layer, text, icons, ds: ctx } = pen.lend();
+    let ctx = pen.ds;
     let p = ctx.palette;
     let base = if spec.kind == ButtonKind::Danger { p.danger } else { p.accent };
     let fill = if !spec.enabled {
@@ -499,9 +467,9 @@ fn round_filled(pen: &mut Pen<'_, '_>, rect: Rect, spec: ButtonSpec<'_>) {
         base.mix(Rgba::WHITE, FILLED_HOVER_MIX * spec.lit_amount())
     };
     let radius = rect.size.width.min(rect.size.height) / 2.0;
-    layer.quad(Quad::filled(rect, ctx.fade(fill)).rounded(radius));
+    pen.layer.quad(Quad::filled(rect, ctx.fade(fill)).rounded(radius));
     let color = if spec.enabled { Rgba::WHITE } else { p.text_muted };
-    content(&mut Pen { layer, text, icons, ds: ctx }, rect, (&spec, (color, spec.enabled)));
+    content(pen, rect, (&spec, (color, spec.enabled)));
 }
 
 /// How much white a filled button takes under the mouse.
@@ -510,7 +478,7 @@ pub(super) const FILLED_HOVER_MIX: f32 = 0.12;
 /// A ghost, soft or raised button: its back (lit, on, the soft fill, the surface), then
 /// its content.
 fn light_button(pen: &mut Pen<'_, '_>, rect: Rect, spec: ButtonSpec<'_>) {
-    let Pen { layer, text, icons, ds: ctx } = pen.lend();
+    let ctx = pen.ds;
     let p = ctx.palette;
     let radius = match (spec.corner, spec.shape) {
         (Some(r), _) => ctx.px(r),
@@ -518,7 +486,7 @@ fn light_button(pen: &mut Pen<'_, '_>, rect: Rect, spec: ButtonSpec<'_>) {
         (None, ButtonShape::Box) => ctx.px(radius::SM),
     };
     if spec.kind == ButtonKind::Raised {
-        surface_with((layer, ctx), rect, ((Elevation::Low, radius), p.popup_background));
+        surface_with((pen.layer, ctx), rect, ((Elevation::Low, radius), p.popup_background));
     }
     let fill = light_fill(ctx, &spec);
     let color = light_color(ctx, &spec);
@@ -532,9 +500,9 @@ fn light_button(pen: &mut Pen<'_, '_>, rect: Rect, spec: ButtonSpec<'_>) {
         back = back.bordered(ctx.line(), ctx.fade(border));
     }
     if fill.is_some() || border.is_some() {
-        layer.quad(back);
+        pen.layer.quad(back);
     }
-    content(&mut Pen { layer, text, icons, ds: ctx }, rect, (&spec, (color, false)));
+    content(pen, rect, (&spec, (color, false)));
 }
 
 /// A light button's back now (`None`: none).
@@ -609,18 +577,18 @@ fn content(
     rect: Rect,
     (spec, (color, filled)): (&ButtonSpec<'_>, (Rgba, bool)),
 ) {
-    let Pen { layer, text, icons, ds: ctx } = pen.lend();
+    let (icons, ctx) = (pen.icons, pen.ds);
     let icon = icon_size(ctx, spec, rect.size.height);
     let font = label_font(ctx, spec);
-    let shaped = spec.label.map(|l| text.shape_line(l, &font));
+    let shaped = spec.label.map(|l| pen.text.shape_line(l, &font));
     let label_w = shaped.as_ref().map_or(0.0, |s| s.width);
     let busy = spec.busy_now();
     let has_icon = spec.has_icon() || busy > 0.0;
-    let key_w = spec.key.map(|k| (k, key_width(text, ctx, k)));
+    let key_w = spec.key.map(|k| (k, key_width(pen.text, ctx, k)));
     let content = if has_icon { icon } else { 0.0 }
         + if has_icon && shaped.is_some() { ctx.px(GAP) } else { 0.0 }
         + label_w
-        + key_room(text, ctx, spec)
+        + key_room(pen.text, ctx, spec)
         + menu_room(ctx, spec);
     // The × keeps its own place at the end; the rest is centered in what it leaves.
     let room = rect.size.width - clear_room(ctx, spec);
@@ -638,17 +606,13 @@ fn content(
             ..Loader::default()
         };
         // Grown from its middle: the room it takes stays the icon's.
-        loader(
-            &mut Pen { layer, text, icons, ds: ctx },
-            (x0 + icon * (1.0 - busy) / 2.0, mid),
-            &spinner,
-        );
+        loader(pen, (x0 + icon * (1.0 - busy) / 2.0, mid), &spinner);
         end = x0 + icon;
     } else if busy > 0.0 && !spec.has_icon() {
         end = x0 + icon;
     } else if let Some(avatar) = spec.avatar {
         let r = Rect::new((x0, (mid - icon / 2.0).round()), (icon, icon));
-        avatar.paint(&mut Pen { layer, text, icons, ds: ctx }, r);
+        avatar.paint(pen, r);
         end = x0 + icon;
     } else if let Some(id) = spec.icon_id.or_else(|| spec.icon.and_then(|i| icons.id(i))) {
         let r = Rect::new((x0, (mid - icon / 2.0).round()), (icon, icon));
@@ -656,7 +620,7 @@ fn content(
             Some(c) if spec.enabled => c,
             _ => color,
         };
-        ui_kit::draw_icon((layer, icons), (id, r, ctx.fade(tint)));
+        ui_kit::draw_icon((pen.layer, icons), (id, r, ctx.fade(tint)));
         end = x0 + icon;
     } else if has_icon {
         end = x0 + icon;
@@ -664,27 +628,23 @@ fn content(
     if let Some(shaped) = shaped {
         let x = if has_icon { end + ctx.px(GAP) } else { end };
         let baseline = optical_baseline(rect.min_y(), rect.size.height, &font);
-        draw_text(layer, (&shaped, (x.round(), baseline), ctx.fade(color)));
+        draw_text(pen.layer, (&shaped, (x.round(), baseline), ctx.fade(color)));
         end = x + label_w;
     }
     if let Some((key, w)) = key_w {
         let x = end + ctx.px(KEY_GAP);
-        key_cap(
-            &mut Pen { layer, text, icons, ds: ctx },
-            (x, mid),
-            ((key, w), (filled, spec.enabled)),
-        );
+        key_cap(pen, (x, mid), ((key, w), (filled, spec.enabled)));
         end = x + w;
     }
     if spec.menu {
-        chevron((layer, icons, ctx), (end + ctx.px(MENU_GAP), rect), color);
+        chevron((pen.layer, icons, ctx), (end + ctx.px(MENU_GAP), rect), color);
     }
     if spec.clearable {
         let r = clear_rect(ctx, rect);
         let s = r.size.width;
         if spec.clear_hovered && spec.enabled {
             let lit = color.with_alpha(GHOST_HOVER * 2.0);
-            layer.quad(Quad::filled(r, ctx.fade(lit)).rounded(s / 2.0));
+            pen.layer.quad(Quad::filled(r, ctx.fade(lit)).rounded(s / 2.0));
         }
         if let Some(id) = icons.id("x") {
             let glyph = (s * CLEAR_GLYPH_SHARE).round();
@@ -692,7 +652,7 @@ fn content(
                 ((r.min_x() + (s - glyph) / 2.0).round(), (r.min_y() + (s - glyph) / 2.0).round()),
                 (glyph, glyph),
             );
-            ui_kit::draw_icon((layer, icons), (id, at, ctx.fade(color)));
+            ui_kit::draw_icon((pen.layer, icons), (id, at, ctx.fade(color)));
         }
     }
 }

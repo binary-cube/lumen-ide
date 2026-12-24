@@ -16,6 +16,10 @@ pub trait WorkingTree: Send + Sync + std::fmt::Debug {
     fn modified(&self, _path: &Path) -> Option<std::time::SystemTime> {
         None
     }
+    /// Something is at `path` (a file or a folder).
+    fn exists(&self, path: &Path) -> bool {
+        self.size(path).is_some()
+    }
 }
 
 /// No disk (a model before the module wired it): nothing there.

@@ -10,27 +10,7 @@ pub fn scope(
 ) -> QueryScope {
     let offset = offset.min(text.len());
     // Inside a string, a comment, a body, a number, a parameter: nothing.
-    let inside = all.iter().find(|t| {
-        (t.start < offset && offset < t.end)
-            || (t.start < offset
-                && t.end == offset
-                && (t.unterminated
-                    || matches!(
-                        t.kind,
-                        TokenKind::LineComment | TokenKind::Number | TokenKind::Parameter(_)
-                    )))
-    });
-    if let Some(t) = inside
-        && matches!(
-            t.kind,
-            TokenKind::LineComment
-                | TokenKind::BlockComment
-                | TokenKind::String(_)
-                | TokenKind::DollarBody
-                | TokenKind::Number
-                | TokenKind::Parameter(_)
-        )
-    {
+    if inside_a_literal(all, offset) {
         return QueryScope {
             expect: Expect::Nothing,
             replace: offset..offset,
@@ -57,7 +37,48 @@ pub fn scope(
         }
         None => (offset..offset, String::new(), false),
     };
-    let hole_at = replace.start;
+    let (sig, hole) = with_hole(statement, (typed, replace.start));
+    let mut scan = Scan::new((text, sig), flavor, hole);
+    scan.run();
+    let mut out = scan.result(offset);
+    out.replace = replace;
+    out.prefix = prefix;
+    out.quoted = quoted;
+    out
+}
+
+/// Whether `offset` is inside a string, a comment, a body, a number or a parameter (at its
+/// end too when it runs to the end of the line, or is left open).
+fn inside_a_literal(all: &[Token], offset: usize) -> bool {
+    let inside = all.iter().find(|t| {
+        (t.start < offset && offset < t.end)
+            || (t.start < offset
+                && t.end == offset
+                && (t.unterminated
+                    || matches!(
+                        t.kind,
+                        TokenKind::LineComment | TokenKind::Number | TokenKind::Parameter(_)
+                    )))
+    });
+    if let Some(t) = inside
+        && matches!(
+            t.kind,
+            TokenKind::LineComment
+                | TokenKind::BlockComment
+                | TokenKind::String(_)
+                | TokenKind::DollarBody
+                | TokenKind::Number
+                | TokenKind::Parameter(_)
+        )
+    {
+        return true;
+    }
+    false
+}
+
+/// The statement's significant tokens without the word typed (`typed`), a hole put where
+/// it was (at `hole_at`), and the hole's place among them.
+fn with_hole(statement: &[Token], (typed, hole_at): (Option<Token>, usize)) -> (Vec<Token>, usize) {
     let mut sig: Vec<Token> = Vec::with_capacity(statement.len() / 2 + 2);
     let mut hole = None;
     for &t in statement.iter().filter(|t| !t.is_trivia()) {
@@ -84,11 +105,5 @@ pub fn scope(
         });
         sig.len() - 1
     });
-    let mut scan = Scan::new((text, sig), flavor, hole);
-    scan.run();
-    let mut out = scan.result(offset);
-    out.replace = replace;
-    out.prefix = prefix;
-    out.quoted = quoted;
-    out
+    (sig, hole)
 }

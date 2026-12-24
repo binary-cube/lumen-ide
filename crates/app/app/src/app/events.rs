@@ -13,23 +13,7 @@ impl EditorApp {
         // The app moved its focus since the last event (a command, a tab opened by work
         // done): the pages give the keyboard back before anything else is routed.
         self.pages_follow_focus();
-        // A profile recording counts what the user did and what the window went through
-        // (a wake isn't counted: the poll it leads to names who had something new).
-        if kernel::probe::recording() {
-            use kernel::probe::{Cause, trigger};
-            match &event {
-                PlatformEvent::RedrawRequested | PlatformEvent::Wake => {}
-                PlatformEvent::Resized(_)
-                | PlatformEvent::ScaleFactorChanged(_)
-                | PlatformEvent::Occluded(_)
-                | PlatformEvent::Focused(_)
-                | PlatformEvent::CloseRequested
-                | PlatformEvent::SystemAppearanceChanged(..)
-                | PlatformEvent::MenuOpening
-                | PlatformEvent::ScreenColor(..) => trigger("window", Cause::Window),
-                _ => trigger("input", Cause::Input),
-            }
-        }
+        count_cause(&event);
         match event {
             PlatformEvent::CloseRequested => return self.close_window(),
             PlatformEvent::RedrawRequested => return self.on_redraw_requested(),
@@ -37,46 +21,7 @@ impl EditorApp {
             PlatformEvent::ScaleFactorChanged(_) => self.relayout(),
             // A frame skipped while the window was hidden is redone when it becomes visible again.
             PlatformEvent::Occluded(false) | PlatformEvent::Focused(true) => {
-                // Back from another program: the repository may have changed meanwhile.
-                if matches!(event, PlatformEvent::Focused(true)) {
-                    self.workbench.refresh_vcs();
-                    self.workbench.project_brought_forward();
-                    // What changed meanwhile in the open files (the folders shown: the
-                    // project panel's own check), compared off this thread.
-                    self.workbench.check_open_files();
-                    // The page that had the keyboard has it again.
-                    self.web_views.window_back();
-                }
-                // Its images on screen given back while it was away (left, or hidden long):
-                // its first frame is drawn now, in this event.
-                let released = self.frames.renderers().any(|r| r.images_released());
-                self.window_state.occluded = false;
-                self.window_state.hidden = None;
-                self.workbench.set_occluded(false);
-                // Back in front: the theme's effects move again (stopped while idle, they
-                // waited for input — the focus coming back counts as such).
-                self.workbench
-                    .window_returned(Instant::now(), matches!(event, PlatformEvent::Focused(true)));
-                for renderer in self.frames.renderers() {
-                    renderer.set_visible(true);
-                }
-                if let Some(resources) = &mut self.resources {
-                    resources.set_visible(true);
-                }
-                // Drawn now, in this event (as a resize step is), not at the next frame — the
-                // empty window would show black till then.
-                if released {
-                    // The window's own renderer (the floating layer's draws when it has
-                    // something), with the window; and a frame for sure — not taken for one
-                    // asked only to give its images back (that would leave the layer empty).
-                    if let Some(renderer) = &mut self.frames.renderer {
-                        renderer.show_with_window();
-                    }
-                    self.frames.dirty = true;
-                    self.render();
-                } else if let Some(window) = &self.window {
-                    window.request_redraw();
-                }
+                self.on_shown(matches!(event, PlatformEvent::Focused(true)));
             }
             PlatformEvent::CursorMoved(p) => self.on_cursor_moved(p),
             PlatformEvent::CursorLeft => {
@@ -132,38 +77,90 @@ impl EditorApp {
             }
             PlatformEvent::Command(id) => return self.on_menu_command(id),
             PlatformEvent::Key(key) => return self.on_key(key),
-            PlatformEvent::Occluded(true) => {
-                self.window_state.occluded = true;
-                self.wait_while_hidden();
-                self.workbench.set_occluded(true);
-                // The frame kept for partial redraws (a surface-sized texture) goes meanwhile.
-                for renderer in self.frames.renderers() {
-                    renderer.set_visible(false);
-                }
-                // The status bar's figures aren't seen: not measured meanwhile.
-                if let Some(resources) = &mut self.resources {
-                    resources.set_visible(false);
-                }
-            }
-            // Left for another window or program: its project told (what it holds only for
-            // use may go after a while), its picture as it was (the open projects' list), then
-            // the frame kept for quick redraws given back (a window-sized texture, ~24 MB on
-            // a large Retina one): it rarely draws now; the next frame is drawn whole.
-            PlatformEvent::Focused(false) => {
-                // Its buttons' releases go to the program that took the focus.
-                self.web_views.window_left(self.pointer.cursor);
-                // Its release won't come here: a window's button pressed is let go.
-                self.button_released();
-                self.workbench.cancel_window_button();
-                self.workbench.project_left();
-                self.capture_window(false);
-                for renderer in self.frames.renderers() {
-                    renderer.release_idle();
-                }
-                self.workbench.icons().release_drawings();
-            }
+            PlatformEvent::Occluded(true) => self.on_hidden(),
+            PlatformEvent::Focused(false) => self.on_left(),
         }
         Control::Continue
+    }
+
+    /// Shown again (back from being hidden, or `focused` from another program: the
+    /// repository may have changed meanwhile, the open files are compared off this thread,
+    /// the page that had the keyboard has it again): its images given back while it was away
+    /// drawn now, in this event (the empty window would show black till the next frame).
+    fn on_shown(&mut self, focused: bool) {
+        // Back from another program: the repository may have changed meanwhile.
+        if focused {
+            self.workbench.refresh_vcs();
+            self.workbench.project_brought_forward();
+            // What changed meanwhile in the open files (the folders shown: the
+            // project panel's own check), compared off this thread.
+            self.workbench.check_open_files();
+            // The page that had the keyboard has it again.
+            self.web_views.window_back();
+        }
+        // Its images on screen given back while it was away (left, or hidden long):
+        // its first frame is drawn now, in this event.
+        let released = self.frames.renderers().any(|r| r.images_released());
+        self.window_state.occluded = false;
+        self.window_state.hidden = None;
+        self.workbench.set_occluded(false);
+        // Back in front: the theme's effects move again (stopped while idle, they
+        // waited for input — the focus coming back counts as such).
+        self.workbench.window_returned(Instant::now(), focused);
+        for renderer in self.frames.renderers() {
+            renderer.set_visible(true);
+        }
+        if let Some(resources) = &mut self.resources {
+            resources.set_visible(true);
+        }
+        // Drawn now, in this event (as a resize step is), not at the next frame — the
+        // empty window would show black till then.
+        if released {
+            // The window's own renderer (the floating layer's draws when it has
+            // something), with the window; and a frame for sure — not taken for one
+            // asked only to give its images back (that would leave the layer empty).
+            if let Some(renderer) = &mut self.frames.renderer {
+                renderer.show_with_window();
+            }
+            self.frames.dirty = true;
+            self.render();
+        } else if let Some(window) = &self.window {
+            window.request_redraw();
+        }
+    }
+
+    /// Hidden: the frame kept for partial redraws (a surface-sized texture) goes meanwhile,
+    /// and the status bar's figures, not seen, aren't measured.
+    fn on_hidden(&mut self) {
+        self.window_state.occluded = true;
+        self.wait_while_hidden();
+        self.workbench.set_occluded(true);
+        // The frame kept for partial redraws (a surface-sized texture) goes meanwhile.
+        for renderer in self.frames.renderers() {
+            renderer.set_visible(false);
+        }
+        // The status bar's figures aren't seen: not measured meanwhile.
+        if let Some(resources) = &mut self.resources {
+            resources.set_visible(false);
+        }
+    }
+
+    /// Left for another window or program: its project told (what it holds only for use may
+    /// go after a while), its picture as it was (the open projects' list), then the frame kept
+    /// for quick redraws given back (a window-sized texture, ~24 MB on a large Retina one): it
+    /// rarely draws now; the next frame is drawn whole.
+    fn on_left(&mut self) {
+        // Its buttons' releases go to the program that took the focus.
+        self.web_views.window_left(self.pointer.cursor);
+        // Its release won't come here: a window's button pressed is let go.
+        self.button_released();
+        self.workbench.cancel_window_button();
+        self.workbench.project_left();
+        self.capture_window(false);
+        for renderer in self.frames.renderers() {
+            renderer.release_idle();
+        }
+        self.workbench.icons().release_drawings();
     }
 
     /// A press: a page the app draws under the mouse takes it (and holds the mouse, and has
@@ -607,112 +604,28 @@ impl EditorApp {
         {
             return Control::Continue;
         }
-        // A row of the bottom window's view's menu (Git's history): back to that view.
-        if let Some(command) = id.strip_prefix(crate::workbench::TOOL_VIEW_MENU) {
-            let command = command.to_owned();
-            self.with_text(|wb, text| wb.run_tool_view_menu(text, &command));
-            if let Some(request) = self.workbench.take_request() {
-                self.mouse_result(request);
-            }
-            self.relayout();
-            return Control::Continue;
-        }
-        // A row a tab's view added to its tab's menu: back to that view.
-        if let Some(row) = id.strip_prefix(crate::workbench::TAB_VIEW_MENU) {
-            let row = row.to_owned();
-            self.with_text(|wb, text| wb.run_tab_view_menu(text, &row));
-            self.redraw();
-            return Control::Continue;
-        }
-        // A row of a view's own menu (a grid's): back to the view.
-        if let Some(command) = id.strip_prefix(crate::workbench::VIEW_MENU) {
-            let command = command.to_owned();
-            self.with_text(|wb, text| wb.run_view_menu(text, &command));
-            if let Some(request) = self.workbench.take_request() {
-                self.mouse_result(request);
-            }
-            self.relayout();
-            return Control::Continue;
-        }
-        // A row of a bar's own menu (a console's): back to it.
-        if let Some(command) = id.strip_prefix(crate::workbench::BAR_MENU) {
-            let command = command.to_owned();
-            self.with_text(|wb, text| wb.run_bar_menu(text, &command));
-            if let Some(request) = self.workbench.take_request() {
-                self.mouse_result(request);
-            }
-            self.relayout();
-            return Control::Continue;
-        }
-        // The app's own rows of a window's options ("⋮"): close its tabs, its size, hide.
-        if let Some(row) = id.strip_prefix(crate::workbench::WINDOW_MENU) {
-            if self.workbench.window_menu(row) {
+        // A row of a part's own menu (the bottom window's view's: Git's history; a view's: a
+        // grid's; a bar's: a console's; a side panel's: the "Database" window's): back to it,
+        // its request answered.
+        let parts: [(&str, MenuRun); 4] = [
+            (crate::workbench::TOOL_VIEW_MENU, crate::workbench::Workbench::run_tool_view_menu),
+            (crate::workbench::VIEW_MENU, crate::workbench::Workbench::run_view_menu),
+            (crate::workbench::BAR_MENU, crate::workbench::Workbench::run_bar_menu),
+            (crate::workbench::PANEL_MENU, crate::workbench::Workbench::run_panel_menu),
+        ];
+        for (prefix, run) in parts {
+            if let Some(command) = id.strip_prefix(prefix) {
+                let command = command.to_owned();
+                self.with_text(|wb, text| run(wb, text, &command));
+                if let Some(request) = self.workbench.take_request() {
+                    self.mouse_result(request);
+                }
                 self.relayout();
-            }
-            return Control::Continue;
-        }
-        // A row of a side panel's own menu (the "Database" window's): back to it.
-        if let Some(command) = id.strip_prefix(crate::workbench::PANEL_MENU) {
-            let command = command.to_owned();
-            self.with_text(|wb, text| wb.run_panel_menu(text, &command));
-            if let Some(request) = self.workbench.take_request() {
-                self.mouse_result(request);
-            }
-            self.relayout();
-            return Control::Continue;
-        }
-        // A row of the status bar's `…` for an item with a window: its window, over the `…`
-        // (the resources' Task Manager, when there is one).
-        if let Some(action) = id.strip_prefix(crate::workbench::STATUS_MENU) {
-            if let Some(command) = self.workbench.status_more_chosen(action) {
-                return self.on_menu_command(command.to_owned());
-            }
-            self.redraw();
-            return Control::Continue;
-        }
-        if let Some(action) = id.strip_prefix(crate::workbench::RECENT_MENU) {
-            if action == "delete" {
-                self.ask_delete_project();
-            } else if self.workbench.recent_menu(action) {
-                self.relayout();
-            }
-            return Control::Continue;
-        }
-        if let Some(path) = id.strip_prefix(projects::OPEN_RECENT) {
-            self.open_recent(Path::new(path));
-            return Control::Continue;
-        }
-        // File › Open Recent: a file of this window's project.
-        if let Some(path) = id.strip_prefix(cmd::OPEN_RECENT_FILE) {
-            let path = Path::new(path);
-            let opened = self.workbench.show_file(path);
-            if self.succeeded(opened, Doing::Opening(path)) {
-                self.relayout();
-            }
-            return Control::Continue;
-        }
-        // A row of View › Tool Windows for a window without a toggle (Git): shown / hidden.
-        if let Some(tool) = id.strip_prefix(cmd::TOOL_WINDOW_PREFIX) {
-            let context = self.workbench.menu_context();
-            if self.workbench.row_state(&context, &id) != crate::workbench::RowState::Enabled {
                 return Control::Continue;
             }
-            let toggled = self.workbench.toggle_tool(tool);
-            if let Some(request) = self.workbench.take_request() {
-                self.mouse_result(request);
-            }
-            if toggled {
-                self.relayout();
-            }
-            return Control::Continue;
         }
-        if id.starts_with(cmd::TOOL_TAB_PREFIX) {
-            if let Some((action, i)) = cmd::parse_tool_tab(&id)
-                && self.workbench.tool_tab_action(action, i)
-            {
-                self.relayout();
-            }
-            return Control::Continue;
+        if let Some(control) = self.prefixed_row(&id) {
+            return control;
         }
         if let Some(opened) = self.workbench.run_listed(&id) {
             if opened {
@@ -745,6 +658,80 @@ impl EditorApp {
         }
     }
 
+    /// A menu row named by its prefix: a tab's view's row, a window's options, the status
+    /// bar's `…`, a recent project or file, a tool window without a toggle (shown / hidden),
+    /// a tool tab's. `None`: not one of these.
+    fn prefixed_row(&mut self, id: &str) -> Option<Control> {
+        // A row a tab's view added to its tab's menu: back to that view.
+        if let Some(row) = id.strip_prefix(crate::workbench::TAB_VIEW_MENU) {
+            let row = row.to_owned();
+            self.with_text(|wb, text| wb.run_tab_view_menu(text, &row));
+            self.redraw();
+            return Some(Control::Continue);
+        }
+        // The app's own rows of a window's options ("⋮"): close its tabs, its size, hide.
+        if let Some(row) = id.strip_prefix(crate::workbench::WINDOW_MENU) {
+            if self.workbench.window_menu(row) {
+                self.relayout();
+            }
+            return Some(Control::Continue);
+        }
+        // A row of the status bar's `…` for an item with a window: its window, over the `…`
+        // (the resources' Task Manager, when there is one).
+        if let Some(action) = id.strip_prefix(crate::workbench::STATUS_MENU) {
+            if let Some(command) = self.workbench.status_more_chosen(action) {
+                return Some(self.on_menu_command(command.to_owned()));
+            }
+            self.redraw();
+            return Some(Control::Continue);
+        }
+        if let Some(action) = id.strip_prefix(crate::workbench::RECENT_MENU) {
+            if action == "delete" {
+                self.ask_delete_project();
+            } else if self.workbench.recent_menu(action) {
+                self.relayout();
+            }
+            return Some(Control::Continue);
+        }
+        if let Some(path) = id.strip_prefix(projects::OPEN_RECENT) {
+            self.open_recent(Path::new(path));
+            return Some(Control::Continue);
+        }
+        // File › Open Recent: a file of this window's project.
+        if let Some(path) = id.strip_prefix(cmd::OPEN_RECENT_FILE) {
+            let path = Path::new(path);
+            let opened = self.workbench.show_file(path);
+            if self.succeeded(opened, Doing::Opening(path)) {
+                self.relayout();
+            }
+            return Some(Control::Continue);
+        }
+        // A row of View › Tool Windows for a window without a toggle (Git): shown / hidden.
+        if let Some(tool) = id.strip_prefix(cmd::TOOL_WINDOW_PREFIX) {
+            let context = self.workbench.menu_context();
+            if self.workbench.row_state(&context, id) != crate::workbench::RowState::Enabled {
+                return Some(Control::Continue);
+            }
+            let toggled = self.workbench.toggle_tool(tool);
+            if let Some(request) = self.workbench.take_request() {
+                self.mouse_result(request);
+            }
+            if toggled {
+                self.relayout();
+            }
+            return Some(Control::Continue);
+        }
+        if id.starts_with(cmd::TOOL_TAB_PREFIX) {
+            if let Some((action, i)) = cmd::parse_tool_tab(id)
+                && self.workbench.tool_tab_action(action, i)
+            {
+                self.relayout();
+            }
+            return Some(Control::Continue);
+        }
+        None
+    }
+
     fn on_key(&mut self, key: KeyEvent) -> Control {
         // A modifier alone (or a key nobody names) never breaks a double Shift; anything
         // else does.
@@ -760,3 +747,26 @@ impl EditorApp {
         self.key(&key)
     }
 }
+
+/// A profile recording counts what the user did and what the window went through (a wake
+/// isn't counted: the poll it leads to names who had something new).
+fn count_cause(event: &PlatformEvent) {
+    if kernel::probe::recording() {
+        use kernel::probe::{Cause, trigger};
+        match event {
+            PlatformEvent::RedrawRequested | PlatformEvent::Wake => {}
+            PlatformEvent::Resized(_)
+            | PlatformEvent::ScaleFactorChanged(_)
+            | PlatformEvent::Occluded(_)
+            | PlatformEvent::Focused(_)
+            | PlatformEvent::CloseRequested
+            | PlatformEvent::SystemAppearanceChanged(..)
+            | PlatformEvent::MenuOpening
+            | PlatformEvent::ScreenColor(..) => trigger("window", Cause::Window),
+            _ => trigger("input", Cause::Input),
+        }
+    }
+}
+
+/// A part's own menu's row run: the workbench, the text system, the row's command.
+type MenuRun = fn(&mut crate::workbench::Workbench, &mut text_layout::TextSystem, &str) -> bool;

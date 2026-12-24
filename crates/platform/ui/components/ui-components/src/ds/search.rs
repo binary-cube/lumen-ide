@@ -1,6 +1,7 @@
 //! The search field (its pill, its magnifier), the fields' styles and the clear button.
 
 use super::*;
+use crate::ds::type_scale;
 
 /// The app's search field: a pill with the magnifier on the left (as in the project panel).
 /// Returns the area where the typed text is drawn.
@@ -49,7 +50,7 @@ pub fn field_style(ctx: &Ctx<'_>, font: Font, invalid: bool) -> ui_kit::TextInpu
 pub fn search_input_style(ctx: &Ctx<'_>, height: f32) -> ui_kit::TextInputStyle {
     let p = ctx.palette;
     ui_kit::TextInputStyle {
-        font: ctx.ui_font(0.0),
+        font: ctx.ui_font(type_scale::BODY),
         background: p.search_field_background,
         border: p.search_field_border,
         border_focused: p.search_field_border_focused,

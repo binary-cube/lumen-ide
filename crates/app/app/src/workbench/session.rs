@@ -44,8 +44,8 @@ impl Workbench {
                 split: self.editors.tree.to_spec(),
                 tool_windows: self.saved_tool_windows(),
                 bottom: self.tools.bottom.clone(),
-                zoom: self.editor_zoom,
-                theme: self.project_theme.clone(),
+                zoom: self.editor_frame.zoom,
+                theme: self.theming.project.clone(),
                 panels: self.tools.panel_mementos(),
                 sizes: self.data.sizes.entries(),
             },
@@ -56,7 +56,7 @@ impl Workbench {
     /// every half second (not on every frame); closing (`freeze_session`) saves it right
     /// away anyway.
     pub(super) fn save_session_soon(&mut self) {
-        if self.session.due(kernel::time::now()) {
+        if self.keeping.keeper.due(kernel::time::now()) {
             self.save_session_if_changed();
         }
     }
@@ -66,7 +66,7 @@ impl Workbench {
             return;
         };
         let current = self.current_session();
-        if let Err(e) = self.session.save_if_changed(&self.sessions, &root, current) {
+        if let Err(e) = self.keeping.keeper.save_if_changed(&self.keeping.queued, &root, current) {
             tracing::warn!(error = %e, "cannot save the session");
         }
     }
@@ -75,15 +75,15 @@ impl Workbench {
     /// returns) and no longer changes while the tabs are being closed.
     pub fn freeze_session(&mut self) {
         self.save_session_if_changed();
-        self.sessions.flush();
-        self.recent_writes.flush();
-        self.session.freeze();
+        self.keeping.queued.flush();
+        self.keeping.recent_writes.flush();
+        self.keeping.keeper.freeze();
     }
 
     /// A closing was cancelled (the window / the project stays): the session is saved again
     /// as it changes.
     pub fn thaw_session(&mut self) {
-        self.session.thaw();
+        self.keeping.keeper.thaw();
     }
 
     /// Reopens the project's saved session (tabs, splits, terminal). `false` if it
@@ -92,13 +92,13 @@ impl Workbench {
         let Some(root) = self.project.as_ref().map(|p| p.root_path().to_path_buf()) else {
             return false;
         };
-        let Some(session) = workbench_model::SessionStore::load(&self.sessions, &root) else {
+        let Some(session) = workbench_model::SessionStore::load(&self.keeping.queued, &root) else {
             return false;
         };
         // The sizes first: the views made below read theirs (the docks' too).
         self.data.sizes.replace(&session.sizes);
         self.set_editor_zoom(session.zoom);
-        self.project_theme = session.theme.clone();
+        self.theming.project = session.theme.clone();
         let disk = Arc::clone(&self.ports.disk);
         let reopen = session.reopen(&root, &|p: &Path| disk.kind(p).is_some());
         let mut opened_groups = 0;
@@ -159,7 +159,7 @@ impl Workbench {
         self.move_focus(Focus::Editor);
         self.layout();
         // What was reopened is exactly the saved session (not rewritten right away).
-        self.session.remember(self.current_session());
+        self.keeping.keeper.remember(self.current_session());
         tracing::info!(groups = opened_groups, "session restored");
         true
     }

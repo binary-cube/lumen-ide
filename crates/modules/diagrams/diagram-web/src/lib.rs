@@ -24,7 +24,8 @@ pub mod protocol;
 pub mod settings;
 pub mod state;
 pub mod theme;
-pub mod view;
+mod views;
+pub use views::view;
 
 use std::path::Path;
 use std::sync::Arc;
@@ -185,6 +186,9 @@ fn opens_diagrams() -> bool {
 
 /// Its viewer's id.
 pub(crate) const PROVIDER_ID: &str = "diagram-web";
+
+/// The disk the module reads and writes through: its port, answered by the local system.
+pub(crate) const OUTSIDE: &dyn diagram_web_domain::Outside = &diagram_web_infra::Local;
 
 /// [`SLEEP_ON`]: draw.io tabs left alone put to sleep from now on.
 struct SleepOn;

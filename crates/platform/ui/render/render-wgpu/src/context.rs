@@ -72,69 +72,12 @@ impl GpuContext {
             })
             .await
             .map_err(|e| RenderError::Device(e.to_string()))?;
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("shaders"),
-            source: wgpu::ShaderSource::Wgsl(
-                concat!(include_str!("common.wgsl"), include_str!("shaders.wgsl")).into(),
-            ),
-        });
-        let image_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("image-shader"),
-            source: wgpu::ShaderSource::Wgsl(
-                concat!(include_str!("common.wgsl"), include_str!("image.wgsl")).into(),
-            ),
-        });
-        let globals_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("globals"),
-            entries: &[wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                // The viewport for the vertices, the emphasis for the fragments.
-                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-                ty: wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Uniform,
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
-                },
-                count: None,
-            }],
-        });
+        let (shader, image_shader) = shaders(&device);
+        let globals_layout = globals_layout(&device);
         let atlas = GlyphAtlas::new(&device, ATLAS_START);
-        let texture_entry = |binding| wgpu::BindGroupLayoutEntry {
-            binding,
-            visibility: wgpu::ShaderStages::FRAGMENT,
-            ty: wgpu::BindingType::Texture {
-                sample_type: wgpu::TextureSampleType::Float { filterable: false },
-                view_dimension: wgpu::TextureViewDimension::D2,
-                multisampled: false,
-            },
-            count: None,
-        };
-        let atlas_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("glyph-atlas"),
-            entries: &[texture_entry(0), texture_entry(1)],
-        });
+        let atlas_layout = atlas_layout(&device);
         let atlas_bind_group = atlas_bind_group(&device, &atlas_layout, &atlas);
-        let image_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("image"),
-            entries: &[
-                wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
-                    },
-                    count: None,
-                },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 1,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                    count: None,
-                },
-            ],
-        });
+        let image_layout = image_layout(&device);
         let image_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("image"),
             mag_filter: wgpu::FilterMode::Linear,
@@ -219,45 +162,10 @@ impl GpuContext {
         });
         // The pixels may be gone (a `gpu_only` image whose texture was freed): its owner
         // decodes it again.
-        let written = image.with_pixels(|pixels| {
-            if pixels.len() < expected {
-                return false;
-            }
-            self.queue.write_texture(
-                wgpu::TexelCopyTextureInfo {
-                    texture: &texture,
-                    mip_level: 0,
-                    origin: wgpu::Origin3d::ZERO,
-                    aspect: wgpu::TextureAspect::All,
-                },
-                &pixels[..expected],
-                wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(image.width * bpp),
-                    rows_per_image: None,
-                },
-                size,
-            );
-            true
-        });
-        if written != Some(true) {
+        if !self.write_pixels(&texture, image, (size, bpp, expected)) {
             return false;
         }
-        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
-        let bind_group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("image"),
-            layout: &self.image_layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(&view),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::Sampler(&self.image_sampler),
-                },
-            ],
-        });
+        let bind_group = self.image_bind_group(&texture, "image");
         state.textures.insert(
             image.id,
             GpuImage {
@@ -287,6 +195,56 @@ impl GpuContext {
                 render_api::pend_copy(image);
             }
         }
+    }
+
+    /// An image's bind group: its texture's view and the images' sampler.
+    fn image_bind_group(&self, texture: &wgpu::Texture, label: &str) -> wgpu::BindGroup {
+        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some(label),
+            layout: &self.image_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::Sampler(&self.image_sampler),
+                },
+            ],
+        })
+    }
+
+    /// `image`'s pixels written into `texture` (`expected` bytes, `bpp` a pixel): `false`
+    /// when they're gone or short.
+    fn write_pixels(
+        &self,
+        texture: &wgpu::Texture,
+        image: &render_api::ImageData,
+        (size, bpp, expected): (wgpu::Extent3d, u32, usize),
+    ) -> bool {
+        image.with_pixels(|pixels| {
+            if pixels.len() < expected {
+                return false;
+            }
+            self.queue.write_texture(
+                wgpu::TexelCopyTextureInfo {
+                    texture,
+                    mip_level: 0,
+                    origin: wgpu::Origin3d::ZERO,
+                    aspect: wgpu::TextureAspect::All,
+                },
+                &pixels[..expected],
+                wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(image.width * bpp),
+                    rows_per_image: None,
+                },
+                size,
+            );
+            true
+        }) == Some(true)
     }
 
     /// `image`'s texture made as a copy of `source`'s as it is now (a live image's frame, on
@@ -321,21 +279,7 @@ impl GpuContext {
             .create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("image-copy") });
         encoder.copy_texture_to_texture(from.as_image_copy(), texture.as_image_copy(), size);
         self.queue.submit([encoder.finish()]);
-        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
-        let bind_group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("image-copy"),
-            layout: &self.image_layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(&view),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::Sampler(&self.image_sampler),
-                },
-            ],
-        });
+        let bind_group = self.image_bind_group(&texture, "image-copy");
         let bytes = u64::from(size.width) * u64::from(size.height) * 4;
         state.textures.insert(
             image.id,
@@ -352,4 +296,82 @@ impl GpuContext {
         image.copied();
         true
     }
+}
+
+/// The quads' shader and the images' (each with the common part before it).
+fn shaders(device: &wgpu::Device) -> (wgpu::ShaderModule, wgpu::ShaderModule) {
+    let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some("shaders"),
+        source: wgpu::ShaderSource::Wgsl(
+            concat!(include_str!("common.wgsl"), include_str!("shaders.wgsl")).into(),
+        ),
+    });
+    let image_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some("image-shader"),
+        source: wgpu::ShaderSource::Wgsl(
+            concat!(include_str!("common.wgsl"), include_str!("image.wgsl")).into(),
+        ),
+    });
+    (shader, image_shader)
+}
+
+/// The globals' layout: the viewport for the vertices, the emphasis for the fragments.
+fn globals_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
+    device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("globals"),
+        entries: &[wgpu::BindGroupLayoutEntry {
+            binding: 0,
+            // The viewport for the vertices, the emphasis for the fragments.
+            visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+            ty: wgpu::BindingType::Buffer {
+                ty: wgpu::BufferBindingType::Uniform,
+                has_dynamic_offset: false,
+                min_binding_size: None,
+            },
+            count: None,
+        }],
+    })
+}
+
+/// The glyph atlas's layout: its two textures.
+fn atlas_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
+    let texture_entry = |binding| wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility: wgpu::ShaderStages::FRAGMENT,
+        ty: wgpu::BindingType::Texture {
+            sample_type: wgpu::TextureSampleType::Float { filterable: false },
+            view_dimension: wgpu::TextureViewDimension::D2,
+            multisampled: false,
+        },
+        count: None,
+    };
+    device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("glyph-atlas"),
+        entries: &[texture_entry(0), texture_entry(1)],
+    })
+}
+
+/// An image's layout: its texture and its sampler.
+fn image_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
+    device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("image"),
+        entries: &[
+            wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: false,
+                },
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 1,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                count: None,
+            },
+        ],
+    })
 }

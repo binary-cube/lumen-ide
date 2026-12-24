@@ -3,6 +3,14 @@
 use super::*;
 use ui_components::ds::Pen;
 use ui_components::ds::ScenePen;
+use ui_components::ds::space;
+
+/// The release notes' box: its room on each side, how far it reaches up into the header, how
+/// much taller than the room between the header and the footer, its least height (points).
+const SIDE_PAD: f32 = 24.0;
+const NOTES_TOP_RAISE: f32 = 30.0;
+const NOTES_TALLER: f32 = 22.0;
+const NOTES_LEAST: f32 = 40.0;
 
 impl NotesView {
     /// Draws the view (its [`Viewer::paint`]).
@@ -10,12 +18,12 @@ impl NotesView {
         let ViewerPaint { bounds: b, scale, text, scene, palette: p, icons, .. } = ctx;
         let ds = Ctx::new(p, scale);
         let px = |v: f32| ds.px(v);
-        let pad = px(24.0);
+        let pad = px(SIDE_PAD);
         let notes_box = Rect::new(
-            (b.min_x() + pad, b.min_y() + px(HEADER) - px(30.0)),
+            (b.min_x() + pad, b.min_y() + px(HEADER) - px(NOTES_TOP_RAISE)),
             (
                 b.size.width - 2.0 * pad,
-                (b.size.height - px(FOOTER) - px(HEADER) + px(22.0)).max(px(40.0)),
+                (b.size.height - px(FOOTER) - px(HEADER) + px(NOTES_TALLER)).max(px(NOTES_LEAST)),
             ),
         );
         self.read.paint(&mut ScenePen { scene, text, icons, ds: &ds }, notes_box);
@@ -37,8 +45,10 @@ impl NotesView {
         if let Some((bar, label)) = &progress {
             let bar = bar.label(label).percent();
             let h = bar.height(&ds);
-            let at =
-                Rect::new((notes_box.min_x(), b.max_y() - px(12.0) - h), (notes_box.size.width, h));
+            let at = Rect::new(
+                (notes_box.min_x(), b.max_y() - px(space::MD) - h),
+                (notes_box.size.width, h),
+            );
             bar.paint(
                 &mut Pen { layer: scene.push_layer(Some(b)), text, icons: ctx.icons, ds: &ds },
                 at,

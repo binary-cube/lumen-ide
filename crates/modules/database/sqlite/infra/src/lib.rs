@@ -426,9 +426,7 @@ impl Session for SqliteSession {
         let structure = catalog::structure(&self.conn, table)?;
         let d = Sqlite;
         // The row id by a name no column hides (`rowid`, `_rowid_`, `oid`).
-        let row_id = structure.row_id_name();
-        let by_rowid = row_id.is_some();
-        let row_id = row_id.unwrap_or("rowid");
+        let by_rowid = structure.row_id_name().is_some();
         let filter = match &page.filter {
             Some(f) => format!("({})", d.filter(f)?),
             None => String::new(),
@@ -444,50 +442,11 @@ impl Session for SqliteSession {
             None
         };
 
-        let mut sql = format!(
-            "SELECT {}* FROM {}",
-            if by_rowid { format!("{row_id}, ") } else { String::new() },
-            d.table_name(table)?
-        );
-        let mut conditions: Vec<String> = Vec::new();
-        if !filter.is_empty() {
-            conditions.push(filter.clone());
-        }
-        if let Some(last) = after {
-            conditions.push(format!("{row_id} > {last}"));
-        }
-        if !conditions.is_empty() {
-            sql.push_str(" WHERE ");
-            sql.push_str(&conditions.join(" AND "));
-        }
-        if natural {
-            sql.push_str(&format!(" ORDER BY {row_id}"));
-        } else if !page.order.is_empty() {
-            let order: Vec<String> = page
-                .order
-                .iter()
-                .map(|o| {
-                    let c = d.quote_identifier(&o.column)?;
-                    Ok(if o.descending { format!("{c} DESC") } else { format!("{c} ASC") })
-                })
-                .collect::<Result<_, DbError>>()?;
-            sql.push_str(" ORDER BY ");
-            sql.push_str(&order.join(", "));
-        }
-        sql.push(' ');
-        sql.push_str(&d.pagination(page.limit, if after.is_some() { 0 } else { page.offset }));
+        let sql = page_sql((table, page), (&filter, after), structure.row_id_name())?;
 
         let key = structure.key_kind();
         // The key's columns among the row's (`*`: the structure's, in order).
-        let key_at: Vec<(String, usize)> = match &key {
-            KeyKind::Primary(columns) => columns
-                .iter()
-                .filter_map(|k| {
-                    Some((k.clone(), structure.columns.iter().position(|c| c.name == *k)?))
-                })
-                .collect(),
-            _ => Vec::new(),
-        };
+        let key_at = key_columns(&structure, &key);
         let mut last = None;
         let outcome = {
             let cell = std::cell::RefCell::new(&mut *sink);
@@ -744,6 +703,66 @@ impl Session for SqliteSession {
 
     fn rebuild_source(&mut self, table: &TableRef) -> Result<RebuildSource, DbError> {
         catalog::rebuild_source(&self.conn, table)
+    }
+}
+
+/// A page's query of `table`: its filter (already written) and, read by the rowid
+/// (`row_id`: its name, when it has one), the page after one read (`after`) starting after
+/// it; its order (the rowid's, none asked), its limit and offset.
+fn page_sql(
+    (table, page): (&TableRef, &Page),
+    (filter, after): (&str, Option<i64>),
+    row_id: Option<&str>,
+) -> Result<String, DbError> {
+    let d = Sqlite;
+    let by_rowid = row_id.is_some();
+    let row_id = row_id.unwrap_or("rowid");
+    // No order asked: the rowid's.
+    let natural = by_rowid && page.order.is_empty();
+    let mut sql = format!(
+        "SELECT {}* FROM {}",
+        if by_rowid { format!("{row_id}, ") } else { String::new() },
+        d.table_name(table)?
+    );
+    let mut conditions: Vec<String> = Vec::new();
+    if !filter.is_empty() {
+        conditions.push(filter.to_owned());
+    }
+    if let Some(last) = after {
+        conditions.push(format!("{row_id} > {last}"));
+    }
+    if !conditions.is_empty() {
+        sql.push_str(" WHERE ");
+        sql.push_str(&conditions.join(" AND "));
+    }
+    if natural {
+        sql.push_str(&format!(" ORDER BY {row_id}"));
+    } else if !page.order.is_empty() {
+        let order: Vec<String> = page
+            .order
+            .iter()
+            .map(|o| {
+                let c = d.quote_identifier(&o.column)?;
+                Ok(if o.descending { format!("{c} DESC") } else { format!("{c} ASC") })
+            })
+            .collect::<Result<_, DbError>>()?;
+        sql.push_str(" ORDER BY ");
+        sql.push_str(&order.join(", "));
+    }
+    sql.push(' ');
+    sql.push_str(&d.pagination(page.limit, if after.is_some() { 0 } else { page.offset }));
+    Ok(sql)
+}
+
+/// The primary key's columns and their places among the row's (`*`: the structure's, in
+/// order); none for another kind of key.
+fn key_columns(structure: &Structure, key: &KeyKind) -> Vec<(String, usize)> {
+    match &key {
+        KeyKind::Primary(columns) => columns
+            .iter()
+            .filter_map(|k| Some((k.clone(), structure.columns.iter().position(|c| c.name == *k)?)))
+            .collect(),
+        _ => Vec::new(),
     }
 }
 

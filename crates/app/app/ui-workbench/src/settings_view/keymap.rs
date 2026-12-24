@@ -1,6 +1,7 @@
 //! The shortcuts: the presets, the commands with their keys, the one flashed after a change.
 
 use super::*;
+use crate::ds::space;
 use ui_components::ds::Pen;
 
 impl SettingsView {
@@ -65,7 +66,7 @@ impl SettingsView {
             ));
         }
         // Every command and its keys: searched, changed, its conflicts answered.
-        let area = (x0, chips_bottom + px(24.0), width);
+        let area = (x0, chips_bottom + px(space::XL), width);
         let focused = self.controls.focused() == Some(super::FILTER);
         let (x, top, width) = area;
         let bottom = self.shortcuts.paint(

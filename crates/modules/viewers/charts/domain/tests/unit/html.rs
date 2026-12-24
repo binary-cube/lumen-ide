@@ -7,9 +7,10 @@ use super::*;
 fn a_hostile_page_is_read_in_bounds() {
     let scripts = "<SCRIPT>x</Script>".repeat(200_000);
     let page = format!("{scripts}<table><tr><th>a</th></tr><tr><td>1</td></tr></table>");
-    let started = std::time::Instant::now();
+    let started = kernel::cpu::Spent::now();
     let found = tables(&page, Limits::default());
-    assert!(started.elapsed() < std::time::Duration::from_secs(2), "{:?}", started.elapsed());
+    let took = started.took();
+    assert!(took < std::time::Duration::from_secs(2), "{took:?}");
     assert_eq!(found.len(), 1);
     let limits = Limits { rows: 3, columns: 2, ..Limits::default() };
     let rows = "<tr><td colspan=64>1</td><td>2</td><td>3</td></tr>".repeat(10);

@@ -105,7 +105,9 @@ impl Catalog {
     /// The order the project's `.env` files are loaded in (its framework's).
     pub fn order(&self) -> &EnvFileOrder {
         self.order.get_or_init(|| {
-            *order::of_project(&self.joined.orders(), &|m| self.root.join(m).exists())
+            *order::of_project(&self.joined.orders(), &|m| {
+                crate::OUTSIDE.exists(&self.root.join(m))
+            })
         })
     }
 
@@ -210,7 +212,8 @@ impl Catalog {
 
     /// `folder`'s `.env` files, in the order they're loaded.
     fn read_folder(&self, folder: &Path) -> Arc<[EnvDoc]> {
-        let mut docs: Vec<EnvDoc> = crate::disk::files_in(folder, MAX_FILE)
+        let mut docs: Vec<EnvDoc> = crate::OUTSIDE
+            .files_in(folder, MAX_FILE)
             .into_iter()
             .filter(|(p, _)| self.is_env(p))
             .map(|(p, text)| EnvDoc::new(p, text.into()))

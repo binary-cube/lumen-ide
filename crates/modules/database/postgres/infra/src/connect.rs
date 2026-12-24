@@ -50,25 +50,7 @@ impl Driver for Postgres {
             .enable_all()
             .build()
             .map_err(|e| DbError::Connect(e.to_string()))?;
-        let timeout = target
-            .options
-            .get(CONNECT_TIMEOUT_OPTION)
-            .and_then(|t| t.trim().parse::<u64>().ok())
-            .filter(|t| *t > 0)
-            .map_or(CONNECT_TIMEOUT, Duration::from_secs);
-        let mut config = tokio_postgres::Config::new();
-        config
-            .host(if target.host.is_empty() { "localhost" } else { &target.host })
-            .port(target.port.unwrap_or(5432))
-            .user(&target.user)
-            .password(secret.expose().as_bytes())
-            .connect_timeout(timeout)
-            .application_name(
-                target.options.get(APPLICATION_NAME).map_or("editor", String::as_str),
-            );
-        if !target.database.is_empty() {
-            config.dbname(&target.database);
-        }
+        let mut config = pg_config(target, secret);
         let has_root = tls::file_option(target, SSLROOTCERT).is_some();
         let mut last = None;
         let mut opened = None;
@@ -133,6 +115,29 @@ impl Driver for Postgres {
             statement_stats: None,
         }))
     }
+}
+
+/// The client's settings for `target`: its host (`localhost` when none), port, user and
+/// password, how long it waits to connect, its name for the server, its database.
+fn pg_config(target: &Target, secret: &Secret) -> tokio_postgres::Config {
+    let timeout = target
+        .options
+        .get(CONNECT_TIMEOUT_OPTION)
+        .and_then(|t| t.trim().parse::<u64>().ok())
+        .filter(|t| *t > 0)
+        .map_or(CONNECT_TIMEOUT, Duration::from_secs);
+    let mut config = tokio_postgres::Config::new();
+    config
+        .host(if target.host.is_empty() { "localhost" } else { &target.host })
+        .port(target.port.unwrap_or(5432))
+        .user(&target.user)
+        .password(secret.expose().as_bytes())
+        .connect_timeout(timeout)
+        .application_name(target.options.get(APPLICATION_NAME).map_or("editor", String::as_str));
+    if !target.database.is_empty() {
+        config.dbname(&target.database);
+    }
+    config
 }
 
 /// One connection attempt: the client (its connection driven on the runtime) and how its

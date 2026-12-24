@@ -21,10 +21,113 @@ impl Workbench {
         self.paint_phases.mark("editor.tabs");
 
         // A modal / an overlay's field has the keyboard: no caret blinks behind it.
-        let editor_focused = focused && self.focus == Focus::Editor && !self.keyboard_in_overlay();
+        let editor_focused =
+            focused && self.focus.owner == Focus::Editor && !self.keyboard_in_overlay();
+        let (editor_visible, bulb) = self.sync_group(focused);
+        // What the modules mark beside its lines (the changed lines, the blame).
+        let decorated = self.decorations_of(self.tabs[self.active].doc.id());
+        self.paint_phases.mark("editor.decorated");
+        let pointer = self.pointer_offset();
+        // A large file being read or saved: said over its text until it's done.
+        let busy = self.tab_busy(self.active).map(i18n::t);
+        let palette = &self.palette;
+        let tab = &mut self.tabs[self.active];
+        tab.sync_tab_stops();
+        // What the modules hide (a `.env` file's secrets), but under the pointer or a caret.
+        tab.sync_concealed(&self.support, pointer);
+        self.paint_phases.mark("editor.concealed");
+        // The colors on the visible lines (recomputed only on new text / scrolling).
+        let visible = tab.view.visible_bytes(&tab.doc, &tab.folds);
+        let key = (tab.doc.id(), tab.doc.version(), visible.clone());
+        let support = &self.support;
+        let swatches =
+            self.memos.swatches.get_or_update(key, || find_swatches(support, tab, &visible));
+        self.paint_phases.mark("editor.swatches");
+        // Different fields of the tab: the matches are borrowed without copying.
+        let current = tab.find.current_index();
+        let matches: &[std::ops::Range<usize>] =
+            if tab.find_open { tab.find.matches(&tab.doc) } else { &[] };
+        let current = current.and_then(|i| matches.get(i));
+        // A module's bar's marks (a console's statements) and the lines it highlights.
+        let highlight = tab.toolbar.as_ref().and_then(|t| t.highlight_lines(&tab.doc));
+        let current_statement = tab.toolbar.as_ref().and_then(|t| t.current_lines(&tab.doc));
+        let focus = tab.toolbar.as_ref().and_then(|t| t.focus_of(&tab.doc, palette));
+        let statements: &[ui_workbench::StatementLines] = match tab.toolbar.as_mut() {
+            Some(toolbar) => toolbar.statement_lines(&tab.doc),
+            None => &[],
+        };
+        let link = self
+            .links
+            .shown
+            .as_ref()
+            .filter(|l| focused && l.tab == self.active && l.label.is_some())
+            .map(|l| &l.range);
+        let decorations = Decorations {
+            occurrences: &tab.occurrences,
+            places: tab.tab_stops.as_ref().map_or(&[], |s| s.others.as_slice()),
+            link,
+            errors: &tab.diagnostics.error_ranges,
+            deprecated: &tab.diagnostics.struck_ranges,
+            warnings: &tab.diagnostics.warning_ranges,
+            unused: &tab.diagnostics.unused_ranges,
+            colors: &self.highlighting.colors,
+            matches,
+            current_match: current,
+            folds: &tab.folds,
+            swatches: &swatches.lines,
+            vcs: decorated.as_ref().map_or(&[], |d| d.marks.as_slice()),
+            marks_generation: tab.marks_generation,
+            annotations: decorated
+                .as_ref()
+                .and_then(|d| d.annotations.as_deref())
+                .map_or(&[], Vec::as_slice),
+            statements,
+            highlight,
+            current: current_statement,
+            focus,
+            bulb,
+            lenses: &tab.insight.lines,
+            concealed: &tab.concealed.hidden,
+        };
+        tab.view.set_scrollbar_style(ScrollbarStyle::from_palette(palette));
+        if editor_visible {
+            // Split with the view having the keys: the text's caret rests.
+            let caret = editor_focused && tab.viewer.as_ref().is_none_or(|v| !v.has_keys());
+            let ds = ui_workbench::ds::Ctx::new(palette, self.scale);
+            let mut pen =
+                ui_workbench::ds::ScenePen { scene, text, icons: &self.look.icons, ds: &ds };
+            tab.view.paint((&tab.doc, decorations, caret), &mut pen);
+            if let Some(busy) = &busy {
+                let pill =
+                    ui_workbench::ds::InfoPill::new(busy).tone(ui_workbench::ds::PillTone::Plain);
+                let area = tab.view.bounds();
+                ui_workbench::ds::info_pill(&mut pen.layer(Some(area)), area, &pill);
+            }
+            self.paint_phases.mark("editor.text");
+            self.paint_error_preview(text, scene);
+            if focused {
+                self.paint_editor_popups(text, scene);
+            }
+        }
+        // A tab's view has the keyboard only while its group is the current one and the
+        // editor has it (a window over the editor still leaves it its keys' target).
+        let view_focused = focused && self.focus.owner == Focus::Editor;
+        self.paint_viewer_and_find(text, scene, (editor_focused, view_focused));
+        self.paint_phases.mark("editor.viewer");
+        self.saw_preview_scroll();
+        self.paint_toolbar(text, scene);
+        self.paint_phases.mark("editor.toolbar");
+    }
+
+    /// What the group's text shows brought up to date before it's drawn: its bounds (the
+    /// find bar may open or close between two layouts), the split's halves scrolled together,
+    /// the occurrences, a language server's highlights and its bulb (`focused`), the insight,
+    /// the find's highlight (a large document's search on a worker), the marks, the bar's
+    /// editor. Whether the text is shown, and the bulb.
+    fn sync_group(&mut self, focused: bool) -> (bool, Option<ui_workbench::Bulb>) {
         let tab = &mut self.tabs[self.active];
         // The find bar may open / close between two layouts.
-        tab.sync_bounds(self.editor_area, self.scale);
+        tab.sync_bounds(self.editor_frame.area, self.scale);
         // Split: the halves scrolled together (before either is painted).
         self.sync_preview_scroll();
         self.paint_phases.mark("editor.bounds");
@@ -50,96 +153,7 @@ impl Workbench {
         self.paint_phases.mark("editor.marks");
         self.sync_toolbar_editor();
         self.paint_phases.mark("editor.toolbar_sync");
-        // What the modules mark beside its lines (the changed lines, the blame).
-        let decorated = self.decorations_of(self.tabs[self.active].doc.id());
-        self.paint_phases.mark("editor.decorated");
-        let pointer = self.pointer_offset();
-        // A large file being read or saved: said over its text until it's done.
-        let busy = self.tab_busy(self.active).map(i18n::t);
-        let palette = &self.palette;
-        let tab = &mut self.tabs[self.active];
-        tab.sync_tab_stops();
-        // What the modules hide (a `.env` file's secrets), but under the pointer or a caret.
-        tab.sync_concealed(&self.support, pointer);
-        self.paint_phases.mark("editor.concealed");
-        // The colors on the visible lines (recomputed only on new text / scrolling).
-        let visible = tab.view.visible_bytes(&tab.doc, &tab.folds);
-        let key = (tab.doc.id(), tab.doc.version(), visible.clone());
-        let support = &self.support;
-        let swatches = self.swatches.get_or_update(key, || find_swatches(support, tab, &visible));
-        self.paint_phases.mark("editor.swatches");
-        // Different fields of the tab: the matches are borrowed without copying.
-        let current = tab.find.current_index();
-        let matches: &[std::ops::Range<usize>] =
-            if tab.find_open { tab.find.matches(&tab.doc) } else { &[] };
-        let current = current.and_then(|i| matches.get(i));
-        // A module's bar's marks (a console's statements) and the lines it highlights.
-        let highlight = tab.toolbar.as_ref().and_then(|t| t.highlight_lines(&tab.doc));
-        let current_statement = tab.toolbar.as_ref().and_then(|t| t.current_lines(&tab.doc));
-        let focus = tab.toolbar.as_ref().and_then(|t| t.focus_of(&tab.doc, palette));
-        let statements: &[ui_workbench::StatementLines] = match tab.toolbar.as_mut() {
-            Some(toolbar) => toolbar.statement_lines(&tab.doc),
-            None => &[],
-        };
-        let link = self
-            .link
-            .as_ref()
-            .filter(|l| focused && l.tab == self.active && l.label.is_some())
-            .map(|l| &l.range);
-        let decorations = Decorations {
-            occurrences: &tab.occurrences,
-            places: tab.tab_stops.as_ref().map_or(&[], |s| s.others.as_slice()),
-            link,
-            errors: &tab.diagnostics.error_ranges,
-            deprecated: &tab.diagnostics.struck_ranges,
-            warnings: &tab.diagnostics.warning_ranges,
-            unused: &tab.diagnostics.unused_ranges,
-            colors: &self.colors,
-            matches,
-            current_match: current,
-            folds: &tab.folds,
-            swatches: &swatches.lines,
-            vcs: decorated.as_ref().map_or(&[], |d| d.marks.as_slice()),
-            marks_generation: tab.marks_generation,
-            annotations: decorated
-                .as_ref()
-                .and_then(|d| d.annotations.as_deref())
-                .map_or(&[], Vec::as_slice),
-            statements,
-            highlight,
-            current: current_statement,
-            focus,
-            bulb,
-            lenses: &tab.insight.lines,
-            concealed: &tab.concealed.hidden,
-        };
-        tab.view.set_scrollbar_style(ScrollbarStyle::from_palette(palette));
-        if editor_visible {
-            // Split with the view having the keys: the text's caret rests.
-            let caret = editor_focused && tab.viewer.as_ref().is_none_or(|v| !v.has_keys());
-            let ds = ui_workbench::ds::Ctx::new(palette, self.scale);
-            let mut pen = ui_workbench::ds::ScenePen { scene, text, icons: &self.icons, ds: &ds };
-            tab.view.paint((&tab.doc, decorations, caret), &mut pen);
-            if let Some(busy) = &busy {
-                let pill =
-                    ui_workbench::ds::InfoPill::new(busy).tone(ui_workbench::ds::PillTone::Plain);
-                let area = tab.view.bounds();
-                ui_workbench::ds::info_pill(&mut pen.layer(Some(area)), area, &pill);
-            }
-            self.paint_phases.mark("editor.text");
-            self.paint_error_preview(text, scene);
-            if focused {
-                self.paint_editor_popups(text, scene);
-            }
-        }
-        // A tab's view has the keyboard only while its group is the current one and the
-        // editor has it (a window over the editor still leaves it its keys' target).
-        let view_focused = focused && self.focus == Focus::Editor;
-        self.paint_viewer_and_find(text, scene, (editor_focused, view_focused));
-        self.paint_phases.mark("editor.viewer");
-        self.saw_preview_scroll();
-        self.paint_toolbar(text, scene);
-        self.paint_phases.mark("editor.toolbar");
+        (editor_visible, bulb)
     }
 
     /// The group's tab bar and its breadcrumb.
@@ -153,17 +167,17 @@ impl Workbench {
             .map(|t| t.toolbar.as_ref().and_then(|b| b.bar.tab_badge(palette)))
             .collect();
         let names: Vec<String> = self.tabs.iter().map(Tab::icon_name).collect();
-        let (support, icons, theme) = (&self.support, &self.icons, self.theme_generation);
-        let file_icons = &mut self.file_icons;
+        let (support, icons, theme) = (&self.support, &self.look.icons, self.theming.generation);
+        let file_icons = &mut self.look.file_icons;
         let root = self.project.as_ref().map(|p| p.root_path());
         // Tabs drawing the eye: those faded out, or of tabs gone, let go first.
         let now = kernel::time::now();
         let (open, groups) = (&self.tabs, &self.editors.groups);
-        self.tab_tints.purge(now, |id| {
+        self.tab_strip.tints.purge(now, |id| {
             open.iter().any(|t| t.id == id)
                 || groups.iter().any(|g| g.tabs.iter().any(|t| t.id == id))
         });
-        let tints = &self.tab_tints;
+        let tints = &self.tab_strip.tints;
         let tabs: Vec<TabTitle<'_>> = self
             .tabs
             .iter()
@@ -192,12 +206,14 @@ impl Workbench {
             })
             .collect();
         let navigation = self.navigation();
-        let painter = Painter { text, scene, palette, icons: &self.icons };
-        self.tab_bar.paint((&tabs, self.active), navigation, painter);
+        let painter = Painter { text, scene, palette, icons: &self.look.icons };
+        self.tab_strip.bar.paint((&tabs, self.active), navigation, painter);
         self.crumbs();
-        let crumbs = self.crumbs.value().map_or(&[][..], |(c, _)| c.as_slice());
-        self.breadcrumbs
-            .paint(crumbs, Painter { text, scene, palette: &self.palette, icons: &self.icons });
+        let crumbs = self.crumbs.laid.value().map_or(&[][..], |(c, _)| c.as_slice());
+        self.crumbs.bar.paint(
+            crumbs,
+            Painter { text, scene, palette: &self.palette, icons: &self.look.icons },
+        );
     }
 
     /// The tab's viewer (when it has one) and its find bar.
@@ -224,8 +240,8 @@ impl Workbench {
                 (v, &tab.doc, &extra),
                 ((corner_area, text_area), (self.scale, view_focused)),
                 (
-                    Painter { text, scene, palette, icons: &self.icons },
-                    self.waker.as_ref().map(|w| Arc::clone(&w.0)),
+                    Painter { text, scene, palette, icons: &self.look.icons },
+                    self.from_app.waker.as_ref().map(|w| Arc::clone(&w.0)),
                 ),
             );
             for (hit, rect) in file_hits.iter_mut().zip(rects) {
@@ -237,7 +253,7 @@ impl Workbench {
             let counter = tab.find.counter(&tab.doc);
             let error = tab.find.error().is_some();
             let query = tab.find.query.clone();
-            let find_area = tab.find_area(self.editor_area, self.scale);
+            let find_area = tab.find_area(self.editor_frame.area, self.scale);
             let spec = ui_workbench::FindBarSpec {
                 bounds: find_area,
                 options: &query,
@@ -246,7 +262,7 @@ impl Workbench {
                 focused: !editor_focused,
                 scale: self.scale,
             };
-            tab.find_bar.paint(spec, Painter { text, scene, palette, icons: &self.icons });
+            tab.find_bar.paint(spec, Painter { text, scene, palette, icons: &self.look.icons });
         }
     }
 
@@ -277,7 +293,7 @@ impl Workbench {
                 self.data.recent_files.len(),
                 self.data.recent_files.last().cloned(),
                 index,
-                (self.theme_generation, self.icons.file_set(), self.icons.look()),
+                (self.theming.generation, self.look.icons.file_set(), self.look.icons.look()),
             )
         });
         if self.home.files.as_ref().map(|(made, _)| made) != key.as_ref() {
@@ -296,11 +312,11 @@ impl Workbench {
             }
             None => ui_workbench::HomeContent::Projects,
         };
-        self.home.picker.focused = self.focus == Focus::Editor;
+        self.home.picker.focused = self.focus.owner == Focus::Editor;
         self.home.picker.paint_home(
-            (self.editor_area, self.scale),
+            (self.editor_frame.area, self.scale),
             (content, current.as_ref(), &self.home.recent),
-            Painter { text, scene, palette: &self.palette, icons: &self.icons },
+            Painter { text, scene, palette: &self.palette, icons: &self.look.icons },
         );
     }
 
@@ -314,10 +330,10 @@ impl Workbench {
             PathResults::default()
         };
         let root = self.project.as_ref()?.root_path().to_path_buf();
-        let theme = self.theme_generation;
-        let (support, icons, palette) = (&self.support, &self.icons, &self.palette);
+        let theme = self.theming.generation;
+        let (support, icons, palette) = (&self.support, &self.look.icons, &self.palette);
         let disk = &*self.ports.disk;
-        let file_icons = &mut self.file_icons;
+        let file_icons = &mut self.look.file_icons;
         let mut entry = |path: PathBuf| {
             let name =
                 path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();

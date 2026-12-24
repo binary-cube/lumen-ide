@@ -137,17 +137,17 @@ pub(crate) fn bundles(php: &str) -> Vec<String> {
 
 /// How it went: how many bundles were read, or why none was.
 fn read_all(root: &Path, php: &Path) -> Result<usize, String> {
-    if !crate::disk::is_file(&root.join(CONSOLE)) {
+    if !crate::OUTSIDE.is_file(&root.join(CONSOLE)) {
         return Err(t("symfony.no_console"));
     }
-    let declared = crate::disk::read_text(&root.join(BUNDLES))?;
+    let declared = crate::OUTSIDE.read_text(&root.join(BUNDLES)).map_err(|why| why.to_string())?;
     let each = bundles(&declared).into_iter().map(|bundle| {
         let args = [CONSOLE, "config:dump-reference", &bundle, "--format=yaml", "--env=dev", "-n"];
         args.map(str::to_owned).to_vec()
     });
     let run = crate::disk::Console { root, php, timeout: TIMEOUT };
     let (all, read) = run.each(each.collect())?;
-    crate::disk::write(&file_of(root), &all)?;
+    crate::OUTSIDE.write(&file_of(root), &all).map_err(|why| why.to_string())?;
     Ok(read)
 }
 
@@ -162,7 +162,7 @@ impl CommandHandler for ReadReference {
 
     fn run(&self, host: &mut dyn WorkbenchHost) -> bool {
         let Some(root) = host.project_root() else { return false };
-        let Some(php) = crate::disk::php(USUAL_PHP) else {
+        let Some(php) = crate::OUTSIDE.php(USUAL_PHP) else {
             host.notify(Notification::error(t("symfony.no_php")));
             return false;
         };

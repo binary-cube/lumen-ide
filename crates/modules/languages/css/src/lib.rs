@@ -54,6 +54,7 @@ impl Module for CssModule {
         ctx.contribute(languages::LanguageRank { id: "css", rank: 70 });
         ctx.contribute(
             LanguageDescriptor::new("css", "CSS")
+                .import_extensions(6, &["css"])
                 .icon_sample(2, "style.css")
                 .word_chars("-")
                 .extensions(&["css"])

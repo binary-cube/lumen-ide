@@ -121,7 +121,7 @@ impl SecretStore for SourceVaults {
     /// The vault's file and its key go (nothing of it is left).
     fn remove(&self, id: &str) -> Result<(), String> {
         let vault = self.vault(id);
-        database_explorer_infra::remove(&vault.file).map_err(|e| e.to_string())?;
+        crate::OUTSIDE.remove(&vault.file).map_err(|e| e.to_string())?;
         self.keys.remove(&vault.key_name)
     }
 }

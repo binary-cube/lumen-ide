@@ -61,8 +61,8 @@ fn an_interface_lists_what_implements_it_down_the_chain() {
     assert_eq!(names, ["Circle", "Square", "Big"]);
     // Several: listed beside the cursor; the one chosen opens.
     assert!(wb.go_to_related(&mut text, Related::Implementations));
-    assert!(wb.choice_menu.is_open());
-    assert!(matches!(&wb.choice_purpose, ChoicePurpose::Navigate(rows) if rows.len() == 3));
+    assert!(wb.menus.choice.is_open());
+    assert!(matches!(&wb.menus.purpose, ChoicePurpose::Navigate(rows) if rows.len() == 3));
     wb.choice_picked(1);
     wb.paint(&mut text, &mut Scene::default());
     assert_eq!(active_file(&wb), "Square.php");
@@ -115,7 +115,7 @@ fn the_hierarchy_lists_up_and_down_with_the_diagram_last() {
         h.rows().into_iter().map(|(s, d, p)| (s, d, p.name.as_str())).collect();
     assert_eq!(rows, [(-1, 1, "Shape"), (0, 0, "Square"), (1, 1, "Big")]);
     assert!(wb.go_to_related(&mut text, Related::Hierarchy));
-    let ChoicePurpose::Navigate(targets) = &wb.choice_purpose else { panic!("a navigation list") };
+    let ChoicePurpose::Navigate(targets) = &wb.menus.purpose else { panic!("a navigation list") };
     assert_eq!(targets.len(), 4, "three types and Show Diagram");
     assert_eq!(
         targets[3],

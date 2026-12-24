@@ -288,7 +288,7 @@ struct Programs;
 
 impl workbench_model::ResourceReporter for Programs {
     fn report(&self) -> Vec<workbench_model::ResourceUse> {
-        let pids = runner::RUNNING.pids();
+        let pids = runner::LOCAL.running().pids();
         // None running: nothing to show.
         if pids.is_empty() {
             return Vec::new();
@@ -314,7 +314,7 @@ impl workbench_model::ResourceReporter for Programs {
     /// A program stopped by its run (`process::Running::stop`: it and what it started).
     fn act(&self, _part: &PartRef, action: &str, target: ActionTarget) -> ActOutcome {
         match (action, target) {
-            (STOP_PROGRAM, ActionTarget::Process(pid)) if runner::RUNNING.stop(pid) => {
+            (STOP_PROGRAM, ActionTarget::Process(pid)) if runner::LOCAL.running().stop(pid) => {
                 ActOutcome::Done
             }
             _ => ActOutcome::Unsupported,

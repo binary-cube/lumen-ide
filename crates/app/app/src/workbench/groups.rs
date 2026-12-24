@@ -1,6 +1,8 @@
 //! The editor groups (split): layout, mirrors, moving tabs between groups.
 
 use super::*;
+use ui_workbench::ds::space;
+use ui_workbench::ds::type_scale;
 
 /// The share of its group's height a view opened below the editor takes (its form and its
 /// list need more room than the code above).
@@ -52,7 +54,8 @@ impl Workbench {
         // Never past its area (none under a bottom window taking all of it).
         let tabs_h =
             if self.tabs.is_empty() { 0.0 } else { TabBar::height(s).min(rect.size.height) };
-        self.tab_bar
+        self.tab_strip
+            .bar
             .set_bounds(Rect::new((rect.min_x(), rect.min_y()), (rect.size.width, tabs_h)), s);
         // The breadcrumb below the tabs, then a small gap: the current line doesn't touch the bar.
         let crumbs_h = if self.tabs.is_empty() {
@@ -60,18 +63,18 @@ impl Workbench {
         } else {
             Breadcrumbs::height(s).min(rect.size.height - tabs_h)
         };
-        self.breadcrumbs.set_bounds(
+        self.crumbs.bar.set_bounds(
             Rect::new((rect.min_x(), rect.min_y() + tabs_h), (rect.size.width, crumbs_h)),
             s,
         );
         let gap = if self.tabs.is_empty() { 0.0 } else { (EDITOR_GAP * s).round() };
         let top = tabs_h + crumbs_h + gap;
-        self.editor_area = Rect::new(
+        self.editor_frame.area = Rect::new(
             (rect.min_x(), rect.min_y() + top),
             (rect.size.width, (rect.size.height - top).max(0.0)),
         );
         for tab in &mut self.tabs {
-            tab.sync_bounds(self.editor_area, s);
+            tab.sync_bounds(self.editor_frame.area, s);
         }
     }
 
@@ -81,11 +84,11 @@ impl Workbench {
         let slot = &mut self.editors.groups[g];
         std::mem::swap(&mut self.tabs, &mut slot.tabs);
         std::mem::swap(&mut self.active, &mut slot.active);
-        std::mem::swap(&mut self.tab_bar, &mut slot.tab_bar);
-        std::mem::swap(&mut self.breadcrumbs, &mut slot.breadcrumbs);
-        std::mem::swap(&mut self.crumbs, &mut slot.crumbs);
-        std::mem::swap(&mut self.editor_area, &mut slot.editor_area);
-        std::mem::swap(&mut self.swatches, &mut slot.swatches);
+        std::mem::swap(&mut self.tab_strip.bar, &mut slot.tab_bar);
+        std::mem::swap(&mut self.crumbs.bar, &mut slot.breadcrumbs);
+        std::mem::swap(&mut self.crumbs.laid, &mut slot.crumbs);
+        std::mem::swap(&mut self.editor_frame.area, &mut slot.editor_area);
+        std::mem::swap(&mut self.memos.swatches, &mut slot.swatches);
     }
 
     /// Makes group `g` current (a click in it). `true` if it changed.
@@ -93,9 +96,9 @@ impl Workbench {
         if g == self.editors.current || g >= self.editors.groups.len() {
             return false;
         }
-        self.link = None;
-        self.error_tip = None;
-        self.completion.close();
+        self.links.shown = None;
+        self.tips.error = None;
+        self.completion.popup.close();
         self.swap_group(self.editors.current);
         self.swap_group(g);
         self.editors.current = g;
@@ -222,7 +225,7 @@ impl Workbench {
         let path = dir.join(format!("{title}.{}", diff::COMPARE_VIEW));
         let view = self.editors.current;
         // Where the comparison shown before is, else the group above (or left of) the view.
-        let shown_in = self.beside_compare.as_ref().and_then(|old| {
+        let shown_in = self.file_work.beside_compare.as_ref().and_then(|old| {
             (0..self.editors.groups.len()).filter(|&g| g != view).find(|&g| {
                 self.editors.groups[g].tabs.iter().any(|t| t.doc.path() == Some(old.as_path()))
             })
@@ -251,13 +254,13 @@ impl Workbench {
         self.focus_group(target);
         let opened = workbench_model::ViewHost::compare(self, input, title);
         // The one shown before goes (after the new one is in: the group isn't left empty).
-        if let Some(old) = self.beside_compare.take().filter(|old| *old != path)
+        if let Some(old) = self.file_work.beside_compare.take().filter(|old| *old != path)
             && let Some(i) = self.tabs.iter().position(|t| t.doc.path() == Some(old.as_path()))
         {
             self.close_tab(i);
         }
         if opened {
-            self.beside_compare = Some(path);
+            self.file_work.beside_compare = Some(path);
         }
         self.focus_group(view);
         self.move_focus(Focus::Editor);
@@ -354,7 +357,7 @@ impl Workbench {
                 let duplicate = tab.doc.path().is_some()
                     && self.tabs.iter().any(|t| t.doc.path() == tab.doc.path());
                 if duplicate {
-                    if let Some(worker) = &self.worker {
+                    if let Some(worker) = &self.syntax_work.worker {
                         worker.forget(tab.doc.id());
                     }
                 } else {
@@ -379,7 +382,7 @@ impl Workbench {
         let groups = self.editors.groups.len();
         for g in 0..groups {
             let (bar, count) = if g == self.editors.current {
-                (&self.tab_bar, self.tabs.len())
+                (&self.tab_strip.bar, self.tabs.len())
             } else {
                 (&self.editors.groups[g].tab_bar, self.editors.groups[g].tabs.len())
             };
@@ -425,7 +428,7 @@ impl Workbench {
         match existing {
             // The same file was already there (a synced copy): that one stays.
             Some(i) => {
-                if let Some(worker) = &self.worker {
+                if let Some(worker) = &self.syntax_work.worker {
                     worker.forget(tab.doc.id());
                 }
                 self.activate(i);
@@ -478,20 +481,20 @@ impl Workbench {
         let ctx = ui_workbench::ds::Ctx::new(&self.palette, self.scale);
         let p = &self.palette;
         let layer = scene.push_layer(None);
-        let font = ctx.ui_font(-0.5);
+        let font = ctx.ui_font(type_scale::FIELD);
         let shaped = text.shape_line(title, &font);
         let icon = ctx.px(15.0);
         let h = ctx.px(32.0);
-        let w = ctx.px(14.0) + icon + ctx.px(8.0) + shaped.width + ctx.px(14.0);
-        let r = Rect::new((at.x + ctx.px(10.0), at.y + ctx.px(8.0)), (w, h));
+        let w = ctx.px(14.0) + icon + ctx.px(space::SM) + shaped.width + ctx.px(14.0);
+        let r = Rect::new((at.x + ctx.px(10.0), at.y + ctx.px(space::SM)), (w, h));
         ui_workbench::ds::surface((layer, &ctx), r, (ui_workbench::ds::Elevation::Medium, 9.0));
         let mut x = r.min_x() + ctx.px(14.0);
         if let Some((id, color)) = icon_of {
             draw_icon(
-                (layer, &self.icons),
+                (layer, &self.look.icons),
                 (id, Rect::new((x, r.min_y() + (h - icon) / 2.0), (icon, icon)), color),
             );
-            x += icon + ctx.px(8.0);
+            x += icon + ctx.px(space::SM);
         }
         draw_text(
             layer,
@@ -527,7 +530,7 @@ impl Workbench {
     /// The snapshot's: where the current group's text is drawn (the measurements' drag).
     #[cfg(feature = "snapshot")]
     pub fn editor_rect(&self) -> Rect {
-        self.editor_area
+        self.editor_frame.area
     }
 
     /// The snapshot's measurements: the window's work on its workers as the app does it (a
@@ -536,10 +539,10 @@ impl Workbench {
     #[cfg(feature = "snapshot")]
     pub fn work_on_workers(&mut self) {
         let wake: Arc<dyn Fn() + Send + Sync> = Arc::new(|| {});
-        self.waker = Some(Waker(Arc::clone(&wake)));
-        if self.worker.is_none() {
+        self.from_app.waker = Some(Waker(Arc::clone(&wake)));
+        if self.syntax_work.worker.is_none() {
             match SyntaxWorker::spawn(Arc::clone(&self.support.syntax), wake) {
-                Ok(worker) => self.worker = Some(worker),
+                Ok(worker) => self.syntax_work.worker = Some(worker),
                 Err(e) => tracing::error!(error = %e, "the parsing thread didn't start"),
             }
         }

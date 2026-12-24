@@ -14,7 +14,8 @@ mod look;
 mod palette;
 mod texts;
 mod tiles;
-mod view;
+mod views;
+use views::view;
 
 use std::path::Path;
 use std::sync::Arc;

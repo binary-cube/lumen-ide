@@ -1,6 +1,7 @@
 //! Controls that are on or off: the switch, the checkbox, the radio and the radio card.
 
 use super::*;
+use crate::ds::type_scale;
 
 /// A toggle (on / off), vertically centered on `mid`. Returns its area.
 pub fn switch(
@@ -99,8 +100,7 @@ pub fn checkbox(
     (x, mid): (f32, f32),
     (state, enabled): (Check, bool),
 ) -> Rect {
-    let Pen { layer, text, icons, ds: ctx } = pen.lend();
-    Checkbox::new(state).enabled(enabled).paint(&mut Pen { layer, text, icons, ds: ctx }, (x, mid))
+    Checkbox::new(state).enabled(enabled).paint(pen, (x, mid))
 }
 
 /// A checkbox's side by default (logical pixels) and its ✓'s font at that side (relative to
@@ -148,7 +148,7 @@ impl Checkbox {
 
     /// Drawn from `x`, centered on `mid`. Returns its area.
     pub fn paint(&self, pen: &mut Pen<'_, '_>, (x, mid): (f32, f32)) -> Rect {
-        let Pen { layer, text, ds: ctx, .. } = pen.lend();
+        let ctx = pen.ds;
         let size = ctx.px(self.size);
         // Its corners and marks scale with it; at the usual side, the usual ones.
         let k = self.size / CHECKBOX;
@@ -165,28 +165,30 @@ impl Checkbox {
         if self.state == Check::Off {
             let border =
                 if self.hovered && self.enabled { CHECKBOX_BORDER_HOVER } else { CHECKBOX_BORDER };
-            layer.quad(Quad::filled(r, Rgba::TRANSPARENT).rounded(px(CHECKBOX_RADIUS)).bordered(
-                ctx.line().max(1.0),
-                ctx.fade(ctx.palette.text_muted.with_alpha(border)),
-            ));
+            pen.layer.quad(
+                Quad::filled(r, Rgba::TRANSPARENT).rounded(px(CHECKBOX_RADIUS)).bordered(
+                    ctx.line().max(1.0),
+                    ctx.fade(ctx.palette.text_muted.with_alpha(border)),
+                ),
+            );
             return r;
         }
         let fill = if self.enabled { ctx.palette.accent } else { ctx.palette.text_muted };
-        layer.quad(Quad::filled(r, ctx.fade(fill)).rounded(px(CHECKBOX_RADIUS)));
+        pen.layer.quad(Quad::filled(r, ctx.fade(fill)).rounded(px(CHECKBOX_RADIUS)));
         if self.state == Check::Mixed {
             let bar = Rect::new(
                 (r.min_x() + px(4.0), (mid - px(1.0)).round()),
                 (size - px(8.0), px(2.0)),
             );
-            layer.quad(Quad::filled(bar, ctx.fade(Rgba::WHITE)).rounded(px(1.0)));
+            pen.layer.quad(Quad::filled(bar, ctx.fade(Rgba::WHITE)).rounded(px(1.0)));
             return r;
         }
         let font = ctx.ui_font(CHECKBOX_TICK_FONT);
         let font = if k == 1.0 { font } else { Font::new(font.family, (font.size * k).round()) };
         let font = font.with_weight(Font::BOLD);
-        let tick = text.shape_line("✓", &font);
+        let tick = pen.text.shape_line("✓", &font);
         draw_text(
-            layer,
+            pen.layer,
             (
                 &tick,
                 (
@@ -301,7 +303,7 @@ const RADIO_CARD_PAD: f32 = 16.0;
 /// A choice as a card: a radio, a title and a line under it (`rect`); the chosen one
 /// ringed in the accent on a light tint.
 pub fn radio_card(pen: &mut Pen<'_, '_>, spec: RadioCardSpec<'_>) {
-    let Pen { layer, text, ds: ctx, .. } = pen.lend();
+    let ctx = pen.ds;
     let RadioCardSpec { rect, title, detail, selected, hovered } = spec;
     let p = ctx.palette;
     let (fill, border) = if selected {
@@ -311,27 +313,34 @@ pub fn radio_card(pen: &mut Pen<'_, '_>, spec: RadioCardSpec<'_>) {
     } else {
         (Rgba::TRANSPARENT, p.border)
     };
-    layer.quad(
+    pen.layer.quad(
         Quad::filled(rect, ctx.fade(fill))
             .rounded(ctx.px(radius::LG))
             .bordered(if selected { ctx.px(1.5) } else { ctx.line() }, ctx.fade(border)),
     );
     let pad = ctx.px(RADIO_CARD_PAD);
-    let font = ctx.ui_font(0.0).with_weight(Font::SEMIBOLD);
-    let small = ctx.ui_font(-1.0);
+    let font = ctx.ui_font(type_scale::BODY).with_weight(Font::SEMIBOLD);
+    let small = ctx.ui_font(type_scale::SECONDARY);
     let d = ctx.px(RADIO);
     let top = rect.min_y() + pad;
-    let radio =
-        Radio::new(selected).paint(layer, ctx, Point::new(rect.min_x() + pad, top + ctx.px(1.0)));
+    let radio = Radio::new(selected).paint(
+        pen.layer,
+        ctx,
+        Point::new(rect.min_x() + pad, top + ctx.px(1.0)),
+    );
     let tx = radio.max_x() + ctx.px(12.0);
     let room = (rect.max_x() - pad - tx).max(0.0);
     let baseline = optical_baseline(top, d + ctx.px(2.0), &font);
-    draw_ellipsized((layer, text), (title, &font, ctx.fade(p.text)), ((tx, baseline), room));
+    draw_ellipsized(
+        (pen.layer, pen.text),
+        (title, &font, ctx.fade(p.text)),
+        ((tx, baseline), room),
+    );
     // The line under it, wrapped on two lines at most.
     let mut y = top + d + ctx.px(8.0);
-    for l in wrap(text, (detail, &small), (room, 2)) {
-        let shaped = text.shape_line(&l, &small);
-        draw_text(layer, (&shaped, (tx, y + small.size), ctx.fade(p.text_muted)));
+    for l in wrap(pen.text, (detail, &small), (room, 2)) {
+        let shaped = pen.text.shape_line(&l, &small);
+        draw_text(pen.layer, (&shaped, (tx, y + small.size), ctx.fade(p.text_muted)));
         y += small.size * 1.45;
     }
 }

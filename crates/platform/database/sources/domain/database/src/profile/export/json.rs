@@ -230,21 +230,7 @@ pub(super) fn node_json(n: &ProfileNode) -> Json {
             .s("alias", o.alias.as_deref())
             .done()
     });
-    let conditions = n
-        .conditions
-        .iter()
-        .map(|c| {
-            let label = match &c.kind {
-                crate::profile::node::CondKind::Other(l) if !l.is_empty() => Some(l.as_str()),
-                _ => None,
-            };
-            Obj::default()
-                .put("kind", Json::Str(c.kind.id().to_owned()))
-                .s("label", label)
-                .put("text", Json::Str(c.text.clone()))
-                .done()
-        })
-        .collect();
+    let conditions = conditions_json(n);
     let e = &n.estimates;
     let estimates = Obj::default()
         .f("startup_cost", e.startup_cost)
@@ -252,21 +238,7 @@ pub(super) fn node_json(n: &ProfileNode) -> Json {
         .f("rows", e.rows)
         .f("width", e.width)
         .done();
-    let a = &n.actuals;
-    let actuals = Obj::default()
-        .f("rows", a.rows)
-        .f("loops", a.loops)
-        .f("startup_ms", a.startup_ms)
-        .f("total_ms", a.total_ms)
-        .b("never_executed", a.never_executed)
-        .f("rows_removed_by_filter", a.rows_removed_by_filter)
-        .f("rows_removed_by_join_filter", a.rows_removed_by_join_filter)
-        .f("rows_removed_by_recheck", a.rows_removed_by_recheck)
-        .f("heap_fetches", a.heap_fetches)
-        .f("index_searches", a.index_searches)
-        .f("exact_blocks", a.exact_blocks)
-        .f("lossy_blocks", a.lossy_blocks)
-        .done();
+    let actuals = actuals_json(&n.actuals);
     let memory = n.memory.as_ref().map(memory_json);
     let spill = n.spill.map(|s| {
         Obj::default()
@@ -302,6 +274,70 @@ pub(super) fn node_json(n: &ProfileNode) -> Json {
         .o("wal", n.wal.map(|w| wal_json(&w)))
         .o("flags", Some(flags))
         .list("extra", n.extra.iter().map(extra_json).collect())
+        .done()
+}
+
+/// A step's conditions: each its kind, its label (a kind of its own), its text.
+fn conditions_json(n: &ProfileNode) -> Vec<Json> {
+    n.conditions
+        .iter()
+        .map(|c| {
+            let label = match &c.kind {
+                crate::profile::node::CondKind::Other(l) if !l.is_empty() => Some(l.as_str()),
+                _ => None,
+            };
+            Obj::default()
+                .put("kind", Json::Str(c.kind.id().to_owned()))
+                .s("label", label)
+                .put("text", Json::Str(c.text.clone()))
+                .done()
+        })
+        .collect()
+}
+
+/// What a step did: its rows, loops, times, what its filters removed, its heap's work.
+fn actuals_json(a: &crate::profile::node::Actuals) -> Json {
+    Obj::default()
+        .f("rows", a.rows)
+        .f("loops", a.loops)
+        .f("startup_ms", a.startup_ms)
+        .f("total_ms", a.total_ms)
+        .b("never_executed", a.never_executed)
+        .f("rows_removed_by_filter", a.rows_removed_by_filter)
+        .f("rows_removed_by_join_filter", a.rows_removed_by_join_filter)
+        .f("rows_removed_by_recheck", a.rows_removed_by_recheck)
+        .f("heap_fetches", a.heap_fetches)
+        .f("index_searches", a.index_searches)
+        .f("exact_blocks", a.exact_blocks)
+        .f("lossy_blocks", a.lossy_blocks)
+        .done()
+}
+
+/// What the JIT did: its functions, each phase's time.
+fn jit_json(j: crate::profile::statement::Jit) -> Json {
+    Obj::default()
+        .u("functions", j.functions)
+        .f("generation_ms", j.generation_ms)
+        .f("inlining_ms", j.inlining_ms)
+        .f("optimization_ms", j.optimization_ms)
+        .f("emission_ms", j.emission_ms)
+        .f("deform_ms", j.deform_ms)
+        .f("total_ms", j.total_ms)
+        .done()
+}
+
+/// The statement's history (a server's statistics): its calls, times, rows, I/O.
+fn history_json(h: crate::profile::statement::StatementStats) -> Json {
+    Obj::default()
+        .u("calls", h.calls)
+        .f("mean_ms", h.mean_ms)
+        .f("stddev_ms", h.stddev_ms)
+        .f("min_ms", h.min_ms)
+        .f("max_ms", h.max_ms)
+        .u("rows", h.rows)
+        .f("hit_ratio", h.hit_ratio)
+        .u("temp_blocks", h.temp_blocks)
+        .u("wal_bytes", h.wal_bytes)
         .done()
 }
 
@@ -420,17 +456,7 @@ pub(super) fn value_json(v: &ExtraValue) -> Json {
 }
 
 pub(super) fn statement_json(s: &StatementProfile) -> Json {
-    let jit = s.jit.map(|j| {
-        Obj::default()
-            .u("functions", j.functions)
-            .f("generation_ms", j.generation_ms)
-            .f("inlining_ms", j.inlining_ms)
-            .f("optimization_ms", j.optimization_ms)
-            .f("emission_ms", j.emission_ms)
-            .f("deform_ms", j.deform_ms)
-            .f("total_ms", j.total_ms)
-            .done()
-    });
+    let jit = s.jit.map(jit_json);
     let triggers = s
         .triggers
         .iter()
@@ -460,19 +486,7 @@ pub(super) fn statement_json(s: &StatementProfile) -> Json {
         }
         o.done()
     });
-    let history = s.history.map(|h| {
-        Obj::default()
-            .u("calls", h.calls)
-            .f("mean_ms", h.mean_ms)
-            .f("stddev_ms", h.stddev_ms)
-            .f("min_ms", h.min_ms)
-            .f("max_ms", h.max_ms)
-            .u("rows", h.rows)
-            .f("hit_ratio", h.hit_ratio)
-            .u("temp_blocks", h.temp_blocks)
-            .u("wal_bytes", h.wal_bytes)
-            .done()
-    });
+    let history = s.history.map(history_json);
     let waits = s
         .waits
         .iter()

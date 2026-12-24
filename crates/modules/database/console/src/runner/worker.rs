@@ -246,40 +246,72 @@ impl Inner {
         Some(parts.join("."))
     }
 
+    /// A statement that failed, logged: its error at its place in the user's text (the values
+    /// written in taken back out), a link there when the console is a file's, and its
+    /// diagnosis (not for a detached run). Gives what's said of it.
+    pub(super) fn log_failure(
+        &self,
+        e: &DbError,
+        (document, statement): (&str, &PlannedStatement),
+        detached: bool,
+    ) -> String {
+        let place = error_place(e, document, statement);
+        let why = error_text(e, place);
+        let mut line = self.line(LogKind::Error, why.clone());
+        let file = self.state().context.file.clone().filter(|_| !detached);
+        if let Some(file) = file {
+            let at = place.unwrap_or_else(|| TextPosition::of(document, statement.range.start));
+            line = line.with_link(ViewerAction::Open(
+                workbench_model::FileOpening::of(file).at(at.line as u32, Some(at.column as u32)),
+            ));
+        }
+        self.log.push(line);
+        if !detached {
+            self.diagnose((e, place), (document, statement));
+        }
+        why
+    }
+
+    /// Manual transactions: the first statement that writes opens the transaction. A failure
+    /// to open it is logged, its statement marked; what's said of it comes back.
+    fn begin_if_manual(
+        &self,
+        request: &RunRequest,
+        (statement, session): (&PlannedStatement, &mut dyn database::Session),
+    ) -> Result<(), String> {
+        if request.settings.tx != TxMode::Manual
+            || !statement.writes()
+            || matches!(statement.kind, StatementKind::Transaction(_))
+            || session.in_transaction()
+        {
+            return Ok(());
+        }
+        let options = TxOptions { isolation: request.settings.isolation, read_only: false };
+        session.begin(&options).map_err(|e| {
+            let why = message(&e);
+            self.log.push(self.line(LogKind::Error, why.clone()));
+            self.mark_unless(request, statement, MarkState::Failed);
+            why
+        })
+    }
+
+    /// The run's progress: the statement `i` is running.
+    fn running_at(&self, i: usize) {
+        if let Some(running) = &mut self.state().snapshot.running {
+            running.index = i;
+        }
+    }
+
     pub(super) fn run(self: &Arc<Self>, request: &RunRequest) {
         let total = request.statements.len();
         let cancel = self.cancel.locked().clone();
         let started = self.runtime.now();
         let flavor = request.settings.flavor;
-        let mut last = LastRun {
-            ok: true,
-            done: 0,
-            total,
-            rows: None,
-            truncated: false,
-            affected: None,
-            elapsed: Duration::ZERO,
-            error: None,
-            cancelled: false,
-            plan_steps: None,
-        };
+        let mut last = LastRun::starting(total);
         let mut session = match self.session(&request.connector, &request.source_name) {
             Ok(session) => session,
             Err(e) => {
-                let why = message(&e);
-                self.log.push(self.line(LogKind::Error, why.clone()));
-                if let Some(first) = request.statements.first()
-                    && !request.detached
-                {
-                    self.mark(first, MarkState::Failed);
-                }
-                last.ok = false;
-                last.error = Some(why);
-                let mut state = self.state();
-                state.snapshot.last = Some(last);
-                state.reveal = Some(None);
-                drop(state);
-                self.done();
+                self.session_failed(request, (&e, last));
                 return;
             }
         };
@@ -295,12 +327,7 @@ impl Inner {
                 last.cancelled = true;
                 break;
             }
-            {
-                let mut state = self.state();
-                if let Some(running) = &mut state.snapshot.running {
-                    running.index = i;
-                }
-            }
+            self.running_at(i);
             if !request.detached {
                 self.mark(statement, MarkState::Running);
             }
@@ -312,204 +339,59 @@ impl Inner {
             self.log.push(
                 self.line(LogKind::Statement, masked.clone()).with_prefix(prefix).as_code("sql"),
             );
-            // Manual: the first statement that writes opens the transaction.
-            if request.settings.tx == TxMode::Manual
-                && statement.writes()
-                && !matches!(statement.kind, StatementKind::Transaction(_))
-                && !session.in_transaction()
-            {
-                let options = TxOptions { isolation: request.settings.isolation, read_only: false };
-                if let Err(e) = session.begin(&options) {
-                    let why = message(&e);
-                    self.log.push(self.line(LogKind::Error, why.clone()));
-                    self.mark_unless(request, statement, MarkState::Failed);
-                    last.ok = false;
-                    last.error = Some(why);
-                    break;
-                }
+            if let Err(why) = self.begin_if_manual(request, (statement, session.as_mut())) {
+                last.ok = false;
+                last.error = Some(why);
+                break;
             }
-            // Whatever a cursor kept is read by running its query again from now.
-            self.results().cursors_closed();
-            let at = self.runtime.now();
-            let tokens = sql::lex(sent, flavor);
-            let mut sink =
-                Collecting::new(self, Destination::New, (&masked, statement.range.clone()));
-            sink.title = self.title_of(sent, flavor);
-            sink.rerunnable = sql::rerunnable(sent, &tokens, flavor);
-            sink.shape = Some(sql::query_shape(sent, &tokens, flavor));
-            let options = RunOptions {
-                fetch_limit: request.settings.fetch_limit,
-                keep_cursor: cursors && keeps == Some(i),
-            };
-            let result = session.run((sent, &options), (&mut sink, &cancel));
-            // The transaction followed: what ran, then the engine's word.
-            {
-                let ok = result.is_ok();
-                let (tx, index) = {
-                    let mut state = self.state();
-                    let index = state.executed;
-                    state.executed += 1;
-                    let tx = state.snapshot.tx.on_statement(
-                        index,
-                        (statement.kind, ok),
-                        (request.settings.tx, session.dialect().map_or(flavor, |d| d.flavor())),
-                    );
-                    (tx, index)
-                };
-                let tx = tx.follow(index, session.in_transaction());
-                self.set_tx(tx);
-                if tx.is_open() && statement.writes() && ok {
-                    let mut state = self.state();
-                    state.tx_statements.push(masked.clone());
-                    let excess = state.tx_statements.len().saturating_sub(HISTORY);
-                    state.tx_statements.drain(..excess);
-                }
-            }
-            let end = self.runtime.now();
-            let total_time = end.saturating_duration_since(at);
-            let execution = sink.first.map_or(total_time, |f| f.saturating_duration_since(at));
-            let fetching = total_time.saturating_sub(execution);
-            sink.flush();
-            let (sets, rerunnable) = (std::mem::take(&mut sink.sets), sink.rerunnable);
-            drop(sink);
+            let keep_cursor = cursors && keeps == Some(i);
+            let Executed { result, sets, rerunnable, tokens, times } = self.execute(
+                request,
+                (statement, &masked),
+                (session.as_mut(), &cancel, keep_cursor),
+            );
+            let (execution, fetching, total_time) = times;
             self.remember((statement, &result), (!sets.is_empty(), total_time), (&cancel, flavor));
             match result {
                 Ok(outcome) => {
-                    for notice in &outcome.notices {
-                        let text = match &notice.detail {
-                            Some(detail) => {
-                                format!("{}: {} ({detail})", notice.severity, notice.message)
-                            }
-                            None => format!("{}: {}", notice.severity, notice.message),
-                        };
-                        self.log.push(self.line(LogKind::Notice, text));
-                    }
-                    let cancelled = outcome.stopped && cancel.is_cancelled();
-                    self.finish_sets(&sets, (execution, fetching), |last_set| {
-                        if !last_set {
-                            More::None
-                        } else if let Some(token) = outcome.more.clone() {
-                            More::Cursor(token)
-                        } else if outcome.truncated {
-                            if rerunnable { More::Rerun } else { More::Lost }
-                        } else {
-                            More::None
-                        }
-                    });
-                    if let Some(id) = sets.last() {
-                        shown = Some(*id);
-                    }
-                    self.mark_unless(
+                    let ran = Ran {
                         request,
-                        statement,
-                        if cancelled { MarkState::Failed } else { MarkState::Done },
-                    );
-                    last.done = i + 1;
-                    last.affected = outcome.affected;
-                    last.truncated = outcome.truncated;
-                    last.rows = (!sets.is_empty()).then_some(outcome.rows);
-                    if statement.kind.touches_schema() {
-                        ddl += 1;
-                        // What it made (a temporary table the schema's own connection won't
-                        // see): never an unknown table in this console.
-                        let made = sql::created_tables(
-                            &statement.text,
-                            &sql::lex(&statement.text, flavor),
-                            flavor,
-                        );
-                        if !made.is_empty() {
-                            let mut state = self.state();
-                            for t in made {
-                                if !state.created.contains(&t) {
-                                    state.created.push(t);
-                                }
-                            }
-                        }
-                    }
-                    if statement
-                        .text
-                        .trim_start()
-                        .get(..6)
-                        .is_some_and(|w| w.eq_ignore_ascii_case("ATTACH"))
-                    {
-                        self.state().attached = true;
-                    }
-                    let text = if cancelled {
-                        last.cancelled = true;
-                        i18n::t("console.cancelled")
-                    } else if !sets.is_empty() {
-                        i18n::tr!(
-                            "console.rows_retrieved",
-                            count = outcome.rows,
-                            from = 1,
-                            total = millis(total_time),
-                            exec = millis(execution),
-                            fetch = millis(fetching)
-                        )
-                    } else if let Some(n) = outcome.affected {
-                        i18n::tr!("console.rows_affected", count = n, total = millis(total_time))
-                    } else {
-                        i18n::tr!("console.completed", total = millis(total_time))
+                        statement: (i, statement, sent, &tokens),
+                        sets: (&sets, rerunnable, (execution, fetching, total_time)),
+                        session: session.as_ref(),
+                        cancel: &cancel,
+                        flavor,
+                        last: &mut last,
+                        counts: (&mut ddl, &mut shown),
                     };
-                    self.log.push(self.line(LogKind::Result, text));
-                    if outcome.truncated
-                        && sets.last().is_some()
-                        && !rerunnable
-                        && outcome.more.is_none()
-                    {
-                        self.log.push(self.line(LogKind::Warning, i18n::t("console.rows_left")));
-                    }
-                    if statement.writes() && !cancelled {
-                        self.changed_tables((sent, &tokens), flavor, session.as_ref());
-                    }
-                    if cancelled {
+                    if self.statement_ran(&outcome, ran) {
                         break;
                     }
                 }
-                Err(DbError::Cancelled) => {
-                    self.finish_sets(&sets, (execution, fetching), |_| More::None);
-                    self.mark_unless(request, statement, MarkState::Failed);
-                    self.log.push(self.line(LogKind::Warning, i18n::t("console.cancelled")));
-                    last.cancelled = true;
-                    break;
-                }
                 Err(e) => {
-                    self.finish_sets(&sets, (execution, fetching), |_| More::None);
-                    self.mark_unless(request, statement, MarkState::Failed);
-                    let place = error_place(&e, &request.document, statement);
-                    let why = error_text(&e, place);
-                    let mut line = self.line(LogKind::Error, why.clone());
-                    let file = self.state().context.file.clone().filter(|_| !request.detached);
-                    if let Some(file) = file {
-                        let at = place.unwrap_or_else(|| {
-                            TextPosition::of(&request.document, statement.range.start)
-                        });
-                        line = line.with_link(ViewerAction::Open(
-                            workbench_model::FileOpening::of(file)
-                                .at(at.line as u32, Some(at.column as u32)),
-                        ));
-                    }
-                    self.log.push(line);
-                    if !request.detached {
-                        self.diagnose((&e, place), (&request.document, statement));
-                    }
-                    last.ok = false;
-                    last.error = Some(why);
-                    last.done = i;
-                    if request.settings.stop_on_error || total == 1 {
+                    let failed = Failed { request, statement: (i, statement), sets: &sets };
+                    if self.statement_failed(&e, failed, ((execution, fetching), &mut last)) {
                         break;
                     }
                 }
             }
         }
         last.elapsed = self.runtime.now().saturating_duration_since(started);
+        self.run_ended((last, shown), (session, ddl));
+    }
+
+    /// The run ended: its last result kept (the Services window shows it — or the Output: an
+    /// error, nothing brought), its session put back, the schema's changes told.
+    fn run_ended(
+        self: &Arc<Self>,
+        (last, shown): (LastRun, Option<ServiceId>),
+        (session, ddl): (Box<dyn database::Session>, usize),
+    ) {
         let elapsed = last.elapsed;
         let ok = last.ok;
         {
             let mut state = self.state();
             state.snapshot.last = Some(last);
-            // The Services window shows the last result (or the Output: an error, nothing
-            // brought).
             state.reveal = Some(if ok { shown } else { None });
         }
         self.put_back(session);
@@ -783,3 +665,6 @@ impl Inner {
         }
     }
 }
+
+mod statement;
+use statement::{Executed, Failed, Ran};

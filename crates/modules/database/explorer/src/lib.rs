@@ -368,3 +368,6 @@ i18n::module_texts!();
 #[cfg(test)]
 #[path = "../tests/unit/lib.rs"]
 mod tests;
+
+/// What the module asks of the world outside it: the local system (the one place it's chosen).
+pub(crate) const OUTSIDE: &dyn database_explorer_domain::Outside = &database_explorer_infra::Local;

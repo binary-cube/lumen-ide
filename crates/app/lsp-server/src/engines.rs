@@ -54,6 +54,10 @@ impl Engines {
         for grammar in contributions.take::<Grammar>() {
             grammars.register(grammar);
         }
+        // The languages' other names (a heredoc's, a code block's), as their modules say.
+        for language in languages.languages() {
+            grammars.alias(&language.id, language.aliases);
+        }
         let mut syntax = SyntaxConfig::new(grammars);
         for provider in contributions.take::<Arc<dyn InjectionProvider>>() {
             syntax.add_provider(provider);

@@ -34,11 +34,11 @@ impl BrowserFinder for Counting {
 struct Nowhere;
 
 impl BrowserLauncher for Nowhere {
-    fn open(&self, _: &Browser, _: &std::path::Path) -> Result<(), String> {
+    fn open(&self, _: &Browser, _: &std::path::Path) -> Result<(), kernel::Failure> {
         Ok(())
     }
 
-    fn open_default(&self, _: &std::path::Path) -> Result<(), String> {
+    fn open_default(&self, _: &std::path::Path) -> Result<(), kernel::Failure> {
         Ok(())
     }
 }

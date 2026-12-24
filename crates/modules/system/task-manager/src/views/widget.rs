@@ -9,6 +9,7 @@
 
 use std::sync::Arc;
 use ui_components::ds::Pen;
+use ui_components::ds::space;
 
 use i18n::{t, tr};
 use text_layout::TextSystem;
@@ -193,7 +194,7 @@ impl WidgetView for Resources {
         }
         let ds = p.ds;
         let w = self.card_width(ds, p.rect.size.width);
-        self.update_plots((w - ds.px(24.0)).max(1.0) as usize);
+        self.update_plots((w - ds.px(space::XL)).max(1.0) as usize);
         let mut x = p.rect.min_x();
         for card in &self.cards {
             let rect = kernel::Rect::new((x, p.rect.min_y()), (w, p.rect.size.height));

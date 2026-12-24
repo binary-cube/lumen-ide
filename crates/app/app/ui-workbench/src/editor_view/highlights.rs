@@ -75,7 +75,6 @@ impl EditorView {
     /// notes each row's indentation for the guides. Returns the widest row's width.
     pub(super) fn paint_highlights(&mut self, f: &Frame<'_>, pen: &mut Pen<'_, '_>) -> f32 {
         let palette = pen.ds.palette;
-        let Pen { layer, text, .. } = pen.lend();
         let (buffer, tab, deco) = (f.doc.buffer(), f.doc.tab_width(), &f.deco);
         let selection_color =
             if f.focused { palette.selection } else { palette.selection_inactive };
@@ -93,7 +92,7 @@ impl EditorView {
             // A long line's window past its start: its guides are off to the left.
             let whole = seg.first && self.line_from == 0;
             self.indents.push(if whole { indent_width(&self.line, tab) } else { Some(0) });
-            let shaped = text.shape_line(&self.display, &f.font);
+            let shaped = pen.text.shape_line(&self.display, &f.font);
             widest = widest.max(shaped.width);
             let line_start = buffer.line_start(line);
             let (start, end) = if seg.first && seg.last {
@@ -142,11 +141,11 @@ impl EditorView {
             }
         }
         for &(rect, color) in &rects {
-            layer.quad(Quad::filled(rect, color).rounded(2.0 * self.scale));
+            pen.layer.quad(Quad::filled(rect, color).rounded(2.0 * self.scale));
         }
         // A finding's place: tinted in its color and outlined, over the other backgrounds.
         for &(rect, color) in &focus {
-            layer.quad(
+            pen.layer.quad(
                 Quad::filled(rect, color.with_alpha(0.22))
                     .rounded(3.0 * self.scale)
                     .bordered(self.scale.round().max(1.0), color.with_alpha(0.9)),
@@ -168,7 +167,7 @@ impl EditorView {
         let x = (f.x0 + column as f32 * f.layout.advance).round();
         if x > text_area.min_x() && x < text_area.max_x() {
             let ctx = crate::ds::Ctx::new(palette, self.scale);
-            crate::ds::divider_vertical((layer, &ctx), x, (b.min_y(), b.max_y()));
+            crate::ds::Divider::down(x, (b.min_y(), b.max_y())).paint((layer, &ctx));
         }
     }
 }

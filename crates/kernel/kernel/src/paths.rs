@@ -9,6 +9,29 @@ pub fn file_name(path: &Path) -> String {
     path.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned())
 }
 
+/// Two names the system's disk takes as one file's: without case on macOS and Windows
+/// (their usual file systems), exactly on the others.
+pub fn same_name(a: &str, b: &str) -> bool {
+    if cfg!(any(target_os = "macos", windows)) {
+        a.to_lowercase() == b.to_lowercase()
+    } else {
+        a == b
+    }
+}
+
+/// `path` under `root`, its parts joined with `/` on every system (`src/main.rs`): how a
+/// project names its files in what it keeps and shows. `None` when it isn't under `root` or
+/// is `root` itself.
+pub fn relative(root: &Path, path: &Path) -> Option<String> {
+    let parts: Vec<String> = path
+        .strip_prefix(root)
+        .ok()?
+        .components()
+        .map(|c| c.as_os_str().to_string_lossy().into_owned())
+        .collect();
+    (!parts.is_empty()).then(|| parts.join("/"))
+}
+
 /// Version control's and other editors' metadata: never the project's files.
 pub const METADATA_DIRS: &[&str] = &[".git", ".hg", ".svn", ".idea", ".vscode"];
 

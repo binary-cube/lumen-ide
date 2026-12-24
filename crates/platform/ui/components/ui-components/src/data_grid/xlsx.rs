@@ -184,10 +184,9 @@ impl XlsxWriter {
         Ok(())
     }
 
-    /// The workbook's fixed parts, the sheet's start and its header row.
-    pub fn begin(&mut self) -> Result<Vec<u8>, String> {
-        let mut out = Vec::new();
-        let head = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n";
+    /// The workbook's fixed parts: its content types, its relations, the workbook naming its
+    /// one sheet (the title), the styles (a bold font for the header).
+    fn fixed_parts(&mut self, out: &mut Vec<u8>, head: &str) -> Result<(), String> {
         let types = format!(
             "{head}<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\">\
              <Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/>\
@@ -197,25 +196,25 @@ impl XlsxWriter {
              <Override PartName=\"/xl/styles.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml\"/>\
              </Types>"
         );
-        self.whole_part(&mut out, "[Content_Types].xml", &types)?;
+        self.whole_part(out, "[Content_Types].xml", &types)?;
         let rels = format!(
             "{head}<Relationships xmlns=\"{PACKAGE}\"><Relationship Id=\"rId1\" \
              Type=\"{RELATIONS}/officeDocument\" Target=\"xl/workbook.xml\"/></Relationships>"
         );
-        self.whole_part(&mut out, "_rels/.rels", &rels)?;
+        self.whole_part(out, "_rels/.rels", &rels)?;
         let mut title = String::new();
         xml_text(&self.title, &mut title);
         let workbook = format!(
             "{head}<workbook xmlns=\"{MAIN}\" xmlns:r=\"{RELATIONS}\"><sheets>\
              <sheet name=\"{title}\" sheetId=\"1\" r:id=\"rId1\"/></sheets></workbook>"
         );
-        self.whole_part(&mut out, "xl/workbook.xml", &workbook)?;
+        self.whole_part(out, "xl/workbook.xml", &workbook)?;
         let workbook_rels = format!(
             "{head}<Relationships xmlns=\"{PACKAGE}\">\
              <Relationship Id=\"rId1\" Type=\"{RELATIONS}/worksheet\" Target=\"worksheets/sheet1.xml\"/>\
              <Relationship Id=\"rId2\" Type=\"{RELATIONS}/styles\" Target=\"styles.xml\"/></Relationships>"
         );
-        self.whole_part(&mut out, "xl/_rels/workbook.xml.rels", &workbook_rels)?;
+        self.whole_part(out, "xl/_rels/workbook.xml.rels", &workbook_rels)?;
         let styles = format!(
             "{head}<styleSheet xmlns=\"{MAIN}\"><fonts count=\"2\"><font><sz val=\"11\"/>\
              <name val=\"Calibri\"/></font><font><b/><sz val=\"11\"/><name val=\"Calibri\"/></font>\
@@ -227,7 +226,15 @@ impl XlsxWriter {
              <xf numFmtId=\"0\" fontId=\"1\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyFont=\"1\"/>\
              </cellXfs></styleSheet>"
         );
-        self.whole_part(&mut out, "xl/styles.xml", &styles)?;
+        self.whole_part(out, "xl/styles.xml", &styles)?;
+        Ok(())
+    }
+
+    /// The workbook's fixed parts, the sheet's start and its header row.
+    pub fn begin(&mut self) -> Result<Vec<u8>, String> {
+        let mut out = Vec::new();
+        let head = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n";
+        self.fixed_parts(&mut out, head)?;
         // The sheet: its sizes after it.
         let entry = Entry {
             name: SHEET,

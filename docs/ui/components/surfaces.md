@@ -7,7 +7,7 @@ separators.
 
 **Where it's used:** everywhere. `surface` / `surface_with` by every popover, menu, card
 and dialog; `RowHighlight` by about forty lists (pickers, trees, menus, the Task Manager);
-`divider_card` under panel headers; `focus_ring` by the views that move the keys between
+`Divider::…().card()` under panel headers; `focus_ring` by the views that move the keys between
 their parts, `FocusRing::AREA` by the app around the panel that has the keyboard;
 `backdrop*` by the overlay stack.
 
@@ -72,14 +72,15 @@ around a field or a row: two edges look doubled.
 
 **Dividers** — all a line thick, faded with `ctx`:
 
-| Function | Effect |
+| `ds::Divider` | Effect |
 |---|---|
-| `divider(layer, ctx, x0, x1, y)` | horizontal, `border` |
-| `divider_card(…)` | horizontal, `card_border` (under a panel's header) |
-| `divider_in(layer, ctx, (x0, x1, y), color)` | horizontal, a token of the caller's |
-| `divider_vertical(layer, ctx, x, y0, y1)` / `divider_vertical_in(…, color)` | vertical |
-| `divider_vertical_faded(…)` / `divider_horizontal_faded(…)` | strongest in the middle, clear at both ends |
-| `divider_faded_right(…, color)` | strongest at its start (after a caption), clear at its end |
+| `Divider::across((x0, x1), y)` | horizontal, `border` |
+| `… .card()` | `card_border` (under a panel's header) |
+| `… .color(token)` | a token of the caller's |
+| `Divider::down(x, (y0, y1))` | vertical |
+| `… .fade(Fade::BothEnds)` | strongest in the middle, clear at both ends |
+| `… .fade(Fade::ToEnd)` | strongest at its start (after a caption), clear at its end |
+| `… .paint((layer, ctx))` | drawn |
 
 ## States and interaction
 
@@ -107,7 +108,7 @@ ds::RowHighlight::new(false, row_hit.is_some() && self.hover == row_hit)
     .radius(radius::SM)
     .paint(rows, ds, r);
 
-ds::divider_card(layer, &ds, b.min_x(), b.max_x(), y + px(38.0));
+ds::Divider::across((b.min_x(), b.max_x()), y + px(38.0)).card().paint((layer, &ds));
 ```
 
 ## Don't
@@ -116,3 +117,12 @@ ds::divider_card(layer, &ds, b.min_x(), b.max_x(), y + px(38.0));
 - Draw a shadow with a few hard quads: `surface` (or `brand::soft_shadow` for the app's own
   card).
 - Light a row with a quad of its own: `RowHighlight`, its look an option.
+
+## Dividers (`ds::Divider`)
+
+Every separator is one drawing, described fluently: `Divider::across((x0, x1), y)` or
+`Divider::down(x, (y0, y1))`, then `.card()` (the cards' border, under a panel's header),
+`.color(token)`, `.fade(Fade::BothEnds)` (between a strip's groups) or `.fade(Fade::ToEnd)`
+(after a caption), and `.paint((layer, ctx))`. The border's color is the default; a faded
+line across sits on a whole pixel. It's the only way a separator is drawn (the
+`divider_*` functions it replaced are gone).

@@ -6,10 +6,12 @@
 //! the button pressed (the app arms them on the press).
 //! On macOS it sits in the title bar, next to the window buttons (`left_inset`).
 
+use crate::ds::space;
 use icons::IconId;
+use icons::Icons;
 use kernel::{Point, Rect};
-use render_api::{ImageData, Quad, Scene};
-use text_layout::Font;
+use render_api::{ImageData, Layer, Quad, Scene};
+use text_layout::{Font, TextSystem};
 use ui_components::Painter;
 use ui_components::ds::Pen;
 use ui_kit::{centered_baseline, draw_icon, draw_text};
@@ -247,7 +249,8 @@ impl TopBar {
         self.occupied.clear();
         if model.full_screen && model.controls.is_some() {
             layer.quad(Quad::filled(b, palette.window_background));
-            ds::divider((layer, &ctx), (b.min_x(), b.max_x()), b.max_y() - ctx.line());
+            ds::Divider::across((b.min_x(), b.max_x()), b.max_y() - ctx.line())
+                .paint((layer, &ctx));
         }
         let font = Font::new(palette.ui_font.clone(), px(palette.ui_font_size));
         let bold = font.clone().with_weight(Font::SEMIBOLD);
@@ -255,25 +258,60 @@ impl TopBar {
         let baseline = centered_baseline(b.min_y(), b.size.height, &metrics);
         let pill_h = px(28.0);
         let pill_top = (b.min_y() + (b.size.height - pill_h) / 2.0).round();
+        let row = BarRow { b, s, ctx: &ctx, palette, font, bold, baseline, pill_h, pill_top };
 
-        // The menu button, first (after the system's window buttons on macOS).
-        let mut x = b.min_x() + px(model.left_inset.max(10.0));
+        let x = b.min_x() + px(model.left_inset.max(10.0));
         self.menu = Rect::default();
-        if let Some(open) = model.menu {
+        let x = self.paint_menu_button((layer, text, icons), (model.menu, &row), x);
+        let x = self.paint_project((layer, text, icons), (model.project, menu_open, &row), x);
+        let x = self.paint_branch((layer, text, icons), (&model, &row), x);
+        self.paint_badge((layer, text, icons), (model.badge, &row), x);
+        let right = self.paint_controls((layer, text, icons), (&model, &row));
+        self.paint_actions((layer, text, icons), (model.actions, &row), right);
+    }
+
+    /// The menu button, first (after the system's window buttons on macOS): where the next
+    /// part starts.
+    fn paint_menu_button(
+        &mut self,
+        parts: (&mut Layer, &mut TextSystem, &Icons),
+        (menu, row): (Option<bool>, &BarRow<'_, '_>),
+        mut x: f32,
+    ) -> f32 {
+        let (layer, text, icons) = parts;
+        let ctx = row.ctx;
+        let px = |v: f32| row.px(v);
+        let (pill_h, pill_top) = (row.pill_h, row.pill_top);
+        self.menu = Rect::default();
+        if let Some(open) = menu {
             let size = px(28.0);
             self.menu = Rect::new((x, pill_top), (size, pill_h));
             let spec = ds::ButtonSpec::new(ds::ButtonKind::Ghost)
                 .icon("menu")
                 .rest_tone(ds::Tone::Neutral)
                 .hovered(open || self.hover == Some(TopBarHit::Menu));
-            ds::button(&mut Pen { layer, text, icons, ds: &ctx }, self.menu, spec);
+            ds::button(&mut Pen { layer, text, icons, ds: ctx }, self.menu, spec);
             self.occupied.push(icon_room(self.menu, px(ICON)));
-            x = self.menu.max_x() + px(4.0);
+            x = self.menu.max_x() + px(space::XS);
         }
 
-        // The project: badge, name, arrow.
+        x
+    }
+
+    /// The project: a ghost button with its avatar (or a folder without a project), its name
+    /// and its ▾. Where the next part starts.
+    fn paint_project(
+        &mut self,
+        parts: (&mut Layer, &mut TextSystem, &Icons),
+        (project, menu_open, row): (Option<&str>, bool, &BarRow<'_, '_>),
+        mut x: f32,
+    ) -> f32 {
+        let (layer, text, icons) = parts;
+        let (ctx, palette) = (row.ctx, row.palette);
+        let px = |v: f32| row.px(v);
+        let (pill_h, pill_top) = (row.pill_h, row.pill_top);
         let no_project;
-        let name = match model.project {
+        let name = match project {
             Some(name) => name,
             None => {
                 no_project = i18n::t("home.no_project");
@@ -283,7 +321,7 @@ impl TopBar {
         // A ghost button: its avatar (or a folder without a project), its name, its ▾.
         let mut spec = ds::ButtonSpec::new(ds::ButtonKind::Ghost)
             .label(name)
-            .font(&bold)
+            .font(&row.bold)
             .icon_size(PROJECT_AVATAR)
             .menu(true)
             .corner(PROJECT_RADIUS)
@@ -295,13 +333,13 @@ impl TopBar {
                 on_icon: palette.text,
             })
             .hovered(menu_open || self.hover == Some(TopBarHit::Projects));
-        spec = match model.project {
+        spec = match project {
             Some(name) => spec.avatar(ds::Avatar::new(name, tag_colors::project(name)).solid()),
             None => spec.icon("folder").icon_color(palette.text_muted),
         };
-        let width = ds::button_width((text, &ctx), &spec, pill_h);
+        let width = ds::button_width((text, ctx), &spec, pill_h);
         self.project = Rect::new((x, pill_top), (width, pill_h));
-        ds::button(&mut Pen { layer, text, icons, ds: &ctx }, self.project, spec);
+        ds::button(&mut Pen { layer, text, icons, ds: ctx }, self.project, spec);
         let avatar = px(PROJECT_AVATAR);
         self.occupied.push(Rect::new(
             (x + px(PROJECT_PAD), (pill_top + (pill_h - avatar) / 2.0).round()),
@@ -309,7 +347,20 @@ impl TopBar {
         ));
         x = self.project.max_x() + px(14.0);
 
-        // The git branch: shown, or a button (a module's list to switch it) with a chevron.
+        x
+    }
+
+    /// The git branch: shown, or a button (a module's list to switch it) with a chevron.
+    /// Where the next part starts.
+    fn paint_branch(
+        &mut self,
+        parts: (&mut Layer, &mut TextSystem, &Icons),
+        (model, row): (&TopBarModel<'_>, &BarRow<'_, '_>),
+        mut x: f32,
+    ) -> f32 {
+        let (layer, text, icons) = parts;
+        let (b, ctx, palette) = (row.b, row.ctx, row.palette);
+        let px = |v: f32| row.px(v);
         self.branch = Rect::default();
         if let Some(branch) = model.branch {
             let from = x;
@@ -323,22 +374,22 @@ impl TopBar {
                     .menu(true)
                     .rest_tone(ds::Tone::Neutral)
                     .hovered(self.hover == Some(TopBarHit::Branch));
-                let w = ds::button_width((text, &ctx), &spec, h);
+                let w = ds::button_width((text, ctx), &spec, h);
                 let r = Rect::new(
-                    (x - px(8.0), (b.min_y() + (b.size.height - h) / 2.0).round()),
+                    (x - px(space::SM), (b.min_y() + (b.size.height - h) / 2.0).round()),
                     (w, h),
                 );
-                ds::button(&mut Pen { layer, text, icons, ds: &ctx }, r, spec);
+                ds::button(&mut Pen { layer, text, icons, ds: ctx }, r, spec);
                 self.branch = r;
-                x = r.max_x() - px(8.0);
+                x = r.max_x() - px(space::SM);
             } else {
-                let shaped = text.shape_line(branch, &font);
+                let shaped = text.shape_line(branch, &row.font);
                 if let Some(id) = icons.id("git-branch") {
                     let r = Rect::new((x, b.min_y() + (b.size.height - icon) / 2.0), (icon, icon));
                     draw_icon((layer, icons), (id, r, palette.text_muted));
                 }
                 x += icon + px(6.0);
-                draw_text(layer, (&shaped, (x, baseline), palette.text_muted));
+                draw_text(layer, (&shaped, (x, row.baseline), palette.text_muted));
                 x += shaped.width;
             }
             let h = px(16.0);
@@ -346,22 +397,45 @@ impl TopBar {
             self.occupied.push(Rect::new((from, top), (x - from, h)));
             x += px(12.0) + if model.branch_button { px(8.0) } else { 0.0 };
         }
-        // A module's word on this project (its shortcut), in a small frame.
+        x
+    }
+
+    /// A module's word on this project (its shortcut), in a small frame.
+    fn paint_badge(
+        &mut self,
+        parts: (&mut Layer, &mut TextSystem, &Icons),
+        (badge, row): (Option<&str>, &BarRow<'_, '_>),
+        x: f32,
+    ) {
+        let (layer, text, icons) = parts;
+        let (b, ctx) = (row.b, row.ctx);
+        let px = |v: f32| row.px(v);
         self.badge = Rect::default();
-        if let Some(badge) = model.badge {
+        if let Some(badge) = badge {
             let h = px(BADGE_H);
             let spec = ds::ButtonSpec::new(ds::ButtonKind::Soft)
                 .label(badge)
                 .rest_tone(ds::Tone::Neutral)
                 .hovered(self.hover == Some(TopBarHit::Badge));
-            let w = ds::button_width((text, &ctx), &spec, h);
+            let w = ds::button_width((text, ctx), &spec, h);
             let r = Rect::new((x, (b.min_y() + (b.size.height - h) / 2.0).round()), (w, h));
-            ds::button(&mut Pen { layer, text, icons, ds: &ctx }, r, spec);
+            ds::button(&mut Pen { layer, text, icons, ds: ctx }, r, spec);
             self.occupied.push(r);
             self.badge = r;
         }
-        // Far right: the window's buttons (Windows), like the bar's other buttons, thin
-        // icons; closing turns red under the mouse.
+    }
+
+    /// Far right: the window's buttons (Windows), like the bar's other buttons, thin icons;
+    /// closing turns red under the mouse. Where the parts on their left end.
+    fn paint_controls(
+        &mut self,
+        parts: (&mut Layer, &mut TextSystem, &Icons),
+        (model, row): (&TopBarModel<'_>, &BarRow<'_, '_>),
+    ) -> f32 {
+        let (layer, text, icons) = parts;
+        let (b, ctx) = (row.b, row.ctx);
+        let px = |v: f32| row.px(v);
+        let (pill_h, pill_top) = (row.pill_h, row.pill_top);
         let mut right = b.max_x();
         self.minimize = Rect::default();
         self.maximize = Rect::default();
@@ -399,12 +473,25 @@ impl TopBar {
                     .hovered(hovered);
                 let spec =
                     if hit == TopBarHit::Close { spec.hover_tone(ds::Tone::Danger) } else { spec };
-                ds::button(&mut Pen { layer, text, icons, ds: &ctx }, rect, spec);
+                ds::button(&mut Pen { layer, text, icons, ds: ctx }, rect, spec);
             }
         }
 
-        // Right: the registered buttons (search, settings, on top), left of the window's;
-        // a short line between two of different groups.
+        right
+    }
+
+    /// The registered buttons (search, settings, on top), left of the window's (`right`); a
+    /// short line between two of different groups.
+    fn paint_actions(
+        &mut self,
+        parts: (&mut Layer, &mut TextSystem, &Icons),
+        (actions, row): (&[TopBarAction], &BarRow<'_, '_>),
+        right: f32,
+    ) {
+        let (layer, text, icons) = parts;
+        let (b, ctx) = (row.b, row.ctx);
+        let px = |v: f32| row.px(v);
+        let pill_top = row.pill_top;
         let button = px(ds::button_size::LARGE);
         let (gap, room) = (px(ACTION_GAP), px(GROUP_ROOM));
         let (line_h, line_w) = (px(SEPARATOR_H), ctx.line());
@@ -412,7 +499,7 @@ impl TopBar {
         self.separators.clear();
         let mut x = right - px(10.0) - button;
         let mut after: Option<&str> = None;
-        for action in model.actions.iter().rev() {
+        for action in actions.iter().rev() {
             if after.is_some_and(|g| g != action.group) {
                 // Centered in the room between this one and the one after it.
                 let next = x + button + gap;
@@ -423,7 +510,7 @@ impl TopBar {
                     ),
                     (line_w, line_h),
                 );
-                ds::divider_vertical((layer, &ctx), line.min_x(), (line.min_y(), line.max_y()));
+                ds::Divider::down(line.min_x(), (line.min_y(), line.max_y())).paint((layer, ctx));
                 self.separators.push(line);
                 x -= room - gap;
             }
@@ -437,12 +524,33 @@ impl TopBar {
                 Some(on) => spec.toggle(on),
                 None => spec,
             };
-            ds::button(&mut Pen { layer, text, icons, ds: &ctx }, rect, spec);
+            ds::button(&mut Pen { layer, text, icons, ds: ctx }, rect, spec);
             let r = icon_room(rect, px(ICON));
             self.actions.push((rect, action.id));
             self.occupied.push(r);
             x -= button + gap;
         }
+    }
+}
+
+/// The bar's row, as the parts on it are drawn: its bounds and scale, its fonts, its text's
+/// baseline, its pills' height and top.
+struct BarRow<'a, 'p> {
+    b: Rect,
+    s: f32,
+    ctx: &'a ds::Ctx<'p>,
+    palette: &'p Palette,
+    font: Font,
+    bold: Font,
+    baseline: f32,
+    pill_h: f32,
+    pill_top: f32,
+}
+
+impl BarRow<'_, '_> {
+    /// `v` logical pixels at the bar's scale, whole.
+    fn px(&self, v: f32) -> f32 {
+        (v * self.s).round()
     }
 }
 

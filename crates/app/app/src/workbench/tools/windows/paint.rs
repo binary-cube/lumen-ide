@@ -2,6 +2,8 @@
 
 use super::*;
 use ui_workbench::ds::Pen;
+use ui_workbench::ds::space;
+use ui_workbench::ds::type_scale;
 use ui_workbench::tab_strip::{self, PillTab, TabSlot};
 
 impl Workbench {
@@ -15,10 +17,10 @@ impl Workbench {
         self.paint_tool_header(text, scene);
         let b = self.tools.bottom_bounds;
         let palette = self.palette.clone();
-        let waker = self.waker.as_ref().map(|w| Arc::clone(&w.0));
-        let icons = self.icons.clone();
+        let waker = self.from_app.waker.as_ref().map(|w| Arc::clone(&w.0));
+        let icons = self.look.icons.clone();
         let scale = self.scale;
-        let focused = self.focus == Focus::Panel && !self.keyboard_in_overlay();
+        let focused = self.focus.owner == Focus::Panel && !self.keyboard_in_overlay();
         let Some(window) = self.tools.window() else { return };
         let places: Vec<Rect> =
             window.groups.iter().map(|g| self.tool_group_view_bounds(g.bounds)).collect();
@@ -78,7 +80,7 @@ impl Workbench {
             .bottom
             .as_deref()
             .and_then(|id| self.tool(id))
-            .and_then(|t| self.icons.id(t.icon()))
+            .and_then(|t| self.look.icons.id(t.icon()))
             .map(|icon| (icon, palette.accent));
         let title = view.viewer.live_title().unwrap_or(&view.title);
         self.paint_drag_pill((text, scene), (title, icon), drag.at);
@@ -129,7 +131,7 @@ impl Workbench {
                 let x = if g == 0 {
                     self.paint_tool_title((layer, text), &header, &id)
                 } else {
-                    bounds.min_x() + ctx.px(8.0)
+                    bounds.min_x() + ctx.px(space::SM)
                 };
                 let x = self.paint_tool_tabs((layer, text), (&header, g, x), &mut hits);
                 self.paint_tool_buttons((layer, text), (&header, (g, x, g == hide)), &mut hits);
@@ -151,22 +153,22 @@ impl Workbench {
     ) -> f32 {
         let (ctx, b, palette) = (header.ctx, header.bounds, header.ctx.palette);
         let px = |v: f32| ctx.px(v);
-        let strong = ctx.ui_font(-0.5).with_weight(text_layout::Font::SEMIBOLD);
+        let strong = ctx.ui_font(type_scale::FIELD).with_weight(text_layout::Font::SEMIBOLD);
         let tool = self.tool(id);
         let name = tool.map(|t| t.title()).unwrap_or_default();
         let shaped = text.shape_line(&name, &strong);
         let mut x = b.min_x() + px(14.0);
-        if let Some(icon) = tool.and_then(|t| self.icons.id(t.icon())) {
+        if let Some(icon) = tool.and_then(|t| self.look.icons.id(t.icon())) {
             let s = px(15.0);
             let at = Rect::new((x, (header.mid - s / 2.0).round()), (s, s));
-            draw_icon((layer, &self.icons), (icon, at, palette.accent));
-            x += s + px(8.0);
+            draw_icon((layer, &self.look.icons), (icon, at, palette.accent));
+            x += s + px(space::SM);
         }
         draw_text(
             layer,
             (&shaped, (x, ds::optical_baseline(b.min_y(), header.height, &strong)), palette.text),
         );
-        x + shaped.width + px(12.0)
+        x + shaped.width + px(space::MD)
     }
 
     /// Group `g`'s views as tabs from `x` (the active one in the accent — softer in a group
@@ -241,7 +243,7 @@ impl Workbench {
         let tab =
             PillTab::new(title).slot(slot).on(on, lit).hovered(hover == Some(ToolHit::View(g, i)));
         let drawn = tab_strip::pill_tab(
-            &mut Pen { layer, text, icons: &self.icons, ds: &ctx },
+            &mut Pen { layer, text, icons: &self.look.icons, ds: &ctx },
             (x, mid),
             &tab,
         );
@@ -273,7 +275,7 @@ impl Workbench {
                     .rest_tone(ds::Tone::Neutral)
                     .on(on)
                     .hovered(header.hover == Some(hit));
-                ds::button(&mut Pen { layer, text, icons: &self.icons, ds: &ctx }, at, spec);
+                ds::button(&mut Pen { layer, text, icons: &self.look.icons, ds: &ctx }, at, spec);
             };
         let size = px(24.0);
         if self.tool_new_command().is_some() {
@@ -287,15 +289,15 @@ impl Workbench {
             hits.push((at, ToolHit::Hide));
             // Before it: the window's options, all the height (its icon says which way a
             // press goes), half of it.
-            let more = Rect::new((at.min_x() - px(4.0) - size, at.min_y()), (size, size));
+            let more = Rect::new((at.min_x() - px(space::XS) - size, at.min_y()), (size, size));
             lit_button(layer, more, ToolHit::More, "more-vertical", false);
             hits.push((more, ToolHit::More));
             let now = self.tools.bottom_size;
-            let full = Rect::new((more.min_x() - px(4.0) - size, at.min_y()), (size, size));
+            let full = Rect::new((more.min_x() - px(space::XS) - size, at.min_y()), (size, size));
             let icon = if now == BottomSize::Full { "minimize-2" } else { "maximize-2" };
             lit_button(layer, full, ToolHit::Full, icon, false);
             hits.push((full, ToolHit::Full));
-            let half = Rect::new((full.min_x() - px(4.0) - size, at.min_y()), (size, size));
+            let half = Rect::new((full.min_x() - px(space::XS) - size, at.min_y()), (size, size));
             lit_button(layer, half, ToolHit::Half, "view-split-down", now == BottomSize::Half);
             hits.push((half, ToolHit::Half));
         }

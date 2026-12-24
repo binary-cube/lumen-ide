@@ -18,7 +18,7 @@ impl Workbench {
             return MouseResult::Redraw;
         };
         let path = asked.path.as_path();
-        let keys = self.focus;
+        let keys = self.focus.owner;
         let mut open = |wb: &mut Self| match asked.place {
             None => match wb.show_file(path) {
                 Ok(()) => wb.move_focus(Focus::Editor),
@@ -68,7 +68,7 @@ impl Workbench {
         self.give_sizes(viewer.as_mut());
         let mut doc = Document::new("");
         doc.mark_saved(path);
-        let mut tab = Tab::new((doc, LanguageId::PLAIN_TEXT), (self.code_font.clone(), None));
+        let mut tab = Tab::new((doc, LanguageId::PLAIN_TEXT), (self.look.code_font.clone(), None));
         tab.seen_on_disk(&*self.ports.disk);
         tab.viewer = Some(TabViewer::new(
             viewer,
@@ -114,7 +114,7 @@ impl Workbench {
                 side.panel.set_text_options(&o);
             }
         }
-        if let Some(modal) = &mut self.modal_view
+        if let Some(modal) = &mut self.over_editor.modal
             && let Some(o) = tell(&mut modal.text_told)
         {
             modal.viewer.set_text_options(&o);
@@ -127,7 +127,13 @@ impl Workbench {
     /// or shown again — whatever moved the tabs (activated, dragged, split, merged, closed).
     /// The window's focus told the same way, to every tab's view, when it changes.
     pub(super) fn sync_shown(&mut self) {
-        fn tell(tabs: &mut [Tab], active: usize, (visible, focused): (bool, bool)) {
+        /// What the window is: shown (nothing drawn over the whole of it) and focused.
+        #[derive(Clone, Copy)]
+        struct Window {
+            visible: bool,
+            focused: bool,
+        }
+        fn tell(tabs: &mut [Tab], active: usize, Window { visible, focused }: Window) {
             for (i, tab) in tabs.iter_mut().enumerate() {
                 if let Some(v) = &mut tab.viewer {
                     // The tab chosen (whatever covers the window): told apart from seen.
@@ -148,7 +154,10 @@ impl Workbench {
             }
         }
         // Under a view drawing the whole window, none is seen.
-        let window = (!self.occluded && !self.modal_view_covers(), self.window_focused());
+        let window = Window {
+            visible: !self.window_state.occluded && !self.modal_view_covers(),
+            focused: self.window_focused(),
+        };
         tell(&mut self.tabs, self.active, window);
         let current = self.editors.current;
         for (g, group) in self.editors.groups.iter_mut().enumerate() {
@@ -172,7 +181,7 @@ impl Workbench {
                         view.active = chosen;
                         view.viewer.set_active(chosen);
                     }
-                    let shown = chosen && window.0;
+                    let shown = chosen && window.visible;
                     if view.shown != shown {
                         view.shown = shown;
                         view.viewer.set_shown(shown);
@@ -185,8 +194,8 @@ impl Workbench {
     /// The window hidden (occluded, minimized) or shown again: its views told at once (no
     /// frame is drawn while it's hidden).
     pub fn set_occluded(&mut self, occluded: bool) {
-        if self.occluded != occluded {
-            self.occluded = occluded;
+        if self.window_state.occluded != occluded {
+            self.window_state.occluded = occluded;
             self.sync_shown();
         }
     }
@@ -281,7 +290,8 @@ impl Workbench {
             | asked("kept-tabs", Cause::Poll, self.keep_changed_tabs())
             | asked("notifications", Cause::Poll, self.poll_notifications())
             | asked("indicators", Cause::Poll, self.poll_indicators())
-            | asked("side-panel", Cause::Poll, self.poll_side_panel());
+            | asked("side-panel", Cause::Poll, self.poll_side_panel())
+            | asked("links", Cause::Poll, self.poll_link_files());
         // The Task Manager reads the app's parts: kept fresh while it's open.
         self.refresh_task_data_if_watched();
         // The project services' background work, back here (a message, a comparison).
@@ -335,11 +345,11 @@ impl Workbench {
 
     /// The project theme (from the session), if it has its own.
     pub fn project_theme(&self) -> Option<&str> {
-        self.project_theme.as_deref()
+        self.theming.project.as_deref()
     }
 
     pub fn set_project_theme(&mut self, theme: Option<String>) {
-        self.project_theme = theme;
+        self.theming.project = theme;
     }
 
     /// Closes the view that asked, done (the theme configurator, its theme saved or given
@@ -363,7 +373,7 @@ impl Workbench {
         if !v.viewer_visible() || !v.bounds.contains(p) {
             return None;
         }
-        Self::focus_to(&mut self.focus, &mut self.focus_moves, Focus::Editor);
+        Self::focus_to(&mut self.focus.owner, &mut self.focus.moves, Focus::Editor);
         let entries = v.viewer.context_menu(p)?;
         let on = (v.viewer.menu_targets(), v.viewer.menu_domain());
         Some(self.with_target_menus(view_menu(entries), on))
@@ -396,12 +406,12 @@ impl Workbench {
     /// it: the window over the editor's view, else the bottom window's while it has the
     /// keys (a command reached it), else the active tab's. `true` if there was one.
     pub(super) fn open_asked_view_menu(&mut self) -> bool {
-        let modal = self.modal_view.as_mut().and_then(|m| m.viewer.take_menu());
+        let modal = self.over_editor.modal.as_mut().and_then(|m| m.viewer.take_menu());
         if let Some((anchor, entries)) = modal {
             self.open_context_menu(view_menu(entries), menu_under(anchor, self.scale));
             return true;
         }
-        if self.focus == Focus::Panel && self.open_asked_tool_view_menu() {
+        if self.focus.owner == Focus::Panel && self.open_asked_tool_view_menu() {
             return true;
         }
         let asked = self
@@ -556,7 +566,7 @@ impl Workbench {
 
     /// The active tab's preview beside its text (snapshots: a CSV's data and text).
     pub fn set_viewer_mode_split(&mut self) {
-        let (area, scale) = (self.editor_area, self.scale);
+        let (area, scale) = (self.editor_frame.area, self.scale);
         if let Some(tab) = self.tabs.get_mut(self.active)
             && let Some(v) = &mut tab.viewer
             && v.kind == ui_workbench::ViewerKind::Preview
@@ -575,6 +585,20 @@ fn is_view_of(t: &Tab, extension: &str) -> bool {
             .is_some_and(|p| is_virtual(p) && p.extension().is_some_and(|e| e == extension))
 }
 
+/// What a preview is told of its document: the text only when it changed; a preview reading
+/// its file itself only hears whether the text is saved.
+fn tell_source(v: &mut TabViewer, doc: &Document) {
+    if v.kind != ui_workbench::ViewerKind::Preview {
+        return;
+    }
+    if v.viewer.reads_file() {
+        v.viewer.tell_unsaved(doc.is_dirty());
+    } else if v.source_version != Some(doc.version()) {
+        v.viewer.set_source(&doc.buffer().text());
+        v.source_version = Some(doc.version());
+    }
+}
+
 /// The tab's viewer (image, preview) and, for previews, the Editor / Split / Preview
 /// switcher in the top-right corner. `focused`: its group is the current one and the editor
 /// has the keyboard (else a terminal's cursor, a field's caret are drawn as without it).
@@ -586,16 +610,7 @@ pub(super) fn paint_viewer(
     let ui_workbench::Painter { text, scene, palette, icons } = painter;
     let px = |x: f32| (x * scale).round();
     if v.viewer_visible() {
-        // The preview gets the text only when the document changed.
-        // A preview reading its file itself only hears whether the text is saved.
-        if v.kind == ui_workbench::ViewerKind::Preview && v.viewer.reads_file() {
-            v.viewer.tell_unsaved(doc.is_dirty());
-        } else if v.kind == ui_workbench::ViewerKind::Preview
-            && v.source_version != Some(doc.version())
-        {
-            v.viewer.set_source(&doc.buffer().text());
-            v.source_version = Some(doc.version());
-        }
+        tell_source(v, doc);
         // Its separator dragged: painted at the width it was last laid out at, clipped to
         // its half (laid out again every so often, and once released).
         let live = v.split.live_width().filter(|_| v.splits());
@@ -655,8 +670,6 @@ pub(super) fn paint_viewer(
     buttons.extend(items.iter().map(|item| item.button));
     // Then the file's own corner buttons (the browsers): the caller keeps where they went.
     buttons.extend_from_slice(extra);
-    // Split: in the text's half's corner (a page the system draws goes over anything the app
-    // draws in its own half).
     // Split: in the text's own area's corner (a page the system draws goes over anything the
     // app draws in its half; the find bar, open, stays above it).
     let corner = if v.splits() { text_area } else { area };

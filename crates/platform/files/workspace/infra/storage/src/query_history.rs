@@ -170,12 +170,12 @@ fn broken_name(file: &Path) -> PathBuf {
 }
 
 impl HistoryStore for TomlQueryHistory {
-    fn load(&self, source: DataSourceId) -> Result<Loaded, String> {
+    fn load(&self, source: DataSourceId) -> Result<Loaded, kernel::Failure> {
         let file = self.file(source);
         let text = match std::fs::read_to_string(&file) {
             Ok(text) => text,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Loaded::default()),
-            Err(e) => return Err(e.to_string()),
+            Err(e) => return Err(kernel::Failure::from(e)),
         };
         if let Some(entries) = parse(&text, source) {
             return Ok(Loaded { entries, broken: None });
@@ -183,47 +183,51 @@ impl HistoryStore for TomlQueryHistory {
         // Kept as it is, beside; what can be read of it written again.
         let entries = salvage(&text, source);
         let aside = broken_name(&file);
-        std::fs::rename(&file, &aside).map_err(|e| e.to_string())?;
+        std::fs::rename(&file, &aside).map_err(kernel::Failure::from)?;
         if !entries.is_empty() {
-            self.place(source).write(&blocks(&entries)).map_err(|e| e.to_string())?;
+            self.place(source).write(&blocks(&entries)).map_err(kernel::Failure::from)?;
         }
         Ok(Loaded { entries, broken: Some(aside) })
     }
 
-    fn append(&self, source: DataSourceId, entry: &HistoryEntry) -> Result<(), String> {
-        self.dir.make_dir().map_err(|e| e.to_string())?;
+    fn append(&self, source: DataSourceId, entry: &HistoryEntry) -> Result<(), kernel::Failure> {
+        self.dir.make_dir().map_err(kernel::Failure::from)?;
         let file = self.file(source);
         let mut out = std::fs::OpenOptions::new()
             .create(true)
             .read(true)
             .append(true)
             .open(&file)
-            .map_err(|e| e.to_string())?;
+            .map_err(kernel::Failure::from)?;
         // After what's there, a blank line (and the last line ended first, if it isn't).
-        let len = out.metadata().map_err(|e| e.to_string())?.len();
+        let len = out.metadata().map_err(kernel::Failure::from)?.len();
         let lead = if len == 0 {
             ""
         } else {
             use std::io::{Read as _, Seek as _, SeekFrom};
             let mut last = [0u8; 1];
-            out.seek(SeekFrom::End(-1)).map_err(|e| e.to_string())?;
-            out.read_exact(&mut last).map_err(|e| e.to_string())?;
+            out.seek(SeekFrom::End(-1)).map_err(kernel::Failure::from)?;
+            out.read_exact(&mut last).map_err(kernel::Failure::from)?;
             if last[0] == b'\n' { "\n" } else { "\n\n" }
         };
         let block = blocks(std::slice::from_ref(entry));
-        out.write_all(format!("{lead}{block}").as_bytes()).map_err(|e| e.to_string())?;
-        out.flush().map_err(|e| e.to_string())
+        out.write_all(format!("{lead}{block}").as_bytes()).map_err(kernel::Failure::from)?;
+        out.flush().map_err(kernel::Failure::from)
     }
 
-    fn rewrite(&self, source: DataSourceId, entries: &[HistoryEntry]) -> Result<(), String> {
+    fn rewrite(
+        &self,
+        source: DataSourceId,
+        entries: &[HistoryEntry],
+    ) -> Result<(), kernel::Failure> {
         let file = self.file(source);
         if entries.is_empty() {
             return match std::fs::remove_file(&file) {
-                Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(kernel::Failure::from(e)),
                 _ => Ok(()),
             };
         }
-        self.place(source).write(&blocks(entries)).map_err(|e| e.to_string())
+        self.place(source).write(&blocks(entries)).map_err(kernel::Failure::from)
     }
 }
 

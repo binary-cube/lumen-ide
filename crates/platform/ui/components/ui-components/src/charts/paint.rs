@@ -11,7 +11,7 @@ impl Chart {
 
     /// Draws it in `rect` with `look` (its masks asked of the worker when its layout changed).
     pub fn paint(&mut self, pen: &mut Pen<'_, '_>, look: &ChartLook, rect: Rect) {
-        let Pen { layer, text, icons, ds: ctx } = pen.lend();
+        let ctx = pen.ds;
         self.area = rect;
         self.scale = ctx.scale;
         self.parts = look.parts;
@@ -20,13 +20,13 @@ impl Chart {
         // A transition moving, an element lighting up: it asks for its own frames while
         // it's drawn.
         if self.drawn() && self.motion.moving() {
-            layer.want_frame(kernel::time::now(), "chart");
+            pen.layer.want_frame(kernel::time::now(), "chart");
         }
         let Some(data) = self.data.clone() else {
             self.geometry = Geometry::default();
             return;
         };
-        self.lay_out(&data, (text, ctx), look);
+        self.lay_out(&data, (pen.text, ctx), look);
         let key = self.laid.unwrap_or(0) ^ look.stamp();
         self.raster.ask(key, (&self.geometry, look, data.kind.stacked()));
         ui_kit::access::node(|| {
@@ -38,38 +38,38 @@ impl Chart {
             for t in &g.y_ticks {
                 let line =
                     Rect::new((g.plot.min_x(), t.at.round()), (g.plot.size.width, ctx.line()));
-                layer.quad(Quad::filled(line, ctx.fade(look.grid)));
+                pen.layer.quad(Quad::filled(line, ctx.fade(look.grid)));
             }
         }
         if let Some(zero) = g.zero.filter(|_| look.parts.y_axis) {
             let line = Rect::new((g.plot.min_x(), zero.round()), (g.plot.size.width, ctx.line()));
-            layer.quad(Quad::filled(line, ctx.fade(look.zero)));
+            pen.layer.quad(Quad::filled(line, ctx.fade(look.zero)));
         }
-        self.paint_lanes(&mut Pen { layer, text, icons, ds: ctx }, look, &data);
-        self.paint_masks(layer, ctx);
-        self.paint_marks(layer, ctx, look);
-        self.paint_axes(&mut Pen { layer, text, icons, ds: ctx }, look);
-        self.paint_legend(&mut Pen { layer, text, icons, ds: ctx }, look);
+        self.paint_lanes(pen, look, &data);
+        self.paint_masks(pen.layer, ctx);
+        self.paint_marks(pen.layer, ctx, look);
+        self.paint_axes(pen, look);
+        self.paint_legend(pen, look);
         if look.parts.hover {
-            self.paint_hover(layer, ctx, look);
+            self.paint_hover(pen.layer, ctx, look);
         }
     }
 
     /// In lanes: each band's faint ground and its series' name on its left.
     pub(super) fn paint_lanes(&self, pen: &mut Pen<'_, '_>, look: &ChartLook, data: &Prepared) {
-        let Pen { layer, text, ds: ctx, .. } = pen.lend();
+        let ctx = pen.ds;
         let font = &look.label_font;
-        let m = text.metrics(font);
+        let m = pen.text.metrics(font);
         for &(s, band) in &self.geometry.bands {
-            layer.quad(
+            pen.layer.quad(
                 Quad::filled(band, ctx.fade(look.grid.with_alpha(look.grid.a * LANE_GROUND)))
                     .rounded(ctx.px(look.bar_radius)),
             );
-            let shaped = text.shape_line(data.series_name(s), font);
+            let shaped = pen.text.shape_line(data.series_name(s), font);
             let x = self.area.min_x();
             let base =
                 ui_kit::centered_baseline(band.min_y(), line_height(&m).min(band.size.height), &m);
-            draw_text(layer, (&shaped, (x, base), ctx.fade(look.muted)));
+            draw_text(pen.layer, (&shaped, (x, base), ctx.fade(look.muted)));
         }
     }
 
@@ -176,18 +176,18 @@ impl Chart {
 
     /// The ticks' labels: the values' on the left, the categories' (or X's) under the plot.
     pub(super) fn paint_axes(&self, pen: &mut Pen<'_, '_>, look: &ChartLook) {
-        let Pen { layer, text, ds: ctx, .. } = pen.lend();
+        let ctx = pen.ds;
         let g = &self.geometry;
         let font = &look.label_font;
-        let m = text.metrics(font);
+        let m = pen.text.metrics(font);
         let lh = line_height(&m);
         let pad = ctx.px(4.0);
         if look.parts.y_axis {
             for (t, label) in g.y_ticks.iter().zip(&self.y_labels) {
-                let shaped = text.shape_line(label, font);
+                let shaped = pen.text.shape_line(label, font);
                 let x = g.plot.min_x() - pad * 2.0 - shaped.width;
                 let base = ui_kit::centered_baseline(t.at - lh / 2.0, lh, &m);
-                draw_text(layer, (&shaped, (x, base), ctx.fade(look.muted)));
+                draw_text(pen.layer, (&shaped, (x, base), ctx.fade(look.muted)));
             }
         }
         if look.parts.x_axis {
@@ -196,23 +196,24 @@ impl Chart {
             let room = if room.is_finite() { room - pad } else { g.plot.size.width };
             let top = g.plot.max_y() + pad;
             for t in &g.x_ticks {
-                let label = crate::ds::ellipsize(text, (&t.label, font), room.max(ctx.px(24.0)));
-                let shaped = text.shape_line(&label, font);
+                let label =
+                    crate::ds::ellipsize(pen.text, (&t.label, font), room.max(ctx.px(24.0)));
+                let shaped = pen.text.shape_line(&label, font);
                 let x = (t.at - shaped.width / 2.0).clamp(
                     self.area.min_x(),
                     (self.area.max_x() - shaped.width).max(self.area.min_x()),
                 );
                 let base = ui_kit::centered_baseline(top, lh, &m);
-                draw_text(layer, (&shaped, (x, base), ctx.fade(look.muted)));
+                draw_text(pen.layer, (&shaped, (x, base), ctx.fade(look.muted)));
             }
         }
     }
 
     /// The legend: a swatch and a name per series (a hidden one hollow and muted).
     pub(super) fn paint_legend(&self, pen: &mut Pen<'_, '_>, look: &ChartLook) {
-        let Pen { layer, text, ds: ctx, .. } = pen.lend();
+        let ctx = pen.ds;
         let font = &look.label_font;
-        let m = text.metrics(font);
+        let m = pen.text.metrics(font);
         for item in &self.geometry.legend {
             let color = look.series(item.index);
             let swatch = Quad::filled(
@@ -221,12 +222,12 @@ impl Chart {
             )
             .rounded(ctx.px(2.0))
             .bordered(ctx.line(), ctx.fade(color));
-            layer.quad(swatch);
-            let shaped = text.shape_line(&item.name, font);
+            pen.layer.quad(swatch);
+            let shaped = pen.text.shape_line(&item.name, font);
             let base = ui_kit::centered_baseline(item.area.min_y(), item.area.size.height, &m);
             let ink =
                 if item.hidden { look.muted.with_alpha(look.muted.a * 0.6) } else { look.text };
-            draw_text(layer, (&shaped, (item.label.x, base), ctx.fade(ink)));
+            draw_text(pen.layer, (&shaped, (item.label.x, base), ctx.fade(ink)));
         }
     }
 

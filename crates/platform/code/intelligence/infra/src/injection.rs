@@ -89,24 +89,6 @@ pub(crate) fn comment_marker(comment: &str) -> Option<String> {
     (!name.is_empty()).then(|| name.to_ascii_lowercase())
 }
 
-/// The normalized language name (e.g. a heredoc label `JSON` → `json`).
-pub(crate) fn normalize_language(name: &str) -> LanguageId {
-    let lower = name.trim().to_ascii_lowercase();
-    LanguageId::new(match lower.as_str() {
-        "js" => "javascript",
-        "yml" => "yaml",
-        "htm" => "html",
-        // A code block's short names (```sh, ```ts, ```md).
-        "sh" | "shell" | "zsh" | "console" => "bash",
-        "ts" => "typescript",
-        "md" => "markdown",
-        "jsonc" | "json5" => "json",
-        // A heredoc named after its database (`<<<PGSQL`, `<<<MYSQL`): one SQL language.
-        "pgsql" | "psql" | "postgres" | "postgresql" | "plpgsql" | "mysql" | "sqlite" => "sql",
-        other => other,
-    })
-}
-
 #[cfg(test)]
 #[path = "../tests/unit/injection.rs"]
 mod tests;

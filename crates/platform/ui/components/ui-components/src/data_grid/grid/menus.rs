@@ -27,47 +27,18 @@ impl<S: GridSource> DataGrid<S> {
     }
 
     pub fn context_menu(&mut self, p: Point) -> Option<Vec<ViewMenuEntry>> {
-        use i18n::t;
-        let item =
-            |id: String, key: &str| ViewMenuEntry::item(format!("{MENU_PREFIX}{id}"), t(key));
         // The large editor over the rows: its text's own menu, nothing of the cells under it.
         if let Some(big) = &self.big {
             if !big.area.contains(p) {
                 return None;
             }
-            let selected = !big.area.selected_text().is_empty();
-            return Some(vec![
-                item("big-cut".into(), "grid.big_cut").with_icon("scissors").disabled_if(!selected),
-                item("big-copy".into(), "grid.big_copy").with_icon("copy").disabled_if(!selected),
-                item("big-paste".into(), "grid.big_paste").with_icon("clipboard"),
-                ViewMenuEntry::Separator,
-                item("big-select-all".into(), "grid.big_select_all"),
-            ]);
+            return Some(big_menu(!big.area.selected_text().is_empty()));
         }
-        let caps = self.source.capabilities();
         if self.in_header(p) {
             let (pos, _) = self.column_at(p.x)?;
             let col = *self.layout.visible().get(pos)?;
             self.menu_target = Some(MenuTarget::Header(col));
-            let mut entries = Vec::new();
-            if caps.sort {
-                entries
-                    .push(item(format!("sort-asc:{col}"), "grid.sort_asc").with_icon("arrow-up"));
-                entries.push(
-                    item(format!("sort-desc:{col}"), "grid.sort_desc").with_icon("arrow-down"),
-                );
-                if !self.query.sort.is_empty() {
-                    entries.push(item("sort-clear".into(), "grid.sort_clear"));
-                }
-                entries.push(ViewMenuEntry::Separator);
-            }
-            entries.push(item(format!("select-column:{col}"), "grid.select_column"));
-            entries.push(item(format!("fit:{col}"), "grid.fit_column"));
-            entries.push(item(format!("hide:{col}"), "grid.hide_column").with_icon("eye-off"));
-            entries.push(self.columns_menu());
-            entries.push(ViewMenuEntry::Separator);
-            entries.extend(export_menu(self.project));
-            return Some(entries);
+            return Some(self.header_menu(col));
         }
         if !self.in_body(p) {
             return None;
@@ -86,76 +57,97 @@ impl<S: GridSource> DataGrid<S> {
             self.aggregates = None;
         }
         self.menu_target = Some(MenuTarget::Cell(cell));
+        Some(self.cell_menu(cell))
+    }
+
+    /// A column's header menu: sorting by it (where the source sorts), choosing it, fitting
+    /// it, hiding it, the columns, the export.
+    fn header_menu(&self, col: usize) -> Vec<ViewMenuEntry> {
+        let mut entries = Vec::new();
+        if self.source.capabilities().sort {
+            entries.push(item(format!("sort-asc:{col}"), "grid.sort_asc").with_icon("arrow-up"));
+            entries
+                .push(item(format!("sort-desc:{col}"), "grid.sort_desc").with_icon("arrow-down"));
+            if !self.query.sort.is_empty() {
+                entries.push(item("sort-clear", "grid.sort_clear"));
+            }
+            entries.push(ViewMenuEntry::Separator);
+        }
+        entries.push(item(format!("select-column:{col}"), "grid.select_column"));
+        entries.push(item(format!("fit:{col}"), "grid.fit_column"));
+        entries.push(item(format!("hide:{col}"), "grid.hide_column").with_icon("eye-off"));
+        entries.push(self.columns_menu());
+        entries.push(ViewMenuEntry::Separator);
+        entries.extend(export_menu(self.project));
+        entries
+    }
+
+    /// A cell's menu: copying it (with the extractor chosen, or another), filtering by its
+    /// value (where the source filters), editing (where it can), the changes waiting, the
+    /// row, transposing, refreshing.
+    fn cell_menu(&self, cell: CellPos) -> Vec<ViewMenuEntry> {
+        let chosen = self.extractor();
+        let copy = ViewMenuEntry::item(
+            format!("{MENU_PREFIX}copy:{}", chosen.id()),
+            i18n::tr!("grid.copy_with", name = chosen.name()),
+        )
+        .with_icon("copy");
+        let copy = match crate::shortcuts::label("edit.copy") {
+            Some(keys) => copy.with_shortcut(keys),
+            None => copy,
+        };
         let copy_as = ViewMenuEntry::Submenu {
-            label: t("grid.copy_as"),
+            label: i18n::t("grid.copy_as"),
             icon: Some("copy"),
             entries: extractor_entries(self.project, "copy", (false, false)),
         };
-        let mut entries = vec![
-            {
-                let chosen = self.extractor();
-                let copy = ViewMenuEntry::item(
-                    format!("{MENU_PREFIX}copy:{}", chosen.id()),
-                    i18n::tr!("grid.copy_with", name = chosen.name()),
-                )
-                .with_icon("copy");
-                match crate::shortcuts::label("edit.copy") {
-                    Some(keys) => copy.with_shortcut(keys),
-                    None => copy,
-                }
-            },
-            copy_as,
-        ];
-        if caps.filter {
-            let shown = self.cell_value(cell).and_then(|v| filter_value_label(&v));
-            let mut filters = Vec::new();
-            if let Some(text) = shown {
-                filters.push(ViewMenuEntry::item(
-                    format!("{MENU_PREFIX}filter-eq"),
-                    i18n::tr!("grid.filter_eq", value = text.as_str()),
-                ));
-                filters.push(ViewMenuEntry::item(
-                    format!("{MENU_PREFIX}filter-ne"),
-                    i18n::tr!("grid.filter_ne", value = text.as_str()),
-                ));
-            }
-            filters.push(item("filter-null".into(), "grid.filter_null"));
-            filters.push(item("filter-not-null".into(), "grid.filter_not_null"));
-            if self.query.filter.is_some() {
-                filters.push(ViewMenuEntry::Separator);
-                filters.push(item("filter-clear".into(), "grid.filter_clear"));
-            }
+        let mut entries = vec![copy, copy_as];
+        if self.source.capabilities().filter {
             entries.push(ViewMenuEntry::Separator);
             entries.push(ViewMenuEntry::Submenu {
-                label: t("grid.filter"),
+                label: i18n::t("grid.filter"),
                 icon: Some("filter"),
-                entries: filters,
+                entries: self.filter_menu(cell),
             });
         }
         if self.can_edit() {
             entries.push(ViewMenuEntry::Separator);
-            entries.push(item("edit".into(), "grid.edit_cell").with_icon("file-pen"));
-            entries.push(item("edit-big".into(), "grid.edit_big").with_icon("maximize-2"));
-            entries.push(item("set-null".into(), "grid.set_null").with_icon("x-square"));
-            entries.push(item("add-row".into(), "grid.add_row").with_icon("plus"));
-            entries.push(item("clone-row".into(), "grid.clone_row").with_icon("copy"));
-            entries.push(item("delete-rows".into(), "grid.delete_rows").with_icon("trash"));
+            entries.extend(edit_rows());
         }
         if self.source.pending() > 0 {
-            entries.push(item("revert".into(), "grid.revert_selected").with_icon("undo"));
-            entries.push(item("revert-all".into(), "grid.revert_all").with_icon("rotate-ccw"));
+            entries.push(item("revert", "grid.revert_selected").with_icon("undo"));
+            entries.push(item("revert-all", "grid.revert_all").with_icon("rotate-ccw"));
         }
         entries.push(ViewMenuEntry::Separator);
-        entries.push(item("select-row".into(), "grid.select_row").with_icon("rows"));
-        entries.push(
-            item(
-                "transpose".into(),
-                if self.transpose { "grid.untranspose" } else { "grid.transpose" },
-            )
-            .with_icon("transpose"),
-        );
-        entries.push(item("refresh".into(), "grid.refresh").with_icon("refresh"));
-        Some(entries)
+        entries.push(item("select-row", "grid.select_row").with_icon("rows"));
+        let transpose = if self.transpose { "grid.untranspose" } else { "grid.transpose" };
+        entries.push(item("transpose", transpose).with_icon("transpose"));
+        entries.push(item("refresh", "grid.refresh").with_icon("refresh"));
+        entries
+    }
+
+    /// Filter ›: by the cell's value (equal, not equal: when it can be written), empty or
+    /// not, and clearing the filter there is.
+    fn filter_menu(&self, cell: CellPos) -> Vec<ViewMenuEntry> {
+        let shown = self.cell_value(cell).and_then(|v| filter_value_label(&v));
+        let mut filters = Vec::new();
+        if let Some(text) = shown {
+            filters.push(ViewMenuEntry::item(
+                format!("{MENU_PREFIX}filter-eq"),
+                i18n::tr!("grid.filter_eq", value = text.as_str()),
+            ));
+            filters.push(ViewMenuEntry::item(
+                format!("{MENU_PREFIX}filter-ne"),
+                i18n::tr!("grid.filter_ne", value = text.as_str()),
+            ));
+        }
+        filters.push(item("filter-null", "grid.filter_null"));
+        filters.push(item("filter-not-null", "grid.filter_not_null"));
+        if self.query.filter.is_some() {
+            filters.push(ViewMenuEntry::Separator);
+            filters.push(item("filter-clear", "grid.filter_clear"));
+        }
+        filters
     }
 
     /// "Columns ›": each column, shown or hidden (a click switches it), and "show all".
@@ -191,6 +183,115 @@ impl<S: GridSource> DataGrid<S> {
         let row = self.row_at(cell.row);
         (self.source.row_state(row) == RowState::Ready)
             .then(|| self.source.cell(row, col).to_value())
+    }
+
+    /// A command on a column (sorting, fitting, hiding, showing, choosing it) or on the rows
+    /// chosen. `None`: not one of these.
+    fn column_command(&mut self, (name, col): (&str, Option<usize>)) -> Option<bool> {
+        match (name, col) {
+            ("sort-asc" | "sort-desc", Some(col)) => {
+                let column = self.source.columns()[col].name.clone();
+                self.set_sort(vec![SortKey { column, descending: name == "sort-desc" }]);
+            }
+            ("sort-clear", _) => self.set_sort(Vec::new()),
+            ("fit", Some(col)) => self.fit_pending = Some(col),
+            ("hide", Some(col)) => {
+                if self.layout.hide(col) {
+                    self.selection.clear();
+                    self.layout_touched();
+                }
+            }
+            ("show", Some(col)) => {
+                self.layout.show(col);
+                self.layout_touched();
+            }
+            ("show-all", _) => {
+                self.layout.show_all();
+                self.layout_touched();
+            }
+            ("select-column", Some(col)) => {
+                if let (Some(pos), Some((first, last))) =
+                    (self.layout.visible().iter().position(|&c| c == col), self.rows_span())
+                {
+                    self.selection.column(pos, (first, last), false);
+                    self.aggregates = None;
+                }
+            }
+            ("select-row", _) => {
+                let ncols = self.layout.visible().len();
+                let rows: Vec<u64> = self.selection.row_set().into_iter().collect();
+                if let (Some(&a), Some(&b)) = (rows.first(), rows.last()) {
+                    self.selection.rows((a, b), ncols, false);
+                    self.aggregates = None;
+                }
+            }
+            _ => return None,
+        }
+        Some(true)
+    }
+
+    /// An edit of the rows: a cell edited (on one line or several), emptied; a row added,
+    /// cloned, deleted; the changes reverted or submitted. `None`: not one of these.
+    fn edit_command(&mut self, name: &str) -> Option<bool> {
+        match name {
+            "edit" => {
+                self.start_edit(None);
+            }
+            "edit-big" => {
+                self.start_big();
+            }
+            "set-null" => self.set_null(),
+            "add-row" => {
+                self.add_row(false);
+            }
+            "clone-row" => {
+                self.add_row(true);
+            }
+            "delete-rows" => self.delete_rows(),
+            "revert" => self.revert(false),
+            "revert-all" => self.revert(true),
+            "submit" => {
+                self.submit();
+            }
+            _ => return None,
+        }
+        Some(true)
+    }
+
+    /// What's set from outside (a link, a snapshot): a cell selected by its `row,column`
+    /// place, the where's text (not understood: the field keeps it, saying why, as typed), the
+    /// order's. `None`: not one of these.
+    fn set_from_outside(&mut self, name: &str, arg: &str) -> Option<bool> {
+        match name {
+            // A cell selected from outside (`row,column` places: a link, a snapshot).
+            "select" => {
+                let mut parts = arg.split(',').map(|n| n.trim().parse::<usize>());
+                let (Some(Ok(row)), Some(Ok(col))) = (parts.next(), parts.next()) else {
+                    return Some(false);
+                };
+                let shown = self.shown_rows();
+                if (row as u64) < shown && col < self.layout.visible().len() {
+                    self.selection.set(CellPos::new(row as u64, col));
+                    self.aggregates = None;
+                    self.reveal_cursor();
+                }
+            }
+            // The fields' text set from outside (a link to related rows, a snapshot).
+            "where" => {
+                self.where_input.set_text(arg);
+                self.apply_field(Field::Where);
+                // Not understood: the field keeps it, saying why (as typed).
+                if self.where_error.is_some() {
+                    self.field = Some(Field::Where);
+                }
+            }
+            "order" => {
+                self.order_input.set_text(arg);
+                self.apply_field(Field::Order);
+            }
+            _ => return None,
+        }
+        Some(true)
     }
 
     /// A command: one of its menu rows (`grid:…`) or a key's (`find`, `refresh`,
@@ -248,92 +349,15 @@ impl<S: GridSource> DataGrid<S> {
             }
             ("count", _) => self.source.count(),
             ("cancel", _) => self.source.cancel(),
-            ("sort-asc" | "sort-desc", Some(col)) => {
-                let column = self.source.columns()[col].name.clone();
-                self.set_sort(vec![SortKey { column, descending: name == "sort-desc" }]);
-            }
-            ("sort-clear", _) => self.set_sort(Vec::new()),
-            ("fit", Some(col)) => self.fit_pending = Some(col),
-            ("hide", Some(col)) => {
-                if self.layout.hide(col) {
-                    self.selection.clear();
-                    self.layout_touched();
-                }
-            }
-            ("show", Some(col)) => {
-                self.layout.show(col);
-                self.layout_touched();
-            }
-            ("show-all", _) => {
-                self.layout.show_all();
-                self.layout_touched();
-            }
-            ("select-column", Some(col)) => {
-                if let (Some(pos), Some((first, last))) =
-                    (self.layout.visible().iter().position(|&c| c == col), self.rows_span())
-                {
-                    self.selection.column(pos, (first, last), false);
-                    self.aggregates = None;
-                }
-            }
-            ("select-row", _) => {
-                let ncols = self.layout.visible().len();
-                let rows: Vec<u64> = self.selection.row_set().into_iter().collect();
-                if let (Some(&a), Some(&b)) = (rows.first(), rows.last()) {
-                    self.selection.rows((a, b), ncols, false);
-                    self.aggregates = None;
-                }
-            }
             ("filter-eq" | "filter-ne" | "filter-null" | "filter-not-null", _) => {
                 self.quick_filter(name);
             }
             ("filter-clear", _) => self.set_filter(None),
-            ("edit", _) => {
-                self.start_edit(None);
+            _ => {
+                let col = self.column_command((name, col));
+                let found = col.or_else(|| self.edit_command(name));
+                return found.or_else(|| self.set_from_outside(name, arg)).unwrap_or(false);
             }
-            // A cell selected from outside (`row,column` places: a link, a snapshot).
-            ("select", _) => {
-                let mut parts = arg.split(',').map(|n| n.trim().parse::<usize>());
-                let (Some(Ok(row)), Some(Ok(col))) = (parts.next(), parts.next()) else {
-                    return false;
-                };
-                let shown = self.shown_rows();
-                if (row as u64) < shown && col < self.layout.visible().len() {
-                    self.selection.set(CellPos::new(row as u64, col));
-                    self.aggregates = None;
-                    self.reveal_cursor();
-                }
-            }
-            ("edit-big", _) => {
-                self.start_big();
-            }
-            ("set-null", _) => self.set_null(),
-            ("add-row", _) => {
-                self.add_row(false);
-            }
-            ("clone-row", _) => {
-                self.add_row(true);
-            }
-            ("delete-rows", _) => self.delete_rows(),
-            ("revert", _) => self.revert(false),
-            ("revert-all", _) => self.revert(true),
-            ("submit", _) => {
-                self.submit();
-            }
-            // The fields' text set from outside (a link to related rows, a snapshot).
-            ("where", _) => {
-                self.where_input.set_text(arg);
-                self.apply_field(Field::Where);
-                // Not understood: the field keeps it, saying why (as typed).
-                if self.where_error.is_some() {
-                    self.field = Some(Field::Where);
-                }
-            }
-            ("order", _) => {
-                self.order_input.set_text(arg);
-                self.apply_field(Field::Order);
-            }
-            _ => return false,
         }
         true
     }
@@ -370,4 +394,32 @@ impl<S: GridSource> DataGrid<S> {
         };
         self.set_filter(Some(filter));
     }
+}
+
+/// A row of the grid's menu: its command (under the grid's prefix) and its text.
+fn item(id: impl std::fmt::Display, key: &str) -> ViewMenuEntry {
+    ViewMenuEntry::item(format!("{MENU_PREFIX}{id}"), i18n::t(key))
+}
+
+/// The large editor's menu: its text's cut, copy (with something chosen), paste, select all.
+fn big_menu(selected: bool) -> Vec<ViewMenuEntry> {
+    vec![
+        item("big-cut", "grid.big_cut").with_icon("scissors").disabled_if(!selected),
+        item("big-copy", "grid.big_copy").with_icon("copy").disabled_if(!selected),
+        item("big-paste", "grid.big_paste").with_icon("clipboard"),
+        ViewMenuEntry::Separator,
+        item("big-select-all", "grid.big_select_all"),
+    ]
+}
+
+/// The rows' edits: the cell, on several lines, empty; a row added, cloned, deleted.
+fn edit_rows() -> Vec<ViewMenuEntry> {
+    vec![
+        item("edit", "grid.edit_cell").with_icon("file-pen"),
+        item("edit-big", "grid.edit_big").with_icon("maximize-2"),
+        item("set-null", "grid.set_null").with_icon("x-square"),
+        item("add-row", "grid.add_row").with_icon("plus"),
+        item("clone-row", "grid.clone_row").with_icon("copy"),
+        item("delete-rows", "grid.delete_rows").with_icon("trash"),
+    ]
 }

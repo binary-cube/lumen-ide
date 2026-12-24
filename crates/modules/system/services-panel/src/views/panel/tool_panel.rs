@@ -29,35 +29,36 @@ impl ToolPanel for ServicesPanel {
     fn update(&mut self, _ctx: &PanelContext<'_>) {}
 
     fn set_data(&mut self, data: &dyn std::any::Any) {
-        if let Some(view) = data.downcast_ref::<ProjectView>() {
-            self.set_project(view.project, view.events.clone());
-        } else if let Some(data @ workbench_model::LoadedData(loaded)) = data.downcast_ref() {
-            self.set_providers(ui_components::services::by_order(loaded.all()));
-            for view in self.views.values_mut() {
-                view.set_data(data);
-            }
-            self.loaded = Some(data.clone());
-        } else if let Some(sizes) = data.downcast_ref::<workbench_model::LayoutSizes>() {
-            for view in self.views.values_mut() {
-                view.set_data(sizes);
-            }
-            self.sizes = Some(sizes.clone());
-        } else if let Some(reveal) = data.downcast_ref::<Reveal>() {
-            self.select(Key::Node(reveal.provider, reveal.node), reveal.tab);
-        } else if let Some(crate::PanelCommand(id)) = data.downcast_ref() {
-            self.tree_command(id);
-        } else if let Some(TabCommand(id)) = data.downcast_ref() {
-            self.in_view = true;
-            if self.active_view().is_some_and(|v| v.command(id)) {
-                let action = self.active_view().and_then(|v| v.take_action());
-                self.action = self.view_answer(action);
-            }
-        } else if let Some(PanelMemento(text)) = data.downcast_ref()
-            && let Some(width) = text.strip_prefix("tree=").and_then(|w| w.parse::<f32>().ok())
-            && width.is_finite()
-        {
-            self.tree_width = width.max(TREE_MIN);
-        }
+        ui_components::Given::of(data)
+            .on(|view: &ProjectView| self.set_project(view.project, view.events.clone()))
+            .on(|loaded: &workbench_model::LoadedData| {
+                self.set_providers(ui_components::services::by_order(loaded.0.all()));
+                for view in self.views.values_mut() {
+                    view.set_data(loaded);
+                }
+                self.loaded = Some(loaded.clone());
+            })
+            .on(|sizes: &workbench_model::LayoutSizes| {
+                for view in self.views.values_mut() {
+                    view.set_data(sizes);
+                }
+                self.sizes = Some(sizes.clone());
+            })
+            .on(|reveal: &Reveal| self.select(Key::Node(reveal.provider, reveal.node), reveal.tab))
+            .on(|crate::PanelCommand(id): &crate::PanelCommand| self.tree_command(id))
+            .on(|TabCommand(id): &TabCommand| {
+                self.in_view = true;
+                if self.active_view().is_some_and(|v| v.command(id)) {
+                    let action = self.active_view().and_then(|v| v.take_action());
+                    self.action = self.view_answer(action);
+                }
+            })
+            .on(|PanelMemento(text): &PanelMemento| {
+                let width = text.strip_prefix("tree=").and_then(|w| w.parse::<f32>().ok());
+                if let Some(width) = width.filter(|w| w.is_finite()) {
+                    self.tree_width = width.max(TREE_MIN);
+                }
+            });
     }
 
     fn memento(&self) -> Option<String> {

@@ -144,42 +144,23 @@ impl CommitView {
         }
         answered.is_some()
     }
-}
 
-impl Viewer for CommitView {
-    fn text_editing(&self) -> Option<&dyn ui_components::TextEditing> {
-        Some(self)
+    /// Made again at a start: its project's repository found again (none: it's gone).
+    fn restore(&mut self, restored: &ui_components::Restored) {
+        let repo = restored.project.as_deref().and_then(git::GitRepository::discover);
+        match repo {
+            Some(repo) => {
+                let data = CommitData { repo: Arc::new(repo), project: restored.id, docked: true };
+                self.show_commit(&data);
+                // The Git window made again from the session: its other fixed tab too.
+                self.pending = Some(crate::views::log_view::missing_fixed_tabs());
+            }
+            None => self.gone = true,
+        }
     }
 
-    fn text_editing_mut(&mut self) -> Option<&mut dyn ui_components::TextEditing> {
-        Some(self)
-    }
-
-    fn set_data(&mut self, data: &dyn std::any::Any) {
-        if let Some(sizes) = data.downcast_ref::<LayoutSizes>() {
-            for divider in &mut self.dividers.0 {
-                divider.take_sizes(sizes);
-            }
-            self.sizes = Some(sizes.clone());
-            return;
-        }
-        // Made again at a start (the Git window's Commit tab): its project's repository found
-        // again.
-        if let Some(restored) = data.downcast_ref::<ui_components::Restored>() {
-            let repo = restored.project.as_deref().and_then(git::GitRepository::discover);
-            match repo {
-                Some(repo) => {
-                    let data =
-                        CommitData { repo: Arc::new(repo), project: restored.id, docked: true };
-                    self.set_data(&data);
-                    // The Git window made again from the session: its other fixed tab too.
-                    self.pending = Some(crate::views::log_view::missing_fixed_tabs());
-                }
-                None => self.gone = true,
-            }
-            return;
-        }
-        let Some(data) = data.downcast_ref::<CommitData>() else { return };
+    /// The repository `data` names, its changes listed for a commit.
+    fn show_commit(&mut self, data: &CommitData) {
         self.repo = Some(Arc::clone(&data.repo));
         self.staging.send(StagingMessage::Tree(crate::tree()));
         self.staging.send(StagingMessage::Repository(Some(Arc::clone(&data.repo))));
@@ -196,6 +177,30 @@ impl Viewer for CommitView {
             self.message.set_text(&draft);
         }
         self.refresh();
+    }
+}
+
+impl Viewer for CommitView {
+    fn text_editing(&self) -> Option<&dyn ui_components::TextEditing> {
+        Some(self)
+    }
+
+    fn text_editing_mut(&mut self) -> Option<&mut dyn ui_components::TextEditing> {
+        Some(self)
+    }
+
+    fn set_data(&mut self, data: &dyn std::any::Any) {
+        ui_components::Given::of(data)
+            .on(|sizes: &LayoutSizes| {
+                for divider in &mut self.dividers.0 {
+                    divider.take_sizes(sizes);
+                }
+                self.sizes = Some(sizes.clone());
+            })
+            // Made again at a start (the Git window's Commit tab): its project's repository
+            // found again.
+            .on(|restored: &ui_components::Restored| self.restore(restored))
+            .on(|data: &CommitData| self.show_commit(data));
     }
 
     fn take_action(&mut self) -> Option<ViewerAction> {

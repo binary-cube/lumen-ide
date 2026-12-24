@@ -512,20 +512,8 @@ pub fn compose(template: &str, draft: &ThemeDraft) -> Option<String> {
     let dark = luminance(nb) < 0.5;
 
     // The header: id, name, appearance.
-    let head: Vec<String> = s
-        .head
-        .lines()
-        .filter(|l| !l.starts_with('#'))
-        .map(|l| match entry(l).map(|(k, _)| k) {
-            Some("id") => format!("id = \"{}\"", draft.id),
-            Some("name") => format!("name = \"{}\"", draft.name.replace('"', "'")),
-            Some("appearance") => {
-                format!("appearance = \"{}\"", if dark { "dark" } else { "light" })
-            }
-            Some("extends") => String::new(),
-            _ => l.to_owned(),
-        })
-        .collect();
+    let head: Vec<String> =
+        s.head.lines().filter(|l| !l.starts_with('#')).map(|l| head_line(l, draft, dark)).collect();
 
     // The palette: editable colors replaced, the rest (the base's syntax colors) stays.
     let palette: Vec<String> = s
@@ -568,56 +556,14 @@ pub fn compose(template: &str, draft: &ThemeDraft) -> Option<String> {
         }
         c
     };
-    let ui: Vec<String> =
-        s.ui.lines()
-            .map(|l| {
-                let mut out = String::with_capacity(l.len());
-                let mut rest = l;
-                while let Some(i) = rest.find('#') {
-                    out.push_str(&rest[..i]);
-                    let tail = &rest[i + 1..];
-                    let digits = tail.bytes().take_while(u8::is_ascii_hexdigit).count();
-                    if (digits == 6 || digits == 8) && !l.trim_start().starts_with('#') {
-                        match Rgba::from_hex(&rest[i..i + 1 + digits]) {
-                            Some(c) => out.push_str(&hex(remap(c))),
-                            None => out.push_str(&rest[i..i + 1 + digits]),
-                        }
-                        rest = &tail[digits..];
-                    } else {
-                        out.push('#');
-                        rest = tail;
-                    }
-                }
-                out.push_str(rest);
-                out
-            })
-            .collect();
+    let ui: Vec<String> = s.ui.lines().map(|l| remap_line(l, &remap)).collect();
 
     // Syntax: the editable colors (with the style kept: italic etc.).
     let syntax_color = |key: &str| -> Option<Rgba> {
         let key = SYNTAX_FOLLOW.iter().find(|(k, _)| *k == key).map_or(key, |(_, to)| to);
         SYNTAX_TOKENS.contains(&key).then(|| draft.get(&format!("syntax.{key}"))).flatten()
     };
-    let syntax: Vec<String> = s
-        .syntax
-        .lines()
-        .map(|l| {
-            let Some((k, v)) = entry(l) else { return l.to_owned() };
-            let Some(c) = syntax_color(k) else { return l.to_owned() };
-            let value = if v.trim_start().starts_with('{') {
-                match (v.find("fg"), v.find("fg").and_then(|i| quoted(&v[i..]))) {
-                    (Some(i), Some(old)) => {
-                        let at = i + v[i..].find(old).unwrap_or(0);
-                        format!("{}{}{}", &v[..at], hex(c), &v[at + old.len()..])
-                    }
-                    _ => v.to_owned(),
-                }
-            } else {
-                format!("\"{}\"", hex(c))
-            };
-            format!("\"{k}\" = {value}")
-        })
-        .collect();
+    let syntax: Vec<String> = s.syntax.lines().map(|l| syntax_line(l, &syntax_color)).collect();
 
     Some(format!(
         "# {}: made in the {} theme studio.\n{}\n\n[palette]\n{}\n\n[ui]\n{}\n\n[syntax]\n{}\n{}{}{}{}{}",
@@ -633,6 +579,62 @@ pub fn compose(template: &str, draft: &ThemeDraft) -> Option<String> {
         options_section(&draft.options),
         decorations_section(&draft.decorations),
     ))
+}
+
+/// A header line: its id, its name (a `"` written as `'`), its appearance, `extends` taken
+/// away; the rest as it was.
+fn head_line(l: &str, draft: &ThemeDraft, dark: bool) -> String {
+    match entry(l).map(|(k, _)| k) {
+        Some("id") => format!("id = \"{}\"", draft.id),
+        Some("name") => format!("name = \"{}\"", draft.name.replace('"', "'")),
+        Some("appearance") => {
+            format!("appearance = \"{}\"", if dark { "dark" } else { "light" })
+        }
+        Some("extends") => String::new(),
+        _ => l.to_owned(),
+    }
+}
+
+/// A UI line with its colors (`#rrggbb`, `#rrggbbaa`) shifted by `remap`; a comment line as
+/// it is.
+fn remap_line(l: &str, remap: &dyn Fn(Rgba) -> Rgba) -> String {
+    let mut out = String::with_capacity(l.len());
+    let mut rest = l;
+    while let Some(i) = rest.find('#') {
+        out.push_str(&rest[..i]);
+        let tail = &rest[i + 1..];
+        let digits = tail.bytes().take_while(u8::is_ascii_hexdigit).count();
+        if (digits == 6 || digits == 8) && !l.trim_start().starts_with('#') {
+            match Rgba::from_hex(&rest[i..i + 1 + digits]) {
+                Some(c) => out.push_str(&hex(remap(c))),
+                None => out.push_str(&rest[i..i + 1 + digits]),
+            }
+            rest = &tail[digits..];
+        } else {
+            out.push('#');
+            rest = tail;
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// A syntax line with its editable color (`color`) put in, its style kept (italic etc.).
+fn syntax_line(l: &str, color: &dyn Fn(&str) -> Option<Rgba>) -> String {
+    let Some((k, v)) = entry(l) else { return l.to_owned() };
+    let Some(c) = color(k) else { return l.to_owned() };
+    let value = if v.trim_start().starts_with('{') {
+        match (v.find("fg"), v.find("fg").and_then(|i| quoted(&v[i..]))) {
+            (Some(i), Some(old)) => {
+                let at = i + v[i..].find(old).unwrap_or(0);
+                format!("{}{}{}", &v[..at], hex(c), &v[at + old.len()..])
+            }
+            _ => v.to_owned(),
+        }
+    } else {
+        format!("\"{}\"", hex(c))
+    };
+    format!("\"{k}\" = {value}")
 }
 
 #[cfg(test)]

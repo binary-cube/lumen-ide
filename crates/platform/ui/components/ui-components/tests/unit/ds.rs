@@ -323,7 +323,7 @@ fn a_faded_divider_is_strongest_in_the_middle_and_covers_its_span_once() {
     let ctx = Ctx::new(&palette, 1.0);
     let mut scene = render_api::Scene::default();
     let layer = scene.push_layer(None);
-    divider_vertical_faded((layer, &ctx), 10.0, (0.0, 240.0));
+    Divider::down(10.0, (0.0, 240.0)).fade(Fade::BothEnds).paint((layer, &ctx));
     let quads = &scene.layers()[0].quads;
     // Whole pixels, end to end, no overlap.
     assert_eq!(quads.first().map(|q| q.bounds.min_y()), Some(0.0));
@@ -342,7 +342,10 @@ fn the_faded_right_divider_fades_out_to_the_right() {
     let palette = Palette::dark();
     let ctx = Ctx::new(&palette, 1.0);
     let mut layer = Layer::default();
-    divider_faded_right((&mut layer, &ctx), ((20.0, 220.0), 7.4), palette.accent);
+    Divider::across((20.0, 220.0), 7.4)
+        .color(palette.accent)
+        .fade(Fade::ToEnd)
+        .paint((&mut layer, &ctx));
     let quads = &layer.quads;
     assert_eq!(quads.first().map(|q| q.bounds.min_x()), Some(20.0));
     assert_eq!(quads.last().map(|q| q.bounds.max_x()), Some(220.0));
@@ -353,7 +356,10 @@ fn the_faded_right_divider_fades_out_to_the_right() {
     assert!(alphas[0] > palette.accent.a * 0.9 && alphas[alphas.len() - 1] < 0.01);
     // Nothing to draw: nothing drawn.
     let mut empty = Layer::default();
-    divider_faded_right((&mut empty, &ctx), ((50.0, 50.0), 0.0), palette.border);
+    Divider::across((50.0, 50.0), 0.0)
+        .color(palette.border)
+        .fade(Fade::ToEnd)
+        .paint((&mut empty, &ctx));
     assert!(empty.quads.is_empty());
 }
 
@@ -496,7 +502,7 @@ fn the_horizontal_faded_divider_fades_to_both_ends() {
     let palette = Palette::dark();
     let ctx = Ctx::new(&palette, 1.0);
     let mut layer = Layer::default();
-    divider_horizontal_faded((&mut layer, &ctx), (10.0, 34.0), 50.4);
+    Divider::across((10.0, 34.0), 50.4).fade(Fade::BothEnds).paint((&mut layer, &ctx));
     let quads = &layer.quads;
     assert_eq!(quads.first().map(|q| q.bounds.min_x()), Some(10.0));
     assert_eq!(quads.last().map(|q| q.bounds.max_x()), Some(34.0));
@@ -506,7 +512,7 @@ fn the_horizontal_faded_divider_fades_to_both_ends() {
     let middle = alphas[alphas.len() / 2];
     assert!(alphas[0] < middle * 0.1 && alphas[alphas.len() - 1] < middle * 0.1, "{alphas:?}");
     let mut empty = Layer::default();
-    divider_horizontal_faded((&mut empty, &ctx), (20.0, 20.0), 0.0);
+    Divider::across((20.0, 20.0), 0.0).fade(Fade::BothEnds).paint((&mut empty, &ctx));
     assert!(empty.quads.is_empty());
 }
 
@@ -1291,22 +1297,12 @@ fn quads_of(draw: impl FnOnce(&mut Layer, &mut TextSystem, &Ctx<'_>)) -> Vec<ren
     layer.quads
 }
 
-/// The badge's defaults are [`badge`]'s; its options change its height, room, corners,
-/// fill and where its label sits.
+/// The badge's defaults: a medium badge in its tone's tint; its options change its height,
+/// room, corners, fill and where its label sits.
 #[test]
 fn a_badge_is_configured_by_its_builder() {
     let icons = icons::Icons::builtin();
     let palette = Palette::dark();
-    let old = quads_of(|l, t, c| {
-        let spec = BadgeSpec {
-            label: "semantic",
-            x: 100.0,
-            mid: 50.0,
-            align_right: true,
-            tone: Tone::Accent,
-        };
-        badge(&mut Pen { layer: l, text: t, icons: &icons, ds: c }, spec);
-    });
     let new = quads_of(|l, t, c| {
         Badge::new("semantic").tone(Tone::Accent).paint_right(
             &mut Pen { layer: l, text: t, icons: &icons, ds: c },
@@ -1314,7 +1310,6 @@ fn a_badge_is_configured_by_its_builder() {
             50.0,
         );
     });
-    assert_eq!(old, new, "the same badge");
     assert_eq!(new[0].bounds.size.height, 40.0, "20 at scale 2");
     assert_eq!(new[0].color, palette.accent.with_alpha(0.12));
     let count = quads_of(|l, t, c| {
@@ -1601,14 +1596,15 @@ fn a_radio_is_a_disc_or_a_ring() {
 #[test]
 fn a_divider_takes_a_token_or_a_color() {
     let p = Palette::dark();
-    let card = quads_of(|l, _, c| divider_card((l, c), (0.0, 100.0), 10.0));
+    let card = quads_of(|l, _, c| Divider::across((0.0, 100.0), 10.0).card().paint((l, c)));
     assert_eq!(
         (card[0].color, card[0].bounds),
         (p.card_border, Rect::new((0.0, 10.0), (100.0, 2.0)))
     );
-    let own = quads_of(|l, _, c| divider_in((l, c), (0.0, 50.0, 4.0), Rgba::WHITE));
+    let own =
+        quads_of(|l, _, c| Divider::across((0.0, 50.0), 4.0).color(Rgba::WHITE).paint((l, c)));
     assert_eq!(own[0].color, Rgba::WHITE);
-    let tall = quads_of(|l, _, c| divider_vertical_in((l, c), (5.0, 0.0, 30.0), Rgba::BLACK));
+    let tall = quads_of(|l, _, c| Divider::down(5.0, (0.0, 30.0)).color(Rgba::BLACK).paint((l, c)));
     assert_eq!(tall[0].bounds, Rect::new((5.0, 0.0), (2.0, 30.0)));
 }
 
@@ -2399,4 +2395,21 @@ fn a_button_s_label_is_cut_to_the_width_it_is_given() {
         let short = spec.label("Add");
         assert_eq!(fit_label((&mut text, &ctx), &short, (26.0, 160.0)), "Add", "it fits: whole");
     }
+}
+
+#[test]
+fn a_divider_is_one_drawing_whatever_its_shape() {
+    use render_api::Scene;
+    let palette = crate::Palette::default();
+    let ctx = Ctx::new(&palette, 1.0);
+    let mut scene = Scene::default();
+    let layer = scene.push_layer(None);
+    Divider::across((10.0, 110.0), 20.4).paint((layer, &ctx));
+    Divider::down(5.0, (0.0, 50.0)).card().paint((layer, &ctx));
+    assert_eq!(layer.quads.len(), 2, "solid: one quad each");
+    assert_eq!(layer.quads[0].bounds, Rect::new((10.0, 20.4), (100.0, ctx.line())));
+    Divider::across((0.0, 100.0), 9.6).fade(Fade::BothEnds).paint((layer, &ctx));
+    let faded = &layer.quads[2..];
+    assert_eq!(faded.len(), FADED_STEPS / 2, "a faded line across in its pieces");
+    assert!(faded.iter().all(|q| q.bounds.min_y() == 10.0), "on a whole pixel");
 }

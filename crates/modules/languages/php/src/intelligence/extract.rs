@@ -131,76 +131,12 @@ impl Extractor<'_> {
         for member in children(body) {
             match member.kind() {
                 "use_declaration" => {
-                    parents.extend(
-                        children(member)
-                            .filter(|c| matches!(c.kind(), "name" | "qualified_name"))
-                            .map(|c| self.text(c)),
-                    );
-                    // `/** @use HasItems<TModel> */ use HasItems;`: the trait's arguments.
-                    let (_, tags) = self.doc_tags(member);
-                    trait_args.extend(tags.uses);
-                    // `use T { many as private manyAlias; }`: the alias is a method too.
-                    for list in children(member).filter(|c| c.kind() == "use_list") {
-                        for clause in children(list).filter(|c| c.kind() == "use_as_clause") {
-                            let names: Vec<Node<'_>> =
-                                children(clause).filter(|c| c.kind() == "name").collect();
-                            if let [_, alias] = names.as_slice() {
-                                let name = self.text(*alias);
-                                let at = self.push(
-                                    *alias,
-                                    (name.clone(), SymbolKind::Method),
-                                    (name, Some(&fqn), false),
-                                );
-                                self.file.symbols[at].visibility = visibility(clause, self.text);
-                            }
-                        }
-                    }
+                    self.trait_use(member, (&fqn, &mut parents, &mut trait_args));
                 }
                 "method_declaration" => self.method(member, &fqn),
-                "property_declaration" => {
-                    let is_static = has_child(member, "static_modifier");
-                    for element in children(member).filter(|c| c.kind() == "property_element") {
-                        if let Some(var) = element.child_by_field_name("name") {
-                            let name = self.text(var).trim_start_matches('$').to_owned();
-                            let ty = member.child_by_field_name("type").map(|t| self.text(t));
-                            let facts = self.property_facts(member, ty.as_deref());
-                            let index = self.push(
-                                element,
-                                (name.clone(), SymbolKind::Property),
-                                (name, Some(&fqn), is_static),
-                            );
-                            self.file.symbols[index].detail = ty.map(String::into_boxed_str);
-                            self.file.symbols[index].types = facts;
-                        }
-                    }
-                }
-                "const_declaration" => {
-                    for element in children(member).filter(|c| c.kind() == "const_element") {
-                        if let Some(name) = children(element).find(|c| c.kind() == "name") {
-                            let name = self.text(name);
-                            let index = self.push(
-                                element,
-                                (name.clone(), SymbolKind::ClassConstant),
-                                (name, Some(&fqn), true),
-                            );
-                            self.file.symbols[index].detail =
-                                self.const_value(element).map(String::into_boxed_str);
-                        }
-                    }
-                }
-                "enum_case" => {
-                    if let Some(name) = member.child_by_field_name("name") {
-                        let name = self.text(name);
-                        let index = self.push(
-                            member,
-                            (name.clone(), SymbolKind::EnumCase),
-                            (name, Some(&fqn), true),
-                        );
-                        self.file.symbols[index].detail =
-                            (member.child_by_field_name("value").and_then(|v| self.value_text(v)))
-                                .map(String::into_boxed_str);
-                    }
-                }
+                "property_declaration" => self.properties(member, &fqn),
+                "const_declaration" => self.constants(member, &fqn),
+                "enum_case" => self.enum_case(member, &fqn),
                 _ => {}
             }
         }
@@ -210,6 +146,88 @@ impl Extractor<'_> {
             self.file.symbols[index].types = facts.encode();
         }
         self.parents.push((index, parents));
+    }
+
+    /// A `use` of traits in a class: its traits as parents, their arguments (`/** @use
+    /// HasItems<TModel> */`), the aliases it gives (`use T { many as private manyAlias; }`:
+    /// methods too).
+    fn trait_use(
+        &mut self,
+        member: Node<'_>,
+        (fqn, parents, trait_args): (&str, &mut Vec<String>, &mut Vec<String>),
+    ) {
+        parents.extend(
+            children(member)
+                .filter(|c| matches!(c.kind(), "name" | "qualified_name"))
+                .map(|c| self.text(c)),
+        );
+        // `/** @use HasItems<TModel> */ use HasItems;`: the trait's arguments.
+        let (_, tags) = self.doc_tags(member);
+        trait_args.extend(tags.uses);
+        // `use T { many as private manyAlias; }`: the alias is a method too.
+        for list in children(member).filter(|c| c.kind() == "use_list") {
+            for clause in children(list).filter(|c| c.kind() == "use_as_clause") {
+                let names: Vec<Node<'_>> =
+                    children(clause).filter(|c| c.kind() == "name").collect();
+                if let [_, alias] = names.as_slice() {
+                    let name = self.text(*alias);
+                    let at = self.push(
+                        *alias,
+                        (name.clone(), SymbolKind::Method),
+                        (name, Some(fqn), false),
+                    );
+                    self.file.symbols[at].visibility = visibility(clause, self.text);
+                }
+            }
+        }
+    }
+
+    /// A property declaration's properties (static or not): each its type and what its doc
+    /// says.
+    fn properties(&mut self, member: Node<'_>, fqn: &str) {
+        let is_static = has_child(member, "static_modifier");
+        for element in children(member).filter(|c| c.kind() == "property_element") {
+            if let Some(var) = element.child_by_field_name("name") {
+                let name = self.text(var).trim_start_matches('$').to_owned();
+                let ty = member.child_by_field_name("type").map(|t| self.text(t));
+                let facts = self.property_facts(member, ty.as_deref());
+                let index = self.push(
+                    element,
+                    (name.clone(), SymbolKind::Property),
+                    (name, Some(fqn), is_static),
+                );
+                self.file.symbols[index].detail = ty.map(String::into_boxed_str);
+                self.file.symbols[index].types = facts;
+            }
+        }
+    }
+
+    /// A constant declaration's constants, each with its value.
+    fn constants(&mut self, member: Node<'_>, fqn: &str) {
+        for element in children(member).filter(|c| c.kind() == "const_element") {
+            if let Some(name) = children(element).find(|c| c.kind() == "name") {
+                let name = self.text(name);
+                let index = self.push(
+                    element,
+                    (name.clone(), SymbolKind::ClassConstant),
+                    (name, Some(fqn), true),
+                );
+                self.file.symbols[index].detail =
+                    self.const_value(element).map(String::into_boxed_str);
+            }
+        }
+    }
+
+    /// An enum's case, with its value.
+    fn enum_case(&mut self, member: Node<'_>, fqn: &str) {
+        if let Some(name) = member.child_by_field_name("name") {
+            let name = self.text(name);
+            let index =
+                self.push(member, (name.clone(), SymbolKind::EnumCase), (name, Some(fqn), true));
+            self.file.symbols[index].detail =
+                (member.child_by_field_name("value").and_then(|v| self.value_text(v)))
+                    .map(String::into_boxed_str);
+        }
     }
 
     /// `(int $a, string $b): bool` of a function or method declaration.

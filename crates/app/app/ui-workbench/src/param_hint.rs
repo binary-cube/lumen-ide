@@ -1,6 +1,7 @@
 //! Parameter help while typing a call: the callee's signature above the cursor, with the
 //! parameter being typed highlighted. It follows the cursor (computed at paint time).
 
+use crate::ds::space;
 use std::ops::Range;
 
 use kernel::Rect;
@@ -99,45 +100,17 @@ impl ParamHint {
         let max_w = (bounds.size.width * 0.8).min(px(720.0)) - 2.0 * pad;
         let line_h = (metrics.ascent + metrics.descent + px(5.0)).round();
 
-        // The code in pieces (between and on the parameters), laid out in lines that break
-        // only before a parameter.
         let card = &shown.card;
-        let mut pieces: Vec<(Range<usize>, bool)> = Vec::new();
-        let mut at = 0;
-        for (i, p) in card.params.iter().enumerate() {
-            pieces.push((at..p.start, false));
-            pieces.push((p.clone(), card.active == Some(i)));
-            at = p.end;
-        }
-        pieces.push((at..card.code.len(), false));
-        let mut lines: Vec<Vec<(f32, std::sync::Arc<text_layout::ShapedLine>, bool)>> =
-            vec![Vec::new()];
-        let mut x = 0.0;
-        let mut widest: f32 = 0.0;
-        for (range, active) in pieces {
-            let piece = &card.code[range.clone()];
-            if piece.is_empty() {
-                continue;
-            }
-            let shaped = text.shape_line(piece, &font);
-            // A parameter that doesn't fit goes on a new, indented line.
-            if x > 0.0 && x + shaped.width > max_w && card.params.contains(&range) {
-                lines.push(Vec::new());
-                x = px(16.0);
-            }
-            let w = shaped.width;
-            if let Some(line) = lines.last_mut() {
-                line.push((x, shaped, active));
-            }
-            x += w;
-            widest = widest.max(x);
-        }
+        let (lines, widest) = code_lines(card, (text, &font), (max_w, px(16.0)));
         let w = (widest + 2.0 * pad).round();
         let h = (2.0 * pad + line_h * lines.len() as f32 - px(5.0)).round();
-        let left = caret.min_x().min(bounds.max_x() - w - px(8.0)).max(bounds.min_x() + px(4.0));
-        let mut top = caret.min_y() - h - px(4.0);
+        let left = caret
+            .min_x()
+            .min(bounds.max_x() - w - px(space::SM))
+            .max(bounds.min_x() + px(space::XS));
+        let mut top = caret.min_y() - h - px(space::XS);
         if top < bounds.min_y() {
-            top = caret.max_y() + px(4.0);
+            top = caret.max_y() + px(space::XS);
         }
         let rect = Rect::new((left.round(), top.round()), (w, h));
         let alpha = shown.appear.value();
@@ -153,7 +126,7 @@ impl ParamHint {
                     // The parameter being typed: accent text on a soft highlight.
                     let bg = Rect::new(
                         (x - px(2.0), y - px(1.0)),
-                        (shaped.width + px(4.0), line_h - px(3.0)),
+                        (shaped.width + px(space::XS), line_h - px(3.0)),
                     );
                     layer.quad(
                         Quad::filled(bg, palette.accent.with_alpha(0.14 * alpha)).rounded(px(3.0)),
@@ -169,6 +142,48 @@ impl ParamHint {
     }
 }
 
+/// A line of the card: its pieces, each where it starts, shaped, and whether it's the
+/// parameter being typed.
+type HintLine = Vec<(f32, std::sync::Arc<text_layout::ShapedLine>, bool)>;
+
+/// The code in pieces (between and on the parameters), laid out in lines that break only
+/// before a parameter (a new line `indent` in): the lines and the widest one's width.
+fn code_lines(
+    card: &ParamHintCard,
+    (text, font): (&mut TextSystem, &Font),
+    (max_w, indent): (f32, f32),
+) -> (Vec<HintLine>, f32) {
+    let mut pieces: Vec<(Range<usize>, bool)> = Vec::new();
+    let mut at = 0;
+    for (i, p) in card.params.iter().enumerate() {
+        pieces.push((at..p.start, false));
+        pieces.push((p.clone(), card.active == Some(i)));
+        at = p.end;
+    }
+    pieces.push((at..card.code.len(), false));
+    let mut lines: Vec<HintLine> = vec![Vec::new()];
+    let mut x = 0.0;
+    let mut widest: f32 = 0.0;
+    for (range, active) in pieces {
+        let piece = &card.code[range.clone()];
+        if piece.is_empty() {
+            continue;
+        }
+        let shaped = text.shape_line(piece, font);
+        // A parameter that doesn't fit goes on a new, indented line.
+        if x > 0.0 && x + shaped.width > max_w && card.params.contains(&range) {
+            lines.push(Vec::new());
+            x = indent;
+        }
+        let w = shaped.width;
+        if let Some(line) = lines.last_mut() {
+            line.push((x, shaped, active));
+        }
+        x += w;
+        widest = widest.max(x);
+    }
+    (lines, widest)
+}
 #[cfg(test)]
 #[path = "../tests/unit/param_hint.rs"]
 mod tests;

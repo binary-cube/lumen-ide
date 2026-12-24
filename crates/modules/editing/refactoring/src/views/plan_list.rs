@@ -5,6 +5,7 @@
 //! page) and shows the shared scrollbar in a lane of its own on its right.
 
 use std::path::Path;
+use ui_components::ds::type_scale;
 use ui_components::ds::{Pen, ScenePen};
 
 use i18n::{t, tr};
@@ -196,9 +197,9 @@ impl PlanList {
                 plan,
                 Rect::new((x0, y), (width, row_h)),
             );
-            y += row_h + px(4.0);
+            y += row_h + px(space::XS);
         }
-        ds::divider((layer, ds), (x0, x0 + width), y);
+        ds::Divider::across((x0, x0 + width), y).paint((layer, ds));
         y += px(6.0);
         let list = Rect::new((x0, y), (width, (area.max_y() - y).max(0.0)));
         let rows = Self::rows(plan);
@@ -217,8 +218,8 @@ impl PlanList {
             width: (width - lane).max(0.0),
             row_h,
             list,
-            font: ds.ui_font(0.0),
-            small: ds.ui_font(-1.0),
+            font: ds.ui_font(type_scale::BODY),
+            small: ds.ui_font(type_scale::SECONDARY),
             code: ds.code_font(-1.0),
         };
         for (k, row) in rows.iter().enumerate() {
@@ -240,7 +241,7 @@ impl PlanList {
     fn paint_all(&mut self, pen: Pen<'_, '_>, plan: &Plan, row: Rect) {
         let Pen { layer, text, icons, ds } = pen;
         let px = |v: f32| ds.px(v);
-        let font = ds.ui_font(0.0);
+        let font = ds.ui_font(type_scale::BODY);
         let (x0, y, row_h) = (row.min_x(), row.min_y(), row.size.height);
         let total: usize = plan.files.iter().map(|f| f.occurrences.len()).sum();
         let mid = y + row_h / 2.0;
@@ -316,10 +317,11 @@ impl PlanList {
         let nx = x0 + if self.read_only { px(8.0) } else { px(32.0) };
         draw_text(layer, (&name, (nx, ds::optical_baseline(top, row_h, &strong)), p.text));
         let count = file.occurrences.len().to_string();
-        let right = x0 + width - px(4.0);
-        let badge = ds::badge(
+        let right = x0 + width - px(space::XS);
+        let badge = ds::Badge::new(&count).tone(Tone::Neutral).paint_right(
             &mut Pen { layer, text, icons, ds },
-            ds::BadgeSpec { label: &count, x: right, mid, align_right: true, tone: Tone::Neutral },
+            right,
+            mid,
         );
         let dir = relative_dir(&file.path, root);
         let dx = nx + name.width + px(space::MD);
@@ -349,7 +351,7 @@ impl PlanList {
         let indent = x0 + px(28.0);
         let shade = Rect::new(
             (indent + px(26.0), top + px(2.0)),
-            (x0 + width - indent - px(26.0), row_h - px(4.0)),
+            (x0 + width - indent - px(26.0), row_h - px(space::XS)),
         );
         ds::RowHighlight::new(false, self.hover == Some(Hit::Show(i, j)))
             .radius(radius::SM)
@@ -376,19 +378,14 @@ impl PlanList {
         let tx = lx + gutter;
         let right = if o.certainty == Certainty::Uncertain {
             let label = t("refactor.unsure_badge");
-            let unsure = ds::badge(
+            let unsure = ds::Badge::new(&label).tone(Tone::Neutral).paint_right(
                 &mut Pen { layer, text, icons, ds },
-                ds::BadgeSpec {
-                    label: &label,
-                    x: x0 + width - px(4.0),
-                    mid,
-                    align_right: true,
-                    tone: Tone::Neutral,
-                },
+                x0 + width - px(space::XS),
+                mid,
             );
             unsure.min_x() - px(space::SM)
         } else {
-            x0 + width - px(4.0)
+            x0 + width - px(space::XS)
         };
         paint_line(
             (Pen { layer, text, icons, ds }, code),

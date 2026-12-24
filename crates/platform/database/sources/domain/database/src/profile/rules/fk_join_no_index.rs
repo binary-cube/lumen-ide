@@ -99,44 +99,11 @@ impl Rule for FkJoinNoIndex {
             }
             let scans = scans_under(cx, id);
             // The pairs of columns this join compares, each with its table.
-            let mut pairs: Vec<(TableRef, String, TableRef, String)> = Vec::new();
-            let own =
-                cx.conditions(id, &[CondKind::HashCond, CondKind::MergeCond, CondKind::JoinFilter]);
-            let inner = node
-                .children
-                .iter()
-                .flat_map(|c| cx.conditions(*c, &[CondKind::IndexCond, CondKind::Filter]));
-            for pair in own.chain(inner).flat_map(|c| c.joins.iter()) {
-                let (Some(a), Some(b)) =
-                    (column_table(cx, &scans, &pair.left), column_table(cx, &scans, &pair.right))
-                else {
-                    continue;
-                };
-                pairs.push((a, pair.left.name.clone(), b, pair.right.name.clone()));
-            }
+            let pairs = compared_pairs(cx, id, &scans);
             if pairs.is_empty() {
                 continue;
             }
-            let compares = |child: &TableRef, column: &str, target: &TableRef, reference: &str| {
-                pairs.iter().any(|(a, ac, b, bc)| {
-                    (same_table(a, child)
-                        && ac.eq_ignore_ascii_case(column)
-                        && same_table(b, target)
-                        && bc.eq_ignore_ascii_case(reference))
-                        || (same_table(b, child)
-                            && bc.eq_ignore_ascii_case(column)
-                            && same_table(a, target)
-                            && ac.eq_ignore_ascii_case(reference))
-                })
-            };
-            let mut tables: Vec<TableRef> = Vec::new();
-            for (a, _, b, _) in &pairs {
-                for t in [a, b] {
-                    if !tables.iter().any(|x| same_table(x, t)) {
-                        tables.push(t.clone());
-                    }
-                }
-            }
+            let tables = tables_of(&pairs);
             for child in &tables {
                 let Some(facts) = cx.facts.table(child).filter(|f| f.knows_indexes()) else {
                     continue;
@@ -146,8 +113,10 @@ impl Rule for FkJoinNoIndex {
                     if columns.is_empty() || columns.len() != references.len() {
                         continue;
                     }
-                    let joined =
-                        columns.iter().zip(references).all(|(c, r)| compares(child, c, target, r));
+                    let joined = columns
+                        .iter()
+                        .zip(references)
+                        .all(|(c, r)| compares(&pairs, (child, c), (target, r)));
                     if !joined || facts.index_starting_with(columns).is_some() {
                         continue;
                     }
@@ -183,6 +152,61 @@ impl Rule for FkJoinNoIndex {
         }
         out
     }
+}
+
+/// Two columns a join compares, each with its table.
+type Compared = (TableRef, String, TableRef, String);
+
+/// The pairs of columns the join `id` compares (its own conditions, its children's), each
+/// with its table among the `scans` under it.
+fn compared_pairs(cx: &RuleContext<'_>, id: NodeId, scans: &[NodeId]) -> Vec<Compared> {
+    let mut pairs: Vec<Compared> = Vec::new();
+    let own = cx.conditions(id, &[CondKind::HashCond, CondKind::MergeCond, CondKind::JoinFilter]);
+    let inner = cx
+        .node(id)
+        .children
+        .iter()
+        .flat_map(|c| cx.conditions(*c, &[CondKind::IndexCond, CondKind::Filter]));
+    for pair in own.chain(inner).flat_map(|c| c.joins.iter()) {
+        let (Some(a), Some(b)) =
+            (column_table(cx, scans, &pair.left), column_table(cx, scans, &pair.right))
+        else {
+            continue;
+        };
+        pairs.push((a, pair.left.name.clone(), b, pair.right.name.clone()));
+    }
+    pairs
+}
+
+/// Whether the pairs compare `child`'s `column` with `target`'s `reference` (either way).
+fn compares(
+    pairs: &[Compared],
+    (child, column): (&TableRef, &str),
+    (target, reference): (&TableRef, &str),
+) -> bool {
+    pairs.iter().any(|(a, ac, b, bc)| {
+        (same_table(a, child)
+            && ac.eq_ignore_ascii_case(column)
+            && same_table(b, target)
+            && bc.eq_ignore_ascii_case(reference))
+            || (same_table(b, child)
+                && bc.eq_ignore_ascii_case(column)
+                && same_table(a, target)
+                && ac.eq_ignore_ascii_case(reference))
+    })
+}
+
+/// The tables the pairs name, each once.
+fn tables_of(pairs: &[Compared]) -> Vec<TableRef> {
+    let mut tables: Vec<TableRef> = Vec::new();
+    for (a, _, b, _) in pairs {
+        for t in [a, b] {
+            if !tables.iter().any(|x| same_table(x, t)) {
+                tables.push(t.clone());
+            }
+        }
+    }
+    tables
 }
 
 #[cfg(test)]

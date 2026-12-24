@@ -4,6 +4,7 @@
 //! owners: said instead of the choices.
 
 use remote::properties::Principal;
+use ui_components::ds::space;
 use ui_components::picker::{PickerColumn, PickerEvent, PickerItem, TableRows};
 
 use super::*;
@@ -100,6 +101,62 @@ impl ConnectView {
         }
     }
 
+    /// The owner and the group side by side under the pills at `y`: lists to choose from
+    /// (`choosing`), or read from the project's folder (shown, not chosen).
+    fn paint_account_choices(
+        &mut self,
+        pen: &mut Pen<'_, '_>,
+        (column, small): (Column, &text_layout::Font),
+        (y, choosing): (f32, bool),
+    ) {
+        let ds = pen.ds;
+        let (p, px) = (ds.palette, |v: f32| ds.px(v));
+        let Column { x0, width } = column;
+        let gap = px(12.0);
+        let half = ((width - gap) / 2.0).floor();
+        let loading = self.model().server_accounts.get().is_none();
+        let reading = t("remote.listing");
+        for (i, (account, key)) in
+            [(Account::Owner, "remote.props_owner"), (Account::Group, "remote.props_group")]
+                .into_iter()
+                .enumerate()
+        {
+            let fx = x0 + i as f32 * (half + gap);
+            let title = pen.text.shape_line(&t(key), small);
+            draw_text(
+                pen.layer,
+                (&title, (fx, ds::optical_baseline(y, px(18.0), small)), p.text_muted),
+            );
+            let r = Rect::new((fx, y + px(22.0)), (half, px(34.0)));
+            let value = if choosing {
+                self.chosen(account).map(ToString::to_string)
+            } else {
+                self.project_account(account)
+                    .map(|p| p.name.clone().unwrap_or_else(|| p.to_string()))
+            }
+            .unwrap_or_default();
+            let unset = t("remote.write_as_unset");
+            let enabled = choosing && !self.accounts_of(account).is_empty();
+            let hit = Hit::Account(account);
+            ds::dropdown(
+                &mut pen.lend(),
+                r,
+                ds::DropdownSpec {
+                    value: &value,
+                    open: self.picking == Some(account),
+                    hovered: self.hover == Some(hit),
+                    enabled,
+                    note: loading.then_some(reading.as_str()),
+                    placeholder: Some(&unset),
+                },
+            );
+            if enabled {
+                self.hits.push((r, hit));
+                self.account_fields.push((account, r));
+            }
+        }
+    }
+
     /// The block: its label, the three pills (FTP: why not), then, for the project's folder
     /// and the chosen ones, the owner and the group side by side: read from the folder
     /// (shown, not chosen) or lists to choose from. The pills stay short whatever the names.
@@ -136,64 +193,25 @@ impl ConnectView {
                 &mut Pen { layer, text, icons, ds },
                 ds::ChoiceSpec {
                     x,
-                    mid: *y + px(16.0),
+                    mid: *y + px(space::LG),
                     label: &name,
                     selected: selected == i,
                     hovered: self.hover == Some(hit),
                 },
             );
             self.hits.push((r, hit));
-            x = r.max_x() + px(8.0);
+            x = r.max_x() + px(space::SM);
         }
         *y += px(44.0);
         if selected == 0 {
             *y += px(4.0);
             return;
         }
-        let choosing = selected == 2;
-        let gap = px(12.0);
-        let half = ((width - gap) / 2.0).floor();
-        let loading = self.model().server_accounts.get().is_none();
-        let reading = t("remote.listing");
-        for (i, (account, key)) in
-            [(Account::Owner, "remote.props_owner"), (Account::Group, "remote.props_group")]
-                .into_iter()
-                .enumerate()
-        {
-            let fx = x0 + i as f32 * (half + gap);
-            let title = text.shape_line(&t(key), small);
-            draw_text(
-                layer,
-                (&title, (fx, ds::optical_baseline(*y, px(18.0), small)), p.text_muted),
-            );
-            let r = Rect::new((fx, *y + px(22.0)), (half, px(34.0)));
-            let value = if choosing {
-                self.chosen(account).map(ToString::to_string)
-            } else {
-                self.project_account(account)
-                    .map(|p| p.name.clone().unwrap_or_else(|| p.to_string()))
-            }
-            .unwrap_or_default();
-            let unset = t("remote.write_as_unset");
-            let enabled = choosing && !self.accounts_of(account).is_empty();
-            let hit = Hit::Account(account);
-            ds::dropdown(
-                &mut Pen { layer, text, icons, ds },
-                r,
-                ds::DropdownSpec {
-                    value: &value,
-                    open: self.picking == Some(account),
-                    hovered: self.hover == Some(hit),
-                    enabled,
-                    note: loading.then_some(reading.as_str()),
-                    placeholder: Some(&unset),
-                },
-            );
-            if enabled {
-                self.hits.push((r, hit));
-                self.account_fields.push((account, r));
-            }
-        }
+        self.paint_account_choices(
+            &mut Pen { layer, text, icons, ds },
+            (column, small),
+            (*y, selected == 2),
+        );
         *y += px(22.0) + px(34.0) + px(20.0);
     }
 }

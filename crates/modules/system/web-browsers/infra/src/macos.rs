@@ -36,7 +36,10 @@ impl BrowserFinder for LaunchServices {
                 .into_iter()
                 .filter(|bundle| {
                     let chosen = default.as_deref() == Some(bundle.as_path());
-                    browsers::bundle::offered(bundle, (browses(bundle), chosen))
+                    browsers::bundle::offered(
+                        bundle,
+                        browsers::bundle::AppFacts { browses: browses(bundle), default: chosen },
+                    )
                 })
                 .map(|bundle| {
                     let name = bundle

@@ -229,56 +229,50 @@ fn project_of(snapshot: &ResourceSnapshot, part: &ResourceUse, pid: u32) -> Opti
 /// The threads' CPU, by name.
 type ThreadsCpu<'a> = &'a [(String, f32)];
 
-/// The frame for `snapshot` with these threads' CPU, these rates and these programs' rows:
-/// each thread counts for the first part it works for; the others, and the memory nobody
-/// reported, have rows of their own.
-pub fn frame(
-    snapshot: ResourceSnapshot,
-    (threads, rates, programs): (
-        ThreadsCpu<'_>,
-        &HashMap<String, PartRates>,
-        &HashMap<u32, ProcessRow>,
-    ),
-    labels: &FrameLabels,
-) -> Frame {
-    use workbench_model::resources::{APP, MODULES};
-    let mut lines: Vec<Line> = snapshot
-        .parts
+/// A part's row: its rates (its threads' CPU and its programs'), what it reported, its
+/// programs' rows (each with its project and title).
+fn part_line(
+    (snapshot, p): (&ResourceSnapshot, &ResourceUse),
+    (rates, programs): (&HashMap<String, PartRates>, &HashMap<u32, ProcessRow>),
+) -> Line {
+    let mut line = Line::new(Part {
+        name: p.name.clone(),
+        owner: p.owner.clone(),
+        group: p.group,
+        project: p.project,
+    });
+    let rate = rates.get(&line.key).copied().unwrap_or_default();
+    line.cpu = rate.cpu.unwrap_or(0.0) + rate.programs.unwrap_or(0.0);
+    line.memory = p.memory;
+    line.gpu = p.gpu;
+    line.net = rate.net;
+    line.disk = rate.disk;
+    line.detail = p.detail.clone();
+    line.activities = p.activities.clone();
+    line.actions = p.actions.clone();
+    line.facts = p.facts.clone();
+    line.processes = p
+        .processes
         .iter()
-        .map(|p: &ResourceUse| {
-            let mut line = Line::new(Part {
-                name: p.name.clone(),
-                owner: p.owner.clone(),
-                group: p.group,
-                project: p.project,
-            });
-            let rate = rates.get(&line.key).copied().unwrap_or_default();
-            line.cpu = rate.cpu.unwrap_or(0.0) + rate.programs.unwrap_or(0.0);
-            line.memory = p.memory;
-            line.gpu = p.gpu;
-            line.net = rate.net;
-            line.disk = rate.disk;
-            line.detail = p.detail.clone();
-            line.activities = p.activities.clone();
-            line.actions = p.actions.clone();
-            line.facts = p.facts.clone();
-            line.processes = p
-                .processes
-                .iter()
-                .filter_map(|pid| {
-                    let mut row = programs.get(pid).cloned()?;
-                    row.project = project_of(&snapshot, p, *pid);
-                    row.title = p
-                        .process_titles
-                        .iter()
-                        .find(|(at, _)| at == pid)
-                        .map(|(_, title)| title.clone());
-                    Some(row)
-                })
-                .collect();
-            line
+        .filter_map(|pid| {
+            let mut row = programs.get(pid).cloned()?;
+            row.project = project_of(snapshot, p, *pid);
+            row.title =
+                p.process_titles.iter().find(|(at, _)| at == pid).map(|(_, title)| title.clone());
+            Some(row)
         })
         .collect();
+    line
+}
+
+/// Each thread's CPU given to the first part it works for (a project's part before the
+/// module's own row); the others in a row of their own, after the parts.
+fn spread_threads(
+    (snapshot, threads): (&ResourceSnapshot, ThreadsCpu<'_>),
+    lines: &mut Vec<Line>,
+    labels: &FrameLabels,
+) {
+    use workbench_model::resources::{APP, MODULES};
     let mut others = Line::new(Part {
         name: labels.other_threads.clone(),
         owner: APP.to_owned(),
@@ -318,6 +312,24 @@ pub fn frame(
         others.detail = names.join(" · ");
         lines.push(others);
     }
+}
+
+/// The frame for `snapshot` with these threads' CPU, these rates and these programs' rows:
+/// each thread counts for the first part it works for; the others, and the memory nobody
+/// reported, have rows of their own.
+pub fn frame(
+    snapshot: ResourceSnapshot,
+    (threads, rates, programs): (
+        ThreadsCpu<'_>,
+        &HashMap<String, PartRates>,
+        &HashMap<u32, ProcessRow>,
+    ),
+    labels: &FrameLabels,
+) -> Frame {
+    use workbench_model::resources::APP;
+    let mut lines: Vec<Line> =
+        snapshot.parts.iter().map(|p| part_line((&snapshot, p), (rates, programs))).collect();
+    spread_threads((&snapshot, threads), &mut lines, labels);
     // What the process holds that no part reported: with the heap counted, split into what
     // isn't the app's data (the code, the GPU's memory, the system's) and the data nobody
     // reported (last: the memory card's "not attributed").

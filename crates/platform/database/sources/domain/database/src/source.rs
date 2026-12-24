@@ -227,10 +227,10 @@ pub fn stored_path(path: &Path, project_root: &Path) -> PathBuf {
 pub trait DataSourceStore: Send + Sync {
     /// The sources and folders of `scope`, as saved (none yet: empty). An error when its
     /// file can't be read as one (it's then never written over: nothing in it is lost).
-    fn load(&self, scope: Scope) -> Result<SourceList, String>;
+    fn load(&self, scope: Scope) -> Result<SourceList, kernel::Failure>;
     /// `list` written as `scope`'s whole list (atomically: a half-written file never
     /// replaces a good one), without any secret.
-    fn save(&self, scope: Scope, list: &SourceList) -> Result<(), String>;
+    fn save(&self, scope: Scope, list: &SourceList) -> Result<(), kernel::Failure>;
 }
 
 /// A store keeping nothing (a file outside any project, the tests): every list empty.
@@ -238,11 +238,11 @@ pub trait DataSourceStore: Send + Sync {
 pub struct NoStore;
 
 impl DataSourceStore for NoStore {
-    fn load(&self, _scope: Scope) -> Result<SourceList, String> {
+    fn load(&self, _scope: Scope) -> Result<SourceList, kernel::Failure> {
         Ok(SourceList::default())
     }
 
-    fn save(&self, _scope: Scope, _list: &SourceList) -> Result<(), String> {
+    fn save(&self, _scope: Scope, _list: &SourceList) -> Result<(), kernel::Failure> {
         Ok(())
     }
 }

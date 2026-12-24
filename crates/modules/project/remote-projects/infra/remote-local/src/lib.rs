@@ -25,6 +25,18 @@ impl LocalFolders for LocalDisk {
             .collect();
         Some(folders)
     }
+
+    fn is_file(&self, path: &Path) -> bool {
+        path.is_file()
+    }
+
+    fn is_dir(&self, path: &Path) -> bool {
+        path.is_dir()
+    }
+
+    fn exists(&self, path: &Path) -> bool {
+        path.exists()
+    }
 }
 
 /// `path`'s text (`None`: it can't be read).

@@ -98,6 +98,42 @@ pub fn local(started: &str) -> String {
 
 /// The page of `recording` summed up as `s`.
 pub fn prepare(recording: &Recording, s: &Summary) -> Prepared {
+    let series = series_of(recording);
+    let cards = cards_of(s);
+    let modules = modules_table(s);
+    let triggers = triggers_table(s);
+    let busy = busy_table(s);
+    let io = io_table(s);
+    let threads = threads_table(s);
+    let mut after_flame = vec![io, threads];
+    after_flame.extend(probes_table(s));
+    Prepared {
+        title: t("profiler.view_title"),
+        meta: format!(
+            "{} · {} · {}",
+            local(&recording.started),
+            words::length(s.seconds),
+            words::ran_on(recording)
+        ),
+        findings: s
+            .findings
+            .iter()
+            .map(|f| (words::level(f), words::finding(f), words::advice(f)))
+            .collect(),
+        cards,
+        series,
+        seconds: s.seconds,
+        before_flame: vec![modules, triggers, busy],
+        flame_depth: s.spans.iter().map(|w| w.0.len()).max().unwrap_or(0),
+        flame_nodes: flame::nodes(s),
+        after_flame,
+        text: words::as_text(recording, s),
+    }
+}
+
+/// The recording's series over time: its CPU, frames a second, memory, GPU memory, network
+/// and disk.
+fn series_of(recording: &Recording) -> Vec<Series> {
     let per = |f: &dyn Fn(&profiling::Sample) -> f32| -> Vec<f32> {
         recording.samples.iter().map(f).collect()
     };
@@ -106,7 +142,7 @@ pub fn prepare(recording: &Recording, s: &Summary) -> Prepared {
         let top = values.iter().copied().fold(floor, f32::max);
         Series { label: t(label), unit, tone, values, top }
     };
-    let series = vec![
+    vec![
         series_of(
             "profiler.cpu",
             "%",
@@ -155,8 +191,12 @@ pub fn prepare(recording: &Recording, s: &Summary) -> Prepared {
             per(&|s| s.disk_read.saturating_add(s.disk_written) as f32 / MB / seconds_of(s)),
             0.1,
         ),
-    ];
-    let cards = vec![
+    ]
+}
+
+/// The cards over the page: CPU, frames (the longest one under), memory and GPU peaks.
+fn cards_of(s: &Summary) -> Vec<CardText> {
+    vec![
         CardText {
             label: t("profiler.cpu"),
             value: format!("{:.1}%", s.cpu),
@@ -185,9 +225,13 @@ pub fn prepare(recording: &Recording, s: &Summary) -> Prepared {
             series: GPU,
             tone: Tone::Accent,
         },
-    ];
+    ]
+}
+
+/// The modules' CPU.
+fn modules_table(s: &Summary) -> Table {
     let top = largest(s.modules.iter().map(|m| m.1));
-    let modules = Table {
+    Table {
         title: t("profiler.modules"),
         hint: t("profiler.modules_hint"),
         cols: cols(&[("col_module", 0.4, false), ("col_cpu", 0.6, false)]),
@@ -201,9 +245,13 @@ pub fn prepare(recording: &Recording, s: &Summary) -> Prepared {
                 ]
             })
             .collect(),
-    };
+    }
+}
+
+/// What asked for frames, why, how often.
+fn triggers_table(s: &Summary) -> Table {
     let top = largest(s.triggers.iter().map(|t| t.2));
-    let triggers = Table {
+    Table {
         title: t("profiler.triggers"),
         hint: t("profiler.triggers_hint"),
         cols: cols(&[("col_who", 0.3, false), ("col_why", 0.2, false), ("col_rate", 0.5, false)]),
@@ -218,9 +266,13 @@ pub fn prepare(recording: &Recording, s: &Summary) -> Prepared {
                 ]
             })
             .collect(),
-    };
+    }
+}
+
+/// The parts busiest on the UI thread: what they did, their share, their calls, the longest.
+fn busy_table(s: &Summary) -> Table {
     let top = largest(s.busy.iter().map(|b| b.2));
-    let busy = Table {
+    Table {
         title: t("profiler.busy"),
         hint: t("profiler.busy_hint"),
         cols: cols(&[
@@ -243,7 +295,11 @@ pub fn prepare(recording: &Recording, s: &Summary) -> Prepared {
                 ]
             })
             .collect(),
-    };
+    }
+}
+
+/// What each module moved over the network and the disk (the whole disk's in its hint).
+fn io_table(s: &Summary) -> Table {
     let moved = |i: &profiling::Io| {
         i.sent.saturating_add(i.received).saturating_add(i.read).saturating_add(i.written)
     };
@@ -255,7 +311,7 @@ pub fn prepare(recording: &Recording, s: &Summary) -> Prepared {
         t("profiler.written"),
         i18n::bytes(s.disk_written)
     );
-    let io = Table {
+    Table {
         title: t("profiler.io"),
         hint: tr!("profiler.io_hint", disk = disk.as_str()),
         cols: cols(&[
@@ -280,9 +336,13 @@ pub fn prepare(recording: &Recording, s: &Summary) -> Prepared {
                 ]
             })
             .collect(),
-    };
+    }
+}
+
+/// The threads' CPU and whose they are (the unnamed ones: the system's).
+fn threads_table(s: &Summary) -> Table {
     let top = largest(s.threads.iter().map(|t| t.2));
-    let threads = Table {
+    Table {
         title: t("profiler.threads"),
         hint: String::new(),
         cols: cols(&[
@@ -309,61 +369,43 @@ pub fn prepare(recording: &Recording, s: &Summary) -> Prepared {
                 ]
             })
             .collect(),
-    };
-    let mut after_flame = vec![io, threads];
-    if !s.counters.is_empty() || !s.levels.is_empty() {
-        let mut rows: Vec<Vec<Cell>> = s
-            .counters
-            .iter()
-            .map(|(o, w, unit, rate, total)| {
-                vec![
-                    Cell::Text(o.clone()),
-                    Cell::Muted(w.clone()),
-                    Cell::Text(words::rate(*rate, unit)),
-                    Cell::Text(words::amount(*total, unit)),
-                ]
-            })
-            .collect();
-        rows.extend(s.levels.iter().map(|(o, w, peak, last)| {
+    }
+}
+
+/// The probes' counts and levels (none: no table).
+fn probes_table(s: &Summary) -> Option<Table> {
+    if s.counters.is_empty() && s.levels.is_empty() {
+        return None;
+    }
+    let mut rows: Vec<Vec<Cell>> = s
+        .counters
+        .iter()
+        .map(|(o, w, unit, rate, total)| {
             vec![
                 Cell::Text(o.clone()),
                 Cell::Muted(w.clone()),
-                Cell::Text(format!("≤ {peak}")),
-                Cell::Text(last.to_string()),
+                Cell::Text(words::rate(*rate, unit)),
+                Cell::Text(words::amount(*total, unit)),
             ]
-        }));
-        after_flame.push(Table {
-            title: t("profiler.probes"),
-            hint: t("profiler.probes_hint"),
-            cols: cols(&[
-                ("col_part", 0.3, false),
-                ("col_what", 0.3, false),
-                ("col_value", 0.2, true),
-                ("col_total", 0.2, true),
-            ]),
-            rows,
-        });
-    }
-    Prepared {
-        title: t("profiler.view_title"),
-        meta: format!(
-            "{} · {} · {}",
-            local(&recording.started),
-            words::length(s.seconds),
-            words::ran_on(recording)
-        ),
-        findings: s
-            .findings
-            .iter()
-            .map(|f| (words::level(f), words::finding(f), words::advice(f)))
-            .collect(),
-        cards,
-        series,
-        seconds: s.seconds,
-        before_flame: vec![modules, triggers, busy],
-        flame_depth: s.spans.iter().map(|w| w.0.len()).max().unwrap_or(0),
-        flame_nodes: flame::nodes(s),
-        after_flame,
-        text: words::as_text(recording, s),
-    }
+        })
+        .collect();
+    rows.extend(s.levels.iter().map(|(o, w, peak, last)| {
+        vec![
+            Cell::Text(o.clone()),
+            Cell::Muted(w.clone()),
+            Cell::Text(format!("≤ {peak}")),
+            Cell::Text(last.to_string()),
+        ]
+    }));
+    Some(Table {
+        title: t("profiler.probes"),
+        hint: t("profiler.probes_hint"),
+        cols: cols(&[
+            ("col_part", 0.3, false),
+            ("col_what", 0.3, false),
+            ("col_value", 0.2, true),
+            ("col_total", 0.2, true),
+        ]),
+        rows,
+    })
 }

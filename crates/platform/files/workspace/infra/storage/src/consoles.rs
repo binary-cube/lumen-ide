@@ -156,34 +156,36 @@ fn table_of(spec: &ConsoleSpec) -> toml::Table {
 }
 
 impl ConsoleStore for TomlConsoles {
-    fn load(&self) -> Result<Vec<ConsoleSpec>, String> {
+    fn load(&self) -> Result<Vec<ConsoleSpec>, kernel::Failure> {
         let text = match std::fs::read_to_string(&self.file) {
             Ok(text) => text,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
-            Err(e) => return Err(e.to_string()),
+            Err(e) => return Err(kernel::Failure::from(e)),
         };
         let table: toml::Table =
-            text.parse().map_err(|e: toml::de::Error| e.message().to_owned())?;
+            text.parse().map_err(|e: toml::de::Error| crate::invalid(e.message()))?;
         let key = self.key();
         let Some(list) = table.get(key) else { return Ok(Vec::new()) };
-        let list = list.as_array().ok_or_else(|| format!("`{key}` isn't a list"))?;
+        let list =
+            list.as_array().ok_or_else(|| crate::invalid(format!("`{key}` isn't a list")))?;
         list.iter()
             .enumerate()
             .map(|(i, entry)| {
-                let entry =
-                    entry.as_table().ok_or_else(|| format!("entry {}: not a table", i + 1))?;
-                spec_of(entry, i, self.kind)
+                let entry = entry
+                    .as_table()
+                    .ok_or_else(|| crate::invalid(format!("entry {}: not a table", i + 1)))?;
+                spec_of(entry, i, self.kind).map_err(crate::invalid)
             })
             .collect()
     }
 
-    fn save(&self, consoles: &[ConsoleSpec]) -> Result<(), String> {
+    fn save(&self, consoles: &[ConsoleSpec]) -> Result<(), kernel::Failure> {
         let mut root = toml::Table::new();
         root.insert(
             self.key().into(),
             Value::Array(consoles.iter().map(|c| Value::Table(table_of(c))).collect()),
         );
-        self.file.write(&root.to_string()).map_err(|e| e.to_string())
+        self.file.write(&root.to_string()).map_err(kernel::Failure::from)
     }
 }
 

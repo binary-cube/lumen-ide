@@ -173,7 +173,7 @@ impl Workbench {
         let came = self.data.served.poll();
         if came.links {
             // The link under the mouse is looked for again with them.
-            self.link = None;
+            self.links.shown = None;
         }
         let mut changed = came.changed;
         changed |= self.poll_navigation();
@@ -282,7 +282,7 @@ impl Workbench {
         if served.completion.is_some() && over(&mut served.completion_grace) {
             served.completion_slow = true;
             let waited = served.completion.as_ref().map(|(d, s, _)| (*d, *s));
-            if here.map(|(d, _, start)| (d, start)) == waited && self.focus == Focus::Editor {
+            if here.map(|(d, _, start)| (d, start)) == waited && self.focus.owner == Focus::Editor {
                 self.update_completion(text);
             }
         }
@@ -316,9 +316,9 @@ impl Workbench {
     pub(in crate::workbench) fn use_server_answers(&mut self, text: &mut TextSystem) {
         self.after_grace(text);
         if std::mem::take(&mut self.data.served.completion_due) {
-            let open = self.completion.is_open();
+            let open = self.completion.popup.is_open();
             let waited = self.data.served.completion_cache.is_some();
-            if (open || waited) && self.focus == Focus::Editor {
+            if (open || waited) && self.focus.owner == Focus::Editor {
                 self.update_completion(text);
             }
         }
@@ -434,7 +434,7 @@ impl Workbench {
 
     /// The completion list is shown.
     pub fn completion_open(&self) -> bool {
-        self.completion.is_open()
+        self.completion.popup.is_open()
     }
 
     /// The open project's root.

@@ -139,8 +139,40 @@ impl ServedRequests {
     /// The servers' answers that came, kept for the next frame.
     pub fn poll(&mut self) -> Came {
         let mut came = Came::default();
-        if let Some((doc, start, answer)) = take(&mut self.completion) {
+        came.changed |= self.completion_came();
+        if let Some((doc, start, answer)) = take(&mut self.hover) {
             came.changed = true;
+            self.hover_grace = None;
+            self.hover_answer = Some((doc, start, answer.flatten()));
+        }
+        if let Some((doc, at, answer)) = take(&mut self.signature) {
+            came.changed = true;
+            self.signature_grace = None;
+            self.signature_due = true;
+            self.signature_answer = Some((doc, at, answer.flatten()));
+        }
+        came.changed |= self.highlights_came();
+        came.changed |= self.resolve_came();
+        if let Some((doc, at, answer)) = take(&mut self.definition) {
+            came.changed = true;
+            self.definition_grace = None;
+            self.definition_answer = Some((doc, at, answer.unwrap_or_default()));
+        }
+        if self.links_came() {
+            came.links = true;
+            came.changed = true;
+        }
+        came.changed |= self.outline_came();
+        came
+    }
+
+    /// The completion's answer, when it came: joined to the built-in engine's list shown
+    /// for the word (its order stays); none (an error, a timeout, a crash) as if it had
+    /// nothing to suggest, the server not asked again for the word.
+    fn completion_came(&mut self) -> bool {
+        let mut changed = false;
+        if let Some((doc, start, answer)) = take(&mut self.completion) {
+            changed = true;
             self.completion_due = true;
             self.completion_grace = None;
             if answer.is_some() {
@@ -167,24 +199,20 @@ impl ServedRequests {
                 retry,
             });
         }
-        if let Some((doc, start, answer)) = take(&mut self.hover) {
-            came.changed = true;
-            self.hover_grace = None;
-            self.hover_answer = Some((doc, start, answer.flatten()));
-        }
-        if let Some((doc, at, answer)) = take(&mut self.signature) {
-            came.changed = true;
-            self.signature_grace = None;
-            self.signature_due = true;
-            self.signature_answer = Some((doc, at, answer.flatten()));
-        }
+        changed
+    }
+
+    /// The word's highlights, when they came (none: an empty answer, not asked again for
+    /// the same word and version).
+    fn highlights_came(&mut self) -> bool {
+        let mut changed = false;
         if let Some((key, reply)) = self.highlights.as_mut().map(|(k, r)| (*k, r)) {
             match reply.poll() {
                 Polled::Waiting => {}
                 Polled::Ready(ranges) => {
                     self.highlights = None;
                     self.highlights_answer = Some((key, ranges));
-                    came.changed = true;
+                    changed = true;
                 }
                 // No answer: none, so it isn't asked again for the same word and version.
                 Polled::Gone => {
@@ -193,30 +221,36 @@ impl ServedRequests {
                 }
             }
         }
+        changed
+    }
+
+    /// A completion item resolved, when it came.
+    fn resolve_came(&mut self) -> bool {
+        let mut changed = false;
         if let Some((doc, version, reply)) = self.resolve.as_mut().map(|(d, v, r)| (*d, *v, r)) {
             match reply.poll() {
                 Polled::Waiting => {}
                 Polled::Ready(item) => {
                     self.resolve = None;
                     self.resolved = Some((doc, version, item));
-                    came.changed = true;
+                    changed = true;
                 }
                 Polled::Gone => self.resolve = None,
             }
         }
-        if let Some((doc, at, answer)) = take(&mut self.definition) {
-            came.changed = true;
-            self.definition_grace = None;
-            self.definition_answer = Some((doc, at, answer.unwrap_or_default()));
-        }
+        changed
+    }
+
+    /// The document's links, when they came (none: an empty list).
+    fn links_came(&mut self) -> bool {
+        let mut changed = false;
         if let Some((doc, version, reply)) = self.links.as_mut().map(|(d, v, r)| (*d, *v, r)) {
             match reply.poll() {
                 Polled::Waiting => {}
                 Polled::Ready(links) => {
                     self.links = None;
                     self.links_answer = Some((doc, version, links));
-                    came.links = true;
-                    came.changed = true;
+                    changed = true;
                 }
                 Polled::Gone => {
                     self.links = None;
@@ -224,6 +258,13 @@ impl ServedRequests {
                 }
             }
         }
+        changed
+    }
+
+    /// The outline, when it came (none: an empty one for this version, asked again at the
+    /// next).
+    fn outline_came(&mut self) -> bool {
+        let mut changed = false;
         if let Some((doc, version, language, reply)) = self.outline.as_mut() {
             let answer = match reply.poll() {
                 Polled::Waiting => None,
@@ -241,10 +282,10 @@ impl ServedRequests {
                 self.outline_answer = Some((*doc, *version, Arc::new(file)));
                 self.outline = None;
                 self.outline_generation += 1;
-                came.changed = true;
+                changed = true;
             }
         }
-        came
+        changed
     }
 
     /// When a question asked of a server is next looked at without its answer (its grace

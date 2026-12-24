@@ -21,9 +21,7 @@ use reactive::Store;
 use ui_components::control::{Control, Controls, Thumb};
 
 use crate::views::field::SearchPart;
-use ui_components::ds::{
-    self, ButtonKind, ButtonSpec, Ctx, Elevation, Tone, button_size, radius, space,
-};
+use ui_components::ds::{self, ButtonKind, ButtonSpec, Ctx, Elevation, Tone, button_size, radius};
 use ui_components::search_field::SearchField;
 use ui_components::{
     KeyReach, Tip, ViewMenuEntry, Viewer, ViewerAction, ViewerCursor, ViewerKey, ViewerKind,

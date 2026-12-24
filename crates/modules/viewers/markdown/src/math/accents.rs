@@ -13,7 +13,6 @@ impl Typesetter<'_> {
         let mut b = self.node(body, style, base);
         let t = rule(size);
         let w = b.w;
-        let p = Point::new;
         let top = -(b.asc + size * 0.08);
         let narrow = matches!(
             accent,
@@ -34,150 +33,8 @@ impl Typesetter<'_> {
             (w + span) / 2.0 + if narrow { size * 0.05 } else { 0.0 },
         );
         let h = size * 0.16;
-        let color = self.color;
-        let stroke = |segs: Vec<Seg>, width: f32| Item::Path {
-            x: 0.0,
-            y: 0.0,
-            segs,
-            width,
-            color,
-            fill: false,
-        };
-        let (item, grow_up, grow_down) = match accent {
-            Accent::Hat | Accent::WideHat => (
-                stroke(
-                    vec![
-                        Seg::Move(p(x0, top)),
-                        Seg::Line(p((x0 + x1) / 2.0, top - h)),
-                        Seg::Line(p(x1, top)),
-                    ],
-                    t,
-                ),
-                h + t,
-                0.0,
-            ),
-            Accent::Check => (
-                stroke(
-                    vec![
-                        Seg::Move(p(x0, top - h)),
-                        Seg::Line(p((x0 + x1) / 2.0, top)),
-                        Seg::Line(p(x1, top - h)),
-                    ],
-                    t,
-                ),
-                h + t,
-                0.0,
-            ),
-            Accent::Bar | Accent::Overline => (
-                stroke(vec![Seg::Move(p(x0, top - t)), Seg::Line(p(x1, top - t))], t),
-                2.0 * t,
-                0.0,
-            ),
-            Accent::Underline => {
-                let y = b.desc + size * 0.1;
-                (stroke(vec![Seg::Move(p(x0, y)), Seg::Line(p(x1, y))], t), 0.0, size * 0.1 + t)
-            }
-            Accent::Vec => {
-                let y = top - h * 0.6;
-                let segs = vec![
-                    Seg::Move(p(x0, y)),
-                    Seg::Line(p(x1, y)),
-                    Seg::Move(p(x1 - h * 0.8, y - h * 0.6)),
-                    Seg::Line(p(x1, y)),
-                    Seg::Line(p(x1 - h * 0.8, y + h * 0.6)),
-                ];
-                (stroke(segs, t), h + t, 0.0)
-            }
-            Accent::Tilde | Accent::WideTilde => {
-                let y = top - h * 0.5;
-                let q = (x1 - x0) / 3.0;
-                (
-                    stroke(
-                        vec![
-                            Seg::Move(p(x0, y + h * 0.3)),
-                            Seg::Cubic(
-                                p(x0 + q, y - h * 0.9),
-                                p(x1 - q, y + h * 0.9),
-                                p(x1, y - h * 0.3),
-                            ),
-                        ],
-                        t,
-                    ),
-                    h + t,
-                    0.0,
-                )
-            }
-            Accent::Dot | Accent::Ddot => {
-                let r = size * 0.055;
-                let c = (x0 + x1) / 2.0;
-                let mut segs = scene::ellipse(Rect::new(
-                    (c - r - if accent == Accent::Ddot { size * 0.1 } else { 0.0 }, top - h),
-                    (2.0 * r, 2.0 * r),
-                ));
-                if accent == Accent::Ddot {
-                    segs.extend(scene::ellipse(Rect::new(
-                        (c - r + size * 0.1, top - h),
-                        (2.0 * r, 2.0 * r),
-                    )));
-                }
-                (Item::Path { x: 0.0, y: 0.0, segs, width: 0.0, color, fill: true }, h + t, 0.0)
-            }
-            Accent::Acute => (
-                stroke(vec![Seg::Move(p(x0 + span * 0.3, top)), Seg::Line(p(x1, top - h))], t),
-                h + t,
-                0.0,
-            ),
-            Accent::Grave => (
-                stroke(vec![Seg::Move(p(x0, top - h)), Seg::Line(p(x1 - span * 0.3, top))], t),
-                h + t,
-                0.0,
-            ),
-            Accent::Breve => (
-                stroke(
-                    vec![
-                        Seg::Move(p(x0, top - h)),
-                        Seg::Cubic(p(x0, top), p(x1, top), p(x1, top - h)),
-                    ],
-                    t,
-                ),
-                h + t,
-                0.0,
-            ),
-            Accent::OverBrace | Accent::UnderBrace => {
-                let over = accent == Accent::OverBrace;
-                let y0 = if over { top } else { b.desc + size * 0.1 };
-                let dir = if over { -1.0 } else { 1.0 };
-                let m = (x0 + x1) / 2.0;
-                let hh = size * 0.25 * dir;
-                let segs = vec![
-                    Seg::Move(p(x0, y0)),
-                    Seg::Cubic(
-                        p(x0, y0 + hh * 0.6),
-                        p(x0 + size * 0.1, y0 + hh * 0.5),
-                        p(x0 + size * 0.3, y0 + hh * 0.5),
-                    ),
-                    Seg::Line(p(m - size * 0.25, y0 + hh * 0.5)),
-                    Seg::Cubic(
-                        p(m - size * 0.05, y0 + hh * 0.5),
-                        p(m, y0 + hh * 0.7),
-                        p(m, y0 + hh),
-                    ),
-                    Seg::Cubic(
-                        p(m, y0 + hh * 0.7),
-                        p(m + size * 0.05, y0 + hh * 0.5),
-                        p(m + size * 0.25, y0 + hh * 0.5),
-                    ),
-                    Seg::Line(p(x1 - size * 0.3, y0 + hh * 0.5)),
-                    Seg::Cubic(p(x1 - size * 0.1, y0 + hh * 0.5), p(x1, y0 + hh * 0.6), p(x1, y0)),
-                ];
-                let grow = size * 0.3;
-                (
-                    stroke(segs, t),
-                    if over { grow } else { 0.0 },
-                    if over { 0.0 } else { grow + size * 0.1 },
-                )
-            }
-        };
+        let room = AccentRoom { x0, x1, top, h, t, size, span, desc: b.desc };
+        let (item, grow_up, grow_down) = accent_item(accent, room, self.color);
         b.items.push(item);
         b.asc += grow_up + size * 0.06;
         b.desc += grow_down;
@@ -188,7 +45,7 @@ impl Typesetter<'_> {
     pub(super) fn emit(&mut self, scene: &mut Scene, item: Item, (_k, ascent): (f32, f32)) {
         match item {
             Item::Glyph { x, y, text, size, italic, bold, color, ui } => {
-                let font = self.font(size, (italic, bold, ui));
+                let font = self.font(size, super::Face { italic, bold });
                 let m = self.text.metrics(&font);
                 let (a, d) = (m.ascent / 4.0, m.descent / 4.0);
                 let baseline = ascent - y;
@@ -229,4 +86,158 @@ impl Typesetter<'_> {
             }
         }
     }
+}
+
+/// Where an accent goes over (or under) its body: its ends across, its top, its height, the
+/// rule's thickness, the size, its span, the body's depth.
+#[derive(Clone, Copy)]
+struct AccentRoom {
+    x0: f32,
+    x1: f32,
+    top: f32,
+    h: f32,
+    t: f32,
+    size: f32,
+    span: f32,
+    desc: f32,
+}
+
+/// A stroke of `segs`, `width` thick, in `color`.
+fn stroke(segs: Vec<Seg>, (width, color): (f32, Rgba)) -> Item {
+    Item::Path { x: 0.0, y: 0.0, segs, width, color, fill: false }
+}
+
+/// An accent's shape, and how much it adds above and below its body.
+fn accent_item(accent: Accent, room: AccentRoom, color: Rgba) -> (Item, f32, f32) {
+    let AccentRoom { x0, x1, top, h, t, size, span, desc } = room;
+    let p = Point::new;
+    let stroke = |segs: Vec<Seg>, width: f32| stroke(segs, (width, color));
+    match accent {
+        Accent::Hat | Accent::WideHat => (
+            stroke(
+                vec![
+                    Seg::Move(p(x0, top)),
+                    Seg::Line(p((x0 + x1) / 2.0, top - h)),
+                    Seg::Line(p(x1, top)),
+                ],
+                t,
+            ),
+            h + t,
+            0.0,
+        ),
+        Accent::Check => (
+            stroke(
+                vec![
+                    Seg::Move(p(x0, top - h)),
+                    Seg::Line(p((x0 + x1) / 2.0, top)),
+                    Seg::Line(p(x1, top - h)),
+                ],
+                t,
+            ),
+            h + t,
+            0.0,
+        ),
+        Accent::Bar | Accent::Overline => {
+            (stroke(vec![Seg::Move(p(x0, top - t)), Seg::Line(p(x1, top - t))], t), 2.0 * t, 0.0)
+        }
+        Accent::Underline => {
+            let y = desc + size * 0.1;
+            (stroke(vec![Seg::Move(p(x0, y)), Seg::Line(p(x1, y))], t), 0.0, size * 0.1 + t)
+        }
+        Accent::Vec => {
+            let y = top - h * 0.6;
+            let segs = vec![
+                Seg::Move(p(x0, y)),
+                Seg::Line(p(x1, y)),
+                Seg::Move(p(x1 - h * 0.8, y - h * 0.6)),
+                Seg::Line(p(x1, y)),
+                Seg::Line(p(x1 - h * 0.8, y + h * 0.6)),
+            ];
+            (stroke(segs, t), h + t, 0.0)
+        }
+        Accent::Tilde | Accent::WideTilde => (tilde(room, color), h + t, 0.0),
+        Accent::Dot | Accent::Ddot => (dots(accent == Accent::Ddot, room, color), h + t, 0.0),
+        Accent::Acute => (
+            stroke(vec![Seg::Move(p(x0 + span * 0.3, top)), Seg::Line(p(x1, top - h))], t),
+            h + t,
+            0.0,
+        ),
+        Accent::Grave => (
+            stroke(vec![Seg::Move(p(x0, top - h)), Seg::Line(p(x1 - span * 0.3, top))], t),
+            h + t,
+            0.0,
+        ),
+        Accent::Breve => (
+            stroke(
+                vec![Seg::Move(p(x0, top - h)), Seg::Cubic(p(x0, top), p(x1, top), p(x1, top - h))],
+                t,
+            ),
+            h + t,
+            0.0,
+        ),
+        Accent::OverBrace | Accent::UnderBrace => brace(accent == Accent::OverBrace, room, color),
+    }
+}
+
+/// A brace over (or under) its body, and how much it adds above and below it.
+fn brace(over: bool, room: AccentRoom, color: Rgba) -> (Item, f32, f32) {
+    let AccentRoom { x0, x1, top, t, size, desc, .. } = room;
+    let p = Point::new;
+    let y0 = if over { top } else { desc + size * 0.1 };
+    let dir = if over { -1.0 } else { 1.0 };
+    let m = (x0 + x1) / 2.0;
+    let hh = size * 0.25 * dir;
+    let segs = vec![
+        Seg::Move(p(x0, y0)),
+        Seg::Cubic(
+            p(x0, y0 + hh * 0.6),
+            p(x0 + size * 0.1, y0 + hh * 0.5),
+            p(x0 + size * 0.3, y0 + hh * 0.5),
+        ),
+        Seg::Line(p(m - size * 0.25, y0 + hh * 0.5)),
+        Seg::Cubic(p(m - size * 0.05, y0 + hh * 0.5), p(m, y0 + hh * 0.7), p(m, y0 + hh)),
+        Seg::Cubic(
+            p(m, y0 + hh * 0.7),
+            p(m + size * 0.05, y0 + hh * 0.5),
+            p(m + size * 0.25, y0 + hh * 0.5),
+        ),
+        Seg::Line(p(x1 - size * 0.3, y0 + hh * 0.5)),
+        Seg::Cubic(p(x1 - size * 0.1, y0 + hh * 0.5), p(x1, y0 + hh * 0.6), p(x1, y0)),
+    ];
+    let grow = size * 0.3;
+    (
+        stroke(segs, (t, color)),
+        if over { grow } else { 0.0 },
+        if over { 0.0 } else { grow + size * 0.1 },
+    )
+}
+
+/// A tilde over its body.
+fn tilde(room: AccentRoom, color: Rgba) -> Item {
+    let AccentRoom { x0, x1, top, h, t, .. } = room;
+    let p = Point::new;
+    let y = top - h * 0.5;
+    let q = (x1 - x0) / 3.0;
+    stroke(
+        vec![
+            Seg::Move(p(x0, y + h * 0.3)),
+            Seg::Cubic(p(x0 + q, y - h * 0.9), p(x1 - q, y + h * 0.9), p(x1, y - h * 0.3)),
+        ],
+        (t, color),
+    )
+}
+
+/// One dot over its body, or two (`two`: a double dot).
+fn dots(two: bool, room: AccentRoom, color: Rgba) -> Item {
+    let AccentRoom { x0, x1, top, h, size, .. } = room;
+    let r = size * 0.055;
+    let c = (x0 + x1) / 2.0;
+    let mut segs = scene::ellipse(Rect::new(
+        (c - r - if two { size * 0.1 } else { 0.0 }, top - h),
+        (2.0 * r, 2.0 * r),
+    ));
+    if two {
+        segs.extend(scene::ellipse(Rect::new((c - r + size * 0.1, top - h), (2.0 * r, 2.0 * r))));
+    }
+    Item::Path { x: 0.0, y: 0.0, segs, width: 0.0, color, fill: true }
 }

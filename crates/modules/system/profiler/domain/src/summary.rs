@@ -149,67 +149,91 @@ fn findings(s: &Summary) -> Vec<Finding> {
     out
 }
 
-/// What `recording` says (empty: nothing recorded).
-pub fn summary(recording: &Recording) -> Summary {
-    let ms: u64 = recording.samples.iter().map(|s| s.span_ms).fold(0, u64::saturating_add);
-    if ms == 0 {
-        return Summary::default();
-    }
-    let seconds = ms as f64 / 1000.0;
-    let cpu = percent(recording.samples.iter().map(|s| s.cpu_us).fold(0, u64::saturating_add), ms);
-    let mut threads: HashMap<&str, u64> = HashMap::new();
-    let mut triggers: HashMap<(&str, &str), u64> = HashMap::new();
-    let mut busy: HashMap<(&str, &str), (u64, u64, u64)> = HashMap::new();
-    let mut spans: HashMap<&[String], (u64, u64)> = HashMap::new();
-    let mut io: Vec<crate::format::Io> = Vec::new();
-    let (mut disk_read, mut disk_written) = (0u64, 0u64);
-    let mut counters: HashMap<(&str, &str, &str), u64> = HashMap::new();
-    let mut levels: HashMap<(&str, &str), (u64, u64)> = HashMap::new();
-    let (mut frames, mut frame_us, mut frame_longest) = (0u64, 0u64, 0u64);
-    let (mut memory_peak, mut gpu_peak) = (0u64, None::<u64>);
-    for s in &recording.samples {
+/// What a recording's samples add up to, while they're read: each thread's CPU, what asked
+/// for frames, what kept the UI busy, the spans, what moved over the network and the disk,
+/// the probes' counts and levels, the frames, the peaks.
+#[derive(Default)]
+struct Totals<'a> {
+    threads: HashMap<&'a str, u64>,
+    triggers: HashMap<(&'a str, &'a str), u64>,
+    busy: HashMap<(&'a str, &'a str), (u64, u64, u64)>,
+    spans: HashMap<&'a [String], (u64, u64)>,
+    io: Vec<crate::format::Io>,
+    disk_read: u64,
+    disk_written: u64,
+    counters: HashMap<(&'a str, &'a str, &'a str), u64>,
+    levels: HashMap<(&'a str, &'a str), (u64, u64)>,
+    frames: u64,
+    frame_us: u64,
+    frame_longest: u64,
+    memory_peak: u64,
+    gpu_peak: Option<u64>,
+}
+
+impl<'a> Totals<'a> {
+    /// Sample `s` added.
+    fn add(&mut self, s: &'a crate::format::Sample) {
         for t in &s.threads {
-            let e = threads.entry(&t.thread).or_default();
+            let e = self.threads.entry(&t.thread).or_default();
             *e = e.saturating_add(t.us);
         }
         for t in &s.triggers {
-            let e = triggers.entry((&t.owner, &t.cause)).or_default();
+            let e = self.triggers.entry((&t.owner, &t.cause)).or_default();
             *e = e.saturating_add(t.count);
         }
         for b in &s.busy {
-            let e = busy.entry((&b.owner, &b.what)).or_default();
+            let e = self.busy.entry((&b.owner, &b.what)).or_default();
             e.0 = e.0.saturating_add(b.us);
             e.1 = e.1.saturating_add(b.calls);
             e.2 = e.2.max(b.longest_us);
         }
         for span in &s.spans {
-            let e = spans.entry(span.path.as_slice()).or_default();
+            let e = self.spans.entry(span.path.as_slice()).or_default();
             e.0 = e.0.saturating_add(span.calls);
             e.1 = e.1.saturating_add(span.us);
         }
-        disk_read = disk_read.saturating_add(s.disk_read);
-        disk_written = disk_written.saturating_add(s.disk_written);
+        self.disk_read = self.disk_read.saturating_add(s.disk_read);
+        self.disk_written = self.disk_written.saturating_add(s.disk_written);
         for i in &s.io {
-            match io.iter_mut().find(|m| m.owner == i.owner) {
+            match self.io.iter_mut().find(|m| m.owner == i.owner) {
                 Some(m) => m.add(i),
-                None => io.push(i.clone()),
+                None => self.io.push(i.clone()),
             }
         }
         for c in &s.counters {
-            let e = counters.entry((&c.owner, &c.what, &c.unit)).or_default();
+            let e = self.counters.entry((&c.owner, &c.what, &c.unit)).or_default();
             *e = e.saturating_add(c.count);
         }
         for l in &s.levels {
-            let e = levels.entry((&l.owner, &l.what)).or_default();
+            let e = self.levels.entry((&l.owner, &l.what)).or_default();
             e.0 = e.0.max(l.peak);
             e.1 = l.last;
         }
-        frames = frames.saturating_add(s.frames);
-        frame_us = frame_us.saturating_add(s.frame_us);
-        frame_longest = frame_longest.max(s.frame_longest_us);
-        memory_peak = memory_peak.max(s.memory).max(s.memory_peak);
-        gpu_peak = s.gpu_peak.or(s.gpu).map(|g| gpu_peak.map_or(g, |p| p.max(g))).or(gpu_peak);
+        self.frames = self.frames.saturating_add(s.frames);
+        self.frame_us = self.frame_us.saturating_add(s.frame_us);
+        self.frame_longest = self.frame_longest.max(s.frame_longest_us);
+        self.memory_peak = self.memory_peak.max(s.memory).max(s.memory_peak);
+        self.gpu_peak =
+            s.gpu_peak.or(s.gpu).map(|g| self.gpu_peak.map_or(g, |p| p.max(g))).or(self.gpu_peak);
     }
+}
+
+/// A thread's row: its name, whose it is, its share of the CPU.
+type ThreadRow = (String, Option<String>, f64);
+
+/// A count's row: whose, what, its unit, its rate a second, its whole.
+type CounterRow = (String, String, String, f64, u64);
+
+/// A level's row: whose, what, its peak, its last.
+type LevelRow = (String, String, u64, u64);
+
+/// Each thread's share of the CPU and whose it is (most first), and each module's (its
+/// threads' together; the app's own: `app`).
+fn threads_of(
+    threads: &HashMap<&str, u64>,
+    recording: &Recording,
+    ms: u64,
+) -> (Vec<ThreadRow>, Vec<(String, f64)>) {
     let mut thread_rows: Vec<(String, Option<String>, f64)> = threads
         .iter()
         .map(|(t, us)| {
@@ -223,6 +247,58 @@ pub fn summary(recording: &Recording) -> Summary {
     }
     let mut modules: Vec<(String, f64)> = modules.into_iter().collect();
     modules.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+    (thread_rows, modules)
+}
+
+/// The probes' counts (a second's rate and the whole, by part, the most first) and levels
+/// (the peak and the last, the highest first).
+fn probes_of(
+    counters: HashMap<(&str, &str, &str), u64>,
+    levels: HashMap<(&str, &str), (u64, u64)>,
+    seconds: f64,
+) -> (Vec<CounterRow>, Vec<LevelRow>) {
+    let mut counter_rows: Vec<(String, String, String, f64, u64)> = counters
+        .into_iter()
+        .map(|((o, w, u), n)| (o.to_owned(), w.to_owned(), u.to_owned(), n as f64 / seconds, n))
+        .collect();
+    counter_rows.sort_by(|a, b| a.0.cmp(&b.0).then(b.4.cmp(&a.4)).then(a.1.cmp(&b.1)));
+    let mut level_rows: Vec<(String, String, u64, u64)> = levels
+        .into_iter()
+        .map(|((o, w), (peak, last))| (o.to_owned(), w.to_owned(), peak, last))
+        .collect();
+    level_rows.sort_by(|a, b| b.2.cmp(&a.2).then(a.0.cmp(&b.0)));
+    (counter_rows, level_rows)
+}
+
+/// What `recording` says (empty: nothing recorded).
+pub fn summary(recording: &Recording) -> Summary {
+    let ms: u64 = recording.samples.iter().map(|s| s.span_ms).fold(0, u64::saturating_add);
+    if ms == 0 {
+        return Summary::default();
+    }
+    let seconds = ms as f64 / 1000.0;
+    let cpu = percent(recording.samples.iter().map(|s| s.cpu_us).fold(0, u64::saturating_add), ms);
+    let mut totals = Totals::default();
+    for sample in &recording.samples {
+        totals.add(sample);
+    }
+    let Totals {
+        threads,
+        triggers,
+        busy,
+        spans,
+        mut io,
+        disk_read,
+        disk_written,
+        counters,
+        levels,
+        frames,
+        frame_us,
+        frame_longest,
+        memory_peak,
+        gpu_peak,
+    } = totals;
+    let (thread_rows, modules) = threads_of(&threads, recording, ms);
     let mut trigger_rows: Vec<(String, String, f64)> = triggers
         .into_iter()
         .map(|((o, c), n)| (o.to_owned(), c.to_owned(), n as f64 / seconds))
@@ -235,16 +311,7 @@ pub fn summary(recording: &Recording) -> Summary {
         })
         .collect();
     busy_rows.sort_by(|a, b| b.2.total_cmp(&a.2).then(a.0.cmp(&b.0)));
-    let mut counter_rows: Vec<(String, String, String, f64, u64)> = counters
-        .into_iter()
-        .map(|((o, w, u), n)| (o.to_owned(), w.to_owned(), u.to_owned(), n as f64 / seconds, n))
-        .collect();
-    counter_rows.sort_by(|a, b| a.0.cmp(&b.0).then(b.4.cmp(&a.4)).then(a.1.cmp(&b.1)));
-    let mut level_rows: Vec<(String, String, u64, u64)> = levels
-        .into_iter()
-        .map(|((o, w), (peak, last))| (o.to_owned(), w.to_owned(), peak, last))
-        .collect();
-    level_rows.sort_by(|a, b| b.2.cmp(&a.2).then(a.0.cmp(&b.0)));
+    let (counter_rows, level_rows) = probes_of(counters, levels, seconds);
     let moved = |i: &crate::format::Io| {
         i.sent.saturating_add(i.received).saturating_add(i.read).saturating_add(i.written)
     };

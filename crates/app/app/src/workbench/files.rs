@@ -67,7 +67,8 @@ impl Workbench {
             viewer.set_data(&self.restored());
             let mut doc = Document::new("");
             doc.mark_saved(path.clone());
-            let mut tab = Tab::new((doc, LanguageId::PLAIN_TEXT), (self.code_font.clone(), None));
+            let mut tab =
+                Tab::new((doc, LanguageId::PLAIN_TEXT), (self.look.code_font.clone(), None));
             tab.seen_on_disk(&*self.ports.disk);
             tab.viewer = Some(TabViewer::new(viewer, (provider.id(), kind), ViewMode::Preview));
             tracing::info!(path = %path.display(), viewer = provider.id(), "file opened in a viewer");
@@ -86,7 +87,7 @@ impl Workbench {
         tracing::debug!(%language, path = %path.display(), "language detected");
         // A module's bar above its text (a query console's, a server to download).
         let toolbar = self.toolbar_for(&path, Some(language.as_str()));
-        let mut tab = Tab::new((doc, language), (self.code_font.clone(), None));
+        let mut tab = Tab::new((doc, language), (self.look.code_font.clone(), None));
         tab.seen_on_disk(&*self.ports.disk);
         tab.view.set_ruler(ruler);
         tab.toolbar = toolbar;
@@ -129,11 +130,11 @@ impl Workbench {
     }
 
     pub fn new_file(&mut self) {
-        let n = self.next_untitled;
-        self.next_untitled += 1;
+        let n = self.tab_strip.next_untitled;
+        self.tab_strip.next_untitled += 1;
         self.push_tab(Tab::new(
             (Document::new(""), LanguageId::PLAIN_TEXT),
-            (self.code_font.clone(), Some(n)),
+            (self.look.code_font.clone(), Some(n)),
         ));
     }
 
@@ -193,7 +194,7 @@ impl Workbench {
     /// The project's language levels (saved, from its configuration, from the environment as
     /// found so far — never waiting for it).
     fn load_levels(&mut self, root: &Path) {
-        self.levels_warmed = crate::levels::warm_generation();
+        self.highlighting.levels_warmed = crate::levels::warm_generation();
         let support = Arc::clone(&self.support);
         let intelligence = &support.intelligence;
         let store = Arc::clone(&self.ports.levels);
@@ -204,11 +205,11 @@ impl Workbench {
     /// The environment was looked at since the levels were loaded (the installed PHP found in
     /// the background): loaded again. `true` if they were.
     pub(super) fn refresh_levels_if_warmed(&mut self) -> bool {
-        if self.levels_warmed == crate::levels::warm_generation() {
+        if self.highlighting.levels_warmed == crate::levels::warm_generation() {
             return false;
         }
         let Some(root) = self.project.as_ref().map(|p| p.root_path().to_path_buf()) else {
-            self.levels_warmed = crate::levels::warm_generation();
+            self.highlighting.levels_warmed = crate::levels::warm_generation();
             return false;
         };
         self.load_levels(&root);
@@ -224,7 +225,7 @@ impl Workbench {
         if let Some(view) = self.keyed_view_kind() {
             return Some(command_model::When::View(view));
         }
-        let typing_in_view = self.focus == Focus::Panel
+        let typing_in_view = self.focus.owner == Focus::Panel
             || self
                 .tabs
                 .get(self.active)
@@ -254,7 +255,7 @@ impl Workbench {
     /// The kind of view that has the keys (the bottom window's when it's focused, else the
     /// active tab's when it has no editor), unless one of its fields takes them.
     pub(super) fn keyed_view_kind(&self) -> Option<&'static str> {
-        if self.focus == Focus::Panel {
+        if self.focus.owner == Focus::Panel {
             return self.keyed_panel_view();
         }
         if let Some(side) = self.keyed_side() {
@@ -262,7 +263,7 @@ impl Workbench {
         }
         // A side panel has the keys (its search field, its rows): the tab's view hasn't
         // (an image's `b` never changes its background while a name is typed there).
-        if matches!(self.focus, Focus::Side(_)) {
+        if matches!(self.focus.owner, Focus::Side(_)) {
             return None;
         }
         let viewer = self.tabs.get(self.active)?.viewer.as_ref()?;
@@ -277,7 +278,7 @@ impl Workbench {
 
     /// The tab under the cursor (for the context menu).
     pub fn tab_at(&self, p: Point) -> Option<usize> {
-        match self.tab_bar.hit(p)? {
+        match self.tab_strip.bar.hit(p)? {
             TabHit::Activate(i) | TabHit::Close(i) => Some(i),
             TabHit::Back
             | TabHit::Forward
@@ -420,14 +421,14 @@ impl Workbench {
         anchor: Option<Point>,
     ) -> bool {
         let options = self.copy_options(path, tab);
-        self.code_hover.hide();
-        self.completion.close();
+        self.tips.code.hide();
+        self.completion.popup.close();
         let subject = kernel::paths::file_name(path);
         let values = options.iter().map(|o| o.value.clone()).collect();
         let (title, action) = (i18n::t("copy.title"), i18n::t("copy.action"));
-        self.choice_menu.open((&title, &subject, "copy", &action), options, anchor);
-        self.choice_purpose = ChoicePurpose::Copy(values);
-        self.choice_menu.is_open()
+        self.menus.choice.open((&title, &subject, "copy", &action), options, anchor);
+        self.menus.purpose = ChoicePurpose::Copy(values);
+        self.menus.choice.is_open()
     }
 
     fn copy_options(&self, path: &Path, tab: Option<usize>) -> Vec<ui_workbench::Choice> {
@@ -495,7 +496,7 @@ impl Workbench {
     }
 
     pub fn activate(&mut self, i: usize) {
-        self.param_hint.hide();
+        self.cards.param_hint.hide();
         // Leaving a tab saves what changed (automatic saving).
         if i != self.active {
             self.autosave(true);
@@ -504,29 +505,18 @@ impl Workbench {
             && i != self.active
             && let Some(current) = self.tabs.get(self.active)
         {
-            push_history(&mut self.back, current.doc.id());
-            self.forward.clear();
+            self.history.left(current.doc.id());
         }
         self.switch_to(i);
     }
 
     /// Navigation in the tab history (← / →). `true` if the tab changed.
     pub fn navigate(&mut self, forward: bool) -> bool {
-        let (from, to) = if forward {
-            (&mut self.forward, &mut self.back)
-        } else {
-            (&mut self.back, &mut self.forward)
-        };
-        while let Some(id) = from.pop() {
-            if let Some(i) = self.tabs.iter().position(|t| t.doc.id() == id) {
-                if let Some(current) = self.tabs.get(self.active) {
-                    push_history(to, current.doc.id());
-                }
-                self.switch_to(i);
-                return true;
-            }
-        }
-        false
+        let open = |id: DocumentId| self.tabs.iter().position(|t| t.doc.id() == id);
+        let current = self.tabs.get(self.active).map(|t| t.doc.id());
+        let Some(i) = self.history.step(forward, current, open) else { return false };
+        self.switch_to(i);
+        true
     }
 
     /// The arrows in the tab bar: the tab to the left / right of the active one.
@@ -540,11 +530,11 @@ impl Workbench {
     }
 
     pub(super) fn switch_to(&mut self, i: usize) {
-        self.completion.close();
+        self.completion.popup.close();
         if i < self.tabs.len() {
-            self.tab_bar.reveal_active();
+            self.tab_strip.bar.reveal_active();
             self.active = i;
-            let find = self.tabs[i].find_open && self.focus == Focus::Find;
+            let find = self.tabs[i].find_open && self.focus.owner == Focus::Find;
             self.move_focus(if find { Focus::Find } else { Focus::Editor });
             self.layout();
         }
@@ -571,7 +561,7 @@ impl Workbench {
         }
         self.data.recent_files.clear();
         if let Some(root) = self.project.as_ref().map(|p| p.root_path().to_path_buf()) {
-            self.recent_writes.save(&root, &[]);
+            self.keeping.recent_writes.save(&root, &[]);
         }
     }
 
@@ -594,18 +584,8 @@ impl Workbench {
         if let Some(root) = self.project.as_ref().map(|p| p.root_path())
             && path.starts_with(root)
         {
-            self.recent_writes.save(root, &self.data.recent_files);
+            self.keeping.recent_writes.save(root, &self.data.recent_files);
         }
-    }
-}
-
-/// At most this many steps back / forward in the tab history.
-const HISTORY: usize = 100;
-
-fn push_history(history: &mut Vec<DocumentId>, id: DocumentId) {
-    history.push(id);
-    if history.len() > HISTORY {
-        history.remove(0);
     }
 }
 

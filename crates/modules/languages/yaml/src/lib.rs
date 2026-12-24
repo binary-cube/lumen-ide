@@ -30,6 +30,7 @@ impl Module for YamlModule {
         ctx.contribute(languages::LanguageRank { id: "yaml", rank: 110 });
         ctx.contribute(
             LanguageDescriptor::new("yaml", "YAML")
+                .aliases(&["yml"])
                 .word_chars("-")
                 .extensions(&["yaml", "yml"])
                 .indent_after(&[':'])

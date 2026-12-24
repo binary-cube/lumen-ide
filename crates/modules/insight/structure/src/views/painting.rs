@@ -3,6 +3,7 @@
 use crate::*;
 use ui_components::ViewerAction;
 use ui_components::ds::Pen;
+use ui_components::ds::space;
 use workbench_model::FileOpening;
 
 impl StructurePanel {
@@ -14,20 +15,24 @@ impl StructurePanel {
         s: &Sheet<'_>,
         mut y: f32,
     ) -> f32 {
-        let Pen { layer, text, icons, .. } = pen.lend();
+        let icons = pen.icons;
         let (ctx, p, x0, width) = (&s.ctx, s.ctx.palette, s.x0, s.width);
         let px = |v: f32| ctx.px(v);
-        y = section(&mut Pen { layer, text, icons, ds: ctx }, (x0, y), &s.titles[0]);
+        y = section(
+            &mut Pen { layer: pen.layer, text: pen.text, icons, ds: ctx },
+            (x0, y),
+            &s.titles[0],
+        );
         let Some(at) = &self.at_cursor else {
-            let shaped = text.shape_line(&t("structure.no_symbol"), &s.small);
+            let shaped = pen.text.shape_line(&t("structure.no_symbol"), &s.small);
             draw_text(
-                layer,
+                pen.layer,
                 (&shaped, (x0, ds::optical_baseline(y, px(20.0), &s.small)), p.text_muted),
             );
             return y + px(20.0);
         };
         let start = y;
-        let max = line_chars(text, &s.code, width);
+        let max = line_chars(pen.text, &s.code, width);
         let lines =
             self.header_lines.get_or_update((self.header_generation, max), || wrap(&at.runs, max));
         let line_h = px(20.0);
@@ -35,27 +40,30 @@ impl StructurePanel {
             let mut x = x0;
             let base = ds::optical_baseline(y, line_h, &s.code);
             for (piece, color) in line {
-                let shaped = text.shape_line(piece, &s.code);
-                draw_text(layer, (&shaped, (x, base), color.unwrap_or(p.text)));
+                let shaped = pen.text.shape_line(piece, &s.code);
+                draw_text(pen.layer, (&shaped, (x, base), color.unwrap_or(p.text)));
                 x += shaped.width;
             }
             y += line_h;
         }
-        let meta = ds::ellipsize(text, (&at.meta, &s.small), width);
-        let shaped = text.shape_line(&meta, &s.small);
+        let meta = ds::ellipsize(pen.text, (&at.meta, &s.small), width);
+        let shaped = pen.text.shape_line(&meta, &s.small);
         y += px(2.0);
         draw_text(
-            layer,
+            pen.layer,
             (&shaped, (x0, ds::optical_baseline(y, px(18.0), &s.small)), p.text_muted),
         );
         y += px(18.0);
-        let r = Rect::new((x0 - px(6.0), start - px(2.0)), (width + px(12.0), y - start + px(4.0)));
+        let r = Rect::new(
+            (x0 - px(6.0), start - px(2.0)),
+            (width + px(space::MD), y - start + px(space::XS)),
+        );
         let offset = at.offset;
         let hovered = self.target(r, ToolPanelAction::Reveal(offset));
         ds::RowHighlight::new(false, hovered)
             .radius(ds::radius::SM)
             .hover(ds::HoverFill::Faint(DECLARATION_HOVER))
-            .paint(layer, ctx, r);
+            .paint(pen.layer, ctx, r);
         y
     }
 
@@ -67,22 +75,27 @@ impl StructurePanel {
         s: &Sheet<'_>,
         mut y: f32,
     ) -> f32 {
-        let Pen { layer, text, icons, .. } = pen.lend();
+        let icons = pen.icons;
         let (ctx, p, x0) = (&s.ctx, s.ctx.palette, s.x0);
         let px = |v: f32| ctx.px(v);
         y += px(18.0);
-        y = section(&mut Pen { layer, text, icons, ds: ctx }, (x0, y), &s.titles[2]);
+        y = section(
+            &mut Pen { layer: pen.layer, text: pen.text, icons, ds: ctx },
+            (x0, y),
+            &s.titles[2],
+        );
         // Lent while the cards draw (they need `&mut self`), then put back.
         let problems = std::mem::take(&mut self.problems);
         for problem in problems.iter().take(6) {
             let card = Rect::new((x0, y), (s.width, px(34.0)));
             let hovered = self.target(card, ToolPanelAction::Reveal(problem.range.start));
             let fill = if hovered { 0.13 } else { 0.08 };
-            layer.quad(Quad::filled(card, p.danger.with_alpha(fill)).rounded(px(ds::radius::MD)));
-            let line = text.shape_line(&format!(":{}", problem.line + 1), &s.code);
+            pen.layer
+                .quad(Quad::filled(card, p.danger.with_alpha(fill)).rounded(px(ds::radius::MD)));
+            let line = pen.text.shape_line(&format!(":{}", problem.line + 1), &s.code);
             let lx = card.max_x() - px(10.0) - line.width;
             draw_text(
-                layer,
+                pen.layer,
                 (
                     &line,
                     (lx, ds::optical_baseline(card.min_y(), card.size.height, &s.code)),
@@ -91,14 +104,14 @@ impl StructurePanel {
             );
             // On one line: a message may carry a newline (code written over lines).
             let flat = kernel::text::one_line(&problem.message);
-            let message = ds::ellipsize(text, (&flat, &s.body), lx - card.min_x() - px(20.0));
-            let shaped = text.shape_line(&message, &s.body);
+            let message = ds::ellipsize(pen.text, (&flat, &s.body), lx - card.min_x() - px(20.0));
+            let shaped = pen.text.shape_line(&message, &s.body);
             draw_text(
-                layer,
+                pen.layer,
                 (
                     &shaped,
                     (
-                        card.min_x() + px(12.0),
+                        card.min_x() + px(space::MD),
                         ds::optical_baseline(card.min_y(), card.size.height, &s.body),
                     ),
                     p.danger,
@@ -143,11 +156,11 @@ impl StructurePanel {
         let shaped = text.shape_line(&name, &s.body);
         let base = ds::optical_baseline(card.min_y(), card.size.height, &s.body);
         draw_text(layer, (&shaped, (card.min_x() + px(10.0), base), p.text));
-        let rest = room - shaped.width - px(8.0);
+        let rest = room - shaped.width - px(space::SM);
         if !dir.is_empty() && rest > px(30.0) {
             let dir = ds::ellipsize(text, (&dir, &s.small), rest);
             let d = text.shape_line(&dir, &s.small);
-            let x = card.min_x() + px(10.0) + shaped.width + px(8.0);
+            let x = card.min_x() + px(10.0) + shaped.width + px(space::SM);
             draw_text(layer, (&d, (x, base), p.text_muted.with_alpha(0.8)));
         }
         y + card.size.height + px(6.0)

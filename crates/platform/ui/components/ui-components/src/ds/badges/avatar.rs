@@ -68,33 +68,35 @@ impl<'a> Avatar<'a> {
 
     /// Drawn in `rect` (square).
     pub fn paint(&self, pen: &mut Pen<'_, '_>, rect: Rect) {
-        let Pen { layer, text, icons, ds: ctx } = pen.lend();
+        let (icons, ctx) = (pen.icons, pen.ds);
         let side = rect.size.height;
         let (font, letters) = match self.look {
             AvatarLook::Tinted => {
                 let back = Quad::filled(rect, ctx.fade(self.color.with_alpha(AVATAR_TINT)));
-                layer.quad(back.rounded(side / 2.0));
+                pen.layer.quad(back.rounded(side / 2.0));
                 (ctx.ui_font(AVATAR_FONT).with_weight(Font::SEMIBOLD), self.color)
             }
             AvatarLook::Solid => {
                 let back = Quad::filled(rect, ctx.fade(self.color));
-                layer.quad(back.rounded(ctx.px(AVATAR_RADIUS).round()));
+                pen.layer.quad(back.rounded(ctx.px(AVATAR_RADIUS).round()));
                 let size = (side * AVATAR_LETTERS).round();
                 (Font::new(ctx.palette.ui_font.clone(), size).with_weight(Font::BOLD), Rgba::WHITE)
             }
         };
-        let shaped = text.shape_line(Initials::of(self.name).as_str(), &font);
+        let shaped = pen.text.shape_line(Initials::of(self.name).as_str(), &font);
         let baseline = match self.look {
             AvatarLook::Tinted => optical_baseline(rect.min_y(), side, &font),
             AvatarLook::Solid => {
-                ui_kit::centered_baseline(rect.min_y(), side, &text.metrics(&font))
+                ui_kit::centered_baseline(rect.min_y(), side, &pen.text.metrics(&font))
             }
         };
         let x = (rect.min_x() + (rect.size.width - shaped.width) / 2.0).round();
         // Initials are a picture of the name, not text to read (the name is said beside it).
-        ui_kit::access::silent(|| draw_text(layer, (&shaped, (x, baseline), ctx.fade(letters))));
+        ui_kit::access::silent(|| {
+            draw_text(pen.layer, (&shaped, (x, baseline), ctx.fade(letters)))
+        });
         if let Some(mark) = self.mark {
-            paint_mark((layer, icons, ctx), rect, mark);
+            paint_mark((pen.layer, icons, ctx), rect, mark);
         }
     }
 }

@@ -137,10 +137,10 @@ impl<K: Clone + Eq + Hash> TreeView<K> {
             ((bounds.size.width - 2.0 * inset).max(0.0), height),
         );
         let typing = filter.typing() && focused && !self.list.is_editing();
-        let ScenePen { scene, text, icons, .. } = pen.lend();
-        let layer = scene.push_layer(Some(bounds));
+        let icons = pen.icons;
+        let layer = pen.scene.push_layer(Some(bounds));
         filter.field.paint(
-            &mut Pen { layer, text, icons, ds: ctx },
+            &mut Pen { layer, text: pen.text, icons, ds: ctx },
             (at, typing),
             &filter.filter.placeholder,
         );
@@ -155,10 +155,10 @@ impl<K: Clone + Eq + Hash> TreeView<K> {
             return;
         }
         let ctx = pen.ds;
-        let ScenePen { scene, text, icons, .. } = pen.lend();
-        let layer = scene.push_layer(Some(rows));
+        let icons = pen.icons;
+        let layer = pen.scene.push_layer(Some(rows));
         ds::empty_state(
-            &mut Pen { layer, text, icons, ds: ctx },
+            &mut Pen { layer, text: pen.text, icons, ds: ctx },
             rows,
             (&filter.filter.nothing, None),
         );

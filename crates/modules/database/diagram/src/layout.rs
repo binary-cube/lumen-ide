@@ -166,23 +166,7 @@ pub fn lay_out(graph: &SchemaGraph, shown: &Shown) -> DiagramLayout {
     let local: BTreeMap<usize, usize> =
         shown.tables.iter().enumerate().map(|(i, &t)| (t, i)).collect();
     // Who points to whom, among those shown (a table to itself left out).
-    let mut parents: Vec<Vec<usize>> = vec![Vec::new(); n];
-    let mut children: Vec<Vec<usize>> = vec![Vec::new(); n];
-    let mut linked = vec![false; n];
-    for &l in &shown.links {
-        let link = &graph.links[l];
-        let (Some(&c), Some(&p)) = (local.get(&link.from), local.get(&link.to)) else { continue };
-        if c != p {
-            parents[c].push(p);
-            children[p].push(c);
-            linked[c] = true;
-            linked[p] = true;
-        }
-    }
-    for list in parents.iter_mut().chain(children.iter_mut()) {
-        list.sort_unstable();
-        list.dedup();
-    }
+    let (parents, children, linked) = links_among(graph, shown, &local);
     let rank = ranks(n, &parents, &linked);
 
     // The columns, each table's place in its own.
@@ -236,22 +220,7 @@ pub fn lay_out(graph: &SchemaGraph, shown: &Shown) -> DiagramLayout {
     }
     // The tables linked to nothing: a grid under the rest.
     let alone: Vec<usize> = (0..n).filter(|&t| rank[t].is_none()).collect();
-    if !alone.is_empty() {
-        let placed = diagram::bounds_of(rects.iter().flatten().copied());
-        let top =
-            if rects.iter().any(Option::is_some) { placed.max_y() + GAP_Y * 3.0 } else { 0.0 };
-        let left = if rects.iter().any(Option::is_some) { placed.min_x() } else { 0.0 };
-        let across = ((alone.len() as f32).sqrt().ceil() as usize).max(4).min(alone.len());
-        let mut y = top;
-        for row in alone.chunks(across) {
-            let tallest = row.iter().map(|&t| height(t)).fold(0.0f32, f32::max);
-            for (i, &t) in row.iter().enumerate() {
-                let x = left + i as f32 * (CARD_W + GAP_WRAP);
-                rects[t] = Some(Rect::new((x, y), (CARD_W, height(t))));
-            }
-            y += tallest + GAP_Y;
-        }
-    }
+    place_alone(&mut rects, &alone, &height);
 
     let mut cards = Vec::with_capacity(n);
     let mut rows = Vec::with_capacity(n);
@@ -266,47 +235,70 @@ pub fn lay_out(graph: &SchemaGraph, shown: &Shown) -> DiagramLayout {
     out
 }
 
-/// The links' lines (see the module's doc).
-fn edges(graph: &SchemaGraph, shown: &Shown, out: &DiagramLayout) -> Vec<diagram::Edge<usize>> {
-    let card_of: BTreeMap<usize, usize> =
-        out.layout.cards.iter().enumerate().map(|(i, c)| (c.node, i)).collect();
-    let column = |table: usize, name: &str| {
-        graph.tables[table]
-            .structure
-            .columns
-            .iter()
-            .position(|c| c.name == name)
-            .unwrap_or(usize::MAX)
-    };
-    // Each line's ends first, then the lanes it gets in its gap.
-    struct Draft {
-        link: usize,
-        from: Rect,
-        to: Rect,
-        y0: f32,
-        y1: f32,
-    }
-    let mut drafts = Vec::new();
+/// Who points to whom among the tables `shown` (`local`: a table's place among them; a table
+/// to itself left out): each one's parents and children, without repeats, and whether it's
+/// linked at all.
+fn links_among(
+    graph: &SchemaGraph,
+    shown: &Shown,
+    local: &BTreeMap<usize, usize>,
+) -> (Vec<Vec<usize>>, Vec<Vec<usize>>, Vec<bool>) {
+    let n = shown.tables.len();
+    let mut parents: Vec<Vec<usize>> = vec![Vec::new(); n];
+    let mut children: Vec<Vec<usize>> = vec![Vec::new(); n];
+    let mut linked = vec![false; n];
     for &l in &shown.links {
         let link = &graph.links[l];
-        let (Some(&a), Some(&b)) = (card_of.get(&link.from), card_of.get(&link.to)) else {
-            continue;
-        };
-        let first = |t: usize, names: &[String]| names.first().map_or(usize::MAX, |n| column(t, n));
-        let y0 = out.row_y(a, first(link.from, &link.columns));
-        let y1 = out.row_y(b, first(link.to, &link.references));
-        drafts.push(Draft {
-            link: l,
-            from: out.layout.cards[a].rect,
-            to: out.layout.cards[b].rect,
-            y0,
-            y1,
-        });
+        let (Some(&c), Some(&p)) = (local.get(&link.from), local.get(&link.to)) else { continue };
+        if c != p {
+            parents[c].push(p);
+            children[p].push(c);
+            linked[c] = true;
+            linked[p] = true;
+        }
     }
-    // The lines sharing a gap (between the same two x's) spread across it, ordered by
-    // where they end (fewer crossings).
+    for list in parents.iter_mut().chain(children.iter_mut()) {
+        list.sort_unstable();
+        list.dedup();
+    }
+    (parents, children, linked)
+}
+
+/// The tables linked to nothing (`alone`): a grid under the rest, about as wide as tall
+/// (four at least), each row as tall as its tallest card.
+fn place_alone(rects: &mut [Option<Rect>], alone: &[usize], height: &dyn Fn(usize) -> f32) {
+    if alone.is_empty() {
+        return;
+    }
+    let placed = diagram::bounds_of(rects.iter().flatten().copied());
+    let top = if rects.iter().any(Option::is_some) { placed.max_y() + GAP_Y * 3.0 } else { 0.0 };
+    let left = if rects.iter().any(Option::is_some) { placed.min_x() } else { 0.0 };
+    let across = ((alone.len() as f32).sqrt().ceil() as usize).max(4).min(alone.len());
+    let mut y = top;
+    for row in alone.chunks(across) {
+        let tallest = row.iter().map(|&t| height(t)).fold(0.0f32, f32::max);
+        for (i, &t) in row.iter().enumerate() {
+            let x = left + i as f32 * (CARD_W + GAP_WRAP);
+            rects[t] = Some(Rect::new((x, y), (CARD_W, height(t))));
+        }
+        y += tallest + GAP_Y;
+    }
+}
+
+/// A line's ends before its way is drawn: its link, its two cards, the rows it leaves and
+/// reaches.
+struct Draft {
+    link: usize,
+    from: Rect,
+    to: Rect,
+    y0: f32,
+    y1: f32,
+}
+
+/// Each line's lane in its gap and how many share it: the lines sharing a gap (between the
+/// same two x's) spread across it, ordered by where they end (fewer crossings).
+fn lanes(drafts: &[Draft]) -> Vec<(usize, usize)> {
     let mut gaps: BTreeMap<(i64, i64), Vec<usize>> = BTreeMap::new();
-    let mut loops: BTreeMap<i64, usize> = BTreeMap::new();
     for (i, d) in drafts.iter().enumerate() {
         if d.to.max_x() < d.from.min_x() {
             gaps.entry((d.to.max_x() as i64, d.from.min_x() as i64)).or_default().push(i);
@@ -325,54 +317,99 @@ fn edges(graph: &SchemaGraph, shown: &Shown, out: &DiagramLayout) -> Vec<diagram
             lane[i] = (k, count);
         }
     }
+    lane
+}
+
+/// A line's way and the side it reaches its table from, in its lane `(k, count)`: left into
+/// the referenced table's right side, back to the right (a cycle), or around their right
+/// side (the same column; `loops`: how many go around each edge already).
+fn way(
+    d: &Draft,
+    (k, count): (usize, usize),
+    loops: &mut BTreeMap<i64, usize>,
+) -> (Vec<Point>, Dir) {
+    let spread = |x0: f32, x1: f32| {
+        let t = if count <= 1 { 0.5 } else { 0.2 + 0.6 * k as f32 / (count - 1) as f32 };
+        (x0 + (x1 - x0) * t).round()
+    };
+    if d.to.max_x() < d.from.min_x() {
+        // The usual way: left, into the referenced table's right side.
+        let mid = spread(d.to.max_x(), d.from.min_x());
+        (
+            vec![
+                Point::new(d.from.min_x(), d.y0),
+                Point::new(mid, d.y0),
+                Point::new(mid, d.y1),
+                Point::new(d.to.max_x(), d.y1),
+            ],
+            Dir::Left,
+        )
+    } else if d.from.max_x() < d.to.min_x() {
+        // Back to the right (a cycle).
+        let mid = spread(d.from.max_x(), d.to.min_x());
+        (
+            vec![
+                Point::new(d.from.max_x(), d.y0),
+                Point::new(mid, d.y0),
+                Point::new(mid, d.y1),
+                Point::new(d.to.min_x(), d.y1),
+            ],
+            Dir::Right,
+        )
+    } else {
+        // The same column (or the same table): around their right side.
+        let right = d.from.max_x().max(d.to.max_x());
+        let n = loops.entry(right as i64).or_insert(0);
+        let x = right + LOOP + *n as f32 * 8.0;
+        *n += 1;
+        let y1 = if (d.y1 - d.y0).abs() < 1.0 { d.y1 + ROW_H / 3.0 } else { d.y1 };
+        (
+            vec![
+                Point::new(d.from.max_x(), d.y0),
+                Point::new(x, d.y0),
+                Point::new(x, y1),
+                Point::new(d.to.max_x(), y1),
+            ],
+            Dir::Left,
+        )
+    }
+}
+
+/// The links' lines (see the module's doc).
+fn edges(graph: &SchemaGraph, shown: &Shown, out: &DiagramLayout) -> Vec<diagram::Edge<usize>> {
+    let card_of: BTreeMap<usize, usize> =
+        out.layout.cards.iter().enumerate().map(|(i, c)| (c.node, i)).collect();
+    let column = |table: usize, name: &str| {
+        graph.tables[table]
+            .structure
+            .columns
+            .iter()
+            .position(|c| c.name == name)
+            .unwrap_or(usize::MAX)
+    };
+    // Each line's ends first, then the lanes it gets in its gap.
+    let mut drafts = Vec::new();
+    for &l in &shown.links {
+        let link = &graph.links[l];
+        let (Some(&a), Some(&b)) = (card_of.get(&link.from), card_of.get(&link.to)) else {
+            continue;
+        };
+        let first = |t: usize, names: &[String]| names.first().map_or(usize::MAX, |n| column(t, n));
+        let y0 = out.row_y(a, first(link.from, &link.columns));
+        let y1 = out.row_y(b, first(link.to, &link.references));
+        drafts.push(Draft {
+            link: l,
+            from: out.layout.cards[a].rect,
+            to: out.layout.cards[b].rect,
+            y0,
+            y1,
+        });
+    }
+    let lane = lanes(&drafts);
+    let mut loops: BTreeMap<i64, usize> = BTreeMap::new();
     let mut edges = Vec::with_capacity(drafts.len());
     for (i, d) in drafts.iter().enumerate() {
-        let (k, count) = lane[i];
-        let spread = |x0: f32, x1: f32| {
-            let t = if count <= 1 { 0.5 } else { 0.2 + 0.6 * k as f32 / (count - 1) as f32 };
-            (x0 + (x1 - x0) * t).round()
-        };
-        let (points, dir) = if d.to.max_x() < d.from.min_x() {
-            // The usual way: left, into the referenced table's right side.
-            let mid = spread(d.to.max_x(), d.from.min_x());
-            (
-                vec![
-                    Point::new(d.from.min_x(), d.y0),
-                    Point::new(mid, d.y0),
-                    Point::new(mid, d.y1),
-                    Point::new(d.to.max_x(), d.y1),
-                ],
-                Dir::Left,
-            )
-        } else if d.from.max_x() < d.to.min_x() {
-            // Back to the right (a cycle).
-            let mid = spread(d.from.max_x(), d.to.min_x());
-            (
-                vec![
-                    Point::new(d.from.max_x(), d.y0),
-                    Point::new(mid, d.y0),
-                    Point::new(mid, d.y1),
-                    Point::new(d.to.min_x(), d.y1),
-                ],
-                Dir::Right,
-            )
-        } else {
-            // The same column (or the same table): around their right side.
-            let right = d.from.max_x().max(d.to.max_x());
-            let n = loops.entry(right as i64).or_insert(0);
-            let x = right + LOOP + *n as f32 * 8.0;
-            *n += 1;
-            let y1 = if (d.y1 - d.y0).abs() < 1.0 { d.y1 + ROW_H / 3.0 } else { d.y1 };
-            (
-                vec![
-                    Point::new(d.from.max_x(), d.y0),
-                    Point::new(x, d.y0),
-                    Point::new(x, y1),
-                    Point::new(d.to.max_x(), y1),
-                ],
-                Dir::Left,
-            )
-        };
+        let (points, dir) = way(d, lane[i], &mut loops);
         edges.push(diagram::Edge { points, dir, kind: d.link });
     }
     edges

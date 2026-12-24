@@ -6,55 +6,61 @@ pub(super) struct DialogSlot;
 
 impl OverlaySlot for DialogSlot {
     fn held(&self, wb: &mut Workbench) -> bool {
-        wb.dialogs.dialog.held()
+        wb.over_editor.dialogs.dialog.held()
     }
 
     fn drag(&self, wb: &mut Workbench, _: &mut TextSystem, p: Point) -> Option<bool> {
-        wb.dialogs.dialog.held().then(|| wb.dialogs.dialog.drag(p))
+        wb.over_editor.dialogs.dialog.held().then(|| wb.over_editor.dialogs.dialog.drag(p))
     }
 
     fn release(&self, wb: &mut Workbench, _: &mut TextSystem) -> Option<bool> {
-        wb.dialogs.dialog.release().then_some(true)
+        wb.over_editor.dialogs.dialog.release().then_some(true)
     }
 
     fn is_open(&self, wb: &Workbench) -> bool {
-        wb.dialogs.dialog.is_open()
+        wb.over_editor.dialogs.dialog.is_open()
     }
 
     fn key(&self, wb: &mut Workbench, _text: &mut TextSystem, key: EditKey) -> bool {
         match key {
             EditKey::Escape => {
-                let answer = wb.dialogs.dialog.cancel();
+                let answer = wb.over_editor.dialogs.dialog.cancel();
                 wb.answer_dialog(answer)
             }
             EditKey::Enter { .. } => {
-                let answer = wb.dialogs.dialog.confirm();
+                let answer = wb.over_editor.dialogs.dialog.confirm();
                 wb.answer_dialog(answer)
             }
-            EditKey::Tab { shift } => wb.dialogs.dialog.move_focus(if shift { -1 } else { 1 }),
+            EditKey::Tab { shift } => {
+                wb.over_editor.dialogs.dialog.move_focus(if shift { -1 } else { 1 })
+            }
             // With a text field, the cursor keys move in it (the common handling).
-            EditKey::Move { .. } if wb.dialogs.dialog.input.is_some() => false,
+            EditKey::Move { .. } if wb.over_editor.dialogs.dialog.input.is_some() => false,
             EditKey::Backspace { word } => {
-                if let Some(input) = &mut wb.dialogs.dialog.input {
+                if let Some(input) = &mut wb.over_editor.dialogs.dialog.input {
                     input.backspace(word);
                 }
                 true
             }
             EditKey::Delete => {
-                if let Some(input) = &mut wb.dialogs.dialog.input {
+                if let Some(input) = &mut wb.over_editor.dialogs.dialog.input {
                     input.delete();
                 }
                 true
             }
-            EditKey::Move { motion: Motion::Left, .. } => wb.dialogs.dialog.move_focus(-1),
-            EditKey::Move { motion: Motion::Right, .. } => wb.dialogs.dialog.move_focus(1),
+            EditKey::Move { motion: Motion::Left, .. } => {
+                wb.over_editor.dialogs.dialog.move_focus(-1)
+            }
+            EditKey::Move { motion: Motion::Right, .. } => {
+                wb.over_editor.dialogs.dialog.move_focus(1)
+            }
             // The list (if any) scrolls a row.
             EditKey::Move { motion: Motion::Up, .. } => {
-                wb.dialogs.dialog.scroll_rows(-1.0);
+                wb.over_editor.dialogs.dialog.scroll_rows(-1.0);
                 true
             }
             EditKey::Move { motion: Motion::Down, .. } => {
-                wb.dialogs.dialog.scroll_rows(1.0);
+                wb.over_editor.dialogs.dialog.scroll_rows(1.0);
                 true
             }
             _ => true,
@@ -62,52 +68,60 @@ impl OverlaySlot for DialogSlot {
     }
 
     fn text(&self, wb: &mut Workbench, _text: &mut TextSystem, typed: &str) -> bool {
-        match &mut wb.dialogs.dialog.input {
+        match &mut wb.over_editor.dialogs.dialog.input {
             Some(input) => {
                 input.insert(typed);
                 true
             }
             // Space toggles the checkbox.
-            None => typed == " " && wb.dialogs.dialog.toggle_check(),
+            None => typed == " " && wb.over_editor.dialogs.dialog.toggle_check(),
         }
     }
 
     /// It gets all clicks (outside it: none).
     fn click(&self, wb: &mut Workbench, _: &mut TextSystem, (p, _): (Point, u32)) -> MouseResult {
         // On a part that holds the mouse (its list's thumb): a drag goes on.
-        if wb.dialogs.dialog.press(p) {
+        if wb.over_editor.dialogs.dialog.press(p) {
             return MouseResult::StartDrag;
         }
-        if wb.dialogs.dialog.check_at(p) {
+        if wb.over_editor.dialogs.dialog.check_at(p) {
             return MouseResult::Redraw;
         }
-        let answer = wb.dialogs.dialog.hit(p);
+        let answer = wb.over_editor.dialogs.dialog.hit(p);
         if wb.answer_dialog(answer) { MouseResult::Redraw } else { MouseResult::None }
     }
 
     fn hover(&self, wb: &mut Workbench, p: Point) -> (bool, CursorIcon) {
-        (wb.dialogs.dialog.hover(p), pointer_if(wb.dialogs.dialog.over_button(p)))
+        (
+            wb.over_editor.dialogs.dialog.hover(p),
+            pointer_if(wb.over_editor.dialogs.dialog.over_button(p)),
+        )
     }
 
     /// The wheel scrolls its list (if any); nothing behind it scrolls.
     fn scroll(&self, wb: &mut Workbench, _: f32, dy: f32) -> Option<bool> {
-        Some(wb.dialogs.dialog.scroll(dy))
+        Some(wb.over_editor.dialogs.dialog.scroll(dy))
     }
 
     fn paint(&self, wb: &mut Workbench, text: &mut TextSystem, scene: &mut Scene) {
-        wb.dialogs.dialog.paint(Painter { text, scene, palette: &wb.palette, icons: &wb.icons });
+        wb.over_editor.dialogs.dialog.paint(Painter {
+            text,
+            scene,
+            palette: &wb.palette,
+            icons: &wb.look.icons,
+        });
     }
 
     fn has_input(&self, wb: &Workbench) -> bool {
-        wb.dialogs.dialog.input.is_some()
+        wb.over_editor.dialogs.dialog.input.is_some()
     }
 
     fn input<'a>(&self, wb: &'a Workbench) -> Option<&'a ui_kit::TextInput> {
-        wb.dialogs.dialog.input.as_ref()
+        wb.over_editor.dialogs.dialog.input.as_ref()
     }
 
     fn input_mut<'a>(&self, wb: &'a mut Workbench) -> Option<&'a mut ui_kit::TextInput> {
-        wb.dialogs.dialog.input.as_mut()
+        wb.over_editor.dialogs.dialog.input.as_mut()
     }
 }
 
@@ -132,7 +146,7 @@ impl OverlaySlot for ModalViewSlot {
 
     /// A popover when the view opened as one (the color picker), a modal otherwise.
     fn kind(&self, wb: &Workbench) -> OverlayKind {
-        if wb.modal_view.as_ref().is_some_and(|m| m.popover) {
+        if wb.over_editor.modal.as_ref().is_some_and(|m| m.popover) {
             OverlayKind::Popover
         } else {
             OverlayKind::Modal
@@ -140,7 +154,7 @@ impl OverlaySlot for ModalViewSlot {
     }
 
     fn is_open(&self, wb: &Workbench) -> bool {
-        wb.modal_view.is_some()
+        wb.over_editor.modal.is_some()
     }
 
     /// Floats over the empty screen.
@@ -193,7 +207,7 @@ impl OverlaySlot for ModalViewSlot {
     }
 
     fn selected_text(&self, wb: &Workbench) -> Option<Option<String>> {
-        let modal = wb.modal_view.as_ref()?;
+        let modal = wb.over_editor.modal.as_ref()?;
         Some(modal.viewer.selected_text().filter(|s| !s.is_empty()))
     }
 
@@ -214,7 +228,7 @@ pub(super) struct AboutSlot;
 
 impl OverlaySlot for AboutSlot {
     fn is_open(&self, wb: &Workbench) -> bool {
-        wb.about.is_open()
+        wb.cards.about.is_open()
     }
 
     /// Floats over the empty screen.
@@ -225,29 +239,29 @@ impl OverlaySlot for AboutSlot {
     /// ↵ closes it too (it only shows).
     fn key(&self, wb: &mut Workbench, _text: &mut TextSystem, key: EditKey) -> bool {
         if matches!(key, EditKey::Escape | EditKey::Enter { .. }) {
-            wb.about.close();
+            wb.cards.about.close();
             crate::resources::release_splash_art();
         }
         true
     }
 
     fn click(&self, wb: &mut Workbench, _: &mut TextSystem, (p, _): (Point, u32)) -> MouseResult {
-        wb.about.click(p);
-        if !wb.about.is_open() {
+        wb.cards.about.click(p);
+        if !wb.cards.about.is_open() {
             crate::resources::release_splash_art();
         }
         MouseResult::Redraw
     }
 
     fn paint(&self, wb: &mut Workbench, text: &mut TextSystem, scene: &mut Scene) {
-        if !wb.about.is_open() {
+        if !wb.cards.about.is_open() {
             return;
         }
         let lines = about_lines(wb.support.module_count);
         let art = crate::resources::splash_art();
-        wb.about.paint(
+        wb.cards.about.paint(
             (concat!("v", env!("CARGO_PKG_VERSION")), &lines, art.as_ref()),
-            Painter { text, scene, palette: &wb.palette, icons: &wb.icons },
+            Painter { text, scene, palette: &wb.palette, icons: &wb.look.icons },
         );
     }
 }
@@ -258,47 +272,47 @@ pub(super) struct SettingsSlot;
 
 impl OverlaySlot for SettingsSlot {
     fn input<'a>(&self, wb: &'a Workbench) -> Option<&'a ui_kit::TextInput> {
-        Some(wb.settings.query_input())
+        Some(wb.settings_ui.view.query_input())
     }
 
     fn input_mut<'a>(&self, wb: &'a mut Workbench) -> Option<&'a mut ui_kit::TextInput> {
-        Some(wb.settings.query_input_mut())
+        Some(wb.settings_ui.view.query_input_mut())
     }
 
     fn held(&self, wb: &mut Workbench) -> bool {
-        wb.settings.slider_held() || wb.settings.scrollbar_held()
+        wb.settings_ui.view.slider_held() || wb.settings_ui.view.scrollbar_held()
     }
 
     /// A scrollbar held (the navigation's, the content's, a dropdown list's) follows; a held
     /// slider chooses each stop it reaches (saved, shown).
     fn drag(&self, wb: &mut Workbench, _: &mut TextSystem, p: Point) -> Option<bool> {
-        if wb.settings.scrollbar_held() {
-            return Some(wb.settings.drag_scrollbar(p));
+        if wb.settings_ui.view.scrollbar_held() {
+            return Some(wb.settings_ui.view.drag_scrollbar(p));
         }
-        if !wb.settings.slider_held() {
+        if !wb.settings_ui.view.slider_held() {
             return None;
         }
-        let Some(SettingsAction::Choose { block, key, value }) = wb.settings.drag(p) else {
+        let Some(SettingsAction::Choose { block, key, value }) = wb.settings_ui.view.drag(p) else {
             return Some(false);
         };
         wb.settings_choose(block, key, value);
-        wb.settings_model.blocks = wb.settings_blocks();
+        wb.settings_ui.model.blocks = wb.settings_blocks();
         Some(true)
     }
 
     fn release(&self, wb: &mut Workbench, _: &mut TextSystem) -> Option<bool> {
-        wb.settings.release().then_some(true)
+        wb.settings_ui.view.release().then_some(true)
     }
 
     fn is_open(&self, wb: &Workbench) -> bool {
-        wb.settings.is_open()
+        wb.settings_ui.view.is_open()
     }
 
     /// While a module's text field is written, Enter saves it and Esc gives it up. While
     /// searching, Esc clears the search and ↑↓ walk the results; else ↑↓ change the section.
     fn key(&self, wb: &mut Workbench, _text: &mut TextSystem, key: EditKey) -> bool {
         // A dropdown's list open: its keys (↑ ↓ choose, ↵ takes, Esc closes it only).
-        if wb.settings.picker_open() {
+        if wb.settings_ui.view.picker_open() {
             let key = match key {
                 EditKey::Escape => ui_workbench::ViewerKey::Escape,
                 EditKey::Enter { .. } => ui_workbench::ViewerKey::Enter,
@@ -306,39 +320,43 @@ impl OverlaySlot for SettingsSlot {
                 EditKey::Move { motion: Motion::Down, .. } => ui_workbench::ViewerKey::Down,
                 _ => return true,
             };
-            if let Some(action) = wb.settings.picker_key(key) {
-                wb.request = Some(MouseResult::Settings(action));
+            if let Some(action) = wb.settings_ui.view.picker_key(key) {
+                wb.actions.request = Some(MouseResult::Settings(action));
             }
             return true;
         }
-        if wb.settings.editing_text() || wb.settings.shortcuts_have_keys() {
+        if wb.settings_ui.view.editing_text() || wb.settings_ui.view.shortcuts_have_keys() {
             match key {
                 EditKey::Escape => {
-                    wb.settings.cancel_text();
+                    wb.settings_ui.view.cancel_text();
                 }
                 EditKey::Enter { .. } => wb.settings_commit_text(),
-                EditKey::Backspace { word } => wb.settings.backspace(word),
+                EditKey::Backspace { word } => wb.settings_ui.view.backspace(word),
                 _ => return false,
             }
             return true;
         }
-        let searching = wb.settings.has_query();
+        let searching = wb.settings_ui.view.has_query();
         match key {
             EditKey::Escape => {
                 wb.close_settings();
                 true
             }
-            EditKey::Move { motion: Motion::Up, .. } if searching => wb.settings.move_result(-1),
-            EditKey::Move { motion: Motion::Down, .. } if searching => wb.settings.move_result(1),
-            EditKey::Move { motion: Motion::Up, .. } => wb.settings.step_section(-1),
-            EditKey::Move { motion: Motion::Down, .. } => wb.settings.step_section(1),
+            EditKey::Move { motion: Motion::Up, .. } if searching => {
+                wb.settings_ui.view.move_result(-1)
+            }
+            EditKey::Move { motion: Motion::Down, .. } if searching => {
+                wb.settings_ui.view.move_result(1)
+            }
+            EditKey::Move { motion: Motion::Up, .. } => wb.settings_ui.view.step_section(-1),
+            EditKey::Move { motion: Motion::Down, .. } => wb.settings_ui.view.step_section(1),
             EditKey::Enter { .. } => {
-                let opened = wb.settings.confirm(&wb.settings_model);
+                let opened = wb.settings_ui.view.confirm(&wb.settings_ui.model);
                 wb.settings_result_opened();
                 opened
             }
             EditKey::Backspace { word } => {
-                wb.settings.backspace(word);
+                wb.settings_ui.view.backspace(word);
                 true
             }
             _ => false,
@@ -346,30 +364,30 @@ impl OverlaySlot for SettingsSlot {
     }
 
     fn text(&self, wb: &mut Workbench, _text: &mut TextSystem, typed: &str) -> bool {
-        wb.settings.type_text(typed);
+        wb.settings_ui.view.type_text(typed);
         true
     }
 
     fn clear_query(&self, wb: &mut Workbench) -> bool {
         // A text field being written: Esc gives up its change first.
-        if wb.settings.cancel_text() {
+        if wb.settings_ui.view.cancel_text() {
             return true;
         }
-        let typed = wb.settings.has_query();
+        let typed = wb.settings_ui.view.has_query();
         if typed {
-            wb.settings.clear_query();
+            wb.settings_ui.view.clear_query();
         }
         typed
     }
 
     fn click(&self, wb: &mut Workbench, _: &mut TextSystem, (p, _): (Point, u32)) -> MouseResult {
-        match wb.settings.hit(p) {
+        match wb.settings_ui.view.hit(p) {
             Some(SettingsAction::Close) => {
                 wb.close_settings();
                 MouseResult::Redraw
             }
             Some(SettingsAction::OpenResult) => {
-                wb.settings.open_selected(&wb.settings_model);
+                wb.settings_ui.view.open_selected(&wb.settings_ui.model);
                 wb.settings_result_opened();
                 MouseResult::Redraw
             }
@@ -380,17 +398,17 @@ impl OverlaySlot for SettingsSlot {
     }
 
     fn hover(&self, wb: &mut Workbench, p: Point) -> (bool, CursorIcon) {
-        (wb.settings.hover(p), pointer_if(wb.settings.over_clickable(p)))
+        (wb.settings_ui.view.hover(p), pointer_if(wb.settings_ui.view.over_clickable(p)))
     }
 
     fn scroll(&self, wb: &mut Workbench, _: f32, dy: f32) -> Option<bool> {
-        Some(wb.settings.scroll_by(dy))
+        Some(wb.settings_ui.view.scroll_by(dy))
     }
 
     fn paint(&self, wb: &mut Workbench, text: &mut TextSystem, scene: &mut Scene) {
-        wb.settings.paint(
-            &wb.settings_model,
-            Painter { text, scene, palette: &wb.palette, icons: &wb.icons },
+        wb.settings_ui.view.paint(
+            &wb.settings_ui.model,
+            Painter { text, scene, palette: &wb.palette, icons: &wb.look.icons },
         );
     }
 

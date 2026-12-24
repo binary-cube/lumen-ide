@@ -16,7 +16,7 @@ pub enum ViewerAction {
     /// A request for the app (what only it can do: themes, the screen).
     Request(AppRequest),
     /// Apply a refactoring's chosen changes (the view's tab closes when it's done).
-    ApplyRefactoring(refactor::Plan),
+    ApplyRefactoring(refactor_model::Plan),
     /// Close the view's tab (Esc in a view that is a step, like a refactoring's preview).
     Close,
     /// Run a command (by id), as from its menu (e.g. a view's Pull / Push buttons).

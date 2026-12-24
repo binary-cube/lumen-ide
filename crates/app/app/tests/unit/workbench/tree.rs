@@ -114,7 +114,7 @@ fn a_new_entry_is_validated_made_or_given_up() {
     let mut text = TextSystem::new();
     let typing = |wb: &mut Workbench| project_panel(wb).panel.wants_text();
     assert!(wb.new_entry(false));
-    assert_eq!(wb.focus, Focus::Side(ui_workbench::Dock::Left));
+    assert_eq!(wb.focus.owner, Focus::Side(ui_workbench::Dock::Left));
     wb.type_text(&mut text, "a.txt");
     wb.edit_key(&mut text, EditKey::Enter { shift: false });
     assert!(typing(&mut wb), "it exists: refused");
@@ -315,7 +315,7 @@ fn the_tree_has_the_keyboard_after_a_click_on_a_row() {
     let mut text = TextSystem::new();
     let a = row(&mut wb, &dir.join("a.txt"));
     wb.mouse_down(&mut text, (a, 1), (false, false, false));
-    assert_eq!(wb.focus, Focus::Side(ui_workbench::Dock::Left));
+    assert_eq!(wb.focus.owner, Focus::Side(ui_workbench::Dock::Left));
     assert_eq!(WorkbenchHost::context(&wb).place, workbench_model::MenuPlace::TreeFile);
     assert_eq!(wb.target_path(), Some(dir.join("a.txt")));
     // A dialog has the keyboard: the tree's row isn't what commands act on (the open file is).
@@ -335,12 +335,12 @@ fn the_arrows_move_in_the_tree_after_a_click() {
     wb.mouse_down(&mut text, (a, 1), (false, false, false));
     wb.mouse_up(&mut text);
     paint(&mut wb);
-    assert_eq!(wb.focus, Focus::Side(ui_workbench::Dock::Left), "the tree keeps the keys");
+    assert_eq!(wb.focus.owner, Focus::Side(ui_workbench::Dock::Left), "the tree keeps the keys");
     let up = EditKey::Move { motion: Motion::Up, extend: false };
     assert!(wb.edit_key(&mut text, up));
     paint(&mut wb);
     assert_eq!(wb.target_path(), Some(dir.join("src")), "the row above chosen");
-    assert_eq!(wb.focus, Focus::Side(ui_workbench::Dock::Left));
+    assert_eq!(wb.focus.owner, Focus::Side(ui_workbench::Dock::Left));
     kernel::scratch::remove_all(&dir);
 }
 
@@ -367,7 +367,7 @@ fn copies_and_moves_entries_in_the_background() {
         wb.clear_menu_target();
         ran == Some(true)
     };
-    let pasted = |wb: &mut Workbench| until(wb, |wb| wb.progress.is_empty());
+    let pasted = |wb: &mut Workbench| until(wb, |wb| wb.status_area.progress.is_empty());
     // A file copied next to itself: `a copy.txt`.
     assert!(run(&mut wb, "tree.copy", dir.join("a.txt")));
     assert!(run(&mut wb, "tree.paste", dir.join("a.txt")));
@@ -433,10 +433,10 @@ fn the_host_asks_shows_work_and_holds_files() {
     let work = |label: &str| Progress { label: label.into(), icon: "copy", stop: None };
     wb.set_progress("paste", Some(work("1 / 3")));
     wb.set_progress("paste", Some(work("2 / 3")));
-    assert_eq!(wb.progress.len(), 1);
-    assert_eq!(wb.progress[0].1.label, "2 / 3");
+    assert_eq!(wb.status_area.progress.len(), 1);
+    assert_eq!(wb.status_area.progress[0].1.label, "2 / 3");
     wb.set_progress("paste", None);
-    assert!(wb.progress.is_empty());
+    assert!(wb.status_area.progress.is_empty());
     // The system clipboard's files, as the window keeps them.
     let held: std::rc::Rc<std::cell::RefCell<Vec<PathBuf>>> = std::rc::Rc::default();
     let (read, write) = (std::rc::Rc::clone(&held), std::rc::Rc::clone(&held));
@@ -561,7 +561,7 @@ fn a_left_panel_takes_the_project_panel_s_place() {
     assert_eq!(wb.side_button_at(middle(button)).map(|(_, t)| t), Some("New".to_owned()));
     // A click in it gives it the keyboard: its keys, the editing commands it takes.
     wb.mouse_down(&mut text, (middle(content), 1), (false, false, false));
-    assert_eq!(wb.focus, Focus::Side(ui_workbench::Dock::Left));
+    assert_eq!(wb.focus.owner, Focus::Side(ui_workbench::Dock::Left));
     wb.edit_key(&mut text, EditKey::Move { motion: Motion::Down, extend: false });
     assert_eq!(seen.lock().unwrap().keys, 1);
     assert!(wb.side_command(&mut text, "copy"));
@@ -619,7 +619,7 @@ fn commands_know_what_they_act_on_and_what_modules_know_of_it() {
     assert!(context.all("test.seen"));
     // The editor's: the active file.
     wb.open_file(&dir.join("src/b.txt")).unwrap();
-    wb.focus = Focus::Editor;
+    wb.focus.owner = Focus::Editor;
     let context = WorkbenchHost::context(&wb);
     assert_eq!(
         (context.place, context.path()),
@@ -641,7 +641,7 @@ fn a_module_tells_its_panel_and_a_drop_moves_an_entry() {
     let mut text = TextSystem::new();
     assert!(wb.tell_panel("left-test", &"new file", true));
     assert_eq!(seen.lock().unwrap().told, ["new file"]);
-    assert_eq!(wb.focus, Focus::Side(ui_workbench::Dock::Left));
+    assert_eq!(wb.focus.owner, Focus::Side(ui_workbench::Dock::Left));
     assert!(!wb.tell_panel("nothing-here", &"x", false));
     // A press in it, a drag, a release asking for a move: the move's preview (or why not).
     let content = wb.tools.side_on(ui_workbench::Dock::Left).unwrap().content;
@@ -750,7 +750,7 @@ fn the_task_manager_sees_this_project_or_every_open_one() {
     };
     // Two projects named alike, in two windows.
     let (first, second) = (open(&base.join("a/shop")), open(&base.join("b/shop")));
-    let source = Arc::clone(&first.task_data);
+    let source = Arc::clone(&first.task.data);
     first.refresh_task_data();
     second.refresh_task_data();
     let own = source.snapshot();
@@ -831,7 +831,8 @@ fn a_side_panel_hears_the_mouse_leave() {
     paint(&mut wb);
     let content = wb.tools.side_on(ui_workbench::Dock::Left).unwrap().content;
     let inside = Point::new(content.min_x() + 10.0, content.min_y() + 10.0);
-    let outside = Point::new(wb.editor_area.min_x() + 50.0, wb.editor_area.min_y() + 50.0);
+    let outside =
+        Point::new(wb.editor_frame.area.min_x() + 50.0, wb.editor_frame.area.min_y() + 50.0);
     wb.hover(inside);
     wb.hover(outside);
     let hovers = seen.lock().unwrap().hovers.clone();
@@ -870,7 +871,7 @@ fn a_rescan_reads_again_the_open_files_changed_meanwhile() {
     std::fs::write(&file, "changed elsewhere, a longer text").unwrap();
     let later = std::time::SystemTime::now() + std::time::Duration::from_secs(5);
     std::fs::File::options().write(true).open(&file).unwrap().set_modified(later).unwrap();
-    wb.tree_watcher = Some(Box::new(Dropped(std::sync::atomic::AtomicBool::new(true))));
+    wb.watchers.tree = Some(Box::new(Dropped(std::sync::atomic::AtomicBool::new(true))));
     wb.poll_fs();
     assert!(until(&mut wb, |wb| {
         wb.tabs.iter().any(|t| t.doc.buffer().text() == "changed elsewhere, a longer text")
@@ -887,7 +888,7 @@ fn a_rescan_reads_again_every_open_folder() {
     assert!(wb.reveal_path_in_project(&b));
     assert!(until(&mut wb, |wb| find_row(wb, &b).is_some()), "src open, b.txt shown");
     // Nothing heard from now on (the real watcher gone): only the look again tells.
-    wb.tree_watcher = Some(Box::new(Dropped(std::sync::atomic::AtomicBool::new(false))));
+    wb.watchers.tree = Some(Box::new(Dropped(std::sync::atomic::AtomicBool::new(false))));
     std::fs::remove_file(&b).unwrap();
     wb.data.events.publish(&workspace::events::EntriesRescan { root: dir.clone() });
     assert!(until(&mut wb, |wb| find_row(wb, &b).is_none()), "gone from the open folder");
@@ -919,7 +920,7 @@ fn a_file_outside_the_project_follows_its_writes() {
     let i = wb.tabs.iter().position(|t| t.doc.path() == Some(file.as_path())).unwrap();
     wb.close_tab(i);
     paint(&mut wb);
-    assert!(wb.outside_watcher.is_none(), "let go with its tab");
+    assert!(wb.watchers.outside.is_none(), "let go with its tab");
     kernel::scratch::remove_all(&dir);
 }
 
@@ -940,7 +941,7 @@ fn without_a_project_open_files_follow_their_writes() {
     std::fs::write(&file, "two, written by another").unwrap();
     assert!(until(&mut wb, |wb| text_of(wb, &file).as_deref() == Some("two, written by another")));
     // Unheard (the watcher gone): the window taken again reads it.
-    wb.outside_watcher = None;
+    wb.watchers.outside = None;
     std::fs::write(&file, "three, while away").unwrap();
     let later = std::time::SystemTime::now() + std::time::Duration::from_secs(5);
     std::fs::File::options().write(true).open(&file).unwrap().set_modified(later).unwrap();

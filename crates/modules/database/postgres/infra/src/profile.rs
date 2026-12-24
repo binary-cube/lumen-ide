@@ -313,81 +313,19 @@ fn statement(profile: &mut Profile, map: &Map<String, Json>, block_size: u32) {
             "Planning Time" => s.planning_ms = add(s.planning_ms, number(v)),
             "Execution Time" | "Total Runtime" => s.execution_ms = add(s.execution_ms, number(v)),
             "Planning" => {
-                let Some(planning) = v.as_object() else { continue };
-                let mut io = Io { block_size: Some(block_size), ..Io::default() };
-                let mut has_io = false;
-                let mut memory = PlanningMemory::default();
-                for (k, x) in planning {
-                    match k.as_str() {
-                        k if io_key(&mut io, k, x) => has_io = true,
-                        "Memory Used" => memory.used_bytes = count(x).map(|kb| kb * 1024),
-                        "Memory Allocated" => memory.allocated_bytes = count(x).map(|kb| kb * 1024),
-                        other => {
-                            s.extra.push(Extra::new(other, extra_value(x)).in_group("Planning"))
-                        }
-                    }
-                }
-                if has_io {
-                    s.planning_io = Some(io);
-                }
-                if memory != PlanningMemory::default() {
-                    s.planning_memory = Some(memory);
+                if let Some(planning) = v.as_object() {
+                    read_planning(s, planning, block_size);
                 }
             }
             "Triggers" => {
-                let Json::Array(items) = v else { continue };
-                for t in items.iter().filter_map(Json::as_object) {
-                    let mut time = TriggerTime::default();
-                    for (k, x) in t {
-                        match k.as_str() {
-                            "Trigger Name" => time.name = text(x).unwrap_or_default(),
-                            "Relation" => time.relation = text(x),
-                            "Time" => time.ms = number(x),
-                            "Calls" => time.calls = count(x),
-                            other => {
-                                s.extra.push(Extra::new(other, extra_value(x)).in_group("Triggers"))
-                            }
-                        }
-                    }
-                    s.triggers.push(time);
+                if let Json::Array(items) = v {
+                    read_triggers(s, items);
                 }
             }
             "JIT" => {
-                let Some(jit) = v.as_object() else { continue };
-                let mut j = Jit::default();
-                let inlining = jit
-                    .get("Options")
-                    .and_then(|o| o.get("Inlining"))
-                    .and_then(Json::as_bool)
-                    .unwrap_or(true);
-                for (k, x) in jit {
-                    match k.as_str() {
-                        "Functions" => j.functions = count(x),
-                        "Timing" => {
-                            let Some(timing) = x.as_object() else { continue };
-                            for (t, y) in timing {
-                                match t.as_str() {
-                                    "Generation" => match y {
-                                        Json::Object(g) => {
-                                            j.generation_ms = g.get("Total").and_then(number);
-                                            j.deform_ms = g.get("Deform").and_then(number);
-                                        }
-                                        other => j.generation_ms = number(other),
-                                    },
-                                    "Inlining" => j.inlining_ms = number(y).filter(|_| inlining),
-                                    "Optimization" => j.optimization_ms = number(y),
-                                    "Emission" => j.emission_ms = number(y),
-                                    "Total" => j.total_ms = number(y),
-                                    other => s
-                                        .extra
-                                        .push(Extra::new(other, extra_value(y)).in_group("JIT")),
-                                }
-                            }
-                        }
-                        other => s.extra.push(Extra::new(other, extra_value(x)).in_group("JIT")),
-                    }
+                if let Some(jit) = v.as_object() {
+                    s.jit = Some(read_jit(s, jit));
                 }
-                s.jit = Some(j);
             }
             "Settings" => {
                 if let Some(settings) = v.as_object() {
@@ -402,19 +340,9 @@ fn statement(profile: &mut Profile, map: &Map<String, Json>, block_size: u32) {
             }
             "Query Identifier" => s.query_id = v.as_i64(),
             "Serialization" => {
-                let Some(ser) = v.as_object() else { continue };
-                let mut x = Serialize::default();
-                for (k, y) in ser {
-                    match k.as_str() {
-                        "Time" => x.ms = number(y),
-                        "Output Volume" => x.bytes = count(y).map(|kb| kb * 1024),
-                        "Format" => x.format = text(y),
-                        other => s
-                            .extra
-                            .push(Extra::new(other, extra_value(y)).in_group("Serialization")),
-                    }
+                if let Some(ser) = v.as_object() {
+                    s.serialize = Some(read_serialization(s, ser));
                 }
-                s.serialize = Some(x);
             }
             other => {
                 let mut e = Extra::new(other, extra_value(v));
@@ -423,6 +351,99 @@ fn statement(profile: &mut Profile, map: &Map<String, Json>, block_size: u32) {
             }
         }
     }
+}
+
+/// The statement's planning: its I/O and memory (what else it says kept as extras).
+fn read_planning(
+    s: &mut database::profile::StatementProfile,
+    planning: &Map<String, Json>,
+    block_size: u32,
+) {
+    let mut io = Io { block_size: Some(block_size), ..Io::default() };
+    let mut has_io = false;
+    let mut memory = PlanningMemory::default();
+    for (k, x) in planning {
+        match k.as_str() {
+            k if io_key(&mut io, k, x) => has_io = true,
+            "Memory Used" => memory.used_bytes = count(x).map(|kb| kb * 1024),
+            "Memory Allocated" => memory.allocated_bytes = count(x).map(|kb| kb * 1024),
+            other => s.extra.push(Extra::new(other, extra_value(x)).in_group("Planning")),
+        }
+    }
+    if has_io {
+        s.planning_io = Some(io);
+    }
+    if memory != PlanningMemory::default() {
+        s.planning_memory = Some(memory);
+    }
+}
+
+/// Each trigger's time: its name, its table, how long and how often it ran.
+fn read_triggers(s: &mut database::profile::StatementProfile, items: &[Json]) {
+    for t in items.iter().filter_map(Json::as_object) {
+        let mut time = TriggerTime::default();
+        for (k, x) in t {
+            match k.as_str() {
+                "Trigger Name" => time.name = text(x).unwrap_or_default(),
+                "Relation" => time.relation = text(x),
+                "Time" => time.ms = number(x),
+                "Calls" => time.calls = count(x),
+                other => s.extra.push(Extra::new(other, extra_value(x)).in_group("Triggers")),
+            }
+        }
+        s.triggers.push(time);
+    }
+}
+
+/// What the JIT compiler did: its functions and the time of each phase (inlining counted
+/// only when it's on).
+fn read_jit(s: &mut database::profile::StatementProfile, jit: &Map<String, Json>) -> Jit {
+    let mut j = Jit::default();
+    let inlining =
+        jit.get("Options").and_then(|o| o.get("Inlining")).and_then(Json::as_bool).unwrap_or(true);
+    for (k, x) in jit {
+        match k.as_str() {
+            "Functions" => j.functions = count(x),
+            "Timing" => {
+                let Some(timing) = x.as_object() else { continue };
+                for (t, y) in timing {
+                    match t.as_str() {
+                        "Generation" => match y {
+                            Json::Object(g) => {
+                                j.generation_ms = g.get("Total").and_then(number);
+                                j.deform_ms = g.get("Deform").and_then(number);
+                            }
+                            other => j.generation_ms = number(other),
+                        },
+                        "Inlining" => j.inlining_ms = number(y).filter(|_| inlining),
+                        "Optimization" => j.optimization_ms = number(y),
+                        "Emission" => j.emission_ms = number(y),
+                        "Total" => j.total_ms = number(y),
+                        other => s.extra.push(Extra::new(other, extra_value(y)).in_group("JIT")),
+                    }
+                }
+            }
+            other => s.extra.push(Extra::new(other, extra_value(x)).in_group("JIT")),
+        }
+    }
+    j
+}
+
+/// The statement's output serialized: how long, how much, in what format.
+fn read_serialization(
+    s: &mut database::profile::StatementProfile,
+    ser: &Map<String, Json>,
+) -> Serialize {
+    let mut x = Serialize::default();
+    for (k, y) in ser {
+        match k.as_str() {
+            "Time" => x.ms = number(y),
+            "Output Volume" => x.bytes = count(y).map(|kb| kb * 1024),
+            "Format" => x.format = text(y),
+            other => s.extra.push(Extra::new(other, extra_value(y)).in_group("Serialization")),
+        }
+    }
+    x
 }
 
 #[cfg(test)]

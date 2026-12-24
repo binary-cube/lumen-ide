@@ -297,6 +297,64 @@ impl Default for Wizard {
 }
 
 impl Wizard {
+    /// Protocol `index` chosen: the port follows unless one was typed (`port`), and only SFTP
+    /// signs in with a key.
+    fn choose_protocol(&mut self, write: &mut Write, (index, port): (usize, &str)) {
+        let Some(protocol) = PROTOCOLS.get(index).copied() else { return };
+        let before = self.choices.get().protocol;
+        if port.trim().is_empty() || port.trim() == before.default_port().to_string() {
+            self.fill(write, vec![(Field::Port, protocol.default_port().to_string())]);
+        }
+        self.choices.update(write, |c| {
+            c.protocol = protocol;
+            if protocol != Protocol::Sftp {
+                c.auth = AuthKind::Password;
+            }
+        });
+    }
+
+    /// Who the files written belong to: the server's way, the project's, or chosen (what was
+    /// chosen kept).
+    fn choose_write_as(&mut self, write: &mut Write, i: usize) {
+        self.choices.update(write, |c| {
+            c.write_as = match i {
+                0 => WriteAs::Server,
+                1 => WriteAs::Project,
+                _ => match &c.write_as {
+                    chosen @ WriteAs::Chosen { .. } => chosen.clone(),
+                    _ => WriteAs::Chosen { owner: None, group: None },
+                },
+            };
+        });
+    }
+
+    /// The owner (or the group) chosen for the files written.
+    fn choose_account(
+        &mut self,
+        write: &mut Write,
+        (is_owner, chosen): (bool, Option<remote::properties::Principal>),
+    ) {
+        self.choices.update(write, |c| {
+            if let WriteAs::Chosen { owner, group } = &mut c.write_as {
+                if is_owner {
+                    *owner = chosen;
+                } else {
+                    *group = chosen;
+                }
+            }
+        });
+    }
+
+    /// A server folder's folders asked for, once.
+    fn ask_folders(&mut self, write: &mut Write, dir: String) {
+        if self.server_folders.get().contains_key(&dir) {
+            return;
+        }
+        self.server_folders.update(write, |f| {
+            f.insert(dir.clone(), None);
+        });
+        self.ask(write, Request::Folders(dir));
+    }
     /// The wizard reading the local folders through `folders`.
     pub fn with_folders(mut self, folders: remote_projects_domain::Folders) -> Self {
         self.folders = folders;
@@ -559,20 +617,7 @@ impl Model for Wizard {
         match message {
             M::Wire(inbox, wake) => (self.inbox, self.wake) = (Some(inbox), wake),
             M::Edit(saved) => self.edit(write, saved),
-            M::Protocol { index, port } => {
-                let Some(protocol) = PROTOCOLS.get(index).copied() else { return };
-                // The port follows, unless one was typed.
-                let before = self.choices.get().protocol;
-                if port.trim().is_empty() || port.trim() == before.default_port().to_string() {
-                    self.fill(write, vec![(Field::Port, protocol.default_port().to_string())]);
-                }
-                self.choices.update(write, |c| {
-                    c.protocol = protocol;
-                    if protocol != Protocol::Sftp {
-                        c.auth = AuthKind::Password;
-                    }
-                });
-            }
+            M::Protocol { index, port } => self.choose_protocol(write, (index, &port)),
             M::Auth(auth) => self.choices.update(write, |c| c.auth = auth),
             M::SavedIn(at) => self.choices.update(write, |c| c.saved_in = at),
             M::SecretsIn(at) => self.choices.update(write, |c| c.secrets_in = at),
@@ -581,25 +626,8 @@ impl Model for Wizard {
             M::Downloads(n) => self.choices.update(write, |c| c.downloads = n),
             M::ToggleMoves => self.choices.update(write, |c| c.moves = !c.moves),
             M::ToggleAutoUpload => self.choices.update(write, |c| c.auto_upload = !c.auto_upload),
-            M::WriteAsKind(i) => self.choices.update(write, |c| {
-                c.write_as = match i {
-                    0 => WriteAs::Server,
-                    1 => WriteAs::Project,
-                    _ => match &c.write_as {
-                        chosen @ WriteAs::Chosen { .. } => chosen.clone(),
-                        _ => WriteAs::Chosen { owner: None, group: None },
-                    },
-                };
-            }),
-            M::Account { owner: is_owner, chosen } => self.choices.update(write, |c| {
-                if let WriteAs::Chosen { owner, group } = &mut c.write_as {
-                    if is_owner {
-                        *owner = chosen;
-                    } else {
-                        *group = chosen;
-                    }
-                }
-            }),
+            M::WriteAsKind(i) => self.choose_write_as(write, i),
+            M::Account { owner, chosen } => self.choose_account(write, (owner, chosen)),
             M::Edited(field, form) => self.edited(write, field, &form),
             M::Picked(path) => {
                 self.fill(write, vec![(Field::Local, path)]);
@@ -618,15 +646,7 @@ impl Model for Wizard {
                     });
                 }
             }
-            M::Folders(dir) => {
-                if self.server_folders.get().contains_key(&dir) {
-                    return;
-                }
-                self.server_folders.update(write, |f| {
-                    f.insert(dir.clone(), None);
-                });
-                self.ask(write, Request::Folders(dir));
-            }
+            M::Folders(dir) => self.ask_folders(write, dir),
             M::Connect(form) => self.connect(write, &form),
             M::Save(form) => self.save(write, &form),
             M::Back => self.back(write),

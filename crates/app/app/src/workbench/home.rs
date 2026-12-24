@@ -70,15 +70,15 @@ impl Workbench {
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_secs());
-        let key = (self.theme_generation, i18n::locale(), now / 60);
+        let key = (self.theming.generation, i18n::locale(), now / 60);
         if self.home.sessions_key.as_ref() == Some(&key) {
             return;
         }
         self.home.sessions_key = Some(key);
         let past = crate::sessions::past();
-        let theme = self.theme_generation;
-        let (support, icons, palette) = (&self.support, &self.icons, &self.palette);
-        let file_icons = &mut self.file_icons;
+        let theme = self.theming.generation;
+        let (support, icons, palette) = (&self.support, &self.look.icons, &self.palette);
+        let file_icons = &mut self.look.file_icons;
         let mut file = |path: &Path, root: Option<&Path>| {
             let name =
                 path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();

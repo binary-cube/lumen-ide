@@ -23,7 +23,8 @@ impl ChartFileView {
             return;
         }
         let bar = Rect::new((b.min_x(), b.min_y()), (b.size.width, px(BAR_H)));
-        ds::divider((layer, &ds), (bar.min_x(), bar.max_x()), bar.max_y() - ds.line());
+        ds::Divider::across((bar.min_x(), bar.max_x()), bar.max_y() - ds.line())
+            .paint((layer, &ds));
         let label = self.found().get(self.shown()).map(|t| Self::label(t)).unwrap_or_default();
         let h = px(26.0);
         let w = (b.size.width * 0.5).min(px(420.0));

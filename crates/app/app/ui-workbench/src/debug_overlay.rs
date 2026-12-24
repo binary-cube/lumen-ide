@@ -7,12 +7,13 @@
 //! what the frames the app draws anyway gathered, its text made again at most twice a
 //! second; idle, the last values stay.
 
+use crate::ds::space;
 use std::fmt::Write as _;
 use std::time::{Duration, Instant};
 
 use kernel::{Rect, Rgba, Size};
 use render_api::{FrameStats, GlyphInstance, Point, Quad};
-use text_layout::{Font, FontFamily};
+use text_layout::{Font, FontFamily, TextSystem};
 use ui_components::severity::Level;
 use ui_components::tooltip::{Tip, Tooltips};
 
@@ -268,7 +269,7 @@ impl DebugOverlay {
             .fold(0.0, f32::max);
         let width = (label_width + gap + value_width).max(ctx.px(220.0));
         let size = Size::new(
-            (width + 2.0 * padding + close_size + ctx.px(4.0)).ceil(),
+            (width + 2.0 * padding + close_size + ctx.px(space::XS)).ceil(),
             (line_height * self.rows.len() as f32 + spark_height + 2.0 * padding + ctx.px(6.0))
                 .ceil(),
         );
@@ -287,43 +288,17 @@ impl DebugOverlay {
                 .bordered(ctx.line(), palette.popup_border),
         );
         let left = panel.min_x() + padding;
-        let right = panel.max_x() - padding - close_size - ctx.px(4.0);
-        for (i, row) in self.rows.iter().enumerate() {
-            let baseline =
-                (panel.min_y() + padding + i as f32 * line_height + metrics.ascent).round();
-            // The first row is the title (the backend's name in the text color).
-            let label_color = if i == 0 { palette.text } else { palette.text_muted };
-            let shaped = text.shape_line(&row.label, &label_font);
-            layer.glyphs.extend(shaped.glyphs.iter().map(|g| GlyphInstance {
-                key: g.key,
-                origin: Point::new(left + g.x, baseline + g.y),
-                color: label_color,
-            }));
-            let shaped = text.shape_line(&row.value, &value_font);
-            let x = (right - shaped.width).round();
-            let color = tone_color(row.tone, palette);
-            layer.glyphs.extend(shaped.glyphs.iter().map(|g| GlyphInstance {
-                key: g.key,
-                origin: Point::new(x + g.x, baseline + g.y),
-                color,
-            }));
-        }
+        let right = panel.max_x() - padding - close_size - ctx.px(space::XS);
+        let fonts = (&label_font, &value_font, metrics.ascent);
+        self.paint_rows(
+            (layer, text, palette),
+            (panel, left, right),
+            (fonts, padding, line_height),
+        );
         // The last frames' CPU time, a bar each (16 ms at the top), colored by its budget.
         let spark =
             Rect::new((left, panel.max_y() - padding - spark_height), (right - left, spark_height));
-        let bar = (spark.size.width / WINDOW as f32).max(1.0);
-        for (i, frame) in self.spark.iter().enumerate() {
-            let h = ((*frame / 16.0).min(1.0) * spark.size.height).max(ctx.px(1.0));
-            let x = spark.max_x() - (self.spark.len() - i) as f32 * bar;
-            let color = tone_color(tone(f64::from(*frame), 8.0, 16.0), palette).with_alpha(0.7);
-            layer.quad(Quad::filled(
-                Rect::new(
-                    (x.round(), (spark.max_y() - h).round()),
-                    ((bar - 1.0).max(1.0), h.round()),
-                ),
-                color,
-            ));
-        }
+        self.paint_spark(layer, spark, &ctx);
         // The ×, top right: hides it (F12 again).
         let close = Rect::new(
             (panel.max_x() - padding / 2.0 - close_size, panel.min_y() + padding / 2.0),
@@ -338,6 +313,53 @@ impl DebugOverlay {
         self.close = Some(r);
         let ds = ds::Ctx::new(palette, scale);
         self.tooltips.paint(&mut ds::ScenePen { scene, text, icons, ds: &ds }, area);
+    }
+
+    /// Its rows, one under another: each label on the left (the first, the title, in the
+    /// text's color), its value on the right in its tone.
+    fn paint_rows(
+        &self,
+        (layer, text, palette): (&mut render_api::Layer, &mut TextSystem, &Palette),
+        (panel, left, right): (Rect, f32, f32),
+        ((label_font, value_font, ascent), padding, line_height): ((&Font, &Font, f32), f32, f32),
+    ) {
+        for (i, row) in self.rows.iter().enumerate() {
+            let baseline = (panel.min_y() + padding + i as f32 * line_height + ascent).round();
+            // The first row is the title (the backend's name in the text color).
+            let label_color = if i == 0 { palette.text } else { palette.text_muted };
+            let shaped = text.shape_line(&row.label, label_font);
+            layer.glyphs.extend(shaped.glyphs.iter().map(|g| GlyphInstance {
+                key: g.key,
+                origin: Point::new(left + g.x, baseline + g.y),
+                color: label_color,
+            }));
+            let shaped = text.shape_line(&row.value, value_font);
+            let x = (right - shaped.width).round();
+            let color = tone_color(row.tone, palette);
+            layer.glyphs.extend(shaped.glyphs.iter().map(|g| GlyphInstance {
+                key: g.key,
+                origin: Point::new(x + g.x, baseline + g.y),
+                color,
+            }));
+        }
+    }
+
+    /// The last frames' CPU time in `spark`, a bar each (16 ms at the top), colored by its
+    /// budget.
+    fn paint_spark(&self, layer: &mut render_api::Layer, spark: Rect, ctx: &ds::Ctx<'_>) {
+        let bar = (spark.size.width / WINDOW as f32).max(1.0);
+        for (i, frame) in self.spark.iter().enumerate() {
+            let h = ((*frame / 16.0).min(1.0) * spark.size.height).max(ctx.px(1.0));
+            let x = spark.max_x() - (self.spark.len() - i) as f32 * bar;
+            let color = tone_color(tone(f64::from(*frame), 8.0, 16.0), ctx.palette).with_alpha(0.7);
+            layer.quad(Quad::filled(
+                Rect::new(
+                    (x.round(), (spark.max_y() - h).round()),
+                    ((bar - 1.0).max(1.0), h.round()),
+                ),
+                color,
+            ));
+        }
     }
 
     fn timings(&self) -> (Duration, Duration) {

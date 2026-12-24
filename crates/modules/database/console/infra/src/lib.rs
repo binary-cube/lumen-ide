@@ -15,6 +15,14 @@ impl ConsoleFiles for LocalFiles {
     fn head(&self, file: &Path) -> String {
         read_head(file)
     }
+
+    fn exists(&self, path: &Path) -> bool {
+        path.exists()
+    }
+
+    fn is_file(&self, path: &Path) -> bool {
+        path.is_file()
+    }
 }
 
 /// The first [`TEXT_MAX`](database_console_domain::jump::TEXT_MAX) bytes of `file` as text (nothing when it can't be read).

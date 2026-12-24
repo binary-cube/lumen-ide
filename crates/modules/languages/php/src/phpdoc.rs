@@ -86,34 +86,14 @@ pub fn tags(comment: &str) -> Tags {
             }
             "param" if !ty.is_empty() && !ty.starts_with('$') => {
                 if let Some(name) = variable(after) {
-                    match tags.params.iter().position(|(n, _)| *n == name) {
-                        Some(i) if r > param_ranks[i] => {
-                            tags.params[i].1 = ty.to_owned();
-                            param_ranks[i] = r;
-                        }
-                        Some(_) => {}
-                        None => {
-                            tags.params.push((name, ty.to_owned()));
-                            param_ranks.push(r);
-                        }
-                    }
+                    set_param((&mut tags.params, &mut param_ranks), (name, ty), r);
                 }
             }
             "template" | "template-covariant" | "template-contravariant" => {
-                let mut words = rest.split_whitespace();
-                if let Some(name) = words.next() {
-                    let bound = match words.next() {
-                        Some("of" | "as") => {
-                            let (bound, _) = split_doc_type(
-                                rest.trim_start()[name.len()..].trim_start()[2..].trim_start(),
-                            );
-                            Some(bound.to_owned())
-                        }
-                        _ => None,
-                    };
-                    if !tags.templates.iter().any(|(n, _)| n == name) {
-                        tags.templates.push((name.to_owned(), bound));
-                    }
+                if let Some((name, bound)) = template(rest)
+                    && !tags.templates.iter().any(|(n, _)| *n == name)
+                {
+                    tags.templates.push((name, bound));
                 }
             }
             "extends" | "template-extends" if !ty.is_empty() => push_once(&mut tags.extends, ty),
@@ -123,42 +103,8 @@ pub fn tags(comment: &str) -> Tags {
             "use" | "template-use" if !ty.is_empty() => push_once(&mut tags.uses, ty),
             "mixin" if !ty.is_empty() => push_once(&mut tags.mixins, ty),
             "property" | "property-read" | "property-write" if prefix.is_empty() => {
-                if let Some(at) = after.find('$') {
-                    let name: String = after[at + 1..]
-                        .chars()
-                        .take_while(|c| c.is_alphanumeric() || *c == '_')
-                        .collect();
-                    if !name.is_empty() {
-                        let offset = after[at..].as_ptr() as usize - base;
-                        let tag = match bare {
-                            "property-read" => "@property-read",
-                            "property-write" => "@property-write",
-                            _ => "@property",
-                        };
-                        tags.magic.push(Magic {
-                            offset,
-                            name,
-                            detail: ty.to_owned(),
-                            is_method: false,
-                            is_static: false,
-                            tag,
-                        });
-                    }
-                } else if let Some(bare) = ty.strip_prefix('$') {
-                    // `@property $name` (no type).
-                    let name: String =
-                        bare.chars().take_while(|c| c.is_alphanumeric() || *c == '_').collect();
-                    if !name.is_empty() {
-                        let offset = ty.as_ptr() as usize - base;
-                        tags.magic.push(Magic {
-                            offset,
-                            name,
-                            detail: String::new(),
-                            is_method: false,
-                            is_static: false,
-                            tag: "@property",
-                        });
-                    }
+                if let Some(magic) = property(bare, TagText { ty, after }, base) {
+                    tags.magic.push(magic);
                 }
             }
             "method" if prefix.is_empty() => {
@@ -171,6 +117,89 @@ pub fn tags(comment: &str) -> Tags {
         }
     }
     tags
+}
+
+/// A tag's text after its name: its type, and what follows the type.
+#[derive(Clone, Copy)]
+struct TagText<'a> {
+    ty: &'a str,
+    after: &'a str,
+}
+
+/// A template's name and its bound (`@template T of Model`), from the tag's text.
+fn template(rest: &str) -> Option<(String, Option<String>)> {
+    let mut words = rest.split_whitespace();
+    let name = words.next()?;
+    let bound = match words.next() {
+        Some("of" | "as") => {
+            let (bound, _) =
+                split_doc_type(rest.trim_start()[name.len()..].trim_start()[2..].trim_start());
+            Some(bound.to_owned())
+        }
+        _ => None,
+    };
+    Some((name.to_owned(), bound))
+}
+
+/// A `@property` / `@property-read` / `@property-write` tag (`bare`) as a magic member: its
+/// type `ty` and `$name` after it, or only `$name` (no type); where its name starts, from
+/// the comment's `base`.
+fn property(bare: &str, TagText { ty, after }: TagText<'_>, base: usize) -> Option<Magic> {
+    if let Some(at) = after.find('$') {
+        let name: String =
+            after[at + 1..].chars().take_while(|c| c.is_alphanumeric() || *c == '_').collect();
+        if !name.is_empty() {
+            let offset = after[at..].as_ptr() as usize - base;
+            let tag = match bare {
+                "property-read" => "@property-read",
+                "property-write" => "@property-write",
+                _ => "@property",
+            };
+            return Some(Magic {
+                offset,
+                name,
+                detail: ty.to_owned(),
+                is_method: false,
+                is_static: false,
+                tag,
+            });
+        }
+    } else if let Some(bare) = ty.strip_prefix('$') {
+        // `@property $name` (no type).
+        let name: String = bare.chars().take_while(|c| c.is_alphanumeric() || *c == '_').collect();
+        if !name.is_empty() {
+            let offset = ty.as_ptr() as usize - base;
+            return Some(Magic {
+                offset,
+                name,
+                detail: String::new(),
+                is_method: false,
+                is_static: false,
+                tag: "@property",
+            });
+        }
+    }
+    None
+}
+
+/// Parameter `name`'s type `ty` from a tag of rank `r`: kept unless a surer tag gave it
+/// already (`ranks`: each parameter's).
+fn set_param(
+    (params, ranks): (&mut Vec<(String, String)>, &mut Vec<u8>),
+    (name, ty): (String, &str),
+    r: u8,
+) {
+    match params.iter().position(|(n, _)| *n == name) {
+        Some(i) if r > ranks[i] => {
+            params[i].1 = ty.to_owned();
+            ranks[i] = r;
+        }
+        Some(_) => {}
+        None => {
+            params.push((name, ty.to_owned()));
+            ranks.push(r);
+        }
+    }
 }
 
 fn push_once(list: &mut Vec<String>, ty: &str) {

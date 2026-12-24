@@ -13,6 +13,8 @@ use text_layout::{Font, TextSystem};
 use ui_components::charts::spark::{Plot, Reduce, Samples};
 use ui_components::charts::{Chart, ChartLook};
 use ui_components::ds::Pen;
+use ui_components::ds::space;
+use ui_components::ds::type_scale;
 use ui_components::ds::{self, Ctx, radius};
 use ui_components::metric_card::{CardForm, CardSeries, MetricCard, metric_card};
 use ui_components::table;
@@ -89,7 +91,7 @@ pub struct Page<'a, 'c> {
 /// The page's column in `bounds`: its left and its width (centered, at most [`MAX_W`],
 /// the scrollbar's lane kept free).
 pub fn column(ds: &Ctx<'_>, bounds: Rect) -> (f32, f32) {
-    let lane = ui_components::Scrollbar::track_thickness(ds.scale) + ds.px(8.0);
+    let lane = ui_components::Scrollbar::track_thickness(ds.scale) + ds.px(space::SM);
     let room = (bounds.size.width - 2.0 * ds.px(PAD) - lane).max(0.0);
     let width = room.min(ds.px(MAX_W));
     (bounds.min_x() + ds.px(PAD) + ((room - width) / 2.0).max(0.0), width)
@@ -156,9 +158,13 @@ impl Page<'_, '_> {
         let (x, y, room) = (self.x, self.y, copy_r.min_x() - self.x - self.px(16.0));
         let text = &mut *self.text;
         let layer = self.scene.push_layer(Some(self.clip));
-        let big = ds.ui_font(7.0).with_weight(Font::SEMIBOLD);
-        ds::draw_ellipsized((layer, text), (title, &big, p.text), ((x, y + ds.px(24.0)), room));
-        let small = ds.ui_font(-1.0);
+        let big = ds.ui_font(type_scale::DISPLAY_XL).with_weight(Font::SEMIBOLD);
+        ds::draw_ellipsized(
+            (layer, text),
+            (title, &big, p.text),
+            ((x, y + ds.px(space::XL)), room),
+        );
+        let small = ds.ui_font(type_scale::SECONDARY);
         ds::draw_ellipsized(
             (layer, text),
             (meta, &small, p.text_muted),
@@ -185,19 +191,19 @@ impl Page<'_, '_> {
         let (x, y, width) = (self.x, self.y, self.width);
         let text = &mut *self.text;
         let layer = self.scene.push_layer(Some(self.clip));
-        let font = ds.ui_font(1.0).with_weight(Font::SEMIBOLD);
+        let font = ds.ui_font(type_scale::HEADING_SM).with_weight(Font::SEMIBOLD);
         let (drawn, _) = ds::draw_ellipsized(
             (layer, text),
             (title, &font, ds.palette.text),
-            ((x, y + ds.px(16.0)), width),
+            ((x, y + ds.px(space::LG)), width),
         );
         if !detail.is_empty() {
-            let small = ds.ui_font(-1.5);
+            let small = ds.ui_font(type_scale::LABEL);
             let dx = x + drawn + ds.px(10.0);
             ds::draw_ellipsized(
                 (layer, text),
                 (detail, &small, ds.palette.text_muted),
-                ((dx, y + ds.px(16.0)), (width - drawn).max(0.0)),
+                ((dx, y + ds.px(space::LG)), (width - drawn).max(0.0)),
             );
         }
         self.y += self.px(28.0);
@@ -218,13 +224,13 @@ impl Page<'_, '_> {
         let ds = self.ds;
         let p = ds.palette;
         let row_h = ds.px(if rows.is_empty() { FINDING_H } else { FINDING_H + 18.0 });
-        let h = row_h * rows.len().max(1) as f32 + ds.px(12.0);
+        let h = row_h * rows.len().max(1) as f32 + ds.px(space::MD);
         let r = Rect::new((self.x, self.y), (self.width, h));
         let (icons, text) = (self.icons, &mut *self.text);
         let layer = self.scene.push_layer(Some(self.clip));
         Self::card(layer, ds, r);
-        let font = ds.ui_font(-0.5);
-        let small = ds.ui_font(-1.5);
+        let font = ds.ui_font(type_scale::FIELD);
+        let small = ds.ui_font(type_scale::LABEL);
         let s = ds.px(16.0);
         let mut y = r.min_y() + ds.px(6.0);
         let calm = [(
@@ -236,7 +242,8 @@ impl Page<'_, '_> {
             if rows.is_empty() { &calm } else { rows };
         for (i, (level, sentence, advice)) in shown.iter().enumerate() {
             if i > 0 {
-                ds::divider((layer, ds), (r.min_x() + ds.px(14.0), r.max_x() - ds.px(14.0)), y);
+                ds::Divider::across((r.min_x() + ds.px(14.0), r.max_x() - ds.px(14.0)), y)
+                    .paint((layer, ds));
             }
             let color = if rows.is_empty() { ds::Tone::Success.color(p) } else { level.color(p) };
             let name = if rows.is_empty() { "check" } else { level.icon() };
@@ -347,26 +354,9 @@ impl Page<'_, '_> {
         let text = &mut *self.text;
         let layer = self.scene.push_layer(Some(self.clip));
         let pad = ds.px(table::CELL_PAD);
-        for (i, c) in cols.iter().enumerate() {
-            let cell = Rect::new((edges[i], header.min_y()), (edges[i + 1] - edges[i], header_h));
-            let head = table::HeaderCell {
-                rect: cell,
-                name: c.name,
-                subtitle: c.sub,
-                right: c.right,
-                hovered: false,
-                sorted: None,
-                strong: true,
-                pad,
-            };
-            table::header_cell(&mut Pen { layer, text, icons: self.icons, ds }, &head, 0.0);
-            if i + 1 < cols.len() {
-                table::header_edge((layer, ds), (edges[i + 1], header), false);
-            }
-        }
+        paint_heads(&mut Pen { layer, text, icons: self.icons, ds }, cols, (&edges, header));
         table::header_rule(layer, ds, header);
-        let font = ds.ui_font(-0.5);
-        let mono = ds.code_font(-1.0);
+        let font = ds.ui_font(type_scale::FIELD);
         if rows.is_empty() {
             let base = ds::optical_baseline(header.max_y(), row_h, &font);
             let empty = t("profiler.nothing");
@@ -391,41 +381,10 @@ impl Page<'_, '_> {
                 edges[1..edges.len() - 1].iter().copied(),
                 ((top, row_h), r),
             );
+            let pen = &mut Pen { layer, text, icons: self.icons, ds };
             for (i, cell) in row.iter().enumerate() {
                 let Some(c) = cols.get(i) else { continue };
-                let (left, right) = (edges[i] + pad, edges[i + 1] - pad);
-                let room = (right - left).max(0.0);
-                match cell {
-                    Cell::Text(s) | Cell::Muted(s) => {
-                        let color =
-                            if matches!(cell, Cell::Muted(_)) { p.text_muted } else { p.text };
-                        let f = if c.right { &mono } else { &font };
-                        let base = ds::optical_baseline(top, row_h, f);
-                        let w = text.shape_line(s, f).width.min(room);
-                        let x = if c.right { right - w } else { left };
-                        ds::draw_ellipsized((layer, text), (s, f, color), ((x, base), room));
-                    }
-                    Cell::Bar(share, said, color) => {
-                        let label_w = ds.px(110.0).min(room * 0.45);
-                        let track = Rect::new(
-                            (left, top + row_h * 0.38),
-                            ((room - label_w - ds.px(10.0)).max(0.0), row_h * 0.24),
-                        );
-                        ds::ProgressBar::of(*share)
-                            .tone(*color)
-                            .track_alpha(BAR_TRACK)
-                            .min_fill(BAR_MIN)
-                            .radius(BAR_RADIUS)
-                            .paint_bar(layer, ds, track);
-                        let base = ds::optical_baseline(top, row_h, &mono);
-                        let w = text.shape_line(said, &mono).width.min(label_w);
-                        ds::draw_ellipsized(
-                            (layer, text),
-                            (said, &mono, p.text),
-                            ((right - w, base), label_w),
-                        );
-                    }
-                }
+                paint_cell(pen, (cell, c), ((edges[i] + pad, edges[i + 1] - pad), (top, row_h)));
             }
         }
         // What didn't fit: said in a row of its own.
@@ -457,8 +416,8 @@ impl Page<'_, '_> {
             Self::card(layer, ds, r);
         }
         let inner = Rect::new(
-            (r.min_x() + ds.px(8.0), r.min_y() + ds.px(8.0)),
-            (r.size.width - ds.px(16.0), r.size.height - ds.px(16.0)),
+            (r.min_x() + ds.px(space::SM), r.min_y() + ds.px(space::SM)),
+            (r.size.width - ds.px(space::LG), r.size.height - ds.px(space::LG)),
         );
         if any && inner.intersect(&self.clip).is_some() {
             icicle.paint(ui_components::IciclePaint {
@@ -473,7 +432,7 @@ impl Page<'_, '_> {
             self.flame = Some(inner);
         } else if !any {
             let layer = self.scene.push_layer(Some(self.clip));
-            let font = ds.ui_font(-0.5);
+            let font = ds.ui_font(type_scale::FIELD);
             let base = ds::optical_baseline(r.min_y(), r.size.height, &font);
             let none = t("profiler.flame_none");
             ds::draw_ellipsized(
@@ -489,4 +448,77 @@ impl Page<'_, '_> {
 /// A plot of `values` on `columns` buckets (the highest in each: a spike stays seen).
 pub fn plot(values: &[f32], columns: usize) -> Plot {
     Plot::build(Samples::new(values), (values.len().max(1), columns.max(1)), Reduce::Max)
+}
+
+/// A cell of column `c` between `left` and `right` on the row at `top`: a text (muted, or in
+/// the code font on the right for a number), or a share as a bar with what it says after it.
+fn paint_cell(
+    pen: &mut Pen<'_, '_>,
+    (cell, c): (&Cell, &Col<'_>),
+    ((left, right), (top, row_h)): ((f32, f32), (f32, f32)),
+) {
+    let ds = pen.ds;
+    let p = ds.palette;
+    let font = ds.ui_font(type_scale::FIELD);
+    let mono = ds.code_font(-1.0);
+    let room = (right - left).max(0.0);
+    match cell {
+        Cell::Text(s) | Cell::Muted(s) => {
+            let color = if matches!(cell, Cell::Muted(_)) { p.text_muted } else { p.text };
+            let f = if c.right { &mono } else { &font };
+            let base = ds::optical_baseline(top, row_h, f);
+            let w = pen.text.shape_line(s, f).width.min(room);
+            let x = if c.right { right - w } else { left };
+            ds::draw_ellipsized(
+                (&mut *pen.layer, &mut *pen.text),
+                (s, f, color),
+                ((x, base), room),
+            );
+        }
+        Cell::Bar(share, said, color) => {
+            let label_w = ds.px(110.0).min(room * 0.45);
+            let track = Rect::new(
+                (left, top + row_h * 0.38),
+                ((room - label_w - ds.px(10.0)).max(0.0), row_h * 0.24),
+            );
+            ds::ProgressBar::of(*share)
+                .tone(*color)
+                .track_alpha(BAR_TRACK)
+                .min_fill(BAR_MIN)
+                .radius(BAR_RADIUS)
+                .paint_bar(&mut *pen.layer, ds, track);
+            let base = ds::optical_baseline(top, row_h, &mono);
+            let w = pen.text.shape_line(said, &mono).width.min(label_w);
+            ds::draw_ellipsized(
+                (&mut *pen.layer, &mut *pen.text),
+                (said, &mono, p.text),
+                ((right - w, base), label_w),
+            );
+        }
+    }
+}
+
+/// The columns' names and subtitles in the header band (`edges`: the columns' edges), the
+/// edges between them.
+fn paint_heads(pen: &mut Pen<'_, '_>, cols: &[Col<'_>], (edges, header): (&[f32], Rect)) {
+    let ds = pen.ds;
+    let pad = ds.px(table::CELL_PAD);
+    for (i, c) in cols.iter().enumerate() {
+        let cell =
+            Rect::new((edges[i], header.min_y()), (edges[i + 1] - edges[i], header.size.height));
+        let head = table::HeaderCell {
+            rect: cell,
+            name: c.name,
+            subtitle: c.sub,
+            right: c.right,
+            hovered: false,
+            sorted: None,
+            strong: true,
+            pad,
+        };
+        table::header_cell(pen, &head, 0.0);
+        if i + 1 < cols.len() {
+            table::header_edge((&mut *pen.layer, ds), (edges[i + 1], header), false);
+        }
+    }
 }

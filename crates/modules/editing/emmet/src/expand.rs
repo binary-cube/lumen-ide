@@ -427,6 +427,52 @@ pub(crate) fn implicit(parent: Option<&str>) -> &'static str {
     }
 }
 
+/// The attributes that stay bare when written without a value (`required`, `disabled`…).
+const BOOLEAN_ATTRS: [&str; 11] = [
+    "required",
+    "disabled",
+    "checked",
+    "selected",
+    "readonly",
+    "multiple",
+    "autofocus",
+    "hidden",
+    "defer",
+    "async",
+    "novalidate",
+];
+
+/// A node's attributes, in order: its classes, its id, its tag's defaults (when not
+/// written), then the written ones (one written again takes the place of the first).
+fn attributes(node: &Node, tag: &str) -> Vec<(String, Option<String>)> {
+    let mut attrs: Vec<(String, Option<String>)> = Vec::new();
+    if !node.classes.is_empty() {
+        attrs.push(("class".into(), Some(node.classes.join(" "))));
+    }
+    if let Some(id) = &node.id {
+        attrs.push(("id".into(), Some(id.clone())));
+    }
+    for (name, value) in default_attrs(tag) {
+        if !node.attrs.iter().any(|(n, _)| n == name) {
+            attrs.push(((*name).to_owned(), value.map(str::to_owned)));
+        }
+    }
+    for (name, value) in &node.attrs {
+        // `[href]` without a value = attribute to fill in (`href=""`); boolean exceptions
+        // (`required`, `disabled`…) stay bare.
+        let boolean = BOOLEAN_ATTRS.contains(&name.as_str());
+        let value = match value {
+            None if !boolean => Some(String::new()),
+            v => v.clone(),
+        };
+        match attrs.iter_mut().find(|(n, _)| n == name) {
+            Some(existing) => existing.1 = value,
+            None => attrs.push((name.clone(), value)),
+        }
+    }
+    attrs
+}
+
 pub(crate) fn render(
     (node, parent): (&Node, Option<&str>),
     (indent, unit): (&str, &str),
@@ -446,44 +492,7 @@ pub(crate) fn render(
     out.push('<');
     out.push_str(&tag);
     // Attributes: id, classes, defaults (if not written), written ones.
-    let mut attrs: Vec<(String, Option<String>)> = Vec::new();
-    if !node.classes.is_empty() {
-        attrs.push(("class".into(), Some(node.classes.join(" "))));
-    }
-    if let Some(id) = &node.id {
-        attrs.push(("id".into(), Some(id.clone())));
-    }
-    for (name, value) in default_attrs(&tag) {
-        if !node.attrs.iter().any(|(n, _)| n == name) {
-            attrs.push(((*name).to_owned(), value.map(str::to_owned)));
-        }
-    }
-    for (name, value) in &node.attrs {
-        // `[href]` without a value = attribute to fill in (`href=""`); boolean exceptions
-        // (`required`, `disabled`…) stay bare.
-        let boolean = matches!(
-            name.as_str(),
-            "required"
-                | "disabled"
-                | "checked"
-                | "selected"
-                | "readonly"
-                | "multiple"
-                | "autofocus"
-                | "hidden"
-                | "defer"
-                | "async"
-                | "novalidate"
-        );
-        let value = match value {
-            None if !boolean => Some(String::new()),
-            v => v.clone(),
-        };
-        match attrs.iter_mut().find(|(n, _)| n == name) {
-            Some(existing) => existing.1 = value,
-            None => attrs.push((name.clone(), value)),
-        }
-    }
+    let attrs = attributes(node, &tag);
     for (name, value) in &attrs {
         out.push(' ');
         out.push_str(name);

@@ -370,6 +370,22 @@ fn table_of(source: &DataSource) -> toml::Table {
     if !options.is_empty() {
         t.insert("options".into(), Value::Table(options));
     }
+    put_relations(&mut t, source);
+    if let Some(folder) = source.folder {
+        t.insert("folder".into(), Value::String(folder.to_string()));
+    }
+    if let Some(color) = source.color {
+        t.insert("color".into(), Value::String(color.name()));
+    }
+    if source.production {
+        t.insert("production".into(), Value::Boolean(true));
+    }
+    t
+}
+
+/// A source's tags (their names and colors) and its relations (which are shown, the keys
+/// added by hand, those set aside), as written.
+fn put_relations(t: &mut toml::Table, source: &DataSource) {
     if !source.tags.is_empty() {
         let tags = source
             .tags
@@ -399,47 +415,41 @@ fn table_of(source: &DataSource) -> toml::Table {
             Value::Array(relations.ignored.iter().map(key_table).collect()),
         );
     }
-    if let Some(folder) = source.folder {
-        t.insert("folder".into(), Value::String(folder.to_string()));
-    }
-    if let Some(color) = source.color {
-        t.insert("color".into(), Value::String(color.name()));
-    }
-    if source.production {
-        t.insert("production".into(), Value::Boolean(true));
-    }
-    t
 }
 
 impl DataSourceStore for TomlDataSources {
-    fn load(&self, scope: Scope) -> Result<SourceList, String> {
+    fn load(&self, scope: Scope) -> Result<SourceList, kernel::Failure> {
         let Some(file) = self.file(scope) else { return Ok(SourceList::default()) };
         let text = match std::fs::read_to_string(file) {
             Ok(text) => text,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                 return Ok(SourceList::default());
             }
-            Err(e) => return Err(e.to_string()),
+            Err(e) => return Err(kernel::Failure::from(e)),
         };
         let table: toml::Table =
-            text.parse().map_err(|e: toml::de::Error| e.message().to_owned())?;
-        let entries = |name: &str| -> Result<Vec<&toml::Table>, String> {
+            text.parse().map_err(|e: toml::de::Error| crate::invalid(e.message()))?;
+        let entries = |name: &str| -> Result<Vec<&toml::Table>, kernel::Failure> {
             let Some(list) = table.get(name) else { return Ok(Vec::new()) };
-            let list = list.as_array().ok_or_else(|| format!("`{name}` isn't a list"))?;
+            let list =
+                list.as_array().ok_or_else(|| crate::invalid(format!("`{name}` isn't a list")))?;
             list.iter()
                 .enumerate()
-                .map(|(i, e)| e.as_table().ok_or_else(|| format!("{name} {}: not a table", i + 1)))
+                .map(|(i, e)| {
+                    e.as_table()
+                        .ok_or_else(|| crate::invalid(format!("{name} {}: not a table", i + 1)))
+                })
                 .collect()
         };
         let sources = entries("source")?
             .into_iter()
             .enumerate()
-            .map(|(i, entry)| source_of(entry, scope, i))
+            .map(|(i, entry)| source_of(entry, scope, i).map_err(crate::invalid))
             .collect::<Result<Vec<_>, _>>()?;
         let folders = entries("folder")?
             .into_iter()
             .enumerate()
-            .map(|(i, entry)| folder_of(entry, scope, i))
+            .map(|(i, entry)| folder_of(entry, scope, i).map_err(crate::invalid))
             .collect::<Result<Vec<_>, _>>()?;
         let mut list = SourceList::new(sources, folders);
         // A folder named that isn't there (a file edited by hand): its sources at the top.
@@ -447,7 +457,7 @@ impl DataSourceStore for TomlDataSources {
         Ok(list)
     }
 
-    fn save(&self, scope: Scope, list: &SourceList) -> Result<(), String> {
+    fn save(&self, scope: Scope, list: &SourceList) -> Result<(), kernel::Failure> {
         let Some(file) = self.place(scope) else { return Ok(()) };
         let sources = list.sources.iter().map(|s| Value::Table(table_of(s))).collect();
         let mut root = toml::Table::new();
@@ -458,7 +468,7 @@ impl DataSourceStore for TomlDataSources {
                 Value::Array(list.folders.iter().map(folder_table).collect()),
             );
         }
-        file.write(&root.to_string()).map_err(|e| e.to_string())
+        file.write(&root.to_string()).map_err(kernel::Failure::from)
     }
 }
 

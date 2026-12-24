@@ -20,6 +20,8 @@ use ui_components::decorations::{
     DecorationFrame, DecorationMode, Geometry, STATIC_TIME, WindowDecorations,
 };
 use ui_components::ds::Pen;
+use ui_components::ds::space;
+use ui_components::ds::type_scale;
 use ui_components::form::{self, FoldPart};
 
 /// The sections of an effect's options.
@@ -282,7 +284,7 @@ impl Studio {
         let mut y =
             self.header((pen, col), y, (("active", "sparkles"), &model::group_name("active")));
         // "Active effects (2)" and "+ Add effect".
-        let font = ds.ui_font(-1.0);
+        let font = ds.ui_font(type_scale::SECONDARY);
         let label = if n == 0 {
             i18n::tr!("studio.active_count", n = 0)
         } else {
@@ -358,7 +360,7 @@ impl Studio {
             );
             ui_kit::draw_icon((pen.layer, pen.icons), (id, at, p.text_muted));
         }
-        let font = ds.ui_font(-0.5).with_weight(Font::SEMIBOLD);
+        let font = ds.ui_font(type_scale::FIELD).with_weight(Font::SEMIBOLD);
         let title = pen.text.shape_line(&t("studio.deco_none_title"), &font);
         draw_text(
             pen.layer,
@@ -371,7 +373,7 @@ impl Studio {
                 p.text,
             ),
         );
-        let small = ds.ui_font(-1.5);
+        let small = ds.ui_font(type_scale::LABEL);
         let line = ds::ellipsize(pen.text, (&t("studio.deco_empty"), &small), col.w - px(32.0));
         let line = pen.text.shape_line(&line, &small);
         draw_text(
@@ -460,7 +462,7 @@ impl Studio {
         } else {
             t("studio.deco_every_theme_detail")
         };
-        note((pen, col), r.max_y() + px(8.0), &note_text)
+        note((pen, col), r.max_y() + px(space::SM), &note_text)
     }
 
     /// A global setting's current choice and its choices (from the decorations' provider).
@@ -575,7 +577,7 @@ fn colors_label(draft: &ThemeDraft, i: usize, key: &str) -> String {
 /// after it.
 pub(crate) fn note((pen, col): (&mut Pen<'_, '_>, &Column<'_>), y: f32, s: &str) -> f32 {
     let ds = &col.ds;
-    let font = ds.ui_font(-1.5);
+    let font = ds.ui_font(type_scale::LABEL);
     let line_h = ds.px(18.0);
     let mut y = y;
     for line in ds::wrap(pen.text, (s, &font), (col.w, 2)) {

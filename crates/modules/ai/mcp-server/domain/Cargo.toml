@@ -1,6 +1,6 @@
 [package]
 name = "mcp-server-domain"
-description = "The mcp-server module's domain: its models and rules, pure (only kernel, reactive and the common domains). It holds nothing yet: the module has no rule of its own apart from its views, and one added later has its place and its bounds here."
+description = "The mcp-server module's domain: its port to the world outside it (a server on the loopback, an agent's set-up step)."
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
@@ -9,6 +9,9 @@ publish.workspace = true
 doctest = false
 
 [dependencies]
+agents.workspace = true
+kernel.workspace = true
+serde_json.workspace = true
 
 [lints]
 workspace = true

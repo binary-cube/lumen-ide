@@ -35,7 +35,7 @@ pub trait RecordingFiles: Send + Sync + std::fmt::Debug {
     /// The recordings in `folder`, the newest first, at most [`MOST`].
     fn list(&self, folder: &std::path::Path) -> Vec<Listed>;
     /// Recording `path`'s text, or why it can't be read.
-    fn read(&self, path: &std::path::Path) -> Result<String, String>;
+    fn read(&self, path: &std::path::Path) -> Result<String, kernel::Failure>;
 }
 
 /// No disk (a view before the module wired it): nothing listed, nothing read.
@@ -47,8 +47,8 @@ impl RecordingFiles for Unwired {
         Vec::new()
     }
 
-    fn read(&self, _: &std::path::Path) -> Result<String, String> {
-        Err("no disk".to_owned())
+    fn read(&self, _: &std::path::Path) -> Result<String, kernel::Failure> {
+        Err(kernel::Failure::new(kernel::FailureKind::Missing).detail("no disk"))
     }
 }
 

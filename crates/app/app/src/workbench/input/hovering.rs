@@ -20,9 +20,9 @@ impl Workbench {
         let away = Point::new(f32::MIN, f32::MIN);
         let (mut redraw, _) = self.hover_over(away);
         redraw |= self.leave_side_panel(away);
-        redraw |= self.tooltips.hide();
-        if self.status_popover.is_open() && !self.status_popover.pinned() {
-            self.status_popover.close();
+        redraw |= self.tips.tooltips.hide();
+        if self.status_area.popover.is_open() && !self.status_area.popover.pinned() {
+            self.status_area.popover.close();
             redraw = true;
         }
         self.pointer_left() | redraw
@@ -48,7 +48,7 @@ impl Workbench {
     /// [`Self::hover`] but the emphasis.
     pub(super) fn hover_over(&mut self, p: Point) -> (bool, CursorIcon) {
         // A wide item's tooltip shows by the mouse.
-        self.tooltips.pointer(p);
+        self.tips.tooltips.pointer(p);
         // The notifications follow the mouse wherever it goes (it leaves them too); on a
         // card, nothing under it gets the mouse.
         let mut floating = false;
@@ -64,7 +64,7 @@ impl Workbench {
             }
         }
         if let Some(icon) = over {
-            return (self.tooltips.set(None) | floating, icon);
+            return (self.tips.tooltips.set(None) | floating, icon);
         }
         let (changed, icon) = self.hover_under_toasts(p);
         (changed | floating, icon)
@@ -102,7 +102,7 @@ impl Workbench {
                 // its tooltip there.
                 let (redraw, icon) = this.hover_inner(p);
                 let tip = this.tooltip_at(p);
-                let tip_changed = this.tooltips.set(tip);
+                let tip_changed = this.tips.tooltips.set(tip);
                 (redraw || tip_changed, icon)
             })
         {
@@ -110,7 +110,7 @@ impl Workbench {
         }
         let (redraw, icon) = self.hover_inner(p);
         let tip = self.tooltip_at(p);
-        let tip_changed = self.tooltips.set(tip);
+        let tip_changed = self.tips.tooltips.set(tip);
         (redraw || tip_changed, icon)
     }
 
@@ -118,7 +118,7 @@ impl Workbench {
     /// (`User.php:12`) is kept for when the file is shown.
     pub(in crate::workbench) fn note_home_place(&mut self, action: &ui_workbench::ProjectsAction) {
         if matches!(action, ui_workbench::ProjectsAction::OpenPath(_)) {
-            self.pending_goto = workspace::split_location(self.home.picker.query.text().trim()).1;
+            self.going_to.line = workspace::split_location(self.home.picker.query.text().trim()).1;
         }
     }
 
@@ -164,7 +164,7 @@ impl Workbench {
         }) {
             return (false, CursorIcon::Pointer);
         }
-        if self.home_visible() && self.editor_area.contains(p) {
+        if self.home_visible() && self.editor_frame.area.contains(p) {
             let redraw = self.home.picker.hover(p);
             let icon = if self.home.picker.over_clickable(p) {
                 CursorIcon::Pointer
@@ -176,8 +176,8 @@ impl Workbench {
         // Over an item: a redraw only when what's lit changed (not at each move along it).
         // An item with a window opens it; away from both, an unpinned one closes.
         let popover = self.hover_status_popover(p);
-        let lit = self.status.hover(p) | popover;
-        let on = self.status.hit(p).is_some();
+        let lit = self.status_area.bar.hover(p) | popover;
+        let on = self.status_area.bar.hit(p).is_some();
         if lit || on {
             let icon = if on { CursorIcon::Pointer } else { CursorIcon::Default };
             return (lit, icon);
@@ -188,74 +188,109 @@ impl Workbench {
         if let Some(hovered) = self.hover_tool_window(p) {
             return hovered;
         }
-        let mut redraw = self.tab_bar.hover(p)
+        let mut redraw = self.tab_strip.bar.hover(p)
             | self.chrome.top_bar.hover(p)
             | self.tools.strip.hover(p)
             | self.tools.right_strip.hover(p)
-            | self.breadcrumbs.hover(p);
+            | self.crumbs.bar.hover(p);
         if self.tools.strip.hit(p).is_some()
             || self.tools.right_strip.hit(p).is_some()
-            || self.breadcrumbs.hit(p).is_some()
+            || self.crumbs.bar.hit(p).is_some()
         {
             return (redraw, CursorIcon::Pointer);
         }
-        if let Some(side) = self.tools.side_at(p) {
-            if side.header.contains(p) {
-                let lit = side.header.hover(p);
-                let icon = if side.header.hit(p).is_some() {
-                    CursorIcon::Pointer
-                } else {
-                    CursorIcon::Default
-                };
-                return (redraw | lit, icon);
-            }
-            redraw |= side.header.hover(p) | side.panel.hover(p);
-            let icon = match side.panel.cursor_at(p) {
-                Some(cursor) => super::super::cursor_icon(cursor),
-                None if side.panel.clickable(p) => CursorIcon::Pointer,
-                None => CursorIcon::Default,
-            };
-            return (redraw, icon);
+        if let Some(hovered) = self.hover_side(p, redraw) {
+            return hovered;
         }
         if let Some(cursor) = self.divider_cursor(p) {
             return (redraw, cursor);
         }
         // The find bar lies over the editor and the viewer.
-        if let Some(tab) = self.tabs.get_mut(self.active).filter(|t| t.find_open) {
-            redraw |= tab.find_bar.hover(p);
-            if tab.find_bar.contains(p) {
-                let icon = match tab.find_bar.hit(p) {
-                    Some(FindHit::Field(_)) => CursorIcon::Text,
-                    Some(_) => CursorIcon::Pointer,
-                    None => CursorIcon::Default,
-                };
-                return (redraw, icon);
-            }
+        let (lit, over) = self.hover_find_bar(p);
+        redraw |= lit;
+        if let Some(icon) = over {
+            return (redraw, icon);
         }
         // A module's corner button (a page's Preview).
         if self.corner_at(p).is_some() {
             return (redraw, CursorIcon::Pointer);
         }
         // The viewer (its switcher and links).
-        if let Some(v) = self.tabs.get_mut(self.active).and_then(|t| t.viewer.as_mut()) {
-            if v.toggles.iter().any(|(r, _)| r.contains(p))
-                || v.corner.iter().any(|(r, _)| r.contains(p))
-            {
-                return (redraw, CursorIcon::Pointer);
-            }
-            if v.viewer_visible() && v.bounds.contains(p) {
-                let said = v.viewer.hover(p);
-                // A view saying when it changed redraws only then (not at each move).
-                let (changed, link) =
-                    if v.viewer.hover_tells_changes() { (said, false) } else { (true, said) };
-                let icon = match v.viewer.cursor_at(p) {
-                    Some(cursor) => super::super::cursor_icon(cursor),
-                    None if link => CursorIcon::Pointer,
-                    None => CursorIcon::Default,
-                };
-                return (redraw | changed, icon);
-            }
+        if let Some((changed, icon)) = self.hover_viewer(p) {
+            return (redraw | changed, icon);
         }
+        self.hover_editor(p, redraw)
+    }
+
+    /// Over a side panel: its header (lit, a hand on its buttons) or its content (what the
+    /// panel says of the cursor; a hand where it's clickable). `None`: not over one.
+    fn hover_side(&mut self, p: Point, redraw: bool) -> Option<(bool, CursorIcon)> {
+        let side = self.tools.side_at(p)?;
+        if side.header.contains(p) {
+            let lit = side.header.hover(p);
+            let icon = if side.header.hit(p).is_some() {
+                CursorIcon::Pointer
+            } else {
+                CursorIcon::Default
+            };
+            return Some((redraw | lit, icon));
+        }
+        let redraw = redraw | side.header.hover(p) | side.panel.hover(p);
+        let icon = match side.panel.cursor_at(p) {
+            Some(cursor) => super::super::cursor_icon(cursor),
+            None if side.panel.clickable(p) => CursorIcon::Pointer,
+            None => CursorIcon::Default,
+        };
+        Some((redraw, icon))
+    }
+
+    /// The find bar (over the editor and the viewer): whether it's lit anew, and the cursor
+    /// when the mouse is over it (text in its fields, a hand on its buttons).
+    fn hover_find_bar(&mut self, p: Point) -> (bool, Option<CursorIcon>) {
+        let Some(tab) = self.tabs.get_mut(self.active).filter(|t| t.find_open) else {
+            return (false, None);
+        };
+        let lit = tab.find_bar.hover(p);
+        if !tab.find_bar.contains(p) {
+            return (lit, None);
+        }
+        let icon = match tab.find_bar.hit(p) {
+            Some(FindHit::Field(_)) => CursorIcon::Text,
+            Some(_) => CursorIcon::Pointer,
+            None => CursorIcon::Default,
+        };
+        (lit, Some(icon))
+    }
+
+    /// The tab's view: a hand over its switcher and corner buttons; over the view, what it
+    /// says (a view saying when it changed redraws only then, not at each move) and its
+    /// cursor (a hand on a link). `None`: not over it.
+    fn hover_viewer(&mut self, p: Point) -> Option<(bool, CursorIcon)> {
+        let v = self.tabs.get_mut(self.active).and_then(|t| t.viewer.as_mut())?;
+        if v.toggles.iter().any(|(r, _)| r.contains(p))
+            || v.corner.iter().any(|(r, _)| r.contains(p))
+        {
+            return Some((false, CursorIcon::Pointer));
+        }
+        if v.viewer_visible() && v.bounds.contains(p) {
+            let said = v.viewer.hover(p);
+            // A view saying when it changed redraws only then (not at each move).
+            let (changed, link) =
+                if v.viewer.hover_tells_changes() { (said, false) } else { (true, said) };
+            let icon = match v.viewer.cursor_at(p) {
+                Some(cursor) => super::super::cursor_icon(cursor),
+                None if link => CursorIcon::Pointer,
+                None => CursorIcon::Default,
+            };
+            return Some((changed, icon));
+        }
+
+        None
+    }
+
+    /// The editor's text: lit where it changed (a fold's marker, its pill: a hand), the
+    /// text's cursor over it, the arrow over its scrollbar; a hand over the tabs.
+    fn hover_editor(&mut self, p: Point, mut redraw: bool) -> (bool, CursorIcon) {
         let mut over_marker = false;
         if let Some(tab) = self.tabs.get_mut(self.active).filter(|t| t.editor_visible()) {
             redraw |= tab.view.hover(p, &tab.doc, &tab.folds);
@@ -269,7 +304,7 @@ impl Workbench {
             CursorIcon::Pointer
         } else if self.tabs.get(self.active).is_some_and(|t| t.view.bounds().contains(p)) {
             CursorIcon::Text
-        } else if self.tab_bar.hit(p).is_some() {
+        } else if self.tab_strip.bar.hit(p).is_some() {
             CursorIcon::Pointer
         } else {
             CursorIcon::Default

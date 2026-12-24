@@ -103,6 +103,22 @@ impl EditorApp {
         self.relayout();
     }
 
+    /// A key pressed while Settings → Shortcuts records: Esc gives up, any other chord is
+    /// recorded (and what that asks done).
+    fn record_key(&mut self, event: &KeyEvent) {
+        if matches!(event.key, Key::Named(NamedKey::Escape)) {
+            self.workbench.settings_escape();
+        } else if let Some(chord) = chord(event) {
+            let spec = chord.spec();
+            if let Some(action) =
+                self.workbench.record_shortcut(&spec, &cmd::display_shortcut(&spec))
+            {
+                self.settings_action(action);
+            }
+        }
+        self.relayout();
+    }
+
     pub(super) fn key(&mut self, event: &KeyEvent) -> Control {
         if !event.pressed {
             return Control::Continue;
@@ -120,17 +136,7 @@ impl EditorApp {
         }
         // Settings → Shortcuts records the keys pressed (Esc gives up): they don't act.
         if self.workbench.recording_shortcut() {
-            if matches!(event.key, Key::Named(NamedKey::Escape)) {
-                self.workbench.settings_escape();
-            } else if let Some(chord) = chord(event) {
-                let spec = chord.spec();
-                if let Some(action) =
-                    self.workbench.record_shortcut(&spec, &cmd::display_shortcut(&spec))
-                {
-                    self.settings_action(action);
-                }
-            }
-            self.relayout();
+            self.record_key(event);
             return Control::Continue;
         }
         if self.workbench.view_takes_keyboard() && !self.workbench.overlay_open() {
@@ -154,37 +160,7 @@ impl EditorApp {
         }
 
         let m = event.modifiers;
-        // macOS: Alt = word, Cmd = line / document. Windows/Linux: Ctrl = word.
-        let word = if MAC { m.alt } else { m.ctrl };
-        let line = MAC && m.meta;
-        let extend = m.shift;
-        let mv = |motion| Some(EditKey::Move { motion, extend });
-        let edit_key = match &event.key {
-            Key::Named(NamedKey::ArrowLeft) if line => mv(Motion::LineStart),
-            Key::Named(NamedKey::ArrowRight) if line => mv(Motion::LineEnd),
-            Key::Named(NamedKey::ArrowUp) if line => mv(Motion::DocumentStart),
-            Key::Named(NamedKey::ArrowDown) if line => mv(Motion::DocumentEnd),
-            Key::Named(NamedKey::ArrowLeft) => {
-                mv(if word { Motion::WordLeft } else { Motion::Left })
-            }
-            Key::Named(NamedKey::ArrowRight) => {
-                mv(if word { Motion::WordRight } else { Motion::Right })
-            }
-            Key::Named(NamedKey::ArrowUp) => mv(Motion::Up),
-            Key::Named(NamedKey::ArrowDown) => mv(Motion::Down),
-            Key::Named(NamedKey::Home) if m.primary() => mv(Motion::DocumentStart),
-            Key::Named(NamedKey::End) if m.primary() => mv(Motion::DocumentEnd),
-            Key::Named(NamedKey::Home) => mv(Motion::LineStart),
-            Key::Named(NamedKey::End) => mv(Motion::LineEnd),
-            Key::Named(NamedKey::PageUp) => mv(Motion::PageUp(0)),
-            Key::Named(NamedKey::PageDown) => mv(Motion::PageDown(0)),
-            Key::Named(NamedKey::Enter) => Some(EditKey::Enter { shift: m.shift }),
-            Key::Named(NamedKey::Backspace) => Some(EditKey::Backspace { word }),
-            Key::Named(NamedKey::Delete) => Some(EditKey::Delete),
-            Key::Named(NamedKey::Tab) => Some(EditKey::Tab { shift: m.shift }),
-            Key::Named(NamedKey::Escape) => Some(EditKey::Escape),
-            _ => None,
-        };
+        let edit_key = edit_key_of(event);
         let changed = if let Some(key) = edit_key {
             self.with_text(|wb, text| wb.edit_key(text, key)).unwrap_or(false)
         } else {
@@ -285,58 +261,21 @@ impl EditorApp {
                 self.workbench.clear_menu_target();
                 self.relayout();
             }
-            MouseResult::CopyText(value) => {
-                if let Some(window) = &self.window {
-                    window.set_clipboard_text(&value);
-                }
-                self.relayout();
-            }
-            MouseResult::NumberProject(number) => {
-                if let Some(window) = &self.window {
-                    self.shared.number_asks.borrow_mut().push((window.id().0, number));
-                }
-            }
-            MouseResult::FocusWindow(id) => {
-                if let Some(window) = &self.window {
-                    window.focus_window(platform_api::WindowId(id));
-                }
-            }
-            MouseResult::Reveal(path) => {
-                if let Some(window) = &self.window {
-                    window.reveal_in_file_manager(&path);
-                }
-            }
-            MouseResult::OpenUrl(url) => {
-                if let Some(window) = &self.window {
-                    window.open_url(&url);
-                }
-            }
             MouseResult::OpenProject(path) => {
                 self.open_project(&path);
                 self.relayout();
             }
-            MouseResult::RestoreSession(session) => {
-                if let Some(window) = &self.window {
-                    self.shared.reopen_ask.set(Some((session, window.id())));
-                }
-            }
-            MouseResult::DragWindow => {
-                // The system has the mouse now: its release may never reach the window.
-                self.pointer.held = false;
-                if let Some(window) = &self.window {
-                    window.drag_window();
-                }
-            }
-            MouseResult::ToggleMaximize => {
-                if let Some(window) = &self.window {
-                    window.toggle_maximize();
-                }
-            }
-            MouseResult::MinimizeWindow => {
-                if let Some(window) = &self.window {
-                    window.minimize();
-                }
-            }
+            // What only the window does (its clipboard, the system's file manager, a browser,
+            // moving it, its size).
+            asked @ (MouseResult::CopyText(_)
+            | MouseResult::NumberProject(_)
+            | MouseResult::FocusWindow(_)
+            | MouseResult::Reveal(_)
+            | MouseResult::OpenUrl(_)
+            | MouseResult::RestoreSession(_)
+            | MouseResult::DragWindow
+            | MouseResult::ToggleMaximize
+            | MouseResult::MinimizeWindow) => self.window_result(asked),
             // As the system's close button: the work still running, then the unsaved files
             // asked about, then the window goes (after this event).
             MouseResult::CloseWindow => {
@@ -351,6 +290,37 @@ impl EditorApp {
                 }
                 None => tracing::warn!(%id, "unknown command"),
             },
+        }
+    }
+
+    /// What a click asks of the window itself: its clipboard, a project's number, another
+    /// window focused, the file manager, a browser, a past session reopened, the window moved,
+    /// maximized or minimized. Nothing without a window.
+    fn window_result(&mut self, result: MouseResult) {
+        // A window dragged: the system has the mouse now, its release may never reach it.
+        if matches!(result, MouseResult::DragWindow) {
+            self.pointer.held = false;
+        }
+        let Some(window) = self.window.clone() else { return };
+        match result {
+            MouseResult::CopyText(value) => {
+                window.set_clipboard_text(&value);
+                self.relayout();
+            }
+            MouseResult::NumberProject(number) => {
+                self.shared.number_asks.borrow_mut().push((window.id().0, number));
+            }
+            MouseResult::FocusWindow(id) => window.focus_window(platform_api::WindowId(id)),
+            MouseResult::Reveal(path) => window.reveal_in_file_manager(&path),
+            MouseResult::OpenUrl(url) => window.open_url(&url),
+            MouseResult::RestoreSession(session) => {
+                self.shared.reopen_ask.set(Some((session, window.id())));
+            }
+            MouseResult::DragWindow => window.drag_window(),
+            MouseResult::ToggleMaximize => window.toggle_maximize(),
+            MouseResult::MinimizeWindow => window.minimize(),
+            // The others are the app's (`mouse_result`).
+            _ => {}
         }
     }
 
@@ -385,4 +355,39 @@ fn view_key(named: NamedKey) -> Option<ui_workbench::PressedKey> {
         NamedKey::F(n) => PressedKey::F(n),
         NamedKey::Shift | NamedKey::Control | NamedKey::Alt | NamedKey::Meta => return None,
     })
+}
+
+/// The editing key an event is (a move, by character, word, line or page, extending with ⇧;
+/// Enter, Backspace, Delete, Tab, Esc): macOS: Alt = word, Cmd = line / document;
+/// Windows/Linux: Ctrl = word. `None`: another key.
+fn edit_key_of(event: &KeyEvent) -> Option<EditKey> {
+    let m = event.modifiers;
+    let word = if MAC { m.alt } else { m.ctrl };
+    let line = MAC && m.meta;
+    let extend = m.shift;
+    let mv = |motion| Some(EditKey::Move { motion, extend });
+    match &event.key {
+        Key::Named(NamedKey::ArrowLeft) if line => mv(Motion::LineStart),
+        Key::Named(NamedKey::ArrowRight) if line => mv(Motion::LineEnd),
+        Key::Named(NamedKey::ArrowUp) if line => mv(Motion::DocumentStart),
+        Key::Named(NamedKey::ArrowDown) if line => mv(Motion::DocumentEnd),
+        Key::Named(NamedKey::ArrowLeft) => mv(if word { Motion::WordLeft } else { Motion::Left }),
+        Key::Named(NamedKey::ArrowRight) => {
+            mv(if word { Motion::WordRight } else { Motion::Right })
+        }
+        Key::Named(NamedKey::ArrowUp) => mv(Motion::Up),
+        Key::Named(NamedKey::ArrowDown) => mv(Motion::Down),
+        Key::Named(NamedKey::Home) if m.primary() => mv(Motion::DocumentStart),
+        Key::Named(NamedKey::End) if m.primary() => mv(Motion::DocumentEnd),
+        Key::Named(NamedKey::Home) => mv(Motion::LineStart),
+        Key::Named(NamedKey::End) => mv(Motion::LineEnd),
+        Key::Named(NamedKey::PageUp) => mv(Motion::PageUp(0)),
+        Key::Named(NamedKey::PageDown) => mv(Motion::PageDown(0)),
+        Key::Named(NamedKey::Enter) => Some(EditKey::Enter { shift: m.shift }),
+        Key::Named(NamedKey::Backspace) => Some(EditKey::Backspace { word }),
+        Key::Named(NamedKey::Delete) => Some(EditKey::Delete),
+        Key::Named(NamedKey::Tab) => Some(EditKey::Tab { shift: m.shift }),
+        Key::Named(NamedKey::Escape) => Some(EditKey::Escape),
+        _ => None,
+    }
 }

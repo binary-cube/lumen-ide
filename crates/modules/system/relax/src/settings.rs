@@ -222,29 +222,8 @@ impl SettingsContribution for RelaxSettings {
 
     fn block(&self, scope: SettingsScope<'_>) -> SettingsBlock {
         let s = scope.settings;
-        let mut cards: Vec<SettingsCard> = SCENES
-            .iter()
-            .enumerate()
-            .map(|(i, info)| SettingsCard {
-                value: i as i64,
-                label: t(info.name_key),
-                tag: info.three_d.then(|| t("relax.tag_3d")),
-            })
-            .collect();
-        cards.push(SettingsCard {
-            value: SCENES.len() as i64,
-            label: t("relax.scene_rotate"),
-            tag: None,
-        });
+        let cards = scene_cards();
         let minutes = |m: i64| i18n::tr!("relax.minutes", count = m);
-        let percents = |keys: [&str; 3]| -> Vec<(i64, String)> {
-            PERCENTS.into_iter().zip(keys).map(|(p, k)| (p, t(k))).collect()
-        };
-        let motions = vec![
-            (0, t("relax.motion_system")),
-            (1, t("relax.motion_on")),
-            (2, t("relax.motion_off")),
-        ];
         let mut rows = vec![SettingsRow::Cards {
             key: "scene",
             label: t("relax.scene"),
@@ -264,73 +243,8 @@ impl SettingsContribution for RelaxSettings {
                 default: Some(ROTATE_MINUTES.default_value()),
             });
         }
-        rows.extend([
-            SettingsRow::Segmented {
-                key: "speed",
-                label: t("relax.speed"),
-                detail: t("relax.speed_detail"),
-                choices: percents(["relax.speed_slow", "relax.speed_normal", "relax.speed_fast"]),
-                current: s.get(&SPEED),
-                default: Some(SPEED.default_value()),
-            },
-            SettingsRow::Segmented {
-                key: "density",
-                label: t("relax.density"),
-                detail: t("relax.density_detail"),
-                choices: percents([
-                    "relax.density_low",
-                    "relax.density_normal",
-                    "relax.density_high",
-                ]),
-                current: s.get(&DENSITY),
-                default: Some(DENSITY.default_value()),
-            },
-            SettingsRow::Toggle {
-                key: "theme_colors",
-                label: t("relax.colors"),
-                detail: t("relax.colors_detail"),
-                on: s.get(&THEME_COLORS),
-                default: Some(THEME_COLORS.default_value()),
-            },
-            SettingsRow::Toggle {
-                key: "clock",
-                label: t("relax.clock"),
-                detail: t("relax.clock_detail"),
-                on: s.get(&CLOCK),
-                default: Some(CLOCK.default_value()),
-            },
-            SettingsRow::Segmented {
-                key: "motion",
-                label: t("relax.motion"),
-                detail: t("relax.motion_detail"),
-                choices: motions,
-                current: motion_value(&s.get(&MOTION)),
-                default: Some(motion_value(&MOTION.default_value())),
-            },
-            SettingsRow::Segmented {
-                key: "fps",
-                label: t("relax.fps"),
-                detail: t("relax.fps_detail"),
-                choices: FPS_CHOICES.into_iter().map(|f| (f, f.to_string())).collect(),
-                current: s.get(&FPS),
-                default: Some(FPS.default_value()),
-            },
-            SettingsRow::Choices {
-                key: "idle_minutes",
-                label: t("relax.idle"),
-                detail: t("relax.idle_detail"),
-                choices: IDLE_CHOICES
-                    .into_iter()
-                    .map(|m| (m, if m == 0 { t("relax.idle_never") } else { minutes(m) }))
-                    .collect(),
-                current: s.get(&IDLE_MINUTES),
-                default: Some(IDLE_MINUTES.default_value()),
-            },
-            SettingsRow::Actions {
-                text: t("relax.preview_detail"),
-                buttons: vec![("preview", t("relax.preview"))],
-            },
-        ]);
+        rows.extend(look_rows(s));
+        rows.extend(idle_rows(s));
         SettingsBlock { title: t("relax.settings_title"), detail: t("relax.settings_detail"), rows }
     }
 
@@ -360,6 +274,105 @@ impl SettingsContribution for RelaxSettings {
             _ => {}
         }
     }
+}
+
+/// The scenes' cards, and one for taking them in turn.
+fn scene_cards() -> Vec<SettingsCard> {
+    let mut cards: Vec<SettingsCard> = SCENES
+        .iter()
+        .enumerate()
+        .map(|(i, info)| SettingsCard {
+            value: i as i64,
+            label: t(info.name_key),
+            tag: info.three_d.then(|| t("relax.tag_3d")),
+        })
+        .collect();
+    cards.push(SettingsCard {
+        value: SCENES.len() as i64,
+        label: t("relax.scene_rotate"),
+        tag: None,
+    });
+    cards
+}
+
+/// How the scene looks and moves: its speed, density, colors, the clock, the motion, its
+/// frames a second.
+fn look_rows(s: &SettingsService) -> [SettingsRow; 6] {
+    let percents = |keys: [&str; 3]| -> Vec<(i64, String)> {
+        PERCENTS.into_iter().zip(keys).map(|(p, k)| (p, t(k))).collect()
+    };
+    let motions =
+        vec![(0, t("relax.motion_system")), (1, t("relax.motion_on")), (2, t("relax.motion_off"))];
+    [
+        SettingsRow::Segmented {
+            key: "speed",
+            label: t("relax.speed"),
+            detail: t("relax.speed_detail"),
+            choices: percents(["relax.speed_slow", "relax.speed_normal", "relax.speed_fast"]),
+            current: s.get(&SPEED),
+            default: Some(SPEED.default_value()),
+        },
+        SettingsRow::Segmented {
+            key: "density",
+            label: t("relax.density"),
+            detail: t("relax.density_detail"),
+            choices: percents(["relax.density_low", "relax.density_normal", "relax.density_high"]),
+            current: s.get(&DENSITY),
+            default: Some(DENSITY.default_value()),
+        },
+        SettingsRow::Toggle {
+            key: "theme_colors",
+            label: t("relax.colors"),
+            detail: t("relax.colors_detail"),
+            on: s.get(&THEME_COLORS),
+            default: Some(THEME_COLORS.default_value()),
+        },
+        SettingsRow::Toggle {
+            key: "clock",
+            label: t("relax.clock"),
+            detail: t("relax.clock_detail"),
+            on: s.get(&CLOCK),
+            default: Some(CLOCK.default_value()),
+        },
+        SettingsRow::Segmented {
+            key: "motion",
+            label: t("relax.motion"),
+            detail: t("relax.motion_detail"),
+            choices: motions,
+            current: motion_value(&s.get(&MOTION)),
+            default: Some(motion_value(&MOTION.default_value())),
+        },
+        SettingsRow::Segmented {
+            key: "fps",
+            label: t("relax.fps"),
+            detail: t("relax.fps_detail"),
+            choices: FPS_CHOICES.into_iter().map(|f| (f, f.to_string())).collect(),
+            current: s.get(&FPS),
+            default: Some(FPS.default_value()),
+        },
+    ]
+}
+
+/// When it starts by itself (after how long idle), and its preview.
+fn idle_rows(s: &SettingsService) -> [SettingsRow; 2] {
+    let minutes = |m: i64| i18n::tr!("relax.minutes", count = m);
+    [
+        SettingsRow::Choices {
+            key: "idle_minutes",
+            label: t("relax.idle"),
+            detail: t("relax.idle_detail"),
+            choices: IDLE_CHOICES
+                .into_iter()
+                .map(|m| (m, if m == 0 { t("relax.idle_never") } else { minutes(m) }))
+                .collect(),
+            current: s.get(&IDLE_MINUTES),
+            default: Some(IDLE_MINUTES.default_value()),
+        },
+        SettingsRow::Actions {
+            text: t("relax.preview_detail"),
+            buttons: vec![("preview", t("relax.preview"))],
+        },
+    ]
 }
 
 #[cfg(test)]

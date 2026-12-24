@@ -385,9 +385,9 @@ impl ConsoleSpec {
 pub trait ConsoleStore: Send + Sync {
     /// The consoles kept; none when nothing was ever written. A list that can't be read is
     /// an error (and is never written over).
-    fn load(&self) -> Result<Vec<ConsoleSpec>, String>;
+    fn load(&self) -> Result<Vec<ConsoleSpec>, kernel::Failure>;
     /// Keeps `consoles` (the whole list, written at once).
-    fn save(&self, consoles: &[ConsoleSpec]) -> Result<(), String>;
+    fn save(&self, consoles: &[ConsoleSpec]) -> Result<(), kernel::Failure>;
 }
 
 /// A store keeping nothing (the tests, a window without a project).
@@ -395,11 +395,11 @@ pub trait ConsoleStore: Send + Sync {
 pub struct NoConsoles;
 
 impl ConsoleStore for NoConsoles {
-    fn load(&self) -> Result<Vec<ConsoleSpec>, String> {
+    fn load(&self) -> Result<Vec<ConsoleSpec>, kernel::Failure> {
         Ok(Vec::new())
     }
 
-    fn save(&self, _consoles: &[ConsoleSpec]) -> Result<(), String> {
+    fn save(&self, _consoles: &[ConsoleSpec]) -> Result<(), kernel::Failure> {
         Ok(())
     }
 }

@@ -17,6 +17,9 @@ use crate::profile::derive::ProfileReport;
 use crate::profile::node::{NodeId, ObjectKind, OpKind, ProfileNode};
 use crate::profile::rules::{EvidenceKey, Finding};
 
+mod wraps;
+use wraps::unwrap_into;
+
 /// A change under this share (5 %) is noise: neither better nor worse.
 pub const NOISE: f64 = 0.05;
 
@@ -316,6 +319,28 @@ impl Sides<'_> {
         if n * m > MAX_CELLS {
             return self.greedy(&xs, &ys);
         }
+        let mut pairs = order_gaps(self.common(&xs, &ys));
+        self.pair_swapped(&mut pairs);
+        // Through a wrapper: a step left on one side whose children meet what's left on the
+        // other, or two left whose children meet (a `Gather` added, a `Hash` become a
+        // `Sort`) — the candidate meeting the most taken first, while any meets; only between
+        // a few (a plan of thousands of partitions isn't unwrapped), so deep.
+        let left = |pairs: &[Pair]| {
+            pairs.iter().filter(|p| matches!(p, Pair::Before(_) | Pair::After(_))).count()
+        };
+        if budget == 0 || left(&pairs) > MAX_LEFT {
+            return pairs;
+        }
+        while let Some(wrap) = self.best_wrap(&pairs, budget) {
+            unwrap_into(&mut pairs, wrap);
+        }
+        pairs
+    }
+
+    /// The weighted longest common subsequence of `xs` and `ys`: the most alike in order,
+    /// the others before or after.
+    fn common(&self, xs: &[NodeId], ys: &[NodeId]) -> Vec<Pair> {
+        let (n, m) = (xs.len(), ys.len());
         // The weighted longest common subsequence.
         let mut dp = vec![vec![0u32; m + 1]; n + 1];
         for i in 1..=n {
@@ -349,8 +374,12 @@ impl Sides<'_> {
             }
         }
         rev.reverse();
-        let mut pairs = order_gaps(rev);
-        // Swapped: an unmatched step before and one after, strongly alike, wherever they are.
+        rev
+    }
+
+    /// Swapped: an unmatched step before and one after, strongly alike, wherever they are,
+    /// made a pair.
+    fn pair_swapped(&self, pairs: &mut Vec<Pair>) {
         loop {
             let mut found = None;
             'outer: for (pi, p) in pairs.iter().enumerate() {
@@ -368,97 +397,6 @@ impl Sides<'_> {
             pairs[qi] = Pair::Both(x, y);
             pairs.remove(pi);
         }
-        // Through a wrapper: a step left on one side whose children meet what's left on the
-        // other, or two left whose children meet (a `Gather` added, a `Hash` become a
-        // `Sort`) — the candidate meeting the most taken first, while any meets; only between
-        // a few (a plan of thousands of partitions isn't unwrapped), so deep.
-        let left = |pairs: &[Pair]| {
-            pairs.iter().filter(|p| matches!(p, Pair::Before(_) | Pair::After(_))).count()
-        };
-        if budget == 0 || left(&pairs) > MAX_LEFT {
-            return pairs;
-        }
-        loop {
-            let before: Vec<(usize, NodeId)> = pairs
-                .iter()
-                .enumerate()
-                .filter_map(|(i, p)| if let Pair::Before(x) = p { Some((i, *x)) } else { None })
-                .collect();
-            let after: Vec<(usize, NodeId)> = pairs
-                .iter()
-                .enumerate()
-                .filter_map(|(i, p)| if let Pair::After(y) = p { Some((i, *y)) } else { None })
-                .collect();
-            if before.is_empty() || after.is_empty() {
-                break;
-            }
-            let ys: Vec<NodeId> = after.iter().map(|(_, y)| *y).collect();
-            let xs: Vec<NodeId> = before.iter().map(|(_, x)| *x).collect();
-            // (worth, the edit).
-            let mut best: Option<(f64, Wrap)> = None;
-            let mut consider = |worth: f64, wrap: Wrap| {
-                if worth > 0.0 && best.as_ref().is_none_or(|(w, _)| worth > *w + 1e-9) {
-                    best = Some((worth, wrap));
-                }
-            };
-            for &(i, x) in &before {
-                if self.na(x).children.is_empty() {
-                    continue;
-                }
-                let inner = self.align_in(&self.na(x).children, &ys, budget - 1);
-                if meets(&inner, self) {
-                    consider(self.worth(&inner, budget - 1) - WRAP_COST, Wrap::Before(i, x, inner));
-                }
-            }
-            for &(j, y) in &after {
-                if self.nb(y).children.is_empty() {
-                    continue;
-                }
-                let inner = self.align_in(&xs, &self.nb(y).children, budget - 1);
-                if meets(&inner, self) {
-                    consider(self.worth(&inner, budget - 1) - WRAP_COST, Wrap::After(j, y, inner));
-                }
-            }
-            if before.len() * after.len() <= MAX_REPLACED {
-                for &(i, x) in &before {
-                    for &(j, y) in &after {
-                        let (cx, cy) = (&self.na(x).children, &self.nb(y).children);
-                        if cx.is_empty() || cy.is_empty() {
-                            continue;
-                        }
-                        let inner = self.align_in(cx, cy, budget - 1);
-                        if meets(&inner, self) {
-                            let worth = self.worth(&inner, budget - 1) - 1.5 * WRAP_COST;
-                            consider(worth, Wrap::Both(i, x, j, y, inner));
-                        }
-                    }
-                }
-            }
-            let Some((_, wrap)) = best else { break };
-            match wrap {
-                Wrap::Before(i, x, inner) => {
-                    let met = matched_after(&inner);
-                    let inner: Vec<Pair> =
-                        inner.into_iter().filter(|p| !matches!(p, Pair::After(_))).collect();
-                    pairs[i] = Pair::BeforeWrap(x, inner);
-                    pairs.retain(|p| !matches!(p, Pair::After(y) if met.contains(y)));
-                }
-                Wrap::After(j, y, inner) => {
-                    let met = matched_before(&inner);
-                    let inner: Vec<Pair> =
-                        inner.into_iter().filter(|p| !matches!(p, Pair::Before(_))).collect();
-                    pairs[j] = Pair::AfterWrap(y, inner);
-                    pairs.retain(|p| !matches!(p, Pair::Before(x) if met.contains(x)));
-                }
-                Wrap::Both(i, x, j, y, inner) => {
-                    let (left, met): (Vec<Pair>, Vec<Pair>) =
-                        inner.into_iter().partition(|p| matches!(p, Pair::Before(_)));
-                    pairs[i] = Pair::BeforeWrap(x, left);
-                    pairs[j] = Pair::AfterWrap(y, met);
-                }
-            }
-        }
-        pairs
     }
 
     /// How much `pairs` meet: each pair's similarity with what its children meet (looked

@@ -63,52 +63,7 @@ pub(super) fn find_injections(
 
     // 1. Declarative: injections.scm.
     if let Some(query) = &layer.queries.injections {
-        let names = query.capture_names();
-        let content = names.iter().position(|n| *n == "injection.content");
-        let language_capture = names.iter().position(|n| *n == "injection.language");
-        let mut combined: HashMap<LanguageId, Vec<Range<usize>>> = HashMap::new();
-        let mut cursor = QueryCursor::new();
-        for range in ranges {
-            cursor.set_byte_range(range.clone());
-            let mut matches = cursor.matches(query, root, SnapshotText(text));
-            while let Some(m) = matches.next() {
-                if !has_its_ancestors(query, m) {
-                    continue;
-                }
-                let mut language = None;
-                let mut is_combined = false;
-                for prop in query.property_settings(m.pattern_index) {
-                    match (&*prop.key, prop.value.as_deref()) {
-                        ("injection.language", Some(v)) => language = Some(normalize_language(v)),
-                        ("injection.combined", _) => is_combined = true,
-                        _ => {}
-                    }
-                }
-                if let Some(i) = language_capture
-                    && let Some(c) = m.captures().iter().find(|c| c.index as usize == i)
-                {
-                    language = Some(normalize_language(&text.slice(c.node.byte_range())));
-                }
-                let (Some(language), Some(content)) = (language, content) else { continue };
-                for c in m.captures().iter().filter(|c| c.index as usize == content) {
-                    let range = narrowed(query, (m.pattern_index, c.index), c.node.byte_range());
-                    if is_combined {
-                        combined.entry(language.clone()).or_default().push(range);
-                    } else {
-                        found.push(Injection {
-                            ranges: vec![range],
-                            language: language.clone(),
-                            source: InjectionSource::Declarative,
-                        });
-                    }
-                }
-            }
-        }
-        found.extend(combined.into_iter().map(|(language, mut ranges)| {
-            ranges.sort_by_key(|r| r.start);
-            ranges.dedup();
-            Injection { ranges, language, source: InjectionSource::Declarative }
-        }));
+        declared((config, query), (root, text, ranges), &mut found);
     }
 
     // 2. Rules from modules.
@@ -130,6 +85,66 @@ pub(super) fn find_injections(
 
     // No overlaps and no duplicates; languages without a grammar are ignored.
     found.retain(|i| config.grammars.contains(&i.language) && i.language != layer.language);
+    without_overlaps(found)
+}
+
+/// The injections `injections.scm` declares in `ranges` of the tree: a language named by the
+/// pattern or by a capture, each content alone or combined with the others of its language.
+fn declared(
+    (config, query): (&SyntaxConfig, &Query),
+    (root, text, ranges): (tree_sitter::Node<'_>, &TextSnapshot, &[Range<usize>]),
+    found: &mut Vec<Injection>,
+) {
+    let names = query.capture_names();
+    let content = names.iter().position(|n| *n == "injection.content");
+    let language_capture = names.iter().position(|n| *n == "injection.language");
+    let mut combined: HashMap<LanguageId, Vec<Range<usize>>> = HashMap::new();
+    let mut cursor = QueryCursor::new();
+    for range in ranges {
+        cursor.set_byte_range(range.clone());
+        let mut matches = cursor.matches(query, root, SnapshotText(text));
+        while let Some(m) = matches.next() {
+            if !has_its_ancestors(query, m) {
+                continue;
+            }
+            let mut language = None;
+            let mut is_combined = false;
+            for prop in query.property_settings(m.pattern_index) {
+                match (&*prop.key, prop.value.as_deref()) {
+                    ("injection.language", Some(v)) => language = Some(config.grammars.named(v)),
+                    ("injection.combined", _) => is_combined = true,
+                    _ => {}
+                }
+            }
+            if let Some(i) = language_capture
+                && let Some(c) = m.captures().iter().find(|c| c.index as usize == i)
+            {
+                language = Some(config.grammars.named(&text.slice(c.node.byte_range())));
+            }
+            let (Some(language), Some(content)) = (language, content) else { continue };
+            for c in m.captures().iter().filter(|c| c.index as usize == content) {
+                let range = narrowed(query, (m.pattern_index, c.index), c.node.byte_range());
+                if is_combined {
+                    combined.entry(language.clone()).or_default().push(range);
+                } else {
+                    found.push(Injection {
+                        ranges: vec![range],
+                        language: language.clone(),
+                        source: InjectionSource::Declarative,
+                    });
+                }
+            }
+        }
+    }
+    found.extend(combined.into_iter().map(|(language, mut ranges)| {
+        ranges.sort_by_key(|r| r.start);
+        ranges.dedup();
+        Injection { ranges, language, source: InjectionSource::Declarative }
+    }));
+}
+
+/// The injections kept: the strongest source first, none overlapping one kept before.
+fn without_overlaps(mut found: Vec<Injection>) -> Vec<Injection> {
     found.sort_by_key(|i| std::cmp::Reverse(i.source));
     let mut accepted: Vec<Injection> = Vec::new();
     for injection in found {
@@ -169,7 +184,7 @@ pub(super) fn scan_strings(
             if range.len() < 1024
                 && let Some(name) = comment_marker(&text.slice(range.clone()))
             {
-                pending_marker = Some((normalize_language(&name), node.end_position().row));
+                pending_marker = Some((config.grammars.named(&name), node.end_position().row));
             }
         } else if visible && content_kinds.contains(&node.kind()) {
             // The marker applies to the first string on the same line or on the next one.

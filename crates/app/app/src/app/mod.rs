@@ -447,38 +447,7 @@ impl EditorApp {
     pub fn window_opened(&mut self, window: Arc<dyn Window>) {
         ui_workbench::ColorPicker::enable_eyedropper(window.can_sample_screen_color());
         tracing::info!(elapsed = ?self.shared.started.elapsed(), "window created");
-        let size = window.inner_size();
-        let target: Arc<dyn RenderTarget> = Arc::new(window.handles());
-        let factories: [&dyn RendererFactory; 1] = [&WgpuRendererFactory];
-        // Handed over by the app this window had (the modules applied again): kept as it is.
-        if let Some(mut renderer) = self.frames.renderer.take() {
-            renderer.resize(size);
-            let description = renderer.description();
-            self.workbench.set_renderer(description.clone());
-            self.frames.overlay = DebugOverlay::new(description);
-            self.workbench.set_backdrop_blur(renderer.backdrop_blur());
-            self.frames.renderer = Some(renderer);
-        }
-        let made = self.frames.renderer.is_some();
-        for factory in factories.into_iter().filter(|_| !made) {
-            match factory.create(Arc::clone(&target), size, &self.shared.render_options) {
-                Ok(renderer) => {
-                    let description = renderer.description();
-                    tracing::info!(renderer = %description, elapsed = ?self.shared.started.elapsed(), "rendering driver active");
-                    self.workbench.set_renderer(description.clone());
-                    self.frames.overlay = DebugOverlay::new(description);
-                    self.workbench.set_backdrop_blur(renderer.backdrop_blur());
-                    self.frames.renderer = Some(renderer);
-                    break;
-                }
-                Err(e) => {
-                    tracing::warn!(driver = factory.name(), error = %e, "the driver didn't start")
-                }
-            }
-        }
-        if self.frames.renderer.is_none() {
-            tracing::error!("no rendering driver could start");
-        }
+        self.start_renderer(&window);
         if let Some(appearance) = window.system_appearance()
             && self.shared.themes.borrow_mut().follow_appearance(theme_appearance(appearance))
         {
@@ -487,36 +456,7 @@ impl EditorApp {
         self.apply_theme();
         crate::startup::mark("theme applied");
         self.workbench.set_waker(window.waker());
-        // Weak: the workbench doesn't keep a closed window alive.
-        let clipboard = Arc::downgrade(&window);
-        self.workbench.set_clipboard_reader(Rc::new(move || clipboard.upgrade()?.clipboard_text()));
-        let shared = Rc::downgrade(&self.shared);
-        self.workbench.set_theme_source(Rc::new(move |project_theme| {
-            shared
-                .upgrade()
-                .map(|shared| theme::studio_input(&shared, project_theme))
-                .unwrap_or_else(|| theming::studio::StudioInput {
-                    themes: Vec::new(),
-                    current: String::new(),
-                })
-        }));
-        let (read, write) = (Arc::downgrade(&window), Arc::downgrade(&window));
-        let image = Arc::downgrade(&window);
-        self.workbench.set_files_clipboard(crate::workbench::FilesClipboard {
-            image: Rc::new(move || {
-                let read = image.upgrade()?.clipboard_image_reader()?;
-                Some(Box::new(move || {
-                    let (width, height, rgba) = read()?;
-                    Some(workbench_model::ClipboardImage { width, height, rgba })
-                }) as workbench_model::ClipboardImageReader)
-            }),
-            read: Rc::new(move || read.upgrade().map(|w| w.clipboard_files()).unwrap_or_default()),
-            write: Rc::new(move |paths: &[PathBuf]| {
-                if let Some(window) = write.upgrade() {
-                    window.set_clipboard_files(paths);
-                }
-            }),
-        });
+        self.wire_clipboards(&window);
         self.workbench.set_titlebar_inset(window.titlebar_inset());
         self.workbench.set_keeps_on_top(window.can_keep_on_top());
         match SyntaxWorker::spawn(Arc::clone(&self.shared.syntax.borrow()), window.waker()) {
@@ -536,13 +476,81 @@ impl EditorApp {
         crate::startup::mark("window ready");
     }
 
-    pub fn event(&mut self, event: PlatformEvent) -> Control {
-        // Anything but a frame asked for: the next frame is whole.
-        if !matches!(event, PlatformEvent::RedrawRequested) {
-            self.frames.dirty = true;
+    /// The window's renderer: the one handed over by the app this window had (the modules
+    /// applied again), kept as it is, else the first driver that starts.
+    fn start_renderer(&mut self, window: &Arc<dyn Window>) {
+        let size = window.inner_size();
+        if let Some(mut renderer) = self.frames.renderer.take() {
+            renderer.resize(size);
+            self.use_renderer(renderer);
+            return;
         }
-        // Input: the theme's decorations move again (they stop after a while without).
-        if matches!(
+        let target: Arc<dyn RenderTarget> = Arc::new(window.handles());
+        let factories: [&dyn RendererFactory; 1] = [&WgpuRendererFactory];
+        for factory in factories {
+            match factory.create(Arc::clone(&target), size, &self.shared.render_options) {
+                Ok(renderer) => {
+                    tracing::info!(renderer = %renderer.description(), elapsed = ?self.shared.started.elapsed(), "rendering driver active");
+                    self.use_renderer(renderer);
+                    return;
+                }
+                Err(e) => {
+                    tracing::warn!(driver = factory.name(), error = %e, "the driver didn't start")
+                }
+            }
+        }
+        tracing::error!("no rendering driver could start");
+    }
+
+    /// The renderer drawing this window: told to the workbench (its description, its blur)
+    /// and to the debug overlay.
+    fn use_renderer(&mut self, renderer: Box<dyn Renderer>) {
+        let description = renderer.description();
+        self.workbench.set_renderer(description.clone());
+        self.frames.overlay = DebugOverlay::new(description);
+        self.workbench.set_backdrop_blur(renderer.backdrop_blur());
+        self.frames.renderer = Some(renderer);
+    }
+
+    /// What the workbench reads of the window: its clipboard (text, image, files) and the
+    /// themes for the studio. Weak: the workbench doesn't keep a closed window alive.
+    fn wire_clipboards(&mut self, window: &Arc<dyn Window>) {
+        let clipboard = Arc::downgrade(window);
+        self.workbench.set_clipboard_reader(Rc::new(move || clipboard.upgrade()?.clipboard_text()));
+        let shared = Rc::downgrade(&self.shared);
+        self.workbench.set_theme_source(Rc::new(move |project_theme| {
+            shared
+                .upgrade()
+                .map(|shared| theme::studio_input(&shared, project_theme))
+                .unwrap_or_else(|| theming::studio::StudioInput {
+                    themes: Vec::new(),
+                    current: String::new(),
+                })
+        }));
+        let (read, write) = (Arc::downgrade(window), Arc::downgrade(window));
+        let image = Arc::downgrade(window);
+        self.workbench.set_files_clipboard(crate::workbench::FilesClipboard {
+            image: Rc::new(move || {
+                let read = image.upgrade()?.clipboard_image_reader()?;
+                Some(Box::new(move || {
+                    let (width, height, rgba) = read()?;
+                    Some(workbench_model::ClipboardImage { width, height, rgba })
+                }) as workbench_model::ClipboardImageReader)
+            }),
+            read: Rc::new(move || read.upgrade().map(|w| w.clipboard_files()).unwrap_or_default()),
+            write: Rc::new(move |paths: &[PathBuf]| {
+                if let Some(window) = write.upgrade() {
+                    window.set_clipboard_files(paths);
+                }
+            }),
+        });
+    }
+
+    /// Input: the theme's decorations move again (they stop after a while without), and what
+    /// starts after a while without input waits again; stopped while idle, they move on from
+    /// here.
+    fn decorations_follow(&mut self, event: &PlatformEvent) {
+        if !matches!(
             event,
             PlatformEvent::Key(_)
                 | PlatformEvent::MouseDown { .. }
@@ -552,19 +560,86 @@ impl EditorApp {
                 | PlatformEvent::Pinch(_)
                 | PlatformEvent::Ime(_)
         ) {
-            let resumed = self.workbench.decorations_deadline(Instant::now()).is_none();
-            self.workbench.decorations_input(Instant::now());
-            // What starts after a while without input waits again.
-            self.workbench.idle_input(Instant::now());
-            tracing::trace!(?event, "input for the decorations");
-            // Stopped while idle: they move on from here.
-            if resumed
-                && let Some(at) = self.workbench.decorations_deadline(Instant::now())
-                && let Some(window) = &self.window
-            {
-                window.request_redraw_at(at);
-            }
+            return;
         }
+        let resumed = self.workbench.decorations_deadline(Instant::now()).is_none();
+        self.workbench.decorations_input(Instant::now());
+        // What starts after a while without input waits again.
+        self.workbench.idle_input(Instant::now());
+        tracing::trace!(?event, "input for the decorations");
+        // Stopped while idle: they move on from here.
+        if resumed
+            && let Some(at) = self.workbench.decorations_deadline(Instant::now())
+            && let Some(window) = &self.window
+        {
+            window.request_redraw_at(at);
+        }
+    }
+
+    /// The window focused or left: the frontmost one now (focused last), the menu bar its own,
+    /// Alt held while switching windows not the menu's key, `settings.toml` read again (it may
+    /// have been edited by hand: in the background, the UI answering from the cache), the
+    /// caret shown solid (it blinks again from "on"), and leaving it saves what changed.
+    fn focus_changed(&mut self, focused: bool) {
+        self.window_state.focused = focused;
+        // Focused last: the frontmost window now.
+        if focused {
+            let turn = self.shared.focus_turn.get() + 1;
+            self.shared.focus_turn.set(turn);
+            self.window_state.focus_turn = turn;
+        }
+        // The menu bar is the focused window's: its rows as this one has them.
+        self.window_state.menu_context = None;
+        self.window_state.recent_menu = None;
+        // Alt held while switching windows (Alt + Tab) isn't the menu's key.
+        self.alt_tap.focus_changed(focused);
+        // Back from elsewhere: `settings.toml` may have been edited by hand (read
+        // again in the background; the UI answers from the cache meanwhile).
+        if focused && let Some(window) = &self.window {
+            crate::config::reload_settings(window.app_waker());
+        }
+        // The caret stops blinking in a background window: it stays shown (not
+        // frozen in its "off" half), and blinks again from "on" when focus returns.
+        ui_kit::caret::reset();
+        if let Some(window) = &self.window {
+            window.request_redraw();
+        }
+        // Leaving the window saves what changed (automatic saving).
+        if !focused
+            && self.workbench.autosave(true)
+            && let Some(window) = &self.window
+        {
+            window.request_redraw();
+        }
+    }
+
+    /// What the workbench asked while handling an event, done now: a dialog's answer continues
+    /// the action that requested it (may close the window), a module's question about its work
+    /// still running (a reconnect), a closing or the app's ending waiting on that work.
+    fn follow_asked(&mut self) {
+        // A dialog's answer continues the action that requested it (may close the window).
+        if let Some(answer) = self.workbench.take_dialog_answer() {
+            self.on_dialog(answer);
+            self.redraw();
+        }
+        // A module asked about its work still running before restarting it (a reconnect).
+        if let Some(request) = self.workbench.take_running_request() {
+            self.ask_running_request(request);
+            self.redraw();
+        }
+        // A closing waiting on work still running: its question closed without an answer,
+        // or the work done.
+        self.follow_running(Instant::now());
+        // The app ending: what it started stopped, then the window closes (or the app quits).
+        self.follow_ending(Instant::now());
+    }
+
+    pub fn event(&mut self, event: PlatformEvent) -> Control {
+        // Anything but a frame asked for: the next frame is whole.
+        if !matches!(event, PlatformEvent::RedrawRequested) {
+            self.frames.dirty = true;
+        }
+        self.decorations_follow(&event);
         // A key: the region emphasized follows the keyboard again (Focus mode).
         if matches!(
             event,
@@ -573,38 +648,7 @@ impl EditorApp {
             self.workbench.emphasis_key();
         }
         match &event {
-            PlatformEvent::Focused(focused) => {
-                self.window_state.focused = *focused;
-                // Focused last: the frontmost window now.
-                if *focused {
-                    let turn = self.shared.focus_turn.get() + 1;
-                    self.shared.focus_turn.set(turn);
-                    self.window_state.focus_turn = turn;
-                }
-                // The menu bar is the focused window's: its rows as this one has them.
-                self.window_state.menu_context = None;
-                self.window_state.recent_menu = None;
-                // Alt held while switching windows (Alt + Tab) isn't the menu's key.
-                self.alt_tap.focus_changed(*focused);
-                // Back from elsewhere: `settings.toml` may have been edited by hand (read
-                // again in the background; the UI answers from the cache meanwhile).
-                if *focused && let Some(window) = &self.window {
-                    crate::config::reload_settings(window.app_waker());
-                }
-                // The caret stops blinking in a background window: it stays shown (not
-                // frozen in its "off" half), and blinks again from "on" when focus returns.
-                ui_kit::caret::reset();
-                if let Some(window) = &self.window {
-                    window.request_redraw();
-                }
-                // Leaving the window saves what changed (automatic saving).
-                if !*focused
-                    && self.workbench.autosave(true)
-                    && let Some(window) = &self.window
-                {
-                    window.request_redraw();
-                }
-            }
+            PlatformEvent::Focused(focused) => self.focus_changed(*focused),
             // Input: the caret shows solid and its blink restarts.
             PlatformEvent::Key(KeyEvent { pressed: true, .. })
             | PlatformEvent::MouseDown { .. }
@@ -641,21 +685,7 @@ impl EditorApp {
         if let Some(request) = self.workbench.take_request() {
             self.mouse_result(request);
         }
-        // A dialog's answer continues the action that requested it (may close the window).
-        if let Some(answer) = self.workbench.take_dialog_answer() {
-            self.on_dialog(answer);
-            self.redraw();
-        }
-        // A module asked about its work still running before restarting it (a reconnect).
-        if let Some(request) = self.workbench.take_running_request() {
-            self.ask_running_request(request);
-            self.redraw();
-        }
-        // A closing waiting on work still running: its question closed without an answer,
-        // or the work done.
-        self.follow_running(Instant::now());
-        // The app ending: what it started stopped, then the window closes (or the app quits).
-        self.follow_ending(Instant::now());
+        self.follow_asked();
         self.sync_recent_menu();
         self.sync_menu_states();
         self.sync_system_sign();

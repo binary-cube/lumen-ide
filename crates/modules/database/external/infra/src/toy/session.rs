@@ -32,7 +32,10 @@ impl ToySession {
                         ],
                         Source::Series { next: 1, end },
                     )),
-                    None => Err(refused((sql, "SERIES"), ("42601", "SERIES needs a count".into()))),
+                    None => Err(refused(
+                        At { sql, token: "SERIES" },
+                        ("42601", "SERIES needs a count".into()),
+                    )),
                 })
             }
             "WAIT" => Some(Ok(Answer::Rows(Vec::new(), Source::Wait))),
@@ -46,13 +49,19 @@ impl ToySession {
     fn select(&self, sql: &str) -> Result<Answer, DbError> {
         let upper = sql.to_ascii_uppercase();
         let Some(from) = upper.find(" FROM ") else {
-            return Err(refused((sql, "SELECT"), ("42601", "a SELECT without FROM".into())));
+            return Err(refused(
+                At { sql, token: "SELECT" },
+                ("42601", "a SELECT without FROM".into()),
+            ));
         };
         let list = sql["SELECT".len()..from].trim();
         let name = sql[from + 6..].trim().trim_end_matches(';').trim();
         let db = self.db();
         let table = db.table(name).map_err(|_| {
-            refused((sql, name), ("42P01", format!("relation \"{name}\" does not exist")))
+            refused(
+                At { sql, token: name },
+                ("42P01", format!("relation \"{name}\" does not exist")),
+            )
         })?;
         let wanted: Vec<usize> = if list == "*" {
             (0..table.columns.len()).collect()
@@ -61,7 +70,10 @@ impl ToySession {
                 .map(|c| {
                     let c = c.trim();
                     table.at(c).ok_or_else(|| {
-                        refused((sql, c), ("42703", format!("column \"{c}\" does not exist")))
+                        refused(
+                            At { sql, token: c },
+                            ("42703", format!("column \"{c}\" does not exist")),
+                        )
                     })
                 })
                 .collect::<Result<_, _>>()?
@@ -186,7 +198,7 @@ impl Session for ToySession {
             _ => {
                 let first = words.first().copied().unwrap_or_default();
                 return Err(refused(
-                    (query, first),
+                    At { sql: query, token: first },
                     ("42601", format!("toy doesn't know `{query}`")),
                 ));
             }
@@ -262,7 +274,7 @@ impl Session for ToySession {
         let upper = statement.to_ascii_uppercase();
         let Some(from) = upper.find(" FROM ") else {
             return Err(refused(
-                (statement, statement.trim()),
+                At { sql: statement, token: statement.trim() },
                 ("42601", "nothing to explain".into()),
             ));
         };

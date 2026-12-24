@@ -11,8 +11,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use code_intelligence::{FrameworkName, FrameworkSupport};
-use refactor::NameStyle;
-use refactor::application::{
+use refactor_model::NameStyle;
+use refactor_model::application::{
     Conflict, ConflictCheck, RenameContext, RenameTarget, Resolution, Resolver, Scope, Sources,
 };
 

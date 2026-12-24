@@ -25,29 +25,29 @@ pub fn lit_code(
     ((line, font), lit): ((&str, &Font), &[Range<usize>]),
     ((x, max_x), (top, height)): ((f32, f32), (f32, f32)),
 ) {
-    let Pen { layer, text, ds, .. } = pen.lend();
+    let ds = pen.ds;
     let p = ds.palette;
     for r in lit {
         let (a, z) = (r.start.min(line.len()), r.end.min(line.len()));
         if a >= z || !line.is_char_boundary(a) || !line.is_char_boundary(z) {
             continue;
         }
-        let x0 = x + text.shape_line(&line[..a], font).width;
+        let x0 = x + pen.text.shape_line(&line[..a], font).width;
         if x0 >= max_x {
             break;
         }
-        let x1 = (x + text.shape_line(&line[..z], font).width).min(max_x);
+        let x1 = (x + pen.text.shape_line(&line[..z], font).width).min(max_x);
         let rect = Rect::new(
             ((x0 - ds.px(1.0)).round(), (top + height / 2.0 - font.size * 0.75).round()),
             ((x1 - x0 + ds.px(2.0)).round(), (font.size * 1.5).round()),
         );
-        layer.quad(Quad::filled(rect, ds.fade(p.search_match)).rounded(ds.px(3.0)));
+        pen.layer.quad(Quad::filled(rect, ds.fade(p.search_match)).rounded(ds.px(3.0)));
     }
-    let metrics = text.metrics(font);
+    let metrics = pen.text.metrics(font);
     let baseline = ui_kit::centered_baseline(top, height, &metrics);
     code_tokens::draw_code_fitted(
-        layer,
-        text,
+        pen.layer,
+        pen.text,
         CodeLine { source: line, extension: "sql", font, x, baseline, palette: p, max_x },
     );
 }

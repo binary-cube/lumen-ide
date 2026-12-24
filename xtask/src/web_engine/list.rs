@@ -27,10 +27,12 @@ pub fn listed(description: &Description, base: &str) -> Result<Package, String> 
     let name = &description.name;
     let plain = web_engine_versions::archive_name(&package.url) == Some(name.as_str());
     if !plain
-        || !web_engine_versions::well_formed(
-            (&package.version, &package.sha256),
-            (package.size, &package.url),
-        )
+        || !web_engine_versions::well_formed(web_engine_versions::Package {
+            version: &package.version,
+            sha256: &package.sha256,
+            size: package.size,
+            url: &package.url,
+        })
     {
         return Err(format!(
             "{name}: a package the app would refuse (version, SHA-256, size, name)"

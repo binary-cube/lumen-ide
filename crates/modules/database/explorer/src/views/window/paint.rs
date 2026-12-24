@@ -137,19 +137,17 @@ impl DatabaseWindow {
     /// The filter: the app's search field (the magnifier, its text or placeholder, × with
     /// text, the caret while it has the keys).
     fn paint_field(&mut self, pen: &mut Pen<'_, '_>, focused: bool) {
-        let Pen { layer, text, icons, ds } = pen.lend();
         let f = self.field;
         if f.size.width <= 0.0 {
             return;
         }
         let typing = self.typing() && focused;
         let placeholder = i18n::t("datasources.filter");
-        self.filter.paint(&mut Pen { layer, text, icons, ds }, (f, typing), &placeholder);
+        self.filter.paint(pen, (f, typing), &placeholder);
     }
 
     /// No rows: the lists being read, or no source yet (how to add one).
     fn paint_empty(&self, pen: &mut Pen<'_, '_>) {
-        let Pen { layer, text, icons, ds } = pen.lend();
         let loading = self
             .sessions
             .as_ref()
@@ -159,20 +157,12 @@ impl DatabaseWindow {
             (self.list.size.width, (self.list.size.height * 0.6).max(0.0)),
         );
         if !self.filter.text().trim().is_empty() {
-            ds::empty_state(
-                &mut Pen { layer, text, icons, ds },
-                area,
-                (&i18n::t("datasources.no_match"), None),
-            );
+            ds::empty_state(pen, area, (&i18n::t("datasources.no_match"), None));
         } else if loading {
-            ds::empty_state(
-                &mut Pen { layer, text, icons, ds },
-                area,
-                (&i18n::t("datasources.loading"), None),
-            );
+            ds::empty_state(pen, area, (&i18n::t("datasources.loading"), None));
         } else {
             ds::empty_state(
-                &mut Pen { layer, text, icons, ds },
+                pen,
                 area,
                 (&i18n::t("datasources.empty"), Some(&i18n::t("datasources.empty_hint"))),
             );

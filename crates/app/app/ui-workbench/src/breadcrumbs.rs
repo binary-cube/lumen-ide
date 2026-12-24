@@ -1,6 +1,7 @@
 //! The navigation bar below the tabs: `class.php › Car › stop()`. Each segment is clickable
 //! (jumps to the declaration); the last one, the declaration at the cursor, is highlighted.
 
+use crate::ds::space;
 use icons::IconId;
 use kernel::{Point, Rect, Rgba};
 use ui_components::Painter;
@@ -73,19 +74,20 @@ impl Breadcrumbs {
         let ctx = Ctx::new(palette, self.scale);
         let px = |v: f32| ctx.px(v);
         let layer = scene.push_layer(Some(b));
-        ds::divider((layer, &ctx), (b.min_x(), b.max_x()), b.max_y() - ctx.line());
+        ds::Divider::across((b.min_x(), b.max_x()), b.max_y() - ctx.line()).paint((layer, &ctx));
         let font = ds::button_label_font(&ctx);
         let sep = text.shape_line("›", &font);
         let pill_h = px(ds::button_size::SMALL);
         let top = b.min_y() + ((b.size.height - ctx.line() - pill_h) / 2.0).round();
-        let mut x = b.min_x() + px(12.0);
+        let mut x = b.min_x() + px(space::MD);
         let last = crumbs.len() - 1;
         for (i, crumb) in crumbs.iter().enumerate() {
             let current = i == last;
             let icon_w = if crumb.icon.is_some() { px(CRUMB_ICON) + px(6.0) } else { 0.0 };
             // A long name cut in the middle (its extension kept), at most a crumb's width, as
             // much as is left for the last one; too little left: nothing more.
-            let room = (b.max_x() - px(8.0) - x - px(16.0) - icon_w).min(px(crate::ds::NAME_MAX));
+            let room = (b.max_x() - px(space::SM) - x - px(space::LG) - icon_w)
+                .min(px(crate::ds::NAME_MAX));
             if room < px(40.0) {
                 break;
             }

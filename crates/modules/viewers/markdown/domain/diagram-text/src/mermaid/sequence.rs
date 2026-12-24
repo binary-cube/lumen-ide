@@ -121,18 +121,7 @@ pub(super) fn parse(lines: &[Line<'_>], meta: &mut Meta) -> Result<Sequence, Err
         let rest = t[word.len()..].trim();
         match word {
             "participant" | "actor" => {
-                let (id, alias) = match rest.split_once(" as ") {
-                    Some((id, alias)) => (id.trim(), Some(label(alias.trim()))),
-                    None => (rest, None),
-                };
-                let p = participant(&mut seq, id);
-                seq.participants[p].actor = word == "actor";
-                if let Some(alias) = alias {
-                    seq.participants[p].label = alias;
-                }
-                if let Some((b, _)) = open_box {
-                    seq.boxes[b].members.push(p);
-                }
+                declare(&mut seq, (rest, word == "actor"), open_box.map(|(b, _)| b));
             }
             "create" => {}
             "destroy" => {}
@@ -152,19 +141,11 @@ pub(super) fn parse(lines: &[Line<'_>], meta: &mut Meta) -> Result<Sequence, Err
                 open_box = Some((seq.boxes.len() - 1, line.number));
             }
             "loop" | "alt" | "opt" | "par" | "critical" | "break" | "rect" => {
-                let kind = match word {
-                    "loop" => BlockKind::Loop,
-                    "alt" => BlockKind::Alt,
-                    "opt" => BlockKind::Opt,
-                    "par" => BlockKind::Par,
-                    "critical" => BlockKind::Critical,
-                    "break" => BlockKind::Break,
-                    _ => BlockKind::Rect,
-                };
-                let color = (kind == BlockKind::Rect).then(|| color(rest)).flatten();
-                let label = if kind == BlockKind::Rect { String::new() } else { label(rest) };
-                seq.items.push(Item::Start { kind, label, color });
-                depth.push((kind, line.number));
+                let start = block_start(word, rest);
+                if let Item::Start { kind, .. } = &start {
+                    depth.push((*kind, line.number));
+                }
+                seq.items.push(start);
             }
             "else" | "and" | "option" => {
                 if depth.is_empty() {
@@ -197,6 +178,40 @@ pub(super) fn parse(lines: &[Line<'_>], meta: &mut Meta) -> Result<Sequence, Err
         return Err(Error::new(number, ErrorKind::Unclosed("end")));
     }
     Ok(seq)
+}
+
+/// `participant Id as Alias` / `actor …`: the participant declared (in the box open, if one
+/// is).
+fn declare(seq: &mut Sequence, (rest, actor): (&str, bool), open_box: Option<usize>) {
+    let (id, alias) = match rest.split_once(" as ") {
+        Some((id, alias)) => (id.trim(), Some(label(alias.trim()))),
+        None => (rest, None),
+    };
+    let p = participant(seq, id);
+    seq.participants[p].actor = actor;
+    if let Some(alias) = alias {
+        seq.participants[p].label = alias;
+    }
+    if let Some(b) = open_box {
+        seq.boxes[b].members.push(p);
+    }
+}
+
+/// A block's start (`loop`, `alt`, `opt`, `par`, `critical`, `break`: their label; `rect`:
+/// its color).
+fn block_start(word: &str, rest: &str) -> Item {
+    let kind = match word {
+        "loop" => BlockKind::Loop,
+        "alt" => BlockKind::Alt,
+        "opt" => BlockKind::Opt,
+        "par" => BlockKind::Par,
+        "critical" => BlockKind::Critical,
+        "break" => BlockKind::Break,
+        _ => BlockKind::Rect,
+    };
+    let color = (kind == BlockKind::Rect).then(|| color(rest)).flatten();
+    let label = if kind == BlockKind::Rect { String::new() } else { label(rest) };
+    Item::Start { kind, label, color }
 }
 
 /// The participant named `id`, added if it's new.

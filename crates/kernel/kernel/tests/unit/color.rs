@@ -14,3 +14,14 @@ fn parses_hex_forms() {
 fn rgb_round_trips_through_rgba8() {
     assert_eq!(Rgba::rgb(0x1e1f22).to_rgba8(), [0x1e, 0x1f, 0x22, 0xff]);
 }
+
+#[test]
+fn hex_in_capitals_and_with_its_alpha_when_translucent() {
+    let c = Rgba::rgb(0xab12cd);
+    assert_eq!(c.to_hex_upper(), "#AB12CD");
+    assert_eq!(c.to_hex_translucent(), "#ab12cd");
+    assert_eq!(
+        Rgba::from_hex("#ab12cd80").map(Rgba::to_hex_translucent).as_deref(),
+        Some("#ab12cd80")
+    );
+}

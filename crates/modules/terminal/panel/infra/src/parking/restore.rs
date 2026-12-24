@@ -56,6 +56,18 @@ impl<L: EventListener> Parking<L> {
         true
     }
 
+    /// The parked rows' store, waited for (`wait`) or only if it's free now (`None`: busy).
+    fn store_now(&self, wait: bool) -> Option<std::sync::MutexGuard<'_, Store>> {
+        if wait {
+            return Some(lock(&self.store));
+        }
+        match self.store.try_lock() {
+            Ok(store) => Some(store),
+            Err(TryLockError::Poisoned(p)) => Some(p.into_inner()),
+            Err(TryLockError::WouldBlock) => None,
+        }
+    }
+
     /// [`Self::restore`]; `read`: the rows out of memory read back first (a worker's only).
     pub(super) fn restore_with(&self, wait: bool, read: bool) -> bool {
         self.used.store(now_ms(), Ordering::Relaxed);
@@ -71,15 +83,7 @@ impl<L: EventListener> Parking<L> {
         {
             self.read_spilled();
         }
-        let mut store = if wait {
-            lock(&self.store)
-        } else {
-            match self.store.try_lock() {
-                Ok(store) => store,
-                Err(TryLockError::Poisoned(p)) => p.into_inner(),
-                Err(TryLockError::WouldBlock) => return false,
-            }
-        };
+        let Some(mut store) = self.store_now(wait) else { return false };
         if store.erased != self.erased.load(Ordering::Acquire) {
             store.parked = Parked::default();
             self.let_go_spilled(&mut store);

@@ -67,7 +67,7 @@ fn a_session_is_renamed_in_its_file() {
     let file = folder.join("s1.jsonl");
     // Its last line not ended: the record still starts one of its own.
     std::fs::write(&file, session("s1", "/work/api.shop", "Old").trim_end()).unwrap();
-    rename((&projects, root), ("s1", "Fix \"login\" — ünïcode")).unwrap();
+    rename((&projects, root), Named { id: "s1", title: "Fix \"login\" — ünïcode" }).unwrap();
     let text = std::fs::read_to_string(&file).unwrap();
     let last = text.lines().last().unwrap();
     let record: serde_json::Value = serde_json::from_str(last).unwrap();
@@ -76,13 +76,19 @@ fn a_session_is_renamed_in_its_file() {
     assert_eq!(record["sessionId"], "s1");
     assert!(text.ends_with('\n'));
     assert_eq!(Sessions::default().of(&projects, root, 10)[0].title, "Fix \"login\" — ünïcode");
-    assert!(rename((&projects, root), ("missing", "x")).is_err(), "no file: none made");
+    assert!(
+        rename((&projects, root), Named { id: "missing", title: "x" }).is_err(),
+        "no file: none made"
+    );
     assert!(!folder.join("missing.jsonl").exists());
-    assert!(rename((&projects, root), ("../s1", "x")).is_err(), "not an id");
+    assert!(rename((&projects, root), Named { id: "../s1", title: "x" }).is_err(), "not an id");
     #[cfg(unix)]
     {
         std::os::unix::fs::symlink(&file, folder.join("link.jsonl")).unwrap();
-        assert!(rename((&projects, root), ("link", "x")).is_err(), "a link isn't followed");
+        assert!(
+            rename((&projects, root), Named { id: "link", title: "x" }).is_err(),
+            "a link isn't followed"
+        );
     }
     kernel::scratch::remove_all(&projects);
 }

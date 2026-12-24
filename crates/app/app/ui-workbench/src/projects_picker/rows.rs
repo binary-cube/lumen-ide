@@ -207,7 +207,82 @@ fn line(
     let p = ctx.palette;
     let icon = |name: &str, color: Rgba| Pic::Icon { id: icons.id_or_file(name), color, lit: None };
     let open = |section: Section| Some(!folded.contains(&section));
-    let plain = |key: Key, label: &str| Line {
+    match item {
+        Item::Action { label, icon: name, shortcut, .. } => {
+            walk.actions += 1;
+            let id = icons.id_or_file(name);
+            Line {
+                icon: Pic::Icon { id, color: p.text_muted, lit: Some(p.accent) },
+                height: Some(ACTION_H),
+                right: Right::Text(shortcut.clone()),
+                ..plain_line(Key::Action(walk.actions - 1), label)
+            }
+        }
+        Item::Header(title) => {
+            Line { title: true, ..plain_line(Key::Heading(i), &title.to_uppercase()) }
+        }
+        Item::FoldHeader(title, section) => Line {
+            title: true,
+            folder: open(*section),
+            ..plain_line(Key::Title(*section), &title.to_uppercase())
+        },
+        Item::HistoryHeader(title) => Line {
+            title: true,
+            folder: open(Section::Projects),
+            right: Right::Button(i18n::t("home.new_group")),
+            ..plain_line(Key::Title(Section::Projects), &title.to_uppercase())
+        },
+        Item::Group { id, name, depth, collapsed, count } => Line {
+            depth: *depth,
+            folder: Some(!collapsed),
+            icon: Pic::Folder(p.accent),
+            height: Some(GROUP_H),
+            strong: true,
+            right: Right::Count(*count),
+            ..plain_line(Key::Group(*id), &group_name(name))
+        },
+        Item::Project { project, current, depth, place, .. } => {
+            project_line(project, (*current, *depth, place.as_deref()))
+        }
+        Item::File(f) => file_line(Key::File(f.path.clone()), f, ACTION_H),
+        Item::Session { id, when, detail, crashed, expanded } => {
+            walk.session = *id;
+            Line {
+                folder: Some(*expanded),
+                icon: icon("clock", p.accent),
+                height: Some(SESSION_H),
+                strong: true,
+                subtitle: Some(detail.clone()),
+                tag: crashed.then(|| (i18n::t("home.session_crashed"), Tone::Warning)),
+                right: Right::Button(i18n::t("home.session_reopen")),
+                ..plain_line(Key::Session(*id), when)
+            }
+        }
+        Item::SessionWindow { session, index, name, detail, project, count, expanded, .. } => {
+            walk.window = *index;
+            walk.files = 0;
+            Line {
+                depth: 1,
+                folder: (*count > 0).then_some(*expanded),
+                detail: detail.clone(),
+                icon: icon(if *project { "folder" } else { "app-window" }, p.text_muted),
+                height: Some(WINDOW_H),
+                right: if *count > 0 { Right::Count(*count) } else { Right::None },
+                ..plain_line(Key::Window(*session, *index), name)
+            }
+        }
+        // Its window: the last one listed before it.
+        Item::SessionFile(f) => {
+            let key = Key::SessionFile(walk.session, walk.window, walk.files);
+            walk.files += 1;
+            Line { depth: 2, ..file_line(key, f, SESSION_FILE_H) }
+        }
+    }
+}
+
+/// A row of `label` and nothing else: what every row starts from.
+fn plain_line(key: Key, label: &str) -> Line {
+    Line {
         key,
         depth: 0,
         folder: None,
@@ -221,113 +296,55 @@ fn line(
         file_name: false,
         tag: None,
         right: Right::None,
-    };
-    let file = |key: Key, file: &super::HomeFile, height: f32| Line {
+    }
+}
+
+/// A file's row: its name, its detail, its icon, `height` tall.
+fn file_line(key: Key, file: &super::HomeFile, height: f32) -> Line {
+    Line {
         detail: file.detail.clone(),
         icon: file.icon.map_or(Pic::None, |(id, color)| Pic::Icon { id, color, lit: None }),
         height: Some(height),
         file_name: true,
-        ..plain(key, &file.name)
+        ..plain_line(key, &file.name)
+    }
+}
+
+/// A project's row: its avatar (its kind's mark), its name, where it is (and where it's
+/// from) under it, its kind's tag, "open now" on the current one.
+fn project_line(
+    project: &super::RecentProject,
+    (current, depth, place): (bool, usize, Option<&str>),
+) -> Line {
+    let (mark, label, tone) = match &project.kind {
+        Some(kind) => {
+            (AvatarMark { icon: kind.icon, accent: true }, kind.label.clone(), Tone::Accent)
+        }
+        None => {
+            let local = i18n::t("home.project_local");
+            (AvatarMark { icon: "folder", accent: false }, local, Tone::Neutral)
+        }
     };
-    match item {
-        Item::Action { label, icon: name, shortcut, .. } => {
-            walk.actions += 1;
-            let id = icons.id_or_file(name);
-            Line {
-                icon: Pic::Icon { id, color: p.text_muted, lit: Some(p.accent) },
-                height: Some(ACTION_H),
-                right: Right::Text(shortcut.clone()),
-                ..plain(Key::Action(walk.actions - 1), label)
-            }
-        }
-        Item::Header(title) => {
-            Line { title: true, ..plain(Key::Heading(i), &title.to_uppercase()) }
-        }
-        Item::FoldHeader(title, section) => Line {
-            title: true,
-            folder: open(*section),
-            ..plain(Key::Title(*section), &title.to_uppercase())
+    let mut shown = match project.kind.as_ref().and_then(|k| k.detail.as_deref()) {
+        Some(from) => format!("{}  ·  {from}", project.display),
+        None => project.display.clone(),
+    };
+    if let Some(place) = place {
+        shown = format!("{place}  ·  {shown}");
+    }
+    let key = if current { Key::Current } else { Key::Project(project.path.clone()) };
+    let color = ui_components::tag_colors::project(&project.name);
+    Line {
+        depth,
+        icon: Pic::Avatar { color, mark },
+        height: Some(PROJECT_H),
+        subtitle: Some(shown),
+        tag: Some((label, tone)),
+        right: match current {
+            true => Right::Badge(i18n::t("home.open_now"), Tone::Accent),
+            false => Right::None,
         },
-        Item::HistoryHeader(title) => Line {
-            title: true,
-            folder: open(Section::Projects),
-            right: Right::Button(i18n::t("home.new_group")),
-            ..plain(Key::Title(Section::Projects), &title.to_uppercase())
-        },
-        Item::Group { id, name, depth, collapsed, count } => Line {
-            depth: *depth,
-            folder: Some(!collapsed),
-            icon: Pic::Folder(p.accent),
-            height: Some(GROUP_H),
-            strong: true,
-            right: Right::Count(*count),
-            ..plain(Key::Group(*id), &group_name(name))
-        },
-        Item::Project { project, current, depth, place, .. } => {
-            let (mark, label, tone) = match &project.kind {
-                Some(kind) => {
-                    (AvatarMark { icon: kind.icon, accent: true }, kind.label.clone(), Tone::Accent)
-                }
-                None => {
-                    let local = i18n::t("home.project_local");
-                    (AvatarMark { icon: "folder", accent: false }, local, Tone::Neutral)
-                }
-            };
-            let mut shown = match project.kind.as_ref().and_then(|k| k.detail.as_deref()) {
-                Some(from) => format!("{}  ·  {from}", project.display),
-                None => project.display.clone(),
-            };
-            if let Some(place) = place {
-                shown = format!("{place}  ·  {shown}");
-            }
-            let key = if *current { Key::Current } else { Key::Project(project.path.clone()) };
-            let color = ui_components::tag_colors::project(&project.name);
-            Line {
-                depth: *depth,
-                icon: Pic::Avatar { color, mark },
-                height: Some(PROJECT_H),
-                subtitle: Some(shown),
-                tag: Some((label, tone)),
-                right: match current {
-                    true => Right::Badge(i18n::t("home.open_now"), Tone::Accent),
-                    false => Right::None,
-                },
-                ..plain(key, &project.name)
-            }
-        }
-        Item::File(f) => file(Key::File(f.path.clone()), f, ACTION_H),
-        Item::Session { id, when, detail, crashed, expanded } => {
-            walk.session = *id;
-            Line {
-                folder: Some(*expanded),
-                icon: icon("clock", p.accent),
-                height: Some(SESSION_H),
-                strong: true,
-                subtitle: Some(detail.clone()),
-                tag: crashed.then(|| (i18n::t("home.session_crashed"), Tone::Warning)),
-                right: Right::Button(i18n::t("home.session_reopen")),
-                ..plain(Key::Session(*id), when)
-            }
-        }
-        Item::SessionWindow { session, index, name, detail, project, count, expanded, .. } => {
-            walk.window = *index;
-            walk.files = 0;
-            Line {
-                depth: 1,
-                folder: (*count > 0).then_some(*expanded),
-                detail: detail.clone(),
-                icon: icon(if *project { "folder" } else { "app-window" }, p.text_muted),
-                height: Some(WINDOW_H),
-                right: if *count > 0 { Right::Count(*count) } else { Right::None },
-                ..plain(Key::Window(*session, *index), name)
-            }
-        }
-        // Its window: the last one listed before it.
-        Item::SessionFile(f) => {
-            let key = Key::SessionFile(walk.session, walk.window, walk.files);
-            walk.files += 1;
-            Line { depth: 2, ..file(key, f, SESSION_FILE_H) }
-        }
+        ..plain_line(key, &project.name)
     }
 }
 

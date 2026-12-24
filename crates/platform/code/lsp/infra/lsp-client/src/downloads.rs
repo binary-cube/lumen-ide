@@ -456,6 +456,23 @@ fn assemble_into(
         std::fs::write(&path, &bytes).map_err(|e| failed(format!("{}: {e}", path.display())))?;
     }
     // Schemas made self-contained, their parts left out afterwards.
+    inline_schemas(staging, c)?;
+    let size = store::dir_size(staging);
+    let marker = Marker {
+        name: c.name.clone(),
+        version: c.version.clone(),
+        fingerprint: c.fingerprint(platform),
+        size,
+        platform: platform.to_owned(),
+    };
+    store::write_marker(staging, &marker).map_err(failed)?;
+    Ok(size)
+}
+
+/// Component `c`'s schemas made self-contained in `staging` (what they point to, by URL,
+/// read from the folders it names), the parts they were made of left out afterwards.
+fn inline_schemas(staging: &Path, c: &Component) -> Result<(), FetchError> {
+    let failed = |e: String| FetchError::Failed(e);
     let mut parts = Vec::new();
     for inline in &c.inline {
         let read = |path: &Path| -> Option<serde_json::Value> {
@@ -483,16 +500,7 @@ fn assemble_into(
             std::fs::remove_dir_all(&dir).map_err(|e| failed(format!("{}: {e}", dir.display())))?;
         }
     }
-    let size = store::dir_size(staging);
-    let marker = Marker {
-        name: c.name.clone(),
-        version: c.version.clone(),
-        fingerprint: c.fingerprint(platform),
-        size,
-        platform: platform.to_owned(),
-    };
-    store::write_marker(staging, &marker).map_err(failed)?;
-    Ok(size)
+    Ok(())
 }
 
 /// The universal program at `path` thinned to `arch`, in place (a thin one left as it is).

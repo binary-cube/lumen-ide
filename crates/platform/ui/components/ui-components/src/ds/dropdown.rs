@@ -3,6 +3,7 @@
 //! ([`crate::picker::Picker`]).
 
 use crate::ds::Pen;
+use crate::ds::type_scale;
 use kernel::{Rect, Rgba};
 use render_api::Quad;
 use text_layout::{Font, TextSystem};
@@ -69,6 +70,8 @@ pub struct DropdownLook<'a> {
     /// The value in this color, and its chevron (a request's method: a read green, a
     /// removal red); `None`: the text's.
     pub value_color: Option<Rgba>,
+    /// A leading icon (a driver's), after the dot, before the prefix.
+    pub icon: Option<&'a str>,
 }
 
 impl<'a> DropdownLook<'a> {
@@ -91,6 +94,11 @@ impl<'a> DropdownLook<'a> {
     pub fn value_color(self, color: Rgba) -> Self {
         Self { value_color: Some(color), ..self }
     }
+
+    /// A leading icon (a driver's).
+    pub fn icon(self, icon: &'a str) -> Self {
+        Self { icon: Some(icon), ..self }
+    }
 }
 
 /// The room around a field's content, its chevron, its dot (logical pixels): a regular
@@ -109,16 +117,15 @@ const NOTE_GAP: f32 = 22.0;
 
 /// The field of a list to choose from, in `r`.
 pub fn dropdown(pen: &mut Pen<'_, '_>, r: Rect, spec: DropdownSpec<'_>) {
-    let Pen { layer, text, icons, ds: ctx } = pen.lend();
-    dropdown_styled(&mut Pen { layer, text, icons, ds: ctx }, r, (spec, DropdownLook::default()));
+    dropdown_styled(pen, r, (spec, DropdownLook::default()));
 }
 
 /// The fonts of a field: its value's, its prefix's and note's.
 fn fonts(ctx: &Ctx<'_>, compact: bool) -> (Font, Font) {
     if compact {
-        (ctx.ui_font(-1.0), ctx.ui_font(-1.0))
+        (ctx.ui_font(type_scale::SECONDARY), ctx.ui_font(type_scale::SECONDARY))
     } else {
-        (ctx.ui_font(-0.5), ctx.ui_font(-1.0))
+        (ctx.ui_font(type_scale::FIELD), ctx.ui_font(type_scale::SECONDARY))
     }
 }
 
@@ -129,7 +136,7 @@ pub fn dropdown_width(
     ctx: &Ctx<'_>,
     (spec, look): (DropdownSpec<'_>, DropdownLook<'_>),
 ) -> f32 {
-    width_of((text, ctx), (spec, look), false)
+    width_of((text, ctx), (spec, look))
 }
 
 /// [`dropdown_width`] of a [`dropdown_with_icon`] field: its icon's room counted.
@@ -138,13 +145,12 @@ pub fn dropdown_width_with_icon(
     ctx: &Ctx<'_>,
     (spec, look): (DropdownSpec<'_>, DropdownLook<'_>),
 ) -> f32 {
-    width_of((text, ctx), (spec, look), true)
+    width_of((text, ctx), (spec, DropdownLook { icon: look.icon.or(Some("")), ..look }))
 }
 
 fn width_of(
     (text, ctx): (&mut TextSystem, &Ctx<'_>),
     (spec, look): (DropdownSpec<'_>, DropdownLook<'_>),
-    icon: bool,
 ) -> f32 {
     let (font, small) = fonts(ctx, look.compact);
     let pick = |regular: f32, compact: f32| ctx.px(if look.compact { compact } else { regular });
@@ -156,7 +162,7 @@ fn width_of(
     if look.dot.is_some() {
         w += ctx.px(DOT + PART_GAP);
     }
-    if icon {
+    if look.icon.is_some() {
         w += pick(ICON.0, ICON.1) + ctx.px(PART_GAP);
     }
     if let Some(prefix) = look.prefix {
@@ -175,8 +181,7 @@ pub fn dropdown_styled(
     r: Rect,
     (spec, look): (DropdownSpec<'_>, DropdownLook<'_>),
 ) {
-    let Pen { layer, text, icons, ds: ctx } = pen.lend();
-    paint(&mut Pen { layer, text, icons, ds: ctx }, r, ((spec, look), None));
+    paint(pen, r, (spec, look));
 }
 
 /// [`dropdown_styled`] with a leading icon (a driver's) after its dot, before its prefix.
@@ -185,18 +190,12 @@ pub fn dropdown_with_icon(
     r: Rect,
     ((spec, look), icon): ((DropdownSpec<'_>, DropdownLook<'_>), &str),
 ) {
-    let Pen { layer, text, icons, ds: ctx } = pen.lend();
-    paint(&mut Pen { layer, text, icons, ds: ctx }, r, ((spec, look), Some(icon)));
+    paint(pen, r, (spec, look.icon(icon)));
 }
 
 /// The field to a screen reader: a choice's box showing its value, its list open or not
 /// (its name is the text on its row).
-fn paint(
-    pen: &mut Pen<'_, '_>,
-    r: Rect,
-    ((spec, look), icon): ((DropdownSpec<'_>, DropdownLook<'_>), Option<&str>),
-) {
-    let Pen { layer, text, icons, ds: ctx } = pen.lend();
+fn paint(pen: &mut Pen<'_, '_>, r: Rect, (spec, look): (DropdownSpec<'_>, DropdownLook<'_>)) {
     let described = || {
         use ui_kit::access::{Described, Role};
         let mut node =
@@ -204,17 +203,11 @@ fn paint(
         node.state.expanded = Some(spec.open);
         node
     };
-    ui_kit::access::group(described, || {
-        paint_field(&mut Pen { layer, text, icons, ds: ctx }, r, ((spec, look), icon))
-    });
+    ui_kit::access::group(described, || paint_field(pen, r, (spec, look)));
 }
 
-fn paint_field(
-    pen: &mut Pen<'_, '_>,
-    r: Rect,
-    ((spec, look), icon): ((DropdownSpec<'_>, DropdownLook<'_>), Option<&str>),
-) {
-    let Pen { layer, text, icons, ds: ctx } = pen.lend();
+fn paint_field(pen: &mut Pen<'_, '_>, r: Rect, (spec, look): (DropdownSpec<'_>, DropdownLook<'_>)) {
+    let (icons, ctx) = (pen.icons, pen.ds);
     let p = ctx.palette;
     let px = |v: f32| ctx.px(v);
     let pick = |regular: f32, compact: f32| px(if look.compact { compact } else { regular });
@@ -225,17 +218,18 @@ fn paint_field(
     } else {
         p.input_background
     };
-    layer.quad(Quad::filled(r, fill).rounded(px(radius::MD)).bordered(ctx.line(), border));
+    pen.layer.quad(Quad::filled(r, fill).rounded(px(radius::MD)).bordered(ctx.line(), border));
     let (font, small) = fonts(ctx, look.compact);
     // The note on the right, the value in what's left.
     let mut room = r.size.width - 2.0 * pad - chevron - px(PART_GAP);
     if let Some(note) = spec.note {
         // Cut with "…" to half the room, placed by its right edge (nothing allocated).
         let half = (room * 0.5).max(0.0);
-        let x = r.max_x() - px(NOTE_RIGHT) - super::ellipsized_width(text, (note, &small), half);
+        let x =
+            r.max_x() - px(NOTE_RIGHT) - super::ellipsized_width(pen.text, (note, &small), half);
         let baseline = optical_baseline(r.min_y(), r.size.height, &small);
         super::draw_ellipsized(
-            (layer, text),
+            (pen.layer, pen.text),
             (note, &small, ctx.fade(p.text_muted)),
             ((x, baseline), half),
         );
@@ -246,24 +240,24 @@ fn paint_field(
     if let Some(color) = look.dot {
         let d = px(DOT);
         let at = Rect::new((x, (mid - d / 2.0).round()), (d, d));
-        layer.quad(Quad::filled(at, ctx.fade(color)).rounded(d / 2.0));
+        pen.layer.quad(Quad::filled(at, ctx.fade(color)).rounded(d / 2.0));
         x += d + px(PART_GAP);
         room -= d + px(PART_GAP);
     }
-    if let Some(name) = icon {
+    if let Some(name) = look.icon {
         let s = pick(ICON.0, ICON.1);
         if let Some(id) = icons.id(name) {
             let at = Rect::new((x, (mid - s / 2.0).round()), (s, s));
             let color = if spec.enabled { p.text } else { p.text_muted };
-            ui_kit::draw_icon((layer, icons), (id, at, ctx.fade(color)));
+            ui_kit::draw_icon((pen.layer, icons), (id, at, ctx.fade(color)));
         }
         x += s + px(PART_GAP);
         room -= s + px(PART_GAP);
     }
     if let Some(prefix) = look.prefix {
-        let shaped = text.shape_line(prefix, &small);
+        let shaped = pen.text.shape_line(prefix, &small);
         let baseline = optical_baseline(r.min_y(), r.size.height, &small);
-        draw_text(layer, (&shaped, (x, baseline), p.text_muted));
+        draw_text(pen.layer, (&shaped, (x, baseline), p.text_muted));
         x += shaped.width + px(PART_GAP);
         room -= shaped.width + px(PART_GAP);
     }
@@ -278,7 +272,7 @@ fn paint_field(
     };
     let baseline = optical_baseline(r.min_y(), r.size.height, &font);
     super::draw_ellipsized(
-        (layer, text),
+        (pen.layer, pen.text),
         (value, &font, ctx.fade(color)),
         ((x, baseline), room.max(0.0)),
     );
@@ -289,6 +283,6 @@ fn paint_field(
             (r.max_x() - chevron - pad, (mid - chevron / 2.0).round()),
             (chevron, chevron),
         );
-        ui_kit::draw_icon((layer, icons), (id, at, look.value_color.unwrap_or(p.text_muted)));
+        ui_kit::draw_icon((pen.layer, icons), (id, at, look.value_color.unwrap_or(p.text_muted)));
     }
 }

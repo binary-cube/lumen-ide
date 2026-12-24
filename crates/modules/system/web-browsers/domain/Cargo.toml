@@ -9,5 +9,8 @@ publish.workspace = true
 [lib]
 doctest = false
 
+[dependencies]
+kernel.workspace = true
+
 [lints]
 workspace = true

@@ -20,6 +20,7 @@
 
 use ui_components::control::{Control, Controls, Press, Thumb};
 use ui_components::ds::Pen;
+use ui_components::ds::type_scale;
 
 use icons::Icons;
 use kernel::{Point, Rect, Rgba};
@@ -376,9 +377,9 @@ struct Style<'p> {
 
 impl<'p> Style<'p> {
     fn new(ctx: Ctx<'p>, text: &mut TextSystem) -> Self {
-        let title = ctx.ui_font(1.5).with_weight(Font::SEMIBOLD);
+        let title = ctx.ui_font(type_scale::HEADING_MD).with_weight(Font::SEMIBOLD);
         let title_m = text.metrics(&title);
-        let body = ctx.ui_font(0.0);
+        let body = ctx.ui_font(type_scale::BODY);
         let strong = body.clone().with_weight(Font::SEMIBOLD);
         let body_m = text.metrics(&body);
         Self { ctx, title, title_m, body, strong, body_m }
@@ -700,7 +701,7 @@ fn paint_footer<'s>(geo: &Geometry, scene: &'s mut Scene, ctx: &Ctx<'_>) -> &'s 
             .rounded(ctx.px(radius::LG + 2.0) - inset),
     );
     let layer = scene.push_layer(Some(card));
-    ds::divider((layer, ctx), (foot.min_x(), foot.max_x()), foot.min_y());
+    ds::Divider::across((foot.min_x(), foot.max_x()), foot.min_y()).paint((layer, ctx));
     layer
 }
 

@@ -63,8 +63,12 @@ impl Manifest {
             return Err(ManifestError::Malformed("its minimum".into()));
         }
         let bad = list.packages.iter().position(|p| {
-            !web_engine_versions::well_formed((&p.version, &p.sha256), (p.size, &p.url))
-                || p.platform.is_empty()
+            !web_engine_versions::well_formed(web_engine_versions::Package {
+                version: &p.version,
+                sha256: &p.sha256,
+                size: p.size,
+                url: &p.url,
+            }) || p.platform.is_empty()
         });
         match bad {
             Some(index) => Err(ManifestError::Malformed(format!("package {index}"))),

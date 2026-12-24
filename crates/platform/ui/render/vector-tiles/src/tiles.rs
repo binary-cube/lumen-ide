@@ -126,29 +126,11 @@ pub fn tile<'a>(
     let area = Rect::new((x0 as f32 / k, y0 as f32 / k), (w as f32 / k, h as f32 / k));
     // The painting operations reaching the tile, in order: a path and its color, filled
     // or stroked.
-    let mut ops: Vec<(&[Seg], Rgba, Option<&Line>)> = Vec::new();
-    for Shape { segs, fill, line } in shapes {
-        let b = bounds(segs, line);
-        if b.intersect(&area).is_none() {
-            continue;
-        }
-        if let Some(fill) = fill.filter(|c| c.a > 0.0) {
-            ops.push((segs, fill, None));
-        }
-        if let Some(l) = line.filter(|l| l.color.a > 0.0 && l.width > 0.0) {
-            ops.push((segs, l.color, Some(l)));
-        }
-    }
+    let ops = ops_in(shapes, area);
     if ops.is_empty() {
         return Vec::new();
     }
-    let mut colors: Vec<Rgba> = Vec::new();
-    for (_, c, _) in &ops {
-        let opaque = c.with_alpha(1.0);
-        if !colors.contains(&opaque) {
-            colors.push(opaque);
-        }
-    }
+    let colors = colors_of(&ops);
     if colors.len() > MAX_COLORS {
         return rgba_tile((&ops, k), ((x0, y0), (w, h)));
     }
@@ -167,98 +149,149 @@ pub fn tile<'a>(
             wgt.clear();
             wgt.resize(n, 0.0);
         }
-        let (dx, dy) = (x0 as f32, y0 as f32);
-        for (segs, color, line) in &ops {
-            let Some(filled) = outline((segs, *line), (k, (dx, dy))) else { continue };
-            mask.clear();
-            mask.fill_path(
-                &filled,
-                tiny_skia::FillRule::Winding,
-                true,
-                tiny_skia::Transform::identity(),
-            );
-            let b = filled.bounds();
-            let (bx0, by0) =
-                ((b.left().floor().max(0.0)) as u32, (b.top().floor().max(0.0)) as u32);
-            let (bx1, by1) = ((b.right().ceil() as u32).min(w), (b.bottom().ceil() as u32).min(h));
-            let c = colors.iter().position(|x| *x == color.with_alpha(1.0)).unwrap_or(0);
-            let alpha = color.a;
-            let data = mask.data();
-            // Painting over: what was under is covered by as much.
-            for y in by0..by1 {
-                for x in bx0..bx1 {
-                    let i = (y * w + x) as usize;
-                    let m = f32::from(data[i]) / 255.0 * alpha;
-                    if m <= 0.0 {
-                        continue;
-                    }
-                    for (j, wgt) in weights.iter_mut().enumerate().take(colors.len()) {
-                        let v = &mut wgt[i];
-                        *v = if j == c { *v * (1.0 - m) + m } else { *v * (1.0 - m) };
-                    }
-                }
-            }
+        paint_weights((mask, weights), (&ops, &colors), (k, (x0, y0), (w, h)));
+        let out = in_order(&weights[..colors.len()], n);
+        cells(out, (&colors, (x0, y0), (w, h)))
+    })
+}
+
+/// The painting operations reaching the tile's `area`, in order.
+fn ops_in<'a>(shapes: impl IntoIterator<Item = Shape<'a>>, area: Rect) -> Vec<Op<'a>> {
+    let mut ops: Vec<Op<'a>> = Vec::new();
+    for Shape { segs, fill, line } in shapes {
+        let b = bounds(segs, line);
+        if b.intersect(&area).is_none() {
+            continue;
         }
-        // The masks for drawing in order, each over the ones before: from the last, each
-        // weighs as much as what's left uncovered by the ones after it allows.
-        let mut covered = vec![1.0f32; n];
-        let mut out: Vec<(usize, Vec<u8>)> = Vec::with_capacity(colors.len());
-        for j in (0..colors.len()).rev() {
-            let wgt = &weights[j];
-            let mut bytes = vec![0u8; n];
-            let mut any = false;
-            for i in 0..n {
-                if wgt[i] <= 0.0 {
+        if let Some(fill) = fill.filter(|c| c.a > 0.0) {
+            ops.push((segs, fill, None));
+        }
+        if let Some(l) = line.filter(|l| l.color.a > 0.0 && l.width > 0.0) {
+            ops.push((segs, l.color, Some(l)));
+        }
+    }
+    ops
+}
+
+/// The operations' colors, opaque, each once.
+fn colors_of(ops: &[Op<'_>]) -> Vec<Rgba> {
+    let mut colors: Vec<Rgba> = Vec::new();
+    for (_, c, _) in ops {
+        let opaque = c.with_alpha(1.0);
+        if !colors.contains(&opaque) {
+            colors.push(opaque);
+        }
+    }
+    colors
+}
+
+/// Each color's weight over the tile, the operations painted in order (painting over: what
+/// was under is covered by as much).
+fn paint_weights(
+    (mask, weights): (&mut tiny_skia::Mask, &mut [Vec<f32>]),
+    (ops, colors): (&[Op<'_>], &[Rgba]),
+    (k, (x0, y0), (w, h)): (f32, (u32, u32), (u32, u32)),
+) {
+    let (dx, dy) = (x0 as f32, y0 as f32);
+    for (segs, color, line) in ops {
+        let Some(filled) = outline((segs, *line), (k, (dx, dy))) else { continue };
+        mask.clear();
+        mask.fill_path(
+            &filled,
+            tiny_skia::FillRule::Winding,
+            true,
+            tiny_skia::Transform::identity(),
+        );
+        let b = filled.bounds();
+        let (bx0, by0) = ((b.left().floor().max(0.0)) as u32, (b.top().floor().max(0.0)) as u32);
+        let (bx1, by1) = ((b.right().ceil() as u32).min(w), (b.bottom().ceil() as u32).min(h));
+        let c = colors.iter().position(|x| *x == color.with_alpha(1.0)).unwrap_or(0);
+        let alpha = color.a;
+        let data = mask.data();
+        // Painting over: what was under is covered by as much.
+        for y in by0..by1 {
+            for x in bx0..bx1 {
+                let i = (y * w + x) as usize;
+                let m = f32::from(data[i]) / 255.0 * alpha;
+                if m <= 0.0 {
                     continue;
                 }
-                let a = (wgt[i] / covered[i].max(1e-4)).clamp(0.0, 1.0);
-                covered[i] *= 1.0 - a;
-                let b = (a * 255.0).round() as u8;
-                if b > 0 {
-                    bytes[i] = b;
-                    any = true;
-                }
-            }
-            if any {
-                out.push((j, bytes));
-            }
-        }
-        out.reverse();
-        // Each color's mask cut into cells, each to where the color is in it: a color all
-        // over the tile (the boxes' outlines) costs its parts, not their whole span.
-        let mut masks = Vec::new();
-        for (j, bytes) in out {
-            for cy in (0..h).step_by(CELL as usize) {
-                for cx in (0..w).step_by(CELL as usize) {
-                    let (ex, ey) = ((cx + CELL).min(w), (cy + CELL).min(h));
-                    let (mut x0c, mut y0c, mut x1c, mut y1c) = (ex, ey, cx, cy);
-                    for y in cy..ey {
-                        let row = &bytes[(y * w + cx) as usize..(y * w + ex) as usize];
-                        if let Some(first) = row.iter().position(|b| *b > 0) {
-                            let last = row.iter().rposition(|b| *b > 0).unwrap_or(first);
-                            x0c = x0c.min(cx + first as u32);
-                            x1c = x1c.max(cx + last as u32 + 1);
-                            y0c = y0c.min(y);
-                            y1c = y + 1;
-                        }
-                    }
-                    if x1c <= x0c || y1c <= y0c {
-                        continue;
-                    }
-                    let (cw, ch) = (x1c - x0c, y1c - y0c);
-                    let mut cut = Vec::with_capacity((cw * ch) as usize);
-                    for y in y0c..y1c {
-                        let start = (y * w + x0c) as usize;
-                        cut.extend_from_slice(&bytes[start..start + cw as usize]);
-                    }
-                    let rect =
-                        Rect::new(((x0 + x0c) as f32, (y0 + y0c) as f32), (cw as f32, ch as f32));
-                    masks.push((ImageData::mask((cw, ch), cut, colors[j]), rect));
+                for (j, wgt) in weights.iter_mut().enumerate().take(colors.len()) {
+                    let v = &mut wgt[i];
+                    *v = if j == c { *v * (1.0 - m) + m } else { *v * (1.0 - m) };
                 }
             }
         }
-        masks
-    })
+    }
+}
+
+/// The masks for drawing in order, each over the ones before: from the last, each weighs
+/// as much as what's left uncovered by the ones after it allows. Each color's, with any.
+fn in_order(weights: &[Vec<f32>], n: usize) -> Vec<(usize, Vec<u8>)> {
+    let mut covered = vec![1.0f32; n];
+    let mut out: Vec<(usize, Vec<u8>)> = Vec::with_capacity(weights.len());
+    for j in (0..weights.len()).rev() {
+        let wgt = &weights[j];
+        let mut bytes = vec![0u8; n];
+        let mut any = false;
+        for i in 0..n {
+            if wgt[i] <= 0.0 {
+                continue;
+            }
+            let a = (wgt[i] / covered[i].max(1e-4)).clamp(0.0, 1.0);
+            covered[i] *= 1.0 - a;
+            let b = (a * 255.0).round() as u8;
+            if b > 0 {
+                bytes[i] = b;
+                any = true;
+            }
+        }
+        if any {
+            out.push((j, bytes));
+        }
+    }
+    out.reverse();
+    out
+}
+
+/// Each color's mask cut into cells, each to where the color is in it: a color all over the
+/// tile (the boxes' outlines) costs its parts, not their whole span.
+fn cells(
+    out: Vec<(usize, Vec<u8>)>,
+    (colors, (x0, y0), (w, h)): (&[Rgba], (u32, u32), (u32, u32)),
+) -> Vec<Mask> {
+    let mut masks = Vec::new();
+    for (j, bytes) in out {
+        for cy in (0..h).step_by(CELL as usize) {
+            for cx in (0..w).step_by(CELL as usize) {
+                let (ex, ey) = ((cx + CELL).min(w), (cy + CELL).min(h));
+                let (mut x0c, mut y0c, mut x1c, mut y1c) = (ex, ey, cx, cy);
+                for y in cy..ey {
+                    let row = &bytes[(y * w + cx) as usize..(y * w + ex) as usize];
+                    if let Some(first) = row.iter().position(|b| *b > 0) {
+                        let last = row.iter().rposition(|b| *b > 0).unwrap_or(first);
+                        x0c = x0c.min(cx + first as u32);
+                        x1c = x1c.max(cx + last as u32 + 1);
+                        y0c = y0c.min(y);
+                        y1c = y + 1;
+                    }
+                }
+                if x1c <= x0c || y1c <= y0c {
+                    continue;
+                }
+                let (cw, ch) = (x1c - x0c, y1c - y0c);
+                let mut cut = Vec::with_capacity((cw * ch) as usize);
+                for y in y0c..y1c {
+                    let start = (y * w + x0c) as usize;
+                    cut.extend_from_slice(&bytes[start..start + cw as usize]);
+                }
+                let rect =
+                    Rect::new(((x0 + x0c) as f32, (y0 + y0c) as f32), (cw as f32, ch as f32));
+                masks.push((ImageData::mask((cw, ch), cut, colors[j]), rect));
+            }
+        }
+    }
+    masks
 }
 
 /// What an operation covers, as a filled path: the shape, or its line's outline (dashed

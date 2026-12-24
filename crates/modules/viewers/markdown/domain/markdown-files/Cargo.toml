@@ -1,0 +1,15 @@
+[package]
+name = "markdown-files"
+description = "The Markdown preview's port to the disk: an image's stamp and size, a diagram exported from it written. Pure: the local system answers it in the module's infra."
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+kernel.workspace = true
+
+[lints]
+workspace = true

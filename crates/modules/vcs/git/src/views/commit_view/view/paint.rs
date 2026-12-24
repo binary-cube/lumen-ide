@@ -3,6 +3,8 @@
 use super::*;
 use ui_components::ds::Pen;
 use ui_components::ds::ScenePen;
+use ui_components::ds::space;
+use ui_components::ds::type_scale;
 
 impl CommitView {
     /// Draws the view (its [`Viewer::paint`]).
@@ -22,37 +24,20 @@ impl CommitView {
         self.opening.set_waker(&ctx.waker);
         let (style, strip) = (SplitterStyle::from_palette(ctx.palette), px(24.0));
         // Docked: the places on the left, the screen in the rest.
-        let b = if self.docked {
-            let inner = Rect::new(
-                (b.min_x() + px(8.0), b.min_y() + px(8.0)),
-                (b.size.width - px(8.0), b.size.height - px(16.0)),
-            );
-            let (side, rest) =
-                self.dividers.0[3].split(inner, px(12.0), (style.clone(), ctx.scale));
-            self.paint_places(
-                &mut ScenePen { scene: ctx.scene, text: ctx.text, icons: ctx.icons, ds: &ds },
-                side,
-            );
-            Rect::new(
-                (rest.min_x() - px(8.0), b.min_y()),
-                (rest.size.width + px(8.0), b.size.height),
-            )
-        } else {
-            self.dividers.0[3].hide();
-            b
-        };
+        let pen = &mut ScenePen { scene: ctx.scene, text: ctx.text, icons: ctx.icons, ds: &ds };
+        let b = self.docked_bounds(pen, (b, style.clone()));
         let layer = ctx.scene.push_layer(Some(b));
         let width = b.size.width - px(32.0);
-        let x0 = b.min_x() + px(16.0);
-        let top = b.min_y() + px(12.0);
-        let page = Page { x0, width, small: ds.ui_font(-1.0) };
+        let x0 = b.min_x() + px(space::LG);
+        let top = b.min_y() + px(space::MD);
+        let page = Page { x0, width, small: ds.ui_font(type_scale::SECONDARY) };
         self.paint_header(
             &mut Pen { layer, text: ctx.text, icons: ctx.icons, ds: &ds },
             &page,
             top,
         );
         let body_top = top + px(40.0);
-        let bottom = b.max_y() - px(12.0);
+        let bottom = b.max_y() - px(space::MD);
         let area = Rect::new((x0, body_top), (width, (bottom - body_top).max(0.0)));
         let [lists, sections, footer, _] = &mut self.dividers.0;
         // Short: the message in a column beside the rest (the files and changes keep the
@@ -92,5 +77,30 @@ impl CommitView {
             divider.paint(ctx.scene);
         }
         self.reveal = false;
+    }
+
+    /// Docked, the places in a column on the left and the rest of `b` for the screen;
+    /// otherwise `b` whole (the places' divider hidden).
+    fn docked_bounds(
+        &mut self,
+        pen: &mut ScenePen<'_, '_>,
+        (b, style): (Rect, SplitterStyle),
+    ) -> Rect {
+        let px = |v: f32| pen.ds.px(v);
+        if self.docked {
+            let inner = Rect::new(
+                (b.min_x() + px(space::SM), b.min_y() + px(space::SM)),
+                (b.size.width - px(space::SM), b.size.height - px(space::LG)),
+            );
+            let (side, rest) = self.dividers.0[3].split(inner, px(12.0), (style, pen.ds.scale));
+            self.paint_places(pen, side);
+            Rect::new(
+                (rest.min_x() - px(space::SM), b.min_y()),
+                (rest.size.width + px(space::SM), b.size.height),
+            )
+        } else {
+            self.dividers.0[3].hide();
+            b
+        }
     }
 }

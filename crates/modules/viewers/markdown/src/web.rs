@@ -143,7 +143,7 @@ impl WebImages {
     pub fn get(&mut self, url: &str) -> Fetch {
         if let Some(f) = self.known.get(url) {
             if let Fetch::Ready(path) = f
-                && !path.exists()
+                && !crate::OUTSIDE.exists(path)
             {
                 // Its file was cleared: asked again.
                 self.known.remove(url);

@@ -3,6 +3,8 @@
 use super::*;
 use ui_components::ds::Pen;
 use ui_components::ds::ScenePen;
+use ui_components::ds::space;
+use ui_components::ds::type_scale;
 use ui_components::ds::{ButtonKind, ButtonSpec, Tone, button_size};
 use ui_components::search_field::SearchExtras;
 
@@ -33,7 +35,7 @@ impl ProjectSearch {
         );
         self.esc = esc;
         let line_x = esc.min_x() - px(space::LG);
-        ds::divider_vertical((layer, ctx), line_x, (mid - px(12.0), mid + px(12.0)));
+        ds::Divider::down(line_x, (mid - px(space::MD), mid + px(space::MD))).paint((layer, ctx));
         let left = p.min_x() + px(EDGE);
         let h = px(QUERY_H);
         let field = Rect::new((left, (mid - h / 2.0).round()), (line_x - px(space::SM) - left, h));
@@ -92,9 +94,9 @@ impl ProjectSearch {
         let px = |v: f32| ctx.px(v);
         let layer = scene.push_layer(Some(p));
         let top = p.min_y() + f.field_h;
-        ds::divider((layer, ctx), (p.min_x(), p.max_x()), top);
+        ds::Divider::across((p.min_x(), p.max_x()), top).paint((layer, ctx));
         let mid = top + f.replace_h / 2.0;
-        let small = ctx.ui_font(-1.0);
+        let small = ctx.ui_font(type_scale::SECONDARY);
         let label = text.shape_line(&t("search.replace_with"), &small);
         draw_text(
             layer,
@@ -120,7 +122,7 @@ impl ProjectSearch {
         self.replace_all = button;
         let x = p.min_x() + px(54.0);
         let field = Rect::new(
-            (x, (mid - px(16.0)).round()),
+            (x, (mid - px(space::LG)).round()),
             (button.min_x() - px(space::SM) - x, px(32.0)),
         );
         self.replace_field = field;
@@ -144,9 +146,9 @@ impl ProjectSearch {
         let px = |v: f32| ctx.px(v);
         let layer = scene.push_layer(Some(p));
         let top = p.min_y() + f.field_h + f.replace_h;
-        ds::divider((layer, ctx), (p.min_x(), p.max_x()), top);
+        ds::Divider::across((p.min_x(), p.max_x()), top).paint((layer, ctx));
         let mid = top + f.scope_h / 2.0;
-        let small = ctx.ui_font(-1.0);
+        let small = ctx.ui_font(type_scale::SECONDARY);
         let label = text.shape_line(&t("search.in_folder"), &small);
         draw_text(
             layer,
@@ -164,7 +166,7 @@ impl ProjectSearch {
         let mask_x = right - mask_w;
         let label_x = mask_x - px(space::SM) - files.width;
         let field_w = (label_x - px(space::MD) - x).max(0.0);
-        let field = Rect::new((x, (mid - px(16.0)).round()), (field_w, px(32.0)));
+        let field = Rect::new((x, (mid - px(space::LG)).round()), (field_w, px(32.0)));
         self.scope_field = field;
         draw_text(
             layer,

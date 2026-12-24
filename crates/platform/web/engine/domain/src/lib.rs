@@ -12,7 +12,7 @@ mod version;
 
 use std::path::{Path, PathBuf};
 
-pub use choice::{Choice, Listed, Offer, Wanted, archive_name, choose, well_formed};
+pub use choice::{Choice, Listed, Offer, Package, Wanted, archive_name, choose, well_formed};
 pub use version::Version;
 
 /// A system an engine is made for.

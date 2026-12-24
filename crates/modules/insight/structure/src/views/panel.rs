@@ -3,6 +3,8 @@
 use crate::*;
 use ui_components::ds::Pen;
 use ui_components::ds::ScenePen;
+use ui_components::ds::space;
+use ui_components::ds::type_scale;
 use ui_components::list_view::ListEvent;
 
 /// How many usages are shown (the rest: "N more places").
@@ -467,8 +469,8 @@ impl StructurePanel {
             ctx: *ctx,
             x0: b.min_x() + pad,
             width: (b.size.width - 2.0 * pad).max(0.0),
-            body: ctx.ui_font(-0.5),
-            small: ctx.ui_font(-1.5),
+            body: ctx.ui_font(type_scale::FIELD),
+            small: ctx.ui_font(type_scale::LABEL),
             code: ctx.code_font(-0.5),
             titles: titles.get_or_update(i18n::locale(), section_titles),
         };
@@ -498,31 +500,39 @@ impl StructurePanel {
         s: &Sheet<'_>,
         mut y: f32,
     ) -> f32 {
-        let Pen { layer, text, icons, .. } = pen.lend();
+        let icons = pen.icons;
         let (ctx, x0) = (&s.ctx, s.x0);
         y += ctx.px(18.0);
-        y = section(&mut Pen { layer, text, icons, ds: ctx }, (x0, y), &s.titles[1]);
+        y = section(
+            &mut Pen { layer: pen.layer, text: pen.text, icons, ds: ctx },
+            (x0, y),
+            &s.titles[1],
+        );
         // Lent while the cards draw (they need `&mut self`), then put back.
         let usages = self.usages.take();
         let y = match &usages {
             None => muted_line(
-                &mut Pen { layer, text, icons, ds: ctx },
+                &mut Pen { layer: pen.layer, text: pen.text, icons, ds: ctx },
                 (x0, y),
                 &t("structure.searching"),
             ),
             Some(usages) if usages.is_empty() => muted_line(
-                &mut Pen { layer, text, icons, ds: ctx },
+                &mut Pen { layer: pen.layer, text: pen.text, icons, ds: ctx },
                 (x0, y),
                 &t("structure.no_usages"),
             ),
             Some(usages) => {
                 for usage in usages.iter().take(MAX_USAGES) {
-                    y = self.paint_usage((layer, text), (s, y), usage);
+                    y = self.paint_usage((pen.layer, pen.text), (s, y), usage);
                 }
                 let total = usages.len();
                 if total > MAX_USAGES {
                     let more = tr!("structure.more", count = (total - MAX_USAGES) as i64);
-                    y = muted_line(&mut Pen { layer, text, icons, ds: ctx }, (x0, y), &more);
+                    y = muted_line(
+                        &mut Pen { layer: pen.layer, text: pen.text, icons, ds: ctx },
+                        (x0, y),
+                        &more,
+                    );
                 }
                 y
             }
@@ -545,20 +555,20 @@ pub(crate) struct Sheet<'a> {
 
 /// A section title (already in capitals; small, dimmed); returns the `y` below it.
 pub(crate) fn section(pen: &mut Pen<'_, '_>, (x, y): (f32, f32), title: &str) -> f32 {
-    let Pen { layer, text, ds: ctx, .. } = pen.lend();
-    let font = ctx.ui_font(-2.5).with_weight(Font::SEMIBOLD);
-    let shaped = text.shape_line(title, &font);
+    let ctx = pen.ds;
+    let font = ctx.ui_font(type_scale::COUNT).with_weight(Font::SEMIBOLD);
+    let shaped = pen.text.shape_line(title, &font);
     let h = ctx.px(22.0);
-    draw_text(layer, (&shaped, (x, ds::optical_baseline(y, h, &font)), ctx.palette.text_muted));
-    y + h + ctx.px(4.0)
+    draw_text(pen.layer, (&shaped, (x, ds::optical_baseline(y, h, &font)), ctx.palette.text_muted));
+    y + h + ctx.px(space::XS)
 }
 
 pub(crate) fn muted_line(pen: &mut Pen<'_, '_>, (x, y): (f32, f32), s: &str) -> f32 {
-    let Pen { layer, text, ds: ctx, .. } = pen.lend();
-    let font = ctx.ui_font(-1.5);
-    let shaped = text.shape_line(s, &font);
+    let ctx = pen.ds;
+    let font = ctx.ui_font(type_scale::LABEL);
+    let shaped = pen.text.shape_line(s, &font);
     let h = ctx.px(22.0);
-    draw_text(layer, (&shaped, (x, ds::optical_baseline(y, h, &font)), ctx.palette.text_muted));
+    draw_text(pen.layer, (&shaped, (x, ds::optical_baseline(y, h, &font)), ctx.palette.text_muted));
     y + h
 }
 

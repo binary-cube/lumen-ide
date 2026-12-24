@@ -23,6 +23,8 @@ impl Workbench {
         scene: &mut Scene,
         mut floating: Option<&mut Scene>,
     ) {
+        // The disk answered about the links' candidates: the link under the mouse shown.
+        self.follow_link_answers(text);
         // The carets drawn ask for their blink's frames only while this window has the keys
         // (told for this paint, then back to the default).
         ui_kit::caret::set_still(!self.window_focused());
@@ -46,14 +48,14 @@ impl Workbench {
                 wish.redraw(at, by);
             }
         }
-        self.painted_wish = wish;
-        self.painted_at = Some(kernel::time::now());
+        self.painted.wish = wish;
+        self.painted.at = Some(kernel::time::now());
     }
 
     /// What a part drawn after the window's own wished (the diagnostic overlay's tooltip),
     /// joined to theirs.
     pub fn join_wish(&mut self, wish: render_api::FrameWish) {
-        self.painted_wish.join(&wish);
+        self.painted.wish.join(&wish);
     }
 
     /// The frames the last frame's parts wished for later (a scrollbar's hold ending, a row
@@ -66,8 +68,8 @@ impl Workbench {
     /// The wishes for later with their kinds: a redraw only (a blink, a clock), whatever its
     /// time, or a part's wish after the paint's end.
     fn later_told(&self) -> impl Iterator<Item = render_api::Wished> + '_ {
-        let painted = self.painted_at;
-        self.painted_wish.told().filter(move |w| w.redraw || painted.is_some_and(|p| w.at > p))
+        let painted = self.painted.at;
+        self.painted.wish.told().filter(move |w| w.redraw || painted.is_some_and(|p| w.at > p))
     }
 
     /// When a part waiting on something wished its frame for later (a save due after typing, a
@@ -75,6 +77,71 @@ impl Workbench {
     /// a clock) polls nothing.
     pub fn poll_due(&self) -> Option<std::time::Instant> {
         self.later_told().filter(|w| !w.redraw).map(|w| w.at).min()
+    }
+
+    /// A side panel narrower than its header needs (a width kept from before, its title known
+    /// since the last frame): laid out again, wide enough — once for each width they need (a
+    /// window too narrow to give it isn't laid out again at every frame). A dock opening or
+    /// closing: the editors' room follows it at each frame.
+    fn fit_side_headers(&mut self) {
+        let needs: Vec<f32> = self.tools.sides.iter().map(|s| s.header.min_width()).collect();
+        let narrow = self
+            .tools
+            .sides
+            .iter()
+            .any(|side| side.header.min_width() * self.scale > side.bounds.size.width + 0.5);
+        if narrow && needs != self.memos.header_widths {
+            self.memos.header_widths = needs;
+            self.layout();
+        } else if self.tools.reveal.moved() {
+            // A dock opening or closing: the editors' room follows it at each frame.
+            self.layout();
+        }
+    }
+
+    /// What's over the whole window, bottom up: the overlays (the stack's order, the one input
+    /// follows), a tab being dragged (its pill, where it would go: an editor's or a bottom
+    /// window's, over the side panels, the separators, the pages), and the tooltips.
+    fn paint_over_window(&mut self, text: &mut TextSystem, top: &mut Scene) {
+        for o in Overlay::ALL.into_iter().rev() {
+            o.slot().paint(self, text, top);
+        }
+        self.paint_tab_drag(text, top);
+        self.paint_tool_tab_drop(text, top);
+        self.paint_side_drop(text, top);
+        let window = Rect::new((0.0, 0.0), (self.size.width as f32, self.size.height as f32));
+        let ds = ui_workbench::ds::Ctx::new(&self.palette, self.scale);
+        let icons = &self.look.icons;
+        let mut pen = ui_workbench::ds::ScenePen { scene: top, text, icons, ds: &ds };
+        self.tips.tooltips.paint(&mut pen, window);
+    }
+
+    /// A view drawing the whole window (a full-window scene): nothing under it is drawn.
+    fn paint_covered(&mut self, text: &mut TextSystem, scene: &mut Scene) {
+        // The theme's effects too: suspended until it closes.
+        self.suspend_theme_decorations();
+        // Only what's over it (a toast, a dialog it asked for): the settings, About or
+        // the projects under it aren't drawn either.
+        let at = Overlay::ALL.iter().position(|o| *o == Overlay::ModalView).unwrap_or(0);
+        for o in Overlay::ALL[..=at].iter().rev() {
+            o.slot().paint(self, text, scene);
+        }
+        self.save_session_soon();
+    }
+
+    /// The editors' groups (or the empty screen, nothing open), where the active tab is said
+    /// (a hint points at it), and the tab a hint is about (by its name, only while one is
+    /// shown: in whichever group).
+    fn paint_editors(&mut self, text: &mut TextSystem, scene: &mut Scene) {
+        if self.tabs.is_empty() && self.editors.groups.len() <= 1 {
+            self.paint_empty_state(text, scene);
+        } else {
+            self.paint_groups(text, scene);
+        }
+        if let Some(tab) = self.tab_strip.bar.visible_tab_rect(self.active) {
+            ui_workbench::anchors::report(workbench_model::hints::ANCHOR_ACTIVE_TAB, tab);
+        }
+        self.report_hint_tab();
     }
 
     fn paint_parts(
@@ -91,38 +158,14 @@ impl Workbench {
         self.refresh_levels_if_warmed();
         self.paint_phases.mark("levels");
         self.sync_before_paint(text);
-        // A side panel narrower than its header needs (a width kept from before, its title
-        // known since the last frame): laid out again, wide enough.
-        // Once for each width they need (a window too narrow to give it isn't laid out again
-        // at every frame).
-        let needs: Vec<f32> = self.tools.sides.iter().map(|s| s.header.min_width()).collect();
-        let narrow = self
-            .tools
-            .sides
-            .iter()
-            .any(|side| side.header.min_width() * self.scale > side.bounds.size.width + 0.5);
-        if narrow && needs != self.laid_for_headers {
-            self.laid_for_headers = needs;
-            self.layout();
-        } else if self.tools.reveal.moved() {
-            // A dock opening or closing: the editors' room follows it at each frame.
-            self.layout();
-        }
+        self.fit_side_headers();
         // The views told whether they're visible (the Task Manager samples only then).
         self.sync_shown();
         self.sync_text_options();
         self.paint_phases.mark("shown");
         // A view drawing the whole window (a full-window scene): nothing under it is drawn.
         if self.modal_view_covers() {
-            // The theme's effects too: suspended until it closes.
-            self.suspend_theme_decorations();
-            // Only what's over it (a toast, a dialog it asked for): the settings, About or
-            // the projects under it aren't drawn either.
-            let at = Overlay::ALL.iter().position(|o| *o == Overlay::ModalView).unwrap_or(0);
-            for o in Overlay::ALL[..=at].iter().rev() {
-                o.slot().paint(self, text, scene);
-            }
-            self.save_session_soon();
+            self.paint_covered(text, scene);
             return;
         }
         // What a module asks of the region being worked in (Focus mode): the theme's
@@ -140,16 +183,7 @@ impl Workbench {
         self.chrome.decorations.paused = emphasis.is_some_and(|e| e.pause_effects);
         let keyboard_in_overlay = self.paint_frame(text, scene);
         self.paint_phases.mark("frame");
-        if self.tabs.is_empty() && self.editors.groups.len() <= 1 {
-            self.paint_empty_state(text, scene);
-        } else {
-            self.paint_groups(text, scene);
-        }
-        if let Some(tab) = self.tab_bar.visible_tab_rect(self.active) {
-            ui_workbench::anchors::report(workbench_model::hints::ANCHOR_ACTIVE_TAB, tab);
-        }
-        // The tab a hint is about (by its name), only while one is shown: in whichever group.
-        self.report_hint_tab();
+        self.paint_editors(text, scene);
         self.paint_phases.mark("editors");
         self.paint_side_panels(text, scene, keyboard_in_overlay);
         self.paint_phases.mark("side_panels");
@@ -168,8 +202,8 @@ impl Workbench {
         self.paint_status(text, scene);
         self.paint_phases.mark("status");
         let ds = ui_workbench::ds::Ctx::new(&self.palette, self.scale);
-        let mut pen = ui_workbench::ds::ScenePen { scene, text, icons: &self.icons, ds: &ds };
-        self.completion.paint(&mut pen);
+        let mut pen = ui_workbench::ds::ScenePen { scene, text, icons: &self.look.icons, ds: &ds };
+        self.completion.popup.paint(&mut pen);
         self.paint_top_bar(text, scene);
         self.paint_phases.mark("top_bar");
         // The pages a window is open over: their pictures in their place, under it.
@@ -178,24 +212,12 @@ impl Workbench {
         self.emphasize(scene, emphasis);
         // The overlays, bottom up: the stack's order, the one input follows — on the layer
         // over the pages when there's one.
-        self.overlays_floating = floating.is_some();
+        self.window_state.overlays_floating = floating.is_some();
         let top = match floating {
             Some(floating) => floating,
             None => scene,
         };
-        for o in Overlay::ALL.into_iter().rev() {
-            o.slot().paint(self, text, top);
-        }
-        // A tab being dragged (its pill, where it would go), an editor's or a bottom
-        // window's: over everything — the side panels, the separators, the pages.
-        self.paint_tab_drag(text, top);
-        self.paint_tool_tab_drop(text, top);
-        self.paint_side_drop(text, top);
-        let window = Rect::new((0.0, 0.0), (self.size.width as f32, self.size.height as f32));
-        let ds = ui_workbench::ds::Ctx::new(&self.palette, self.scale);
-        let icons = &self.icons;
-        let mut pen = ui_workbench::ds::ScenePen { scene: top, text, icons, ds: &ds };
-        self.tooltips.paint(&mut pen, window);
+        self.paint_over_window(text, top);
         self.save_session_soon();
         self.release_unseen_syntax();
         self.paint_phases.mark("overlays");
@@ -204,7 +226,7 @@ impl Workbench {
     /// The tab the shown hint is about (its identity), reported as an anchor where it's
     /// drawn in sight — in the current group or another; nothing while no hint is about one.
     fn report_hint_tab(&self) {
-        let Some(id) = self.hint_tab else { return };
+        let Some(id) = self.cards.hint.tab else { return };
         let at = |tabs: &[Tab], bar: &TabBar| {
             tabs.iter().position(|t| t.id == id).and_then(|i| bar.visible_tab_rect(i))
         };
@@ -216,7 +238,7 @@ impl Workbench {
                 .filter(|(g, _)| *g != self.editors.current)
                 .find_map(|(_, group)| at(&group.tabs, &group.tab_bar))
         };
-        if let Some(rect) = at(&self.tabs, &self.tab_bar).or_else(other) {
+        if let Some(rect) = at(&self.tabs, &self.tab_strip.bar).or_else(other) {
             ui_workbench::anchors::report_identified(workbench_model::hints::ANCHOR_TAB, id, rect);
         }
     }
@@ -224,7 +246,7 @@ impl Workbench {
     /// What must be up to date before a frame: a pending jump, the syntax, the version
     /// control, the symbols, the hover, the index and the side panels.
     fn sync_before_paint(&mut self, text: &mut TextSystem) {
-        if let Some((line, column)) = self.pending_goto.take() {
+        if let Some((line, column)) = self.going_to.line.take() {
             self.goto_position(text, line as usize, column as usize);
         }
         self.go_to_pending_place(text);
@@ -283,14 +305,16 @@ impl Workbench {
         buttons.extend(
             self.docked(ui_workbench::Dock::Bottom).iter().map(|t| self.tool_button_of(t, true)),
         );
-        self.tools.strip.paint(&buttons, Painter { text, scene, palette, icons: &self.icons });
+        self.tools.strip.paint(&buttons, Painter { text, scene, palette, icons: &self.look.icons });
         // The right strip: its top group, then those asking for its bottom (the Task Manager).
         let panels: Vec<ToolButton> = self
             .docked(ui_workbench::Dock::Right)
             .iter()
             .map(|t| self.tool_button_of(t, t.strip_end()))
             .collect();
-        self.tools.right_strip.paint(&panels, Painter { text, scene, palette, icons: &self.icons });
+        self.tools
+            .right_strip
+            .paint(&panels, Painter { text, scene, palette, icons: &self.look.icons });
         let keyboard_in_overlay = self.keyboard_in_overlay();
         let card = scene.push_layer(None);
         let line = self.scale.round().max(1.0);

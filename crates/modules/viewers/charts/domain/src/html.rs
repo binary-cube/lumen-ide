@@ -77,13 +77,7 @@ pub fn tables(text: &str, limits: Limits) -> Vec<DataTable> {
         let Some(gt) = after.find('>') else { break };
         let tag = &after[..gt];
         rest = &after[gt + 1..];
-        let lower = tag.trim().to_ascii_lowercase();
-        let closing = lower.starts_with('/');
-        let name: String = lower
-            .trim_start_matches('/')
-            .chars()
-            .take_while(|c| c.is_ascii_alphanumeric())
-            .collect();
+        let (name, closing) = tag_name(tag);
         if !closing && (name == "script" || name == "style") {
             let end = format!("</{name}");
             // Found in the text as it is, its case ignored (never a copy of the rest).
@@ -109,39 +103,7 @@ pub fn tables(text: &str, limits: Limits) -> Vec<DataTable> {
                     }
                 }
             }
-            ("tr", false) => {
-                if let Some(t) = stack.last_mut() {
-                    t.close_row();
-                    t.row = Some(Vec::new());
-                }
-            }
-            ("tr", true) => {
-                if let Some(t) = stack.last_mut() {
-                    t.close_row();
-                }
-            }
-            ("td" | "th", false) => {
-                if let Some(t) = stack.last_mut() {
-                    t.close_cell();
-                    let span = attribute(tag, "colspan")
-                        .and_then(|s| s.parse().ok())
-                        .unwrap_or(1)
-                        .clamp(1, MAX_SPAN);
-                    t.cell = Some((String::new(), name == "th", span));
-                }
-            }
-            ("td" | "th", true) => {
-                if let Some(t) = stack.last_mut() {
-                    t.close_cell();
-                }
-            }
-            // A line break inside a cell: a space.
-            ("br" | "p" | "div", _) => {
-                if let Some(cell) = stack.last_mut().and_then(|t| t.cell.as_mut()) {
-                    cell.0.push(' ');
-                }
-            }
-            _ => {}
+            (other, closing) => in_table(stack.last_mut(), (other, closing), tag),
         }
     }
     // What a page left open closes with it.
@@ -159,6 +121,56 @@ pub fn tables(text: &str, limits: Limits) -> Vec<DataTable> {
             Some(table)
         })
         .collect()
+}
+
+/// A tag's name (lowercase, its letters and digits) and whether it closes.
+fn tag_name(tag: &str) -> (String, bool) {
+    let lower = tag.trim().to_ascii_lowercase();
+    let closing = lower.starts_with('/');
+    let name =
+        lower.trim_start_matches('/').chars().take_while(|c| c.is_ascii_alphanumeric()).collect();
+    (name, closing)
+}
+
+/// A row's or a cell's tag (`tag`, written whole) in the table being read (`open`): a row
+/// or a cell opened (the one before closed) or closed, a line break inside a cell read as a
+/// space.
+fn in_table(open: Option<&mut Open>, (name, closing): (&str, bool), tag: &str) {
+    match (name, closing) {
+        ("tr", false) => {
+            if let Some(t) = open {
+                t.close_row();
+                t.row = Some(Vec::new());
+            }
+        }
+        ("tr", true) => {
+            if let Some(t) = open {
+                t.close_row();
+            }
+        }
+        ("td" | "th", false) => {
+            if let Some(t) = open {
+                t.close_cell();
+                let span = attribute(tag, "colspan")
+                    .and_then(|s| s.parse().ok())
+                    .unwrap_or(1)
+                    .clamp(1, MAX_SPAN);
+                t.cell = Some((String::new(), name == "th", span));
+            }
+        }
+        ("td" | "th", true) => {
+            if let Some(t) = open {
+                t.close_cell();
+            }
+        }
+        // A line break inside a cell: a space.
+        ("br" | "p" | "div", _) => {
+            if let Some(cell) = open.and_then(|t| t.cell.as_mut()) {
+                cell.0.push(' ');
+            }
+        }
+        _ => {}
+    }
 }
 
 /// Where `needle` (ASCII) first is in `text`, its letters' case ignored.

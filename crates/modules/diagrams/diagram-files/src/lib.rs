@@ -4,7 +4,8 @@
 //! the diagram editor while it's shown), never named here.
 
 mod application;
-mod window;
+mod views;
+use views::window;
 mod window_actions;
 
 use std::sync::Arc;

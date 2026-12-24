@@ -204,6 +204,43 @@ const WS_CONNECT: Duration = Duration::from_secs(10);
 const WS_MESSAGES: usize = 10_000;
 const WS_BYTES: usize = 16 * 1024 * 1024;
 
+/// A WebSocket's connection to `uri`'s host (`url` as written, for its error): each address
+/// tried in turn, each with a time to connect, a stop seen between them.
+fn ws_stream(
+    (uri, url): (&tungstenite::http::Uri, &str),
+    cancel: &Cancel,
+) -> Result<std::net::TcpStream, TransportError> {
+    let host = uri.host().ok_or_else(|| TransportError::Url(url.to_owned()))?;
+    let secure = uri.scheme_str() == Some("wss");
+    let port = uri.port_u16().unwrap_or(if secure { 443 } else { 80 });
+    let host = host.trim_start_matches('[').trim_end_matches(']').to_owned();
+    let addresses = std::net::ToSocketAddrs::to_socket_addrs(&(host.as_str(), port))
+        .map_err(|e| TransportError::Connect(e.to_string()))?;
+    let mut last = String::from("no address");
+    for address in addresses {
+        if cancel.is_cancelled() {
+            return Err(TransportError::Cancelled);
+        }
+        match std::net::TcpStream::connect_timeout(&address, WS_CONNECT) {
+            Ok(s) => return Ok(s),
+            Err(e) => last = e.to_string(),
+        }
+    }
+    Err(TransportError::Connect(last))
+}
+
+/// Why a WebSocket's handshake failed, as the transport says it.
+fn handshake_error<S: std::io::Read + std::io::Write>(
+    error: tungstenite::HandshakeError<tungstenite::ClientHandshake<S>>,
+) -> TransportError {
+    use tungstenite::{Error, HandshakeError};
+    match error {
+        HandshakeError::Failure(Error::Tls(e)) => TransportError::Tls(e.to_string()),
+        HandshakeError::Failure(Error::Url(e)) => TransportError::Url(e.to_string()),
+        other => TransportError::Connect(other.to_string()),
+    }
+}
+
 /// A WebSocket session (see [`HttpTransport::websocket`]): read with a short timeout, so a
 /// stop is seen at once.
 fn websocket(
@@ -222,41 +259,12 @@ fn websocket(
         }
     }
     // Connected by us (a time to connect, a stop between addresses), the handshake by it.
-    let uri = request.uri();
-    let host = uri.host().ok_or_else(|| TransportError::Url(url.to_owned()))?;
-    let secure = uri.scheme_str() == Some("wss");
-    let port = uri.port_u16().unwrap_or(if secure { 443 } else { 80 });
-    let host = host.trim_start_matches('[').trim_end_matches(']').to_owned();
-    let addresses = std::net::ToSocketAddrs::to_socket_addrs(&(host.as_str(), port))
-        .map_err(|e| TransportError::Connect(e.to_string()))?;
-    let mut stream = None;
-    let mut last = String::from("no address");
-    for address in addresses {
-        if cancel.is_cancelled() {
-            return Err(TransportError::Cancelled);
-        }
-        match std::net::TcpStream::connect_timeout(&address, WS_CONNECT) {
-            Ok(s) => {
-                stream = Some(s);
-                break;
-            }
-            Err(e) => last = e.to_string(),
-        }
-    }
-    let stream = stream.ok_or(TransportError::Connect(last))?;
+    let stream = ws_stream((request.uri(), url), cancel)?;
     let _ = stream.set_read_timeout(Some(WS_CONNECT));
     let _ = stream.set_write_timeout(Some(WS_CONNECT));
     let connector = tls.map(tungstenite::Connector::Rustls);
     let (mut socket, _) = tungstenite::client_tls_with_config(request, stream, None, connector)
-        .map_err(|e| match e {
-            tungstenite::HandshakeError::Failure(Error::Tls(e)) => {
-                TransportError::Tls(e.to_string())
-            }
-            tungstenite::HandshakeError::Failure(Error::Url(e)) => {
-                TransportError::Url(e.to_string())
-            }
-            other => TransportError::Connect(other.to_string()),
-        })?;
+        .map_err(handshake_error)?;
     let tick = Some(Duration::from_millis(200));
     let _ = match socket.get_mut() {
         MaybeTlsStream::Plain(stream) => stream.set_read_timeout(tick),
@@ -641,18 +649,9 @@ impl HttpTransport for UreqTransport {
         let mut with_body = true;
         let mut headers = request.headers.clone();
         // `Authorization: Digest user password`: answered when the server challenges it.
-        let mut digest = headers
-            .iter()
-            .position(|h| h.name.eq_ignore_ascii_case("authorization"))
-            .and_then(|at| {
-                let credentials = http_requests::digest::credentials(&headers[at].value)?;
-                headers.remove(at);
-                Some(credentials)
-            });
+        let mut digest = take_digest(&mut headers);
         let mut digest_tried = false;
-        let first = Url::parse(&url);
-        let first_secure = first.as_ref().is_some_and(Url::is_secure);
-        let first_host = first.map(|u| u.host);
+        let (first_host, first_secure) = origin(&url);
         let mut hops = Vec::new();
         loop {
             if cancel.is_cancelled() {
@@ -667,20 +666,12 @@ impl HttpTransport for UreqTransport {
                 body: with_body.then_some(request.body.as_slice()),
             };
             let mut response = self.exchange(&agent, (&exchange, cookie), (options, started))?;
-            let at_headers = started.elapsed();
-            let status = response.status;
+            let (at_headers, status) = (started.elapsed(), response.status);
             let response_headers = std::mem::take(&mut response.headers);
             if let Some(jar) = cookies.as_deref_mut() {
-                for header in
-                    response_headers.iter().filter(|h| h.name.eq_ignore_ascii_case("set-cookie"))
-                {
-                    jar.store(&parsed, &header.value, now());
-                }
+                store_cookies(jar, (&parsed, &response_headers));
             }
-            let location = response_headers
-                .iter()
-                .find(|h| h.name.eq_ignore_ascii_case("location"))
-                .map(|h| h.value.clone());
+            let location = header_value(&response_headers, "location");
             // Challenged for the Digest credentials it has: asked again, once, answering it.
             if status == 401
                 && !digest_tried
@@ -691,15 +682,8 @@ impl HttpTransport for UreqTransport {
                     .find_map(|h| http_requests::digest::challenge(&h.value))
             {
                 digest_tried = true;
-                let uri = digest_uri(&url);
-                let cnonce = format!("{:016x}", kernel::id::new_uuid() as u64);
-                let answer = http_requests::digest::authorization(
-                    (&challenge, 1),
-                    ((user, password), (&method, &uri)),
-                    &cnonce,
-                );
                 headers.retain(|h| !h.name.eq_ignore_ascii_case("authorization"));
-                headers.push(Header { name: "Authorization".into(), value: answer });
+                headers.push(digest_answer(&challenge, (user, password), (&method, &url)));
                 continue;
             }
             let redirect = matches!(status, 301 | 302 | 303 | 307 | 308);
@@ -713,17 +697,11 @@ impl HttpTransport for UreqTransport {
                 method = next_method;
                 with_body &= keep_body;
                 if !keep_body {
-                    headers.retain(|h| {
-                        !h.name.eq_ignore_ascii_case("content-type")
-                            && !h.name.eq_ignore_ascii_case("content-length")
-                    });
+                    headers.retain(|h| !is_body_header(&h.name));
                 }
                 // Credentials written by the user (a password, a session) stay with the host
                 // they were written for, and never go from https to plain http.
-                let to = Url::parse(&next);
-                let other_host = to.as_ref().map(|u| &u.host) != first_host.as_ref();
-                let downgraded = first_secure && !to.as_ref().is_some_and(Url::is_secure);
-                if other_host || downgraded {
+                if leaves_trust((first_host.as_ref(), first_secure), &next) {
                     headers.retain(|h| !is_credential(&h.name));
                     // The Digest password too: no other host is answered with it.
                     digest = None;
@@ -744,6 +722,66 @@ impl HttpTransport for UreqTransport {
             });
         }
     }
+}
+
+/// `Authorization: Digest user password` taken out of `headers`: answered only when the
+/// server challenges it.
+fn take_digest(headers: &mut Vec<Header>) -> Option<(String, String)> {
+    let at = headers.iter().position(|h| h.name.eq_ignore_ascii_case("authorization"))?;
+    let credentials = http_requests::digest::credentials(&headers[at].value)?;
+    headers.remove(at);
+    Some(credentials)
+}
+
+/// The cookies a response sets (`set-cookie`), kept for `url`.
+fn store_cookies(jar: &mut CookieJar, (url, headers): (&Url, &[Header])) {
+    for header in headers.iter().filter(|h| h.name.eq_ignore_ascii_case("set-cookie")) {
+        jar.store(url, &header.value, now());
+    }
+}
+
+/// The first header `name`'s value (any case), if there's one.
+fn header_value(headers: &[Header], name: &str) -> Option<String> {
+    headers.iter().find(|h| h.name.eq_ignore_ascii_case(name)).map(|h| h.value.clone())
+}
+
+/// The `Authorization` answering a Digest `challenge` with the user's credentials, for
+/// `method` on `url`.
+fn digest_answer(
+    challenge: &http_requests::digest::Challenge,
+    (user, password): (&str, &str),
+    (method, url): (&str, &str),
+) -> Header {
+    let uri = digest_uri(url);
+    let cnonce = format!("{:016x}", kernel::id::new_uuid() as u64);
+    let answer = http_requests::digest::authorization(
+        (challenge, 1),
+        ((user, password), (method, &uri)),
+        &cnonce,
+    );
+    Header { name: "Authorization".into(), value: answer }
+}
+
+/// `url`'s host and whether it's secure (`None`: it isn't one): where the user's credentials
+/// were written for.
+fn origin(url: &str) -> (Option<String>, bool) {
+    let parsed = Url::parse(url);
+    let secure = parsed.as_ref().is_some_and(Url::is_secure);
+    (parsed.map(|u| u.host), secure)
+}
+
+/// Whether a redirect to `next` leaves where the user's credentials were written for: another
+/// host, or from https to plain http.
+fn leaves_trust((first_host, first_secure): (Option<&String>, bool), next: &str) -> bool {
+    let to = Url::parse(next);
+    let other_host = to.as_ref().map(|u| &u.host) != first_host;
+    let downgraded = first_secure && !to.as_ref().is_some_and(Url::is_secure);
+    other_host || downgraded
+}
+
+/// A header saying what the body is (dropped with the body after a redirect).
+fn is_body_header(name: &str) -> bool {
+    name.eq_ignore_ascii_case("content-type") || name.eq_ignore_ascii_case("content-length")
 }
 
 #[cfg(test)]

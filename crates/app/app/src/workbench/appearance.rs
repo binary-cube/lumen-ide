@@ -25,29 +25,30 @@ impl Workbench {
     pub fn set_palette(&mut self, palette: Palette) {
         self.tools.set_palette(&palette);
         // The code font is the one found on the system (not the theme's generic family).
-        let code_font = self.code_font.clone();
+        let code_font = self.look.code_font.clone();
         let backdrop = self.backdrop_style(&palette.backdrop);
-        let floating = crate::floating::style(&palette.floating, self.blur);
+        let floating = crate::floating::style(&palette.floating, self.window_state.blur);
         self.palette = Palette { code_font, backdrop, floating, ..palette };
         // The icons' colors come from the palette.
-        self.file_icons.purge();
+        self.look.file_icons.purge();
     }
 
     /// What draws the window, as its driver says.
     pub fn set_renderer(&mut self, description: String) {
-        self.renderer = Some(description);
+        self.window_state.renderer = Some(description);
     }
 
     /// Whether the window's renderer draws backdrop blurs.
     pub fn set_backdrop_blur(&mut self, blur: bool) {
-        self.blur = blur;
+        self.window_state.blur = blur;
         self.refresh_backdrop();
     }
 
     /// The backdrop and the floating panels' glass again (the user's choice changed).
     pub fn refresh_backdrop(&mut self) {
         self.palette.backdrop = self.backdrop_style(&self.palette.backdrop);
-        self.palette.floating = crate::floating::style(&self.palette.floating, self.blur);
+        self.palette.floating =
+            crate::floating::style(&self.palette.floating, self.window_state.blur);
     }
 
     /// The backdrop a window draws: the theme's (what `style` was resolved from), never
@@ -56,13 +57,13 @@ impl Workbench {
         &self,
         style: &ui_workbench::BackdropStyle,
     ) -> ui_workbench::BackdropStyle {
-        crate::backdrop::style(style, self.blur)
+        crate::backdrop::style(style, self.window_state.blur)
     }
 
     pub fn set_font_family(&mut self, family: FontFamily) {
         // Also in the palette: the terminal and the other components use the same code font.
         self.palette.code_font = family.clone();
-        self.code_font = family.clone();
+        self.look.code_font = family.clone();
         for tab in &mut self.tabs {
             tab.view.set_font_family(family.clone());
         }

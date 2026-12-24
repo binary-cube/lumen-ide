@@ -34,14 +34,15 @@ impl Memory {
 }
 
 impl DataSourceStore for Memory {
-    fn load(&self, scope: Scope) -> Result<SourceList, String> {
-        self.slot(scope).lock().unwrap().clone()
+    fn load(&self, scope: Scope) -> Result<SourceList, kernel::Failure> {
+        let kept = self.slot(scope).lock().unwrap().clone();
+        kept.map_err(|why| kernel::Failure::new(kernel::FailureKind::Invalid).detail(why))
     }
 
-    fn save(&self, scope: Scope, list: &SourceList) -> Result<(), String> {
+    fn save(&self, scope: Scope, list: &SourceList) -> Result<(), kernel::Failure> {
         self.writes.fetch_add(1, Ordering::SeqCst);
         if let Some(why) = self.fail.lock().unwrap().clone() {
-            return Err(why);
+            return Err(kernel::Failure::new(kernel::FailureKind::Other).detail(why));
         }
         *self.slot(scope).lock().unwrap() = Ok(list.clone());
         Ok(())

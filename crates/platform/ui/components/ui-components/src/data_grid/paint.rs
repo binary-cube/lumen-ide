@@ -145,9 +145,9 @@ const ICON_BUTTON: f32 = ds::button_size::LARGE;
 
 /// A ghost icon button of the grid at `(x, mid)`, drawn as `spec` says. Returns its area.
 fn grid_button(pen: &mut Pen<'_, '_>, at: (f32, f32), spec: ds::ButtonSpec<'_>) -> Rect {
-    let Pen { layer, text, icons, ds } = pen.lend();
+    let ds = pen.ds;
     let r = ds::square_button(ds, at, ICON_BUTTON);
-    ds::button(&mut Pen { layer, text, icons, ds }, r, spec);
+    ds::button(pen, r, spec);
     r
 }
 
@@ -190,7 +190,7 @@ impl<S: GridSource> DataGrid<S> {
         let toolbar = Rect::new((b.min_x(), y), (b.size.width, px(TOOLBAR_H)));
         self.paint_toolbar(&mut Pen { layer, text, icons, ds: &ds }, toolbar);
         y = toolbar.max_y();
-        ds::divider((layer, &ds), (b.min_x(), b.max_x()), y);
+        ds::Divider::across((b.min_x(), b.max_x()), y).paint((layer, &ds));
         let caps = self.source.capabilities();
         if caps.sort || caps.filter || caps.limit.is_some() {
             // Narrow: `WHERE` over `ORDER BY`, each the whole width.
@@ -202,13 +202,13 @@ impl<S: GridSource> DataGrid<S> {
             let row = Rect::new((b.min_x(), y + ds.line()), (b.size.width, h));
             self.paint_filters(&mut Pen { layer, text, icons, ds: &ds }, row);
             y = row.max_y();
-            ds::divider((layer, &ds), (b.min_x(), b.max_x()), y);
+            ds::Divider::across((b.min_x(), b.max_x()), y).paint((layer, &ds));
         }
         if self.find.open {
             let row = Rect::new((b.min_x(), y + ds.line()), (b.size.width, px(FIND_H)));
             self.paint_find(&mut Pen { layer, text, icons, ds: &ds }, row);
             y = row.max_y();
-            ds::divider((layer, &ds), (b.min_x(), b.max_x()), y);
+            ds::Divider::across((b.min_x(), b.max_x()), y).paint((layer, &ds));
         }
         // At the bottom, never above what's over it: in a view too short for all, it goes
         // past the edge (cut) instead of over the filters, its faint band never showing
@@ -246,25 +246,17 @@ impl<S: GridSource> DataGrid<S> {
 
     /// No columns yet: still reading the structure, or it failed.
     fn paint_without_columns(&self, pen: &mut Pen<'_, '_>, area: Rect) {
-        let Pen { layer, text, icons, ds } = pen.lend();
+        let ds = pen.ds;
         match self.source.status() {
             SourceStatus::Failed(why) => {
-                ds::empty_state(
-                    &mut Pen { layer, text, icons, ds },
-                    area,
-                    (&i18n::t("grid.failed"), Some(&why)),
-                );
+                ds::empty_state(pen, area, (&i18n::t("grid.failed"), Some(&why)));
             }
             _ => {
                 let label = i18n::t("grid.loading");
                 let loader = ds::Loader::with_text(&label);
-                let w = loader.width(text, ds);
+                let w = loader.width(pen.text, ds);
                 let mid = area.min_y() + area.size.height / 2.0;
-                ds::loader(
-                    &mut Pen { layer, text, icons, ds },
-                    (area.min_x() + (area.size.width - w) / 2.0, mid),
-                    &loader,
-                );
+                ds::loader(pen, (area.min_x() + (area.size.width - w) / 2.0, mid), &loader);
             }
         }
     }

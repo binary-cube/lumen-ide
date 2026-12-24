@@ -83,8 +83,8 @@ impl Theme {
     }
 
     /// draw.io's look under ours: `ui` and `dark` in the page's address.
-    pub fn look(&self) -> (&'static str, &'static str) {
-        ("kennedy", if self.dark { "1" } else { "0" })
+    pub fn look(&self) -> crate::page::Look {
+        crate::page::Look { ui: "kennedy", dark: if self.dark { "1" } else { "0" } }
     }
 }
 

@@ -14,6 +14,12 @@ pub trait LocalFolders: Send + Sync + std::fmt::Debug {
     fn home(&self) -> Option<PathBuf>;
     /// The names of the folders in `dir` (`None`: it can't be read).
     fn folders(&self, dir: &str) -> Option<Vec<String>>;
+    /// `path` is a file.
+    fn is_file(&self, path: &std::path::Path) -> bool;
+    /// `path` is a folder.
+    fn is_dir(&self, path: &std::path::Path) -> bool;
+    /// Something is at `path`.
+    fn exists(&self, path: &std::path::Path) -> bool;
 }
 
 /// No disk (a model before the module wired it): nothing suggested.
@@ -27,6 +33,18 @@ impl LocalFolders for Unwired {
 
     fn folders(&self, _: &str) -> Option<Vec<String>> {
         None
+    }
+
+    fn is_file(&self, _: &std::path::Path) -> bool {
+        false
+    }
+
+    fn is_dir(&self, _: &std::path::Path) -> bool {
+        false
+    }
+
+    fn exists(&self, _: &std::path::Path) -> bool {
+        false
     }
 }
 

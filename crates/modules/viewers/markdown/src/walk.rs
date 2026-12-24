@@ -272,6 +272,50 @@ pub(crate) struct Walk<'a> {
     uses_math: bool,
 }
 
+impl<'a> Walk<'a> {
+    /// A walk over `source` (pictures read from `dir`; the blocks `toggled` open or closed),
+    /// building into `b`, nothing read yet.
+    fn new(
+        b: Builder<'a>,
+        caches: &'a mut Caches,
+        (dir, source, toggled): (&'a Path, &'a str, &'a HashSet<usize>),
+    ) -> Self {
+        Walk {
+            b,
+            caches,
+            dir,
+            source,
+            toggled,
+            spans: Vec::new(),
+            style: Style::default(),
+            link: None,
+            block: Block::Paragraph,
+            lists: Vec::new(),
+            item_marker: None,
+            quotes: Vec::new(),
+            code: None,
+            image: None,
+            table: None,
+            align: Vec::new(),
+            outline: Outline::of(source),
+            heading: 0,
+            definitions: Vec::new(),
+            reading: None,
+            skip: None,
+            folds: 0,
+            details: Vec::new(),
+            summary: None,
+            html_block: None,
+            callout_line: false,
+            definitions_depth: 0,
+            small: false,
+            metadata: None,
+            diagrams: 0,
+            uses_math: false,
+        }
+    }
+}
+
 impl Layout {
     pub fn build(
         page: Page<'_>,
@@ -304,39 +348,7 @@ impl Layout {
             blocks: 0,
             src: 0..0,
         };
-        let mut w = Walk {
-            b,
-            caches,
-            dir,
-            source,
-            toggled,
-            spans: Vec::new(),
-            style: Style::default(),
-            link: None,
-            block: Block::Paragraph,
-            lists: Vec::new(),
-            item_marker: None,
-            quotes: Vec::new(),
-            code: None,
-            image: None,
-            table: None,
-            align: Vec::new(),
-            outline: Outline::of(source),
-            heading: 0,
-            definitions: Vec::new(),
-            reading: None,
-            skip: None,
-            folds: 0,
-            details: Vec::new(),
-            summary: None,
-            html_block: None,
-            callout_line: false,
-            definitions_depth: 0,
-            small: false,
-            metadata: None,
-            diagrams: 0,
-            uses_math: false,
-        };
+        let mut w = Walk::new(b, caches, (dir, source, toggled));
         for (event, range) in Parser::new_ext(source, options()).into_offset_iter() {
             w.event(event, range);
         }

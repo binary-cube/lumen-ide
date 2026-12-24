@@ -162,7 +162,8 @@ fn the_source_s_pill_shows_its_whole_name() {
         });
         let State::Attached(b) = &bar.state else { panic!("attached") };
         let pill = b.hit_of(crate::layout::Tool::Source).expect("the source's pill");
-        let font = ui_components::ds::Ctx::new(&palette, scale).ui_font(-1.0);
+        let font = ui_components::ds::Ctx::new(&palette, scale)
+            .ui_font(ui_components::ds::type_scale::SECONDARY);
         let want: Vec<_> =
             text.shape_line(&b.source_label(), &font).glyphs.iter().map(|g| g.key).collect();
         // The name's glyphs: past its icon (8 + 12 + 6), before its chevron (8 + 12).

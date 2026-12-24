@@ -20,7 +20,7 @@ fn workbench() -> Workbench {
 fn tab(wb: &Workbench, name: &str, viewer: Option<Box<dyn ui_workbench::Viewer>>) -> Tab {
     let mut doc = Document::new("");
     doc.mark_saved(PathBuf::from(format!("/virtual/{name}")));
-    let mut tab = Tab::new((doc, LanguageId::PLAIN_TEXT), (wb.code_font.clone(), None));
+    let mut tab = Tab::new((doc, LanguageId::PLAIN_TEXT), (wb.look.code_font.clone(), None));
     tab.viewer = viewer.map(|v| {
         TabViewer::new(v, ("moving-view", ui_workbench::ViewerKind::Replace), ViewMode::Preview)
     });

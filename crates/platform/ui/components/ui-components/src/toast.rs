@@ -12,6 +12,7 @@
 //! while the stack is empty.
 
 use crate::ds::Pen;
+use crate::ds::type_scale;
 use std::sync::Arc;
 
 use command_model::CommandId;
@@ -125,9 +126,9 @@ struct LayoutKey {
 
 /// The fonts a card uses.
 fn fonts(ctx: &Ctx<'_>) -> (Font, Font, Font, Font) {
-    let title = ctx.ui_font(0.0).with_weight(Font::SEMIBOLD);
-    let detail = ctx.ui_font(-1.0);
-    let count = ctx.ui_font(-1.5).with_weight(Font::SEMIBOLD);
+    let title = ctx.ui_font(type_scale::BODY).with_weight(Font::SEMIBOLD);
+    let detail = ctx.ui_font(type_scale::SECONDARY);
+    let count = ctx.ui_font(type_scale::LABEL).with_weight(Font::SEMIBOLD);
     (title, detail, count, ds::button_font(ctx))
 }
 
@@ -456,7 +457,7 @@ fn paint_card(
     (card, toast): (&CardLayout, &Toast),
     (CardAt { rect, hover, backdrop }, ring): (CardAt, Option<(&mut ProgressRing, u16)>),
 ) -> Placed {
-    let Pen { layer, text, icons, ds: ctx } = pen.lend();
+    let (icons, ctx) = (pen.icons, pen.ds);
     let p = ctx.palette;
     let px = |v: f32| ctx.px(v);
     let color = kind_color(card.kind, p);
@@ -465,25 +466,25 @@ fn paint_card(
     // blur seen through), a soft shadow. Nothing under it to blur: an opaque card.
     let corner = px(radius::LG);
     let surface = if backdrop {
-        layer.backdrop_blur_rounded(rect, (px(GLASS_BLUR), ctx.opacity), corner);
+        pen.layer.backdrop_blur_rounded(rect, (px(GLASS_BLUR), ctx.opacity), corner);
         GLASS_SURFACE
     } else {
         1.0
     };
     let glass = p.popup_background.with_alpha(surface);
-    ds::surface_with((layer, ctx), rect, ((Elevation::Medium, radius::LG), glass));
-    glow((layer, ctx), rect, (color, if dark { 0.16 } else { 0.10 }));
+    ds::surface_with((pen.layer, ctx), rect, ((Elevation::Medium, radius::LG), glass));
+    glow((pen.layer, ctx), rect, (color, if dark { 0.16 } else { 0.10 }));
     // The icon in its tinted square (a spinner for work in progress).
     let icon_box = Rect::new(
         (rect.min_x() + px(PAD_X), rect.min_y() + px(PAD_Y)),
         (px(ICON_BOX), px(ICON_BOX)),
     );
-    layer.quad(
+    pen.layer.quad(
         Quad::filled(icon_box, ctx.fade(color.with_alpha(if dark { 0.18 } else { 0.13 })))
             .rounded(px(radius::SM + 2.0)),
     );
     if card.kind == NotificationKind::Progress {
-        spinner((layer, ctx), icon_box, (color, toast.age));
+        spinner((pen.layer, ctx), icon_box, (color, toast.age));
     } else if let Some(id) = icons.id(kind_icon(card.kind)) {
         let s = px(ICON);
         let at = Rect::new(
@@ -493,7 +494,7 @@ fn paint_card(
             ),
             (s, s),
         );
-        draw_icon((layer, icons), (id, at, ctx.fade(color)));
+        draw_icon((pen.layer, icons), (id, at, ctx.fade(color)));
     }
     // The texts: the title centered on the icon when it's alone.
     let tx = rect.min_x() + card.text_x;
@@ -507,7 +508,7 @@ fn paint_card(
     let mut line_top = title_top;
     for line in &card.title {
         let baseline = ds::optical_baseline(line_top, px(TITLE_LINE), &title_font);
-        draw_text(layer, (line, (tx, baseline), ctx.fade(p.text)));
+        draw_text(pen.layer, (line, (tx, baseline), ctx.fade(p.text)));
         line_top += px(TITLE_LINE);
     }
     let last_top = line_top - px(TITLE_LINE);
@@ -517,21 +518,21 @@ fn paint_card(
             (tx + last_width + px(6.0), last_top + (px(TITLE_LINE) - px(16.0)) / 2.0),
             (count.width + px(8.0), px(16.0)),
         );
-        layer.quad(Quad::filled(pill, ctx.fade(p.text.with_alpha(0.09))).rounded(px(8.0)));
+        pen.layer.quad(Quad::filled(pill, ctx.fade(p.text.with_alpha(0.09))).rounded(px(8.0)));
         let base = ds::optical_baseline(pill.min_y(), pill.size.height, &count_font);
-        draw_text(layer, (count, (pill.min_x() + px(4.0), base), ctx.fade(p.text_muted)));
+        draw_text(pen.layer, (count, (pill.min_x() + px(4.0), base), ctx.fade(p.text_muted)));
     }
     let mut y = line_top + px(3.0);
     for line in &card.detail {
         let base = ds::optical_baseline(y, px(DETAIL_LINE), &detail_font);
-        draw_text(layer, (line, (tx, base), ctx.fade(p.text_muted)));
+        draw_text(pen.layer, (line, (tx, base), ctx.fade(p.text_muted)));
         y += px(DETAIL_LINE);
     }
     // How far, under the texts (over the actions), in the kind's color.
     if let Some(fraction) = card.progress {
         let top = rect.min_y() + px(PAD_Y) + (y - rect.min_y() - px(PAD_Y)).max(px(ICON_BOX));
         let bar = Rect::new((tx, top + px(PROGRESS_TOP)), (card.text_width, px(PROGRESS)));
-        ds::ProgressBar::from(fraction).paint_bar(layer, ctx, bar);
+        ds::ProgressBar::from(fraction).paint_bar(pen.layer, ctx, bar);
     }
     // The actions, under the texts: the first tinted in the kind's color.
     let mut actions = [None, None];
@@ -545,7 +546,7 @@ fn paint_card(
         } else {
             ds::ButtonSpec::new(ds::ButtonKind::Secondary)
         };
-        ds::button(&mut Pen { layer, text, icons, ds: ctx }, r, spec.label(label).hovered(hovered));
+        ds::button(pen, r, spec.label(label).hovered(hovered));
         actions[i] = Some((r, *command));
     }
     // ×, the time left as a ring around it.
@@ -558,9 +559,9 @@ fn paint_card(
         .round()
         .rest_tone(ds::Tone::Neutral)
         .hovered(hover == Some(ToastHit::Close(card.id)));
-    ds::button(&mut Pen { layer, text, icons, ds: ctx }, close, close_button);
+    ds::button(pen, close, close_button);
     if let Some((cache, steps)) = ring {
-        time_left((layer, ctx), cache, (close, color, steps));
+        time_left((pen.layer, ctx), cache, (close, color, steps));
     }
     Placed { id: card.id, card: rect, close, actions }
 }

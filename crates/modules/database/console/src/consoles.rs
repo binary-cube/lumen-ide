@@ -106,7 +106,7 @@ impl List {
                 Ok(list) => list,
                 Err(why) => {
                     tracing::warn!(list = %what, error = %why, "a list wasn't read: kept as it is");
-                    *self.broken.locked() = Some(why);
+                    *self.broken.locked() = Some(why.to_string());
                     Vec::new()
                 }
             };

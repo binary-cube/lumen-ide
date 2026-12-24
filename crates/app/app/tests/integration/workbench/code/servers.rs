@@ -248,19 +248,21 @@ fn completion_comes_from_the_server_and_adds_its_import() {
     o.ready();
     o.cursor_at_end();
     o.type_text("console.");
-    o.settle("the list", |wb, _| wb.completion.items().iter().any(|i| i.label == "log"));
-    assert_eq!(o.wb.completion.items()[0].label, "log");
+    o.settle("the list", |wb, _| wb.completion.popup.items().iter().any(|i| i.label == "log"));
+    assert_eq!(o.wb.completion.popup.items()[0].label, "log");
     // Filtered as it's typed (from the same answer).
     o.type_text("w");
-    o.settle("filtered", |wb, _| wb.completion.items().first().is_some_and(|i| i.label == "warn"));
+    o.settle("filtered", |wb, _| {
+        wb.completion.popup.items().first().is_some_and(|i| i.label == "warn")
+    });
     assert!(o.wb.accept_completion(&mut o.text));
     let text = o.wb.tabs[o.wb.active].doc.buffer().text();
     assert!(text.ends_with("console.warn()"), "{text:?}");
     // A suggestion whose import the server works out when it's accepted.
     o.type_text(";\nrea");
-    o.settle("the list", |wb, _| wb.completion.items().iter().any(|i| i.label == "readFile"));
-    let at = o.wb.completion.items().iter().position(|i| i.label == "readFile").unwrap();
-    o.wb.completion.move_selection(at as isize);
+    o.settle("the list", |wb, _| wb.completion.popup.items().iter().any(|i| i.label == "readFile"));
+    let at = o.wb.completion.popup.items().iter().position(|i| i.label == "readFile").unwrap();
+    o.wb.completion.popup.move_selection(at as isize);
     assert!(o.wb.accept_completion(&mut o.text));
     o.settle("the import", |wb, _| {
         wb.tabs[wb.active].doc.buffer().text().starts_with("import { readFile } from 'fs';\n")
@@ -361,7 +363,9 @@ fn nothing_suggested_by_the_server_leaves_the_built_in_engines_suggestions() {
     o.wb.edit(&mut o.text, |doc| commands::click(doc, (at, false, false)));
     o.type_text("car");
     // The project's classes, the built-in engine's: the server had nothing for there.
-    o.settle("the classes", |wb, _| wb.completion.items().iter().any(|i| i.label == "card-title"));
+    o.settle("the classes", |wb, _| {
+        wb.completion.popup.items().iter().any(|i| i.label == "card-title")
+    });
     assert!(o.seen.lock().unwrap().count("textDocument/completion") >= 1);
 }
 
@@ -400,13 +404,20 @@ fn typing_never_waits_for_a_hung_server() {
     );
     o.ready();
     o.cursor_at_end();
-    let started = Instant::now();
+    // 200 keys and frames, the server reading nothing and answering nothing: no key waits for
+    // it (a wait would last a request's timeout, 10 s: each key is far under it, by the clock,
+    // whatever else the machine does), and all of them together cost little (the thread's own
+    // time: a machine busy with other programs doesn't count against it).
+    let spent = kernel::cpu::Spent::now();
+    let mut slowest = Duration::ZERO;
     for _ in 0..200 {
+        let key = Instant::now();
         o.type_text("x");
         frame(&mut o.wb, &mut o.text);
+        slowest = slowest.max(key.elapsed());
     }
-    // 200 keys and frames, the server reading nothing and answering nothing.
-    let took = started.elapsed();
+    assert!(slowest < Duration::from_secs(1), "a key waited {slowest:?}");
+    let took = spent.took();
     assert!(took < Duration::from_secs(3), "{took:?}");
     assert!(o.wb.tabs[o.wb.active].doc.buffer().text().ends_with(&"x".repeat(200)));
 }
@@ -422,8 +433,8 @@ fn a_language_with_only_its_syntax_built_in_is_answered_by_its_server() {
     o.ready();
     o.cursor_at_end();
     o.type_text("tot");
-    o.settle("the list", |wb, _| wb.completion.items().iter().any(|i| i.label == "total"));
-    assert_eq!(o.wb.completion.items()[0].label, "total");
+    o.settle("the list", |wb, _| wb.completion.popup.items().iter().any(|i| i.label == "total"));
+    assert_eq!(o.wb.completion.popup.items()[0].label, "total");
     assert!(o.wb.accept_completion(&mut o.text));
     assert!(o.wb.tabs[o.wb.active].doc.buffer().text().ends_with("return total"));
     let word = source.find("total").unwrap();
@@ -469,8 +480,8 @@ fn a_hover_the_server_cant_give_is_the_built_in_engines() {
         let mut o = opened(&format!("no-hover-{i}"), &[("a.ts", source)], "a.ts", behaviour);
         o.ready();
         let start = source.rfind("add").unwrap();
-        o.wb.code_hover.track(Some(start..start + 3), Point::new(10.0, 10.0), true);
-        o.settle("the built-in engine's card", |wb, _| wb.code_hover.is_shown());
+        o.wb.tips.code.track(Some(start..start + 3), Point::new(10.0, 10.0), true);
+        o.settle("the built-in engine's card", |wb, _| wb.tips.code.is_shown());
         assert_eq!(o.seen.lock().unwrap().count("textDocument/hover"), 1, "case {i}");
     }
 }
@@ -484,10 +495,10 @@ fn a_signature_the_server_cant_give_is_the_built_in_engines() {
         o.cursor_at_end();
         o.type_text("add(1,");
         o.settle("the built-in engine's parameters", |wb, _| {
-            wb.param_hint.card().is_some_and(|c| c.code.contains("second"))
+            wb.cards.param_hint.card().is_some_and(|c| c.code.contains("second"))
         });
         // Not the server's (`b: string`).
-        assert!(!o.wb.param_hint.card().unwrap().code.contains("string"), "case {i}");
+        assert!(!o.wb.cards.param_hint.card().unwrap().code.contains("string"), "case {i}");
     }
 }
 
@@ -500,10 +511,10 @@ fn suggestions_the_server_cant_give_are_the_built_in_engines_and_not_asked_again
         o.cursor_at_end();
         o.type_text("totalC");
         o.settle("the built-in engine's list", |wb, _| {
-            wb.completion.items().iter().any(|i| i.label == "totalCount")
+            wb.completion.popup.items().iter().any(|i| i.label == "totalCount")
         });
         // Never the server's (it always offers `readFile`).
-        assert!(o.wb.completion.items().iter().all(|i| i.label != "readFile"), "case {i}");
+        assert!(o.wb.completion.popup.items().iter().all(|i| i.label != "readFile"), "case {i}");
         // Not asked again at each frame (at most once more: at the text as it is now).
         let asked = o.seen.lock().unwrap().count("textDocument/completion");
         assert!((1..=2).contains(&asked), "case {i}: {asked}");
@@ -532,25 +543,31 @@ fn an_erased_word_or_esc_closes_the_servers_list() {
     o.ready();
     o.cursor_at_end();
     o.type_text("tot");
-    o.settle("the list", |wb, _| wb.completion.items().iter().any(|i| i.label == "total"));
+    o.settle("the list", |wb, _| wb.completion.popup.items().iter().any(|i| i.label == "total"));
     for _ in 0..3 {
         o.wb.edit_key(&mut o.text, EditKey::Backspace { word: false });
     }
-    assert!(!o.wb.completion.is_open(), "{:?}", o.wb.completion.items());
+    assert!(!o.wb.completion.popup.is_open(), "{:?}", o.wb.completion.popup.items());
     kernel::eventually::Wait::up_to(Duration::from_millis(400))
         .every(Duration::from_millis(10))
         .frames(|| frame(&mut o.wb, &mut o.text));
-    assert!(!o.wb.completion.is_open(), "opened again: {:?}", o.wb.completion.items());
+    assert!(!o.wb.completion.popup.is_open(), "opened again: {:?}", o.wb.completion.popup.items());
     // Asked, dismissed before the answer: it never shows.
     o.type_text("t");
     o.wb.edit_key(&mut o.text, EditKey::Escape);
     kernel::eventually::Wait::up_to(Duration::from_millis(600))
         .every(Duration::from_millis(10))
         .frames(|| frame(&mut o.wb, &mut o.text));
-    assert!(!o.wb.completion.is_open(), "opened after Esc: {:?}", o.wb.completion.items());
+    assert!(
+        !o.wb.completion.popup.is_open(),
+        "opened after Esc: {:?}",
+        o.wb.completion.popup.items()
+    );
     // Typed again: suggested again.
     o.type_text("o");
-    o.settle("the list again", |wb, _| wb.completion.items().iter().any(|i| i.label == "total"));
+    o.settle("the list again", |wb, _| {
+        wb.completion.popup.items().iter().any(|i| i.label == "total")
+    });
 }
 
 #[test]
@@ -674,18 +691,18 @@ fn the_frameworks_suggestions_and_cards_stay_beside_the_servers() {
     o.cursor_at_end();
     o.type_text("us");
     o.settle("both lists", |wb, _| {
-        let items = wb.completion.items();
+        let items = wb.completion.popup.items();
         // `useState`: only React says it (the file doesn't have it).
         items.iter().any(|i| i.label == "useState")
     });
     // The server's first (the document's names, as it says them).
-    let labels: Vec<_> = o.wb.completion.items().iter().map(|i| i.label.clone()).collect();
+    let labels: Vec<_> = o.wb.completion.popup.items().iter().map(|i| i.label.clone()).collect();
     assert_eq!(labels[..2], ["usage", "useEffect"], "{labels:?}");
     assert!(o.seen.lock().unwrap().count("textDocument/completion") >= 1);
     // The hook's card: React's, the server not asked.
     let hook = "const usage = 1;\n".len();
-    o.wb.code_hover.track(Some(hook..hook + 9), Point::new(10.0, 10.0), true);
-    o.settle("the card", |wb, _| wb.code_hover.is_shown());
+    o.wb.tips.code.track(Some(hook..hook + 9), Point::new(10.0, 10.0), true);
+    o.settle("the card", |wb, _| wb.tips.code.is_shown());
     assert_eq!(o.seen.lock().unwrap().count("textDocument/hover"), 0);
 }
 
@@ -699,7 +716,7 @@ fn the_projects_classes_join_the_servers_suggestions() {
     o.cursor_at_end();
     o.type_text(".car");
     o.settle("both", |wb, _| {
-        let items = wb.completion.items();
+        let items = wb.completion.popup.items();
         items.iter().any(|i| i.label == "card-title") && items.iter().any(|i| i.label == "cardinal")
     });
     assert!(o.seen.lock().unwrap().count("textDocument/completion") >= 1);
@@ -720,22 +737,31 @@ fn a_silent_servers_suggestions_dont_wait_for_its_timeout() {
     let started = Instant::now();
     o.type_text("totalC");
     // Within the grace: the server's list is waited for (nothing shown, a redraw planned).
-    assert!(!o.wb.completion.is_open());
+    assert!(!o.wb.completion.popup.is_open());
     let deadline = o.wb.served_deadline().expect("the grace's end is scheduled");
     assert!(deadline <= Instant::now() + SERVER_GRACE);
     o.settle("the built-in engine's list", |wb, _| {
-        wb.completion.items().iter().any(|i| i.label == "totalCount")
+        wb.completion.popup.items().iter().any(|i| i.label == "totalCount")
     });
     let took = started.elapsed();
     assert!(took < TIMEOUT / 2, "the list waited {took:?}");
-    let cancelled = o.seen.lock().unwrap().cancelled.clone();
-    assert!(cancelled.is_empty(), "shown before the timeout, nothing cancelled: {cancelled:?}");
+    // Shown before the timeout: the list waited for was never given up. A request replaced
+    // by the next key's (the machine slow between two letters) is cancelled by design; the
+    // last one asked is the one a timeout would cancel.
+    let (cancelled, last) = {
+        let seen = o.seen.lock().unwrap();
+        let last = seen.asked.iter().rev().find(|(m, _)| m == "textDocument/completion");
+        (seen.cancelled.clone(), last.map(|(_, id)| *id))
+    };
+    let last = last.expect("a completion asked");
+    assert!(!cancelled.contains(&last), "shown before the timeout, the list kept: {cancelled:?}");
+    assert!(cancelled.iter().all(|id| *id < last), "only replaced ones cancelled: {cancelled:?}");
     // Another word: the server let the last grace pass, its list isn't waited for again.
     o.type_text(";\noth");
     assert!(
-        o.wb.completion.items().iter().any(|i| i.label == "other"),
+        o.wb.completion.popup.items().iter().any(|i| i.label == "other"),
         "{:?}",
-        o.wb.completion.items()
+        o.wb.completion.popup.items()
     );
 }
 
@@ -752,21 +778,23 @@ fn a_late_servers_suggestions_join_the_list_without_moving_it() {
     o.ready();
     o.cursor_at_end();
     o.type_text("total");
-    o.settle("the built-in engine's list", |wb, _| wb.completion.items().len() >= 2);
-    let before: Vec<String> = o.wb.completion.items().iter().map(|i| i.label.clone()).collect();
+    o.settle("the built-in engine's list", |wb, _| wb.completion.popup.items().len() >= 2);
+    let before: Vec<String> =
+        o.wb.completion.popup.items().iter().map(|i| i.label.clone()).collect();
     assert!(!before.contains(&"totalInComment".to_owned()), "{before:?}");
-    o.wb.completion.move_selection(1);
-    let selected = o.wb.completion.selected().unwrap().label.clone();
+    o.wb.completion.popup.move_selection(1);
+    let selected = o.wb.completion.popup.selected().unwrap().label.clone();
     o.settle("the server's suggestions", |wb, _| {
-        wb.completion.items().iter().any(|i| i.label == "totalInComment")
+        wb.completion.popup.items().iter().any(|i| i.label == "totalInComment")
     });
-    let after: Vec<String> = o.wb.completion.items().iter().map(|i| i.label.clone()).collect();
+    let after: Vec<String> =
+        o.wb.completion.popup.items().iter().map(|i| i.label.clone()).collect();
     assert_eq!(after[..before.len()], before[..], "{after:?}");
-    assert_eq!(o.wb.completion.selected().unwrap().label, selected);
+    assert_eq!(o.wb.completion.popup.selected().unwrap().label, selected);
     // Typed further in the same word: still in that order.
     o.type_text("S");
     frame(&mut o.wb, &mut o.text);
-    assert_eq!(o.wb.completion.items()[0].label, "totalSum");
+    assert_eq!(o.wb.completion.popup.items()[0].label, "totalSum");
 }
 
 /// A server that never answers a hover, a signature or a declaration: the built-in
@@ -783,7 +811,7 @@ fn a_silent_servers_card_signature_and_declaration_dont_wait_for_its_timeout() {
     o.ready();
     // The hover card.
     let start = source.rfind("add").unwrap();
-    o.wb.code_hover.track(Some(start..start + 3), Point::new(10.0, 10.0), true);
+    o.wb.tips.code.track(Some(start..start + 3), Point::new(10.0, 10.0), true);
     let started = Instant::now();
     frame(&mut o.wb, &mut o.text);
     // Waited for: the next frame is the grace's end, not at once (no frames meanwhile) —
@@ -791,11 +819,11 @@ fn a_silent_servers_card_signature_and_declaration_dont_wait_for_its_timeout() {
     let card = o.wb.hover_deadline();
     let served = o.wb.served_deadline();
     if started.elapsed() < SERVER_GRACE {
-        assert!(!o.wb.code_hover.is_shown());
+        assert!(!o.wb.tips.code.is_shown());
         assert!(card.is_none_or(|at| at > started), "{card:?}");
         assert!(served.is_some());
     }
-    o.settle("the built-in engine's card", |wb, _| wb.code_hover.is_shown());
+    o.settle("the built-in engine's card", |wb, _| wb.tips.code.is_shown());
     // The server's card still awaited: the built-in engine's didn't wait for its timeout
     // (told by the question, not by the clock: a loaded machine's frames are slow).
     assert!(o.wb.data.served.hover.is_some(), "{:?}", started.elapsed());
@@ -808,7 +836,7 @@ fn a_silent_servers_card_signature_and_declaration_dont_wait_for_its_timeout() {
     let started = Instant::now();
     o.type_text("add(1,");
     o.settle("the built-in engine's parameters", |wb, _| {
-        wb.param_hint.card().is_some_and(|c| c.code.contains("second"))
+        wb.cards.param_hint.card().is_some_and(|c| c.code.contains("second"))
     });
     assert!(o.wb.data.served.signature.is_some(), "{:?}", started.elapsed());
     // The declaration.
@@ -837,11 +865,11 @@ fn php_suggestions_are_the_union_of_the_servers_and_the_built_in_engines() {
     o.cursor_at_end();
     o.type_text("array_ma");
     o.settle("both lists", |wb, _| {
-        let items = wb.completion.items();
+        let items = wb.completion.popup.items();
         items.iter().any(|i| i.label == "array_mangle")
             && items.iter().any(|i| i.label == "array_map")
     });
-    let labels: Vec<_> = o.wb.completion.items().iter().map(|i| i.label.clone()).collect();
+    let labels: Vec<_> = o.wb.completion.popup.items().iter().map(|i| i.label.clone()).collect();
     let at = |l: &str| labels.iter().position(|x| x == l).unwrap();
     assert!(at("array_mangle") < at("array_map"), "{labels:?}");
     assert!(o.seen.lock().unwrap().count("textDocument/completion") >= 1);
@@ -1053,8 +1081,8 @@ fn find_usages_the_server_cant_give_are_the_built_in_engines() {
 
 /// The rows of the navigation list open now (`None`: none open).
 fn navigation_rows(wb: &Workbench) -> Option<usize> {
-    match &wb.choice_purpose {
-        ChoicePurpose::Navigate(rows) if wb.choice_menu.is_open() => Some(rows.len()),
+    match &wb.menus.purpose {
+        ChoicePurpose::Navigate(rows) if wb.menus.choice.is_open() => Some(rows.len()),
         _ => None,
     }
 }
@@ -1069,7 +1097,7 @@ fn implementations_types_and_hierarchies_come_from_the_server_first() {
     o.wb.edit(&mut o.text, |doc| commands::click(doc, (10, false, false)));
     assert!(o.wb.go_to_related(&mut o.text, Related::Implementations));
     o.settle("the server's implementations", |wb, _| navigation_rows(wb) == Some(2));
-    o.wb.choice_menu.close();
+    o.wb.menus.choice.close();
     assert!(o.wb.go_to_related(&mut o.text, Related::TypeDefinition));
     let last = source.rfind("add").unwrap();
     o.settle("its type jumped to", |wb, _| {
@@ -1127,13 +1155,13 @@ fn the_servers_code_actions_are_listed_and_applied() {
     let mut o = opened("served-actions", &[("a.ts", source)], "a.ts", Behaviour::default());
     o.ready();
     o.wb.edit(&mut o.text, |doc| commands::click(doc, (5, false, false)));
-    o.wb.focus = Focus::Editor;
+    o.wb.focus.owner = Focus::Editor;
     assert!(o.wb.show_context_actions(&mut o.text));
     o.settle("the list with the server's actions", |wb, _| {
-        matches!(&wb.choice_purpose, ChoicePurpose::Actions(rows)
+        matches!(&wb.menus.purpose, ChoicePurpose::Actions(rows)
             if rows.iter().filter(|r| matches!(r, code::context_actions::ContextAction::Served(_))).count() == 2)
     });
-    let ChoicePurpose::Actions(rows) = &o.wb.choice_purpose else { unreachable!() };
+    let ChoicePurpose::Actions(rows) = &o.wb.menus.purpose else { unreachable!() };
     let first = rows
         .iter()
         .position(|r| matches!(r, code::context_actions::ContextAction::Served(_)))
@@ -1188,8 +1216,8 @@ fn the_status_bar_names_the_engine_and_lists_the_others() {
     let tab = &o.wb.tabs[o.wb.active];
     assert_eq!(o.wb.engine_label(tab).as_deref(), Some("fake"));
     assert_eq!(o.wb.run_command(workbench_model::CHOOSE_ENGINE), Some(true));
-    assert!(o.wb.choice_menu.is_open());
-    assert!(matches!(o.wb.choice_purpose, ChoicePurpose::Contributed(_)));
+    assert!(o.wb.menus.choice.is_open());
+    assert!(matches!(o.wb.menus.purpose, ChoicePurpose::Contributed(_)));
 }
 
 // ─── The Structure panel from the server's declarations (plan 46d) ───

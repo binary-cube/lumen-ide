@@ -101,36 +101,8 @@ pub(super) fn tree_node(words: &str) -> ProfileNode {
     let object =
         |name: &str| (!name.starts_with('<')).then(|| ObjectRef::new(ObjectKind::Table, name));
     let lower = words.to_ascii_lowercase();
-    let scans: [(&str, OpKind); 12] = [
-        ("Table scan on ", OpKind::SeqScan),
-        ("Covering index skip scan on ", OpKind::IndexOnlyScan),
-        ("Index skip scan on ", OpKind::IndexScan),
-        ("Covering index range scan on ", OpKind::IndexOnlyScan),
-        ("Index range scan on ", OpKind::IndexScan),
-        ("Covering index scan on ", OpKind::IndexOnlyScan),
-        ("Index scan on ", OpKind::IndexScan),
-        ("Single-row covering index lookup on ", OpKind::IndexOnlyScan),
-        ("Single-row index lookup on ", OpKind::IndexScan),
-        ("Covering index lookup on ", OpKind::IndexOnlyScan),
-        ("Index lookup on ", OpKind::IndexScan),
-        ("Full-text index search on ", OpKind::IndexScan),
-    ];
-    for (prefix, op) in scans {
-        if let Some((name, index, rest)) = on_using(words, prefix) {
-            node.op = op;
-            node.object = object(&name);
-            node.index = index;
-            let rest = rest.trim();
-            if rest.contains("(reverse)") {
-                node.scan_direction = Some(ScanDirection::Backward);
-            }
-            let cond = rest.strip_prefix("over ").unwrap_or(rest).trim();
-            let cond = cond.trim_end_matches("(reverse)").trim();
-            if !cond.is_empty() {
-                node.conditions.push(Condition::new(CondKind::IndexCond, cond));
-            }
-            return node;
-        }
+    if let Some(scanned) = scan_node(words, &object) {
+        return scanned;
     }
     let after = |prefix: &str| words.strip_prefix(prefix).map(str::trim);
     if let Some(cond) = after("Filter:") {
@@ -202,6 +174,44 @@ pub(super) fn tree_node(words: &str) -> ProfileNode {
         node.op = OpKind::Other;
     }
     node
+}
+
+/// A scan's or a lookup's line (`Index range scan on t using i over …`): its kind, its table
+/// (`object`: none for the server's own), its index, its direction, its condition. `None`:
+/// not one.
+fn scan_node(words: &str, object: &dyn Fn(&str) -> Option<ObjectRef>) -> Option<ProfileNode> {
+    let scans: [(&str, OpKind); 12] = [
+        ("Table scan on ", OpKind::SeqScan),
+        ("Covering index skip scan on ", OpKind::IndexOnlyScan),
+        ("Index skip scan on ", OpKind::IndexScan),
+        ("Covering index range scan on ", OpKind::IndexOnlyScan),
+        ("Index range scan on ", OpKind::IndexScan),
+        ("Covering index scan on ", OpKind::IndexOnlyScan),
+        ("Index scan on ", OpKind::IndexScan),
+        ("Single-row covering index lookup on ", OpKind::IndexOnlyScan),
+        ("Single-row index lookup on ", OpKind::IndexScan),
+        ("Covering index lookup on ", OpKind::IndexOnlyScan),
+        ("Index lookup on ", OpKind::IndexScan),
+        ("Full-text index search on ", OpKind::IndexScan),
+    ];
+    for (prefix, op) in scans {
+        if let Some((name, index, rest)) = on_using(words, prefix) {
+            let mut node = ProfileNode::new(op, words);
+            node.object = object(&name);
+            node.index = index;
+            let rest = rest.trim();
+            if rest.contains("(reverse)") {
+                node.scan_direction = Some(ScanDirection::Backward);
+            }
+            let cond = rest.strip_prefix("over ").unwrap_or(rest).trim();
+            let cond = cond.trim_end_matches("(reverse)").trim();
+            if !cond.is_empty() {
+                node.conditions.push(Condition::new(CondKind::IndexCond, cond));
+            }
+            return Some(node);
+        }
+    }
+    None
 }
 
 pub(super) fn join_of(lower: &str) -> JoinKind {

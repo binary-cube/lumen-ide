@@ -17,43 +17,25 @@ impl Viewer for DataView {
     }
 
     fn set_data(&mut self, data: &dyn std::any::Any) {
-        if let Some(restored) = data.downcast_ref::<Restored>() {
-            self.project = restored.id;
-        } else if let Some(workbench_model::LoadedData(loaded)) = data.downcast_ref() {
-            self.offered_panes = ui_components::result_pane::by_id(loaded.all());
-            self.drivers = database::Drivers::of(loaded);
-            self.value_editors = ui_components::data_grid::ValueEditors::of(loaded);
-            if let Some(grid) = &mut self.grid {
-                grid.set_value_editors(self.value_editors.clone());
-            }
-        } else if let Some(sizes) = data.downcast_ref::<workbench_model::LayoutSizes>() {
-            // As wide as it was last dragged in the project.
-            if let Some(width) = sizes.get(LIST_SIZE) {
-                self.list_width = width.clamp(LIST_MIN, LIST_MAX);
-            }
-            self.sizes = Some(sizes.clone());
-        } else if let Some(asked) = data.downcast_ref::<FileTable>() {
-            self.show_asked(asked);
-        } else if let Some(asked) = data.downcast_ref::<OpenSource>() {
-            // Another source than the one shown (a tab of the same name): started again.
-            if self.source_id().is_some_and(|id| id != asked.source) {
-                self.keep_layout();
-                self.data.send(TableMessage::Close);
-                self.data.drain();
-                self.grid = None;
-                self.selected = None;
-            }
-            self.project = Some(asked.project);
-            self.source = Some((asked.source, asked.name.clone()));
-            if let Some(table) = &asked.table {
-                self.show_table(table.clone());
-            }
-            if asked.structure {
-                self.tab = Tab::Structure;
-                self.point_at(asked.column.clone());
-            }
-            self.filter_to(asked.filter.clone());
-        }
+        ui_components::Given::of(data)
+            .on(|restored: &Restored| self.project = restored.id)
+            .on(|workbench_model::LoadedData(loaded): &workbench_model::LoadedData| {
+                self.offered_panes = ui_components::result_pane::by_id(loaded.all());
+                self.drivers = database::Drivers::of(loaded);
+                self.value_editors = ui_components::data_grid::ValueEditors::of(loaded);
+                if let Some(grid) = &mut self.grid {
+                    grid.set_value_editors(self.value_editors.clone());
+                }
+            })
+            .on(|sizes: &workbench_model::LayoutSizes| {
+                // As wide as it was last dragged in the project.
+                if let Some(width) = sizes.get(LIST_SIZE) {
+                    self.list_width = width.clamp(LIST_MIN, LIST_MAX);
+                }
+                self.sizes = Some(sizes.clone());
+            })
+            .on(|asked: &FileTable| self.show_asked(asked))
+            .on(|asked: &OpenSource| self.open_source(asked));
     }
 
     fn paint(&mut self, mut ctx: ViewerPaint<'_>) {
@@ -279,51 +261,13 @@ impl Viewer for DataView {
             // A snapshot: where a toolbar's button is (its middle), to rest the mouse on it.
             #[cfg(feature = "snapshot")]
             id if id.starts_with("snapshot-point:") => {
-                let tool = match &id["snapshot-point:".len()..] {
-                    "delete" => Tool::Delete,
-                    "refresh" => Tool::Refresh,
-                    _ => Tool::More,
-                };
-                let area = self
-                    .grid
-                    .as_ref()
-                    .and_then(|g| g.tool_area(tool).or_else(|| g.tool_area(Tool::More)));
-                *SNAPSHOT_POINT.locked() = area.map(|r| {
-                    Point::new(r.min_x() + r.size.width / 2.0, r.min_y() + r.size.height / 2.0)
-                });
-                area.is_some()
+                self.snapshot_point(&id["snapshot-point:".len()..])
             }
             "export-cancel" => self.export.as_ref().is_some_and(|e| {
                 e.cancel();
                 true
             }),
-            id if id.starts_with("picked-save:") && self.pane_saving => {
-                self.pane_saving = false;
-                if matches!(
-                    self.action,
-                    Some(ViewerAction::Request(AppRequest::PickSavePath { .. }))
-                ) {
-                    self.action = None;
-                }
-                self.panes.as_mut().is_some_and(|panes| panes.host.command(id))
-            }
-            id if id.starts_with("picked-save:") => match self.export_format.take() {
-                Some(chosen) => {
-                    // Chosen (a snapshot gives it directly): the dialog isn't asked again.
-                    if matches!(
-                        self.action,
-                        Some(ViewerAction::Request(AppRequest::PickSavePath { .. }))
-                    ) {
-                        self.action = None;
-                    }
-                    let path = PathBuf::from(&id["picked-save:".len()..]);
-                    let format =
-                        crate::export::format_of(&path, self.project, &chosen).unwrap_or(chosen);
-                    self.start_export(format, crate::export::Target::File(path));
-                    true
-                }
-                None => false,
-            },
+            id if id.starts_with("picked-save:") => self.picked_save(id),
             "data" => {
                 self.tab = Tab::Data;
                 true
@@ -332,16 +276,7 @@ impl Viewer for DataView {
                 self.tab = Tab::Structure;
                 true
             }
-            id if id.starts_with("table:") => {
-                let name = &id["table:".len()..];
-                match self.data.model().tables.get().iter().position(|t| t.table.name == name) {
-                    Some(i) => {
-                        self.select(i);
-                        true
-                    }
-                    None => false,
-                }
-            }
+            id if id.starts_with("table:") => self.show_named(&id["table:".len()..]),
             id if id.starts_with(MENU_PREFIX) || id == "transpose" => {
                 self.grid.as_mut().is_some_and(|g| g.command(id))
             }
@@ -451,5 +386,62 @@ impl DataView {
     fn part(&self, i: usize) -> Option<&dyn Control> {
         let grid = self.grid.as_ref().filter(|_| i == GRID && self.tab == Tab::Data)?;
         Some(grid as &dyn Control)
+    }
+}
+
+impl DataView {
+    /// A snapshot: where a toolbar's button is (its middle), to rest the mouse on it.
+    #[cfg(feature = "snapshot")]
+    fn snapshot_point(&mut self, at: &str) -> bool {
+        let tool = match at {
+            "delete" => Tool::Delete,
+            "refresh" => Tool::Refresh,
+            _ => Tool::More,
+        };
+        let area =
+            self.grid.as_ref().and_then(|g| g.tool_area(tool).or_else(|| g.tool_area(Tool::More)));
+        *SNAPSHOT_POINT.locked() = area
+            .map(|r| Point::new(r.min_x() + r.size.width / 2.0, r.min_y() + r.size.height / 2.0));
+        area.is_some()
+    }
+
+    /// The path chosen to save to: a pane's export's, or the table's export (its format by
+    /// the path's extension, else as chosen).
+    fn picked_save(&mut self, id: &str) -> bool {
+        if self.pane_saving {
+            self.pane_saving = false;
+            if matches!(self.action, Some(ViewerAction::Request(AppRequest::PickSavePath { .. }))) {
+                self.action = None;
+            }
+            return self.panes.as_mut().is_some_and(|panes| panes.host.command(id));
+        }
+        match self.export_format.take() {
+            Some(chosen) => {
+                // Chosen (a snapshot gives it directly): the dialog isn't asked again.
+                if matches!(
+                    self.action,
+                    Some(ViewerAction::Request(AppRequest::PickSavePath { .. }))
+                ) {
+                    self.action = None;
+                }
+                let path = PathBuf::from(&id["picked-save:".len()..]);
+                let format =
+                    crate::export::format_of(&path, self.project, &chosen).unwrap_or(chosen);
+                self.start_export(format, crate::export::Target::File(path));
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// The table `name` shown. `false`: there's none of that name.
+    fn show_named(&mut self, name: &str) -> bool {
+        match self.data.model().tables.get().iter().position(|t| t.table.name == name) {
+            Some(i) => {
+                self.select(i);
+                true
+            }
+            None => false,
+        }
     }
 }

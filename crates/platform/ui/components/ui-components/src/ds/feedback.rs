@@ -1,6 +1,7 @@
 //! Feedback: the keys' footer, the loader, the progress bar, the empty state, the tooltip.
 
 use super::*;
+use crate::ds::type_scale;
 
 /// A dialog footer: subtle background, top separator, keys on the left. Returns
 /// [`footer`] at the bottom of a card with rounded corners (a view in the editor's card):
@@ -10,19 +11,19 @@ pub fn footer_in_card(
     (rect, radius): (Rect, f32),
     hints: &[KeyHint<'_>],
 ) {
-    let ScenePen { scene, text, ds: ctx, .. } = pen.lend();
+    let ctx = pen.ds;
     let r = ctx.px(radius).min(rect.size.height);
     let fill = ctx.fade(ctx.palette.text.with_alpha(super::BAND_TINT));
     // Square above the corners, rounded below them (no overlap: the fill is translucent).
-    let layer = scene.push_layer(Some(rect));
+    let layer = pen.scene.push_layer(Some(rect));
     let top = Rect::new((rect.min_x(), rect.min_y()), (rect.size.width, rect.size.height - r));
     layer.quad(Quad::filled(top, fill));
     let bottom = Rect::new((rect.min_x(), rect.max_y() - r), (rect.size.width, r));
-    let layer = scene.push_layer(Some(bottom));
+    let layer = pen.scene.push_layer(Some(bottom));
     let round = Rect::new((rect.min_x(), rect.max_y() - 2.0 * r), (rect.size.width, 2.0 * r));
     layer.quad(Quad::filled(round, fill).rounded(r));
-    let layer = scene.push_layer(Some(rect));
-    divider((layer, ctx), (rect.min_x(), rect.max_x()), rect.min_y());
+    let layer = pen.scene.push_layer(Some(rect));
+    Divider::across((rect.min_x(), rect.max_x()), rect.min_y()).paint((layer, ctx));
     // No actions on its right: the keys may take the whole width, the last ones left out
     // when it's narrow.
     let pad = ctx.px(space::LG + 2.0);
@@ -31,20 +32,20 @@ pub fn footer_in_card(
         ((rect.size.width - 2.0 * pad).max(0.0), rect.size.height - ctx.line()),
     );
     let style = ctx.palette.key_hints(ctx.scale);
-    let hints = ui_kit::fitting_key_hints((text, hints), (&style, row.size.width));
-    paint_key_hints((layer, text), (hints, row, &style));
+    let hints = ui_kit::fitting_key_hints((pen.text, hints), (&style, row.size.width));
+    paint_key_hints((layer, pen.text), (hints, row, &style));
 }
 
 /// the free right edge (for actions).
 pub fn footer(pen: &mut Pen<'_, '_>, rect: Rect, hints: &[KeyHint<'_>]) -> f32 {
-    let Pen { layer, text, ds: ctx, .. } = pen.lend();
-    layer.quad(Quad::filled(rect, ctx.fade(ctx.palette.text.with_alpha(super::BAND_TINT))));
-    divider((layer, ctx), (rect.min_x(), rect.max_x()), rect.min_y());
+    let ctx = pen.ds;
+    pen.layer.quad(Quad::filled(rect, ctx.fade(ctx.palette.text.with_alpha(super::BAND_TINT))));
+    Divider::across((rect.min_x(), rect.max_x()), rect.min_y()).paint((pen.layer, ctx));
     let row = Rect::new(
         (rect.min_x() + ctx.px(space::LG + 2.0), rect.min_y() + ctx.line()),
         (rect.size.width / 2.0, rect.size.height - ctx.line()),
     );
-    paint_key_hints((layer, text), (hints, row, &ctx.palette.key_hints(ctx.scale)));
+    paint_key_hints((pen.layer, pen.text), (hints, row, &ctx.palette.key_hints(ctx.scale)));
     rect.max_x() - ctx.px(space::LG + 2.0)
 }
 
@@ -106,7 +107,7 @@ pub fn footer_buttons(
     (right, mid): (f32, f32),
     buttons: &[FooterButton<'_>],
 ) -> (Vec<Rect>, f32) {
-    let Pen { layer, text, icons, ds: ctx } = pen.lend();
+    let ctx = pen.ds;
     let px = |v: f32| ctx.px(v);
     let h = px(34.0);
     let font = button_font(ctx);
@@ -116,37 +117,22 @@ pub fn footer_buttons(
         // A group of its own: a short line between it and those on its right.
         if b.separated && !areas.is_empty() {
             let x = (left - px(6.0)).round();
-            super::divider_vertical(
-                (layer, ctx),
-                x,
-                ((mid - px(11.0)).round(), (mid + px(11.0)).round()),
-            );
+            super::Divider::down(x, ((mid - px(11.0)).round(), (mid + px(11.0)).round()))
+                .paint((pen.layer, ctx));
             left = x - px(14.0);
         }
         let rect = if b.danger && !b.main {
-            let w = super::primary_width(text, ctx, &[b.label]);
+            let w = super::primary_width(pen.text, ctx, &[b.label]);
             let rect = Rect::new((left - w, (mid - h / 2.0).round()), (w, h));
-            super::danger_button(
-                &mut Pen { layer, text, icons, ds: ctx },
-                (rect, b.label),
-                (b.enabled, b.hovered),
-            );
+            super::danger_button(pen, (rect, b.label), (b.enabled, b.hovered));
             rect
         } else if b.main && b.keyless {
-            let w = super::primary_width(text, ctx, &[b.label]);
+            let w = super::primary_width(pen.text, ctx, &[b.label]);
             let rect = Rect::new((left - w, (mid - h / 2.0).round()), (w, h));
             if b.danger {
-                super::danger_button(
-                    &mut Pen { layer, text, icons, ds: ctx },
-                    (rect, b.label),
-                    (b.enabled, b.hovered),
-                );
+                super::danger_button(pen, (rect, b.label), (b.enabled, b.hovered));
             } else {
-                super::primary_button(
-                    &mut Pen { layer, text, icons, ds: ctx },
-                    (rect, b.label),
-                    (b.enabled, b.hovered),
-                );
+                super::primary_button(pen, (rect, b.label), (b.enabled, b.hovered));
             }
             rect
         } else if b.main {
@@ -159,19 +145,15 @@ pub fn footer_buttons(
                 hovered: b.hovered,
                 danger: b.danger,
             };
-            primary_button_with_key(&mut Pen { layer, text, icons, ds: ctx }, spec)
+            primary_button_with_key(pen, spec)
         } else {
-            let w = (text.shape_line(b.label, &font).width + px(FOOTER_LABEL_ROOM)).round();
+            let w = (pen.text.shape_line(b.label, &font).width + px(FOOTER_LABEL_ROOM)).round();
             let rect = Rect::new((left - w, (mid - h / 2.0).round()), (w, h));
-            super::secondary_button(
-                &mut Pen { layer, text, icons, ds: ctx },
-                (rect, b.label),
-                (b.enabled, b.hovered),
-            );
+            super::secondary_button(pen, (rect, b.label), (b.enabled, b.hovered));
             rect
         };
         if b.focused {
-            super::focus_ring((layer, ctx), rect, px(radius::MD));
+            super::focus_ring((pen.layer, ctx), rect, px(radius::MD));
         }
         areas.push(rect);
         left = rect.min_x() - px(if b.main { 10.0 } else { 8.0 });
@@ -231,47 +213,48 @@ impl<'a> Loader<'a> {
     pub fn width(&self, text: &mut TextSystem, ctx: &Ctx<'_>) -> f32 {
         let spinner = if self.spinner { ctx.px(self.size) } else { 0.0 };
         let gap = if self.spinner && self.text.is_some() { ctx.px(8.0) } else { 0.0 };
-        let label = self.text.map_or(0.0, |t| text.shape_line(t, &ctx.ui_font(-0.5)).width);
+        let label =
+            self.text.map_or(0.0, |t| text.shape_line(t, &ctx.ui_font(type_scale::FIELD)).width);
         spinner + gap + label
     }
 }
 
 /// A loading indicator from `x`, vertically centered on `mid`. Returns its area.
 pub fn loader(pen: &mut Pen<'_, '_>, (x, mid): (f32, f32), loader: &Loader<'_>) -> Rect {
-    let Pen { layer, text, icons, ds: ctx } = pen.lend();
+    let ctx = pen.ds;
     let size = ctx.px(loader.size);
     // To a screen reader: something under way (a progress without a known end), named by
     // what it says; its text, painted under it, isn't read again. Its width is measured
     // only while a tree is made.
-    let width = if ui_kit::access::recording() { loader.width(text, ctx) } else { size };
+    let width = if ui_kit::access::recording() { loader.width(pen.text, ctx) } else { size };
     ui_kit::access::group(
         || {
             use ui_kit::access::{Described, Role};
             let at = Rect::new((x, mid - size / 2.0), (width, size));
             Described::new(Role::ProgressBar, loader.text.unwrap_or_default(), at)
         },
-        || loader_parts(&mut Pen { layer, text, icons, ds: ctx }, (x, mid), loader),
+        || loader_parts(pen, (x, mid), loader),
     )
 }
 
 /// A [`loader`]'s spinner and text, painted: their area.
 fn loader_parts(pen: &mut Pen<'_, '_>, (x, mid): (f32, f32), loader: &Loader<'_>) -> Rect {
-    let Pen { layer, text, ds: ctx, .. } = pen.lend();
+    let ctx = pen.ds;
     let size = ctx.px(loader.size);
     let mut right = x;
     if loader.spinner {
-        loader_spinner((layer, ctx), (x, mid), loader);
+        loader_spinner((pen.layer, ctx), (x, mid), loader);
         right += size;
     }
     if let Some(label) = loader.text {
         if loader.spinner {
             right += ctx.px(8.0);
         }
-        let font = ctx.ui_font(-0.5);
-        let shaped = text.shape_line(label, &font);
+        let font = ctx.ui_font(type_scale::FIELD);
+        let shaped = pen.text.shape_line(label, &font);
         let color = loader.text_color.unwrap_or(ctx.palette.text_muted);
         draw_text(
-            layer,
+            pen.layer,
             (
                 &shaped,
                 (right.round(), optical_baseline(mid - size / 2.0, size, &font)),
@@ -338,8 +321,8 @@ struct EmptyBlock {
 impl EmptyBlock {
     fn measure(text: &mut TextSystem, ctx: &Ctx<'_>, detail: bool) -> Self {
         Self {
-            title: BlockLine::measure(text, ctx.ui_font(0.5)),
-            detail: detail.then(|| BlockLine::measure(text, ctx.ui_font(-1.0))),
+            title: BlockLine::measure(text, ctx.ui_font(type_scale::HEADING_XS)),
+            detail: detail.then(|| BlockLine::measure(text, ctx.ui_font(type_scale::SECONDARY))),
             gap: ctx.px(EMPTY_DETAIL_GAP),
         }
     }
@@ -356,25 +339,25 @@ impl EmptyBlock {
         (rect, top): (Rect, f32),
         (title, detail): (&str, Option<&str>),
     ) {
-        let Pen { layer, text, ds: ctx, .. } = pen.lend();
+        let ctx = pen.ds;
         let pad = ctx.px(16.0);
         let max_w = (rect.size.width - 2.0 * pad).max(0.0);
         let edges = (rect.min_x() + pad, rect.max_x() - pad);
-        let title = super::ellipsize(text, (title, &self.title.font), max_w);
-        let shaped = text.shape_line(&title, &self.title.font);
+        let title = super::ellipsize(pen.text, (title, &self.title.font), max_w);
+        let shaped = pen.text.shape_line(&title, &self.title.font);
         let x = (rect.min_x() + (rect.size.width - shaped.width) / 2.0).round();
         draw_text_within(
-            layer,
+            pen.layer,
             (&shaped, (x, (top + self.title.ascent).round())),
             (ctx.fade(ctx.palette.text_muted), edges),
         );
         let (Some(detail), Some(line)) = (detail, &self.detail) else { return };
-        let detail = super::ellipsize(text, (detail, &line.font), max_w);
-        let shaped = text.shape_line(&detail, &line.font);
+        let detail = super::ellipsize(pen.text, (detail, &line.font), max_w);
+        let shaped = pen.text.shape_line(&detail, &line.font);
         let y = top + self.title.height + self.gap + line.ascent;
         let x = (rect.min_x() + (rect.size.width - shaped.width) / 2.0).round();
         draw_text_within(
-            layer,
+            pen.layer,
             (&shaped, (x, y.round())),
             (ctx.fade(ctx.palette.text_muted.with_alpha(0.75)), edges),
         );
@@ -383,10 +366,10 @@ impl EmptyBlock {
 
 /// An empty state: a title (and optionally an explanation), centered in `rect`.
 pub fn empty_state(pen: &mut Pen<'_, '_>, rect: Rect, (title, detail): (&str, Option<&str>)) {
-    let Pen { layer, text, icons, ds: ctx } = pen.lend();
-    let block = EmptyBlock::measure(text, ctx, detail.is_some());
+    let ctx = pen.ds;
+    let block = EmptyBlock::measure(pen.text, ctx, detail.is_some());
     let top = rect.min_y() + (rect.size.height - block.height()) / 2.0;
-    block.draw(&mut Pen { layer, text, icons, ds: ctx }, (rect, top), (title, detail));
+    block.draw(pen, (rect, top), (title, detail));
 }
 
 /// The spinner of a [`loading_state`]: its diameter (logical pixels).
@@ -398,10 +381,10 @@ const LOADING_GAP: f32 = 14.0;
 /// title (and optionally an explanation), centered in `rect`. While it's shown its spinner
 /// asks for frames at a loader's pace itself.
 pub fn loading_state(pen: &mut Pen<'_, '_>, rect: Rect, (title, detail): (&str, Option<&str>)) {
-    let Pen { layer, text, icons, ds: ctx } = pen.lend();
+    let ctx = pen.ds;
     let size = ctx.px(LOADING_SPINNER);
     let gap = ctx.px(LOADING_GAP);
-    let block = EmptyBlock::measure(text, ctx, detail.is_some());
+    let block = EmptyBlock::measure(pen.text, ctx, detail.is_some());
     // The title block moved down by half the spinner's room: the whole stays centered.
     let top = rect.min_y() + (size + gap + rect.size.height - block.height()) / 2.0;
     let spinner = Loader { size: LOADING_SPINNER, ..Loader::default() };
@@ -412,8 +395,8 @@ pub fn loading_state(pen: &mut Pen<'_, '_>, rect: Rect, (title, detail): (&str, 
     ui_kit::access::group(
         || ui_kit::access::Described::new(ui_kit::access::Role::ProgressBar, title, rect),
         || {
-            loader_spinner((layer, ctx), (x, mid), &spinner);
-            block.draw(&mut Pen { layer, text, icons, ds: ctx }, (rect, top), (title, detail));
+            loader_spinner((pen.layer, ctx), (x, mid), &spinner);
+            block.draw(pen, (rect, top), (title, detail));
         },
     );
 }
@@ -489,15 +472,15 @@ const CURSOR_CLEAR: f32 = 3.0;
 /// shows them one under the other, the pill as wide as the widest and as tall as all of
 /// them; a line too wide wraps. Returns the pill's rect.
 pub fn tooltip(pen: &mut Pen<'_, '_>, spec: &TooltipSpec<'_>) -> TooltipShape {
-    let Pen { layer, text, ds: ctx, .. } = pen.lend();
+    let ctx = pen.ds;
     let TooltipSpec { anchor, label, shortcut, bounds, pointer } = *spec;
-    let font = ctx.ui_font(-1.0);
-    let key_font = ctx.ui_font(-2.5);
-    let key = shortcut.map(|k| text.shape_line(k, &key_font));
+    let font = ctx.ui_font(type_scale::SECONDARY);
+    let key_font = ctx.ui_font(type_scale::COUNT);
+    let key = shortcut.map(|k| pen.text.shape_line(k, &key_font));
     let (pad, row_h, line_h) = (ctx.px(10.0), ctx.px(28.0), ctx.px(18.0));
     let key_w = key.as_ref().map_or(0.0, |k| k.width + ctx.px(10.0) + ctx.px(8.0));
     let room = (bounds.size.width - 2.0 * pad - key_w - ctx.px(8.0)).max(ctx.px(80.0));
-    let lines = tooltip_lines(text, (&font, label), ctx.px(TOOLTIP_MAX_W).min(room));
+    let lines = tooltip_lines(pen.text, (&font, label), ctx.px(TOOLTIP_MAX_W).min(room));
     let text_w = lines.iter().map(|l| l.width).fold(0.0_f32, f32::max);
     let h = row_h + line_h * lines.len().saturating_sub(1) as f32;
     let w = (text_w + key_w + 2.0 * pad).round();
@@ -521,7 +504,7 @@ pub fn tooltip(pen: &mut Pen<'_, '_>, spec: &TooltipSpec<'_>) -> TooltipShape {
         (bounds.max_x() - w - ctx.px(4.0)).max(bounds.min_x()),
     );
     let rect = Rect::new((x.round(), y.round()), (w, h));
-    surface((layer, ctx), rect, (Elevation::Low, TOOLTIP_RADIUS));
+    surface((pen.layer, ctx), rect, (Elevation::Low, TOOLTIP_RADIUS));
     // The arrow, centered on the element (the shared notch: one shape with the pill).
     let arrow = ctx.px(TOOLTIP_ARROW).floor();
     let mut ax = anchor.min_x() + anchor.size.width / 2.0;
@@ -544,11 +527,11 @@ pub fn tooltip(pen: &mut Pen<'_, '_>, spec: &TooltipSpec<'_>) -> TooltipShape {
     let inset = ctx.px(TOOLTIP_RADIUS) + arrow + ctx.line();
     let ax =
         ax.clamp(rect.min_x() + inset, (rect.max_x() - inset).max(rect.min_x() + inset)).round();
-    super::notch((layer, ctx), rect, (below, ax, TOOLTIP_ARROW));
+    super::notch((pen.layer, ctx), rect, (below, ax, TOOLTIP_ARROW));
     let first = optical_baseline(rect.min_y(), row_h, &font);
     for (i, line) in lines.iter().enumerate() {
         let baseline = (first + line_h * i as f32).round();
-        draw_text(layer, (line, (rect.min_x() + pad, baseline), ctx.fade(ctx.palette.text)));
+        draw_text(pen.layer, (line, (rect.min_x() + pad, baseline), ctx.fade(ctx.palette.text)));
     }
     if let Some(key) = key {
         let kh = ctx.px(18.0);
@@ -559,7 +542,7 @@ pub fn tooltip(pen: &mut Pen<'_, '_>, spec: &TooltipSpec<'_>) -> TooltipShape {
         let back = ctx.palette.text.with_alpha(KEY_BACK);
         let look = inline_key_look(ctx, back, ctx.palette.text_muted);
         let at = (kr.min_x() + ctx.px(5.0), optical_baseline(kr.min_y(), kh, &key_font));
-        ui_kit::paint_keycap(layer, (kr, &key), (at, &look));
+        ui_kit::paint_keycap(pen.layer, (kr, &key), (at, &look));
     }
     // The arrow's box: between the pill and the element, where it was drawn.
     let (top, bottom) =

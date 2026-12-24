@@ -28,6 +28,10 @@ const ICON_SVG: &str = concat!(
     r##""/></g></svg>"##
 );
 
+/// The disk the module writes Claude Code's files through: its port, answered by the local
+/// system.
+pub(crate) const OUTSIDE: &dyn agent_claude_domain::Outside = &agent_claude_infra::Local;
+
 static MANIFEST: ModuleManifest = ModuleManifest {
     id: ModuleId::new_static("agents.claude"),
     name: "Claude Code",
@@ -153,9 +157,12 @@ impl AgentProvider for Claude {
     }
 
     /// The `custom-title` record its `/rename` writes, added to the session's file.
-    fn rename_session(&self, folder: &Path, id: &str, title: &str) -> Result<(), String> {
-        let config = self.config.clone().or_else(files::config_dir).ok_or("no Claude Code")?;
-        files::rename((&config.join("projects"), folder), (id, title))
+    fn rename_session(&self, folder: &Path, id: &str, title: &str) -> Result<(), kernel::Failure> {
+        let Some(config) = self.config.clone().or_else(files::config_dir) else {
+            return Err(kernel::Failure::new(kernel::FailureKind::Missing).detail("no Claude Code"));
+        };
+        files::rename((&config.join("projects"), folder), files::Named { id, title })
+            .map_err(|why| kernel::Failure::new(kernel::FailureKind::Invalid).detail(why))
     }
 
     /// `claude mcp add-json` of the editor's server for every project (`--scope user`), named

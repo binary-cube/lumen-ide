@@ -31,7 +31,7 @@ impl OverlaySlot for StatusPopoverSlot {
     }
 
     fn is_open(&self, wb: &Workbench) -> bool {
-        wb.status_popover.is_open()
+        wb.status_area.popover.is_open()
     }
 
     fn covers_home(&self, _wb: &Workbench) -> bool {
@@ -43,23 +43,23 @@ impl OverlaySlot for StatusPopoverSlot {
     }
 
     fn holds(&self, wb: &Workbench, p: Point) -> bool {
-        wb.status_popover.contains(p)
+        wb.status_area.popover.contains(p)
     }
 
     fn area(&self, wb: &Workbench) -> Option<Rect> {
-        wb.status_popover.bounds()
+        wb.status_area.popover.bounds()
     }
 
     /// A row with a command runs it (an unpinned window closes); the pin pins or unpins.
     fn click(&self, wb: &mut Workbench, _: &mut TextSystem, (p, _): (Point, u32)) -> MouseResult {
-        match wb.status_popover.hit(p) {
+        match wb.status_area.popover.hit(p) {
             Some(PopoverHit::Run(command)) => {
-                wb.status_popover.close();
+                wb.status_area.popover.close();
                 MouseResult::Command(command)
             }
             // The resources pinned: they go to the editor's corner, as pills.
             Some(PopoverHit::Pin) => {
-                wb.status_popover.close();
+                wb.status_area.popover.close();
                 wb.pin_resources(true);
                 MouseResult::Redraw
             }
@@ -70,13 +70,16 @@ impl OverlaySlot for StatusPopoverSlot {
     /// The mouse anywhere: away from it, its item and the way between, an unpinned one
     /// closes.
     fn hover(&self, wb: &mut Workbench, p: Point) -> (bool, CursorIcon) {
-        if !wb.status_popover.keeps(p) {
-            wb.status_popover.close();
+        if !wb.status_area.popover.keeps(p) {
+            wb.status_area.popover.close();
             return (true, CursorIcon::Default);
         }
-        let changed = wb.status_popover.hover(p);
-        let icon =
-            if wb.status_popover.over_button() { CursorIcon::Pointer } else { CursorIcon::Default };
+        let changed = wb.status_area.popover.hover(p);
+        let icon = if wb.status_area.popover.over_button() {
+            CursorIcon::Pointer
+        } else {
+            CursorIcon::Default
+        };
         (changed, icon)
     }
 
@@ -87,13 +90,13 @@ impl OverlaySlot for StatusPopoverSlot {
     /// Its pin's: what a click does.
     fn tooltip_at(&self, wb: &Workbench, p: Point) -> Option<ui_workbench::Tip> {
         // A graph's value under the mouse (the tip follows it along the graph).
-        if let Some((graph, said)) = wb.status_popover.reading_tip(p) {
+        if let Some((graph, said)) = wb.status_area.popover.reading_tip(p) {
             return Some(ui_workbench::Tip::new(
                 Rect::new((p.x - 1.0, graph.min_y()), (2.0, graph.size.height)),
                 said,
             ));
         }
-        let at = wb.status_popover.pin_at(p)?;
+        let at = wb.status_area.popover.pin_at(p)?;
         Some(ui_workbench::Tip::new(at, tr!("status.pin")))
     }
 
@@ -112,7 +115,7 @@ impl OverlaySlot for ResourcePillsSlot {
     }
 
     fn is_open(&self, wb: &Workbench) -> bool {
-        wb.resource_pills.is_open()
+        wb.resources.pills.is_open()
     }
 
     fn covers_home(&self, _wb: &Workbench) -> bool {
@@ -124,17 +127,17 @@ impl OverlaySlot for ResourcePillsSlot {
     }
 
     fn holds(&self, wb: &Workbench, p: Point) -> bool {
-        wb.resource_pills.contains(p)
+        wb.resources.pills.contains(p)
     }
 
     fn area(&self, wb: &Workbench) -> Option<Rect> {
-        wb.resource_pills.bounds()
+        wb.resources.pills.bounds()
     }
 
     fn click(&self, wb: &mut Workbench, _: &mut TextSystem, (p, _): (Point, u32)) -> MouseResult {
-        match wb.resource_pills.hit(p) {
+        match wb.resources.pills.hit(p) {
             Some(PopoverHit::Pin) => {
-                wb.resource_pills.close();
+                wb.resources.pills.close();
                 wb.pin_resources(false);
                 MouseResult::Redraw
             }
@@ -144,9 +147,12 @@ impl OverlaySlot for ResourcePillsSlot {
 
     /// Pinned, they stay wherever the mouse goes.
     fn hover(&self, wb: &mut Workbench, p: Point) -> (bool, CursorIcon) {
-        let changed = wb.resource_pills.hover(p);
-        let icon =
-            if wb.resource_pills.over_button() { CursorIcon::Pointer } else { CursorIcon::Default };
+        let changed = wb.resources.pills.hover(p);
+        let icon = if wb.resources.pills.over_button() {
+            CursorIcon::Pointer
+        } else {
+            CursorIcon::Default
+        };
         (changed, icon)
     }
 
@@ -155,7 +161,7 @@ impl OverlaySlot for ResourcePillsSlot {
     }
 
     fn tooltip_at(&self, wb: &Workbench, p: Point) -> Option<ui_workbench::Tip> {
-        let at = wb.resource_pills.pin_at(p)?;
+        let at = wb.resources.pills.pin_at(p)?;
         Some(ui_workbench::Tip::new(at, tr!("status.unpin")))
     }
 
@@ -178,7 +184,7 @@ impl Workbench {
     /// A sign changed since the bar was drawn (told from a module's thread: the app woke).
     /// `true`: drawn again.
     pub(super) fn poll_indicators(&self) -> bool {
-        self.indicators() != self.shown_indicators
+        self.indicators() != self.status_area.indicators
     }
 
     pub(super) fn paint_status(&mut self, text: &mut TextSystem, scene: &mut Scene) {
@@ -187,15 +193,32 @@ impl Workbench {
         if let Some(tab) = self.tabs.get(self.active) {
             let file = tab.doc.path().filter(|p| !is_virtual(p)).map(|path| {
                 let name = path.file_name().map(|n| n.to_string_lossy()).unwrap_or_default();
-                let (support, icons, palette) = (&self.support, &self.icons, &self.palette);
-                self.file_icons.get(support, (icons, palette, self.theme_generation), &name)
+                let (support, icons, palette) = (&self.support, &self.look.icons, &self.palette);
+                self.look.file_icons.get(support, (icons, palette, self.theming.generation), &name)
             });
             self.push_tab_items(tab, file, (&mut left, &mut right));
         }
-        // Work going on (a paste…): a click stops it.
-        for (_, progress) in self.progress.iter().rev() {
-            let item =
-                StatusItem::named(&self.icons, progress.icon, progress.label.clone()).essential();
+        self.push_work_items(&mut right);
+        self.push_zoom_items(&mut right);
+        self.push_resource_items(&mut right);
+        // The padlock last, in the corner, quick to reach, always there (nothing moves when a
+        // file opens).
+        right.push(self.padlock_item().essential());
+        self.status_area.bar.set_still(!self.window_focused());
+        self.status_area.bar.paint(
+            &left,
+            &right,
+            Painter { text, scene, palette: &self.palette, icons: &self.look.icons },
+        );
+        self.follow_pinned_resources();
+    }
+
+    /// The right side's work going on (a paste…: a click stops it), the indexing, and before
+    /// them the modules' signs (the computer kept awake), kept to tell when they change.
+    fn push_work_items(&mut self, right: &mut Vec<StatusItem>) {
+        for (_, progress) in self.status_area.progress.iter().rev() {
+            let item = StatusItem::named(&self.look.icons, progress.icon, progress.label.clone())
+                .essential();
             let item = match progress.stop {
                 Some(stop) => item.clickable(stop.0),
                 None => item,
@@ -203,12 +226,12 @@ impl Workbench {
             right.insert(0, item);
         }
         if self.indexing() {
-            right.insert(0, StatusItem::named(&self.icons, "search", tr!("status.indexing")));
+            right.insert(0, StatusItem::named(&self.look.icons, "search", tr!("status.indexing")));
         }
         // The modules' signs (the computer kept awake): before the work going on.
         let indicators = self.indicators();
         for indicator in indicators.iter().rev() {
-            let item = StatusItem::named(&self.icons, indicator.icon, indicator.label.clone())
+            let item = StatusItem::named(&self.look.icons, indicator.icon, indicator.label.clone())
                 .with_tooltip(indicator.tooltip.clone());
             let item = match indicator.command {
                 Some(command) => item.clickable(command.0),
@@ -216,70 +239,71 @@ impl Workbench {
             };
             right.insert(0, item);
         }
-        self.shown_indicators = indicators;
-        // Zoom: − 100% + (click on the percentage: back to 100%); the first to go when the
-        // bar is narrow, the three together.
-        if !self.tabs.is_empty() {
-            use crate::commands::{ZOOM_IN, ZOOM_OUT, ZOOM_RESET, label};
-            let pct = format!("{}%", (self.zoom_level() * 100.0).round());
-            right.push(
-                StatusItem::text("−".to_owned())
-                    .clickable(ZOOM_OUT.0)
-                    .grouped()
-                    .spare()
-                    .menu_label(label(ZOOM_OUT)),
-            );
-            right.push(
-                StatusItem::text(pct.clone())
-                    .reserved("000%")
-                    .clickable(ZOOM_RESET.0)
-                    .spare()
-                    .joined()
-                    .menu_label(format!("{} · {pct}", label(ZOOM_RESET))),
-            );
-            right.push(
-                StatusItem::text("+".to_owned())
-                    .clickable(ZOOM_IN.0)
-                    .spare()
-                    .joined()
-                    .menu_label(label(ZOOM_IN)),
-            );
+        self.status_area.indicators = indicators;
+    }
+
+    /// Zoom: − 100% + (a click on the percentage: back to 100%); the first to go when the bar
+    /// is narrow, the three together. None without a tab.
+    fn push_zoom_items(&self, right: &mut Vec<StatusItem>) {
+        if self.tabs.is_empty() {
+            return;
         }
-        self.push_resource_items(&mut right);
-        // The padlock last, in the corner, quick to reach, always there (nothing moves when a
-        // file opens): open while writable, closed while locked, a click toggles it; faint and
-        // doing nothing when no tab can be locked.
+        use crate::commands::{ZOOM_IN, ZOOM_OUT, ZOOM_RESET, label};
+        let pct = format!("{}%", (self.zoom_level() * 100.0).round());
+        right.push(
+            StatusItem::text("−".to_owned())
+                .clickable(ZOOM_OUT.0)
+                .grouped()
+                .spare()
+                .menu_label(label(ZOOM_OUT)),
+        );
+        right.push(
+            StatusItem::text(pct.clone())
+                .reserved("000%")
+                .clickable(ZOOM_RESET.0)
+                .spare()
+                .joined()
+                .menu_label(format!("{} · {pct}", label(ZOOM_RESET))),
+        );
+        right.push(
+            StatusItem::text("+".to_owned())
+                .clickable(ZOOM_IN.0)
+                .spare()
+                .joined()
+                .menu_label(label(ZOOM_IN)),
+        );
+    }
+
+    /// The padlock: open while writable, closed while locked, a click toggles it; faint and
+    /// doing nothing when no tab can be locked.
+    fn padlock_item(&self) -> StatusItem {
         let toggle = crate::commands::TOGGLE_READ_ONLY;
-        let padlock = match self.active_lock() {
+        match self.active_lock() {
             Some(lock) => {
                 let (name, color) = match lock {
                     LockState::Writable => ("lock-open", self.palette.text_muted),
                     LockState::Locked => ("lock", self.palette.text),
                     LockState::ReadOnlyOnDisk => ("lock", self.palette.warning),
                 };
-                StatusItem::named(&self.icons, name, String::new())
+                StatusItem::named(&self.look.icons, name, String::new())
                     .colored(color)
                     .clickable(toggle.0)
             }
-            None => StatusItem::named(&self.icons, "lock-open", String::new())
+            None => StatusItem::named(&self.look.icons, "lock-open", String::new())
                 .colored(self.palette.text_muted.with_alpha(0.35))
                 .with_tooltip(crate::commands::label(toggle)),
-        };
-        right.push(padlock.essential());
-        self.status.set_still(!self.window_focused());
-        self.status.paint(
-            &left,
-            &right,
-            Painter { text, scene, palette: &self.palette, icons: &self.icons },
-        );
-        // The resources pinned: their pills in the editor's corner, whether the bar has room
-        // for their item or not.
-        let pills = self.resources_pinned() && self.resources.is_some();
-        if pills && !self.resource_pills.is_open() {
-            self.resource_pills.open(RESOURCES, Rect::default());
-            self.resource_pills.set_pinned(true);
-        } else if !pills && self.resource_pills.is_open() {
-            self.resource_pills.close();
+        }
+    }
+
+    /// The resources pinned: their pills in the editor's corner, whether the bar has room for
+    /// their item or not.
+    fn follow_pinned_resources(&mut self) {
+        let pills = self.resources_pinned() && self.resources.sample.is_some();
+        if pills && !self.resources.pills.is_open() {
+            self.resources.pills.open(RESOURCES, Rect::default());
+            self.resources.pills.set_pinned(true);
+        } else if !pills && self.resources.pills.is_open() {
+            self.resources.pills.close();
         }
     }
 
@@ -351,7 +375,7 @@ impl Workbench {
             );
             let item = match file_icon {
                 Some((id, color)) => StatusItem::with_icon(Some(id), details).colored(color),
-                None => StatusItem::named(&self.icons, "braces", details),
+                None => StatusItem::named(&self.look.icons, "braces", details),
             };
             right.push(
                 StatusItem { menu_icon: Some("braces"), ..item }
@@ -368,7 +392,7 @@ impl Workbench {
     pub(super) fn word_wrap_item(&self, on: bool) -> StatusItem {
         let tip = if on { tr!("status.wrap_on_detail") } else { tr!("status.wrap_off_detail") };
         // The switch colors it (the accent on, muted off).
-        StatusItem::named(&self.icons, "text-wrap", tr!("status.wrap"))
+        StatusItem::named(&self.look.icons, "text-wrap", tr!("status.wrap"))
             .switched(on)
             .clickable(crate::commands::WORD_WRAP.0)
             .with_tooltip(tip)
@@ -429,14 +453,16 @@ impl Workbench {
         if errors > 0 {
             let label = tr!("status.errors", count = errors);
             right.push(
-                StatusItem::named(&self.icons, "x", label).colored(self.palette.danger).essential(),
+                StatusItem::named(&self.look.icons, "x", label)
+                    .colored(self.palette.danger)
+                    .essential(),
             );
         }
         let warnings = tab.diagnostics.marks.iter().filter(|m| m.warning && !m.weak).count();
         if warnings > 0 {
             let label = tr!("status.warnings", count = warnings);
             right.push(
-                StatusItem::named(&self.icons, "alert", label)
+                StatusItem::named(&self.look.icons, "alert", label)
                     .colored(self.palette.warning)
                     .essential(),
             );
@@ -575,7 +601,7 @@ impl Workbench {
             selections.len(),
             doc.tab_width(),
         );
-        self.status_cursor.borrow_mut().get_or_update(key, || cursor_position(doc)).clone()
+        self.status_area.cursor.borrow_mut().get_or_update(key, || cursor_position(doc)).clone()
     }
 }
 

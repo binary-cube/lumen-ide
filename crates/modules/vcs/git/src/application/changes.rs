@@ -159,6 +159,37 @@ impl ChangeSet {
     fn ask(&mut self, write: &mut Write) {
         self.looks.update(write, |n| *n += 1);
     }
+
+    /// Paths changed on the disk: kept as the next read's candidates, or (too many) the next
+    /// read made whole.
+    fn note_changed(&mut self, paths: Vec<PathBuf>) {
+        if paths.len() > crate::ignored::MOST {
+            self.stale = true;
+            return;
+        }
+        self.candidates.extend(paths);
+        if self.candidates.len() > crate::ignored::MOST {
+            self.candidates.clear();
+            self.stale = true;
+        }
+    }
+
+    /// A read came back: its files kept (or the repository's ask for trust); the next read,
+    /// asked meanwhile, starts from the effects.
+    fn read_done(&mut self, found: Found, write: &mut Write) {
+        self.phase = Phase::Idle;
+        self.ask(write);
+        match found {
+            Found::Files { files, lookup, operation } => {
+                self.reads += 1;
+                self.operation = operation;
+                self.lookup = Arc::new(lookup);
+                self.files.set(write, Arc::new(files));
+            }
+            Found::Untrusted(lines) => self.untrusted = Some(lines),
+            Found::Nothing | Found::Failed => {}
+        }
+    }
 }
 
 impl Model for ChangeSet {
@@ -172,15 +203,7 @@ impl Model for ChangeSet {
                 self.ask(write);
             }
             ChangesMessage::Changed(paths) => {
-                if paths.len() > crate::ignored::MOST {
-                    self.stale = true;
-                } else {
-                    self.candidates.extend(paths);
-                    if self.candidates.len() > crate::ignored::MOST {
-                        self.candidates.clear();
-                        self.stale = true;
-                    }
-                }
+                self.note_changed(paths);
                 self.ask(write);
             }
             ChangesMessage::Held(id, at) => self.held.push((id, at)),
@@ -209,21 +232,7 @@ impl Model for ChangeSet {
                 self.phase = Phase::Reading;
                 self.ask(write);
             }
-            ChangesMessage::Read(found) => {
-                self.phase = Phase::Idle;
-                // Asked meanwhile: the effects start the next.
-                self.ask(write);
-                match found {
-                    Found::Files { files, lookup, operation } => {
-                        self.reads += 1;
-                        self.operation = operation;
-                        self.lookup = Arc::new(lookup);
-                        self.files.set(write, Arc::new(files));
-                    }
-                    Found::Untrusted(lines) => self.untrusted = Some(lines),
-                    Found::Nothing | Found::Failed => {}
-                }
-            }
+            ChangesMessage::Read(found) => self.read_done(found, write),
             ChangesMessage::Resolving(path, repo) => {
                 self.resolving.retain(|(p, _)| *p != path);
                 self.resolving.push((path, repo));
@@ -347,9 +356,10 @@ fn read(
     ignored: &Ignored,
     (stale, candidates): (bool, &[PathBuf]),
 ) -> Found {
+    let tree = crate::tree();
     let only_ignored = !stale
         && !candidates.is_empty()
-        && candidates.iter().all(|p| p.exists())
+        && candidates.iter().all(|p| tree.exists(p))
         && ignored.all(candidates);
     if only_ignored {
         return Found::Nothing;

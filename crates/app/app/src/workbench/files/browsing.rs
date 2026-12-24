@@ -68,9 +68,9 @@ impl Workbench {
         path: &Path,
         open: impl FnOnce(&mut Self) -> T,
     ) -> T {
-        self.browsing = Some(path.to_path_buf());
+        self.file_work.browsing = Some(path.to_path_buf());
         let done = open(self);
-        self.browsing = None;
+        self.file_work.browsing = None;
         done
     }
 
@@ -110,7 +110,7 @@ impl Workbench {
         // A provisional tab changed since the last poll is kept first: one provisional tab
         // a group, never a changed one recycled.
         self.keep_changed_tabs();
-        let browsed = self.browsing.as_deref().is_some_and(|p| tab.doc.path() == Some(p));
+        let browsed = self.file_work.browsing.as_deref().is_some_and(|p| tab.doc.path() == Some(p));
         if browsed {
             tab.keeping = Keeping::Provisional;
         }

@@ -7,6 +7,8 @@
 use ui_components::charts::spark::{Reduce, Samples, series_color};
 use ui_components::ds::Pen;
 use ui_components::ds::ScenePen;
+use ui_components::ds::space;
+use ui_components::ds::type_scale;
 use ui_components::ds::{self, Ctx};
 use ui_components::metric_card::{CardForm, CardSeries, MetricCard, metric_card};
 
@@ -57,24 +59,12 @@ pub(crate) fn reduce(metric: Metric) -> Reduce {
 
 impl TaskManager {
     pub(super) fn paint_summary(&mut self, pen: &mut ScenePen<'_, '_>, page: &PageLayout) {
-        let ScenePen { scene, text, icons, ds } = pen.lend();
+        let (icons, ds) = (pen.icons, pen.ds);
         let summary = &page.summary;
         let p = ds.palette;
         match summary.form {
             SummaryForm::None => {}
-            SummaryForm::Line => {
-                let layer = scene.push_layer(Some(summary.area));
-                let font = ds.ui_font(-0.5).with_weight(text_layout::Font::SEMIBOLD);
-                let base =
-                    ds::optical_baseline(summary.area.min_y(), summary.area.size.height, &font);
-                let room = summary.area.size.width;
-                let x = summary.area.min_x();
-                ds::draw_ellipsized(
-                    (layer, text),
-                    (&self.texts.line, &font, p.text),
-                    ((x, base), room),
-                );
-            }
+            SummaryForm::Line => self.paint_summary_line(pen, summary.area),
             SummaryForm::Cards | SummaryForm::Pills => {
                 let form = if summary.form == SummaryForm::Cards {
                     CardForm::Card
@@ -82,7 +72,7 @@ impl TaskManager {
                     CardForm::Pill
                 };
                 self.update_card_plots(page, form, ds);
-                let layer = scene.push_layer(Some(page.bounds));
+                let layer = pen.scene.push_layer(Some(page.bounds));
                 let shown = cards(summary.cards.len() == 4);
                 for (&card, &rect) in shown.iter().zip(&summary.cards) {
                     let texts = &self.texts.cards[card as usize];
@@ -119,8 +109,11 @@ impl TaskManager {
                         active: self.sorts_by(card),
                         focused: self.shows_ring() && self.focus == Focus::Card(card),
                     };
-                    let areas =
-                        metric_card(&mut Pen { layer, text, icons, ds }, rect, (&spec, form));
+                    let areas = metric_card(
+                        &mut Pen { layer, text: pen.text, icons, ds },
+                        rect,
+                        (&spec, form),
+                    );
                     self.hits.push((rect, Hit::Card(card)));
                     self.stops.push((rect, Focus::Card(card)));
                     if areas.chart.size.width > 0.0 {
@@ -128,24 +121,36 @@ impl TaskManager {
                     }
                     self.hits.push((areas.value, Hit::CardValue(card)));
                 }
-                // The reading under the mouse over a card's chart.
-                if let (Some(Hit::CardChart(card)), Some(mouse)) = (self.hover, self.mouse)
-                    && let Some(&(chart, _)) =
-                        self.hits.iter().rev().find(|(_, h)| *h == Hit::CardChart(card))
-                {
-                    let metric = metrics(card)[0];
-                    if let Some(reading) =
-                        self.plots.cards[metric as usize].plot().reading(chart, mouse.x)
-                    {
-                        let line = ds.line();
-                        let guide = kernel::Rect::new(
-                            (reading.x, chart.min_y()),
-                            (line, chart.size.height),
-                        );
-                        layer.quad(render_api::Quad::filled(guide, p.text.with_alpha(0.35)));
-                    }
-                }
+                self.paint_card_reading((layer, ds));
             }
+        }
+    }
+
+    /// The summary as one line (a narrow window), cut to its room.
+    fn paint_summary_line(&self, pen: &mut ScenePen<'_, '_>, area: kernel::Rect) {
+        let ds = pen.ds;
+        let layer = pen.scene.push_layer(Some(area));
+        let font = ds.ui_font(type_scale::FIELD).with_weight(text_layout::Font::SEMIBOLD);
+        let base = ds::optical_baseline(area.min_y(), area.size.height, &font);
+        ds::draw_ellipsized(
+            (layer, pen.text),
+            (&self.texts.line, &font, ds.palette.text),
+            ((area.min_x(), base), area.size.width),
+        );
+    }
+
+    /// The reading under the mouse over a card's chart: a thin guide across it.
+    fn paint_card_reading(&self, (layer, ds): (&mut render_api::Layer, &Ctx<'_>)) {
+        let (Some(Hit::CardChart(card)), Some(mouse)) = (self.hover, self.mouse) else { return };
+        let Some(&(chart, _)) = self.hits.iter().rev().find(|(_, h)| *h == Hit::CardChart(card))
+        else {
+            return;
+        };
+        let metric = metrics(card)[0];
+        if let Some(reading) = self.plots.cards[metric as usize].plot().reading(chart, mouse.x) {
+            let guide =
+                kernel::Rect::new((reading.x, chart.min_y()), (ds.line(), chart.size.height));
+            layer.quad(render_api::Quad::filled(guide, ds.palette.text.with_alpha(0.35)));
         }
     }
 
@@ -154,7 +159,7 @@ impl TaskManager {
         let Some(history) = self.history.clone() else { return };
         let width = page.summary.cards.first().map_or(0.0, |r| r.size.width);
         let columns = match form {
-            CardForm::Card => (width - ds.px(24.0)).max(1.0) as usize,
+            CardForm::Card => (width - ds.px(space::XL)).max(1.0) as usize,
             CardForm::Pill => ds.px(28.0) as usize,
         };
         let generation = history.generation();

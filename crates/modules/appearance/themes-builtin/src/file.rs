@@ -2,6 +2,9 @@
 
 use super::*;
 
+/// A backdrop's color is taken opaque: how much it shows is its own `opacity`.
+const OPAQUE: f32 = 1.0;
+
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum ThemeFileError {
     #[error("TOML invalid: {0}")]
@@ -97,6 +100,21 @@ pub(crate) fn bad_decoration(key: &str, value: &toml::Value, why: &'static str) 
     ThemeFileError::Decoration { key: key.to_owned(), value, why }
 }
 
+/// A layer's `when`: the option it's drawn under; one the theme doesn't have is noted (the
+/// layer is then drawn always).
+fn read_when(
+    (at, value): (&str, &toml::Value),
+    refs: &mut Refs<'_>,
+) -> Result<Condition, ThemeFileError> {
+    let text = value.as_str().unwrap_or_default();
+    let when =
+        Condition::parse(text).ok_or_else(|| bad_decoration(at, value, "an option's name"))?;
+    if !refs.options.iter().any(|o| o.id == when.option) {
+        refs.notes.push(format!("{at}: no option `{}` (drawn always)", when.option));
+    }
+    Ok(when)
+}
+
 /// One layer from its table: `kind` (unless the first format's section names it), `when`,
 /// every other key one of the kind's options.
 pub(crate) fn read_layer(
@@ -114,13 +132,7 @@ pub(crate) fn read_layer(
                 continue;
             }
             "when" => {
-                let text = value.as_str().unwrap_or_default();
-                let when = Condition::parse(text)
-                    .ok_or_else(|| bad_decoration(&at, value, "an option's name"))?;
-                if !refs.options.iter().any(|o| o.id == when.option) {
-                    refs.notes.push(format!("{at}: no option `{}` (drawn always)", when.option));
-                }
-                layer.when = Some(when);
+                layer.when = Some(read_when((&at, value), refs)?);
                 continue;
             }
             _ => {}
@@ -282,10 +294,7 @@ pub(crate) fn read_option(
         notes.push(format!("option `{id}`: unknown key `{key}` (ignored)"));
     }
     let label = read_label(table.get("label")).unwrap_or_else(|| Label::plain(id));
-    let color = |text: &str| match text.strip_prefix('$') {
-        Some(name) => palette.get(name).and_then(|hex| Rgba::from_hex(hex)),
-        None => Rgba::from_hex(text),
-    };
+    let color = |text: &str| palette_color(palette, text);
     let default = table.get("default");
     let (kind, default) = match table.get("kind").and_then(toml::Value::as_str) {
         Some("toggle") => (
@@ -296,34 +305,7 @@ pub(crate) fn read_option(
             let Some(list) = table.get("choices").and_then(toml::Value::as_array) else {
                 skip!("a choice without `choices`")
             };
-            let mut choices: Vec<OptionChoice> = Vec::new();
-            for item in list {
-                let Some(t) = item.as_table() else { continue };
-                let Some(cid) = t.get("id").and_then(toml::Value::as_str).filter(|c| valid_name(c))
-                else {
-                    notes.push(format!("option `{id}`: a choice without a valid `id` (ignored)"));
-                    continue;
-                };
-                if choices.iter().any(|c| c.id == cid) {
-                    continue;
-                }
-                let mut changes = Vec::new();
-                for (name, value) in
-                    t.get("palette").and_then(toml::Value::as_table).into_iter().flatten()
-                {
-                    match value.as_str().and_then(color) {
-                        Some(c) if palette.contains_key(name) => changes.push((name.clone(), c)),
-                        _ => notes.push(format!(
-                            "option `{id}`: choice `{cid}` can't change `{name}` (ignored)"
-                        )),
-                    }
-                }
-                choices.push(OptionChoice {
-                    id: cid.to_owned(),
-                    label: read_label(t.get("label")).unwrap_or_else(|| Label::plain(cid)),
-                    palette: changes,
-                });
-            }
+            let choices = read_choices((id, list), (palette, notes));
             if choices.is_empty() {
                 skip!("no choices")
             }
@@ -365,6 +347,48 @@ pub(crate) fn read_option(
         None => skip!("no `kind`"),
     };
     Some(ThemeOption { id: id.to_owned(), label, kind, default })
+}
+
+/// A color written in a theme: `$name`, the palette's, or its hex.
+fn palette_color(palette: &HashMap<String, String>, text: &str) -> Option<Rgba> {
+    match text.strip_prefix('$') {
+        Some(name) => palette.get(name).and_then(|hex| Rgba::from_hex(hex)),
+        None => Rgba::from_hex(text),
+    }
+}
+
+/// A choice option's choices (`id`'s `list`), each once: its id, label and the palette's
+/// colors it changes (a name the palette doesn't have, or a bad color, noted).
+fn read_choices(
+    (id, list): (&str, &[toml::Value]),
+    (palette, notes): (&HashMap<String, String>, &mut Vec<String>),
+) -> Vec<OptionChoice> {
+    let mut choices: Vec<OptionChoice> = Vec::new();
+    for item in list {
+        let Some(t) = item.as_table() else { continue };
+        let Some(cid) = t.get("id").and_then(toml::Value::as_str).filter(|c| valid_name(c)) else {
+            notes.push(format!("option `{id}`: a choice without a valid `id` (ignored)"));
+            continue;
+        };
+        if choices.iter().any(|c| c.id == cid) {
+            continue;
+        }
+        let mut changes = Vec::new();
+        for (name, value) in t.get("palette").and_then(toml::Value::as_table).into_iter().flatten()
+        {
+            match value.as_str().and_then(|text| palette_color(palette, text)) {
+                Some(c) if palette.contains_key(name) => changes.push((name.clone(), c)),
+                _ => notes
+                    .push(format!("option `{id}`: choice `{cid}` can't change `{name}` (ignored)")),
+            }
+        }
+        choices.push(OptionChoice {
+            id: cid.to_owned(),
+            label: read_label(t.get("label")).unwrap_or_else(|| Label::plain(cid)),
+            palette: changes,
+        });
+    }
+    choices
 }
 
 /// The theme's own settings (`[[options]]`): the ones that can't be are left out, noted.
@@ -474,7 +498,7 @@ impl BackdropEntry {
         let color = self
             .color
             .as_deref()
-            .map(|c| color(color_key, c).map(|c| c.with_alpha(1.0)))
+            .map(|c| color(color_key, c).map(|c| c.with_alpha(OPAQUE)))
             .transpose()?;
         Ok(BackdropSpec { style, color, opacity, blur })
     }
@@ -496,6 +520,27 @@ pub(crate) enum SyntaxEntry {
     },
 }
 
+/// The palette's name each interface token and each syntax scope was written with
+/// (`$accent`), by token and by scope: a setting changing that color changes them too.
+fn written_names(file: &ThemeFile) -> (HashMap<String, String>, HashMap<String, String>) {
+    let name_of = |value: &str| {
+        value.strip_prefix('$').filter(|n| file.palette.contains_key(*n)).map(str::to_owned)
+    };
+    let ui = file.ui.iter().filter_map(|(k, v)| Some((k.clone(), name_of(v)?))).collect();
+    let syntax = file
+        .syntax
+        .iter()
+        .filter_map(|(k, entry)| {
+            let fg = match entry {
+                SyntaxEntry::Color(c) => Some(c.as_str()),
+                SyntaxEntry::Style { fg, .. } => fg.as_deref(),
+            };
+            Some((k.clone(), name_of(fg?)?))
+        })
+        .collect();
+    (ui, syntax)
+}
+
 /// Reads a theme from TOML.
 pub fn parse(source: &str) -> Result<Theme, ThemeFileError> {
     let file: ThemeFile =
@@ -515,22 +560,7 @@ pub fn parse(source: &str) -> Result<Theme, ThemeFileError> {
     };
 
     // The palette's name each token and scope was written with (a setting may change it).
-    let name_of = |value: &str| {
-        value.strip_prefix('$').filter(|n| file.palette.contains_key(*n)).map(str::to_owned)
-    };
-    let ui_refs: HashMap<String, String> =
-        file.ui.iter().filter_map(|(k, v)| Some((k.clone(), name_of(v)?))).collect();
-    let syntax_refs: HashMap<String, String> = file
-        .syntax
-        .iter()
-        .filter_map(|(k, entry)| {
-            let fg = match entry {
-                SyntaxEntry::Color(c) => Some(c.as_str()),
-                SyntaxEntry::Style { fg, .. } => fg.as_deref(),
-            };
-            Some((k.clone(), name_of(fg?)?))
-        })
-        .collect();
+    let (ui_refs, syntax_refs) = written_names(&file);
     let ui = file
         .ui
         .iter()

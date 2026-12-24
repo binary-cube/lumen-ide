@@ -185,7 +185,7 @@ fn autosave_writes_changed_files() {
     wb.type_text(&mut text, "y");
     assert!(wb.autosave_deadline().is_some(), "a save is scheduled after the pause");
     assert!(!wb.autosave(false), "not before the pause");
-    wb.last_edit = Some(std::time::Instant::now() - crate::autosave::IDLE);
+    wb.edit_moments.last = Some(std::time::Instant::now() - crate::autosave::IDLE);
     assert!(wb.autosave(false));
     let saved = std::fs::read_to_string(&file).unwrap_or_default();
     kernel::scratch::remove_all(&dir);
@@ -328,10 +328,10 @@ fn clicking_the_home_screen_focuses_its_field() {
     let mut scene = Scene::default();
     wb.paint(&mut text, &mut scene);
     assert!(wb.focus_file_search());
-    let area = wb.editor_area;
+    let area = wb.editor_frame.area;
     let center = Point::new(area.min_x() + area.size.width / 2.0, area.min_y() + 40.0);
     wb.mouse_down(&mut text, (center, 1), (false, false, false));
-    assert!(wb.focus == Focus::Editor);
+    assert!(wb.focus.owner == Focus::Editor);
     wb.type_text(&mut text, "abc");
     kernel::scratch::remove_all(&dir);
     assert_eq!(wb.home.picker.query.text(), "abc", "the home screen's field, not the panel's");
@@ -579,7 +579,7 @@ fn a_place_typed_after_a_file_name() {
     wb.edit_key(&mut text, EditKey::Enter { shift: false });
     assert_eq!(wb.tabs[wb.active].doc.path(), Some(dir.join("a.php").as_path()));
     assert_eq!(wb.cursor_position().map(|(line, _, _)| line), Some(2));
-    assert_eq!(wb.focus, Focus::Editor, "a result opened: the editor has the keyboard");
+    assert_eq!(wb.focus.owner, Focus::Editor, "a result opened: the editor has the keyboard");
     kernel::scratch::remove_all(&dir);
 }
 
@@ -1170,17 +1170,27 @@ fn context_menus_in_a_repository() -> Vec<(&'static str, Vec<ui_workbench::MenuE
             false
         },
     );
-    let mut menus = Vec::new();
-    for (name, entry, place) in [
-        ("repository · tree file", "a.php", MenuPlace::TreeFile),
-        ("repository · tree file new to the repository", "new.php", MenuPlace::TreeFile),
-        ("repository · tree folder", "sub", MenuPlace::TreeFolder),
-        ("repository · project root", "", MenuPlace::TreeFolder),
-    ] {
-        let path = if entry.is_empty() { dir.clone() } else { dir.join(entry) };
-        wb.set_menu_target(Some(path));
-        menus.push((name, wb.context_menu(place)));
-    }
+    // The menus asked once they stay the same: a status read again meanwhile (our own `git
+    // status` refreshes the repository's index, which is heard as a change of it) ends first.
+    let mut menus = kernel::eventually::Wait::up_to(std::time::Duration::from_secs(20))
+        .saying(|| "the repository's menus never settled".to_owned())
+        .steady(std::time::Duration::from_millis(500), || {
+            wb.poll_decorations();
+            wb.poll_jobs();
+            wb.poll_viewers();
+            let mut menus = Vec::new();
+            for (name, entry, place) in [
+                ("repository · tree file", "a.php", MenuPlace::TreeFile),
+                ("repository · tree file new to the repository", "new.php", MenuPlace::TreeFile),
+                ("repository · tree folder", "sub", MenuPlace::TreeFolder),
+                ("repository · project root", "", MenuPlace::TreeFolder),
+            ] {
+                let path = if entry.is_empty() { dir.clone() } else { dir.join(entry) };
+                wb.set_menu_target(Some(path));
+                menus.push((name, wb.context_menu(place)));
+            }
+            menus
+        });
     // Two files chosen in the tree (committed, both): what acts on one alone goes.
     let two = vec![
         workbench_model::Target::new(dir.join("a.php"), false),

@@ -67,14 +67,12 @@ impl<'a> Badge<'a> {
 
     /// Drawn from `left`, centered on `mid`. Returns its rectangle.
     pub fn paint(&self, pen: &mut Pen<'_, '_>, left: f32, mid: f32) -> Rect {
-        let Pen { layer, text, icons, ds: ctx } = pen.lend();
-        self.paint_at(&mut Pen { layer, text, icons, ds: ctx }, (left, false), mid)
+        self.paint_at(pen, (left, false), mid)
     }
 
     /// Drawn ending at `right`, centered on `mid`. Returns its rectangle.
     pub fn paint_right(&self, pen: &mut Pen<'_, '_>, right: f32, mid: f32) -> Rect {
-        let Pen { layer, text, icons, ds: ctx } = pen.lend();
-        self.paint_at(&mut Pen { layer, text, icons, ds: ctx }, (right, true), mid)
+        self.paint_at(pen, (right, true), mid)
     }
 
     pub(super) fn paint_at(
@@ -83,10 +81,10 @@ impl<'a> Badge<'a> {
         (x, align_right): (f32, bool),
         mid: f32,
     ) -> Rect {
-        let Pen { layer, text, ds: ctx, .. } = pen.lend();
+        let ctx = pen.ds;
         let font = self.label_font(ctx);
-        let shaped = text.shape_line(self.label, &font);
-        let lead = self.lead_shaped(text, &font);
+        let shaped = pen.text.shape_line(self.label, &font);
+        let lead = self.lead_shaped(pen.text, &font);
         let inner = shaped.width + lead.as_ref().map_or(0.0, |l| l.width) + self.extras(ctx);
         let w = self.width_of(inner, ctx);
         let h = self.px(ctx, self.size.height());
@@ -95,7 +93,7 @@ impl<'a> Badge<'a> {
         let (fill, color) = self.colors(ctx.palette);
         let r = self.radius.map_or(h / 2.0, |v| self.px(ctx, v));
         let quad = Quad::filled(rect, ctx.fade(fill)).rounded(r);
-        layer.quad(match self.border {
+        pen.layer.quad(match self.border {
             Some(border) => quad.bordered(ctx.line(), ctx.fade(border)),
             None => quad,
         });
@@ -110,7 +108,7 @@ impl<'a> Badge<'a> {
             if let Some(id) = icon.icons.id(icon.name) {
                 let at = Rect::new((tx.round(), (mid - side / 2.0).round()), (side, side));
                 ui_kit::draw_icon(
-                    (layer, icon.icons),
+                    (pen.layer, icon.icons),
                     (id, at, ctx.fade(icon.color.unwrap_or(color))),
                 );
             }
@@ -119,17 +117,17 @@ impl<'a> Badge<'a> {
         let base = match self.baseline {
             BadgeBaseline::Optical => optical_baseline(rect.min_y(), h, &font),
             BadgeBaseline::Metrics => {
-                ui_kit::centered_baseline(rect.min_y(), h, &text.metrics(&font))
+                ui_kit::centered_baseline(rect.min_y(), h, &pen.text.metrics(&font))
             }
             BadgeBaseline::At(base) => base,
         };
         if let Some(lead) = &lead {
-            draw_text(layer, (lead, (tx.round(), base), ctx.fade(ctx.palette.text_muted)));
+            draw_text(pen.layer, (lead, (tx.round(), base), ctx.fade(ctx.palette.text_muted)));
             tx += lead.width + self.px(ctx, BADGE_PART_GAP);
         }
         // Rounded only after parts before it (the label alone stays where it always was).
         let tx = if self.icon.is_some() || lead.is_some() { tx.round() } else { tx };
-        draw_text(layer, (&shaped, (tx, base), ctx.fade(color)));
+        draw_text(pen.layer, (&shaped, (tx, base), ctx.fade(color)));
         rect
     }
 }

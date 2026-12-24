@@ -112,7 +112,7 @@ impl ProjectServers {
                 server.client.ending().wait_until(until);
             }
             drop(gone);
-            if let Err(e) = language_servers_infra::remove_tree(&folder) {
+            if let Err(e) = crate::OUTSIDE.remove_tree(&folder) {
                 tracing::warn!(
                     folder = %folder.display(),
                     error = %e,

@@ -2,6 +2,25 @@
 
 mod record;
 use super::*;
+use crate::ds::type_scale;
+
+/// A table laid out for a frame (see `DataGrid::lay_out`).
+struct Laid {
+    header: Rect,
+    body: Rect,
+    /// The rows there are (up to the page's end), the first and past the last shown.
+    rows: u64,
+    first: u64,
+    last: u64,
+    gutter: f32,
+    /// The body's width beside the gutter, and where the first column starts (scrolled).
+    room: f32,
+    x0: f32,
+    edges: Vec<f32>,
+    visible: Vec<usize>,
+    /// The content's width and height (the scrollbars' extents).
+    content: (f32, f32),
+}
 
 /// An icon before a cell's text (`GridSource::cell_icon`), and the room after it (logical
 /// pixels).
@@ -50,7 +69,7 @@ impl<S: GridSource> DataGrid<S> {
             (first..last).any(|i| self.source.row_state(self.row_at(i)) == RowState::Ready);
         let name_font = crate::table::name_font(ds);
         let type_font = crate::table::subtitle_font(ds);
-        let cell_font = ds.ui_font(-0.5);
+        let cell_font = ds.ui_font(type_scale::FIELD);
         let scale = ds.scale.max(0.01);
         let mut buffer = String::new();
         let mut measure = |grid: &mut Self, col: usize, from: u64, to: u64| -> f32 {
@@ -97,9 +116,10 @@ impl<S: GridSource> DataGrid<S> {
         }
     }
 
-    pub(super) fn paint_table(&mut self, pen: &mut ScenePen<'_, '_>, area: Rect) {
-        let ScenePen { scene, text, icons, ds } = pen.lend();
-        let p = ds.palette;
+    /// The table laid out for a frame: its header and body, the rows there are and those
+    /// shown, the gutter, the scrolling clamped to the content, the columns' edges and the
+    /// columns shown (in the buffers kept for them: taken here, given back after the paint).
+    fn lay_out(&mut self, text: &mut TextSystem, ds: &Ctx<'_>, area: Rect) -> Laid {
         let px = |v: f32| ds.px(v);
         let row_h = self.geometry.row_h;
         let header = Rect::new((area.min_x(), area.min_y()), (area.size.width, px(HEADER_H)));
@@ -151,16 +171,33 @@ impl<S: GridSource> DataGrid<S> {
         let mut visible = std::mem::take(&mut self.shown_columns);
         self.layout.visible_into(&mut visible);
 
-        // The rows.
-        let cells = Rect::new((body.min_x() + gutter, body.min_y()), (room, body.size.height));
-        let layer = scene.push_layer(Some(cells));
-        let cell_font = ds.ui_font(-0.5);
-        let null_font = ds.ui_font(-2.0).with_italic(true);
-        let metrics = text.metrics(&cell_font);
-        // A cell's text, written in a text kept from frame to frame.
-        let mut buffer = std::mem::take(&mut self.cell_text);
-        let selected_fill = p.accent.with_alpha(0.16);
-        let find_fill = p.search_match;
+        let content = (content_w, content_h);
+        Laid { header, body, rows, first, last, gutter, room, x0, edges, visible, content }
+    }
+
+    /// The rows in view: each cell's ground (its change, chosen, found) and value (`NULL`
+    /// or its default, its icon and text, a placeholder while its page comes), told to a
+    /// screen reader as a table; then the columns' separators, the rows to be deleted
+    /// struck through, the cursor's cell outlined.
+    fn paint_cells(
+        &mut self,
+        pen: &mut ScenePen<'_, '_>,
+        (laid, cells): (&Laid, Rect),
+        buffer: &mut String,
+    ) {
+        let (icons, ds) = (pen.icons, pen.ds);
+        let row_h = self.geometry.row_h;
+        let body = laid.body;
+        let rows = laid.rows;
+        let first = laid.first;
+        let last = laid.last;
+        let x0 = laid.x0;
+        let edges = &laid.edges;
+        let visible = &laid.visible;
+        let layer = pen.scene.push_layer(Some(cells));
+        let cell_font = ds.ui_font(type_scale::FIELD);
+        let null_font = ds.ui_font(type_scale::SMALL).with_italic(true);
+        let metrics = pen.text.metrics(&cell_font);
         let current_find = self.find.matches.get(self.find.current).copied();
         let hints = self.hints.get_or_update(i18n::generation(), Hints::new).clone();
         let default_label = &hints.default;
@@ -203,96 +240,134 @@ impl<S: GridSource> DataGrid<S> {
                             .index(pos)
                     });
                     let at = CellPos::new(i, pos);
-                    let mark = self.source.mark(row, col);
-                    match mark {
-                        CellMark::Modified => {
-                            layer.quad(Quad::filled(cell, p.vcs_modified.with_alpha(0.22)))
-                        }
-                        CellMark::Inserted => {
-                            layer.quad(Quad::filled(cell, p.vcs_added.with_alpha(0.16)))
-                        }
-                        CellMark::Deleted => {
-                            layer.quad(Quad::filled(cell, p.danger.with_alpha(0.12)))
-                        }
-                        CellMark::None => layer,
-                    };
-                    if self.selection.contains(at) {
-                        layer.quad(Quad::filled(cell, selected_fill));
-                    }
-                    if self.find.open && self.find.matches.binary_search(&at).is_ok() {
-                        let fill = if current_find == Some(at) {
-                            p.search_match_current
-                        } else {
-                            find_fill
-                        };
-                        layer.quad(Quad::filled(cell, fill));
-                    }
-                    let pad = px(CELL_PAD);
-                    let room = (cell.size.width - 2.0 * pad).max(0.0);
-                    match state {
-                        RowState::Ready => {
-                            let value = self.source.cell(row, col);
-                            if value.is_null() {
-                                let nb = ui_kit::centered_baseline(
-                                    top,
-                                    row_h,
-                                    &text.metrics(&null_font),
-                                );
-                                let align = self.source.columns()[col].align();
-                                let label = if self.source.is_default(row, col) {
-                                    &**default_label
-                                } else {
-                                    "NULL"
-                                };
-                                draw_fitted(
-                                    (layer, text),
-                                    (label, &null_font, (left + pad, room, nb)),
-                                    (p.text_muted.with_alpha(0.6), align),
-                                );
-                            } else {
-                                cell_line(&mut buffer, &value);
-                                let color = match value {
-                                    CellRef::Bytes(_) => p.text_muted,
-                                    _ => p.text,
-                                };
-                                // An icon of the source's before the text (a level's), the text
-                                // after it.
-                                let mut start = left + pad;
-                                let mut room = room;
-                                if let Some((name, tone)) = self.source.cell_icon(row, col)
-                                    && let Some(id) = icons.id(name)
-                                {
-                                    let size = px(CELL_ICON);
-                                    let at = Rect::new(
-                                        (start, (top + (row_h - size) / 2.0).round()),
-                                        (size, size),
-                                    );
-                                    ui_kit::draw_icon((layer, icons), (id, at, tone.color(p)));
-                                    start += size + px(CELL_ICON_GAP);
-                                    room = (room - size - px(CELL_ICON_GAP)).max(0.0);
-                                }
-                                draw_fitted(
-                                    (layer, text),
-                                    (&buffer, &cell_font, (start, room, baseline)),
-                                    (color, self.source.columns()[col].align()),
-                                );
-                            }
-                        }
-                        RowState::Pending => {
-                            // A placeholder bar while the page comes.
-                            let w = (room
-                                * (0.35 + ((row as usize * 7 + pos * 13) % 5) as f32 * 0.1))
-                                .min(room);
-                            let bar =
-                                Rect::new((left + pad, top + row_h / 2.0 - px(4.0)), (w, px(8.0)));
-                            layer.quad(Quad::filled(bar, p.text.with_alpha(0.06)).rounded(px(4.0)));
-                        }
-                        RowState::Failed | RowState::Missing => {}
-                    }
+                    let found = current_find.map(|c| c == at);
+                    self.paint_cell_ground((layer, ds), (cell, at, (row, col)), found);
+                    let fonts = (&cell_font, &null_font, &**default_label);
+                    let place = (cell, (row, col, pos), state);
+                    self.paint_cell_value(
+                        (layer, pen.text, icons, ds),
+                        place,
+                        (fonts, baseline, &mut *buffer),
+                    );
                 }
             });
         }
         drop(table);
+        self.paint_cell_marks((layer, ds), (laid, cells));
+    }
+
+    /// A cell's ground: its change's color (modified, inserted, deleted), chosen, found (the
+    /// current find's match brighter: `found`).
+    fn paint_cell_ground(
+        &self,
+        (layer, ds): (&mut render_api::Layer, &Ctx<'_>),
+        (cell, at, (row, col)): (Rect, CellPos, (u64, usize)),
+        found: Option<bool>,
+    ) {
+        let p = ds.palette;
+        let mark = self.source.mark(row, col);
+        match mark {
+            CellMark::Modified => layer.quad(Quad::filled(cell, p.vcs_modified.with_alpha(0.22))),
+            CellMark::Inserted => layer.quad(Quad::filled(cell, p.vcs_added.with_alpha(0.16))),
+            CellMark::Deleted => layer.quad(Quad::filled(cell, p.danger.with_alpha(0.12))),
+            CellMark::None => layer,
+        };
+        if self.selection.contains(at) {
+            layer.quad(Quad::filled(cell, p.accent.with_alpha(0.16)));
+        }
+        if self.find.open && self.find.matches.binary_search(&at).is_ok() {
+            let fill = if found == Some(true) { p.search_match_current } else { p.search_match };
+            layer.quad(Quad::filled(cell, fill));
+        }
+    }
+
+    /// A cell's value: `NULL` (or its default) muted in italics, its source's icon and text,
+    /// a placeholder bar while its page comes.
+    fn paint_cell_value(
+        &self,
+        (layer, text, icons, ds): (
+            &mut render_api::Layer,
+            &mut TextSystem,
+            &icons::Icons,
+            &Ctx<'_>,
+        ),
+        (cell, (row, col, pos), state): (Rect, (u64, usize, usize), RowState),
+        ((cell_font, null_font, default_label), baseline, buffer): (
+            (&Font, &Font, &str),
+            f32,
+            &mut String,
+        ),
+    ) {
+        let p = ds.palette;
+        let px = |v: f32| ds.px(v);
+        let row_h = self.geometry.row_h;
+        let (left, top) = (cell.min_x(), cell.min_y());
+        let pad = px(CELL_PAD);
+        let room = (cell.size.width - 2.0 * pad).max(0.0);
+        match state {
+            RowState::Ready => {
+                let value = self.source.cell(row, col);
+                if value.is_null() {
+                    let nb = ui_kit::centered_baseline(top, row_h, &text.metrics(null_font));
+                    let align = self.source.columns()[col].align();
+                    let label =
+                        if self.source.is_default(row, col) { default_label } else { "NULL" };
+                    draw_fitted(
+                        (layer, text),
+                        (label, null_font, (left + pad, room, nb)),
+                        (p.text_muted.with_alpha(0.6), align),
+                    );
+                } else {
+                    cell_line(buffer, &value);
+                    let color = match value {
+                        CellRef::Bytes(_) => p.text_muted,
+                        _ => p.text,
+                    };
+                    // An icon of the source's before the text (a level's), the text
+                    // after it.
+                    let mut start = left + pad;
+                    let mut room = room;
+                    if let Some((name, tone)) = self.source.cell_icon(row, col)
+                        && let Some(id) = icons.id(name)
+                    {
+                        let size = px(CELL_ICON);
+                        let at =
+                            Rect::new((start, (top + (row_h - size) / 2.0).round()), (size, size));
+                        ui_kit::draw_icon((layer, icons), (id, at, tone.color(p)));
+                        start += size + px(CELL_ICON_GAP);
+                        room = (room - size - px(CELL_ICON_GAP)).max(0.0);
+                    }
+                    draw_fitted(
+                        (layer, text),
+                        (buffer, cell_font, (start, room, baseline)),
+                        (color, self.source.columns()[col].align()),
+                    );
+                }
+            }
+            RowState::Pending => {
+                // A placeholder bar while the page comes.
+                let w =
+                    (room * (0.35 + ((row as usize * 7 + pos * 13) % 5) as f32 * 0.1)).min(room);
+                let bar = Rect::new((left + pad, top + row_h / 2.0 - px(4.0)), (w, px(8.0)));
+                layer.quad(Quad::filled(bar, p.text.with_alpha(0.06)).rounded(px(4.0)));
+            }
+            RowState::Failed | RowState::Missing => {}
+        }
+    }
+
+    /// Over the rows: the columns' separators, the rows to be deleted struck through, the
+    /// cursor's cell outlined.
+    fn paint_cell_marks(
+        &self,
+        (layer, ds): (&mut render_api::Layer, &Ctx<'_>),
+        (laid, cells): (&Laid, Rect),
+    ) {
+        let p = ds.palette;
+        let px = |v: f32| ds.px(v);
+        let row_h = self.geometry.row_h;
+        let (body, first, last, x0) = (laid.body, laid.first, laid.last, laid.x0);
+        let (edges, visible) = (&laid.edges, &laid.visible);
+        let (content_w, content_h) = laid.content;
         // The columns' separators.
         crate::table::column_lines(
             (layer, ds),
@@ -325,7 +400,22 @@ impl<S: GridSource> DataGrid<S> {
             );
             layer.quad(Quad::filled(r, Rgba::TRANSPARENT).bordered(px(1.5).max(1.0), p.accent));
         }
-        // The cell edited in place, over its cell (on top of the rows).
+    }
+
+    /// The cell edited in place, over its cell (on top of the rows), and why its value
+    /// isn't understood under it.
+    fn paint_editor(&self, pen: &mut ScenePen<'_, '_>, (laid, cells): (&Laid, Rect)) {
+        let ds = pen.ds;
+        let p = ds.palette;
+        let px = |v: f32| ds.px(v);
+        let row_h = self.geometry.row_h;
+        let cell_font = ds.ui_font(type_scale::FIELD);
+        let body = laid.body;
+        let first = laid.first;
+        let last = laid.last;
+        let x0 = laid.x0;
+        let edges = &laid.edges;
+        let visible = &laid.visible;
         if let Some(editor) = &self.editor
             && editor.place >= first
             && editor.place < last
@@ -336,17 +426,17 @@ impl<S: GridSource> DataGrid<S> {
                 (x0 + edges[pos], top),
                 ((edges[pos + 1] - edges[pos]).max(px(120.0)), row_h),
             );
-            let layer = scene.push_layer(Some(cells));
+            let layer = pen.scene.push_layer(Some(cells));
             let mut style = field_style(ds, editor.error.is_some());
-            style.font = cell_font.clone();
+            style.font = cell_font;
             style.background = p.popup_background;
             style.radius = px(3.0);
             style.padding = px(CELL_PAD) - ds.line();
-            editor.input.paint((layer, text), (r, true), ("", &style));
+            editor.input.paint((layer, pen.text), (r, true), ("", &style));
             if let Some(error) = &editor.error {
-                let font = ds.ui_font(-2.0);
-                let line = ds::ellipsize(text, (error, &font), cells.size.width - px(20.0));
-                let shaped = text.shape_line(&line, &font);
+                let font = ds.ui_font(type_scale::SMALL);
+                let line = ds::ellipsize(pen.text, (error, &font), cells.size.width - px(20.0));
+                let shaped = pen.text.shape_line(&line, &font);
                 let tip = Rect::new((r.min_x(), r.max_y()), (shaped.width + px(12.0), px(20.0)));
                 layer.quad(Quad::filled(tip, p.danger).rounded(px(radius::SM)));
                 draw_text(
@@ -362,13 +452,25 @@ impl<S: GridSource> DataGrid<S> {
                 );
             }
         }
+    }
 
-        // The row numbers.
+    /// The rows' numbers (the new rows' `+n`), lit where chosen, a bar of a pending
+    /// change's color by them.
+    fn paint_numbers(&mut self, pen: &mut ScenePen<'_, '_>, laid: &Laid) {
+        let ds = pen.ds;
+        let p = ds.palette;
+        let px = |v: f32| ds.px(v);
+        let row_h = self.geometry.row_h;
+        let body = laid.body;
+        let first = laid.first;
+        let last = laid.last;
+        let gutter = laid.gutter;
+        let visible = &laid.visible;
         let numbers = Rect::new((body.min_x(), body.min_y()), (gutter, body.size.height));
-        let layer = scene.push_layer(Some(numbers));
+        let layer = pen.scene.push_layer(Some(numbers));
         layer.quad(Quad::filled(numbers, p.text.with_alpha(0.02)));
         let number_font = ds.code_font(-2.0);
-        let nm = text.metrics(&number_font);
+        let nm = pen.text.metrics(&number_font);
         // A row's number, written in a text kept from frame to frame.
         let mut label = std::mem::take(&mut self.row_label);
         for i in first..last {
@@ -388,7 +490,7 @@ impl<S: GridSource> DataGrid<S> {
                 use std::fmt::Write;
                 let _ = write!(label, "+{}", i - self.page_rows() + 1);
             }
-            let shaped = text.shape_line(&label, &number_font);
+            let shaped = pen.text.shape_line(&label, &number_font);
             let color = if i >= self.page_rows() {
                 p.vcs_added
             } else if selected {
@@ -429,19 +531,118 @@ impl<S: GridSource> DataGrid<S> {
             );
         }
         self.row_label = label;
-        ds::divider_vertical(
-            (layer, ds),
-            numbers.max_x() - ds.line(),
-            (body.min_y(), body.max_y()),
-        );
+        ds::Divider::down(numbers.max_x() - ds.line(), (body.min_y(), body.max_y()))
+            .paint((layer, ds));
+    }
 
-        // The headers, cut to the table's area (a view too short for a whole header).
+    /// A column's header: its name (after its key's mark), its type under it, its order (an
+    /// arrow, and its place with more than one column) on the right; the marks' tooltips kept.
+    fn paint_column_header(
+        &mut self,
+        (layer, text, icons, ds): (
+            &mut render_api::Layer,
+            &mut TextSystem,
+            &icons::Icons,
+            &Ctx<'_>,
+        ),
+        (pos, col, (left, right, header)): (usize, usize, (f32, f32, Rect)),
+        ((name_font, type_font), sort): ((&Font, &Font), &[crate::data_grid::source::SortKey]),
+    ) {
+        let p = ds.palette;
+        let px = |v: f32| ds.px(v);
+        let r = Rect::new((left, header.min_y()), (right - left, header.size.height));
+        let c = &self.source.columns()[col];
+        let _told = crate::table::column_header(&c.name, r, Some(pos));
+        if self.hover_header == Some(pos) {
+            crate::table::header_hover(layer, ds, r);
+        }
+        let mut x = left + px(CELL_PAD);
+        let mut room = r.size.width - 2.0 * px(CELL_PAD);
+        if c.key
+            && let Some(id) = icons.id("key")
+        {
+            let s = px(12.0);
+            let mark = Rect::new((x, (r.min_y() + px(9.0)).round()), (s, s));
+            ui_kit::draw_icon((layer, icons), (id, mark, p.warning));
+            self.marks.push((crate::diagram::inflate(mark, px(3.0)), Mark::Key));
+            x += s + px(5.0);
+            room -= s + px(5.0);
+        }
+        // The order: an arrow (and its place, with more than one column).
+        let sorted = sort.iter().position(|k| k.column == c.name);
+        if let Some(at) = sorted {
+            let s = px(12.0);
+            let icon = if sort[at].descending { "arrow-down" } else { "arrow-up" };
+            let mut ax = right - px(CELL_PAD) - s;
+            if sort.len() > 1 {
+                let n = text.shape_line(&(at + 1).to_string(), type_font);
+                draw_text(
+                    layer,
+                    (
+                        &n,
+                        ((right - px(CELL_PAD) - n.width).round(), (r.min_y() + px(19.0)).round()),
+                        p.accent,
+                    ),
+                );
+                ax -= n.width + px(2.0);
+            }
+            let mark = Rect::new((ax.round(), (r.min_y() + px(9.0)).round()), (s, s));
+            if let Some(id) = icons.id(icon) {
+                ui_kit::draw_icon((layer, icons), (id, mark, p.accent));
+            }
+            let place =
+                Mark::Sort { descending: sort[at].descending, place: at + 1, of: sort.len() };
+            let end = right - px(CELL_PAD);
+            let area = Rect::new((mark.min_x(), mark.min_y()), (end - mark.min_x(), s));
+            self.marks.push((crate::diagram::inflate(area, px(3.0)), place));
+            room -= right - ax;
+        }
+        draw_fitted(
+            (layer, text),
+            (&c.name, name_font, (x, room.max(0.0), crate::table::name_baseline(ds, r.min_y()))),
+            (p.text, Align::Left),
+        );
+        let type_room = r.size.width - 2.0 * px(CELL_PAD);
+        draw_fitted(
+            (layer, text),
+            (
+                &c.type_name,
+                type_font,
+                (
+                    left + px(CELL_PAD),
+                    type_room.max(0.0),
+                    crate::table::subtitle_baseline(ds, r.min_y()),
+                ),
+            ),
+            (p.text_muted, Align::Left),
+        );
+    }
+
+    /// The headers, cut to the table's area (a view too short for a whole header): each
+    /// column's name, its type under it, its key and its order marked; where a header being
+    /// moved would go.
+    fn paint_headers(
+        &mut self,
+        pen: &mut ScenePen<'_, '_>,
+        (laid, cells): (&Laid, Rect),
+        area: Rect,
+    ) {
+        let (icons, ds) = (pen.icons, pen.ds);
+        let p = ds.palette;
+        let px = |v: f32| ds.px(v);
+        let header = laid.header;
+        let body = laid.body;
+        let gutter = laid.gutter;
+        let room = laid.room;
+        let x0 = laid.x0;
+        let edges = &laid.edges;
+        let visible = &laid.visible;
         let in_area = |r: Rect| r.intersect(&area).unwrap_or_default();
-        let layer = scene.push_layer(Some(in_area(header)));
+        let layer = pen.scene.push_layer(Some(in_area(header)));
         crate::table::header_band(layer, ds, header);
         let corner = Rect::new((header.min_x(), header.min_y()), (gutter, header.size.height));
         self.hits.push((in_area(corner), Hit::Corner));
-        let layer = scene.push_layer(Some(in_area(Rect::new(
+        let layer = pen.scene.push_layer(Some(in_area(Rect::new(
             (header.min_x() + gutter, header.min_y()),
             (room, header.size.height),
         ))));
@@ -453,79 +654,9 @@ impl<S: GridSource> DataGrid<S> {
             if right < cells.min_x() || left > cells.max_x() {
                 continue;
             }
-            let c = &self.source.columns()[col];
-            let r = Rect::new((left, header.min_y()), (right - left, header.size.height));
-            let _told = crate::table::column_header(&c.name, r, Some(pos));
-            if self.hover_header == Some(pos) {
-                crate::table::header_hover(layer, ds, r);
-            }
-            let mut x = left + px(CELL_PAD);
-            let mut room = r.size.width - 2.0 * px(CELL_PAD);
-            if c.key
-                && let Some(id) = icons.id("key")
-            {
-                let s = px(12.0);
-                let mark = Rect::new((x, (r.min_y() + px(9.0)).round()), (s, s));
-                ui_kit::draw_icon((layer, icons), (id, mark, p.warning));
-                self.marks.push((crate::diagram::inflate(mark, px(3.0)), Mark::Key));
-                x += s + px(5.0);
-                room -= s + px(5.0);
-            }
-            // The order: an arrow (and its place, with more than one column).
-            let sorted = sort.iter().position(|k| k.column == c.name);
-            if let Some(at) = sorted {
-                let s = px(12.0);
-                let icon = if sort[at].descending { "arrow-down" } else { "arrow-up" };
-                let mut ax = right - px(CELL_PAD) - s;
-                if sort.len() > 1 {
-                    let n = text.shape_line(&(at + 1).to_string(), &type_font);
-                    draw_text(
-                        layer,
-                        (
-                            &n,
-                            (
-                                (right - px(CELL_PAD) - n.width).round(),
-                                (r.min_y() + px(19.0)).round(),
-                            ),
-                            p.accent,
-                        ),
-                    );
-                    ax -= n.width + px(2.0);
-                }
-                let mark = Rect::new((ax.round(), (r.min_y() + px(9.0)).round()), (s, s));
-                if let Some(id) = icons.id(icon) {
-                    ui_kit::draw_icon((layer, icons), (id, mark, p.accent));
-                }
-                let place =
-                    Mark::Sort { descending: sort[at].descending, place: at + 1, of: sort.len() };
-                let end = right - px(CELL_PAD);
-                let area = Rect::new((mark.min_x(), mark.min_y()), (end - mark.min_x(), s));
-                self.marks.push((crate::diagram::inflate(area, px(3.0)), place));
-                room -= right - ax;
-            }
-            draw_fitted(
-                (layer, text),
-                (
-                    &c.name,
-                    &name_font,
-                    (x, room.max(0.0), crate::table::name_baseline(ds, r.min_y())),
-                ),
-                (p.text, Align::Left),
-            );
-            let type_room = r.size.width - 2.0 * px(CELL_PAD);
-            draw_fitted(
-                (layer, text),
-                (
-                    &c.type_name,
-                    &type_font,
-                    (
-                        left + px(CELL_PAD),
-                        type_room.max(0.0),
-                        crate::table::subtitle_baseline(ds, r.min_y()),
-                    ),
-                ),
-                (p.text_muted, Align::Left),
-            );
+            let fonts = (&name_font, &type_font);
+            let place = (pos, col, (left, right, header));
+            self.paint_column_header((layer, pen.text, icons, ds), place, (fonts, &sort));
             crate::table::header_edge((layer, ds), (right + ds.line() / 2.0, header), false);
         }
         // Where a header being moved would go.
@@ -536,32 +667,42 @@ impl<S: GridSource> DataGrid<S> {
                 ((x0 + x - px(1.0)).round(), header.min_y()),
                 (px(2.0), header.size.height + body.size.height),
             );
-            scene.push_layer(Some(area)).quad(Quad::filled(r, p.accent));
+            pen.scene.push_layer(Some(area)).quad(Quad::filled(r, p.accent));
         }
-        let layer = scene.push_layer(Some(area));
+        let layer = pen.scene.push_layer(Some(area));
         crate::table::header_rule(
             layer,
             ds,
             Rect::new((area.min_x(), header.min_y()), (area.size.width, header.size.height)),
         );
+    }
 
-        // Nothing to show: why.
+    /// Nothing to show: why (a failure, no match, empty); rows that failed in view: why,
+    /// over them.
+    fn paint_nothing(&self, pen: &mut ScenePen<'_, '_>, laid: &Laid) {
+        let (icons, ds) = (pen.icons, pen.ds);
+        let p = ds.palette;
+        let px = |v: f32| ds.px(v);
+        let body = laid.body;
+        let rows = laid.rows;
+        let first = laid.first;
+        let last = laid.last;
         if rows == 0 {
-            let layer = scene.push_layer(Some(body));
+            let layer = pen.scene.push_layer(Some(body));
             match self.source.status() {
                 SourceStatus::Failed(why) => ds::empty_state(
-                    &mut Pen { layer, text, icons, ds },
+                    &mut Pen { layer, text: pen.text, icons, ds },
                     body,
                     (&i18n::t("grid.failed"), Some(&why)),
                 ),
                 SourceStatus::Loading => {}
                 SourceStatus::Ready if self.query.filter.is_some() => ds::empty_state(
-                    &mut Pen { layer, text, icons, ds },
+                    &mut Pen { layer, text: pen.text, icons, ds },
                     body,
                     (&i18n::t("grid.no_match"), Some(&i18n::t("grid.no_match_detail"))),
                 ),
                 SourceStatus::Ready => ds::empty_state(
-                    &mut Pen { layer, text, icons, ds },
+                    &mut Pen { layer, text: pen.text, icons, ds },
                     body,
                     (&i18n::t("grid.empty"), None),
                 ),
@@ -569,10 +710,10 @@ impl<S: GridSource> DataGrid<S> {
         } else if let SourceStatus::Failed(why) = self.source.status()
             && (first..last).any(|i| self.source.row_state(self.row_at(i)) == RowState::Failed)
         {
-            let layer = scene.push_layer(Some(body));
-            let font = ds.ui_font(-1.0);
-            let line = ds::ellipsize(text, (&why, &font), body.size.width - px(60.0));
-            let shaped = text.shape_line(&line, &font);
+            let layer = pen.scene.push_layer(Some(body));
+            let font = ds.ui_font(type_scale::SECONDARY);
+            let line = ds::ellipsize(pen.text, (&why, &font), body.size.width - px(60.0));
+            let shaped = pen.text.shape_line(&line, &font);
             let r = Rect::new(
                 (
                     body.min_x() + (body.size.width - shaped.width - px(24.0)) / 2.0,
@@ -594,9 +735,18 @@ impl<S: GridSource> DataGrid<S> {
                 ),
             );
         }
+    }
 
-        // The scrollbars.
-        self.vbar.paint(scene, (p, ds.scale), (body, content_h + px(10.0), self.scroll_y));
+    /// The scrollbars: the rows', and the columns' only where the rows leave it room (never
+    /// under the table's edge).
+    fn paint_scrollbars(&mut self, pen: &mut ScenePen<'_, '_>, (laid, cells): (&Laid, Rect)) {
+        let ds = pen.ds;
+        let p = ds.palette;
+        let px = |v: f32| ds.px(v);
+        let body = laid.body;
+        let room = laid.room;
+        let (content_w, content_h) = laid.content;
+        self.vbar.paint(pen.scene, (p, ds.scale), (body, content_h + px(10.0), self.scroll_y));
         let thickness = crate::scrollbar::Scrollbar::track_thickness(ds.scale);
         // The columns' bar only where the rows leave it room (never under the table's edge).
         if content_w > room && body.size.height >= thickness {
@@ -611,12 +761,29 @@ impl<S: GridSource> DataGrid<S> {
                 viewport: room,
                 offset: self.scroll_x,
             };
-            bar.paint(scene, self.hbar_metrics);
+            bar.paint(pen.scene, self.hbar_metrics);
         } else {
             self.hbar = None;
         }
-        self.edges = edges;
-        self.shown_columns = visible;
+    }
+
+    pub(super) fn paint_table(&mut self, pen: &mut ScenePen<'_, '_>, area: Rect) {
+        let ds = pen.ds;
+        let laid = self.lay_out(pen.text, ds, area);
+        let cells = Rect::new(
+            (laid.body.min_x() + laid.gutter, laid.body.min_y()),
+            (laid.room, laid.body.size.height),
+        );
+        // A cell's text, written in a text kept from frame to frame.
+        let mut buffer = std::mem::take(&mut self.cell_text);
+        self.paint_cells(pen, (&laid, cells), &mut buffer);
+        self.paint_editor(pen, (&laid, cells));
+        self.paint_numbers(pen, &laid);
+        self.paint_headers(pen, (&laid, cells), area);
+        self.paint_nothing(pen, &laid);
+        self.paint_scrollbars(pen, (&laid, cells));
+        self.edges = laid.edges;
+        self.shown_columns = laid.visible;
         self.cell_text = buffer;
     }
 }

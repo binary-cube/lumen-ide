@@ -10,7 +10,7 @@
 
 use icons::{IconId, Icons};
 use kernel::{Point, Rect, Rgba};
-use render_api::Quad;
+use render_api::{Layer, Quad};
 use text_layout::{Font, TextSystem};
 use ui_components::Painter;
 use ui_components::ds::Pen;
@@ -329,14 +329,6 @@ impl StatusBar {
     pub fn paint(&mut self, left: &[StatusItem], right_items: &[StatusItem], painter: Painter<'_>) {
         let Painter { text, scene, palette, icons } = painter;
         let (bounds, s) = (self.bounds, self.scale);
-        let px = |v: f32| (v * s).round();
-        let font = Font::new(palette.ui_font.clone(), px(palette.ui_font_size - 0.5));
-        let padding = px(14.0);
-        let gap = px(18.0);
-        let icon_size = px(ITEM_ICON);
-        let icon_gap = px(6.0);
-        let icon_top = (bounds.min_y() + (bounds.size.height - icon_size) / 2.0).round();
-
         // The meter's bars as they glide now (one meter in the bar).
         let target: Vec<f32> = right_items
             .iter()
@@ -347,87 +339,58 @@ impl StatusBar {
         // The status bar sits on the window background, below the card, without a border.
         let layer = scene.push_layer(Some(bounds));
         layer.quad(Quad::filled(bounds, palette.window_background));
-
-        let text_width = |item: &StatusItem, text: &mut TextSystem| {
-            let w = text.shape_line(&item.text, &font).width;
-            item.reserve.map_or(w, |r| w.max(text.shape_line(r, &font).width))
-        };
-        let ds = crate::ds::Ctx::new(palette, s);
-        let meter = crate::ds::Meter::default();
-        let bar_h = meter.bar_height(&ds);
-        let item_width = |item: &StatusItem, text: &mut TextSystem| {
-            if !item.meter.is_empty() {
-                return meter.width(&ds, item.meter.len());
-            }
-            // An icon alone (the padlock): no gap after it.
-            let icon = match (item.icon.is_some(), item.text.is_empty()) {
-                (true, true) => icon_size,
-                (true, false) => icon_size + icon_gap,
-                (false, _) => 0.0,
-            };
-            icon + text_width(item, text)
-        };
+        let look = ItemLook::new((bounds, s), palette, meter_shown);
         self.actions.clear();
         self.tips.clear();
-        let actions = &mut self.actions;
-        let tips = &mut self.tips;
-        let hover = self.hover;
-        let pill_h = px(20.0);
-        let pill_top = (bounds.min_y() + (bounds.size.height - pill_h) / 2.0).round();
-        // Every item's text on the same baseline as a clickable item's (a button's label).
-        let baseline = crate::ds::optical_baseline(pill_top, pill_h, &font);
-        let mut draw = |x: f32, item: &StatusItem, text: &mut TextSystem| -> f32 {
-            let mut x = x;
-            let w = item_width(item, text);
-            let pill = Rect::new((x - px(ITEM_PAD), pill_top), (w + 2.0 * px(ITEM_PAD), pill_h));
-            if let Some(tip) = &item.tooltip {
-                tips.push((pill, tip.clone()));
-            }
-            if let Some(action) = item.action {
-                actions.push((pill, action));
-                // A clickable item is a button, lit under the mouse as a tab (a meter's
-                // bars drawn over its back).
-                let hovered = hover == Some(action);
-                item_button(((layer, text), icons), (&ds, &font), (pill, (item, hovered)));
-                if item.meter.is_empty() {
-                    return x + w;
-                }
-            }
-            if !item.meter.is_empty() {
-                let bottom = (bounds.min_y() + (bounds.size.height + bar_h) / 2.0).round();
-                let levels =
-                    item.meter.iter().enumerate().map(|(i, (_, color))| {
-                        (meter_shown.get(i).copied().unwrap_or(0.0), *color)
-                    });
-                meter.paint((layer, &ds), (x, bottom), levels);
-                return x + w;
-            }
-            if let Some((icon, color)) = item.icon {
-                let rect = Rect::new((x, icon_top), (icon_size, icon_size));
-                draw_icon((layer, icons), (icon, rect, color.unwrap_or(palette.text_muted)));
-                x += icon_size + icon_gap;
-            }
-            let shaped = text.shape_line(&item.text, &font);
-            let slot = text_width(item, text);
-            // In a reserved slot, a value next to its icon starts right after it (digits of
-            // different widths don't shift it); a lone value (the zoom) is centered.
-            let tx = if item.icon.is_some() { x } else { x + (slot - shaped.width) / 2.0 };
-            draw_text(layer, (&shaped, (tx.round(), baseline), palette.text_muted));
-            x + slot
-        };
 
-        // The right items that fit, the left keeping its least; the others under `…`.
-        let left_width: f32 = left.iter().map(|item| item_width(item, text) + gap).sum();
-        let left_keeps = left_width.min(px(LEFT_MIN));
-        let room = (bounds.size.width - 2.0 * padding - left_keeps).max(0.0);
+        let right = self.fit_right((left, right_items), (&look, text));
+        let right_width: f32 =
+            right.iter().map(|item| look.item_width(item, text) + look.gap).sum();
+        // The left items end before the right ones.
+        let limit = bounds.max_x() - look.padding - right_width;
+        self.paint_left(left, (layer, text, icons), (&look, limit));
+        let px = |v: f32| look.px(v);
+        let mut hits = Hits { actions: &mut self.actions, tips: &mut self.tips, hover: self.hover };
+        let mut x = bounds.max_x() - look.padding;
+        let line_h = px(14.0);
+        let line_top = (bounds.min_y() + (bounds.size.height - line_h) / 2.0).round();
+        let mut separators = Vec::new();
+        for (k, item) in right.iter().enumerate().rev() {
+            x -= look.item_width(item, text);
+            look.draw((layer, text, icons), (x.round(), item), &mut hits);
+            x -= look.gap;
+            // A group's separator, in the middle of the gap before it (not before the first).
+            if item.group && k > 0 {
+                separators.push((x + look.gap / 2.0).round());
+            }
+        }
+        for sx in separators {
+            crate::ds::Divider::down(sx, (line_top, line_top + line_h)).paint((layer, &look.ds));
+        }
+        // The meter's bars gliding to new heights: its own frames, asked while it's drawn.
+        if let Some(at) = self.next_frame() {
+            scene.want_frame(at, "status");
+        }
+    }
+
+    /// The right items that fit, the left keeping its least; the others under `…` (kept as
+    /// `hidden`). A group's separator stays: on the first item shown after its start.
+    fn fit_right(
+        &mut self,
+        (left, right_items): (&[StatusItem], &[StatusItem]),
+        (look, text): (&ItemLook<'_>, &mut TextSystem),
+    ) -> Vec<StatusItem> {
+        let (bounds, gap) = (look.bounds, look.gap);
+        let left_width: f32 = left.iter().map(|item| look.item_width(item, text) + gap).sum();
+        let left_keeps = left_width.min(look.px(LEFT_MIN));
+        let room = (bounds.size.width - 2.0 * look.padding - left_keeps).max(0.0);
         let widths: Vec<f32> =
-            right_items.iter().map(|item| item_width(item, text) + gap).collect();
+            right_items.iter().map(|item| look.item_width(item, text) + gap).collect();
         let more_item = StatusItem::text("…").clickable(MORE);
-        let more_w = item_width(&more_item, text) + gap;
+        let more_w = look.item_width(&more_item, text) + gap;
         let shown = fit((right_items, &widths), (room, more_w));
         self.hidden =
             right_items.iter().zip(&shown).filter(|(_, s)| !**s).map(|(i, _)| i.clone()).collect();
-        // A group's separator stays: on the first item shown after its start.
         let mut right: Vec<StatusItem> = Vec::with_capacity(right_items.len() + 1);
         let mut group = false;
         for (item, shown) in right_items.iter().zip(&shown) {
@@ -440,11 +403,21 @@ impl StatusBar {
         if !self.hidden.is_empty() {
             right.insert(0, more_item);
         }
-        let right_width: f32 = right.iter().map(|item| item_width(item, text) + gap).sum();
-        // The left items end before the right ones; a text that doesn't fit is shortened
-        // from its start (a path keeps its file name).
-        let limit = bounds.max_x() - padding - right_width;
-        let mut x = bounds.min_x() + padding;
+        right
+    }
+
+    /// The left items, up to `limit`: a text that doesn't fit is shortened from its start, a
+    /// path cut in its middle (its file name kept; where it was cut kept as `cut`).
+    fn paint_left(
+        &mut self,
+        left: &[StatusItem],
+        (layer, text, icons): (&mut Layer, &mut TextSystem, &Icons),
+        (look, limit): (&ItemLook<'_>, f32),
+    ) {
+        let bounds = look.bounds;
+        let px = |v: f32| look.px(v);
+        let mut hits = Hits { actions: &mut self.actions, tips: &mut self.tips, hover: self.hover };
+        let mut x = bounds.min_x() + look.padding;
         self.cut = None;
         for item in left {
             let room = limit - x;
@@ -453,22 +426,22 @@ impl StatusBar {
             }
             // A path: cut in the middle to its room (at most its widest), the file name kept.
             if item.path {
-                let icon = if item.icon.is_some() { icon_size + icon_gap } else { 0.0 };
+                let icon = if item.icon.is_some() { look.icon_size + look.icon_gap } else { 0.0 };
                 let max = (room.min(px(crate::ds::PATH_MAX)) - icon).max(0.0);
                 let mut shown = item.clone();
-                shown.text = crate::ds::ellipsize_path(text, (&item.text, &font), max);
-                let end = draw(x, &shown, text);
+                shown.text = crate::ds::ellipsize_path(text, (&item.text, &look.font), max);
+                let end = look.draw((layer, text, icons), (x, &shown), &mut hits);
                 if shown.text != item.text {
                     self.cut = Some((
                         Rect::new((x, bounds.min_y()), (end - x, bounds.size.height)),
                         item.text.clone(),
                     ));
                 }
-                x = end + gap;
+                x = end + look.gap;
                 continue;
             }
-            if item_width(item, text) <= room {
-                x = draw(x, item, text) + gap;
+            if look.item_width(item, text) <= room {
+                x = look.draw((layer, text, icons), (x, item), &mut hits) + look.gap;
                 continue;
             }
             // The fewest leading characters to drop (binary search: few shapings per frame).
@@ -478,7 +451,7 @@ impl StatusBar {
             let mut with_skip = |skip: usize, text: &mut TextSystem| {
                 shortened.text =
                     std::iter::once('…').chain(chars[skip..].iter().copied()).collect();
-                item_width(&shortened, text) <= room
+                look.item_width(&shortened, text) <= room
             };
             let (mut lo, mut hi) = (1, chars.len());
             while lo < hi {
@@ -490,30 +463,150 @@ impl StatusBar {
                 }
             }
             if lo < chars.len() && with_skip(lo, text) {
-                draw(x, &shortened, text);
+                look.draw((layer, text, icons), (x, &shortened), &mut hits);
             }
             break;
         }
-        let mut x = bounds.max_x() - padding;
-        let line_h = px(14.0);
-        let line_top = (bounds.min_y() + (bounds.size.height - line_h) / 2.0).round();
-        let mut separators = Vec::new();
-        for (k, item) in right.iter().enumerate().rev() {
-            x -= item_width(item, text);
-            draw(x.round(), item, text);
-            x -= gap;
-            // A group's separator, in the middle of the gap before it (not before the first).
-            if item.group && k > 0 {
-                separators.push((x + gap / 2.0).round());
+    }
+}
+
+/// Where the bar's clickable items and tooltips are kept while it's drawn, and the action
+/// under the mouse.
+struct Hits<'a> {
+    actions: &'a mut Vec<(Rect, &'static str)>,
+    tips: &'a mut Vec<(Rect, String)>,
+    hover: Option<&'static str>,
+}
+
+/// How the bar's items are drawn at its scale: their font, their room, their icons, their
+/// pills, the meter's bars as they glide now.
+struct ItemLook<'p> {
+    bounds: Rect,
+    s: f32,
+    palette: &'p crate::palette::Palette,
+    ds: crate::ds::Ctx<'p>,
+    font: Font,
+    padding: f32,
+    gap: f32,
+    icon_size: f32,
+    icon_gap: f32,
+    icon_top: f32,
+    pill_h: f32,
+    pill_top: f32,
+    baseline: f32,
+    meter: crate::ds::Meter,
+    bar_h: f32,
+    meter_shown: Vec<f32>,
+}
+
+impl<'p> ItemLook<'p> {
+    fn new(
+        (bounds, s): (Rect, f32),
+        palette: &'p crate::palette::Palette,
+        meter_shown: Vec<f32>,
+    ) -> Self {
+        let px = |v: f32| (v * s).round();
+        let font = Font::new(palette.ui_font.clone(), px(palette.ui_font_size - 0.5));
+        let icon_size = px(ITEM_ICON);
+        let ds = crate::ds::Ctx::new(palette, s);
+        let meter = crate::ds::Meter::default();
+        let bar_h = meter.bar_height(&ds);
+        let pill_h = px(20.0);
+        let pill_top = (bounds.min_y() + (bounds.size.height - pill_h) / 2.0).round();
+        // Every item's text on the same baseline as a clickable item's (a button's label).
+        let baseline = crate::ds::optical_baseline(pill_top, pill_h, &font);
+        Self {
+            bounds,
+            s,
+            palette,
+            ds,
+            font,
+            padding: px(14.0),
+            gap: px(18.0),
+            icon_size,
+            icon_gap: px(6.0),
+            icon_top: (bounds.min_y() + (bounds.size.height - icon_size) / 2.0).round(),
+            pill_h,
+            pill_top,
+            baseline,
+            meter,
+            bar_h,
+            meter_shown,
+        }
+    }
+
+    /// `v` logical pixels at the bar's scale, whole.
+    fn px(&self, v: f32) -> f32 {
+        (v * self.s).round()
+    }
+
+    /// An item's text's width (at least its reserved text's).
+    fn text_width(&self, item: &StatusItem, text: &mut TextSystem) -> f32 {
+        let w = text.shape_line(&item.text, &self.font).width;
+        item.reserve.map_or(w, |r| w.max(text.shape_line(r, &self.font).width))
+    }
+
+    /// An item's width: a meter's bars, or its icon and its text.
+    fn item_width(&self, item: &StatusItem, text: &mut TextSystem) -> f32 {
+        if !item.meter.is_empty() {
+            return self.meter.width(&self.ds, item.meter.len());
+        }
+        // An icon alone (the padlock): no gap after it.
+        let icon = match (item.icon.is_some(), item.text.is_empty()) {
+            (true, true) => self.icon_size,
+            (true, false) => self.icon_size + self.icon_gap,
+            (false, _) => 0.0,
+        };
+        icon + self.text_width(item, text)
+    }
+
+    /// One item at `x` (a button when it's clickable, its tooltip kept): where it ends.
+    fn draw(
+        &self,
+        (layer, text, icons): (&mut Layer, &mut TextSystem, &Icons),
+        (x, item): (f32, &StatusItem),
+        hits: &mut Hits<'_>,
+    ) -> f32 {
+        let (bounds, palette, font) = (self.bounds, self.palette, &self.font);
+        let px = |v: f32| self.px(v);
+        let mut x = x;
+        let w = self.item_width(item, text);
+        let pill =
+            Rect::new((x - px(ITEM_PAD), self.pill_top), (w + 2.0 * px(ITEM_PAD), self.pill_h));
+        if let Some(tip) = &item.tooltip {
+            hits.tips.push((pill, tip.clone()));
+        }
+        if let Some(action) = item.action {
+            hits.actions.push((pill, action));
+            // A clickable item is a button, lit under the mouse as a tab (a meter's bars
+            // drawn over its back).
+            let hovered = hits.hover == Some(action);
+            item_button(((layer, text), icons), (&self.ds, font), (pill, (item, hovered)));
+            if item.meter.is_empty() {
+                return x + w;
             }
         }
-        for sx in separators {
-            crate::ds::divider_vertical((layer, &ds), sx, (line_top, line_top + line_h));
+        if !item.meter.is_empty() {
+            let bottom = (bounds.min_y() + (bounds.size.height + self.bar_h) / 2.0).round();
+            let levels =
+                item.meter.iter().enumerate().map(|(i, (_, color))| {
+                    (self.meter_shown.get(i).copied().unwrap_or(0.0), *color)
+                });
+            self.meter.paint((layer, &self.ds), (x, bottom), levels);
+            return x + w;
         }
-        // The meter's bars gliding to new heights: its own frames, asked while it's drawn.
-        if let Some(at) = self.next_frame() {
-            scene.want_frame(at, "status");
+        if let Some((icon, color)) = item.icon {
+            let rect = Rect::new((x, self.icon_top), (self.icon_size, self.icon_size));
+            draw_icon((layer, icons), (icon, rect, color.unwrap_or(palette.text_muted)));
+            x += self.icon_size + self.icon_gap;
         }
+        let shaped = text.shape_line(&item.text, font);
+        let slot = self.text_width(item, text);
+        // In a reserved slot, a value next to its icon starts right after it (digits of
+        // different widths don't shift it); a lone value (the zoom) is centered.
+        let tx = if item.icon.is_some() { x } else { x + (slot - shaped.width) / 2.0 };
+        draw_text(layer, (&shaped, (tx.round(), self.baseline), palette.text_muted));
+        x + slot
     }
 }
 

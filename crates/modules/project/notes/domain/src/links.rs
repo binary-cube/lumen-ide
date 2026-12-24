@@ -254,9 +254,16 @@ pub fn markdown_link(label: &str, target: &str, image: bool) -> String {
     format!("{bang}[{label}]({target})")
 }
 
+/// A page moved: where it was, where it is now.
+#[derive(Debug, Clone, Copy)]
+pub struct Moved<'a> {
+    pub old: &'a str,
+    pub new: &'a str,
+}
+
 /// `markdown` with every link that leads to `old` (from the page at `from`) leading to
 /// `new` instead; `None`: none did.
-pub fn retarget(markdown: &str, from: &str, (old, new): (&str, &str)) -> Option<String> {
+pub fn retarget(markdown: &str, from: &str, Moved { old, new }: Moved<'_>) -> Option<String> {
     let mut out = String::with_capacity(markdown.len());
     let mut last = 0;
     for link in links_in(markdown) {

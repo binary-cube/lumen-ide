@@ -117,7 +117,7 @@ impl Model for DiagramPicture {
         let not_saved = || Notification::error(i18n::t("markdown.diagram_not_saved"));
         let gave = PictureMessage::Written(not_saved());
         let job = move || {
-            PictureMessage::Written(match web_fetch::local::write(&path, &bytes) {
+            PictureMessage::Written(match crate::OUTSIDE.write(&path, &bytes) {
                 Ok(()) => Notification::success(i18n::tr!(
                     "markdown.diagram_saved",
                     path = path.display().to_string()

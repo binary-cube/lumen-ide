@@ -276,20 +276,21 @@ impl Viewer for ConflictsList {
     }
 
     fn set_data(&mut self, data: &dyn std::any::Any) {
-        if let Some(sizes) = data.downcast_ref::<workbench_model::LayoutSizes>() {
-            self.tree
-                .set_flat(sizes.get(crate::views::files_tree::LIST_MODE).is_some_and(|v| v > 0.5));
-            self.sizes = Some(sizes.clone());
-            return;
-        }
-        let Some(data) = data.downcast_ref::<ConflictsData>() else { return };
-        self.project = Some(data.project);
-        self.repo = Some(Arc::clone(&data.repo));
-        self.queries.clone_from(&data.queries);
-        if let Some(changes) = crate::status::changes(data.project) {
-            changes.stale();
-        }
-        self.poll();
+        ui_components::Given::of(data)
+            .on(|sizes: &workbench_model::LayoutSizes| {
+                let flat = sizes.get(crate::views::files_tree::LIST_MODE).is_some_and(|v| v > 0.5);
+                self.tree.set_flat(flat);
+                self.sizes = Some(sizes.clone());
+            })
+            .on(|data: &ConflictsData| {
+                self.project = Some(data.project);
+                self.repo = Some(Arc::clone(&data.repo));
+                self.queries.clone_from(&data.queries);
+                if let Some(changes) = crate::status::changes(data.project) {
+                    changes.stale();
+                }
+                self.poll();
+            });
     }
 
     /// The project's conflicts when they were read again, and a file action's outcome.

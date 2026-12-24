@@ -9,6 +9,8 @@ use kernel::Rect;
 use text_layout::Font;
 use ui_components::ViewerPaint;
 use ui_components::ds::ScenePen;
+use ui_components::ds::space;
+use ui_components::ds::type_scale;
 use ui_components::ds::{self, ButtonKind, ButtonSpec, Check, Ctx, button_size, radius};
 use ui_kit::{TextInputStyle, draw_text};
 
@@ -47,7 +49,7 @@ impl SourcesView {
     fn style(ds: &Ctx<'_>, enabled: bool) -> TextInputStyle {
         let p = ds.palette;
         TextInputStyle {
-            font: ds.ui_font(-0.5),
+            font: ds.ui_font(type_scale::FIELD),
             background: if enabled { p.input_background } else { p.text.with_alpha(0.03) },
             border: p.input_border,
             border_focused: p.accent,
@@ -74,7 +76,7 @@ impl SourcesView {
         let body = b;
         if self.editor.is_none() {
             let layer = scene.push_layer(Some(b));
-            let font = ds.ui_font(0.0);
+            let font = ds.ui_font(type_scale::BODY);
             let shaped = text.shape_line(&t("datasources.loading"), &font);
             draw_text(
                 layer,
@@ -91,8 +93,8 @@ impl SourcesView {
         }
         // The list, on the left.
         let left = Rect::new(
-            (b.min_x() + px(PAD), body.min_y() + px(16.0)),
-            (px(LIST_W), body.size.height - px(16.0)),
+            (b.min_x() + px(PAD), body.min_y() + px(space::LG)),
+            (px(LIST_W), body.size.height - px(space::LG)),
         );
         let list = {
             let layer = scene.push_layer(Some(b));
@@ -103,57 +105,24 @@ impl SourcesView {
         {
             let layer = scene.push_layer(Some(b));
             let x = left.max_x() + px(PAD) - px(1.0);
-            ds::divider_vertical((layer, &ds), x, (body.min_y(), body.max_y()));
+            ds::Divider::down(x, (body.min_y(), body.max_y())).paint((layer, &ds));
         }
         // The selected source, on the right.
         let x0 = left.max_x() + px(2.0 * PAD);
         let width = b.max_x() - px(PAD) - x0;
-        let right = Rect::new((x0, body.min_y() + px(16.0)), (width, body.size.height - px(16.0)));
+        let right = Rect::new(
+            (x0, body.min_y() + px(space::LG)),
+            (width, body.size.height - px(space::LG)),
+        );
         if self.editor.as_ref().is_some_and(|e| e.current().is_some()) {
-            let header_h = px(GROUP_H + 46.0);
-            {
-                let layer = scene.push_layer(Some(b));
-                let mut pen = Pen { layer, text, icons, ds: &ds };
-                self.paint_header(&mut pen, Rect::new((x0, right.min_y()), (width, header_h)));
-            }
-            let area = Rect::new(
-                (b.min_x(), right.min_y() + header_h),
-                (b.size.width, right.max_y() - right.min_y() - header_h),
-            );
-            let form = Rect::new((x0 - px(4.0), area.min_y()), (width + px(8.0), area.size.height));
-            self.form_area = form;
-            let before = self.hits.len();
-            let layer = scene.push_layer(Some(form));
-            let mut pen = Pen { layer, text, icons, ds: &ds };
-            let mut y = form.min_y() + px(4.0) - self.form_scroll.round();
-            self.paint_tab(&mut pen, (x0, width), &mut y);
-            let used = y + self.form_scroll.round() - form.min_y();
-            self.form_max = (used - form.size.height).max(0.0);
-            self.form_scroll = self.form_scroll.min(self.form_max);
-            for (r, _) in &mut self.hits[before..] {
-                *r = r.intersect(&form).unwrap_or_default();
-            }
-            let content = self.form_max + form.size.height;
-            let offset = self.form_scroll.round();
-            self.form_bar.paint(
-                scene,
-                (p, scale),
-                (
-                    Rect::new(
-                        (form.min_x(), form.min_y()),
-                        (form.size.width + px(PAD) - px(6.0), form.size.height),
-                    ),
-                    content,
-                    offset,
-                ),
-            );
+            self.paint_source((scene, text, icons, &ds), (b, right, (x0, width)));
         } else if self.editor.as_ref().is_some_and(|e| e.current_folder().is_some()) {
             let layer = scene.push_layer(Some(b));
             let mut pen = Pen { layer, text, icons, ds: &ds };
             self.paint_folder(&mut pen, (x0, right.min_y()), width);
         } else {
             let layer = scene.push_layer(Some(b));
-            let font = ds.ui_font(-0.5);
+            let font = ds.ui_font(type_scale::FIELD);
             let shaped = text.shape_line(&t("datasources.none_selected"), &font);
             draw_text(
                 layer,
@@ -172,5 +141,60 @@ impl SourcesView {
             let search = t("datasources.find_option");
             self.picker.paint(&mut ScenePen { scene, text, icons, ds: &ds }, (anchor, b), &search);
         }
+    }
+
+    /// The source chosen: its header, then its tab's form, scrolled within its area (its
+    /// hits kept inside it), its scrollbar.
+    fn paint_source(
+        &mut self,
+        (scene, text, icons, ds): (
+            &mut render_api::Scene,
+            &mut text_layout::TextSystem,
+            &icons::Icons,
+            &Ctx<'_>,
+        ),
+        (b, right, (x0, width)): (Rect, Rect, (f32, f32)),
+    ) {
+        let px = |v: f32| ds.px(v);
+        let header_h = px(GROUP_H + 46.0);
+        {
+            let layer = scene.push_layer(Some(b));
+            let mut pen = Pen { layer, text, icons, ds };
+            self.paint_header(&mut pen, Rect::new((x0, right.min_y()), (width, header_h)));
+        }
+        let area = Rect::new(
+            (b.min_x(), right.min_y() + header_h),
+            (b.size.width, right.max_y() - right.min_y() - header_h),
+        );
+        let form = Rect::new(
+            (x0 - px(space::XS), area.min_y()),
+            (width + px(space::SM), area.size.height),
+        );
+        self.form_area = form;
+        let before = self.hits.len();
+        let layer = scene.push_layer(Some(form));
+        let mut pen = Pen { layer, text, icons, ds };
+        let mut y = form.min_y() + px(space::XS) - self.form_scroll.round();
+        self.paint_tab(&mut pen, (x0, width), &mut y);
+        let used = y + self.form_scroll.round() - form.min_y();
+        self.form_max = (used - form.size.height).max(0.0);
+        self.form_scroll = self.form_scroll.min(self.form_max);
+        for (r, _) in &mut self.hits[before..] {
+            *r = r.intersect(&form).unwrap_or_default();
+        }
+        let content = self.form_max + form.size.height;
+        let offset = self.form_scroll.round();
+        self.form_bar.paint(
+            scene,
+            (ds.palette, ds.scale),
+            (
+                Rect::new(
+                    (form.min_x(), form.min_y()),
+                    (form.size.width + px(PAD) - px(6.0), form.size.height),
+                ),
+                content,
+                offset,
+            ),
+        );
     }
 }

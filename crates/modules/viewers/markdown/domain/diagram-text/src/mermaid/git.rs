@@ -57,17 +57,31 @@ fn options(s: &str) -> Vec<(String, String)> {
     out
 }
 
-pub(super) fn parse(head: Line<'_>, lines: &[Line<'_>]) -> Result<GitGraph, Error> {
-    let mut g = GitGraph::default();
-    if let Some(d) = head.text.split_whitespace().nth(1) {
-        g.direction = match d.trim_end_matches(':') {
-            "TB" | "TD" => Direction::Down,
-            "BT" => Direction::Up,
-            _ => Direction::Right,
-        };
-    } else {
-        g.direction = Direction::Right;
+/// The graph's direction, from its first line (`gitGraph TB:`): left to right unless it says.
+fn direction_of(head: &str) -> Direction {
+    match head.split_whitespace().nth(1).map(|d| d.trim_end_matches(':')) {
+        Some("TB" | "TD") => Direction::Down,
+        Some("BT") => Direction::Up,
+        _ => Direction::Right,
     }
+}
+
+/// An option's value by its key (`id: "x"`).
+fn option(opts: &[(String, String)], key: &str) -> Option<String> {
+    opts.iter().find(|(k, _)| k == key).map(|(_, v)| v.clone())
+}
+
+/// `branch name order: 2`: its name and its order.
+fn branch_of(rest: &str) -> (String, Option<i32>) {
+    let mut parts = rest.splitn(2, char::is_whitespace);
+    let name = unquote(parts.next().unwrap_or_default()).to_owned();
+    let order =
+        option(&options(parts.next().unwrap_or_default()), "order").and_then(|v| v.parse().ok());
+    (name, order)
+}
+
+pub(super) fn parse(head: Line<'_>, lines: &[Line<'_>]) -> Result<GitGraph, Error> {
+    let mut g = GitGraph { direction: direction_of(head.text), ..GitGraph::default() };
     g.branches.push(Branch { name: "main".into(), order: None });
     let mut current = 0;
     // Each branch's last commit.
@@ -83,23 +97,17 @@ pub(super) fn parse(head: Line<'_>, lines: &[Line<'_>]) -> Result<GitGraph, Erro
         match word {
             "commit" => {
                 let opts = options(rest);
-                let kind = match opts.iter().find(|(k, _)| k == "type").map(|(_, v)| v.as_str()) {
+                let kind = match option(&opts, "type").as_deref() {
                     Some("HIGHLIGHT") => Kind::Highlight,
                     Some("REVERSE") => Kind::Reverse,
                     _ => Kind::Normal,
                 };
-                let id = opts.iter().find(|(k, _)| k == "id").map(|(_, v)| v.clone());
-                let tag = opts.iter().find(|(k, _)| k == "tag").map(|(_, v)| v.clone());
+                let (id, tag) = (option(&opts, "id"), option(&opts, "tag"));
                 let parents = heads[current].into_iter().collect();
                 push((&mut g, &mut heads), (current, parents), (id, tag, kind));
             }
             "branch" => {
-                let mut parts = rest.splitn(2, char::is_whitespace);
-                let name = unquote(parts.next().unwrap_or_default()).to_owned();
-                let order = options(parts.next().unwrap_or_default())
-                    .iter()
-                    .find(|(k, _)| k == "order")
-                    .and_then(|(_, v)| v.parse().ok());
+                let (name, order) = branch_of(rest);
                 if name.is_empty() || find(&g, &name).is_some() {
                     return Err(Error::unexpected(line));
                 }
@@ -115,24 +123,19 @@ pub(super) fn parse(head: Line<'_>, lines: &[Line<'_>]) -> Result<GitGraph, Erro
                 let name = unquote(parts.next().unwrap_or_default());
                 let other = find(&g, name).ok_or_else(|| Error::unexpected(line))?;
                 let opts = options(parts.next().unwrap_or_default());
-                let id = opts.iter().find(|(k, _)| k == "id").map(|(_, v)| v.clone());
-                let tag = opts.iter().find(|(k, _)| k == "tag").map(|(_, v)| v.clone());
+                let (id, tag) = (option(&opts, "id"), option(&opts, "tag"));
                 let parents = heads[current].into_iter().chain(heads[other]).collect();
                 push((&mut g, &mut heads), (current, parents), (id, tag, Kind::Merge));
             }
             "cherry-pick" => {
                 let opts = options(rest);
-                let picked = opts
-                    .iter()
-                    .find(|(k, _)| k == "id")
-                    .map(|(_, v)| v.clone())
-                    .ok_or_else(|| Error::unexpected(line))?;
+                let picked = option(&opts, "id").ok_or_else(|| Error::unexpected(line))?;
                 let source = g
                     .commits
                     .iter()
                     .position(|c| c.id == picked)
                     .ok_or_else(|| Error::unexpected(line))?;
-                let tag = opts.iter().find(|(k, _)| k == "tag").map(|(_, v)| v.clone());
+                let tag = option(&opts, "tag");
                 let parents = heads[current].into_iter().chain([source]).collect();
                 push(
                     (&mut g, &mut heads),

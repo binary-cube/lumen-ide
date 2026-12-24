@@ -333,6 +333,170 @@ fn refused_text(why: &notes_domain::Refused) -> String {
     i18n::t(key)
 }
 
+impl NotesModel {
+    /// Everything read: kept, and the messages that came before it applied.
+    fn loaded_all(&mut self, loaded: Loaded, write: &mut Write) {
+        self.loading = false;
+        self.blind = false;
+        let Loaded { notebook, notes } = loaded;
+        self.notebook.set_if_changed(write, notebook);
+        let notes: HashMap<NoteId, Note> = notes.into_iter().map(|n| (n.id, n)).collect();
+        self.notes.set_if_changed(write, notes);
+        self.loaded.set_if_changed(write, true);
+        for message in std::mem::take(&mut self.early) {
+            self.apply(message, write);
+        }
+    }
+
+    /// Nothing could be read: blind (every write refused), said once.
+    fn load_failed(&mut self, write: &mut Write) {
+        self.loading = false;
+        if !*self.loaded.get() {
+            self.blind = true;
+            self.early.clear();
+            self.loaded.set(write, true);
+            self.tell(write, Done::Failed { request: 0, why: i18n::t("notes.write_failed") });
+        }
+    }
+
+    /// Notes read again: kept, the gone ones taken out; the notebook read again when one is missing from it or one went.
+    fn reread_done(&mut self, read: Vec<(NoteId, Option<Note>)>, write: &mut Write) {
+        self.rereading = false;
+        let mut gone = Vec::new();
+        self.notes.update(write, |notes| {
+            for (id, note) in read {
+                match note {
+                    Some(note) => {
+                        notes.insert(id, note);
+                    }
+                    None => {
+                        notes.remove(&id);
+                        gone.push(id);
+                    }
+                }
+            }
+        });
+        // A note gone from disk, or one new there: the notebook read again, placing
+        // them from what's on disk (never ours written over a notebook changed with
+        // them, a pull bringing both).
+        let notebook = self.notebook.get();
+        let missing = self.notes.get().keys().any(|id| !notebook.holds(Node::Note(*id)));
+        if missing || !gone.is_empty() {
+            self.ask_notebook();
+        }
+    }
+
+    /// A new note: shown at once, written behind.
+    fn create(
+        &mut self,
+        (request, title, text): (Request, String, String),
+        at: Place,
+        write: &mut Write,
+    ) {
+        let id = NoteId::of(kernel::id::new_uuid());
+        let meta = NoteMeta::new(&title, kernel::clock::unix_now());
+        // Shown at once; written behind.
+        let note = Note {
+            id,
+            meta: meta.clone(),
+            pages: vec![meta.main.clone()],
+            excerpt: notes_domain::excerpt::excerpt(&text, notes_domain::excerpt::EXCERPT),
+            attachments: Vec::new(),
+        };
+        self.jobs.push_back(Job::Create { request, id, meta, text });
+        self.notes.update(write, |notes| {
+            notes.insert(id, note);
+        });
+        self.change(Change::AddNote { id, at }, write);
+    }
+
+    /// A note's details changed (tidied; unchanged: nothing), written behind.
+    fn set_meta(&mut self, id: NoteId, meta: NoteMeta, write: &mut Write) {
+        let meta = meta.tidied();
+        let Some(note) = self.notes.get().get(&id) else { return };
+        if note.meta == (NoteMeta { updated: note.meta.updated, ..meta.clone() }) {
+            return;
+        }
+        let meta = NoteMeta { updated: kernel::clock::unix_now(), ..meta };
+        self.notes.update(write, |notes| {
+            if let Some(note) = notes.get_mut(&id) {
+                note.meta = meta.clone();
+            }
+        });
+        self.queue(Job::SaveMeta(id, meta));
+    }
+
+    /// Nodes deleted (a folder's notes kept when asked): their notes trashed behind.
+    fn delete(&mut self, nodes: Vec<Node>, keep_contents: bool, write: &mut Write) {
+        let notebook = self.notebook.get();
+        let mut gone: Vec<NoteId> = Vec::new();
+        for node in &nodes {
+            match (node, keep_contents) {
+                (Node::Folder(_), true) => {}
+                (node, _) => gone.extend(notebook.notes_within(*node)),
+            }
+        }
+        self.change(Change::Remove { nodes, keep_contents }, write);
+        if !gone.is_empty() {
+            self.notes.update(write, |notes| {
+                for id in &gone {
+                    notes.remove(id);
+                }
+            });
+            self.queue(Job::Trash(gone));
+        }
+    }
+
+    /// An attachment deleted (read again once deleted: what's left on the disk).
+    fn delete_attachment(&mut self, id: NoteId, name: String, write: &mut Write) {
+        let mut had = false;
+        self.notes.update(write, |notes| {
+            if let Some(note) = notes.get_mut(&id) {
+                let before = note.attachments.len();
+                note.attachments.retain(|a| a.name != name);
+                had = note.attachments.len() != before;
+            }
+        });
+        if had {
+            self.queue(Job::DeleteAttachment(id, name));
+            // Read again once deleted: what's left on the disk.
+            self.reread.insert(id);
+        }
+    }
+
+    /// A write ended: a note not made on the disk not shown either; what it did said; a read waiting for the writes asked.
+    fn wrote(&mut self, done: Option<Done>, uncreated: Option<NoteId>, write: &mut Write) {
+        self.writing = false;
+        if let Some(id) = uncreated {
+            // Not made on the disk: not shown either.
+            self.notes.update(write, |notes| {
+                notes.remove(&id);
+            });
+            if self.notebook.get().holds(Node::Note(id)) {
+                self.change(
+                    Change::Remove { nodes: vec![Node::Note(id)], keep_contents: false },
+                    write,
+                );
+            }
+        }
+        // A page added or a file attached: the note read again (its pages).
+        if let Some(Done::PageAdded { id, .. } | Done::Attached { id, .. }) = &done {
+            self.reread.insert(*id);
+        }
+        if let Some(done) = done {
+            self.tell(write, done);
+        }
+        if self.jobs.is_empty() {
+            if std::mem::take(&mut self.load_after_writes) {
+                self.load_asked = true;
+                self.notebook_after_writes = false;
+            } else if std::mem::take(&mut self.notebook_after_writes) {
+                self.notebook_asked = true;
+            }
+        }
+    }
+}
+
 impl Model for NotesModel {
     type Message = NotesMessage;
     const NAME: &'static str = "notes";
@@ -361,114 +525,25 @@ impl Model for NotesModel {
             NotesMessage::NotebookRead(notebook) => {
                 self.notebook.set_if_changed(write, *notebook);
             }
-            NotesMessage::Loaded(loaded) => {
-                self.loading = false;
-                self.blind = false;
-                let Loaded { notebook, notes } = *loaded;
-                self.notebook.set_if_changed(write, notebook);
-                let notes: HashMap<NoteId, Note> = notes.into_iter().map(|n| (n.id, n)).collect();
-                self.notes.set_if_changed(write, notes);
-                self.loaded.set_if_changed(write, true);
-                for message in std::mem::take(&mut self.early) {
-                    self.apply(message, write);
-                }
-            }
-            NotesMessage::LoadFailed => {
-                self.loading = false;
-                if !*self.loaded.get() {
-                    self.blind = true;
-                    self.early.clear();
-                    self.loaded.set(write, true);
-                    self.tell(
-                        write,
-                        Done::Failed { request: 0, why: i18n::t("notes.write_failed") },
-                    );
-                }
-            }
+            NotesMessage::Loaded(loaded) => self.loaded_all(*loaded, write),
+            NotesMessage::LoadFailed => self.load_failed(write),
             NotesMessage::Changed(paths) => self.changed(&paths),
             NotesMessage::Reread(read) if self.stale(self.read_from.2) => {
                 // Older than a write since (a deletion, a new title): read again after them.
                 self.rereading = false;
                 self.reread.extend(read.into_iter().map(|(id, _)| id));
             }
-            NotesMessage::Reread(read) => {
-                self.rereading = false;
-                let mut gone = Vec::new();
-                self.notes.update(write, |notes| {
-                    for (id, note) in read {
-                        match note {
-                            Some(note) => {
-                                notes.insert(id, note);
-                            }
-                            None => {
-                                notes.remove(&id);
-                                gone.push(id);
-                            }
-                        }
-                    }
-                });
-                // A note gone from disk, or one new there: the notebook read again, placing
-                // them from what's on disk (never ours written over a notebook changed with
-                // them, a pull bringing both).
-                let notebook = self.notebook.get();
-                let missing = self.notes.get().keys().any(|id| !notebook.holds(Node::Note(*id)));
-                if missing || !gone.is_empty() {
-                    self.ask_notebook();
-                }
-            }
+            NotesMessage::Reread(read) => self.reread_done(read, write),
             NotesMessage::Apply(change) => self.change(change, write),
             NotesMessage::Create { request, .. } if self.blind => {
                 self.tell(write, Done::Failed { request, why: i18n::t("notes.write_failed") });
             }
             NotesMessage::Create { request, title, at, text } => {
-                let id = NoteId::of(kernel::id::new_uuid());
-                let meta = NoteMeta::new(&title, kernel::clock::unix_now());
-                // Shown at once; written behind.
-                let note = Note {
-                    id,
-                    meta: meta.clone(),
-                    pages: vec![meta.main.clone()],
-                    excerpt: notes_domain::excerpt::excerpt(&text, notes_domain::excerpt::EXCERPT),
-                    attachments: Vec::new(),
-                };
-                self.jobs.push_back(Job::Create { request, id, meta, text });
-                self.notes.update(write, |notes| {
-                    notes.insert(id, note);
-                });
-                self.change(Change::AddNote { id, at }, write);
+                self.create((request, title, text), at, write)
             }
-            NotesMessage::SetMeta(id, meta) => {
-                let meta = meta.tidied();
-                let Some(note) = self.notes.get().get(&id) else { return };
-                if note.meta == (NoteMeta { updated: note.meta.updated, ..meta.clone() }) {
-                    return;
-                }
-                let meta = NoteMeta { updated: kernel::clock::unix_now(), ..meta };
-                self.notes.update(write, |notes| {
-                    if let Some(note) = notes.get_mut(&id) {
-                        note.meta = meta.clone();
-                    }
-                });
-                self.queue(Job::SaveMeta(id, meta));
-            }
+            NotesMessage::SetMeta(id, meta) => self.set_meta(id, meta, write),
             NotesMessage::Delete { nodes, keep_contents } => {
-                let notebook = self.notebook.get();
-                let mut gone: Vec<NoteId> = Vec::new();
-                for node in &nodes {
-                    match (node, keep_contents) {
-                        (Node::Folder(_), true) => {}
-                        (node, _) => gone.extend(notebook.notes_within(*node)),
-                    }
-                }
-                self.change(Change::Remove { nodes, keep_contents }, write);
-                if !gone.is_empty() {
-                    self.notes.update(write, |notes| {
-                        for id in &gone {
-                            notes.remove(id);
-                        }
-                    });
-                    self.queue(Job::Trash(gone));
-                }
+                self.delete(nodes, keep_contents, write)
             }
             // A note gone (deleted while its page stays open): nothing made again for it.
             NotesMessage::AddPage { request, id, .. }
@@ -478,21 +553,7 @@ impl Model for NotesModel {
                 let why = refused_text(&notes_domain::Refused::Unknown);
                 self.tell(write, Done::Failed { request, why });
             }
-            NotesMessage::DeleteAttachment { id, name } => {
-                let mut had = false;
-                self.notes.update(write, |notes| {
-                    if let Some(note) = notes.get_mut(&id) {
-                        let before = note.attachments.len();
-                        note.attachments.retain(|a| a.name != name);
-                        had = note.attachments.len() != before;
-                    }
-                });
-                if had {
-                    self.queue(Job::DeleteAttachment(id, name));
-                    // Read again once deleted: what's left on the disk.
-                    self.reread.insert(id);
-                }
-            }
+            NotesMessage::DeleteAttachment { id, name } => self.delete_attachment(id, name, write),
             NotesMessage::AddPage { request, id, name, text } => {
                 self.queue(Job::AddPage { request, id, name, text });
             }
@@ -514,36 +575,7 @@ impl Model for NotesModel {
                     });
                 }
             }
-            NotesMessage::Wrote { done, uncreated } => {
-                self.writing = false;
-                if let Some(id) = uncreated {
-                    // Not made on the disk: not shown either.
-                    self.notes.update(write, |notes| {
-                        notes.remove(&id);
-                    });
-                    if self.notebook.get().holds(Node::Note(id)) {
-                        self.change(
-                            Change::Remove { nodes: vec![Node::Note(id)], keep_contents: false },
-                            write,
-                        );
-                    }
-                }
-                // A page added or a file attached: the note read again (its pages).
-                if let Some(Done::PageAdded { id, .. } | Done::Attached { id, .. }) = &done {
-                    self.reread.insert(*id);
-                }
-                if let Some(done) = done {
-                    self.tell(write, done);
-                }
-                if self.jobs.is_empty() {
-                    if std::mem::take(&mut self.load_after_writes) {
-                        self.load_asked = true;
-                        self.notebook_after_writes = false;
-                    } else if std::mem::take(&mut self.notebook_after_writes) {
-                        self.notebook_asked = true;
-                    }
-                }
-            }
+            NotesMessage::Wrote { done, uncreated } => self.wrote(done, uncreated, write),
         }
     }
 

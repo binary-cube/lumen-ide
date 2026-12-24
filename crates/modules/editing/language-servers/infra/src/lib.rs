@@ -6,17 +6,17 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 /// `path`'s text.
-pub fn read_text(path: &Path) -> io::Result<String> {
+pub(crate) fn read_text(path: &Path) -> io::Result<String> {
     std::fs::read_to_string(path)
 }
 
 /// `dir` made, with what's above it.
-pub fn make_dir(dir: &Path) -> io::Result<()> {
+pub(crate) fn make_dir(dir: &Path) -> io::Result<()> {
     std::fs::create_dir_all(dir)
 }
 
 /// `dir` removed with what it holds (nothing there: done).
-pub fn remove_tree(dir: &Path) -> io::Result<()> {
+pub(crate) fn remove_tree(dir: &Path) -> io::Result<()> {
     if !dir.exists() {
         return Ok(());
     }
@@ -24,21 +24,20 @@ pub fn remove_tree(dir: &Path) -> io::Result<()> {
 }
 
 /// `dir` removed if it's empty.
-pub fn remove_if_empty(dir: &Path) {
+pub(crate) fn remove_if_empty(dir: &Path) {
     let _ = std::fs::remove_dir(dir);
 }
 
 /// What's in `dir` (none if it can't be read).
-pub fn entries(dir: &Path) -> Vec<PathBuf> {
+pub(crate) fn entries(dir: &Path) -> Vec<PathBuf> {
     std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()).collect()
 }
 
-/// A folder moved: from where, to where, and how it went.
-pub type Moved = (PathBuf, PathBuf, io::Result<()>);
+pub use language_servers_domain::Moved;
 
 /// Each folder of `from` moved into `to` (made if missing); one already there takes the
 /// versions it lacks, one by one.
-pub fn move_into(from: &Path, to: &Path) -> Vec<Moved> {
+pub(crate) fn move_into(from: &Path, to: &Path) -> Vec<Moved> {
     entries(from)
         .into_iter()
         .map(|entry| {
@@ -61,4 +60,46 @@ pub fn move_into(from: &Path, to: &Path) -> Vec<Moved> {
             (entry, target, moved)
         })
         .collect()
+}
+
+/// The local system, as the module's domain asks it ([`language_servers_domain::Outside`]).
+#[derive(Debug, Default, Clone, Copy)]
+pub struct Local;
+
+impl language_servers_domain::Outside for Local {
+    fn is_file(&self, path: &Path) -> bool {
+        path.is_file()
+    }
+
+    fn is_dir(&self, path: &Path) -> bool {
+        path.is_dir()
+    }
+
+    fn exists(&self, path: &Path) -> bool {
+        path.exists()
+    }
+
+    fn read_text(&self, path: &Path) -> io::Result<String> {
+        read_text(path)
+    }
+
+    fn make_dir(&self, dir: &Path) -> io::Result<()> {
+        make_dir(dir)
+    }
+
+    fn remove_tree(&self, dir: &Path) -> io::Result<()> {
+        remove_tree(dir)
+    }
+
+    fn remove_if_empty(&self, dir: &Path) {
+        remove_if_empty(dir)
+    }
+
+    fn entries(&self, dir: &Path) -> Vec<PathBuf> {
+        entries(dir)
+    }
+
+    fn move_into(&self, from: &Path, to: &Path) -> Vec<Moved> {
+        move_into(from, to)
+    }
 }

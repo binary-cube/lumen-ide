@@ -175,11 +175,9 @@ impl Workbench {
             }
         }
         let Some(on_disk) = refused else { return false };
-        let now = kernel::time::now();
-        if self.lock_hint.is_some_and(|at| now.duration_since(at) < HINT_EVERY) {
+        if !self.edit_moments.lock_hint_due(HINT_EVERY) {
             return false;
         }
-        self.lock_hint = Some(now);
         let key = if on_disk { "lock.refused_on_disk" } else { "lock.refused" };
         let notification = workbench_model::Notification::info(i18n::t(key))
             .with_key("read-only-refused")

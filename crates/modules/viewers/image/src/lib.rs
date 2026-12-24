@@ -8,7 +8,7 @@
 //! (flip) `b` (background); ⌘S saves the transformed image at the original resolution.
 
 mod application;
-mod toolbar;
+use views::toolbar;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -128,5 +128,6 @@ i18n::module_texts!();
 #[cfg(test)]
 #[path = "../tests/unit/lib.rs"]
 mod tests;
-mod view;
+mod views;
 pub(crate) use view::*;
+use views::view;

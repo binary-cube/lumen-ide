@@ -69,7 +69,7 @@ fn a_cell_s_box_style_text_and_ends_change() {
     let tx = set_style((&d.doc, 0), (&["start"], ("fillColor", None)));
     d.edit(tx, None);
     assert_eq!(d.doc.pages[0].cell("start").unwrap().style.get("fillColor"), None);
-    let tx = set_value((&d.doc, 0), ("start", "Begin"));
+    let tx = set_value((&d.doc, 0), CellText { id: "start", value: "Begin" });
     undoes_exactly(&mut d, tx);
     let tx = connect((&d.doc, 0), ("e1", (Some("start"), Some("save"))));
     undoes_exactly(&mut d, tx);

@@ -71,7 +71,7 @@ fn a_changed_provisional_tab_is_kept() {
     let mut text = TextSystem::new();
     wb.move_focus(Focus::Side(ui_workbench::Dock::Left));
     ask(&mut wb, FileOpening::of(dir.join("a.txt")).provisional());
-    assert_eq!(wb.focus, Focus::Side(ui_workbench::Dock::Left), "browsed: the keys stay");
+    assert_eq!(wb.focus.owner, Focus::Side(ui_workbench::Dock::Left), "browsed: the keys stay");
     wb.move_focus(Focus::Editor);
     wb.type_text(&mut text, "x");
     wb.poll_viewers();
@@ -103,7 +103,7 @@ fn a_file_browsed_through_the_host_takes_the_provisional_tab() {
     assert!(wb.open(FileOpening::of(dir.join("a.txt")).provisional()));
     assert!(wb.open(FileOpening::of(dir.join("b.txt")).at(0, None).provisional()));
     assert_eq!(names(&wb), ["~b.txt"]);
-    assert!(wb.pending_place.is_some(), "its place gone to at the next frame");
+    assert!(wb.going_to.place.is_some(), "its place gone to at the next frame");
 }
 
 /// A module asking for a file through the host's shorthand (`open_file`) keeps it: one
@@ -144,7 +144,7 @@ fn a_file_open_already_browsed_leaves_the_keys() {
     let list = Focus::Side(ui_workbench::Dock::Left);
     wb.move_focus(list);
     ask(&mut wb, FileOpening::of(dir.join("a.txt")).glance());
-    assert_eq!(wb.focus, list, "the keys stay in the list");
+    assert_eq!(wb.focus.owner, list, "the keys stay in the list");
     assert_eq!(names(&wb), ["a.txt"]);
 }
 
@@ -168,7 +168,7 @@ fn an_overtaken_read_asked_again_another_way_opens() {
     let mut shown = names(&wb);
     shown.sort();
     assert_eq!(shown, ["a.txt", "~b.txt"]);
-    assert!(wb.browsing.is_none(), "said only while opening");
+    assert!(wb.file_work.browsing.is_none(), "said only while opening");
 }
 
 /// A file browsed, then one open already browsed: the first one's late read makes no tab
@@ -289,7 +289,7 @@ fn a_glance_at_a_file_not_here_brings_nothing() {
     wb.move_focus(Focus::Side(ui_workbench::Dock::Left));
     ask(&mut wb, FileOpening::of(dir.join("remote.php")).glance());
     assert!(wb.tabs.is_empty() && wb.opening_paths().next().is_none(), "nothing opened");
-    assert_eq!(wb.focus, Focus::Side(ui_workbench::Dock::Left), "the keys stay");
+    assert_eq!(wb.focus.owner, Focus::Side(ui_workbench::Dock::Left), "the keys stay");
 }
 
 /// A file browsed at a place (a refactoring's place clicked), its place gone to once it's
@@ -303,7 +303,7 @@ fn a_place_browsed_leaves_the_keys() {
     reads_end(&mut wb);
     wb.go_to_pending_place(&mut TextSystem::new());
     assert_eq!(names(&wb), ["~a.txt"]);
-    assert_eq!(wb.focus, list, "the keys stay");
+    assert_eq!(wb.focus.owner, list, "the keys stay");
     let cursor = wb.tabs[0].doc.selections().primary().head;
     assert_eq!(cursor, 1, "its place gone to");
 }

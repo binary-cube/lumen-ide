@@ -94,7 +94,7 @@ pub struct ImageCache {
 
 /// A file's modification time (on a worker).
 fn stamp(path: &Path) -> Stamp {
-    web_fetch::local::modified(path)
+    crate::OUTSIDE.modified(path)
 }
 
 /// An image's stamp and its size, from its header (the stamp read first: an edit made
@@ -123,7 +123,7 @@ fn recheck(known: Vec<(PathBuf, Stamp)>) -> Rechecked {
 /// An image read and decoded at most `width` pixels wide (an SVG at its size × `scale`):
 /// the pixels on the GPU once drawn.
 fn decode(path: &Path, width: u32, scale: f32) -> Option<ImageData> {
-    crate::DISK.read(web_fetch::local::size(path));
+    crate::DISK.read(crate::OUTSIDE.size(path));
     let decoded = if crate::web::downloaded(path) {
         image_decode::load_untrusted_for_width(path, width, scale)
     } else {

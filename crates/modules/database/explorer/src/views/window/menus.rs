@@ -82,46 +82,28 @@ impl DatabaseWindow {
             ];
         }
         let Some(source) = key.source().and_then(|id| self.source(id)) else { return Vec::new() };
+        let mut entries = self.schema_entries(key, source);
+        self.lead_entries(&mut entries, (key, source));
+        trail_entries(&mut entries, (key, source));
+        entries
+    }
+
+    /// What a row's schema lets be changed: a table's columns, indexes, keys, its name, the
+    /// table itself; a column's; a part's; a source's (a schema's) new tables, databases,
+    /// schemas.
+    fn schema_entries(&self, key: &NodeKey, source: &TreeSource) -> Vec<ViewMenuEntry> {
+        let item = |id: &str, key: &str| ViewMenuEntry::item(id, i18n::t(key));
         let can = source.schema_changes;
         let mut entries = Vec::new();
         let kind = self.row(key).map(|r| r.kind.clone());
-        let structure = |entries: &mut Vec<ViewMenuEntry>| {
-            if !entries.is_empty() {
-                entries.push(ViewMenuEntry::Separator);
-            }
-        };
         match (&kind, key) {
             (Some(RowKind::Table(table_kind)), NodeKey::Table(..)) => {
-                entries.push(item("open", "datasources.menu_open").with_icon("table"));
-                entries.push(item("structure", "datasources.menu_structure"));
-                entries.push(item("diagram", "datasources.menu_diagram").with_icon("relations"));
-                if *table_kind == TableKind::Table && can.any() {
-                    structure(&mut entries);
-                    if can.columns {
-                        entries.push(
-                            item("schema:add-column", "schema.menu_add_column").with_icon("plus"),
-                        );
-                    }
-                    if can.indexes {
-                        entries.push(item("schema:create-index", "schema.menu_create_index"));
-                    }
-                    if can.foreign_keys {
-                        entries.push(item("schema:add-key", "schema.menu_add_key"));
-                    }
-                    if can.renames && can.tables {
-                        entries.push(item("schema:rename-table", "schema.menu_rename_table"));
-                    }
-                    if can.tables {
-                        entries.push(
-                            item("schema:drop-table", "schema.menu_drop_table").with_icon("trash"),
-                        );
-                    }
-                }
+                table_entries(&mut entries, (*table_kind, can));
             }
             (_, NodeKey::Column(_, _, _)) => {
                 entries.push(item("open", "datasources.menu_open").with_icon("table"));
                 if can.alter_columns || can.renames {
-                    structure(&mut entries);
+                    separate(&mut entries);
                     entries.push(item("schema:alter-column", "schema.menu_alter_column"));
                 }
                 if can.columns {
@@ -155,23 +137,7 @@ impl DatabaseWindow {
                 | NodeKey::Schema(..)
                 | NodeKey::Group(_, _, Group::Tables),
             ) if can.tables && self.tree.tables(source.id).is_some() => {
-                entries.push(
-                    item("schema:create-table", "schema.menu_create_table").with_icon("plus"),
-                );
-                if matches!(key, NodeKey::Source(_) | NodeKey::Database(_)) {
-                    if can.databases {
-                        entries.push(
-                            item("schema:create-database", "schema.menu_create_database")
-                                .with_icon("plus"),
-                        );
-                    }
-                    if can.schemas {
-                        entries.push(
-                            item("schema:create-schema", "schema.menu_create_schema")
-                                .with_icon("plus"),
-                        );
-                    }
-                }
+                create_entries(&mut entries, key, can);
             }
             (_, NodeKey::Source(_) | NodeKey::Database(_)) if can.databases || can.schemas => {
                 if can.databases {
@@ -188,7 +154,17 @@ impl DatabaseWindow {
             }
             _ => {}
         }
-        // A source's (a schema's) tables and their relations.
+        entries
+    }
+
+    /// What comes first: a source's (a schema's) tables and their relations, then its query
+    /// consoles (a source writing SQL): "Query Console", a new one beside.
+    fn lead_entries(
+        &self,
+        entries: &mut Vec<ViewMenuEntry>,
+        (key, source): (&NodeKey, &TreeSource),
+    ) {
+        let item = |id: &str, key: &str| ViewMenuEntry::item(id, i18n::t(key));
         if matches!(
             key,
             NodeKey::Source(_)
@@ -202,7 +178,6 @@ impl DatabaseWindow {
                 entries.insert(1, ViewMenuEntry::Separator);
             }
         }
-        // Its query consoles (a source writing SQL): "Query Console", a new one beside.
         if source.configured
             && !matches!(key, NodeKey::Status(_) | NodeKey::Notice(_))
             && self
@@ -227,33 +202,6 @@ impl DatabaseWindow {
                 entries.pop();
             }
         }
-        // Copying names.
-        let copy = !matches!(key, NodeKey::Status(_) | NodeKey::Notice(_));
-        if copy {
-            structure(&mut entries);
-            entries.push(item("copy-name", "datasources.menu_copy_name").with_icon("copy"));
-            if key.table().is_some() || matches!(key, NodeKey::Schema(..)) {
-                entries.push(item("copy-qualified", "datasources.menu_copy_qualified"));
-            }
-        }
-        structure(&mut entries);
-        let mut refresh = item("refresh", "datasources.menu_refresh").with_icon("refresh");
-        if let Some(keys) = ui_components::shortcuts::label(REFRESH.0) {
-            refresh = refresh.with_shortcut(keys);
-        }
-        entries.push(refresh);
-        if matches!(key, NodeKey::Source(_)) && source.scope.is_some() {
-            entries.push(item("properties", "datasources.menu_properties").with_icon("settings"));
-        }
-        if matches!(key, NodeKey::Source(_)) {
-            if source.scope.is_none() {
-                entries.push(item("keep", "datasources.menu_keep").with_icon("plus"));
-            } else {
-                entries.push(ViewMenuEntry::Separator);
-                entries.push(item("remove", "datasources.menu_remove").with_icon("trash"));
-            }
-        }
-        entries
     }
 
     /// A row of its menus chosen.
@@ -349,5 +297,92 @@ impl DatabaseWindow {
             (NodeKey::Part(..) | NodeKey::Key(..), true) => table?.to_string(),
             _ => row.label.clone(),
         })
+    }
+}
+
+/// A table's: open it, its structure, its diagram; then (a table the source can change)
+/// its columns, indexes, keys, its name, dropping it.
+fn table_entries(
+    entries: &mut Vec<ViewMenuEntry>,
+    (table_kind, can): (TableKind, database::SchemaChanges),
+) {
+    let item = |id: &str, key: &str| ViewMenuEntry::item(id, i18n::t(key));
+    entries.push(item("open", "datasources.menu_open").with_icon("table"));
+    entries.push(item("structure", "datasources.menu_structure"));
+    entries.push(item("diagram", "datasources.menu_diagram").with_icon("relations"));
+    if table_kind == TableKind::Table && can.any() {
+        separate(entries);
+        if can.columns {
+            entries.push(item("schema:add-column", "schema.menu_add_column").with_icon("plus"));
+        }
+        if can.indexes {
+            entries.push(item("schema:create-index", "schema.menu_create_index"));
+        }
+        if can.foreign_keys {
+            entries.push(item("schema:add-key", "schema.menu_add_key"));
+        }
+        if can.renames && can.tables {
+            entries.push(item("schema:rename-table", "schema.menu_rename_table"));
+        }
+        if can.tables {
+            entries.push(item("schema:drop-table", "schema.menu_drop_table").with_icon("trash"));
+        }
+    }
+}
+
+/// A source's (a database's, a schema's, its tables'): a new table; on a source or a
+/// database, a new database and a new schema where it can make them.
+fn create_entries(entries: &mut Vec<ViewMenuEntry>, key: &NodeKey, can: database::SchemaChanges) {
+    let item = |id: &str, key: &str| ViewMenuEntry::item(id, i18n::t(key));
+    entries.push(item("schema:create-table", "schema.menu_create_table").with_icon("plus"));
+    if matches!(key, NodeKey::Source(_) | NodeKey::Database(_)) {
+        if can.databases {
+            entries.push(
+                item("schema:create-database", "schema.menu_create_database").with_icon("plus"),
+            );
+        }
+        if can.schemas {
+            entries
+                .push(item("schema:create-schema", "schema.menu_create_schema").with_icon("plus"));
+        }
+    }
+}
+
+/// What comes last: copying names, refreshing, a source's properties, keeping or removing
+/// it.
+fn trail_entries(entries: &mut Vec<ViewMenuEntry>, (key, source): (&NodeKey, &TreeSource)) {
+    let item = |id: &str, key: &str| ViewMenuEntry::item(id, i18n::t(key));
+    // Copying names.
+    let copy = !matches!(key, NodeKey::Status(_) | NodeKey::Notice(_));
+    if copy {
+        separate(entries);
+        entries.push(item("copy-name", "datasources.menu_copy_name").with_icon("copy"));
+        if key.table().is_some() || matches!(key, NodeKey::Schema(..)) {
+            entries.push(item("copy-qualified", "datasources.menu_copy_qualified"));
+        }
+    }
+    separate(entries);
+    let mut refresh = item("refresh", "datasources.menu_refresh").with_icon("refresh");
+    if let Some(keys) = ui_components::shortcuts::label(REFRESH.0) {
+        refresh = refresh.with_shortcut(keys);
+    }
+    entries.push(refresh);
+    if matches!(key, NodeKey::Source(_)) && source.scope.is_some() {
+        entries.push(item("properties", "datasources.menu_properties").with_icon("settings"));
+    }
+    if matches!(key, NodeKey::Source(_)) {
+        if source.scope.is_none() {
+            entries.push(item("keep", "datasources.menu_keep").with_icon("plus"));
+        } else {
+            entries.push(ViewMenuEntry::Separator);
+            entries.push(item("remove", "datasources.menu_remove").with_icon("trash"));
+        }
+    }
+}
+
+/// A line before what follows, after something (never one first).
+fn separate(entries: &mut Vec<ViewMenuEntry>) {
+    if !entries.is_empty() {
+        entries.push(ViewMenuEntry::Separator);
     }
 }

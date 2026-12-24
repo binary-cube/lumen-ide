@@ -91,7 +91,7 @@ fn a_view_reaching_the_bar_takes_the_gap_under_it() {
     let area = Rect::new((0.0, 100.0), (800.0, 500.0));
     let top = |reaches_bar| {
         let doc = document::Document::new("");
-        let mut tab = Tab::new((doc, LanguageId::PLAIN_TEXT), (wb.code_font.clone(), None));
+        let mut tab = Tab::new((doc, LanguageId::PLAIN_TEXT), (wb.look.code_font.clone(), None));
         let kind = ("test", ui_workbench::ViewerKind::Replace);
         let view = Box::new(Alone { reaches_bar });
         tab.viewer = Some(TabViewer::new(view, kind, ViewMode::Preview));

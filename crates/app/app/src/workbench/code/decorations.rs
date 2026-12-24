@@ -14,7 +14,7 @@ impl Workbench {
     /// holds the window. It comes with a later poll ([`Self::take_repository`]).
     pub(in crate::workbench) fn open_repository(&mut self, root: &Path) {
         let (vcs, root) = (self.support.vcs.clone(), root.to_path_buf());
-        let waker = self.waker.as_ref().map(|w| Arc::clone(&w.0));
+        let waker = self.from_app.waker.as_ref().map(|w| Arc::clone(&w.0));
         let (tx, rx) = std::sync::mpsc::channel();
         self.data.repository_search = Some(rx);
         self.data.jobs.modules.spawn(
@@ -77,7 +77,7 @@ impl Workbench {
             tracing::info!(root = %repo.root().display(), "git repository");
         }
         self.data.git = repo;
-        let wake: Arc<dyn Fn() + Send + Sync> = match &self.waker {
+        let wake: Arc<dyn Fn() + Send + Sync> = match &self.from_app.waker {
             Some(w) => Arc::clone(&w.0),
             None => Arc::new(|| {}),
         };
@@ -135,7 +135,7 @@ impl Workbench {
     /// redraw is needed.
     pub fn poll_decorations(&mut self) -> bool {
         let found = self.take_repository();
-        let vcs = self.tree_watcher.as_ref().is_some_and(|w| w.take_vcs_changed());
+        let vcs = self.watchers.tree.as_ref().is_some_and(|w| w.take_vcs_changed());
         // A repository's folder heard where none was found (`git init` after the project
         // opened): it's looked for again.
         if vcs {

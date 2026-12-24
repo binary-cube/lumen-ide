@@ -105,6 +105,131 @@ impl<'a> Infer<'a> {
         std::iter::successors(Some(at), |n| n.parent()).last().unwrap_or(at)
     }
 
+    /// An assignment of `$name` before `pos` (documented by a `@var`, or plain), or `$name`
+    /// destructured from a list on its left.
+    fn assigned<'t>(
+        &self,
+        node: Node<'t>,
+        (name, pos): (&str, usize),
+    ) -> Option<(usize, Binding<'t>)> {
+        let left = node.child_by_field_name("left")?;
+        if self.is_variable(left, name) && node.end_byte() <= pos {
+            return Some(match self.var_comment(node, name) {
+                Some(c) => (node.start_byte(), Binding::Documented(c)),
+                None => (node.start_byte(), Binding::Assigned(node)),
+            });
+        }
+        if matches!(left.kind(), "list_literal" | "array_creation_expression")
+            && node.end_byte() <= pos
+            && let Some(right) = node.child_by_field_name("right")
+            && let Some((key, position)) = self.destructured(left, name)
+        {
+            return Some((node.start_byte(), Binding::Destructured(right, key, position)));
+        }
+        None
+    }
+
+    /// A `foreach` binding `$name` before `pos`: as its key, then as its value (or
+    /// destructured from it).
+    fn iterated<'t>(
+        &self,
+        node: Node<'t>,
+        (name, pos): (&str, usize),
+    ) -> [Option<(usize, Binding<'t>)>; 2] {
+        let mut found = [None, None];
+        let mut parts = named_children(node);
+        let iterable = parts.next();
+        let target = parts.next();
+        if let (Some(iterable), Some(target)) = (iterable, target)
+            && target.end_byte() <= pos
+        {
+            let (key, value) = match target.kind() {
+                "pair" => (target.named_child(0), target.named_child(1)),
+                _ => (None, Some(target)),
+            };
+            if key.is_some_and(|k| self.is_variable(k, name)) {
+                found[0] = Some((target.start_byte(), Binding::Iterated(iterable, true)));
+            }
+            if let Some(value) = value {
+                // The value itself, or destructured from it.
+                let bound = self.is_variable(value, name)
+                    || (value.kind() == "list_literal" && self.destructured(value, name).is_some());
+                if bound {
+                    found[1] = Some((target.start_byte(), Binding::Iterated(iterable, false)));
+                }
+            }
+        }
+        found
+    }
+
+    /// What else binds or narrows `$name` before `pos`: a `catch`, a `@var` comment, a
+    /// `global` / `static`, an `assert($x instanceof T)`, an `if (!$x instanceof T)` that
+    /// leaves.
+    fn marked<'t>(
+        &self,
+        node: Node<'t>,
+        (name, pos): (&str, usize),
+    ) -> Option<(usize, Binding<'t>)> {
+        match node.kind() {
+            "catch_clause" => {
+                if let (Some(var), Some(ty)) =
+                    (node.child_by_field_name("name"), node.child_by_field_name("type"))
+                    && self.is_variable(var, name)
+                    && var.end_byte() <= pos
+                {
+                    return Some((var.start_byte(), Binding::Caught(ty)));
+                }
+            }
+            "comment" => {
+                let text = self.src(node);
+                if text.starts_with("/**") && text.contains("@var") {
+                    let tags = crate::phpdoc::tags(text);
+                    if let Some((Some(var), _)) = &tags.var
+                        && var == name
+                    {
+                        return Some((node.start_byte(), Binding::Documented(node)));
+                    }
+                }
+            }
+            "global_declaration" | "function_static_declaration" => {
+                if named_children(node).any(|v| {
+                    let v = if v.kind() == "static_variable_declaration" {
+                        v.child_by_field_name("name").unwrap_or(v)
+                    } else {
+                        v
+                    };
+                    self.is_variable(v, name)
+                }) {
+                    return Some((node.start_byte(), Binding::Unknown));
+                }
+            }
+            "function_call_expression" => {
+                // `assert($x instanceof T)`.
+                let function = node.child_by_field_name("function").map(|f| self.src(f));
+                if function
+                    .is_some_and(|f| f.trim_start_matches('\\').eq_ignore_ascii_case("assert"))
+                    && let Some(args) = node.child_by_field_name("arguments")
+                    && let Some(arg) = named_children(args).next().and_then(|a| a.named_child(0))
+                    && let Some(class) = self.instanceof(arg, name)
+                {
+                    return Some((node.start_byte(), Binding::Narrowed(class)));
+                }
+            }
+            "if_statement" if node.end_byte() <= pos => {
+                // `if (!$x instanceof T) { return; }`: after it, `$x` is a T.
+                if let Some(condition) = node.child_by_field_name("condition")
+                    && let Some(class) = self.negated_instanceof(condition, name)
+                    && node.child_by_field_name("body").is_some_and(|b| exits(self, b))
+                    && node.child_by_field_name("alternative").is_none()
+                {
+                    return Some((node.end_byte(), Binding::Narrowed(class)));
+                }
+            }
+            _ => {}
+        }
+        None
+    }
+
     /// The last binding of `$name` in `body` before `pos` (nested scopes left out), or the
     /// `instanceof` narrowing `at`, whichever comes later.
     fn in_body<'t>(
@@ -133,106 +258,20 @@ impl<'a> Infer<'a> {
                 "assignment_expression"
                 | "reference_assignment_expression"
                 | "augmented_assignment_expression" => {
-                    if let Some(left) = node.child_by_field_name("left") {
-                        if self.is_variable(left, name) && node.end_byte() <= pos {
-                            let documented = self.var_comment(node, name);
-                            match documented {
-                                Some(c) => record(node.start_byte(), Binding::Documented(c)),
-                                None => record(node.start_byte(), Binding::Assigned(node)),
-                            }
-                        } else if matches!(
-                            left.kind(),
-                            "list_literal" | "array_creation_expression"
-                        ) && node.end_byte() <= pos
-                            && let Some(right) = node.child_by_field_name("right")
-                            && let Some((key, position)) = self.destructured(left, name)
-                        {
-                            record(node.start_byte(), Binding::Destructured(right, key, position));
-                        }
+                    if let Some((at, b)) = self.assigned(node, (name, pos)) {
+                        record(at, b);
                     }
                 }
                 "foreach_statement" => {
-                    let mut parts = named_children(node);
-                    let iterable = parts.next();
-                    let target = parts.next();
-                    if let (Some(iterable), Some(target)) = (iterable, target)
-                        && target.end_byte() <= pos
-                    {
-                        let (key, value) = match target.kind() {
-                            "pair" => (target.named_child(0), target.named_child(1)),
-                            _ => (None, Some(target)),
-                        };
-                        if key.is_some_and(|k| self.is_variable(k, name)) {
-                            record(target.start_byte(), Binding::Iterated(iterable, true));
-                        }
-                        if let Some(value) = value {
-                            if self.is_variable(value, name) {
-                                record(target.start_byte(), Binding::Iterated(iterable, false));
-                            } else if value.kind() == "list_literal"
-                                && let Some((k, i)) = self.destructured(value, name)
-                            {
-                                let _ = (k, i);
-                                record(target.start_byte(), Binding::Iterated(iterable, false));
-                            }
-                        }
+                    for (at, b) in self.iterated(node, (name, pos)).into_iter().flatten() {
+                        record(at, b);
                     }
                 }
-                "catch_clause" => {
-                    if let (Some(var), Some(ty)) =
-                        (node.child_by_field_name("name"), node.child_by_field_name("type"))
-                        && self.is_variable(var, name)
-                        && var.end_byte() <= pos
-                    {
-                        record(var.start_byte(), Binding::Caught(ty));
+                _ => {
+                    if let Some((at, b)) = self.marked(node, (name, pos)) {
+                        record(at, b);
                     }
                 }
-                "comment" => {
-                    let text = self.src(node);
-                    if text.starts_with("/**") && text.contains("@var") {
-                        let tags = crate::phpdoc::tags(text);
-                        if let Some((Some(var), _)) = &tags.var
-                            && var == name
-                        {
-                            record(node.start_byte(), Binding::Documented(node));
-                        }
-                    }
-                }
-                "global_declaration" | "function_static_declaration" => {
-                    if named_children(node).any(|v| {
-                        let v = if v.kind() == "static_variable_declaration" {
-                            v.child_by_field_name("name").unwrap_or(v)
-                        } else {
-                            v
-                        };
-                        self.is_variable(v, name)
-                    }) {
-                        record(node.start_byte(), Binding::Unknown);
-                    }
-                }
-                "function_call_expression" => {
-                    // `assert($x instanceof T)`.
-                    let function = node.child_by_field_name("function").map(|f| self.src(f));
-                    if function
-                        .is_some_and(|f| f.trim_start_matches('\\').eq_ignore_ascii_case("assert"))
-                        && let Some(args) = node.child_by_field_name("arguments")
-                        && let Some(arg) =
-                            named_children(args).next().and_then(|a| a.named_child(0))
-                        && let Some(class) = self.instanceof(arg, name)
-                    {
-                        record(node.start_byte(), Binding::Narrowed(class));
-                    }
-                }
-                "if_statement" if node.end_byte() <= pos => {
-                    // `if (!$x instanceof T) { return; }`: after it, `$x` is a T.
-                    if let Some(condition) = node.child_by_field_name("condition")
-                        && let Some(class) = self.negated_instanceof(condition, name)
-                        && node.child_by_field_name("body").is_some_and(|b| exits(self, b))
-                        && node.child_by_field_name("alternative").is_none()
-                    {
-                        record(node.end_byte(), Binding::Narrowed(class));
-                    }
-                }
-                _ => {}
             }
             let mut children: Vec<Node<'t>> = named_children(node).collect();
             children.reverse();

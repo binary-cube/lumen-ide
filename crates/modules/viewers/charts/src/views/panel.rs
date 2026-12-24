@@ -7,6 +7,8 @@ use charts_model::{Aggregate, ChartKind, ChartSpec, SeriesSpec};
 use kernel::Rect;
 use render_api::{Layer, Quad};
 use text_layout::{Font, TextSystem};
+use ui_components::ds::space;
+use ui_components::ds::type_scale;
 use ui_components::ds::{self, ButtonKind, ButtonSpec, Check, Ctx, DropdownSpec};
 use ui_kit::draw_text;
 
@@ -190,6 +192,24 @@ pub(crate) struct Pen<'a> {
     pub hits: &'a mut Vec<(Rect, PanelHit)>,
 }
 
+impl Pen<'_> {
+    /// The shared pen, for a component.
+    fn ds_pen(&mut self) -> ui_components::ds::Pen<'_, '_> {
+        ui_components::ds::Pen {
+            layer: self.layer,
+            text: self.text,
+            icons: self.icons,
+            ds: self.ctx,
+        }
+    }
+
+    /// A button `r` drawn, `hit` where it is.
+    fn button(&mut self, r: Rect, spec: ButtonSpec<'_>, hit: PanelHit) {
+        ds::button(&mut self.ds_pen(), r, spec);
+        self.hits.push((r, hit));
+    }
+}
+
 /// The series settings in `rect`: its title and ×, the kinds, the fields, the options.
 /// Returns each field's box (a list opens under it).
 pub(crate) fn paint_panel(
@@ -201,11 +221,11 @@ pub(crate) fn paint_panel(
     let p = ctx.palette;
     let px = |v: f32| ctx.px(v);
     pen.layer.quad(Quad::filled(rect, ctx.fade(p.sidebar_background)));
-    ds::divider_vertical((pen.layer, ctx), rect.min_x(), (rect.min_y(), rect.max_y()));
+    ds::Divider::down(rect.min_x(), (rect.min_y(), rect.max_y())).paint((pen.layer, ctx));
     let (x0, w) = (rect.min_x() + px(PAD), rect.size.width - 2.0 * px(PAD));
     let mut y = rect.min_y() + px(PAD) / 2.0;
     // The title and its ×.
-    let title_font = ctx.ui_font(0.0).with_weight(Font::SEMIBOLD);
+    let title_font = ctx.ui_font(type_scale::BODY).with_weight(Font::SEMIBOLD);
     let title = pen.text.shape_line(&i18n::t("charts.series"), &title_font);
     let row = px(ROW_H);
     draw_text(pen.layer, (&title, (x0, ds::optical_baseline(y, row, &title_font)), p.text));
@@ -214,12 +234,7 @@ pub(crate) fn paint_panel(
         Rect::new((rect.max_x() - px(PAD) / 2.0 - side, y + (row - side) / 2.0), (side, side));
     let spec_close =
         ButtonSpec::new(ButtonKind::Ghost).icon("x").hovered(pen.hover == Some(PanelHit::Close));
-    ds::button(
-        &mut ui_components::ds::Pen { layer: pen.layer, text: pen.text, icons: pen.icons, ds: ctx },
-        close,
-        spec_close,
-    );
-    pen.hits.push((close, PanelHit::Close));
+    pen.button(close, spec_close, PanelHit::Close);
     y += row;
     // The kinds, a button each.
     let gap =
@@ -230,89 +245,87 @@ pub(crate) fn paint_panel(
             .icon(kind_icon(kind))
             .on(spec.kind == kind)
             .hovered(pen.hover == Some(PanelHit::Kind(kind)));
-        ds::button(
-            &mut ui_components::ds::Pen {
-                layer: pen.layer,
-                text: pen.text,
-                icons: pen.icons,
-                ds: ctx,
-            },
-            r,
-            spec_kind,
-        );
-        pen.hits.push((r, PanelHit::Kind(kind)));
+        pen.button(r, spec_kind, PanelHit::Kind(kind));
     }
     y += side + px(10.0);
-    ds::divider((pen.layer, ctx), (x0, x0 + w), y.round());
+    ds::Divider::across((x0, x0 + w), y.round()).paint((pen.layer, ctx));
     y += px(8.0);
-    let label_font = ctx.ui_font(-0.5);
     // The series: a button each, one more to add, the chosen one's removal.
     if many_series(spec.kind) {
-        let label = pen.text.shape_line(&i18n::t("charts.series_one"), &label_font);
-        draw_text(
-            pen.layer,
-            (&label, (x0, ds::optical_baseline(y, row, &label_font)), p.text_muted),
-        );
-        let mut x = x0 + px(LABEL_W);
-        let top = y + (row - side) / 2.0;
-        for i in 0..spec.series.len() {
-            let r = Rect::new((x, top), (side, side));
-            let number = (i + 1).to_string();
-            let chip = ButtonSpec::new(ButtonKind::Ghost)
-                .label(&number)
-                .on(i == current)
-                .hovered(pen.hover == Some(PanelHit::Series(i)));
-            ds::button(
-                &mut ui_components::ds::Pen {
-                    layer: pen.layer,
-                    text: pen.text,
-                    icons: pen.icons,
-                    ds: ctx,
-                },
-                r,
-                chip,
-            );
-            pen.hits.push((r, PanelHit::Series(i)));
-            x += side + px(2.0);
-        }
-        if spec.series.len() < MAX_SERIES {
-            let r = Rect::new((x, top), (side, side));
-            let add = ButtonSpec::new(ButtonKind::Ghost)
-                .icon("plus")
-                .hovered(pen.hover == Some(PanelHit::AddSeries));
-            ds::button(
-                &mut ui_components::ds::Pen {
-                    layer: pen.layer,
-                    text: pen.text,
-                    icons: pen.icons,
-                    ds: ctx,
-                },
-                r,
-                add,
-            );
-            pen.hits.push((r, PanelHit::AddSeries));
-        }
-        if spec.series.len() > 1 {
-            let r = Rect::new((x0 + w - side, top), (side, side));
-            let remove = ButtonSpec::new(ButtonKind::Ghost)
-                .icon("trash")
-                .tone(ds::Tone::Danger)
-                .hovered(pen.hover == Some(PanelHit::RemoveSeries));
-            ds::button(
-                &mut ui_components::ds::Pen {
-                    layer: pen.layer,
-                    text: pen.text,
-                    icons: pen.icons,
-                    ds: ctx,
-                },
-                r,
-                remove,
-            );
-            pen.hits.push((r, PanelHit::RemoveSeries));
-        }
+        paint_series_row(pen, (spec, current), (x0, w, y));
         y += row;
     }
     // The fields: a label, then the shared dropdown field.
+    let boxes = paint_fields(pen, ((spec, current), choosing), (x0, w, &mut y));
+    // The options for its kind.
+    let options = options_for(spec.kind);
+    if !options.is_empty() {
+        y += px(4.0);
+        ds::Divider::across((x0, x0 + w), y.round()).paint((pen.layer, ctx));
+        y += px(6.0);
+    }
+    paint_options(pen, spec, (x0, &mut y));
+    // At its foot, as the shared link-like button: one more series.
+    if many_series(spec.kind) && spec.series.len() < MAX_SERIES {
+        paint_add_series(pen, rect, y);
+    }
+    boxes
+}
+
+/// The series' row at `y`: a button each, one more to add, the chosen one's removal.
+fn paint_series_row(
+    pen: &mut Pen<'_>,
+    (spec, current): (&ChartSpec, usize),
+    (x0, w, y): (f32, f32, f32),
+) {
+    let ctx = pen.ctx;
+    let p = ctx.palette;
+    let px = |v: f32| ctx.px(v);
+    let row = px(ROW_H);
+    let side = px(KIND);
+    let label_font = ctx.ui_font(type_scale::FIELD);
+    let label = pen.text.shape_line(&i18n::t("charts.series_one"), &label_font);
+    draw_text(pen.layer, (&label, (x0, ds::optical_baseline(y, row, &label_font)), p.text_muted));
+    let mut x = x0 + px(LABEL_W);
+    let top = y + (row - side) / 2.0;
+    for i in 0..spec.series.len() {
+        let r = Rect::new((x, top), (side, side));
+        let number = (i + 1).to_string();
+        let chip = ButtonSpec::new(ButtonKind::Ghost)
+            .label(&number)
+            .on(i == current)
+            .hovered(pen.hover == Some(PanelHit::Series(i)));
+        pen.button(r, chip, PanelHit::Series(i));
+        x += side + px(2.0);
+    }
+    if spec.series.len() < MAX_SERIES {
+        let r = Rect::new((x, top), (side, side));
+        let add = ButtonSpec::new(ButtonKind::Ghost)
+            .icon("plus")
+            .hovered(pen.hover == Some(PanelHit::AddSeries));
+        pen.button(r, add, PanelHit::AddSeries);
+    }
+    if spec.series.len() > 1 {
+        let r = Rect::new((x0 + w - side, top), (side, side));
+        let remove = ButtonSpec::new(ButtonKind::Ghost)
+            .icon("trash")
+            .tone(ds::Tone::Danger)
+            .hovered(pen.hover == Some(PanelHit::RemoveSeries));
+        pen.button(r, remove, PanelHit::RemoveSeries);
+    }
+}
+
+/// The fields from `y`: a label, then the shared dropdown field. Each field's box.
+fn paint_fields(
+    pen: &mut Pen<'_>,
+    ((spec, current), choosing): ((&ChartSpec, usize), Option<Field>),
+    (x0, w, y): (f32, f32, &mut f32),
+) -> Vec<(Field, Rect)> {
+    let ctx = pen.ctx;
+    let p = ctx.palette;
+    let px = |v: f32| ctx.px(v);
+    let row = px(ROW_H);
+    let label_font = ctx.ui_font(type_scale::FIELD);
     let series = spec.series.get(current).cloned().unwrap_or_default();
     let mut boxes = Vec::new();
     let placeholder = i18n::t("charts.add_column");
@@ -320,10 +333,10 @@ pub(crate) fn paint_panel(
         let label = pen.text.shape_line(&field_label(field), &label_font);
         draw_text(
             pen.layer,
-            (&label, (x0, ds::optical_baseline(y, row, &label_font)), p.text_muted),
+            (&label, (x0, ds::optical_baseline(*y, row, &label_font)), p.text_muted),
         );
         let h = px(26.0);
-        let r = Rect::new((x0 + px(LABEL_W), y + (row - h) / 2.0), (w - px(LABEL_W), h));
+        let r = Rect::new((x0 + px(LABEL_W), *y + (row - h) / 2.0), (w - px(LABEL_W), h));
         let value = field_value(&series, field);
         let none = matches!(field, Field::X | Field::Group) && value.is_empty();
         let shown = if none && field == Field::X { i18n::t("charts.rows_in_order") } else { value };
@@ -335,78 +348,54 @@ pub(crate) fn paint_panel(
             note: None,
             placeholder: Some(&placeholder),
         };
-        ds::dropdown(
-            &mut ui_components::ds::Pen {
-                layer: pen.layer,
-                text: pen.text,
-                icons: pen.icons,
-                ds: ctx,
-            },
-            r,
-            field_spec,
-        );
+        ds::dropdown(&mut pen.ds_pen(), r, field_spec);
         pen.hits.push((r, PanelHit::Field(field)));
         boxes.push((field, r));
-        y += row;
-    }
-    // The options for its kind.
-    let options = options_for(spec.kind);
-    if !options.is_empty() {
-        y += px(4.0);
-        ds::divider((pen.layer, ctx), (x0, x0 + w), y.round());
-        y += px(6.0);
-    }
-    let option_h = px(OPTION_H);
-    for &opt in options {
-        let mid = y + option_h / 2.0;
-        let state = if option_on(spec, opt) { Check::On } else { Check::Off };
-        let boxed = ds::checkbox(
-            &mut ui_components::ds::Pen {
-                layer: pen.layer,
-                text: pen.text,
-                icons: pen.icons,
-                ds: ctx,
-            },
-            (x0, mid),
-            (state, true),
-        );
-        let label = pen.text.shape_line(&option_label(opt), &label_font);
-        let lx = boxed.max_x() + px(8.0);
-        draw_text(
-            pen.layer,
-            (&label, (lx, ds::optical_baseline(y, option_h, &label_font)), p.text),
-        );
-        pen.hits.push((Rect::new((x0, y), (lx + label.width - x0, option_h)), PanelHit::Opt(opt)));
-        y += option_h;
-    }
-    // At its foot, as the shared link-like button: one more series.
-    if many_series(spec.kind) && spec.series.len() < MAX_SERIES {
-        let label = i18n::t("charts.add_new_series");
-        let h = px(ds::button_size::LARGE);
-        let add = ButtonSpec::new(ButtonKind::Ghost)
-            .label(&label)
-            .tone(ds::Tone::Accent)
-            .hovered(pen.hover == Some(PanelHit::AddSeries));
-        let w = ds::button_width((pen.text, ctx), &add, h);
-        let r = Rect::new(
-            (rect.min_x() + (rect.size.width - w) / 2.0, rect.max_y() - px(PAD) - h),
-            (w, h),
-        );
-        if r.min_y() > y + px(4.0) {
-            ds::button(
-                &mut ui_components::ds::Pen {
-                    layer: pen.layer,
-                    text: pen.text,
-                    icons: pen.icons,
-                    ds: ctx,
-                },
-                r,
-                add,
-            );
-            pen.hits.push((r, PanelHit::AddSeries));
-        }
+        *y += row;
     }
     boxes
+}
+
+/// The options for its kind from `y`, a checkbox each, a line above them.
+fn paint_options(pen: &mut Pen<'_>, spec: &ChartSpec, (x0, y): (f32, &mut f32)) {
+    let ctx = pen.ctx;
+    let p = ctx.palette;
+    let px = |v: f32| ctx.px(v);
+    let label_font = ctx.ui_font(type_scale::FIELD);
+    let options = options_for(spec.kind);
+    let option_h = px(OPTION_H);
+    for &opt in options {
+        let mid = *y + option_h / 2.0;
+        let state = if option_on(spec, opt) { Check::On } else { Check::Off };
+        let boxed = ds::checkbox(&mut pen.ds_pen(), (x0, mid), (state, true));
+        let label = pen.text.shape_line(&option_label(opt), &label_font);
+        let lx = boxed.max_x() + px(space::SM);
+        draw_text(
+            pen.layer,
+            (&label, (lx, ds::optical_baseline(*y, option_h, &label_font)), p.text),
+        );
+        pen.hits.push((Rect::new((x0, *y), (lx + label.width - x0, option_h)), PanelHit::Opt(opt)));
+        *y += option_h;
+    }
+}
+
+/// One more series, as the shared link-like button at the panel's foot (when there's room
+/// below what's above it, `y`).
+fn paint_add_series(pen: &mut Pen<'_>, rect: Rect, y: f32) {
+    let ctx = pen.ctx;
+    let px = |v: f32| ctx.px(v);
+    let label = i18n::t("charts.add_new_series");
+    let h = px(ds::button_size::LARGE);
+    let add = ButtonSpec::new(ButtonKind::Ghost)
+        .label(&label)
+        .tone(ds::Tone::Accent)
+        .hovered(pen.hover == Some(PanelHit::AddSeries));
+    let w = ds::button_width((pen.text, ctx), &add, h);
+    let r =
+        Rect::new((rect.min_x() + (rect.size.width - w) / 2.0, rect.max_y() - px(PAD) - h), (w, h));
+    if r.min_y() > y + px(space::XS) {
+        pen.button(r, add, PanelHit::AddSeries);
+    }
 }
 
 /// What the bar says: its note, whether a chart is being prepared, the fetch it offers.
@@ -426,7 +415,7 @@ pub(crate) fn paint_bar(
     let ((note, working), fetch) = shown;
     let ctx = pen.ctx;
     let px = |v: f32| ctx.px(v);
-    let font = ctx.ui_font(-1.0);
+    let font = ctx.ui_font(type_scale::SECONDARY);
     let shaped = pen.text.shape_line(note, &font);
     let mut x = rect.min_x() + px(10.0);
     // Preparing (on a worker): the shared spinner before what it says.
@@ -451,29 +440,14 @@ pub(crate) fn paint_bar(
         .icon("settings")
         .on(settings_on)
         .hovered(pen.hover == Some(PanelHit::Settings));
-    ds::button(
-        &mut ui_components::ds::Pen { layer: pen.layer, text: pen.text, icons: pen.icons, ds: ctx },
-        gear,
-        spec,
-    );
-    pen.hits.push((gear, PanelHit::Settings));
+    pen.button(gear, spec, PanelHit::Settings);
     let mut right = gear.min_x() - px(2.0);
     if can_export {
         let save = Rect::new((right - side, gear.min_y()), (side, side));
         let spec = ButtonSpec::new(ButtonKind::Ghost)
             .icon("download")
             .hovered(pen.hover == Some(PanelHit::Export));
-        ds::button(
-            &mut ui_components::ds::Pen {
-                layer: pen.layer,
-                text: pen.text,
-                icons: pen.icons,
-                ds: ctx,
-            },
-            save,
-            spec,
-        );
-        pen.hits.push((save, PanelHit::Export));
+        pen.button(save, spec, PanelHit::Export);
         right = save.min_x() - px(2.0);
     }
     if let Some((label, hit)) = fetch {
@@ -484,18 +458,9 @@ pub(crate) fn paint_bar(
         let left = (x + shaped.width + px(10.0)).max(rect.min_x());
         if left + w < right - px(6.0) {
             let r = Rect::new((left, (mid - h / 2.0).round()), (w, h));
-            ds::button(
-                &mut ui_components::ds::Pen {
-                    layer: pen.layer,
-                    text: pen.text,
-                    icons: pen.icons,
-                    ds: ctx,
-                },
-                r,
-                spec,
-            );
-            pen.hits.push((r, hit));
+            pen.button(r, spec, hit);
         }
     }
-    ds::divider((pen.layer, ctx), (rect.min_x(), rect.max_x()), rect.max_y() - ctx.line());
+    ds::Divider::across((rect.min_x(), rect.max_x()), rect.max_y() - ctx.line())
+        .paint((pen.layer, ctx));
 }

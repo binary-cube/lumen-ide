@@ -42,8 +42,9 @@ pub enum Table {
 }
 
 /// What its body is.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum BodyKind {
+    #[default]
     None,
     FormData,
     UrlEncoded,
@@ -186,72 +187,74 @@ fn setting(directive: &str) -> Option<(&str, &str)> {
         .then_some((key, value.trim()))
 }
 
-impl Form {
-    pub fn of(draft: &Draft) -> Self {
-        let rows = |fields: &[Field]| -> Vec<Row> {
-            fields.iter().map(|f| Row::new(&f.name, &f.value, f.enabled)).collect()
-        };
-        let (body_kind, text, form, parts, variables, file) = match &draft.body {
-            Body::None => (
-                BodyKind::None,
-                String::new(),
-                Vec::new(),
-                Vec::new(),
-                String::new(),
-                String::new(),
-            ),
-            Body::Json(t) => {
-                (BodyKind::Json, t.clone(), Vec::new(), Vec::new(), String::new(), String::new())
+/// A request's fields as the form's rows.
+fn rows(fields: &[Field]) -> Vec<Row> {
+    fields.iter().map(|f| Row::new(&f.name, &f.value, f.enabled)).collect()
+}
+
+/// A request's body as the form holds it: its kind, its text (a GraphQL query too), its
+/// form's rows, its multipart's parts, GraphQL's variables, a file's path.
+#[derive(Debug, Default)]
+struct BodyParts {
+    kind: BodyKind,
+    text: String,
+    form: Vec<Row>,
+    parts: Vec<Row>,
+    variables: String,
+    file: String,
+}
+
+impl BodyParts {
+    fn of(body: &Body) -> Self {
+        let text = |kind, t: &String| Self { kind, text: t.clone(), ..Self::default() };
+        match body {
+            Body::None => Self { kind: BodyKind::None, ..Self::default() },
+            Body::Json(t) => text(BodyKind::Json, t),
+            Body::Xml(t) => text(BodyKind::Xml, t),
+            Body::Yaml(t) => text(BodyKind::Yaml, t),
+            Body::Text(t) => text(BodyKind::Text, t),
+            Body::Other(t) => text(BodyKind::Other, t),
+            Body::UrlEncoded(f) => {
+                Self { kind: BodyKind::UrlEncoded, form: rows(f), ..Self::default() }
             }
-            Body::Xml(t) => {
-                (BodyKind::Xml, t.clone(), Vec::new(), Vec::new(), String::new(), String::new())
-            }
-            Body::Yaml(t) => {
-                (BodyKind::Yaml, t.clone(), Vec::new(), Vec::new(), String::new(), String::new())
-            }
-            Body::Text(t) => {
-                (BodyKind::Text, t.clone(), Vec::new(), Vec::new(), String::new(), String::new())
-            }
-            Body::Other(t) => {
-                (BodyKind::Other, t.clone(), Vec::new(), Vec::new(), String::new(), String::new())
-            }
-            Body::UrlEncoded(f) => (
-                BodyKind::UrlEncoded,
-                String::new(),
-                rows(f),
-                Vec::new(),
-                String::new(),
-                String::new(),
-            ),
             Body::Multipart(p) => {
                 let parts = p
                     .iter()
                     .map(|p| Row { file: p.file, ..Row::new(&p.name, &p.value, true) })
                     .collect();
-                (BodyKind::FormData, String::new(), Vec::new(), parts, String::new(), String::new())
+                Self { kind: BodyKind::FormData, parts, ..Self::default() }
             }
-            Body::GraphQl { query, variables } => (
-                BodyKind::GraphQl,
-                query.clone(),
-                Vec::new(),
-                Vec::new(),
-                variables.clone(),
-                String::new(),
-            ),
+            Body::GraphQl { query, variables } => Self {
+                kind: BodyKind::GraphQl,
+                text: query.clone(),
+                variables: variables.clone(),
+                ..Self::default()
+            },
             Body::File(path) => {
-                (BodyKind::File, String::new(), Vec::new(), Vec::new(), String::new(), path.clone())
+                Self { kind: BodyKind::File, file: path.clone(), ..Self::default() }
             }
-        };
-        let (auth_kind, auth, key_in_query): (AuthKind, Vec<&str>, bool) = match &draft.auth {
-            Auth::None => (AuthKind::None, vec![], false),
-            Auth::ApiKey { name, value, in_query } => {
-                (AuthKind::ApiKey, vec![name, value], *in_query)
-            }
-            Auth::Basic { user, password } => (AuthKind::Basic, vec![user, password], false),
-            Auth::Digest { user, password } => (AuthKind::Digest, vec![user, password], false),
-            Auth::Bearer { token } => (AuthKind::Bearer, vec![token], false),
-            Auth::OAuth2 { id } => (AuthKind::OAuth2, vec![id], false),
-        };
+        }
+    }
+}
+
+/// A request's auth as the form holds it: its kind, its fields' values, whether an API key
+/// goes in the query.
+fn auth_parts(auth: &Auth) -> (AuthKind, Vec<&str>, bool) {
+    match auth {
+        Auth::None => (AuthKind::None, vec![], false),
+        Auth::ApiKey { name, value, in_query } => (AuthKind::ApiKey, vec![name, value], *in_query),
+        Auth::Basic { user, password } => (AuthKind::Basic, vec![user, password], false),
+        Auth::Digest { user, password } => (AuthKind::Digest, vec![user, password], false),
+        Auth::Bearer { token } => (AuthKind::Bearer, vec![token], false),
+        Auth::OAuth2 { id } => (AuthKind::OAuth2, vec![id], false),
+    }
+}
+
+impl Form {
+    pub fn of(draft: &Draft) -> Self {
+        let BodyParts { kind: body_kind, text, form, parts, variables, file } =
+            BodyParts::of(&draft.body);
+        let (auth_kind, auth, key_in_query) = auth_parts(&draft.auth);
         let mut form = Self {
             title: TextInput::new(&draft.title),
             name: draft.name.clone(),
@@ -284,22 +287,28 @@ impl Form {
             connect_timeout: TextInput::new(""),
             directives: Vec::new(),
         };
-        for directive in &draft.directives {
-            match setting(directive) {
-                Some(("no-redirect", _)) => form.follow_redirects = false,
-                Some(("no-cookie-jar", _)) => form.cookie_jar = false,
-                Some(("no-log", _)) => form.history = false,
-                Some(("no-auto-encoding", _)) => form.encoding = false,
-                Some(("timeout", value)) => form.timeout.set_text(value),
-                Some(("connection-timeout", value)) => form.connect_timeout.set_text(value),
-                _ => form.directives.push(directive.clone()),
-            }
-        }
+        form.apply_directives(&draft.directives);
         form.set_auth_kind(auth_kind);
         for (input, value) in form.auth.iter_mut().zip(auth) {
             input.set_text(value);
         }
         form
+    }
+
+    /// The request's directives: the settings it knows (redirects, cookies, the log, the
+    /// encoding, the timeouts) on their controls, the others kept as they are.
+    fn apply_directives(&mut self, directives: &[String]) {
+        for directive in directives {
+            match setting(directive) {
+                Some(("no-redirect", _)) => self.follow_redirects = false,
+                Some(("no-cookie-jar", _)) => self.cookie_jar = false,
+                Some(("no-log", _)) => self.history = false,
+                Some(("no-auto-encoding", _)) => self.encoding = false,
+                Some(("timeout", value)) => self.timeout.set_text(value),
+                Some(("connection-timeout", value)) => self.connect_timeout.set_text(value),
+                _ => self.directives.push(directive.clone()),
+            }
+        }
     }
 
     /// The draft it makes.

@@ -1,6 +1,7 @@
 //! Text that fits: ellipsized (at the end, the start, the middle), wrapped, a section's title.
 
 use super::*;
+use crate::ds::type_scale;
 use text_layout::ShapedLine;
 
 /// Where `value`'s glyphs (as `shaped`) stop ending within `room` from its start: the byte
@@ -390,17 +391,12 @@ pub fn section_title(
     (x, y): (f32, f32),
     (title, detail): (&str, Option<&str>),
 ) -> f32 {
-    let Pen { layer, text, icons, ds: ctx } = pen.lend();
-    section_title_in(
-        &mut Pen { layer, text, icons, ds: ctx },
-        (x, y, f32::INFINITY),
-        (title, detail),
-    )
+    section_title_in(pen, (x, y, f32::INFINITY), (title, detail))
 }
 
 /// The font of a [`section_title`].
 pub fn section_title_font(ctx: &Ctx<'_>) -> Font {
-    ctx.ui_font(0.5).with_weight(Font::SEMIBOLD)
+    ctx.ui_font(type_scale::HEADING_XS).with_weight(Font::SEMIBOLD)
 }
 
 /// [`section_title`] kept within `width` from `x`: a title or a description longer than
@@ -410,12 +406,7 @@ pub fn section_title_in(
     place: (f32, f32, f32),
     (title, detail): (&str, Option<&str>),
 ) -> f32 {
-    let Pen { layer, text, icons, ds: ctx } = pen.lend();
-    section_title_lines(
-        &mut Pen { layer, text, icons, ds: ctx },
-        place,
-        SectionTitle { title, detail, lines: &[] },
-    )
+    section_title_lines(pen, place, SectionTitle { title, detail, lines: &[] })
 }
 
 /// A section's title and its description, as [`section_title_lines`] draws them.
@@ -442,7 +433,7 @@ pub fn section_detail_lines(
 
 /// The font of a section's description.
 fn section_detail_font(ctx: &Ctx<'_>) -> Font {
-    ctx.ui_font(-1.0)
+    ctx.ui_font(type_scale::SECONDARY)
 }
 
 /// [`section_title_in`] with its description over several lines (a settings block's, that
@@ -452,7 +443,7 @@ pub fn section_title_lines(
     (x, y, width): (f32, f32, f32),
     section: SectionTitle<'_>,
 ) -> f32 {
-    let Pen { layer, text, ds: ctx, .. } = pen.lend();
+    let ctx = pen.ds;
     let SectionTitle { title, detail, lines } = section;
     // To a screen reader: a heading named by its title (its detail read under it).
     let heading = Rect::new((x, y), (width, ctx.px(SECTION_TITLE_REACH)));
@@ -460,10 +451,10 @@ pub fn section_title_lines(
         ui_kit::access::Described::new(ui_kit::access::Role::Heading, title, heading)
     });
     let font = section_title_font(ctx);
-    let m = text.metrics(&font);
+    let m = pen.text.metrics(&font);
     let baseline = (y + m.ascent).round();
     draw_ellipsized(
-        (layer, text),
+        (pen.layer, pen.text),
         (title, &font, ctx.fade(ctx.palette.text)),
         ((x, baseline), width),
     );
@@ -475,7 +466,7 @@ pub fn section_title_lines(
         return bottom;
     }
     let small = section_detail_font(ctx);
-    let sm = text.metrics(&small);
+    let sm = pen.text.metrics(&small);
     let color = ctx.fade(ctx.palette.text_muted);
     bottom += ctx.px(3.0);
     for (i, line) in shown.enumerate() {
@@ -483,7 +474,7 @@ pub fn section_title_lines(
             bottom += ctx.px(SECTION_DETAIL_LEADING);
         }
         let baseline = (bottom + sm.ascent).round();
-        draw_ellipsized((layer, text), (line, &small, color), ((x, baseline), width));
+        draw_ellipsized((pen.layer, pen.text), (line, &small, color), ((x, baseline), width));
         bottom += sm.ascent + sm.descent;
     }
     bottom
@@ -518,7 +509,7 @@ pub fn section_header(
         ui_kit::draw_icon((layer, icons), (id, r, muted));
         tx = x + size + ctx.px(8.0);
     }
-    let font = ctx.ui_font(-2.5).with_weight(Font::SEMIBOLD);
+    let font = ctx.ui_font(type_scale::COUNT).with_weight(Font::SEMIBOLD);
     let shaped = text.shape_line(&title.to_uppercase(), &font);
     draw_text(layer, (&shaped, (tx, optical_baseline(y, h, &font)), muted));
     let line_x = (tx + shaped.width + ctx.px(10.0)).round();

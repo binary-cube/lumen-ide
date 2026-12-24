@@ -253,7 +253,7 @@ fn hidden_means_wholly_under_a_card() {
 }
 
 fn moving() -> Moving {
-    Moving::new((true, true), (true, true))
+    Moving::free()
 }
 
 #[test]

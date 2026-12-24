@@ -106,22 +106,7 @@ impl Rule for SqliteScan {
             }
             let mut columns = cx.index_columns(id, &filtered);
             if columns.is_empty() || looped {
-                // The column it's joined by.
-                let qualifiers = cx.qualifiers(id);
-                let mine = |c: &crate::profile::cond::ColumnRef| {
-                    c.qualifier
-                        .as_ref()
-                        .is_some_and(|q| qualifiers.iter().any(|x| x.eq_ignore_ascii_case(q)))
-                };
-                let joined = cx.statement_joins.iter().find_map(|p| {
-                    if mine(&p.left) && !mine(&p.right) {
-                        Some(p.left.name.clone())
-                    } else if mine(&p.right) && !mine(&p.left) {
-                        Some(p.right.name.clone())
-                    } else {
-                        None
-                    }
-                });
+                let joined = joined_by(cx, id);
                 if looped && let Some(j) = joined {
                     f = f.text(E::Column, j.clone());
                     columns = vec![j];
@@ -141,6 +126,24 @@ impl Rule for SqliteScan {
         }
         out
     }
+}
+
+/// The column the step's table is joined by: the side of a join that's its own, the other
+/// not.
+fn joined_by(cx: &RuleContext<'_>, id: NodeId) -> Option<String> {
+    let qualifiers = cx.qualifiers(id);
+    let mine = |c: &crate::profile::cond::ColumnRef| {
+        c.qualifier.as_ref().is_some_and(|q| qualifiers.iter().any(|x| x.eq_ignore_ascii_case(q)))
+    };
+    cx.statement_joins.iter().find_map(|p| {
+        if mine(&p.left) && !mine(&p.right) {
+            Some(p.left.name.clone())
+        } else if mine(&p.right) && !mine(&p.left) {
+            Some(p.right.name.clone())
+        } else {
+            None
+        }
+    })
 }
 
 #[cfg(test)]

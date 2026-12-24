@@ -24,7 +24,7 @@ every caller has today: a new option never moves a pixel where it isn't asked fo
 | Need | Component |
 |---|---|
 | Tokens, surfaces, focus ring (a control's; an area having the keyboard: `FocusRing::AREA`, drawn by the app around a panel; a view's Tab ring, only around a part that shows nothing of its own — a row's edge, a field's border show it themselves: `KeysRing`) | `ds` (`ds::surface`, `ds::focus_ring`, `ds::FocusRing`, `ds::KeysRing`, `space`, `radius`) |
-| Dividers (the border, the cards' border `divider_card`, a color of the caller's `divider_in` / `divider_vertical_in`, faded) | `ds::divider*` |
+| Dividers (across or down, the border, the cards' border `.card()`, a color of the caller's `.color(…)`, faded `.fade(Fade::BothEnds / ToEnd)`) | `ds::Divider` |
 | A row's highlight (chosen, hovered, chosen in a list without the keys; its corners, its hover token: faint, `hover_background`, `tree_hover`; its alpha; the keys on it: their ring as its edge, `.keyed`, never a ring drawn over a row) | `ds::row_highlight` / `ds::RowHighlight` |
 | Buttons (primary, secondary, danger, with a key, busy), choices (pills), segmented, stepper, radio card, search field | `ds::controls` |
 | A switch (small, off limits: `switch_enabled`), a checkbox (`Checkbox`: sizes, hover), a bare radio (`Radio`, `ds::radio`) | `ds::controls` |
@@ -38,7 +38,7 @@ every caller has today: a new option never moves a pixel where it isn't asked fo
 | A search or filter field (pill, magnifier, × to empty, ⌘A, one caret) | `search_field::SearchField` |
 | A list to choose from, with search (one or many) | `picker::Picker` |
 | A dropdown's list asked by an editor bar (it has no keys of its own) | `ToolbarAction::List` (the app shows the shared picker under the field) |
-| Badges (named sizes 15/16/18/20, a color, a fill's alpha, a count centered, corners, bold, a font, a baseline, a zoom) | `ds::Badge` (`ds::badge` + `BadgeSpec` the usual one) |
+| Badges (named sizes 15/16/18/20, a color, a fill's alpha, a count centered, corners, bold, a font, a baseline, a zoom) | `ds::Badge` (`Badge::new(label).tone(…).paint(pen, x, mid)`: the only way) |
 | A name's avatar (its initials: tinted round, or solid square with white letters), a dot, a dot cut out of what it stands on | `ds::Avatar`, `ds::dot`, `ds::ringed_dot` |
 | Key caps: a field's corner (`ds::keycap`, `ds::Keycap`: from either side, sizes, `keycap_width`), a footer's hints, a key in a button — one drawing, named looks | `ui_kit::paint_keycap` + `KeycapLook` (`hint`, `flat`; `ds::inline_key_look`) |
 | A dot on a button, a file's row; a sign's badge (an icon in a tinted square: a file's change) | `ds::badges` (`ds::Sign`, `ds::sign_badge`, `change_badge`) |
@@ -79,6 +79,8 @@ every caller has today: a new option never moves a pixel where it isn't asked fo
 | A bar whose items may not fit (an "…" menu) | `overflow` |
 | A slider over stops, a color picker, a date range, a multi-line field | `slider`, `color_picker`, `date_range`, `multiline` |
 | Work prepared off the UI thread for a click | `deferred::Deferred` |
+| What a view is given (`set_data`) read by its type, a line per type | `Given` (`Given::of(data).on(\|x: &X\| …)`) |
+| A question asked over and over while the user moves or types (a path under the mouse is a file, a destination typed is taken): answered on a worker, kept by key, bounded | `asked::Asked` |
 | Everything that moves: curves (`Ease`), one movement described fluently (`Motion::from(0.).to(1.).like(look::APPEAR).delay(…)`), a target followed (`Tween`, `Spring`), an appearance (`Appear`), shows-holds-goes (`Fade`), drawing the eye (`Attention`), the motion tokens (`look::*`) — never a curve or a fade of a module's own | `anim` (`kernel::anim`, a file per idea; `docs/ui/components/anim.md`) |
 | A tab tinted to draw the eye (a theme's tone, animated) | `WorkbenchHost::tint_tab` (the app's tabs: never drawn over by a module) |
 | A settings form inside a panel | `form` |

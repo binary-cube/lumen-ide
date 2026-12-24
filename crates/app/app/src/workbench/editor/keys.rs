@@ -7,11 +7,47 @@ use super::super::*;
 
 impl Workbench {
     pub fn edit_key(&mut self, text: &mut TextSystem, key: EditKey) -> bool {
-        self.code_hover.hide();
+        self.tips.code.hide();
         if let Some(used) = self.key_overlays(text, key) {
             return used;
         }
         self.key_editor(text, key)
+    }
+
+    /// A key on the empty screen (nothing open): the project list's (its search, moving,
+    /// ⌦ taking a recent project off the list — its menu's "Remove from list", the project
+    /// staying where it is —, a group folded, ↵ opening). `false`: not one of its keys.
+    fn home_key(&mut self, key: EditKey) -> bool {
+        match key {
+            EditKey::Escape if self.home.picker.has_query() => self.home.picker.clear_query(),
+            EditKey::Move { motion: Motion::Up, .. } | EditKey::Tab { shift: true } => {
+                self.home.picker.step(-1)
+            }
+            EditKey::Move { motion: Motion::Down, .. } | EditKey::Tab { shift: false } => {
+                self.home.picker.step(1)
+            }
+            EditKey::Backspace { .. } => self.home.picker.backspace(),
+            // ⌦ on a recent project: off the list (its menu's "Remove from list"; the
+            // project stays where it is).
+            EditKey::Delete => {
+                let Some(ui_workbench::ProjectsAction::OpenRecent(path)) =
+                    self.home.picker.confirm()
+                else {
+                    return false;
+                };
+                self.change_recent(|list| list.forget(&path));
+            }
+            EditKey::Move { motion: Motion::Left, .. } if self.fold_selected_group(false, true) => {
+            }
+            EditKey::Move { motion: Motion::Right, .. }
+                if self.fold_selected_group(false, false) => {}
+            EditKey::Enter { .. } => {
+                let action = self.home.picker.confirm();
+                self.actions.request = action.map(|a| self.picker_action(a, false));
+            }
+            _ => return false,
+        }
+        true
     }
 
     /// A key while an overlay or a text field has the keyboard (pickers, dialogs, menus,
@@ -44,7 +80,7 @@ impl Workbench {
             let action = side.panel.take_action();
             let keeps = side.panel.keeps_keyboard();
             if let Some(action) = action {
-                let focus = self.focus;
+                let focus = self.focus.owner;
                 self.side_action(text, action);
                 if keeps {
                     self.move_focus(focus);
@@ -53,46 +89,20 @@ impl Workbench {
             return Some(used);
         }
         // The bottom tool window's view has the keyboard (↑ ↓ ↵ Esc through the Git log).
-        if self.focus == Focus::Panel
+        if self.focus.owner == Focus::Panel
             && let Some((viewer_key, reach)) = panel_key(&key)
             && let Some(used) = self.tool_window_key(text, viewer_key, reach)
         {
             return Some(used);
         }
-        if self.focus == Focus::Editor
+        if self.focus.owner == Focus::Editor
             && let Some(v) = self.tabs.get_mut(self.active).and_then(|t| t.viewer.as_mut())
             && v.has_keys()
         {
             // A view without text (the Git log, the local history) gets the navigation keys
             // too; what it doesn't use goes on as before.
-            use ui_workbench::ViewerKey;
             let wants_text = v.viewer.wants_text();
-            // How far it reaches (⇧ extends, ⌥ / Ctrl by word, ⌘ to the end): a view that
-            // reads it (a grid) does; the others get the key as before.
-            let plain = ui_workbench::KeyReach::default();
-            let reach = |word, extend| ui_workbench::KeyReach { word, extend };
-            let (key, reach) = match key {
-                EditKey::Backspace { word } => (Some(ViewerKey::Backspace), reach(word, false)),
-                EditKey::Delete => (Some(ViewerKey::Delete), plain),
-                EditKey::Enter { shift } => (Some(ViewerKey::Enter), reach(false, shift)),
-                EditKey::Tab { shift } => (Some(ViewerKey::Tab), reach(false, shift)),
-                EditKey::Escape => (Some(ViewerKey::Escape), plain),
-                EditKey::Move { motion, extend } => match motion {
-                    Motion::Left => (Some(ViewerKey::Left), reach(false, extend)),
-                    Motion::Right => (Some(ViewerKey::Right), reach(false, extend)),
-                    // By word (⌥ / Ctrl): a field's word moves.
-                    Motion::WordLeft => (Some(ViewerKey::Left), reach(true, extend)),
-                    Motion::WordRight => (Some(ViewerKey::Right), reach(true, extend)),
-                    Motion::Up => (Some(ViewerKey::Up), reach(false, extend)),
-                    Motion::Down => (Some(ViewerKey::Down), reach(false, extend)),
-                    Motion::LineStart => (Some(ViewerKey::Home), reach(false, extend)),
-                    Motion::LineEnd => (Some(ViewerKey::End), reach(false, extend)),
-                    Motion::DocumentStart => (Some(ViewerKey::Home), reach(true, extend)),
-                    Motion::DocumentEnd => (Some(ViewerKey::End), reach(true, extend)),
-                    Motion::PageUp(_) => (Some(ViewerKey::PageUp), reach(false, extend)),
-                    Motion::PageDown(_) => (Some(ViewerKey::PageDown), reach(false, extend)),
-                },
-            };
+            let (key, reach) = viewer_key_of(key);
             let used = key.is_some_and(|k| v.viewer.edit_key_with(k, reach));
             // Beside the text (Split), what the view doesn't use isn't the text's either.
             let beside = v.editor_visible();
@@ -102,39 +112,10 @@ impl Workbench {
             }
         }
         // The empty screen (nothing open): the project list gets the keys.
-        if self.home_visible() && self.focus == Focus::Editor {
-            match key {
-                EditKey::Escape if self.home.picker.has_query() => self.home.picker.clear_query(),
-                EditKey::Move { motion: Motion::Up, .. } | EditKey::Tab { shift: true } => {
-                    self.home.picker.step(-1)
-                }
-                EditKey::Move { motion: Motion::Down, .. } | EditKey::Tab { shift: false } => {
-                    self.home.picker.step(1)
-                }
-                EditKey::Backspace { .. } => self.home.picker.backspace(),
-                // ⌦ on a recent project: off the list (its menu's "Remove from list"; the
-                // project stays where it is).
-                EditKey::Delete => {
-                    let Some(ui_workbench::ProjectsAction::OpenRecent(path)) =
-                        self.home.picker.confirm()
-                    else {
-                        return Some(false);
-                    };
-                    self.change_recent(|list| list.forget(&path));
-                }
-                EditKey::Move { motion: Motion::Left, .. }
-                    if self.fold_selected_group(false, true) => {}
-                EditKey::Move { motion: Motion::Right, .. }
-                    if self.fold_selected_group(false, false) => {}
-                EditKey::Enter { .. } => {
-                    let action = self.home.picker.confirm();
-                    self.request = action.map(|a| self.picker_action(a, false));
-                }
-                _ => return Some(false),
-            }
-            return Some(true);
+        if self.home_visible() && self.focus.owner == Focus::Editor {
+            return Some(self.home_key(key));
         }
-        if self.focus == Focus::Find {
+        if self.focus.owner == Focus::Find {
             return Some(self.find_key(text, key));
         }
         None
@@ -142,55 +123,16 @@ impl Workbench {
 
     /// A key in the editor: completion, movement, doc comments, expansions, edits.
     fn key_editor(&mut self, text: &mut TextSystem, key: EditKey) -> bool {
-        let mut refresh_completion = false;
-        if self.completion.is_open() {
-            match key {
-                EditKey::Move { motion: Motion::Up, extend: false } => {
-                    self.completion.move_selection(-1);
-                    return true;
-                }
-                EditKey::Move { motion: Motion::Down, extend: false } => {
-                    self.completion.move_selection(1);
-                    return true;
-                }
-                EditKey::Move { motion: Motion::PageUp(_), .. } => {
-                    self.completion.move_selection(-8);
-                    return true;
-                }
-                EditKey::Move { motion: Motion::PageDown(_), .. } => {
-                    self.completion.move_selection(8);
-                    return true;
-                }
-                // Tab on a suggestion that writes only what's typed (a keyword named like a
-                // template): the template is put, as without the list.
-                EditKey::Tab { shift: false }
-                    if self.completion_is_typed() && self.expand_abbreviation(text) =>
-                {
-                    self.completion.close();
-                    self.completion_replace = None;
-                    self.dismiss_served_completion();
-                    return true;
-                }
-                EditKey::Enter { shift: false } | EditKey::Tab { shift: false } => {
-                    return self.accept_completion(text);
-                }
-                EditKey::Escape => {
-                    self.completion.close();
-                    self.dismiss_served_completion();
-                    return true;
-                }
-                EditKey::Backspace { .. } => refresh_completion = true,
-                _ => {
-                    self.completion.close();
-                    self.dismiss_served_completion();
-                }
-            }
-        }
+        let refresh_completion = match self.completion_list_key(text, key) {
+            ListKey::Used(used) => return used,
+            ListKey::Refresh => true,
+            ListKey::Passed => false,
+        };
         // A list still waited for from a server (not shown yet): it never shows.
         if key == EditKey::Escape {
             self.dismiss_served_completion();
         }
-        if key == EditKey::Escape && self.param_hint.hide() {
+        if key == EditKey::Escape && self.cards.param_hint.hide() {
             return true;
         }
         // A snippet's places: Tab goes through them before it expands or indents.
@@ -198,8 +140,82 @@ impl Workbench {
             return used;
         }
         let page = self.tabs.get(self.active).map_or(10, |t| t.view.page_lines());
-        // Lines wrapping: Home / End go to the row's start and end first (a second press,
-        // the line's).
+        if self.row_home_end_key(text, key)
+            || self.row_move_key(text, (key, page))
+            || self.folded_move_key(text, (key, page))
+        {
+            return true;
+        }
+        let doc_stub = self.opens_doc_stub(key);
+        // Tab: expansions first (e.g. Emmet in HTML), then the usual indentation.
+        if matches!(key, EditKey::Tab { shift: false }) && self.expand_abbreviation(text) {
+            return true;
+        }
+        let changed = self.key_edit(text, (key, page));
+        if doc_stub {
+            self.fill_doc_comment(text);
+        }
+        if refresh_completion {
+            self.completion_after_erase(text);
+        }
+        if changed {
+            self.update_param_hint(false);
+        }
+        changed
+    }
+
+    /// A key while the completion list is open: moving in it, accepting, closing it.
+    fn completion_list_key(&mut self, text: &mut TextSystem, key: EditKey) -> ListKey {
+        if !self.completion.popup.is_open() {
+            return ListKey::Passed;
+        }
+        match key {
+            EditKey::Move { motion: Motion::Up, extend: false } => {
+                self.completion.popup.move_selection(-1);
+                return ListKey::Used(true);
+            }
+            EditKey::Move { motion: Motion::Down, extend: false } => {
+                self.completion.popup.move_selection(1);
+                return ListKey::Used(true);
+            }
+            EditKey::Move { motion: Motion::PageUp(_), .. } => {
+                self.completion.popup.move_selection(-8);
+                return ListKey::Used(true);
+            }
+            EditKey::Move { motion: Motion::PageDown(_), .. } => {
+                self.completion.popup.move_selection(8);
+                return ListKey::Used(true);
+            }
+            // Tab on a suggestion that writes only what's typed (a keyword named like a
+            // template): the template is put, as without the list.
+            EditKey::Tab { shift: false }
+                if self.completion_is_typed() && self.expand_abbreviation(text) =>
+            {
+                self.completion.popup.close();
+                self.completion.replace = None;
+                self.dismiss_served_completion();
+                return ListKey::Used(true);
+            }
+            EditKey::Enter { shift: false } | EditKey::Tab { shift: false } => {
+                return ListKey::Used(self.accept_completion(text));
+            }
+            EditKey::Escape => {
+                self.completion.popup.close();
+                self.dismiss_served_completion();
+                return ListKey::Used(true);
+            }
+            EditKey::Backspace { .. } => return ListKey::Refresh,
+            _ => {
+                self.completion.popup.close();
+                self.dismiss_served_completion();
+            }
+        }
+        ListKey::Passed
+    }
+
+    /// Home / End while lines wrap: to the row's start and end first (a second press, the
+    /// line's). Whether it moved.
+    fn row_home_end_key(&mut self, text: &mut TextSystem, key: EditKey) -> bool {
         if let EditKey::Move { motion: motion @ (Motion::LineStart | Motion::LineEnd), extend } =
             key
             && let Some(tab) = self.tabs.get_mut(self.active)
@@ -224,7 +240,11 @@ impl Workbench {
                 return true;
             }
         }
-        // Lines wrapping: ↑ / ↓ / PageUp / PageDown move over the rows shown, not the lines.
+        false
+    }
+
+    /// ↑ / ↓ / PageUp / PageDown while lines wrap: over the rows shown, not the lines.
+    fn row_move_key(&mut self, text: &mut TextSystem, (key, page): (EditKey, u32)) -> bool {
         if let EditKey::Move { motion, extend } = key
             && let Some(tab) = self.tabs.get_mut(self.active)
             && tab.view.wraps()
@@ -252,11 +272,15 @@ impl Workbench {
                 return true;
             }
         }
+        false
+    }
+
+    /// ↑ / ↓ / PageUp / PageDown with collapsed regions: over the lines displayed.
+    fn folded_move_key(&mut self, text: &mut TextSystem, (key, page): (EditKey, u32)) -> bool {
         if let EditKey::Move { motion, extend } = key
             && let Some(tab) = self.tabs.get_mut(self.active)
             && tab.folds.has_any()
         {
-            // With collapsed regions, ↑ / ↓ / PageUp / PageDown move over displayed lines.
             let (down, steps) = match motion {
                 Motion::Up => (false, 1),
                 Motion::Down => (true, 1),
@@ -285,12 +309,16 @@ impl Workbench {
                 return true;
             }
         }
-        // The language's doc block opener (`/**`) + Enter above a declaration: the block is
-        // filled in from the signature.
+        false
+    }
+
+    /// Enter after the language's doc block opener (`/**`) above a declaration: the block is to
+    /// be filled in from the signature.
+    fn opens_doc_stub(&self, key: EditKey) -> bool {
         let opener = matches!(key, EditKey::Enter { .. })
             .then(|| self.intelligence().and_then(|i| i.doc_rules()).map(|r| r.opener))
             .flatten();
-        let doc_stub = opener.is_some_and(|opener| {
+        opener.is_some_and(|opener| {
             self.tabs.get(self.active).is_some_and(|tab| {
                 let doc = &tab.doc;
                 let head = doc.selections().primary().head;
@@ -300,18 +328,19 @@ impl Workbench {
                     && buffer.slice(buffer.line_start(line)..head).trim_end().ends_with(opener)
                     && buffer.slice(head..buffer.line_end(line)).trim().is_empty()
             })
-        });
-        // Tab: expansions first (e.g. Emmet in HTML), then the usual indentation.
-        if matches!(key, EditKey::Tab { shift: false }) && self.expand_abbreviation(text) {
-            return true;
-        }
+        })
+    }
+
+    /// The key's edit or movement on every cursor (Enter indented by the syntax tree when it
+    /// knows). Whether the text changed.
+    fn key_edit(&mut self, text: &mut TextSystem, (key, page): (EditKey, u32)) -> bool {
         // Enter: indented by the syntax tree when it knows.
         let bases =
             if matches!(key, EditKey::Enter { .. }) { self.enter_bases() } else { Vec::new() };
         let base_of =
             |offset: usize| bases.iter().find(|(o, _)| *o == offset).and_then(|(_, b)| b.clone());
         let moves = matches!(key, EditKey::Move { .. } | EditKey::Escape);
-        let changed = self.edit_folded(text, !moves, |doc| match key {
+        self.edit_folded(text, !moves, |doc| match key {
             EditKey::Move { motion, extend } => {
                 let motion = match motion {
                     Motion::PageUp(_) => Motion::PageUp(page),
@@ -329,28 +358,23 @@ impl Workbench {
             EditKey::Escape => {
                 commands::collapse_to_primary(doc);
             }
+        })
+    }
+
+    /// The word erased with the list open (nothing typed, no `.` before): the list closes, as
+    /// it opened — only where a server answers (the built-in engine decides alone); else it's
+    /// asked again.
+    fn completion_after_erase(&mut self, text: &mut TextSystem) {
+        let erased = self.tabs.get(self.active).is_some_and(|t| {
+            let head = t.doc.selections().primary().head;
+            self.served_at(head).uses_server() && !self.suggests_after_erase(&t.text(), head)
         });
-        if doc_stub {
-            self.fill_doc_comment(text);
+        if erased {
+            self.completion.popup.close();
+            self.dismiss_served_completion();
+        } else {
+            self.update_completion(text);
         }
-        if refresh_completion {
-            // The word erased (nothing typed, no `.` before): the list closes, as it opened.
-            // Only where a server answers: the built-in engine decides alone, as before.
-            let erased = self.tabs.get(self.active).is_some_and(|t| {
-                let head = t.doc.selections().primary().head;
-                self.served_at(head).uses_server() && !self.suggests_after_erase(&t.text(), head)
-            });
-            if erased {
-                self.completion.close();
-                self.dismiss_served_completion();
-            } else {
-                self.update_completion(text);
-            }
-        }
-        if changed {
-            self.update_param_hint(false);
-        }
-        changed
     }
 
     /// Fills in the doc block just opened (the cursor on the ` * ` line) with the lines
@@ -376,5 +400,46 @@ impl Workbench {
             commands::insert_text(doc, &insert);
             commands::click(doc, (head, false, false));
         });
+    }
+}
+
+/// What the open completion list made of a key.
+enum ListKey {
+    /// Taken by the list (whether it did anything): the key goes no further.
+    Used(bool),
+    /// A letter erased: the key edits, then the list is asked again.
+    Refresh,
+    /// Not the list's: the key goes on.
+    Passed,
+}
+
+/// The key a view without text gets (the Git log, the local history: the navigation keys
+/// too), with how far it reaches (⇧ extends, ⌥ / Ctrl by word, ⌘ to the end): a view that
+/// reads it (a grid) does; the others get the key as before.
+fn viewer_key_of(key: EditKey) -> (Option<ui_workbench::ViewerKey>, ui_workbench::KeyReach) {
+    use ui_workbench::ViewerKey;
+    let plain = ui_workbench::KeyReach::default();
+    let reach = |word, extend| ui_workbench::KeyReach { word, extend };
+    match key {
+        EditKey::Backspace { word } => (Some(ViewerKey::Backspace), reach(word, false)),
+        EditKey::Delete => (Some(ViewerKey::Delete), plain),
+        EditKey::Enter { shift } => (Some(ViewerKey::Enter), reach(false, shift)),
+        EditKey::Tab { shift } => (Some(ViewerKey::Tab), reach(false, shift)),
+        EditKey::Escape => (Some(ViewerKey::Escape), plain),
+        EditKey::Move { motion, extend } => match motion {
+            Motion::Left => (Some(ViewerKey::Left), reach(false, extend)),
+            Motion::Right => (Some(ViewerKey::Right), reach(false, extend)),
+            // By word (⌥ / Ctrl): a field's word moves.
+            Motion::WordLeft => (Some(ViewerKey::Left), reach(true, extend)),
+            Motion::WordRight => (Some(ViewerKey::Right), reach(true, extend)),
+            Motion::Up => (Some(ViewerKey::Up), reach(false, extend)),
+            Motion::Down => (Some(ViewerKey::Down), reach(false, extend)),
+            Motion::LineStart => (Some(ViewerKey::Home), reach(false, extend)),
+            Motion::LineEnd => (Some(ViewerKey::End), reach(false, extend)),
+            Motion::DocumentStart => (Some(ViewerKey::Home), reach(true, extend)),
+            Motion::DocumentEnd => (Some(ViewerKey::End), reach(true, extend)),
+            Motion::PageUp(_) => (Some(ViewerKey::PageUp), reach(false, extend)),
+            Motion::PageDown(_) => (Some(ViewerKey::PageDown), reach(false, extend)),
+        },
     }
 }

@@ -6,6 +6,7 @@
 //! strengthens its text and gets a subtle line. A file outside the project is tinted
 //! faintly in the theme's warning color, with a line of it along the tab's top and its ↗.
 
+use crate::ds::space;
 use icons::{IconId, Icons};
 use kernel::{Point, Rect, Rgba};
 use render_api::{Quad, Scene};
@@ -376,25 +377,7 @@ impl TabBar {
         self.paint_bar(layer, &look, navigation);
 
         // The tab widths, so we know how far it can scroll and where the active tab is.
-        let mut widths = Vec::with_capacity(tabs.len());
-        for tab in tabs {
-            let label = text.shape_line(tab.title, look.title_font(true, tab.provisional));
-            let label_w = label.width.min(look.title_max());
-            let icon_space = if tab.icon.is_some() { look.icon + look.gap * 0.75 } else { 0.0 };
-            let badge = tab.badge.map_or(0.0, |(b, _)| look.badge_width(text, b) + look.gap * 0.75);
-            let marks = tab.marks().count() as f32 * look.mark_width();
-            widths.push(
-                (look.padding
-                    + icon_space
-                    + label_w
-                    + marks
-                    + badge
-                    + look.gap
-                    + look.close_size
-                    + look.padding * 0.75)
-                    .round(),
-            );
-        }
+        let mut widths = tab_widths(tabs, (text, &look));
         // The pinned tabs (always first) stay put on the left; the rest scroll next to them.
         let pinned_n = tabs.iter().take_while(|t| t.pinned).count();
         let full = self.strip;
@@ -429,8 +412,8 @@ impl TabBar {
             if pinned_pass && pinned_n > 0 && self.scroll_x > 0.5 {
                 // A thin line between the pinned ones and the tabs scrolled underneath them.
                 let edge = Rect::new(
-                    (self.strip.min_x() - line, b.min_y() + px(8.0)),
-                    (line, b.size.height - px(16.0)),
+                    (self.strip.min_x() - line, b.min_y() + px(space::SM)),
+                    (line, b.size.height - px(space::LG)),
                 );
                 scene.push_layer(None).quad(Quad::filled(edge, palette.card_border));
             }
@@ -479,10 +462,12 @@ impl TabBar {
             .rounded(card_radius),
         );
         let ctx = crate::ds::Ctx::new(palette, look.scale);
-        crate::ds::divider_card((&mut *layer, &ctx), (b.min_x(), b.max_x()), b.max_y() - line);
+        crate::ds::Divider::across((b.min_x(), b.max_x()), b.max_y() - line)
+            .card()
+            .paint((&mut *layer, &ctx));
         let button = px(28.0);
         let nav_top = (b.min_y() + (b.size.height - button) / 2.0).round();
-        self.back = Rect::new((b.min_x() + px(8.0), nav_top), (button, button));
+        self.back = Rect::new((b.min_x() + px(space::SM), nav_top), (button, button));
         self.forward = Rect::new((self.back.max_x() + px(2.0), nav_top), (button, button));
         for (rect, name, enabled) in [
             (self.back, "arrow-left", navigation.can_back),
@@ -502,15 +487,17 @@ impl TabBar {
                 draw_icon((layer, icons), (id, r, color));
             }
         }
-        let divider = self.forward.max_x() + px(8.0);
+        let divider = self.forward.max_x() + px(space::SM);
         let card = palette.card_border;
-        crate::ds::divider_vertical_in((layer, &ctx), (divider, b.min_y(), b.max_y() - line), card);
+        crate::ds::Divider::down(divider, (b.min_y(), b.max_y() - line))
+            .color(card)
+            .paint((layer, &ctx));
         // At the right end, after a line: the editor area all the window, or back (as the
         // bottom window's own button).
-        self.maximize = Rect::new((b.max_x() - px(8.0) - button, nav_top), (button, button));
-        let right_divider = self.maximize.min_x() - px(8.0);
+        self.maximize = Rect::new((b.max_x() - px(space::SM) - button, nav_top), (button, button));
+        let right_divider = self.maximize.min_x() - px(space::SM);
         let at = (right_divider, b.min_y(), b.max_y() - line);
-        crate::ds::divider_vertical_in((layer, &ctx), at, card);
+        crate::ds::Divider::down(at.0, (at.1, at.2)).color(card).paint((layer, &ctx));
         let icon = if navigation.maximized { "minimize-2" } else { "maximize-2" };
         if let Some(id) = icons.id(icon) {
             let size = px(15.0);
@@ -542,7 +529,7 @@ impl TabBar {
             (full.min_x() + pinned_w, full.min_y()),
             ((full.size.width - pinned_w).max(0.0), full.size.height),
         );
-        self.content_width = widths[pinned_n..].iter().sum::<f32>() + px(8.0);
+        self.content_width = widths[pinned_n..].iter().sum::<f32>() + px(space::SM);
         if self.reveal_active && active < pinned_n {
             self.reveal_active = false;
         }
@@ -553,7 +540,7 @@ impl TabBar {
             if start < self.scroll_x {
                 self.scroll_x = start;
             } else if end > self.scroll_x + view {
-                self.scroll_x = end - view + px(8.0);
+                self.scroll_x = end - view + px(space::SM);
             }
             self.reveal_active = false;
         }
@@ -577,6 +564,29 @@ impl TabBar {
     }
 }
 
+/// Each tab's width: its padding, icon, title (at most its widest), marks, badge and ×.
+fn tab_widths(tabs: &[TabTitle<'_>], (text, look): (&mut TextSystem, &TabLook<'_>)) -> Vec<f32> {
+    let mut widths = Vec::with_capacity(tabs.len());
+    for tab in tabs {
+        let label = text.shape_line(tab.title, look.title_font(true, tab.provisional));
+        let label_w = label.width.min(look.title_max());
+        let icon_space = if tab.icon.is_some() { look.icon + look.gap * 0.75 } else { 0.0 };
+        let badge = tab.badge.map_or(0.0, |(b, _)| look.badge_width(text, b) + look.gap * 0.75);
+        let marks = tab.marks().count() as f32 * look.mark_width();
+        widths.push(
+            (look.padding
+                + icon_space
+                + label_w
+                + marks
+                + badge
+                + look.gap
+                + look.close_size
+                + look.padding * 0.75)
+                .round(),
+        );
+    }
+    widths
+}
 #[cfg(test)]
 #[path = "../../tests/unit/tab_bar.rs"]
 mod tests;

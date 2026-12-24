@@ -36,18 +36,18 @@ impl Workbench {
             }
             return None;
         }
-        if self.home_visible() && self.focus == Focus::Editor {
+        if self.home_visible() && self.focus.owner == Focus::Editor {
             return Some(InputOwner::Home);
         }
-        let find =
-            self.focus == Focus::Find && self.tabs.get(self.active).is_some_and(|t| t.find_open);
+        let find = self.focus.owner == Focus::Find
+            && self.tabs.get(self.active).is_some_and(|t| t.find_open);
         find.then_some(InputOwner::Find)
     }
 
     /// The side panel having the keyboard, while it takes text (its field: the project
     /// panel's search, a new entry's name).
     pub(in crate::workbench) fn side_typing(&self) -> Option<&SidePanel> {
-        let Focus::Side(dock) = self.focus else { return None };
+        let Focus::Side(dock) = self.focus.owner else { return None };
         if self.keyboard_in_overlay() {
             return None;
         }
@@ -90,7 +90,7 @@ impl Workbench {
     /// each (the line among those it told, a character in it); `false`: the editor hasn't
     /// the keyboard (a field has it), or the line isn't one it told.
     pub fn select_in_editor(&mut self, anchor: (usize, usize), head: (usize, usize)) -> bool {
-        if self.focus != Focus::Editor || self.active_input_mut().is_some() {
+        if self.focus.owner != Focus::Editor || self.active_input_mut().is_some() {
             return false;
         }
         let Some(tab) = self.tabs.get_mut(self.active) else { return false };
@@ -122,7 +122,7 @@ impl Workbench {
             return true;
         }
         let types = |view: &dyn ui_workbench::Viewer| view.wants_text() && !view.takes_keyboard();
-        match self.focus {
+        match self.focus.owner {
             Focus::Panel => self
                 .tools
                 .window()

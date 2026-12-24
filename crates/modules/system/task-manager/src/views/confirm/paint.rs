@@ -2,6 +2,7 @@
 
 use super::*;
 use ui_components::ds::Pen;
+use ui_components::ds::type_scale;
 
 impl ConfirmView {
     /// Draws the view (its [`Viewer::paint`]).
@@ -14,7 +15,7 @@ impl ConfirmView {
         let layer = scene.push_layer(Some(b));
         let left = b.min_x() + px(PAD);
         let right = b.max_x() - px(PAD);
-        let font = ds.ui_font(0.0);
+        let font = ds.ui_font(type_scale::BODY);
         let width = (right - left).max(0.0);
         let key = width as u32;
         if self.lines.as_ref().is_none_or(|(at, _)| *at != key) {

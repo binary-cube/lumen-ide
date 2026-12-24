@@ -82,6 +82,49 @@ pub enum OpKind {
     Other,
 }
 
+/// PostgreSQL's steps by the words it writes for them (a `(…)` after them allowed).
+const POSTGRES_NAMES: &[(&str, OpKind)] = &[
+    ("parallel seq scan", OpKind::SeqScan),
+    ("seq scan", OpKind::SeqScan),
+    ("parallel index only scan", OpKind::IndexOnlyScan),
+    ("index only scan", OpKind::IndexOnlyScan),
+    ("parallel index scan", OpKind::IndexScan),
+    ("index scan", OpKind::IndexScan),
+    ("parallel bitmap heap scan", OpKind::BitmapHeapScan),
+    ("bitmap heap scan", OpKind::BitmapHeapScan),
+    ("bitmap index scan", OpKind::BitmapIndexScan),
+    ("tid range scan", OpKind::TidScan),
+    ("tid scan", OpKind::TidScan),
+    ("function scan", OpKind::FunctionScan),
+    ("table function scan", OpKind::FunctionScan),
+    ("values scan", OpKind::ValuesScan),
+    ("cte scan", OpKind::CteScan),
+    ("subquery scan", OpKind::SubqueryScan),
+    ("nested loop", OpKind::NestedLoop),
+    ("parallel hash join", OpKind::HashJoin),
+    ("hash join", OpKind::HashJoin),
+    ("merge join", OpKind::MergeJoin),
+    ("parallel hash", OpKind::Hash),
+    ("hash", OpKind::Hash),
+    ("incremental sort", OpKind::IncrementalSort),
+    ("sort", OpKind::Sort),
+    ("windowagg", OpKind::WindowAgg),
+    ("unique", OpKind::Unique),
+    ("setop", OpKind::SetOp),
+    ("hashsetop", OpKind::SetOp),
+    ("limit", OpKind::Limit),
+    ("materialize", OpKind::Materialize),
+    ("memoize", OpKind::Memoize),
+    ("gather merge", OpKind::GatherMerge),
+    ("gather", OpKind::Gather),
+    ("parallel append", OpKind::Append),
+    ("append", OpKind::Append),
+    ("merge append", OpKind::MergeAppend),
+    ("result", OpKind::Result),
+    ("projectset", OpKind::Result),
+    ("lockrows", OpKind::LockRows),
+];
+
 impl OpKind {
     /// Stable (the exported JSON's, the protocol's): `seq_scan`, `aggregate_hashed`…
     pub fn id(self) -> &'static str {
@@ -196,48 +239,7 @@ impl OpKind {
         let lower = name.trim().to_ascii_lowercase();
         let starts = |p: &str| lower.starts_with(p);
         // PostgreSQL's names first (exactly as it writes them), then a few common words.
-        let exact: &[(&str, OpKind)] = &[
-            ("parallel seq scan", O::SeqScan),
-            ("seq scan", O::SeqScan),
-            ("parallel index only scan", O::IndexOnlyScan),
-            ("index only scan", O::IndexOnlyScan),
-            ("parallel index scan", O::IndexScan),
-            ("index scan", O::IndexScan),
-            ("parallel bitmap heap scan", O::BitmapHeapScan),
-            ("bitmap heap scan", O::BitmapHeapScan),
-            ("bitmap index scan", O::BitmapIndexScan),
-            ("tid range scan", O::TidScan),
-            ("tid scan", O::TidScan),
-            ("function scan", O::FunctionScan),
-            ("table function scan", O::FunctionScan),
-            ("values scan", O::ValuesScan),
-            ("cte scan", O::CteScan),
-            ("subquery scan", O::SubqueryScan),
-            ("nested loop", O::NestedLoop),
-            ("parallel hash join", O::HashJoin),
-            ("hash join", O::HashJoin),
-            ("merge join", O::MergeJoin),
-            ("parallel hash", O::Hash),
-            ("hash", O::Hash),
-            ("incremental sort", O::IncrementalSort),
-            ("sort", O::Sort),
-            ("windowagg", O::WindowAgg),
-            ("unique", O::Unique),
-            ("setop", O::SetOp),
-            ("hashsetop", O::SetOp),
-            ("limit", O::Limit),
-            ("materialize", O::Materialize),
-            ("memoize", O::Memoize),
-            ("gather merge", O::GatherMerge),
-            ("gather", O::Gather),
-            ("parallel append", O::Append),
-            ("append", O::Append),
-            ("merge append", O::MergeAppend),
-            ("result", O::Result),
-            ("projectset", O::Result),
-            ("lockrows", O::LockRows),
-        ];
-        for (words, kind) in exact {
+        for (words, kind) in POSTGRES_NAMES {
             if lower == *words || lower.starts_with(&format!("{words} (")) {
                 return *kind;
             }

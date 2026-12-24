@@ -11,7 +11,7 @@ impl Workbench {
         };
         let Some(line) = tab.view.swatch_at(p) else { return false };
         let Some(anchor) = tab.view.swatch_rect(line) else { return false };
-        let Some(swatches) = self.swatches.value() else { return false };
+        let Some(swatches) = self.memos.swatches.value() else { return false };
         let Some(i) = swatches.lines.iter().position(|(l, _)| *l == line) else { return false };
         let literal = &swatches.literals[i];
         let pick = ui_workbench::ColorPick {
@@ -23,7 +23,7 @@ impl Workbench {
         if !self.open_bare_view(ui_workbench::PICKER_EXTENSION, &pick, true) {
             return false;
         }
-        self.tooltips.hide();
+        self.tips.tooltips.hide();
         true
     }
 
@@ -72,26 +72,26 @@ impl Workbench {
 
     /// ⌘ (Ctrl) was pressed / released; `p` is the mouse position. `true` = needs a redraw.
     pub fn set_link_mode(&mut self, text: &mut TextSystem, on: bool, p: Point) -> bool {
-        self.link_mode = on && !self.modal_open();
+        self.links.mode = on && !self.modal_open();
         // With ⌘ held, the card of what's under the mouse appears at once.
         let card = self.update_code_hover(text, p);
         // A bottom view's links (the terminal's) too.
-        let over = self.link_mode && self.tools.bottom_bounds.contains(p);
+        let over = self.links.mode && self.tools.bottom_bounds.contains(p);
         let panel = self.panel_link_hover(over.then_some(p));
         self.update_link(text, p) || card || panel
     }
 
     /// Recomputes the error under the mouse (the tooltip with its reason). `true` = redraw.
     pub fn update_error_tip(&mut self, text: &mut TextSystem, p: Point) -> bool {
-        let before = self.error_tip;
+        let before = self.tips.error;
         let now = self.error_at(text, p);
         // The tooltip stays where it appeared while the mouse is on the same error: no
         // redraw on every move.
-        self.error_tip = match before {
+        self.tips.error = match before {
             Some((i, at)) if Some(i) == now => Some((i, at)),
             _ => now.map(|i| (i, p)),
         };
-        self.error_tip.map(|(i, _)| i) != before.map(|(i, _)| i)
+        self.tips.error.map(|(i, _)| i) != before.map(|(i, _)| i)
     }
 
     /// The mouse moved: the word under it, for the code hover card (an error's tooltip
@@ -99,7 +99,7 @@ impl Workbench {
     pub fn update_code_hover(&mut self, text: &mut TextSystem, p: Point) -> bool {
         let (word, over) = self.code_hover_word(text, p);
         let revealed = self.set_pointer_text(over);
-        self.code_hover.track(word, p, self.link_mode) || revealed
+        self.tips.code.track(word, p, self.links.mode) || revealed
     }
 
     /// The word under `p` for the hover card, and the byte of the text under it (`None`:
@@ -113,7 +113,7 @@ impl Workbench {
             return (None, None);
         }
         let Some((offset, start, end)) = self.text_under(text, p) else { return (None, None) };
-        if self.error_tip.is_some() || self.completion.is_open() {
+        if self.tips.error.is_some() || self.completion.popup.is_open() {
             return (None, Some(offset));
         }
         let tab = &self.tabs[self.active];
@@ -151,7 +151,7 @@ impl Workbench {
 
     /// The pending card is due: computes it (once) from the language intelligence.
     pub(in crate::workbench) fn resolve_code_hover(&mut self) {
-        let Some((word, _)) = self.code_hover.due() else { return };
+        let Some((word, _)) = self.tips.code.due() else { return };
         // A language server's card (asked: shown with its answer; nothing to say, an error,
         // a timeout: the built-in engine's) — unless a module or a framework explains the
         // word (a console's table, an htmx attribute, a React hook): theirs, as before.
@@ -160,14 +160,14 @@ impl Workbench {
                 Some(None) => return,
                 Some(Some(Some(info))) => {
                     let card = self.hover_card(info, word.start);
-                    self.code_hover.show(card);
+                    self.tips.code.show(card);
                     return;
                 }
                 Some(Some(None)) | None => {}
             }
         }
         let card = self.code_hover_card(word.start);
-        self.code_hover.show(card);
+        self.tips.code.show(card);
     }
 
     /// Whether a module's assist or a framework has a card for the word at `offset` (no
@@ -275,11 +275,11 @@ impl Workbench {
         text: &mut TextSystem,
         p: Point,
     ) -> Option<usize> {
-        if self.link_mode
-            || self.completion.is_open()
+        if self.links.mode
+            || self.completion.popup.is_open()
             || self.modal_open()
             || self.overlay_open()
-            || self.code_hover.contains(p)
+            || self.tips.code.contains(p)
         {
             return None;
         }
@@ -310,20 +310,21 @@ impl Workbench {
 
     /// There is a link under the mouse (the cursor becomes a hand).
     pub fn has_link(&self) -> bool {
-        self.link.as_ref().is_some_and(|l| l.label.is_some())
+        self.links.shown.as_ref().is_some_and(|l| l.label.is_some())
     }
 
     /// Recomputes the link under the mouse (only when the mouse moves to another word).
     pub fn update_link(&mut self, text: &mut TextSystem, p: Point) -> bool {
+        self.links.point = Some(p);
         let had = self.has_link();
-        let overlay = self.modal_open() || self.completion.is_open();
-        let Some(tab) = self.tabs.get_mut(self.active).filter(|_| self.link_mode && !overlay)
+        let overlay = self.modal_open() || self.completion.popup.is_open();
+        let Some(tab) = self.tabs.get_mut(self.active).filter(|_| self.links.mode && !overlay)
         else {
-            self.link = None;
+            self.links.shown = None;
             return had;
         };
         if !tab.view.bounds().contains(p) {
-            self.link = None;
+            self.links.shown = None;
             return had;
         }
         let offset = tab.view.offset_at(p, (&tab.doc, &tab.folds), (text, &self.palette));
@@ -336,7 +337,7 @@ impl Workbench {
         // Only identifiers (not spaces or operators).
         let word = tab.doc.buffer().slice(range.clone());
         if range.is_empty() || !word.chars().any(|c| c.is_alphanumeric() || c == '_') {
-            self.link = None;
+            self.links.shown = None;
             return had;
         }
         // A path or dotted name in quotes (`'_macros.html.twig'`, `'app.home'`) links as a
@@ -345,7 +346,7 @@ impl Workbench {
         let intelligence = self.support.intelligence.iter().find(|i| i.language() == language);
         let sigil = intelligence.and_then(|i| i.naming().sigil);
         let range = code_intelligence::path_in_quotes(&tab.text(), offset, sigil).unwrap_or(range);
-        if self.link.as_ref().is_some_and(|l| l.tab == self.active && l.range == range) {
+        if self.links.shown.as_ref().is_some_and(|l| l.tab == self.active && l.range == range) {
             return false;
         }
         self.refresh_symbols();
@@ -390,7 +391,7 @@ impl Workbench {
             }
             (label, None) => (range, label, None),
         };
-        self.link = Some(DefinitionLink { tab: self.active, range, label, target });
+        self.links.shown = Some(DefinitionLink { tab: self.active, range, label, target });
         true
     }
 
@@ -426,27 +427,82 @@ impl Workbench {
         let text = tab.text();
         let root = self.project.as_ref().map(|p| p.root_path().to_path_buf());
         // What the disk said of each candidate, kept for this version of the document: the
-        // mouse going back over the same words with ⌘ held asks the disk nothing again.
-        let known = self.link_files.take().filter(|(of, _)| *of == (doc, version));
+        // mouse going back over the same words with ⌘ held asks the disk nothing again. A
+        // candidate not known yet is asked on a worker (with the others of this hover), and no
+        // link is shown meanwhile: a later candidate known to exist mustn't win over an
+        // earlier one not answered yet.
+        let known = self.links.files.take().filter(|(of, _)| *of == (doc, version));
         let checked =
             std::cell::RefCell::new(known.unwrap_or_else(|| ((doc, version), HashMap::new())));
+        let unknown = std::cell::RefCell::new(Vec::new());
+        let at_once = self.from_app.waker.is_none();
         let disk = &self.ports.disk;
         let exists = |p: &Path| {
             if let Some(&file) = checked.borrow().1.get(p) {
                 return file;
             }
-            let file = matches!(disk.kind(p), Some(k) if k != NodeKind::Directory);
-            checked.borrow_mut().1.insert(p.to_path_buf(), file);
-            file
+            // Without a window to wake (tests, snapshots): asked at once, as nothing waits.
+            if at_once {
+                let file = is_file(disk.as_ref(), p);
+                checked.borrow_mut().1.insert(p.to_path_buf(), file);
+                return file;
+            }
+            unknown.borrow_mut().push(p.to_path_buf());
+            false
         };
         let base = code_intelligence::links::LinkBase {
             file: &path,
             root: root.as_deref(),
             exists: &exists,
+            implied: self.support.languages.import_extensions(),
         };
         let link = code_intelligence::links::link_at(&text, offset, &base);
-        self.link_files = Some(checked.into_inner());
-        link
+        self.links.files = Some(checked.into_inner());
+        let unknown = unknown.into_inner();
+        if unknown.is_empty() {
+            return link;
+        }
+        self.ask_link_files((doc, version), unknown);
+        None
+    }
+
+    /// The document's link candidates `paths` asked of the disk on a worker, all at once.
+    fn ask_link_files(&mut self, of: (DocumentId, u64), paths: Vec<PathBuf>) {
+        /// The pool asking the disk about the links' candidates.
+        const POOL: &str = "editor-links";
+        if self.links.asking.is_busy() {
+            return;
+        }
+        self.links.asking.set_waker(&self.from_app.waker.as_ref().map(|w| Arc::clone(&w.0)));
+        let disk = Arc::clone(&self.ports.disk);
+        self.links.asking.start(POOL, move || {
+            let answers = paths.into_iter().map(|p| (is_file(disk.as_ref(), &p), p));
+            (of, answers.map(|(file, p)| (p, file)).collect())
+        });
+    }
+
+    /// What the disk said of the links' candidates, kept (for the document's version it was
+    /// asked for): `true` when an answer came, the link under the mouse found again at the
+    /// next paint.
+    pub(in crate::workbench) fn poll_link_files(&mut self) -> bool {
+        let Some((of, answers)) = self.links.asking.take() else { return false };
+        let files = self.links.files.get_or_insert_with(|| (of, HashMap::new()));
+        if files.0 != of {
+            *files = (of, HashMap::new());
+        }
+        files.1.extend(answers);
+        self.links.answered = true;
+        true
+    }
+
+    /// An answer came since the link was looked for: found again where the mouse is.
+    pub(in crate::workbench) fn follow_link_answers(&mut self, text: &mut TextSystem) {
+        if std::mem::take(&mut self.links.answered)
+            && self.links.mode
+            && let Some(p) = self.links.point
+        {
+            self.update_link(text, p);
+        }
     }
 
     /// Follows a document link: a file opened (at its line), a URL in the browser.
@@ -458,7 +514,7 @@ impl Workbench {
         use code_intelligence::links::LinkTarget;
         match target {
             LinkTarget::Url(url) => {
-                self.request = Some(MouseResult::OpenUrl(url));
+                self.actions.request = Some(MouseResult::OpenUrl(url));
                 true
             }
             LinkTarget::File { path, line } => {
@@ -497,4 +553,9 @@ fn link_label(target: &code_intelligence::links::LinkTarget) -> String {
             }
         }
     }
+}
+
+/// Whether `path` is a file (not a folder), as the disk says.
+fn is_file(disk: &dyn Disk, path: &Path) -> bool {
+    matches!(disk.kind(path), Some(k) if k != NodeKind::Directory)
 }

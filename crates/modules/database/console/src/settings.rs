@@ -124,36 +124,67 @@ const TIMING_BIT: u64 = 2;
 const VERBOSE_BIT: u64 = 4;
 const STATS_BIT: u64 = 8;
 
+/// A profile's switches: what it asks the database to measure.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ProfileFlags {
+    pub buffers: bool,
+    pub timing: bool,
+    pub verbose: bool,
+    pub statement_stats: bool,
+}
+
+/// The row choosing which parameter styles a statement is read with.
+fn param_styles_row(s: &SettingsService) -> SettingsRow {
+    SettingsRow::Choices {
+        key: "console_param_styles",
+        detail: t("settings.console_param_styles_detail"),
+        default: PARAM_STYLE_CHOICES
+            .iter()
+            .position(|id| *id == PARAM_STYLES.default_value())
+            .map(|i| i as i64),
+        label: t("settings.console_param_styles"),
+        choices: PARAM_STYLE_CHOICES
+            .iter()
+            .enumerate()
+            .map(|(i, id)| (i as i64, t(&format!("settings.console_param_styles_{id}"))))
+            .collect(),
+        current: PARAM_STYLE_CHOICES.iter().position(|id| *id == s.get(&PARAM_STYLES)).unwrap_or(0)
+            as i64,
+    }
+}
+
+impl ProfileFlags {
+    /// The switches as one number.
+    fn bits(self) -> u64 {
+        [
+            (self.buffers, BUFFERS_BIT),
+            (self.timing, TIMING_BIT),
+            (self.verbose, VERBOSE_BIT),
+            (self.statement_stats, STATS_BIT),
+        ]
+        .into_iter()
+        .filter(|(on, _)| *on)
+        .fold(0, |all, (_, bit)| all | bit)
+    }
+}
+
 /// The profiles' settings in use.
-pub fn configure_profiles(
-    (timeout_s, keep, memory_mb): (i64, i64, i64),
-    (buffers, timing, verbose, statement_stats): (bool, bool, bool, bool),
-) {
+pub fn configure_profiles((timeout_s, keep, memory_mb): (i64, i64, i64), flags: ProfileFlags) {
     PROFILE_SECONDS.store(timeout_s.clamp(1, 86_400) as u64, Ordering::Relaxed);
-    PROFILE_FLAGS.store(bits((buffers, timing), (verbose, statement_stats)), Ordering::Relaxed);
+    PROFILE_FLAGS.store(flags.bits(), Ordering::Relaxed);
     PROFILE_KEPT.store(keep.clamp(1, 200) as u64, Ordering::Relaxed);
     PROFILE_MB.store(memory_mb.clamp(4, 1024) as u64, Ordering::Relaxed);
 }
 
-/// The switches as one number.
-fn bits((buffers, timing): (bool, bool), (verbose, statement_stats): (bool, bool)) -> u64 {
-    [
-        (buffers, BUFFERS_BIT),
-        (timing, TIMING_BIT),
-        (verbose, VERBOSE_BIT),
-        (statement_stats, STATS_BIT),
-    ]
-    .into_iter()
-    .filter(|(on, _)| *on)
-    .fold(0, |all, (_, bit)| all | bit)
-}
-
 fn profile_flags() -> u64 {
     match PROFILE_FLAGS.load(Ordering::Relaxed) {
-        u64::MAX => bits(
-            (PROFILE_BUFFERS.default_value(), PROFILE_TIMING.default_value()),
-            (PROFILE_VERBOSE.default_value(), PROFILE_STATEMENT_STATS.default_value()),
-        ),
+        u64::MAX => ProfileFlags {
+            buffers: PROFILE_BUFFERS.default_value(),
+            timing: PROFILE_TIMING.default_value(),
+            verbose: PROFILE_VERBOSE.default_value(),
+            statement_stats: PROFILE_STATEMENT_STATS.default_value(),
+        }
+        .bits(),
         flags => flags,
     }
 }
@@ -389,12 +420,12 @@ pub fn apply(settings: &SettingsService) {
             settings.get(&PROFILE_KEEP),
             settings.get(&PROFILE_MEMORY),
         ),
-        (
-            settings.get(&PROFILE_BUFFERS),
-            settings.get(&PROFILE_TIMING),
-            settings.get(&PROFILE_VERBOSE),
-            settings.get(&PROFILE_STATEMENT_STATS),
-        ),
+        ProfileFlags {
+            buffers: settings.get(&PROFILE_BUFFERS),
+            timing: settings.get(&PROFILE_TIMING),
+            verbose: settings.get(&PROFILE_VERBOSE),
+            statement_stats: settings.get(&PROFILE_STATEMENT_STATS),
+        },
     );
 }
 
@@ -463,26 +494,7 @@ impl SettingsContribution for ConsoleSettings {
                     choices: MEMORY_CHOICES.iter().map(|&n| (n, format!("{n} MB"))).collect(),
                     current: s.get(&RESULT_MEMORY),
                 },
-                SettingsRow::Choices {
-                    key: "console_param_styles",
-                    detail: t("settings.console_param_styles_detail"),
-                    default: PARAM_STYLE_CHOICES
-                        .iter()
-                        .position(|id| *id == PARAM_STYLES.default_value())
-                        .map(|i| i as i64),
-                    label: t("settings.console_param_styles"),
-                    choices: PARAM_STYLE_CHOICES
-                        .iter()
-                        .enumerate()
-                        .map(|(i, id)| {
-                            (i as i64, t(&format!("settings.console_param_styles_{id}")))
-                        })
-                        .collect(),
-                    current: PARAM_STYLE_CHOICES
-                        .iter()
-                        .position(|id| *id == s.get(&PARAM_STYLES))
-                        .unwrap_or(0) as i64,
-                },
+                param_styles_row(s),
                 SettingsRow::Choices {
                     key: "console_history_size",
                     detail: t("settings.console_history_size_detail"),

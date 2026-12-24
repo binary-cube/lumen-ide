@@ -1053,9 +1053,9 @@ fn a_huge_insert_is_laid_out_in_time() {
     let text =
         format!("insert into customers (id, name, balance, note) values {};", rows.join(","));
     assert!(text.len() > 1_000_000);
-    let start = std::time::Instant::now();
+    let start = kernel::cpu::Spent::now();
     let out = format(&text, LITE, &FormatOptions::default());
-    let took = start.elapsed();
+    let took = start.took();
     assert_eq!(out.left, 0);
     assert_eq!(out.text.lines().count(), 26_002);
     assert!(took < budget(400), "took {took:?}");
@@ -1066,7 +1066,7 @@ fn a_huge_insert_is_laid_out_in_time() {
 fn a_very_wide_select_and_many_statements_are_laid_out_in_time() {
     let columns: Vec<String> = (0..5_000).map(|i| format!("t.column_{i} as c{i}")).collect();
     let text = format!("select {} from t where a = 1", columns.join(", "));
-    let start = std::time::Instant::now();
+    let start = kernel::cpu::Spent::now();
     let out = format(&text, PG, &FormatOptions::default());
     assert_eq!(out.left, 0);
     assert_eq!(out.text.lines().count(), 5_003);
@@ -1075,7 +1075,7 @@ fn a_very_wide_select_and_many_statements_are_laid_out_in_time() {
         .collect();
     let out = format(&statements, PG, &FormatOptions::default());
     assert_eq!(out.left, 0);
-    let took = start.elapsed();
+    let took = start.took();
     assert!(took < budget(400), "took {took:?}");
 }
 
@@ -1088,11 +1088,11 @@ fn deep_nesting_is_laid_out_in_time() {
         ")".repeat(90),
         (0..2_000).map(|i| format!("(a{i} = {i} or b{i} = {i})")).collect::<Vec<_>>().join(" and ")
     );
-    let start = std::time::Instant::now();
+    let start = kernel::cpu::Spent::now();
     let out = format(&text, LITE, &FormatOptions::default());
     assert_eq!(out.left, 0);
     assert_eq!(fmt(&out.text, LITE), out.text);
-    let took = start.elapsed();
+    let took = start.took();
     assert!(took < budget(300), "took {took:?}");
 }
 

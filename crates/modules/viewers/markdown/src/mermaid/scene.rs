@@ -152,13 +152,8 @@ pub fn head(
     (from, tip): (Point, Point),
     (kind, size, color, background): (HeadKind, f32, Rgba, Rgba),
 ) {
-    let (dx, dy) = (tip.x - from.x, tip.y - from.y);
-    let len = (dx * dx + dy * dy).sqrt().max(0.001);
-    let (ux, uy) = (dx / len, dy / len);
-    let (nx, ny) = (-uy, ux);
-    let at = |along: f32, side: f32| {
-        Point::new(tip.x - ux * along + nx * side, tip.y - uy * along + ny * side)
-    };
+    let f = HeadFrame::of(from, tip);
+    let at = |along: f32, side: f32| f.at(along, side);
     let line = Line::solid(color, 1.4);
     match kind {
         HeadKind::Arrow => {
@@ -200,42 +195,7 @@ pub fn head(
             );
         }
         HeadKind::ZeroOrOne | HeadKind::ExactlyOne | HeadKind::ZeroOrMore | HeadKind::OneOrMore => {
-            let bar = |scene: &mut Scene, along: f32| {
-                scene.path(
-                    vec![Seg::Move(at(along, size * 0.55)), Seg::Line(at(along, -size * 0.55))],
-                    None,
-                    Some(line),
-                );
-            };
-            let ring = |scene: &mut Scene, along: f32| {
-                let c = at(along, 0.0);
-                let r = size * 0.32;
-                scene.path(
-                    ellipse(Rect::new((c.x - r, c.y - r), (2.0 * r, 2.0 * r))),
-                    Some(background),
-                    Some(line),
-                );
-            };
-            let many = matches!(kind, HeadKind::ZeroOrMore | HeadKind::OneOrMore);
-            if many {
-                // The foot: from a point on the line to the box, spread.
-                let base = at(size * 1.1, 0.0);
-                for side in [size * 0.6, 0.0, -size * 0.6] {
-                    scene.path(vec![Seg::Move(base), Seg::Line(at(0.0, side))], None, Some(line));
-                }
-            }
-            match kind {
-                HeadKind::ExactlyOne => {
-                    bar(scene, size * 0.5);
-                    bar(scene, size * 0.9);
-                }
-                HeadKind::ZeroOrOne => {
-                    bar(scene, size * 0.5);
-                    ring(scene, size * 1.2);
-                }
-                HeadKind::OneOrMore => bar(scene, size * 1.35),
-                _ => ring(scene, size * 1.55),
-            }
+            crow_foot(scene, (kind, f), (size, line, background));
         }
         HeadKind::Circle => {
             let c = at(size * 0.4, 0.0);
@@ -246,24 +206,102 @@ pub fn head(
                 Some(line),
             );
         }
-        HeadKind::Cross => {
-            let c = at(size * 0.5, 0.0);
-            let s = size * 0.4;
-            let p = |a: f32, b: f32| {
-                Point::new(c.x + (ux * a + nx * b) * s, c.y + (uy * a + ny * b) * s)
-            };
-            scene.path(
-                vec![Seg::Move(p(-1.0, -1.0)), Seg::Line(p(1.0, 1.0))],
-                None,
-                Some(Line::solid(color, 2.0)),
-            );
-            scene.path(
-                vec![Seg::Move(p(-1.0, 1.0)), Seg::Line(p(1.0, -1.0))],
-                None,
-                Some(Line::solid(color, 2.0)),
-            );
+        HeadKind::Cross => cross(scene, f, (size, color)),
+    }
+}
+
+/// Where a head is drawn: its tip, the way it points (`u`) and across it (`n`).
+#[derive(Clone, Copy)]
+struct HeadFrame {
+    tip: Point,
+    ux: f32,
+    uy: f32,
+    nx: f32,
+    ny: f32,
+}
+
+impl HeadFrame {
+    /// The frame of a head at `tip`, pointing from `from`.
+    fn of(from: Point, tip: Point) -> Self {
+        let (dx, dy) = (tip.x - from.x, tip.y - from.y);
+        let len = (dx * dx + dy * dy).sqrt().max(0.001);
+        let (ux, uy) = (dx / len, dy / len);
+        HeadFrame { tip, ux, uy, nx: -uy, ny: ux }
+    }
+
+    /// The point `along` back from the tip and `side` across.
+    fn at(&self, along: f32, side: f32) -> Point {
+        Point::new(
+            self.tip.x - self.ux * along + self.nx * side,
+            self.tip.y - self.uy * along + self.ny * side,
+        )
+    }
+}
+
+/// A crow's foot (an ER relation's end): the foot spread for "many", bars for "one", a ring
+/// for "zero".
+fn crow_foot(
+    scene: &mut Scene,
+    (kind, f): (HeadKind, HeadFrame),
+    (size, line, background): (f32, Line, Rgba),
+) {
+    let at = |along: f32, side: f32| f.at(along, side);
+    let bar = |scene: &mut Scene, along: f32| {
+        scene.path(
+            vec![Seg::Move(at(along, size * 0.55)), Seg::Line(at(along, -size * 0.55))],
+            None,
+            Some(line),
+        );
+    };
+    let ring = |scene: &mut Scene, along: f32| {
+        let c = at(along, 0.0);
+        let r = size * 0.32;
+        scene.path(
+            ellipse(Rect::new((c.x - r, c.y - r), (2.0 * r, 2.0 * r))),
+            Some(background),
+            Some(line),
+        );
+    };
+    let many = matches!(kind, HeadKind::ZeroOrMore | HeadKind::OneOrMore);
+    if many {
+        // The foot: from a point on the line to the box, spread.
+        let base = at(size * 1.1, 0.0);
+        for side in [size * 0.6, 0.0, -size * 0.6] {
+            scene.path(vec![Seg::Move(base), Seg::Line(at(0.0, side))], None, Some(line));
         }
     }
+    match kind {
+        HeadKind::ExactlyOne => {
+            bar(scene, size * 0.5);
+            bar(scene, size * 0.9);
+        }
+        HeadKind::ZeroOrOne => {
+            bar(scene, size * 0.5);
+            ring(scene, size * 1.2);
+        }
+        HeadKind::OneOrMore => bar(scene, size * 1.35),
+        _ => ring(scene, size * 1.55),
+    }
+}
+
+/// A cross over the line, at the head's place.
+fn cross(scene: &mut Scene, f: HeadFrame, (size, color): (f32, Rgba)) {
+    let at = |along: f32, side: f32| f.at(along, side);
+    let c = at(size * 0.5, 0.0);
+    let s = size * 0.4;
+    let p = |a: f32, b: f32| {
+        Point::new(c.x + (f.ux * a + f.nx * b) * s, c.y + (f.uy * a + f.ny * b) * s)
+    };
+    scene.path(
+        vec![Seg::Move(p(-1.0, -1.0)), Seg::Line(p(1.0, 1.0))],
+        None,
+        Some(Line::solid(color, 2.0)),
+    );
+    scene.path(
+        vec![Seg::Move(p(-1.0, 1.0)), Seg::Line(p(1.0, -1.0))],
+        None,
+        Some(Line::solid(color, 2.0)),
+    );
 }
 
 // ---------------------------------------------------------------------------------------
@@ -421,10 +459,6 @@ fn blend_glyph(
 // ---------------------------------------------------------------------------------------
 // SVG.
 
-fn hex(c: Rgba) -> String {
-    c.to_hex()
-}
-
 /// The scene as an SVG document (texts as `<text>` in `font`).
 pub fn svg(scene: &Scene, background: Option<Rgba>, font: &str) -> String {
     let mut out = String::new();
@@ -435,7 +469,7 @@ pub fn svg(scene: &Scene, background: Option<Rgba>, font: &str) -> String {
         h = scene.height.ceil()
     );
     if let Some(bg) = background {
-        let _ = write!(out, "<rect width=\"100%\" height=\"100%\" fill=\"{}\"/>", hex(bg));
+        let _ = write!(out, "<rect width=\"100%\" height=\"100%\" fill=\"{}\"/>", bg.to_hex());
     }
     for prim in &scene.prims {
         match prim {
@@ -453,7 +487,7 @@ pub fn svg(scene: &Scene, background: Option<Rgba>, font: &str) -> String {
                         Seg::Close => write!(d, "Z"),
                     };
                 }
-                let fill = fill.map_or("none".to_owned(), hex);
+                let fill = fill.map_or("none".to_owned(), Rgba::to_hex);
                 let _ = write!(out, "<path d=\"{d}\" fill=\"{fill}\"");
                 if let Some(f) = prim_fill_alpha(prim) {
                     let _ = write!(out, " fill-opacity=\"{f:.2}\"");
@@ -462,7 +496,7 @@ pub fn svg(scene: &Scene, background: Option<Rgba>, font: &str) -> String {
                     let _ = write!(
                         out,
                         " stroke=\"{}\" stroke-width=\"{:.1}\" stroke-linejoin=\"round\"",
-                        hex(l.color),
+                        l.color.to_hex(),
                         l.width
                     );
                     if l.color.a < 1.0 {
@@ -494,7 +528,7 @@ pub fn svg(scene: &Scene, background: Option<Rgba>, font: &str) -> String {
                     t.at.y,
                     escape(family),
                     t.size,
-                    hex(t.color),
+                    t.color.to_hex(),
                     if t.bold { " font-weight=\"bold\"" } else { "" },
                     if t.italic { " font-style=\"italic\"" } else { "" },
                     escape(&t.text)

@@ -71,6 +71,38 @@ pub mod space {
     pub const XL: f32 = 24.0;
 }
 
+/// The interface's type scale: what [`Ctx::ui_font`] adds to the user's base size, by role
+/// (`docs/ui/tokens.md`). A view names the step, never the number.
+pub mod type_scale {
+    /// Reading text.
+    pub const BODY: f32 = 0.0;
+    /// A field's value.
+    pub const FIELD: f32 = -0.5;
+    /// Secondary text (a detail, a row's second line).
+    pub const SECONDARY: f32 = -1.0;
+    /// Labels and axis ticks.
+    pub const LABEL: f32 = -1.5;
+    /// Small print (a key cap, a hint).
+    pub const SMALL: f32 = -2.0;
+    /// Counts in badges.
+    pub const COUNT: f32 = -2.5;
+    /// The smallest text (a mark's letter).
+    pub const TINY: f32 = -3.0;
+    /// Text a little over the body's (an emphasized value).
+    pub const HEADING_XS: f32 = 0.5;
+    /// A small title (a card's, a section's).
+    pub const HEADING_SM: f32 = 1.0;
+    pub const HEADING_MD: f32 = 1.5;
+    pub const HEADING_LG: f32 = 2.0;
+    /// A page's title.
+    pub const HEADING_XL: f32 = 3.0;
+    /// Display sizes: a big figure, a welcome's title.
+    pub const DISPLAY_SM: f32 = 4.0;
+    pub const DISPLAY_MD: f32 = 5.0;
+    pub const DISPLAY_LG: f32 = 6.0;
+    pub const DISPLAY_XL: f32 = 7.0;
+}
+
 /// Corner radii, in logical pixels.
 pub mod radius {
     /// The workbench's cards (the editor's, the side panels').
@@ -482,37 +514,102 @@ impl RowHighlight {
     }
 }
 
-/// A horizontal separator (at `y`, from `x0` to `x1`).
-pub fn divider((layer, ctx): (&mut Layer, &Ctx<'_>), (x0, x1): (f32, f32), y: f32) {
-    divider_in((layer, ctx), (x0, x1, y), ctx.palette.border);
+/// A separator, described fluently and drawn once (a builder): every divider of the design
+/// system is one of these — across or down, in the border's color or another, solid or
+/// fading.
+///
+/// ```ignore
+/// Divider::across((x0, x1), y).paint((layer, ctx));                  // the border
+/// Divider::across((x0, x1), y).card().paint((layer, ctx));           // under a header
+/// Divider::down(x, (y0, y1)).fade(Fade::BothEnds).paint((layer, ctx));
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Divider {
+    /// Across (`true`: horizontal) at `at`, from `span.0` to `span.1`; else down.
+    across: bool,
+    at: f32,
+    span: (f32, f32),
+    /// Its color (`None`: the border's).
+    color: Option<Rgba>,
+    /// The cards' border color (under a panel's header).
+    card: bool,
+    fade: Fade,
 }
 
-/// A horizontal separator in `color` (a token: `card_border`, a faded border).
-pub fn divider_in((layer, ctx): (&mut Layer, &Ctx<'_>), (x0, x1, y): (f32, f32, f32), color: Rgba) {
-    layer.quad(Quad::filled(Rect::new((x0, y), (x1 - x0, ctx.line())), ctx.fade(color)));
+/// How a divider fades along its length.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Fade {
+    /// Solid all along.
+    #[default]
+    None,
+    /// Its color at its middle, transparent toward both ends (between groups of buttons).
+    BothEnds,
+    /// Its color at its start (right after what it follows: a caption), transparent toward
+    /// its end.
+    ToEnd,
 }
 
-/// A horizontal separator in the cards' border color (under a panel's header).
-pub fn divider_card((layer, ctx): (&mut Layer, &Ctx<'_>), (x0, x1): (f32, f32), y: f32) {
-    divider_in((layer, ctx), (x0, x1, y), ctx.palette.card_border);
+impl Divider {
+    /// Horizontal, at `y`, from `x0` to `x1`.
+    pub fn across((x0, x1): (f32, f32), y: f32) -> Self {
+        Self { across: true, at: y, span: (x0, x1), color: None, card: false, fade: Fade::None }
+    }
+
+    /// Vertical, at `x`, from `y0` to `y1`.
+    pub fn down(x: f32, (y0, y1): (f32, f32)) -> Self {
+        Self { across: false, ..Self::across((y0, y1), x) }
+    }
+
+    /// In `color` (a token: `card_border`, a faded border).
+    pub fn color(self, color: Rgba) -> Self {
+        Self { color: Some(color), ..self }
+    }
+
+    /// In the cards' border color.
+    pub fn card(self) -> Self {
+        Self { card: true, ..self }
+    }
+
+    /// Fading as `fade` says.
+    pub fn fade(self, fade: Fade) -> Self {
+        Self { fade, ..self }
+    }
+
+    /// Drawn into `layer`.
+    pub fn paint(self, (layer, ctx): (&mut Layer, &Ctx<'_>)) {
+        let base = match (self.color, self.card) {
+            (Some(color), _) => color,
+            (None, true) => ctx.palette.card_border,
+            (None, false) => ctx.palette.border,
+        };
+        let color = ctx.fade(base);
+        let line = ctx.line();
+        let (from, to) = self.span;
+        // A faded line across sits on a whole pixel (its pieces are whole-pixel runs).
+        let at = if self.across && self.fade != Fade::None { self.at.round() } else { self.at };
+        let across = self.across;
+        let piece = move |start: f32, end: f32| match across {
+            true => Rect::new((start, at), (end - start, line)),
+            false => Rect::new((at, start), (line, end - start)),
+        };
+        match self.fade {
+            Fade::None => {
+                layer.quad(Quad::filled(piece(from, to), color));
+            }
+            // A short line across gets fewer pieces than one down.
+            Fade::BothEnds => {
+                let steps = if across { FADED_STEPS / 2 } else { FADED_STEPS };
+                faded_line(layer, (from, to - from, steps), (color, arch, piece));
+            }
+            Fade::ToEnd => {
+                faded_line(layer, (from, to - from, FADED_STEPS), (color, |t| 1.0 - t, piece));
+            }
+        }
+    }
 }
 
-/// A vertical separator in `color`.
-pub fn divider_vertical_in(
-    (layer, ctx): (&mut Layer, &Ctx<'_>),
-    (x, y0, y1): (f32, f32, f32),
-    color: Rgba,
-) {
-    layer.quad(Quad::filled(Rect::new((x, y0), (ctx.line(), y1 - y0)), ctx.fade(color)));
-}
-
-/// A vertical separator.
-pub fn divider_vertical((layer, ctx): (&mut Layer, &Ctx<'_>), x: f32, (y0, y1): (f32, f32)) {
-    layer.quad(Quad::filled(
-        Rect::new((x, y0), (ctx.line(), y1 - y0)),
-        ctx.fade(ctx.palette.border),
-    ));
-}
+/// The pieces a faded divider is drawn in.
+const FADED_STEPS: usize = 24;
 
 /// A line of `color` along `from..from + len`, drawn in `steps` whole-pixel pieces, each
 /// as strong as `strength` says at its middle (0 at its start … 1 at its end): the faded
@@ -540,59 +637,6 @@ fn faded_line(
 /// From 0 at the ends to 1 at the middle, easing in (a sine's arch).
 fn arch(t: f32) -> f32 {
     (std::f32::consts::PI * t).sin()
-}
-
-/// A vertical separator that fades: the border color at its middle, transparent toward
-/// both ends.
-pub fn divider_vertical_faded((layer, ctx): (&mut Layer, &Ctx<'_>), x: f32, (y0, y1): (f32, f32)) {
-    /// Its pieces.
-    const STEPS: usize = 24;
-    let color = ctx.fade(ctx.palette.border);
-    let line = ctx.line();
-    faded_line(
-        layer,
-        (y0, y1 - y0, STEPS),
-        (color, arch, |top, bottom| Rect::new((x, top), (line, bottom - top))),
-    );
-}
-
-/// A horizontal separator that fades: the border color at its middle, transparent toward
-/// both ends — the horizontal [`divider_vertical_faded`] (between a strip's groups of
-/// buttons).
-pub fn divider_horizontal_faded(
-    (layer, ctx): (&mut Layer, &Ctx<'_>),
-    (x0, x1): (f32, f32),
-    y: f32,
-) {
-    /// Its pieces (a short line: fewer).
-    const STEPS: usize = 12;
-    let color = ctx.fade(ctx.palette.border);
-    let (y, thick) = (y.round(), ctx.line());
-    faded_line(
-        layer,
-        (x0, x1 - x0, STEPS),
-        (color, arch, |left, right| Rect::new((left, y), (right - left, thick))),
-    );
-}
-
-/// A horizontal separator at `y` from `x0` to `x1` that fades: `color` at its start (right
-/// after what it follows: a caption), transparent toward its end. The usual color is
-/// `palette.border`.
-pub fn divider_faded_right(
-    (layer, ctx): (&mut Layer, &Ctx<'_>),
-    ((x0, x1), y): ((f32, f32), f32),
-    color: Rgba,
-) {
-    /// Its pieces.
-    const STEPS: usize = 24;
-    let color = ctx.fade(color);
-    let (y, thick) = (y.round(), ctx.line());
-    // From 1 at the start to 0 at the end, easing out (strongest near the start).
-    faded_line(
-        layer,
-        (x0, x1 - x0, STEPS),
-        (color, |t| 1.0 - t, |left, right| Rect::new((left, y), (right - left, thick))),
-    );
 }
 
 /// What a part of a view draws with into one layer: the layer, the text system, the icons

@@ -38,7 +38,7 @@ pub use sample::{Sample, snapshot};
 pub use crate::application::chat::ChatStart;
 use crate::application::chat::{Begin, Chat, ChatMessage, Phase};
 use crate::views::field::ChatField;
-use crate::views::layout::{self, Ink, Laid, Link};
+use crate::views::layout::{self, Laid, Link};
 
 /// What a click is on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -365,20 +365,20 @@ impl Viewer for ChatView {
     }
 
     fn set_data(&mut self, data: &dyn std::any::Any) {
+        let given = ui_components::Given::of(data);
         #[cfg(feature = "snapshot")]
-        if data.downcast_ref::<Sample>().is_some() {
-            self.show_sample();
-            return;
-        }
-        if let Some(workbench_model::LoadedData(loaded)) = data.downcast_ref() {
-            self.agents = agents::by_id(loaded.all());
-            self.icon = self.agent().map(|a| a.icon());
-        } else if let Some(start) = data.downcast_ref::<ChatStart>()
-            && self.start.is_none()
-        {
-            self.start = Some(start.clone());
-            self.icon = self.agent().map(|a| a.icon());
-        }
+        let given = given.on(|_: &Sample| self.show_sample());
+        given
+            .on(|workbench_model::LoadedData(loaded): &workbench_model::LoadedData| {
+                self.agents = agents::by_id(loaded.all());
+                self.icon = self.agent().map(|a| a.icon());
+            })
+            .on(|start: &ChatStart| {
+                if self.start.is_none() {
+                    self.start = Some(start.clone());
+                    self.icon = self.agent().map(|a| a.icon());
+                }
+            });
     }
 
     fn poll(&mut self) -> bool {

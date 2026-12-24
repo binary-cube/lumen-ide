@@ -6,6 +6,7 @@
 
 use ui_components::Painter;
 use ui_components::ds::Pen;
+use ui_components::ds::type_scale;
 
 use i18n::t;
 use icons::Icons;
@@ -240,11 +241,12 @@ impl ChoiceMenu {
         let height =
             header_h + pad + shown_rows.len() as f32 * row_h + groups as f32 * gap + pad + footer_h;
         let (x, y) = match self.anchor {
-            Some(a) => (a.x, a.y + px(4.0)),
+            Some(a) => (a.x, a.y + px(space::XS)),
             None => (v.min_x() + (v.size.width - width) / 2.0, v.min_y() + v.size.height * 0.18),
         };
-        let x = x.clamp(v.min_x() + px(16.0), (v.max_x() - width - px(16.0)).max(v.min_x()));
-        let y = y.min(v.max_y() - height - px(ds::POPOVER_GAP)).max(v.min_y() + px(8.0));
+        let x =
+            x.clamp(v.min_x() + px(space::LG), (v.max_x() - width - px(space::LG)).max(v.min_x()));
+        let y = y.min(v.max_y() - height - px(ds::POPOVER_GAP)).max(v.min_y() + px(space::SM));
         self.panel =
             Rect::new((x.round(), (y + (1.0 - shown) * px(6.0)).round()), (width.round(), height));
         let p = self.panel;
@@ -284,8 +286,8 @@ impl ChoiceMenu {
         let px = |v: f32| ctx.px(v);
         let palette = ctx.palette;
         let p = frame.panel;
-        let title_font = ctx.ui_font(0.5).with_weight(Font::SEMIBOLD);
-        let subject_font = ctx.ui_font(-1.0);
+        let title_font = ctx.ui_font(type_scale::HEADING_XS).with_weight(Font::SEMIBOLD);
+        let subject_font = ctx.ui_font(type_scale::SECONDARY);
         let mid = p.min_y() + frame.header_h / 2.0;
         let tile_rect =
             crate::ds::icon_tile((layer, icons, ctx), (p.min_x() + px(space::LG), mid), self.icon);
@@ -317,7 +319,7 @@ impl ChoiceMenu {
                 ctx.fade(palette.text_muted),
             ),
         );
-        ds::divider((layer, ctx), (p.min_x(), p.max_x()), p.min_y() + frame.header_h);
+        ds::Divider::across((p.min_x(), p.max_x()), p.min_y() + frame.header_h).paint((layer, ctx));
     }
 
     /// The rows shown: the name above, the detail below; returns the list's bottom.
@@ -329,7 +331,7 @@ impl ChoiceMenu {
         let px = |v: f32| ctx.px(v);
         let palette = ctx.palette;
         let (p, row_h, pad) = (frame.panel, frame.row_h, frame.pad);
-        let label_font = ctx.ui_font(0.0);
+        let label_font = ctx.ui_font(type_scale::BODY);
         let value_font = ctx.code_font(-1.5);
         let mut top = p.min_y() + frame.header_h + pad;
         for (i, option) in self.options.iter().enumerate().take(frame.end).skip(self.first) {

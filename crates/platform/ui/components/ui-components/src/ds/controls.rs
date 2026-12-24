@@ -2,6 +2,7 @@
 //! width, their press.
 
 use super::*;
+use crate::ds::type_scale;
 
 /// The height of a view's buttons (and of the field a button stands next to): the wizard's.
 pub const BUTTON_H: f32 = 34.0;
@@ -12,7 +13,7 @@ pub const BUTTON_WEIGHT: u16 = 500;
 /// The font of every button's label: the app's dialogs' (one definition, so every button
 /// reads the same).
 pub fn button_font(ctx: &Ctx<'_>) -> Font {
-    ctx.ui_font(-0.5).with_weight(BUTTON_WEIGHT)
+    ctx.ui_font(type_scale::FIELD).with_weight(BUTTON_WEIGHT)
 }
 
 /// How wide a button is: as its widest label (`labels`: what it may show, so it doesn't
@@ -43,12 +44,8 @@ pub fn primary_button(
     (rect, label): (Rect, &str),
     (enabled, hovered): (bool, bool),
 ) {
-    let Pen { layer, text, icons, ds: ctx } = pen.lend();
-    filled_button(
-        &mut Pen { layer, text, icons, ds: ctx },
-        (rect, (label, ctx.palette.accent)),
-        (enabled, hovered),
-    );
+    let ctx = pen.ds;
+    filled_button(pen, (rect, (label, ctx.palette.accent)), (enabled, hovered));
 }
 
 /// [`primary_button`] on its way to running its action, or back: `busy` (0..=1, eased by its
@@ -60,7 +57,7 @@ pub fn busy_primary_button(
     (rect, label): (Rect, &str),
     (busy, hovered): (f32, bool),
 ) {
-    let Pen { layer, text, icons, ds: ctx } = pen.lend();
+    let ctx = pen.ds;
     let busy = busy.clamp(0.0, 1.0);
     let base = ctx.palette.accent;
     let fill = if hovered {
@@ -68,8 +65,8 @@ pub fn busy_primary_button(
     } else {
         base
     };
-    layer.quad(Quad::filled(rect, ctx.fade(fill)).rounded(ctx.px(radius::MD)));
-    busy_label(&mut Pen { layer, text, icons, ds: ctx }, rect, ((label, Rgba::WHITE), busy));
+    pen.layer.quad(Quad::filled(rect, ctx.fade(fill)).rounded(ctx.px(radius::MD)));
+    busy_label(pen, rect, ((label, Rgba::WHITE), busy));
 }
 
 /// A busy button's spinner and label in `color`, centered together in `rect`: `busy`
@@ -80,10 +77,10 @@ pub(super) fn busy_label(
     rect: Rect,
     ((label, color), busy): ((&str, Rgba), f32),
 ) {
-    let Pen { layer, text, icons, ds: ctx } = pen.lend();
+    let ctx = pen.ds;
     let busy = busy.clamp(0.0, 1.0);
     let font = button_font(ctx);
-    let shaped = text.shape_line(label, &font);
+    let shaped = pen.text.shape_line(label, &font);
     let room = ctx.px(BUSY_EXTRA) * busy;
     let x = (rect.min_x() + (rect.size.width - room - shaped.width) / 2.0).round();
     // Below that it would be a speck: the label alone.
@@ -93,10 +90,10 @@ pub(super) fn busy_label(
             color: Some(color.with_alpha(color.a * busy)),
             ..Loader::default()
         };
-        loader(&mut Pen { layer, text, icons, ds: ctx }, (x, rect.center().y), &spinner);
+        loader(pen, (x, rect.center().y), &spinner);
     }
     draw_text(
-        layer,
+        pen.layer,
         (
             &shaped,
             ((x + room).round(), optical_baseline(rect.min_y(), rect.size.height, &font)),
@@ -122,12 +119,8 @@ pub fn danger_button(
     (rect, label): (Rect, &str),
     (enabled, hovered): (bool, bool),
 ) {
-    let Pen { layer, text, icons, ds: ctx } = pen.lend();
-    filled_button(
-        &mut Pen { layer, text, icons, ds: ctx },
-        (rect, (label, ctx.palette.danger)),
-        (enabled, hovered),
-    );
+    let ctx = pen.ds;
+    filled_button(pen, (rect, (label, ctx.palette.danger)), (enabled, hovered));
 }
 
 /// A button to a screen reader while the guard lives (its paint): named by its label, greyed
@@ -157,7 +150,7 @@ fn filled_button(
     (rect, (label, base)): (Rect, (&str, Rgba)),
     (enabled, hovered): (bool, bool),
 ) {
-    let Pen { layer, text, icons, ds: ctx } = pen.lend();
+    let ctx = pen.ds;
     let _told = told_button(label, rect, (enabled, None));
     let p = ctx.palette;
     let fill = if !enabled {
@@ -167,12 +160,8 @@ fn filled_button(
     } else {
         base
     };
-    layer.quad(Quad::filled(rect, ctx.fade(fill)).rounded(ctx.px(radius::MD)));
-    centered_label(
-        &mut Pen { layer, text, icons, ds: ctx },
-        (rect, label),
-        if enabled { Rgba::WHITE } else { p.text_muted },
-    );
+    pen.layer.quad(Quad::filled(rect, ctx.fade(fill)).rounded(ctx.px(radius::MD)));
+    centered_label(pen, (rect, label), if enabled { Rgba::WHITE } else { p.text_muted });
 }
 
 /// The height of a view header's buttons (the Git window's Commit / Refresh / Fetch / Pull /
@@ -186,7 +175,7 @@ const TOOLBAR_ICON_GAP: f32 = 8.0;
 
 /// The font of a view header's buttons.
 pub fn toolbar_button_font(ctx: &Ctx<'_>) -> Font {
-    ctx.ui_font(-0.5)
+    ctx.ui_font(type_scale::FIELD)
 }
 
 /// What a view header's button shows.
@@ -211,16 +200,14 @@ pub fn toolbar_button_width(text: &mut TextSystem, ctx: &Ctx<'_>, label: &str) -
 /// filled (a dialog's main button is [`primary_button`]). `rect` from
 /// [`toolbar_button_width`].
 pub fn toolbar_button(pen: &mut Pen<'_, '_>, rect: Rect, button: ToolbarButton<'_>) {
-    let Pen { layer, text, icons, ds: ctx } = pen.lend();
-    paint_toolbar_button(&mut Pen { layer, text, icons, ds: ctx }, rect, (button, false));
+    paint_toolbar_button(pen, rect, (button, false));
 }
 
 /// [`toolbar_button`] while its action runs: a spinner in its icon's place, never lit by
 /// the mouse (the spinner asks for its frames while it turns).
 pub fn busy_toolbar_button(pen: &mut Pen<'_, '_>, rect: Rect, button: ToolbarButton<'_>) {
-    let Pen { layer, text, icons, ds: ctx } = pen.lend();
     let button = ToolbarButton { hovered: false, ..button };
-    paint_toolbar_button(&mut Pen { layer, text, icons, ds: ctx }, rect, (button, true));
+    paint_toolbar_button(pen, rect, (button, true));
 }
 
 fn paint_toolbar_button(
@@ -228,7 +215,7 @@ fn paint_toolbar_button(
     rect: Rect,
     (button, busy): (ToolbarButton<'_>, bool),
 ) {
-    let Pen { layer, text, icons, ds: ctx } = pen.lend();
+    let (icons, ctx) = (pen.icons, pen.ds);
     let _told = told_button(button.label, rect, (true, None));
     let p = ctx.palette;
     let (fill, border, color) = match (button.accent, button.hovered) {
@@ -237,7 +224,7 @@ fn paint_toolbar_button(
         (false, true) => (p.text.with_alpha(0.09), p.card_border, p.text),
         (false, false) => (Rgba::TRANSPARENT, p.card_border, p.text.with_alpha(0.86)),
     };
-    layer.quad(
+    pen.layer.quad(
         Quad::filled(rect, ctx.fade(fill))
             .rounded(ctx.px(radius::MD))
             .bordered(ctx.line(), ctx.fade(border)),
@@ -251,21 +238,21 @@ fn paint_toolbar_button(
     };
     if busy {
         let spinner = Loader { size: TOOLBAR_ICON, color: Some(color), ..Loader::default() };
-        loader(&mut Pen { layer, text, icons, ds: ctx }, (icon_x, rect.center().y), &spinner);
+        loader(pen, (icon_x, rect.center().y), &spinner);
     } else if let Some(id) = icons.id(button.icon) {
         let ir = Rect::new(
             (icon_x, (rect.min_y() + (rect.size.height - icon_size) / 2.0).round()),
             (icon_size, icon_size),
         );
-        ui_kit::draw_icon((layer, icons), (id, ir, ctx.fade(color)));
+        ui_kit::draw_icon((pen.layer, icons), (id, ir, ctx.fade(color)));
     }
     if button.label.is_empty() {
         return;
     }
     let font = toolbar_button_font(ctx);
-    let shaped = text.shape_line(button.label, &font);
+    let shaped = pen.text.shape_line(button.label, &font);
     draw_text(
-        layer,
+        pen.layer,
         (
             &shaped,
             (
@@ -285,29 +272,25 @@ pub fn secondary_button(
     (rect, label): (Rect, &str),
     (enabled, hovered): (bool, bool),
 ) {
-    let Pen { layer, text, icons, ds: ctx } = pen.lend();
+    let ctx = pen.ds;
     let _told = told_button(label, rect, (enabled, None));
     let p = ctx.palette;
     let fill = if enabled && hovered { p.text.with_alpha(0.08) } else { Rgba::TRANSPARENT };
-    layer.quad(
+    pen.layer.quad(
         Quad::filled(rect, ctx.fade(fill))
             .rounded(ctx.px(radius::MD))
             .bordered(ctx.line(), ctx.fade(p.border)),
     );
-    centered_label(
-        &mut Pen { layer, text, icons, ds: ctx },
-        (rect, label),
-        if enabled { p.text } else { p.text_muted },
-    );
+    centered_label(pen, (rect, label), if enabled { p.text } else { p.text_muted });
 }
 
 /// A button's label, centered in `rect`.
 pub(super) fn centered_label(pen: &mut Pen<'_, '_>, (rect, label): (Rect, &str), color: Rgba) {
-    let Pen { layer, text, ds: ctx, .. } = pen.lend();
+    let ctx = pen.ds;
     let font = button_font(ctx);
-    let shaped = text.shape_line(label, &font);
+    let shaped = pen.text.shape_line(label, &font);
     draw_text(
-        layer,
+        pen.layer,
         (
             &shaped,
             (
@@ -336,14 +319,14 @@ pub struct KeyButtonSpec<'a> {
 /// the key that presses it, read together. Its width fits the label; returns its area,
 /// ending at `right`.
 pub fn primary_button_with_key(pen: &mut Pen<'_, '_>, spec: KeyButtonSpec<'_>) -> Rect {
-    let Pen { layer, text, ds: ctx, .. } = pen.lend();
+    let ctx = pen.ds;
     let KeyButtonSpec { right, mid, label, key, enabled, hovered, danger } = spec;
     let p = ctx.palette;
     let base = if danger { p.danger } else { p.accent };
     let font = button_font(ctx);
-    let key_font = ctx.ui_font(-2.5);
-    let shaped = text.shape_line(label, &font);
-    let key_shaped = text.shape_line(key, &key_font);
+    let key_font = ctx.ui_font(type_scale::COUNT);
+    let shaped = pen.text.shape_line(label, &font);
+    let key_shaped = pen.text.shape_line(key, &key_font);
     let key_w = (key_shaped.width + ctx.px(8.0)).max(ctx.px(18.0));
     let h = ctx.px(BUTTON_H);
     let w = (shaped.width + key_w + ctx.px(38.0)).round();
@@ -356,18 +339,18 @@ pub fn primary_button_with_key(pen: &mut Pen<'_, '_>, spec: KeyButtonSpec<'_>) -
     } else {
         base
     };
-    layer.quad(Quad::filled(rect, ctx.fade(fill)).rounded(ctx.px(radius::MD)));
+    pen.layer.quad(Quad::filled(rect, ctx.fade(fill)).rounded(ctx.px(radius::MD)));
     let color = if enabled { Rgba::WHITE } else { p.text_muted };
     let x = rect.min_x() + ctx.px(15.0);
-    draw_text(layer, (&shaped, (x, optical_baseline(rect.min_y(), h, &font)), ctx.fade(color)));
+    draw_text(pen.layer, (&shaped, (x, optical_baseline(rect.min_y(), h, &font)), ctx.fade(color)));
     let kh = ctx.px(18.0);
     let tile = Rect::new(
         ((x + shaped.width + ctx.px(8.0)).round(), (mid - kh / 2.0).round()),
         (key_w, kh),
     );
-    layer.quad(Quad::filled(tile, ctx.fade(color.with_alpha(0.2))).rounded(ctx.px(5.0)));
+    pen.layer.quad(Quad::filled(tile, ctx.fade(color.with_alpha(0.2))).rounded(ctx.px(5.0)));
     draw_text(
-        layer,
+        pen.layer,
         (
             &key_shaped,
             (

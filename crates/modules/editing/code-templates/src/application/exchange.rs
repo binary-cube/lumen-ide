@@ -3,11 +3,12 @@
 //! abbreviation the place has: the user is asked then), the place's files made again with them;
 //! the chosen ones written to a file of the user's. Done through the store's port.
 
+use kernel::Failure;
 use std::path::{Path, PathBuf};
 
 use code_intelligence::templates::TemplateData;
 use code_templates_domain::{
-    Clash, Incoming, Place, Scope, TemplateStore, exported, imported, incoming,
+    Clash, Incoming, Place, Scope, TemplateFile, TemplateStore, exported, imported, incoming,
 };
 
 use super::editing::read_listed;
@@ -24,18 +25,18 @@ pub enum Exchange {
     /// Templates written to a file: how many.
     Exported(usize),
     /// It couldn't be done: why.
-    Failed(String),
+    Failed(Failure),
 }
 
 /// File `path` read against `scope`'s templates.
 pub(super) fn read_in(
     store: &dyn TemplateStore,
     (path, scope): (&Path, Scope),
-) -> Result<Incoming, String> {
+) -> Result<Incoming, Failure> {
     let text = store.read_given(path)?;
     let (listed, _) = read_listed(store);
     let place = Place { scope, files: &[], listed: &listed, unreadable: &[] };
-    incoming(&text, place).map_err(|e| e.to_string())
+    incoming(&text, place).map_err(super::editing::invalid)
 }
 
 /// `incoming` put in `scope`, each clash settled by `settle`: how many were added and left
@@ -44,7 +45,7 @@ pub(super) fn bring_in(
     store: &dyn TemplateStore,
     (scope, incoming, settle): (Scope, Incoming, Clash),
     fresh: &mut dyn FnMut() -> String,
-) -> Result<Exchange, String> {
+) -> Result<Exchange, Failure> {
     let (files, unread) = store.files(scope);
     let unreadable: Vec<String> = unread.into_iter().map(|p| p.file).collect();
     let (listed, _) = read_listed(store);
@@ -57,7 +58,7 @@ pub(super) fn bring_in(
     let added = incoming.templates.len() - kept_back;
     for (file, text) in imported(place, (incoming, settle), fresh) {
         match text {
-            Some(text) => store.write(scope, (&file, &text))?,
+            Some(text) => store.write(scope, TemplateFile { name: &file, text: &text })?,
             None => store.remove(scope, &file)?,
         }
     }
@@ -68,7 +69,7 @@ pub(super) fn bring_in(
 pub(super) fn send_out(
     store: &dyn TemplateStore,
     (chosen, path): (&[TemplateData], &PathBuf),
-) -> Result<Exchange, String> {
+) -> Result<Exchange, Failure> {
     store.write_given(path, &exported(chosen))?;
     Ok(Exchange::Exported(chosen.len()))
 }

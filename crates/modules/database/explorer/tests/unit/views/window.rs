@@ -9,6 +9,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use database::{Driver, TableRef};
+use kernel::sync::RwLocked;
 use kernel::{EventBus, ProjectId};
 
 use super::*;
@@ -162,6 +163,8 @@ fn it_is_a_registered_tool_window_made_only_when_shown() {
 
 #[test]
 fn sources_follow_the_projects_events_and_open_lazily() {
+    // Texts compared: the language held as it is (another test may switch it).
+    let _beside = crate::fake::LOCALE.read_locked();
     let p = project();
     let mut window = DatabaseWindow::new();
     window.set_project(Some(p.id));
@@ -231,6 +234,8 @@ fn a_table_opens_by_its_source_and_name() {
 
 #[test]
 fn the_add_menu_lists_the_drivers_the_recent_first() {
+    // Texts compared: the language held as it is (another test may switch it).
+    let _beside = crate::fake::LOCALE.read_locked();
     let p = project();
     let mut window = DatabaseWindow::new();
     window.set_project(Some(p.id));
@@ -307,6 +312,8 @@ fn the_add_menu_lists_the_drivers_the_recent_first() {
 
 #[test]
 fn the_keys_move_through_the_rows_and_open_them() {
+    // Texts compared: the language held as it is (another test may switch it).
+    let _beside = crate::fake::LOCALE.read_locked();
     let p = project();
     let mut window = DatabaseWindow::new();
     window.set_project(Some(p.id));
@@ -339,6 +346,8 @@ fn the_keys_move_through_the_rows_and_open_them() {
 
 #[test]
 fn an_external_driver_is_marked_so_in_the_add_menu() {
+    // Texts compared: the language held as it is (another test may switch it).
+    let _beside = crate::fake::LOCALE.read_locked();
     let p = project();
     let mut external = database::DriverFactory::new(
         ("fake-external", "Fake External", database::Kind::Relational),
@@ -409,6 +418,8 @@ fn the_relations_diagram_opens_from_a_source_a_schema_or_a_table() {
 #[cfg(unix)]
 #[test]
 fn a_source_opened_through_a_link_is_listed_once() {
+    // Texts compared: the language held as it is (another test may switch it).
+    let _beside = crate::fake::LOCALE.read_locked();
     let dir = std::env::temp_dir().join(format!("window-link-{}", std::process::id()));
     kernel::scratch::remove_all(&dir);
     std::fs::create_dir_all(dir.join("data")).unwrap();
@@ -455,6 +466,8 @@ fn paint_window(window: &mut DatabaseWindow) {
 
 #[test]
 fn every_row_icon_says_what_it_stands_for() {
+    // Texts compared: the language held as it is (another test may switch it).
+    let _beside = crate::fake::LOCALE.read_locked();
     let p = project();
     let mut window = DatabaseWindow::new();
     window.set_project(Some(p.id));
@@ -667,6 +680,8 @@ fn cluster_project() -> (Project, Cluster, DataSource, DatabaseWindow) {
 /// read through a session of its own once opened, the others' tables there.
 #[test]
 fn a_servers_databases_are_listed_each_read_by_a_session_of_its_own() {
+    // Texts compared: the language held as it is (another test may switch it).
+    let _beside = crate::fake::LOCALE.read_locked();
     let (p, cluster, source, mut window) = cluster_project();
     window.expand(&NodeKey::Source(source.id));
     settle(&mut window, &p.manual);
@@ -743,6 +758,8 @@ fn a_servers_databases_are_listed_each_read_by_a_session_of_its_own() {
 /// The databases a source shows (its Schemas tab's choice): only those; none left, said.
 #[test]
 fn a_source_shows_only_the_databases_chosen() {
+    // Texts compared: the language held as it is (another test may switch it).
+    let _beside = crate::fake::LOCALE.read_locked();
     let (p, _cluster, mut source, mut window) = cluster_project();
     source.databases = vec!["shop".into()];
     p.sessions.catalog().update(source.clone()).unwrap();
@@ -832,6 +849,8 @@ fn each_row_kind_has_its_own_icon() {
 /// come back, a press on a row gives the keys back.
 #[test]
 fn the_filter_is_the_shared_search_field() {
+    // Texts compared: the language held as it is (another test may switch it).
+    let _beside = crate::fake::LOCALE.read_locked();
     let p = project();
     let mut window = DatabaseWindow::new();
     window.set_project(Some(p.id));
@@ -901,6 +920,8 @@ fn a_chevron_slides_a_click_chooses_a_double_click_acts() {
             paint_window(&mut window);
             !window.nodes.moving()
         });
+    // Drawn once more at rest: a slide ending after the last paint left its rows mid-way.
+    paint_window(&mut window);
     let tables = NodeKey::Group(source.id, None, Group::Tables);
     let (label, _) = at(&mut window, &tables);
     window.press(label, 1);

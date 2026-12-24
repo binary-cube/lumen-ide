@@ -1,6 +1,8 @@
 //! What the effects cost: the performance card and each layer's cost badge.
 
 use super::*;
+use ui_components::ds::space;
+use ui_components::ds::type_scale;
 
 impl Studio {
     /// "Performance and accessibility": the decorations' own settings (for every theme,
@@ -65,8 +67,8 @@ impl Studio {
         };
         let h = px(form::ROW_H_DETAIL);
         let x = col.x0 + px(form::ROW_PAD);
-        let label_font = ds.ui_font(-0.5);
-        let small = ds.ui_font(-2.0);
+        let label_font = ds.ui_font(type_scale::FIELD);
+        let small = ds.ui_font(type_scale::SMALL);
         let shaped = pen.text.shape_line(&t("studio.cost"), &label_font);
         draw_text(
             pen.layer,
@@ -80,8 +82,8 @@ impl Studio {
             (&shaped, (x, ds::optical_baseline(y + px(31.0), px(18.0), &small)), p.text_muted),
         );
         let label = t(key);
-        let font = ds.ui_font(-1.5).with_weight(Font::SEMIBOLD);
-        let right = col.x0 + col.w - px(form::ROW_PAD) - px(form::RESET_W) - px(8.0);
+        let font = ds.ui_font(type_scale::LABEL).with_weight(Font::SEMIBOLD);
+        let right = col.x0 + col.w - px(form::ROW_PAD) - px(form::RESET_W) - px(space::SM);
         ds::Badge::new(&label)
             .color(tone.color(p))
             .fill_alpha(COST_FILL)

@@ -1,0 +1,9 @@
+# drawing-outside-views: the files doing it before plan 123, by count. The list only shrinks.
+modules/appearance/theme-studio/src/lib.rs 1
+modules/diagrams/diagram-editor/src/texts.rs 1
+modules/diagrams/diagrams/src/lib.rs 1
+modules/editing/compare/src/lib.rs 1
+modules/insight/canvas/src/lib.rs 1
+modules/insight/structure/src/lib.rs 1
+modules/viewers/image/src/lib.rs 1
+modules/viewers/markdown/src/lib.rs 1

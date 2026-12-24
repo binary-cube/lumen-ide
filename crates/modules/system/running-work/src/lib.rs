@@ -10,7 +10,7 @@
 //! window shows the programs it started being stopped (`stopping`): a progress bar and
 //! the list, nothing to answer, nothing to close.
 
-mod stopping;
+use views::stopping;
 mod views;
 
 use std::path::Path;

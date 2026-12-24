@@ -17,7 +17,7 @@
 //!   Restart, Stop, Show Log (`log_view`) and Settings; the settings (`page`, `settings`)
 //!   choose each language's engine.
 
-mod bar;
+use views::bar;
 mod catalog;
 mod commands;
 pub mod downloads;
@@ -25,7 +25,8 @@ mod edits;
 mod engines;
 pub mod install;
 pub mod licence;
-mod log_view;
+mod views;
+use views::log_view;
 mod page;
 mod parts;
 mod port;
@@ -114,107 +115,114 @@ impl Module for LanguageServersModule {
                 lsp_client::orphans::stop_left_behind(&root);
             });
         }
-        ctx.contribute::<Arc<dyn ProjectService>>(Arc::new(Service));
-        ctx.contribute::<Arc<dyn code_intelligence::servers::LanguageServers>>(Arc::new(
-            port::Servers,
-        ));
-        ctx.contribute::<Arc<dyn workbench_model::ResourceReporter>>(Arc::new(report::Reporter));
-        ctx.contribute::<Arc<dyn workbench_model::SettingsContribution>>(Arc::new(
-            page::ServerSettings::default(),
-        ));
-        ctx.contribute::<Arc<dyn workbench_model::SettingsContribution>>(Arc::new(
-            parts::DownloadedParts::default(),
-        ));
-        ctx.contribute::<Arc<dyn workbench_model::SettingsContribution>>(Arc::new(
-            page::AddServer::default(),
-        ));
-        ctx.contribute::<Arc<dyn workbench_model::SettingsContribution>>(Arc::new(
-            page::ServerStatus,
-        ));
-        ctx.contribute::<Arc<dyn workbench_model::SettingsContribution>>(Arc::new(
-            page::ServerLimits,
-        ));
-        // The offer to download a file's server, over its editor.
-        ctx.contribute::<Arc<dyn ui_components::editor_toolbar::EditorToolbarProvider>>(Arc::new(
-            bar::OfferProvider,
-        ));
-        ctx.contribute::<Arc<dyn ui_components::ViewerProvider>>(Arc::new(log_view::LogProvider));
-        let commands: [Command; 6] = [
-            (
-                workbench_model::CHOOSE_ENGINE,
-                "Choose the File's Language Engine…",
-                &[],
-                "server",
-                Arc::new(engines::ChooseEngine),
-                Some(MenuAt::new(ENGINE, 10)),
-            ),
-            (
-                commands::FORMAT,
-                "Format with Language Server",
-                &["Shift+Alt+F"],
-                "braces",
-                Arc::new(commands::Format),
-                Some(MenuAt::new(sections::CODE_FORMAT, 30)),
-            ),
-            (
-                commands::RESTART,
-                "Restart Language Servers",
-                &[],
-                "rotate-ccw",
-                Arc::new(commands::Restart),
-                Some(MenuAt::new(SERVERS, 10)),
-            ),
-            (
-                commands::SHOW_LOG,
-                "Show Language Server Log",
-                &[],
-                "file-text",
-                Arc::new(commands::ShowLog),
-                Some(MenuAt::new(SERVERS, 20)),
-            ),
-            (
-                commands::DOWNLOAD,
-                "Download the File's Language Server",
-                &[],
-                "download",
-                Arc::new(commands::Download),
-                Some(MenuAt::new(DOWNLOADS, 10)),
-            ),
-            (
-                commands::USE_BUILT_IN,
-                "Use the Built-in Engine for the File's Language",
-                &[],
-                "cpu",
-                Arc::new(commands::UseBuiltIn),
-                Some(MenuAt::new(ENGINE, 20)),
-            ),
-        ];
-        // The bar's pick isn't a command of its own to run from a menu.
-        for (id, label, shortcuts, icon, handler, menu) in commands {
-            // The file's commands need a file open; restarting and the log, a project.
-            let file = ![commands::RESTART, commands::SHOW_LOG].contains(&id);
-            let requires: &'static [command_model::Requires] = if file {
-                &[command_model::Requires::TextFile]
-            } else {
-                &[command_model::Requires::Project]
-            };
-            ctx.contribute(CommandContribution {
-                spec: CommandSpec { id, label, menu, shortcuts },
-                icon: Some(icon),
-                handler: workbench_model::Requiring::new(requires, handler),
-            });
-        }
-        ctx.contribute(SubmenuSpec {
-            id: SERVERS_MENU,
-            at: MenuAt::new(sections::TOOLS_LANGUAGES, 10),
-            label_key: "menu.language_servers",
-            label: "Language Servers",
-            icon: Some("server"),
-        });
-        for (id, order) in [(ENGINE, 10), (DOWNLOADS, 20), (SERVERS, 30)] {
-            ctx.contribute(MenuSectionSpec::new(id, SERVERS_MENU, order));
-        }
+        contribute_services(ctx);
+        contribute_commands(ctx);
         Ok(())
+    }
+}
+
+/// Its services: the projects' documents followed, the servers offered to the code's
+/// intelligence, its costs, its settings' blocks, the offer to download a file's server over
+/// its editor, its log's view.
+fn contribute_services(ctx: &mut ModuleContext<'_>) {
+    ctx.contribute::<Arc<dyn ProjectService>>(Arc::new(Service));
+    ctx.contribute::<Arc<dyn code_intelligence::servers::LanguageServers>>(Arc::new(port::Servers));
+    ctx.contribute::<Arc<dyn workbench_model::ResourceReporter>>(Arc::new(report::Reporter));
+    ctx.contribute::<Arc<dyn workbench_model::SettingsContribution>>(Arc::new(
+        page::ServerSettings::default(),
+    ));
+    ctx.contribute::<Arc<dyn workbench_model::SettingsContribution>>(Arc::new(
+        parts::DownloadedParts::default(),
+    ));
+    ctx.contribute::<Arc<dyn workbench_model::SettingsContribution>>(Arc::new(
+        page::AddServer::default(),
+    ));
+    ctx.contribute::<Arc<dyn workbench_model::SettingsContribution>>(Arc::new(page::ServerStatus));
+    ctx.contribute::<Arc<dyn workbench_model::SettingsContribution>>(Arc::new(page::ServerLimits));
+    // The offer to download a file's server, over its editor.
+    ctx.contribute::<Arc<dyn ui_components::editor_toolbar::EditorToolbarProvider>>(Arc::new(
+        bar::OfferProvider,
+    ));
+    ctx.contribute::<Arc<dyn ui_components::ViewerProvider>>(Arc::new(log_view::LogProvider));
+}
+
+/// Its commands (the file's need a file open; restarting and the log, a project) and the
+/// Language Servers submenu they're in.
+fn contribute_commands(ctx: &mut ModuleContext<'_>) {
+    let commands: [Command; 6] = [
+        (
+            workbench_model::CHOOSE_ENGINE,
+            "Choose the File's Language Engine…",
+            &[],
+            "server",
+            Arc::new(engines::ChooseEngine),
+            Some(MenuAt::new(ENGINE, 10)),
+        ),
+        (
+            commands::FORMAT,
+            "Format with Language Server",
+            &["Shift+Alt+F"],
+            "braces",
+            Arc::new(commands::Format),
+            Some(MenuAt::new(sections::CODE_FORMAT, 30)),
+        ),
+        (
+            commands::RESTART,
+            "Restart Language Servers",
+            &[],
+            "rotate-ccw",
+            Arc::new(commands::Restart),
+            Some(MenuAt::new(SERVERS, 10)),
+        ),
+        (
+            commands::SHOW_LOG,
+            "Show Language Server Log",
+            &[],
+            "file-text",
+            Arc::new(commands::ShowLog),
+            Some(MenuAt::new(SERVERS, 20)),
+        ),
+        (
+            commands::DOWNLOAD,
+            "Download the File's Language Server",
+            &[],
+            "download",
+            Arc::new(commands::Download),
+            Some(MenuAt::new(DOWNLOADS, 10)),
+        ),
+        (
+            commands::USE_BUILT_IN,
+            "Use the Built-in Engine for the File's Language",
+            &[],
+            "cpu",
+            Arc::new(commands::UseBuiltIn),
+            Some(MenuAt::new(ENGINE, 20)),
+        ),
+    ];
+    // The bar's pick isn't a command of its own to run from a menu.
+    for (id, label, shortcuts, icon, handler, menu) in commands {
+        // The file's commands need a file open; restarting and the log, a project.
+        let file = ![commands::RESTART, commands::SHOW_LOG].contains(&id);
+        let requires: &'static [command_model::Requires] = if file {
+            &[command_model::Requires::TextFile]
+        } else {
+            &[command_model::Requires::Project]
+        };
+        ctx.contribute(CommandContribution {
+            spec: CommandSpec { id, label, menu, shortcuts },
+            icon: Some(icon),
+            handler: workbench_model::Requiring::new(requires, handler),
+        });
+    }
+    ctx.contribute(SubmenuSpec {
+        id: SERVERS_MENU,
+        at: MenuAt::new(sections::TOOLS_LANGUAGES, 10),
+        label_key: "menu.language_servers",
+        label: "Language Servers",
+        icon: Some("server"),
+    });
+    for (id, order) in [(ENGINE, 10), (DOWNLOADS, 20), (SERVERS, 30)] {
+        ctx.contribute(MenuSectionSpec::new(id, SERVERS_MENU, order));
     }
 }
 
@@ -255,3 +263,6 @@ pub(crate) mod harness;
 
 // Its texts: `locales/{ro,en}.toml`.
 i18n::module_texts!();
+
+/// What the module asks of the world outside it: the local system (the one place it's chosen).
+pub(crate) const OUTSIDE: &dyn language_servers_domain::Outside = &language_servers_infra::Local;

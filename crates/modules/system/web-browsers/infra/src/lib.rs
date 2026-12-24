@@ -45,7 +45,23 @@ pub fn launcher() -> Box<dyn BrowserLauncher> {
 pub struct Launcher;
 
 impl BrowserLauncher for Launcher {
-    fn open(&self, browser: &Browser, page: &Path) -> Result<(), String> {
+    fn open(&self, browser: &Browser, page: &Path) -> Result<(), kernel::Failure> {
+        launch(browser, page).map_err(not_started)
+    }
+
+    fn open_default(&self, page: &Path) -> Result<(), kernel::Failure> {
+        open_default(page).map_err(not_started)
+    }
+}
+
+/// A browser that couldn't be started: what the system said.
+fn not_started(why: String) -> kernel::Failure {
+    kernel::Failure::new(kernel::FailureKind::Other).detail(why)
+}
+
+/// `browser` started on `page`.
+fn launch(browser: &Browser, page: &Path) -> Result<(), String> {
+    {
         let page_text = page.to_string_lossy();
         let words = match &browser.program {
             Program::Bundle(bundle) => vec![
@@ -61,10 +77,6 @@ impl BrowserLauncher for Launcher {
             return Err("nothing to run".to_owned());
         };
         start(program, args)
-    }
-
-    fn open_default(&self, page: &Path) -> Result<(), String> {
-        open_default(page)
     }
 }
 

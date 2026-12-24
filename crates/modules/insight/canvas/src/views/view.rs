@@ -22,17 +22,15 @@ impl Viewer for Canvas {
     }
 
     fn set_data(&mut self, data: &dyn std::any::Any) {
-        // Opened (again): the project as it is now, centered on the active file.
-        if let Some(start) = data.downcast_ref::<CanvasStart>() {
-            self.builder.set_queries(Arc::clone(&start.queries));
-            if let Some((path, line)) = start.focus.clone() {
-                self.builder.request(path, line);
-            }
-            return;
-        }
-        if let Some(graph) = data.downcast_ref::<Arc<DepGraph>>() {
-            self.show(Arc::clone(graph));
-        }
+        ui_components::Given::of(data)
+            // Opened (again): the project as it is now, centered on the active file.
+            .on(|start: &CanvasStart| {
+                self.builder.set_queries(Arc::clone(&start.queries));
+                if let Some((path, line)) = start.focus.clone() {
+                    self.builder.request(path, line);
+                }
+            })
+            .on(|graph: &Arc<DepGraph>| self.show(Arc::clone(graph)));
     }
 
     fn poll(&mut self) -> bool {
@@ -113,79 +111,7 @@ impl Viewer for Canvas {
         }
         let hit = hit?;
         self.press = None;
-        match hit {
-            Hit::Card(kind) => {
-                self.moving = Some((kind, p, false));
-                None
-            }
-            Hit::Edit => {
-                if self.editing.is_none()
-                    && let Some(i) = self.selected
-                {
-                    let f = &graph.files[graph.focus];
-                    let s = &f.symbols[i];
-                    self.editing =
-                        Some(edit::CodeEdit::new((i, f.absolute.clone()), (s.line, &s.code)));
-                    self.relayout();
-                }
-                if let Some(edit) = &mut self.editing {
-                    edit.click(p);
-                }
-                None
-            }
-            // Closed: it opens. Open: its field's press (the caret put, a selection begun,
-            // × emptying it).
-            Hit::SearchField => {
-                if self.search.is_none() {
-                    self.search = Some(search::Search::default());
-                    return None;
-                }
-                let clicks = self.clicks.max(1);
-                self.with_controls(|c, parts| c.press(parts, p, clicks));
-                None
-            }
-            Hit::SearchResult(i) => {
-                let entry = self.search.as_ref().and_then(|s| s.results.get(i).copied());
-                self.search = None;
-                entry.and_then(|e| self.jump(e))
-            }
-            Hit::Mode(mode) => {
-                self.mode = mode;
-                self.relayout();
-                self.fit_pending = true;
-                None
-            }
-            Hit::ZoomIn => {
-                self.zoom_at(1.2, self.center());
-                None
-            }
-            Hit::ZoomOut => {
-                self.zoom_at(1.0 / 1.2, self.center());
-                None
-            }
-            Hit::Fit => {
-                self.fit();
-                None
-            }
-            Hit::File(i) => {
-                let path = graph.files[i].absolute.clone();
-                self.builder.request(path, None);
-                None
-            }
-            Hit::FocusHeader => Some(ViewerAction::Open(
-                workbench_model::FileOpening::of(graph.files[graph.focus].absolute.clone())
-                    .at(0, None),
-            )),
-            Hit::Symbol(i) => {
-                self.selected = Some(i);
-                self.relayout();
-                None
-            }
-            Hit::Open { line } => Some(ViewerAction::Open(
-                workbench_model::FileOpening::of(graph.files[graph.focus].absolute.clone())
-                    .at(line, None),
-            )),
-        }
+        self.clicked((hit, p), &graph)
     }
 
     fn drag(&mut self, p: Point) -> bool {
@@ -277,5 +203,89 @@ impl Viewer for Canvas {
 
     fn in_tab(&self) -> Option<&dyn ui_components::InTab> {
         Some(self)
+    }
+}
+
+impl Canvas {
+    /// What a click on `hit` at `p` does.
+    fn clicked(&mut self, (hit, p): (Hit, Point), graph: &DepGraph) -> Option<ViewerAction> {
+        match hit {
+            Hit::Card(kind) => {
+                self.moving = Some((kind, p, false));
+                None
+            }
+            Hit::Edit => {
+                self.edit_at(p, graph);
+                None
+            }
+            // Closed: it opens. Open: its field's press (the caret put, a selection begun,
+            // × emptying it).
+            Hit::SearchField => {
+                if self.search.is_none() {
+                    self.search = Some(search::Search::default());
+                    return None;
+                }
+                let clicks = self.clicks.max(1);
+                self.with_controls(|c, parts| c.press(parts, p, clicks));
+                None
+            }
+            Hit::SearchResult(i) => {
+                let entry = self.search.as_ref().and_then(|s| s.results.get(i).copied());
+                self.search = None;
+                entry.and_then(|e| self.jump(e))
+            }
+            Hit::Mode(mode) => {
+                self.mode = mode;
+                self.relayout();
+                self.fit_pending = true;
+                None
+            }
+            Hit::ZoomIn => {
+                self.zoom_at(1.2, self.center());
+                None
+            }
+            Hit::ZoomOut => {
+                self.zoom_at(1.0 / 1.2, self.center());
+                None
+            }
+            Hit::Fit => {
+                self.fit();
+                None
+            }
+            Hit::File(i) => {
+                let path = graph.files[i].absolute.clone();
+                self.builder.request(path, None);
+                None
+            }
+            Hit::FocusHeader => Some(ViewerAction::Open(
+                workbench_model::FileOpening::of(graph.files[graph.focus].absolute.clone())
+                    .at(0, None),
+            )),
+            Hit::Symbol(i) => {
+                self.selected = Some(i);
+                self.relayout();
+                None
+            }
+            Hit::Open { line } => Some(ViewerAction::Open(
+                workbench_model::FileOpening::of(graph.files[graph.focus].absolute.clone())
+                    .at(line, None),
+            )),
+        }
+    }
+
+    /// The selected symbol's code edited in place (begun at the first click), the click
+    /// given to it.
+    fn edit_at(&mut self, p: Point, graph: &DepGraph) {
+        if self.editing.is_none()
+            && let Some(i) = self.selected
+        {
+            let f = &graph.files[graph.focus];
+            let s = &f.symbols[i];
+            self.editing = Some(edit::CodeEdit::new((i, f.absolute.clone()), (s.line, &s.code)));
+            self.relayout();
+        }
+        if let Some(edit) = &mut self.editing {
+            edit.click(p);
+        }
     }
 }

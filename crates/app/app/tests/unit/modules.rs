@@ -1423,3 +1423,29 @@ mod real_servers;
 /// The tests needing a module of their own (plan 109).
 #[path = "../integration/modules.rs"]
 mod integration;
+
+/// The languages' other names and an import's implied extensions come from what each
+/// language's module says (plan 123k), and say what the platform's own lists said before.
+#[test]
+fn the_languages_say_their_other_names_and_import_extensions() {
+    let s = support();
+    let grammars = s.syntax.grammars();
+    for (name, language) in [
+        ("JS", "javascript"),
+        ("yml", "yaml"),
+        ("htm", "html"),
+        ("console", "bash"),
+        ("ts", "typescript"),
+        ("md", "markdown"),
+        ("json5", "json"),
+        ("PGSQL", "sql"),
+        ("plpgsql", "sql"),
+        ("HTML", "html"),
+    ] {
+        assert_eq!(grammars.named(name).as_str(), language, "{name}");
+    }
+    assert_eq!(
+        s.languages.import_extensions(),
+        ["ts", "tsx", "js", "jsx", "mjs", "cjs", "vue", "svelte", "scss", "css", "php", "json"]
+    );
+}

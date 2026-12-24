@@ -12,7 +12,11 @@
 //! - `tool-menu-at:<x>,<y>` / `scroll-at:<x>,<y>`: the bottom window's view's right-click
 //!   menu opened there / the wheel turned there to the end (a number from its left or top,
 //!   a negative one from its right or bottom, `25%` of its size);
+//! - `click-at:<x>,<y>`: the bottom window's view pressed and let go there (as `tool-menu-at`,
+//!   in the window's pixels: a 2× snapshot counts twice the points);
 //! - `frame`: a frame drawn; `settle:<ms>`: a pause (a menu's animation).
+//!
+//! Each step's time is printed (`step <name>: <ms>`), so a scenario measures what a step costs.
 
 use super::*;
 
@@ -27,7 +31,9 @@ impl Steps<'_> {
     pub(super) fn steps(&mut self, list: &str) {
         for step in list.split('>').map(str::trim).filter(|s| !s.is_empty()) {
             let (name, argument) = step.split_once(':').unwrap_or((step, ""));
+            let started = std::time::Instant::now();
             self.step(name, argument);
+            eprintln!("step {name}: {:.1} ms", started.elapsed().as_secs_f64() * 1000.0);
         }
     }
 
@@ -73,6 +79,12 @@ impl Steps<'_> {
                 let Some(at) = self.in_tool_view(argument) else { return };
                 self.wb.hover(at);
                 self.wb.scroll(at, 0.0, 100_000.0);
+            }
+            "click-at" => {
+                let Some(at) = self.in_tool_view(argument) else { return };
+                self.wb.hover(at);
+                self.wb.mouse_down(self.text, (at, 1), (false, false, false));
+                self.wb.mouse_up(self.text);
             }
             "frame" => self.frame(),
             "settle" => settle(argument.parse().unwrap_or(0)),

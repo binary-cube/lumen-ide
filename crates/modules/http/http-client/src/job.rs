@@ -8,6 +8,7 @@
 mod keeping;
 pub(crate) use keeping::*;
 mod scripts;
+mod steps;
 use scripts::*;
 mod process_wide;
 use kernel::sync::Locked;
@@ -422,51 +423,16 @@ fn execute(step: Step<'_>, round: &Iteration, live: &dyn Fn(&[u8])) -> RunState 
     let (file_variables, chosen) =
         (FileVariables(variables), Environment { environments, chosen: environment });
     let responses = Responses { runs, file };
-    // Its script before it (`< {% … %}`): this request's variables, the globals it keeps.
-    let engine = || {
-        http_scripts::QuickJs::with_environment(
-            environments
-                .variables(environment)
-                .into_iter()
-                .map(|(name, v)| (name.to_owned(), v.value.clone()))
-                .collect(),
-        )
-        .with_file(variables.iter().map(|v| (v.name.clone(), v.value.clone())).collect())
+    // Its script before it (`< {% … %}`): a script that fails stops its request.
+    let mut script = match steps::run_before(step, round) {
+        Ok(script) => script,
+        Err(failed) => return failed,
     };
-    let mut script: Option<ScriptRun> = None;
-    if let Some(pre) = &request.pre_script {
-        let before = runs.globals();
-        let mut run =
-            ScriptRun { globals: before.clone(), iteration: round.index, ..ScriptRun::default() };
-        match script_source(file, pre) {
-            Ok(source) => {
-                engine().run((&source, Phase::Before), (&script_request(request), None), &mut run)
-            }
-            Err(why) => run.error = Some(why),
-        }
-        runs.apply_globals(&before, &run.globals);
-        runs.apply_headers(&run.headers);
-        // A script that fails stops its request.
-        if let Some(why) = &run.error {
-            return RunState::Failed(i18n::tr!("http.script_failed", why = why.as_str()));
-        }
-        script = Some(run);
-    }
-    let plain = |map: &std::collections::BTreeMap<String, String>| {
-        map.iter()
-            .map(|(k, v)| (k.clone(), http_requests::vars::Value::plain(v.clone())))
-            .collect::<std::collections::BTreeMap<_, _>>()
+    let own = match steps::own_variables((step, round), script.as_ref()) {
+        Ok(own) => own,
+        Err(failed) => return failed,
     };
-    let mut own = script.as_ref().map(|s| plain(&s.variables)).unwrap_or_default();
-    // `{{$auth.token("id")}}`: the configuration's token had first (on this worker).
-    if let Err(why) = oauth_tokens(step, &mut own) {
-        return RunState::Failed(why);
-    }
-    // This round's element of a collection, over everything else.
-    if let Some((name, value)) = &round.value {
-        own.insert(name.clone(), http_requests::vars::Value::plain(value.clone()));
-    }
-    let globals = plain(&runs.globals());
+    let globals = steps::plain(&runs.globals());
     // Looked up in order: what its script set, the responses, the scripts' globals, the
     // environment's, then the file's own (`@name = …`).
     let layers = Layers::new()
@@ -489,151 +455,30 @@ fn execute(step: Step<'_>, round: &Iteration, live: &dyn Fn(&[u8])) -> RunState 
             ));
         }
     };
-    let dir = file.parent().map_or_else(PathBuf::new, Path::to_path_buf);
-    let body = resolved
-        .body
-        .iter()
-        .map(|part| match part {
-            BodyPart::Text(text) => OutgoingPart::Bytes(text.clone().into_bytes()),
-            BodyPart::File(path) => OutgoingPart::File(dir.join(path)),
-        })
-        .collect();
-    // The scripts' global headers, after the request's own.
-    let mut headers = resolved.headers.clone();
-    for (name, value) in runs.global_headers() {
-        if !headers.iter().any(|h| h.name.eq_ignore_ascii_case(&name)) {
-            headers.push(http_requests::Header { name, value });
-        }
-    }
-    let outgoing =
-        Outgoing { method: resolved.method.clone(), url: resolved.url.clone(), headers, body };
-    let ssl = environments.ssl(environment);
+    let outgoing = steps::outgoing(&resolved, (file, runs));
     let folder = own_folder(runs);
     // Made before anything goes in it (a large body is read into it as it comes).
     ready_folder(&folder);
-    let mut options = SendOptions {
-        follow_redirects: !request.options.no_redirect,
-        timeout: request.options.timeout.or(SendOptions::default().timeout),
-        connect_timeout: request
-            .options
-            .connection_timeout
-            .or(SendOptions::default().connect_timeout),
-        spill_dir: Some(folder.join("bodies")),
-        // The environment's `SSLConfiguration`: the server's certificate checked or not (the
-        // client's below).
-        verify_tls: ssl.verify_host,
-        // `HTTP/2`, `HTTP/2 (Prior Knowledge)` on the request line.
-        http2: http_requests::transport::Http2::written(request.version.as_deref()),
-        ..SendOptions::default()
+    let options = match steps::prepared_options(step, &folder) {
+        Ok(options) => options,
+        Err(failed) => return failed,
     };
-    // The client's certificate, read here (on the run's worker) beside the environment's
-    // file; asked for but not read: not sent without it (the server
-    // would answer as to anyone, or refuse with a reason less clear).
-    if let Some(cert) = &ssl.client_certificate {
-        let dir = http_environments::folder_for(file, runs.root().as_deref());
-        let files = crate::files();
-        let read =
-            |name: &str| files.read_bytes(&dir.join(name)).map_err(|e| format!("{name}: {e}"));
-        let certificate = read(cert).and_then(|chain| {
-            let key = match &ssl.client_key {
-                Some(key) => read(key)?,
-                None => chain.clone(),
-            };
-            Ok(http_requests::transport::ClientCertificate { chain, key })
-        });
-        match certificate {
-            Ok(certificate) => options.client_certificate = Some(certificate),
-            Err(why) => return RunState::Failed(i18n::tr!("http.client_cert", why = why.as_str())),
-        }
-    }
-    let use_cookies = !request.options.no_cookie_jar;
-    let before = use_cookies.then(|| cookies(runs, &folder));
-    let mut jar = before.clone();
     // A WebSocket: its messages sent, what comes back told as it comes, until it closes or
     // is stopped.
     if resolved.method.eq_ignore_ascii_case("WEBSOCKET") {
         return websocket_run((resolved, file), (&options, cancel), live);
     }
-    // Its body told as it comes (a stream of events shown while it lasts).
-    // A profile recording counts the requests sent: how many, never what or where.
-    kernel::probe::count("http-client", "requests", 1);
-    let sent = {
-        // Its time on this worker (in the flame graph's ways down, never the interface's).
-        let _timed = kernel::probe::time("http-client", "request");
-        transport().send_streaming(&outgoing, (&options, cancel), (jar.as_mut(), live))
-    };
-    // What went and came, once it went (a refused connection sent nothing); the body as
-    // read (a compressed one counts as unpacked: an estimate of the traffic).
-    if let Ok(response) = &sent {
-        runs.traffic.sent(outgoing_bytes(&outgoing));
-        runs.traffic.received(incoming_bytes(response));
-    }
-    if let (Some(before), Some(after)) = (before, jar) {
-        keep_cookies(runs, &folder, (&before, &after));
-    }
+    let sent = steps::send(step, (&outgoing, &options, &folder), live);
     match sent {
         Ok(mut response) => {
-            let (saved, kept) = if request.options.no_log {
-                // Not saved, but a large body is still read into a file (to show): only the
-                // newest of those kept. One held in memory past [`NOT_LOGGED_KEPT`] gets a
-                // private copy beside them, which the memory budget can leave it in.
-                let kept = match &response.body {
-                    IncomingBody::Memory(bytes) if bytes.len() > NOT_LOGGED_KEPT => {
-                        keep_private(&folder.join("bodies"), bytes)
-                    }
-                    _ => None,
-                };
-                if matches!(response.body, IncomingBody::File { .. }) || kept.is_some() {
-                    keep_newest(&folder.join("bodies"));
-                }
-                (None, kept)
-            } else {
-                (save(&folder, &mut response), None)
-            };
+            let (saved, kept) = steps::keep_body(request, &folder, &mut response);
             // `>> file` / `>>! file`: its body written there too (in the project only).
-            let mut wrote = None;
-            if let Some(save_to) = &request.save_to
-                && let Ok(path) = http_requests::vars::resolve(&save_to.path, &layers, &mut system)
-            {
-                let dir = file.parent().unwrap_or(Path::new("."));
-                let within = runs.root().unwrap_or_else(|| dir.to_path_buf());
-                wrote = Some(match confined(&dir.join(path.text.trim()), &within) {
-                    Some(to) => write_response_to(&response, &to, save_to.replace),
-                    None => Err(i18n::tr!("http.save_outside", path = path.text.trim())),
-                });
-            }
-            let json = Outcome::json_of(&response);
-            // Its script after it (`> {% … %}`, `> ./handler.js`): its tests, its logs.
-            if let Some(post) = &request.post_script {
-                let mut run = script.take().unwrap_or_default();
-                let before = runs.globals();
-                run.globals = before.clone();
-                run.iteration = round.index;
-                run.headers.clear();
-                match script_source(file, post) {
-                    Ok(source) => engine().run(
-                        (&source, Phase::After),
-                        (&script_request(request), Some(&script_response(&response))),
-                        &mut run,
-                    ),
-                    Err(why) => run.error = Some(why),
-                }
-                runs.apply_globals(&before, &run.globals);
-                runs.apply_headers(&run.headers);
-                script = Some(run);
-            }
-            // `>>`'s failure told with what its scripts tell.
-            if let Some(Err(why)) = wrote {
-                script.get_or_insert_with(Default::default).logs.push(why);
-            }
-            RunState::Done(Arc::new(Outcome {
-                request: resolved,
-                response,
-                saved,
-                kept,
-                json,
-                script,
-            }))
+            let wrote = request.save_to.as_ref().and_then(|save_to| {
+                let path =
+                    http_requests::vars::resolve(&save_to.path, &layers, &mut system).ok()?;
+                Some(steps::write_saved((save_to, path.text.trim()), (file, runs), &response))
+            });
+            steps::done((step, round), (resolved, response), (script.take(), (saved, kept), wrote))
         }
         Err(TransportError::Cancelled) => RunState::Failed(i18n::t("http.cancelled")),
         Err(e) => RunState::Failed(e.to_string()),

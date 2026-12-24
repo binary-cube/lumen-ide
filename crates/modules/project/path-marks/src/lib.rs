@@ -100,7 +100,7 @@ fn apply(
     (targets, mark, failed): (
         &[String],
         Option<PathMark>,
-        impl FnOnce(std::io::Error) + Send + 'static,
+        impl FnOnce(kernel::Failure) + Send + 'static,
     ),
 ) {
     let new = marked(&marks.get(), targets, mark);
@@ -124,10 +124,17 @@ fn marked(marks: &PathMarks, targets: &[String], mark: Option<PathMark>) -> Path
     marks
 }
 
+/// What the module asks of the disk: the local one (the one place it's chosen).
+pub(crate) const DISK: &dyn path_marks_domain::MarksDisk = &path_marks_infra::LocalMarks;
+
 /// `text` kept in the project's own folder, which lets it through to version control.
-fn save(root: &Path, text: &str) -> std::io::Result<()> {
+fn save(root: &Path, text: &str) -> Result<(), kernel::Failure> {
     // Its own line added (another module's kept).
-    path_marks_infra::save(root, (FILE_NAME, LET_THROUGH), text)
+    DISK.save(
+        root,
+        path_marks_domain::MarksFile { name: FILE_NAME, let_through: LET_THROUGH },
+        text,
+    )
 }
 
 #[derive(Debug)]

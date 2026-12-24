@@ -232,12 +232,12 @@ pub fn layout(spec: &ToolbarSpec) -> ToolbarLayout {
     finish(spec, placed, ((&hidden, &present), fits))
 }
 
-/// The layout with `hidden` left out, and whether the left side fits beside the right one.
-fn place(spec: &ToolbarSpec, hidden: &[Tool]) -> (ToolbarLayout, bool) {
+/// The toolbar's right side, from the edge: "…" when something's hidden, the view's tools,
+/// the extractor, the edits (with what's pending), Cancel, the loader. Gives where the left
+/// side must end.
+fn place_right(spec: &ToolbarSpec, hidden: &[Tool], out: &mut ToolbarLayout) -> f32 {
     let m = spec.metrics;
     let shown = |t: Tool| !hidden.contains(&t);
-    let mut out = ToolbarLayout::default();
-    // The right side, from the edge.
     let mut right = spec.max_x - m.pad;
     let button = |out: &mut ToolbarLayout, right: &mut f32, tool: Tool| {
         *right -= m.button;
@@ -246,11 +246,11 @@ fn place(spec: &ToolbarSpec, hidden: &[Tool]) -> (ToolbarLayout, bool) {
     };
     let menu = hidden.iter().any(|t| *t != Tool::Of);
     if menu {
-        button(&mut out, &mut right, Tool::More);
+        button(out, &mut right, Tool::More);
     }
     for tool in [Tool::Transpose, Tool::Find, Tool::Refresh] {
         if shown(tool) {
-            button(&mut out, &mut right, tool);
+            button(out, &mut right, tool);
         }
     }
     if spec.extractor_w > 0.0 && shown(Tool::Extractor) {
@@ -268,26 +268,31 @@ fn place(spec: &ToolbarSpec, hidden: &[Tool]) -> (ToolbarLayout, bool) {
             let x = (right - spec.submit_w).round();
             out.placed.push((Tool::Submit, x, spec.submit_w));
             right = x - m.after_submit;
-            button(&mut out, &mut right, Tool::Revert);
+            button(out, &mut right, Tool::Revert);
         }
         if spec.editable {
             for tool in [Tool::Delete, Tool::Add] {
                 if shown(tool) {
-                    button(&mut out, &mut right, tool);
+                    button(out, &mut right, tool);
                 }
             }
         }
     }
     if spec.cancel {
-        button(&mut out, &mut right, Tool::Cancel);
+        button(out, &mut right, Tool::Cancel);
     }
     if spec.loading {
         right -= m.loader;
         out.placed.push((Tool::Loader, right, m.loader));
     }
-    let limit = right - m.pad;
+    right - m.pad
+}
 
-    // The left side.
+/// The toolbar's left side: the paging, the range and its total, the page size. Gives where
+/// it ends.
+fn place_left(spec: &ToolbarSpec, hidden: &[Tool], out: &mut ToolbarLayout) -> f32 {
+    let m = spec.metrics;
+    let shown = |t: Tool| !hidden.contains(&t);
     let mut x = spec.min_x + m.pad;
     let mut end = x;
     let left_button = |out: &mut ToolbarLayout, x: &mut f32, end: &mut f32, tool: Tool| {
@@ -299,7 +304,7 @@ fn place(spec: &ToolbarSpec, hidden: &[Tool]) -> (ToolbarLayout, bool) {
     if spec.paged {
         for tool in [Tool::First, Tool::Back] {
             if shown(tool) {
-                left_button(&mut out, &mut x, &mut end, tool);
+                left_button(out, &mut x, &mut end, tool);
             }
         }
     }
@@ -316,7 +321,7 @@ fn place(spec: &ToolbarSpec, hidden: &[Tool]) -> (ToolbarLayout, bool) {
     if spec.paged {
         for tool in [Tool::Forward, Tool::Last] {
             if shown(tool) {
-                left_button(&mut out, &mut x, &mut end, tool);
+                left_button(out, &mut x, &mut end, tool);
             }
         }
     }
@@ -326,6 +331,14 @@ fn place(spec: &ToolbarSpec, hidden: &[Tool]) -> (ToolbarLayout, bool) {
         out.placed.push((Tool::PageSize, at, spec.size_w));
         end = at + spec.size_w;
     }
+    end
+}
+
+/// The layout with `hidden` left out, and whether the left side fits beside the right one.
+fn place(spec: &ToolbarSpec, hidden: &[Tool]) -> (ToolbarLayout, bool) {
+    let mut out = ToolbarLayout::default();
+    let limit = place_right(spec, hidden, &mut out);
+    let end = place_left(spec, hidden, &mut out);
     (out, end <= limit)
 }
 

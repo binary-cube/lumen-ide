@@ -202,6 +202,13 @@ fn a_cautious_pool_keeps_to_what_the_server_takes() {
     // The next pool for that server starts where it stopped, and never asks for more (this
     // one's connections closed first).
     drop((pooled, pool));
+    // Its connections closed (a pool's last holder may be a worker letting it go a moment
+    // later on a busy machine).
+    kernel::eventually::surely(
+        "the first pool's connections closed",
+        Duration::from_secs(10),
+        || server.live.load(Ordering::Relaxed) == 0,
+    );
     let refused = server.refused.load(Ordering::Relaxed);
     let again = Pool::cautious(Arc::clone(&server) as Arc<dyn Connector>, 6, name);
     assert_eq!(again.limit(), 3);

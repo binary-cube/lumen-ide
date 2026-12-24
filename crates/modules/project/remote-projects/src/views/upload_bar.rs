@@ -8,6 +8,8 @@
 
 use std::path::{Path, PathBuf};
 use ui_components::ds::Pen;
+use ui_components::ds::space;
+use ui_components::ds::type_scale;
 
 use i18n::{t, tr};
 use kernel::{Point, ProjectId, Rect};
@@ -36,17 +38,9 @@ impl EditorToolbarProvider for UploadBarProvider {
         let root = context.root?;
         // A local project: no bar.
         crate::session::session(project)?;
-        let relative = relative(root, context.path)?;
+        let relative = kernel::paths::relative(root, context.path)?;
         Some(Box::new(UploadBar::new(project, root.to_path_buf(), relative)))
     }
-}
-
-/// `path` relative to `root`, with `/`.
-fn relative(root: &Path, path: &Path) -> Option<String> {
-    let rel = path.strip_prefix(root).ok()?;
-    let parts: Vec<String> =
-        rel.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect();
-    (!parts.is_empty()).then(|| parts.join("/"))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -183,12 +177,12 @@ impl EditorToolbar for UploadBar {
         let warn = matches!(why, Why::Conflict | Why::Waiting(_));
         let tint = if warn { p.warning } else { p.accent };
         layer.quad(Quad::filled(b, tint.with_alpha(0.07)));
-        ds::divider((layer, &ds), (b.min_x(), b.max_x()), b.max_y() - ds.line());
+        ds::Divider::across((b.min_x(), b.max_x()), b.max_y() - ds.line()).paint((layer, &ds));
         let mid = (b.min_y() + b.size.height / 2.0).round();
         // The buttons, from the right: Upload (the main one), Compare.
         let button_font = ds::button_font(&ds);
         let h = px(button_size::MEDIUM);
-        let mut right = b.max_x() - px(12.0);
+        let mut right = b.max_x() - px(space::MD);
         self.buttons.clear();
         for (button, key) in
             [(Button::Upload, "remote.upload"), (Button::Compare, "remote.compare")]
@@ -196,7 +190,7 @@ impl EditorToolbar for UploadBar {
             let label = t(key);
             let busy = if button == Button::Upload { self.busy.value() } else { 0.0 };
             let extra = px(ds::BUSY_EXTRA) * busy;
-            let w = (text.shape_line(&label, &button_font).width + px(24.0) + extra).round();
+            let w = (text.shape_line(&label, &button_font).width + px(space::XL) + extra).round();
             let r = Rect::new(((right - w).round(), (mid - h / 2.0).round()), (w, h));
             let hovered = self.hovered == Some(button);
             // Upload's spinner slides in as the work starts (its eased amount).
@@ -210,10 +204,10 @@ impl EditorToolbar for UploadBar {
                 spec.label(&label).hovered(hovered),
             );
             self.buttons.push((r, button));
-            right = r.min_x() - px(8.0);
+            right = r.min_x() - px(space::SM);
         }
         // The icon and why, cut to what's left.
-        let mut x = b.min_x() + px(12.0);
+        let mut x = b.min_x() + px(space::MD);
         let s = px(14.0);
         let icon = if warn { "alert" } else { "upload" };
         if let Some(id) = icons.id(icon) {
@@ -222,9 +216,9 @@ impl EditorToolbar for UploadBar {
                 (id, Rect::new((x.round(), (mid - s / 2.0).round()), (s, s)), tint),
             );
         }
-        x += s + px(8.0);
-        let font = ds.ui_font(-1.0);
-        let room = (right - px(8.0) - x).max(0.0);
+        x += s + px(space::SM);
+        let font = ds.ui_font(type_scale::SECONDARY);
+        let room = (right - px(space::SM) - x).max(0.0);
         let shown = ds::ellipsize(text, (&Self::message(&why), &font), room);
         let line = text.shape_line(&shown, &font);
         draw_text(
@@ -256,7 +250,7 @@ impl EditorToolbar for UploadBar {
 
     fn moved(&mut self, path: &Path) -> bool {
         // Still the project's: it follows the file.
-        match relative(&self.root, path) {
+        match kernel::paths::relative(&self.root, path) {
             Some(relative) => {
                 self.relative = relative;
                 self.seen = None;

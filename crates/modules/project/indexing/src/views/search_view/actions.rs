@@ -21,38 +21,46 @@ impl SearchView {
         self.action = Some(ViewerAction::ApplyRefactoring(plan));
     }
 
+    /// The search kept among the recent ones and the window left for `action`.
+    fn leave_with(&mut self, action: ViewerAction) {
+        self.remember();
+        self.done = true;
+        self.action = Some(action);
+    }
+
+    /// Where a hit in `path` opens: at the place searched for (0-based, its column too), else
+    /// at the line its match is on.
+    fn opening(
+        &self,
+        path: std::path::PathBuf,
+        hit: &text_search::Hit,
+    ) -> workbench_model::FileOpening {
+        match *self.search.model().place.get() {
+            Some((line, column)) => workbench_model::FileOpening::of(path).at(line, Some(column)),
+            None => {
+                let line = focus_line(hit, self.panel.input.text()).0;
+                workbench_model::FileOpening::of(path).at(line, None)
+            }
+        }
+    }
+
     pub(super) fn act(&mut self, action: ProjectSearchAction) {
         let root = self.root().unwrap_or_default();
         match action {
             ProjectSearchAction::Open(i) => {
                 let Some(hit) = self.panel.result(i).cloned() else { return };
-                self.remember();
-                self.done = true;
-                let path = root.join(&hit.path);
-                self.action = Some(match *self.search.model().place.get() {
-                    // The place searched for (0-based), the column too.
-                    Some((line, column)) => ViewerAction::Open(
-                        workbench_model::FileOpening::of(path).at(line, Some(column)),
-                    ),
-                    None => {
-                        let line = focus_line(&hit, self.panel.input.text()).0;
-                        ViewerAction::Open(workbench_model::FileOpening::of(path).at(line, None))
-                    }
-                });
+                let opening = self.opening(root.join(&hit.path), &hit);
+                self.leave_with(ViewerAction::Open(opening));
             }
             ProjectSearchAction::OpenNamed(i) => {
                 let Some(file) = self.panel.named(i).map(|f| f.path.clone()) else { return };
-                self.remember();
-                self.done = true;
-                self.action =
-                    Some(ViewerAction::Open(workbench_model::FileOpening::of(root.join(file))));
+                self.leave_with(ViewerAction::Open(workbench_model::FileOpening::of(
+                    root.join(file),
+                )));
             }
             ProjectSearchAction::OpenFolder(i) => {
                 let Some(folder) = self.panel.folder(i).map(|f| f.path.clone()) else { return };
-                self.remember();
-                self.done = true;
-                self.action =
-                    Some(ViewerAction::Request(AppRequest::ShowFolder(root.join(folder))));
+                self.leave_with(ViewerAction::Request(AppRequest::ShowFolder(root.join(folder))));
             }
             ProjectSearchAction::Recent(i) => {
                 let Some(query) = self.panel.recent(i).map(str::to_owned) else { return };

@@ -9,7 +9,7 @@ use std::fmt::Debug;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use refactor::application::RenameContext;
+use refactor_model::application::RenameContext;
 
 use crate::ProjectQueries;
 

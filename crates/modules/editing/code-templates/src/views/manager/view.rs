@@ -171,19 +171,20 @@ impl Viewer for ManagerView {
 
     /// The window's project: its templates listed too.
     fn set_data(&mut self, data: &dyn std::any::Any) {
-        if let Some(root) =
-            data.downcast_ref::<ui_components::Restored>().and_then(|r| r.project.as_deref())
-        {
-            self.at_project(root);
-        }
-        if let Some(opening) = data.downcast_ref::<Opening>() {
-            if let Some(root) = &opening.project {
-                self.at_project(root);
-            }
-            if let Some(new) = opening.new.clone() {
-                self.new_holding(new);
-            }
-        }
+        ui_components::Given::of(data)
+            .on(|restored: &ui_components::Restored| {
+                if let Some(root) = restored.project.as_deref() {
+                    self.at_project(root);
+                }
+            })
+            .on(|opening: &Opening| {
+                if let Some(root) = &opening.project {
+                    self.at_project(root);
+                }
+                if let Some(new) = opening.new.clone() {
+                    self.new_holding(new);
+                }
+            });
     }
 
     fn poll(&mut self) -> bool {

@@ -286,87 +286,30 @@ impl<'a> Scan<'a> {
         let st = &snap.state;
         let prev = before.map(|b| self.sig[b]);
         let prev_word = before.and_then(|b| self.word(b));
-        let qualified = !qualifier.is_empty();
-        match snap.group {
-            Some(Group::InsertColumns(t)) => {
-                return if qualified {
-                    Expect::Nothing
-                } else {
-                    Expect::InsertColumns { table: t }
-                };
+        let ask = Asked {
+            qualified: !qualifier.is_empty(),
+            qualifier: &qualifier,
+            prev,
+            prev_word: prev_word.as_deref(),
+            before,
+            own,
+        };
+        let found = by_group(snap, &ask)
+            .or_else(|| by_place(st, &ask))
+            .unwrap_or_else(|| self.by_clause(st, &ask));
+        match found {
+            Found::Is(expect) => expect,
+            Found::Expression(clause) => {
+                self.expression((qualifier, before), (prev, prev_word), clause)
             }
-            Some(Group::TableColumns(t)) => return Expect::TableColumns { table: t },
-            Some(Group::Using) => {
-                let right = st.join.unwrap_or(own.saturating_sub(1));
-                return Expect::UsingColumns { right, left: (0..right).collect() };
-            }
-            Some(Group::Definitions) if st.from == FromState::ExpectTable => {
-                return Expect::Table { schema: qualifier.last().cloned(), join: false };
-            }
-            Some(Group::CteColumns | Group::Definitions) => return Expect::Nothing,
-            Some(Group::Values) => {
-                return self.expression((qualifier, before), (prev, prev_word), Clause::Values);
-            }
-            Some(Group::Expr | Group::Call) => {
-                return self.expression((qualifier, before), (prev, prev_word), st.clause);
-            }
-            Some(Group::From) | None => {}
         }
-        if st.search_path && !qualified {
-            return Expect::Schema;
-        }
-        if st.clause == Clause::With {
-            return match st.cte {
-                CteState::ExpectName | CteState::AfterName | CteState::ExpectBody => {
-                    Expect::Nothing
-                }
-                CteState::AfterBody => Expect::Keyword(KeywordPlace::AfterCte),
-                CteState::None => Expect::Keyword(KeywordPlace::Start),
-            };
-        }
-        if let Some(by) = st.by
-            && matches!(by, Clause::GroupBy | Clause::OrderBy)
-            && matches!(prev_word.as_deref(), Some("GROUP" | "ORDER"))
-        {
-            return Expect::Keyword(KeywordPlace::By);
-        }
-        // Where a table is named.
-        match st.from {
-            FromState::ExpectTable => {
-                if st.ddl == Ddl::Create {
-                    return Expect::Nothing;
-                }
-                return Expect::Table {
-                    schema: qualifier.last().cloned(),
-                    join: st.clause == Clause::Join,
-                };
-            }
-            FromState::ExpectAlias => return Expect::Nothing,
-            FromState::JoinPrefix => return Expect::Keyword(KeywordPlace::JoinWord),
-            FromState::AfterTable | FromState::AfterAlias
-                if matches!(st.clause, Clause::From | Clause::Join | Clause::Delete)
-                    && !qualified =>
-            {
-                return Expect::Keyword(KeywordPlace::AfterTable {
-                    join: st.clause == Clause::Join,
-                });
-            }
-            FromState::AfterTable | FromState::AfterAlias | FromState::AfterColumns
-                if st.clause == Clause::Insert && !qualified =>
-            {
-                return Expect::Keyword(KeywordPlace::AfterInsertTarget);
-            }
-            FromState::AfterTable | FromState::AfterAlias
-                if st.clause == Clause::Update && !qualified =>
-            {
-                return Expect::Keyword(KeywordPlace::AfterUpdateTarget);
-            }
-            FromState::AfterTable | FromState::AfterAlias if st.clause == Clause::Merge => {
-                return Expect::Keyword(KeywordPlace::Other);
-            }
-            _ => {}
-        }
-        match st.clause {
+    }
+
+    /// What the clause itself expects, once neither a group nor a table's place says.
+    fn by_clause(&self, st: &State, ask: &Asked<'_>) -> Found {
+        let (qualified, own, before, prev, prev_word) =
+            (ask.qualified, ask.own, ask.before, ask.prev, ask.prev_word);
+        Found::Is(match st.clause {
             Clause::Start => Expect::Keyword(KeywordPlace::Start),
             Clause::Insert => {
                 if st.from == FromState::None {
@@ -377,15 +320,13 @@ impl<'a> Scan<'a> {
             }
             Clause::Delete if st.target.is_none() => Expect::Keyword(KeywordPlace::From),
             Clause::Merge => Expect::Keyword(KeywordPlace::Into),
-            Clause::On if matches!(prev_word.as_deref(), Some("ON")) && !qualified => {
-                match st.join {
-                    Some(right) => Expect::JoinCondition { right, left: (0..right).collect() },
-                    None => self.expression((qualifier, before), (prev, prev_word), Clause::On),
-                }
-            }
+            Clause::On if matches!(prev_word, Some("ON")) && !qualified => match st.join {
+                Some(right) => Expect::JoinCondition { right, left: (0..right).collect() },
+                None => return Found::Expression(Clause::On),
+            },
             Clause::Set if st.set_left && !qualified => match st.target {
                 Some(t)
-                    if matches!(prev_word.as_deref(), Some("SET"))
+                    if matches!(prev_word, Some("SET"))
                         || prev.is_some_and(|p| p.kind == TokenKind::Comma) =>
                 {
                     Expect::TableColumns { table: t }
@@ -404,7 +345,7 @@ impl<'a> Scan<'a> {
             Clause::SetOperation => Expect::Keyword(KeywordPlace::SetOperation),
             // `ALTER TABLE t DROP COLUMN |`, `RENAME COLUMN |`, `ALTER COLUMN |`.
             Clause::Ddl
-                if prev_word.as_deref() == Some("COLUMN")
+                if prev_word == Some("COLUMN")
                     && own > 0
                     && before
                         .and_then(|b| b.checked_sub(1))
@@ -413,34 +354,13 @@ impl<'a> Scan<'a> {
                 Expect::TableColumns { table: 0 }
             }
             // `CREATE TABLE |`: a new name.
-            Clause::Ddl
-                if st.ddl == Ddl::Create
-                    && matches!(
-                        prev_word.as_deref(),
-                        Some(
-                            "TABLE"
-                                | "VIEW"
-                                | "INDEX"
-                                | "EXISTS"
-                                | "TRIGGER"
-                                | "SCHEMA"
-                                | "SEQUENCE"
-                                | "TYPE"
-                                | "FUNCTION"
-                                | "PROCEDURE"
-                                | "DATABASE"
-                        )
-                    ) =>
-            {
-                Expect::Nothing
-            }
+            Clause::Ddl if st.ddl == Ddl::Create && names_a_new(prev_word) => Expect::Nothing,
             Clause::Ddl => Expect::Keyword(KeywordPlace::Other),
             Clause::Other => Expect::Keyword(KeywordPlace::Other),
-            clause => self.expression((qualifier, before), (prev, prev_word), clause),
-        }
+            clause => return Found::Expression(clause),
+        })
     }
 
-    /// In an expression of `clause`: a column where an operand goes, a keyword after one.
     pub(super) fn expression(
         &self,
         (qualifier, before): (Vec<String>, Option<usize>),
@@ -511,4 +431,117 @@ impl<'a> Scan<'a> {
         });
         starts.then_some(Star { range: t.range(), qualifier: None })
     }
+}
+
+/// What `expect` is told: whether the name is qualified (and by what), the token before
+/// it and its word, where it is, which table is its own.
+struct Asked<'a> {
+    qualified: bool,
+    qualifier: &'a [String],
+    prev: Option<Token>,
+    prev_word: Option<&'a str>,
+    before: Option<usize>,
+    own: usize,
+}
+
+/// An answer found, or an expression to read for one (in that clause).
+enum Found {
+    Is(Expect),
+    Expression(Clause),
+}
+
+/// What's expected inside a group (an insert's columns, a table's, `USING (…)`, a
+/// definition, values, an expression, a call); `None`: the place or the clause says.
+fn by_group(snap: &Snapshot, ask: &Asked<'_>) -> Option<Found> {
+    let st = &snap.state;
+    Some(match snap.group? {
+        Group::InsertColumns(t) => Found::Is(if ask.qualified {
+            Expect::Nothing
+        } else {
+            Expect::InsertColumns { table: t }
+        }),
+        Group::TableColumns(t) => Found::Is(Expect::TableColumns { table: t }),
+        Group::Using => {
+            let right = st.join.unwrap_or(ask.own.saturating_sub(1));
+            Found::Is(Expect::UsingColumns { right, left: (0..right).collect() })
+        }
+        Group::Definitions if st.from == FromState::ExpectTable => {
+            Found::Is(Expect::Table { schema: ask.qualifier.last().cloned(), join: false })
+        }
+        Group::CteColumns | Group::Definitions => Found::Is(Expect::Nothing),
+        Group::Values => Found::Expression(Clause::Values),
+        Group::Expr | Group::Call => Found::Expression(st.clause),
+        Group::From => return None,
+    })
+}
+
+/// What's expected where a table is named or follows (and the search path, a `WITH`'s
+/// parts, `GROUP` / `ORDER`'s `BY`); `None`: the clause says.
+fn by_place(st: &State, ask: &Asked<'_>) -> Option<Found> {
+    let qualified = ask.qualified;
+    if st.search_path && !qualified {
+        return Some(Found::Is(Expect::Schema));
+    }
+    if st.clause == Clause::With {
+        return Some(Found::Is(match st.cte {
+            CteState::ExpectName | CteState::AfterName | CteState::ExpectBody => Expect::Nothing,
+            CteState::AfterBody => Expect::Keyword(KeywordPlace::AfterCte),
+            CteState::None => Expect::Keyword(KeywordPlace::Start),
+        }));
+    }
+    if let Some(by) = st.by
+        && matches!(by, Clause::GroupBy | Clause::OrderBy)
+        && matches!(ask.prev_word, Some("GROUP" | "ORDER"))
+    {
+        return Some(Found::Is(Expect::Keyword(KeywordPlace::By)));
+    }
+    // Where a table is named.
+    let expect = match st.from {
+        FromState::ExpectTable if st.ddl == Ddl::Create => Expect::Nothing,
+        FromState::ExpectTable => {
+            Expect::Table { schema: ask.qualifier.last().cloned(), join: st.clause == Clause::Join }
+        }
+        FromState::ExpectAlias => Expect::Nothing,
+        FromState::JoinPrefix => Expect::Keyword(KeywordPlace::JoinWord),
+        FromState::AfterTable | FromState::AfterAlias
+            if matches!(st.clause, Clause::From | Clause::Join | Clause::Delete) && !qualified =>
+        {
+            Expect::Keyword(KeywordPlace::AfterTable { join: st.clause == Clause::Join })
+        }
+        FromState::AfterTable | FromState::AfterAlias | FromState::AfterColumns
+            if st.clause == Clause::Insert && !qualified =>
+        {
+            Expect::Keyword(KeywordPlace::AfterInsertTarget)
+        }
+        FromState::AfterTable | FromState::AfterAlias
+            if st.clause == Clause::Update && !qualified =>
+        {
+            Expect::Keyword(KeywordPlace::AfterUpdateTarget)
+        }
+        FromState::AfterTable | FromState::AfterAlias if st.clause == Clause::Merge => {
+            Expect::Keyword(KeywordPlace::Other)
+        }
+        _ => return None,
+    };
+    Some(Found::Is(expect))
+}
+
+/// The words after which `CREATE …` names something new.
+fn names_a_new(prev_word: Option<&str>) -> bool {
+    matches!(
+        prev_word,
+        Some(
+            "TABLE"
+                | "VIEW"
+                | "INDEX"
+                | "EXISTS"
+                | "TRIGGER"
+                | "SCHEMA"
+                | "SEQUENCE"
+                | "TYPE"
+                | "FUNCTION"
+                | "PROCEDURE"
+                | "DATABASE"
+        )
+    )
 }

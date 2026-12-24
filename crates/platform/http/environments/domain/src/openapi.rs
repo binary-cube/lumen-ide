@@ -173,48 +173,11 @@ fn operation(
         body = Some(form.join("&"));
         content_type = Some("application/x-www-form-urlencoded".to_owned());
     }
-    if let Some(request_body) = op.get("requestBody") {
-        let request_body = resolve(spec, request_body);
-        if let Some(content) = request_body.get("content").and_then(Value::as_object) {
-            let pick =
-                ["application/json", "application/x-www-form-urlencoded", "multipart/form-data"]
-                    .iter()
-                    .find_map(|t| content.get(*t).map(|c| ((*t).to_owned(), c)))
-                    .or_else(|| content.iter().next().map(|(t, c)| (t.clone(), c)));
-            if let Some((kind, media)) = pick {
-                let example = media.get("example").cloned().or_else(|| {
-                    media
-                        .get("examples")
-                        .and_then(Value::as_object)
-                        .and_then(|e| e.values().next())
-                        .and_then(|e| resolve(spec, e).get("value").cloned())
-                });
-                let value = example.unwrap_or_else(|| {
-                    sample((spec, media.get("schema")), (0, &mut Sampling::default()))
-                });
-                body = Some(if kind.contains("x-www-form-urlencoded") {
-                    value
-                        .as_object()
-                        .map(|o| {
-                            o.keys()
-                                .map(|k| format!("{}={{{{{}}}}}", literal(k), variable(k)))
-                                .collect::<Vec<_>>()
-                                .join("&")
-                        })
-                        .unwrap_or_default()
-                } else if kind.contains("json") {
-                    inert(&serde_json::to_string_pretty(&value).unwrap_or_default())
-                } else {
-                    notes.push(format!("its {kind} body is to be written"));
-                    String::new()
-                });
-                content_type = Some(if kind.starts_with("multipart") {
-                    "multipart/form-data; boundary=WebAppBoundary".to_owned()
-                } else {
-                    literal(&kind)
-                });
-            }
-        }
+    if let Some(request_body) = op.get("requestBody")
+        && let Some((text, kind)) = request_body_of(spec, request_body, &mut notes)
+    {
+        body = Some(text);
+        content_type = Some(kind);
     }
     if let Some(kind) = content_type {
         headers.push(("Content-Type".to_owned(), kind));
@@ -229,6 +192,54 @@ fn operation(
         body: body.filter(|b| !b.is_empty()),
         notes,
     }
+}
+
+/// An OpenAPI 3 request body's text (resolved): its first known media type's example, else
+/// one made from its schema — a form's fields as variables, JSON pretty (inert), another kind
+/// to be written (said in `notes`); and its content type.
+fn request_body_of(
+    spec: &Value,
+    request_body: &Value,
+    notes: &mut Vec<String>,
+) -> Option<(String, String)> {
+    let request_body = resolve(spec, request_body);
+    let content = request_body.get("content").and_then(Value::as_object)?;
+    let (kind, media) =
+        ["application/json", "application/x-www-form-urlencoded", "multipart/form-data"]
+            .iter()
+            .find_map(|t| content.get(*t).map(|c| ((*t).to_owned(), c)))
+            .or_else(|| content.iter().next().map(|(t, c)| (t.clone(), c)))?;
+    let example = media.get("example").cloned().or_else(|| {
+        media
+            .get("examples")
+            .and_then(Value::as_object)
+            .and_then(|e| e.values().next())
+            .and_then(|e| resolve(spec, e).get("value").cloned())
+    });
+    let value = example
+        .unwrap_or_else(|| sample((spec, media.get("schema")), (0, &mut Sampling::default())));
+    let text = if kind.contains("x-www-form-urlencoded") {
+        value
+            .as_object()
+            .map(|o| {
+                o.keys()
+                    .map(|k| format!("{}={{{{{}}}}}", literal(k), variable(k)))
+                    .collect::<Vec<_>>()
+                    .join("&")
+            })
+            .unwrap_or_default()
+    } else if kind.contains("json") {
+        inert(&serde_json::to_string_pretty(&value).unwrap_or_default())
+    } else {
+        notes.push(format!("its {kind} body is to be written"));
+        String::new()
+    };
+    let content_type = if kind.starts_with("multipart") {
+        "multipart/form-data; boundary=WebAppBoundary".to_owned()
+    } else {
+        literal(&kind)
+    };
+    Some((text, content_type))
 }
 
 /// The headers its (first) security scheme asks for, its variables put in the environment.

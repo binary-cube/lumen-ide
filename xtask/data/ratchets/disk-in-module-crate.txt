@@ -1,0 +1,5 @@
+# disk-in-module-crate: the files doing it before plan 123, by count. The list only shrinks.
+modules/ai/agents/claude/src/files.rs 1
+modules/editing/refactoring/src/views/move_view.rs 1
+modules/project/tree/src/views/panel/mod.rs 1
+modules/terminal/panel/src/views/view/selection.rs 1

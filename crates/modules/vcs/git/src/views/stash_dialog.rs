@@ -11,6 +11,8 @@
 use std::path::Path;
 use std::sync::Arc;
 use ui_components::ds::Pen;
+use ui_components::ds::space;
+use ui_components::ds::type_scale;
 
 use crate::application::write::{GitWrite, Phase, WriteMessage};
 use i18n::{t, tr};
@@ -274,19 +276,18 @@ impl StashDialog {
         (x, y, width): (f32, f32, f32),
         (hit, on, label): (Hit, bool, &str),
     ) -> Rect {
-        let Pen { layer, text, icons, ds } = pen.lend();
+        let ds = pen.ds;
         let px = |v: f32| ds.px(v);
         let row = Rect::new((x, y), (width, px(28.0)));
         let enabled = self.can_tick(hit);
         let state = if on { ds::Check::On } else { ds::Check::Off };
         let mid = row.min_y() + row.size.height / 2.0;
-        let r =
-            ds::checkbox(&mut Pen { layer, text, icons, ds }, (row.min_x(), mid), (state, enabled));
-        let font = ds.ui_font(-0.5);
-        let shaped = text.shape_line(label, &font);
+        let r = ds::checkbox(pen, (row.min_x(), mid), (state, enabled));
+        let font = ds.ui_font(type_scale::FIELD);
+        let shaped = pen.text.shape_line(label, &font);
         let color = if enabled { ds.palette.text } else { ds.palette.text_muted };
         let baseline = ds::optical_baseline(row.min_y(), row.size.height, &font);
-        draw_text(layer, (&shaped, (r.max_x() + px(8.0), baseline), color));
+        draw_text(pen.layer, (&shaped, (r.max_x() + px(space::SM), baseline), color));
         self.hits.push((row, hit));
         row
     }

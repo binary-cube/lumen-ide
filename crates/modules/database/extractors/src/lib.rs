@@ -114,8 +114,8 @@ pub fn open_directory(host: &mut dyn WorkbenchHost) -> bool {
     let dir = templates::own_dir(&root);
     let project = host.project_id();
     host.spawn(Box::new(move || {
-        let made = (!dir.exists()).then(|| examples::write(&dir).map(|w| w.len()));
-        let first = templates::read_dir(&dir, templates::Origin::Project)
+        let made = (!OUTSIDE.exists(&dir)).then(|| examples::write(&dir).map(|w| w.len()));
+        let first = templates::in_folder(&dir, templates::Origin::Project)
             .into_iter()
             .find_map(|t| extractors::Extractor::origin(&t).map(std::path::Path::to_path_buf));
         Box::new(move |host: &mut dyn WorkbenchHost| {
@@ -300,3 +300,6 @@ mod memory;
 
 // Its texts: `locales/{ro,en}.toml`.
 i18n::module_texts!();
+
+/// What the module asks of the world outside it: the local system (the one place it's chosen).
+pub(crate) const OUTSIDE: &dyn data_extractors_domain::Outside = &data_extractors_infra::Local;

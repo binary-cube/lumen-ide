@@ -2,6 +2,7 @@
 
 use super::*;
 use ui_components::ds::Pen;
+use ui_components::ds::type_scale;
 
 impl PreviewView {
     /// Draws the view (its [`Viewer::paint`]).
@@ -22,7 +23,7 @@ impl PreviewView {
         );
         let url = self.data.as_ref().map_or("", |d| d.url.as_str());
         let room = (self.browser.min_x() - bar.min_x() - px(28.0)).max(0.0);
-        let font = ds.ui_font(0.0);
+        let font = ds.ui_font(type_scale::BODY);
         let shown = ds::ellipsize(text, (url, &font), room);
         let shaped = text.shape_line(&shown, &font);
         ui_kit::draw_text(

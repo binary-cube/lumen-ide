@@ -10,6 +10,7 @@
 //! is which and what a click does.
 
 use crate::ds::Pen;
+use crate::ds::type_scale;
 use kernel::{Rect, Rgba};
 use render_api::{Layer, Quad};
 use text_layout::TextSystem;
@@ -125,7 +126,7 @@ pub struct PillTabRects {
 
 /// The tabs' label font.
 pub fn font(ctx: &Ctx<'_>) -> text_layout::Font {
-    ctx.ui_font(-0.5)
+    ctx.ui_font(type_scale::FIELD)
 }
 
 /// The pill of a tab `width` wide from `x`, centered on `mid` (a slot kept empty while its
@@ -149,52 +150,48 @@ fn tab_node(label: &str, on: bool, bounds: Rect) -> ui_kit::access::Described {
 
 /// Draws `tab` from `x`, centered on `mid`.
 pub fn pill_tab(pen: &mut Pen<'_, '_>, (x, mid): (f32, f32), tab: &PillTab<'_>) -> PillTabRects {
-    let Pen { layer, text, icons, ds: ctx } = pen.lend();
+    let ctx = pen.ds;
     if !ui_kit::access::recording() {
-        return paint_pill_tab(&mut Pen { layer, text, icons, ds: ctx }, (x, mid), tab);
+        return paint_pill_tab(pen, (x, mid), tab);
     }
-    let bounds = tab_pill((text, ctx), (x, mid), tab);
+    let bounds = tab_pill((pen.text, ctx), (x, mid), tab);
     ui_kit::access::group(
         || tab_node(tab.label, tab.on, bounds),
-        || paint_pill_tab(&mut Pen { layer, text, icons, ds: ctx }, (x, mid), tab),
+        || paint_pill_tab(pen, (x, mid), tab),
     )
 }
 
 fn paint_pill_tab(pen: &mut Pen<'_, '_>, (x, mid): (f32, f32), tab: &PillTab<'_>) -> PillTabRects {
-    let Pen { layer, text, icons, ds: ctx } = pen.lend();
+    let (icons, ctx) = (pen.icons, pen.ds);
     let px = |v: f32| ctx.px(v);
     let p = ctx.palette;
     let font = font(ctx);
-    let shaped = text.shape_line(tab.label, &font);
-    let pill = tab_pill((text, ctx), (x, mid), tab);
+    let shaped = pen.text.shape_line(tab.label, &font);
+    let pill = tab_pill((pen.text, ctx), (x, mid), tab);
     let (fill, color) = tab.colors(p);
-    layer.quad(Quad::filled(pill, ctx.fade(fill)).rounded(px(ds::radius::MD)));
+    pen.layer.quad(Quad::filled(pill, ctx.fade(fill)).rounded(px(ds::radius::MD)));
     let mut tx = x + px(TAB_PAD);
     if let Some(id) = tab.icon.and_then(|name| icons.id(name)) {
         let side = px(ICON);
         let at = Rect::new((tx.round(), (mid - side / 2.0).round()), (side, side));
-        draw_icon((layer, icons), (id, at, ctx.fade(color)));
+        draw_icon((pen.layer, icons), (id, at, ctx.fade(color)));
         tx += side + px(ICON_GAP);
     } else if tab.icon.is_some() {
         tx += px(ICON) + px(ICON_GAP);
     }
     let base = ds::optical_baseline(pill.min_y(), pill.size.height, &font);
-    draw_text(layer, (&shaped, (tx, base), ctx.fade(color)));
+    draw_text(pen.layer, (&shaped, (tx, base), ctx.fade(color)));
     let close = px(SLOT);
     let slot =
         Rect::new((pill.max_x() - close - px(SLOT_INSET), mid - close / 2.0), (close, close));
     let ghost = ds::ButtonSpec::new(ds::ButtonKind::Ghost).rest_tone(ds::Tone::Neutral);
     let close = match tab.slot {
         TabSlot::Pin => {
-            ds::button(&mut Pen { layer, text, icons, ds: ctx }, slot, ghost.icon("pin"));
+            ds::button(pen, slot, ghost.icon("pin"));
             None
         }
         TabSlot::Close { shown: true, lit } => {
-            ds::button(
-                &mut Pen { layer, text, icons, ds: ctx },
-                slot,
-                ghost.icon("x").round().hovered(lit),
-            );
+            ds::button(pen, slot, ghost.icon("x").round().hovered(lit));
             Some(slot)
         }
         TabSlot::Close { shown: false, .. } | TabSlot::None => None,
@@ -205,7 +202,7 @@ fn paint_pill_tab(pen: &mut Pen<'_, '_>, (x, mid): (f32, f32), tab: &PillTab<'_>
 /// The strip's border: a line along its bottom edge at `y`, from `x0` to `x1`, in the
 /// cards' border color.
 pub fn strip_border((layer, ctx): (&mut Layer, &Ctx<'_>), (x0, x1): (f32, f32), y: f32) {
-    ds::divider_card((layer, ctx), (x0, x1), y);
+    ds::Divider::across((x0, x1), y).card().paint((layer, ctx));
 }
 
 /// An underlined tab's label room on each side by default, and its line's thickness
@@ -252,21 +249,21 @@ pub fn underline_tab(
     (font, tab): (&text_layout::Font, &UnderlineTab<'_>),
     (x, top, height): (f32, f32, f32),
 ) -> Rect {
-    let Pen { layer, text, ds: ctx, .. } = pen.lend();
+    let ctx = pen.ds;
     let p = ctx.palette;
     let pad = ctx.px(tab.pad);
-    let shaped = text.shape_line(tab.label, font);
+    let shaped = pen.text.shape_line(tab.label, font);
     let r = Rect::new((x, top), (shaped.width + 2.0 * pad, height));
     let base = ds::optical_baseline(top, height, font);
     let color = if tab.on { p.text } else { p.text_muted };
     ui_kit::access::group(
         || tab_node(tab.label, tab.on, r),
-        || draw_text(layer, (&shaped, (x + pad, base), ctx.fade(color))),
+        || draw_text(pen.layer, (&shaped, (x + pad, base), ctx.fade(color))),
     );
     if tab.on {
         let line = ctx.px(UNDERLINE);
         let under = Rect::new((r.min_x(), r.max_y() - line), (r.size.width, line));
-        layer.quad(Quad::filled(under, ctx.fade(p.accent)));
+        pen.layer.quad(Quad::filled(under, ctx.fade(p.accent)));
     }
     r
 }

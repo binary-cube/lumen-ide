@@ -46,6 +46,8 @@ impl Module for BashModule {
 
 pub fn descriptor() -> LanguageDescriptor {
     LanguageDescriptor::new("bash", "Bash")
+        // A code block's short names (```sh, ```console).
+        .aliases(&["sh", "shell", "zsh", "console"])
         .extensions(&["sh", "bash", "zsh", "ksh", "command"])
         .file_names(&[
             ".bashrc",

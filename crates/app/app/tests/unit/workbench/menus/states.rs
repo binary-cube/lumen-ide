@@ -274,7 +274,7 @@ fn a_views_tab_gets_its_domains_own_actions() {
     let tab_of = |wb: &mut Workbench, viewer: Box<dyn ui_workbench::Viewer>| {
         let mut doc = document::Document::new("");
         doc.mark_saved(dir.join("about.view-sample"));
-        let fonts = (wb.code_font.clone(), None);
+        let fonts = (wb.look.code_font.clone(), None);
         let mut tab = super::super::Tab::new((doc, languages::LanguageId::PLAIN_TEXT), fonts);
         let kind = ("sample", ui_workbench::ViewerKind::Replace);
         tab.viewer =

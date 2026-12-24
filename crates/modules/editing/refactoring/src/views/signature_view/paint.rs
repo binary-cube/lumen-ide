@@ -2,6 +2,8 @@
 
 use super::*;
 use ui_components::ds::ScenePen;
+use ui_components::ds::space;
+use ui_components::ds::type_scale;
 
 impl SignatureView {
     /// Draws the view (its [`Viewer::paint`]).
@@ -25,8 +27,13 @@ impl SignatureView {
         let width = px(920.0).min(b.size.width - px(48.0));
         let x0 = (b.min_x() + (b.size.width - width) / 2.0).round();
         let mut y = y0;
-        let page =
-            Page { x0, width, small: ds.ui_font(-1.0), code: ds.code_font(0.0), icons: ctx.icons };
+        let page = Page {
+            x0,
+            width,
+            small: ds.ui_font(type_scale::SECONDARY),
+            code: ds.code_font(0.0),
+            icons: ctx.icons,
+        };
         self.paint_header(Pen { layer, text: ctx.text, icons: ctx.icons, ds: &ds }, &page, y);
         y += px(48.0);
         self.paint_signature(Pen { layer, text: ctx.text, icons: ctx.icons, ds: &ds }, &page, y);
@@ -55,7 +62,7 @@ impl SignatureView {
             (foot, radius::CARD),
             hints,
         );
-        let bottom = foot.min_y() - px(8.0);
+        let bottom = foot.min_y() - px(space::SM);
         let area = self.page.list_area((x0, width), (y, bottom), px(MIN_LIST));
         self.page.paint_bar(ctx.scene, p, ctx.scale);
         let Some(plan) = self.shown.model().plan.get() else { return };

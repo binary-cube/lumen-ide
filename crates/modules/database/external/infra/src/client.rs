@@ -248,6 +248,29 @@ impl Connection {
         }
     }
 
+    /// Request `id` sent, what comes for it awaited on the stream returned (the rows the
+    /// driver sends for it, then its answer). Ended meanwhile, or its input closed: refused.
+    fn sent<P: Serialize>(
+        &self,
+        id: u64,
+        (method, params): (&str, &P),
+    ) -> Result<mpsc::Receiver<Message>, DbError> {
+        // a stream: the rows the driver sends for this request, then its answer.
+        let (tx, rx) = mpsc::channel();
+        self.shared.pending.locked().insert(id, tx);
+        // Ended meanwhile (its waiting ones dropped before this one was added).
+        if self.ended() {
+            self.shared.pending.locked().remove(&id);
+            return Err(self.stopped());
+        }
+        if let Err(why) = self.write(wire::request(Some(id), method, params)) {
+            self.shared.pending.locked().remove(&id);
+            self.shared.end(format!("its input closed ({why})"));
+            return Err(self.stopped());
+        }
+        Ok(rx)
+    }
+
     /// As [`Self::call`], each `$/rows` chunk sent before the answer given to `rows` in
     /// order (`timeout` counted from the last of them). `rows` saying stop: the driver is
     /// told to cancel and the chunks after it dropped; its answer comes with `true`, and its
@@ -262,19 +285,7 @@ impl Connection {
             return Err(self.stopped());
         }
         let id = self.next.fetch_add(1, Ordering::Relaxed);
-        // a stream: the rows the driver sends for this request, then its answer.
-        let (tx, rx) = mpsc::channel();
-        self.shared.pending.locked().insert(id, tx);
-        // Ended meanwhile (its waiting ones dropped before this one was added).
-        if self.ended() {
-            self.shared.pending.locked().remove(&id);
-            return Err(self.stopped());
-        }
-        if let Err(why) = self.write(wire::request(Some(id), method, params)) {
-            self.shared.pending.locked().remove(&id);
-            self.shared.end(format!("its input closed ({why})"));
-            return Err(self.stopped());
-        }
+        let rx = self.sent(id, (method, params))?;
         let mut heard = Instant::now();
         let mut cancelled: Option<Instant> = None;
         // The rows' consumer had enough: the driver was told to cancel.

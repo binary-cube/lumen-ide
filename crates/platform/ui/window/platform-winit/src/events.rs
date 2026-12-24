@@ -70,19 +70,7 @@ impl ApplicationHandler<UserEvent> for Handler {
             UserEvent::PathsOpened(paths) => self.app.paths_opened(paths),
             // Commands from the native menu: the active window.
             // The sign's row bringing the app to the front: its last window, unminimized.
-            UserEvent::Command(id) if id == platform_api::SHOW_APP => {
-                if let Some(w) = self.windows.iter().find(|w| Some(w.window.id()) == self.focused) {
-                    w.window.set_minimized(false);
-                    w.window.focus_window();
-                } else if let Some(w) = self.windows.last() {
-                    w.window.set_minimized(false);
-                    w.window.focus_window();
-                }
-                #[cfg(target_os = "macos")]
-                if let Some(mtm) = objc2::MainThreadMarker::new() {
-                    objc2_app_kit::NSApplication::sharedApplication(mtm).activate();
-                }
-            }
+            UserEvent::Command(id) if id == platform_api::SHOW_APP => self.show_app(),
             UserEvent::Command(id) => {
                 if let Some(focused) =
                     self.focused.or_else(|| self.windows.first().map(|w| w.window.id()))
@@ -111,25 +99,8 @@ impl ApplicationHandler<UserEvent> for Handler {
                 self.options.menus = menus;
                 self.install_menu();
             }
-            UserEvent::SetMenuStates(disabled) => {
-                #[cfg(target_os = "macos")]
-                {
-                    if let Some(menu) = &self.native_menu {
-                        menu.set_disabled(&disabled);
-                    }
-                    self.menu_disabled = disabled;
-                }
-                #[cfg(not(target_os = "macos"))]
-                let _ = disabled;
-            }
-            UserEvent::InputSourceChanged => {
-                if let Some(state) = self.focused.and_then(|id| self.state(id)) {
-                    let told = ime_caret::lock(&state.ime).source_changed();
-                    if let Some(area) = told {
-                        ime_caret::tell(&state.window, area);
-                    }
-                }
-            }
+            UserEvent::SetMenuStates(disabled) => self.set_menu_states(disabled),
+            UserEvent::InputSourceChanged => self.input_source_changed(),
             UserEvent::MenuOpening => {
                 if let Some(focused) = self.focused {
                     self.dispatch(event_loop, focused, PlatformEvent::MenuOpening);
@@ -161,26 +132,7 @@ impl ApplicationHandler<UserEvent> for Handler {
             // A timed redraw was requested: `about_to_wait` sets the deadline.
             UserEvent::Timer => {}
             UserEvent::Access(accesskit_winit::Event { window_id, window_event }) => {
-                use accesskit_winit::WindowEvent as Asked;
-                match window_event {
-                    // A screen reader came: a frame makes the tree.
-                    Asked::InitialTreeRequested => {
-                        if let Some(state) = self.state(window_id) {
-                            state.access.asks.asked();
-                            state.window.request_redraw();
-                        }
-                    }
-                    Asked::ActionRequested(asked) => {
-                        if let Some(request) = access_bridge::request(&asked) {
-                            self.dispatch(event_loop, window_id, PlatformEvent::Access(request));
-                        }
-                    }
-                    Asked::AccessibilityDeactivated => {
-                        if let Some(state) = self.state(window_id) {
-                            state.access.asks.left();
-                        }
-                    }
-                }
+                self.access_asked(event_loop, window_id, window_event);
             }
             UserEvent::AccessTree(id, ask, update) => {
                 if let Some(state) = self.state(id)
@@ -189,17 +141,7 @@ impl ApplicationHandler<UserEvent> for Handler {
                     state.access.adapter.update_if_active(|| update);
                 }
             }
-            UserEvent::ResetModifiers(id) => {
-                let Some(state) = self.state(id) else { return };
-                if state.modifiers != Modifiers::default() {
-                    state.modifiers = Modifiers::default();
-                    self.dispatch(
-                        event_loop,
-                        id,
-                        PlatformEvent::ModifiersChanged(Modifiers::default()),
-                    );
-                }
-            }
+            UserEvent::ResetModifiers(id) => self.reset_modifiers(event_loop, id),
         }
     }
 
@@ -233,13 +175,10 @@ impl ApplicationHandler<UserEvent> for Handler {
                 PlatformEvent::SystemAppearanceChanged(appearance(theme))
             }
             WindowEvent::ModifiersChanged(m) => {
-                let changed = modifiers(m.state());
-                let Some(state) = self.state(id) else { return };
-                if changed == state.modifiers {
+                let Some(changed) = self.modifiers_changed(id, modifiers(m.state())) else {
                     return;
-                }
-                state.modifiers = changed;
-                PlatformEvent::ModifiersChanged(changed)
+                };
+                changed
             }
             WindowEvent::KeyboardInput { event, .. } => PlatformEvent::Key(KeyEvent {
                 key: key(&event.logical_key),
@@ -251,23 +190,8 @@ impl ApplicationHandler<UserEvent> for Handler {
                 physical: physical(event.physical_key),
             }),
             WindowEvent::Ime(ime) => {
-                // A composition starting tells the system the caret's place (its candidates
-                // shown there), one ending stops following it.
-                let composing =
-                    matches!(&ime, winit::event::Ime::Preedit(text, _) if !text.is_empty());
-                if let Some(state) = self.state(id) {
-                    let told = ime_caret::lock(&state.ime).composing(composing);
-                    if let Some(area) = told {
-                        ime_caret::tell(&state.window, area);
-                    }
-                }
-                match ime {
-                    winit::event::Ime::Preedit(text, cursor) => {
-                        PlatformEvent::Ime(ImeEvent::Preedit { text, cursor })
-                    }
-                    winit::event::Ime::Commit(text) => PlatformEvent::Ime(ImeEvent::Commit(text)),
-                    winit::event::Ime::Enabled | winit::event::Ime::Disabled => return,
-                }
+                let Some(ime) = self.ime(id, ime) else { return };
+                ime
             }
             WindowEvent::PinchGesture { delta, .. } => PlatformEvent::Pinch(delta as f32),
             WindowEvent::MouseWheel { delta, .. } => PlatformEvent::Scroll(match delta {
@@ -287,40 +211,14 @@ impl ApplicationHandler<UserEvent> for Handler {
             }
             WindowEvent::CursorLeft { .. } => PlatformEvent::CursorLeft,
             WindowEvent::MouseInput { state, button, .. } => {
-                #[cfg(target_os = "macos")]
-                titlebar::end_drag(self.windows.iter().map(|w| &w.window));
-                let button = match button {
-                    winit::event::MouseButton::Left => MouseButton::Left,
-                    winit::event::MouseButton::Right => MouseButton::Right,
-                    winit::event::MouseButton::Middle => MouseButton::Middle,
-                    _ => return,
-                };
-                let (cursor, modifiers) =
-                    self.state(id).map(|s| (s.cursor, s.modifiers)).unwrap_or_default();
-                match state {
-                    ElementState::Pressed => {
-                        PlatformEvent::MouseDown { button, position: cursor, modifiers }
-                    }
-                    ElementState::Released => PlatformEvent::MouseUp { button, position: cursor },
-                }
+                let Some(pressed) = self.mouse_input(id, (state, button)) else { return };
+                pressed
             }
-            WindowEvent::HoveredFile(path) => {
-                if let Some(state) = self.state(id) {
-                    state.drag.hovered(path);
-                }
-                return;
-            }
-            WindowEvent::DroppedFile(path) => {
-                if let Some(state) = self.state(id) {
-                    state.drag.dropped(path);
-                }
-                return;
-            }
-            WindowEvent::HoveredFileCancelled => {
-                if !self.state(id).is_some_and(|state| state.drag.cancelled()) {
-                    return;
-                }
-                PlatformEvent::FilesHoverCancelled
+            WindowEvent::HoveredFile(_)
+            | WindowEvent::DroppedFile(_)
+            | WindowEvent::HoveredFileCancelled => {
+                let Some(dragged) = self.file_dragged(id, event) else { return };
+                dragged
             }
             _ => return,
         };
@@ -450,4 +348,150 @@ fn physical(key: keyboard::PhysicalKey) -> Option<char> {
         K::Backquote => '`',
         _ => return None,
     })
+}
+
+impl Handler {
+    /// The sign's row bringing the app to the front: its last window, unminimized.
+    fn show_app(&self) {
+        if let Some(w) = self.windows.iter().find(|w| Some(w.window.id()) == self.focused) {
+            w.window.set_minimized(false);
+            w.window.focus_window();
+        } else if let Some(w) = self.windows.last() {
+            w.window.set_minimized(false);
+            w.window.focus_window();
+        }
+        #[cfg(target_os = "macos")]
+        if let Some(mtm) = objc2::MainThreadMarker::new() {
+            objc2_app_kit::NSApplication::sharedApplication(mtm).activate();
+        }
+    }
+
+    /// The native menu's rows turned off (macOS: the others have no native menu).
+    fn set_menu_states(&mut self, disabled: Vec<String>) {
+        #[cfg(target_os = "macos")]
+        {
+            if let Some(menu) = &self.native_menu {
+                menu.set_disabled(&disabled);
+            }
+            self.menu_disabled = disabled;
+        }
+        #[cfg(not(target_os = "macos"))]
+        let _ = disabled;
+    }
+
+    /// The keyboard's input source changed: the focused window's caret told again.
+    fn input_source_changed(&mut self) {
+        if let Some(state) = self.focused.and_then(|id| self.state(id)) {
+            let told = ime_caret::lock(&state.ime).source_changed();
+            if let Some(area) = told {
+                ime_caret::tell(&state.window, area);
+            }
+        }
+    }
+
+    /// What the system's accessibility asks of a window.
+    fn access_asked(
+        &mut self,
+        event_loop: &ActiveEventLoop,
+        window_id: WindowId,
+        window_event: accesskit_winit::WindowEvent,
+    ) {
+        use accesskit_winit::WindowEvent as Asked;
+        match window_event {
+            // A screen reader came: a frame makes the tree.
+            Asked::InitialTreeRequested => {
+                if let Some(state) = self.state(window_id) {
+                    state.access.asks.asked();
+                    state.window.request_redraw();
+                }
+            }
+            Asked::ActionRequested(asked) => {
+                if let Some(request) = access_bridge::request(&asked) {
+                    self.dispatch(event_loop, window_id, PlatformEvent::Access(request));
+                }
+            }
+            Asked::AccessibilityDeactivated => {
+                if let Some(state) = self.state(window_id) {
+                    state.access.asks.left();
+                }
+            }
+        }
+    }
+
+    /// The modifiers held let go (a window missed their release): told once.
+    fn reset_modifiers(&mut self, event_loop: &ActiveEventLoop, id: WindowId) {
+        let Some(state) = self.state(id) else { return };
+        if state.modifiers != Modifiers::default() {
+            state.modifiers = Modifiers::default();
+            self.dispatch(event_loop, id, PlatformEvent::ModifiersChanged(Modifiers::default()));
+        }
+    }
+
+    /// A composition's event: starting tells the system the caret's place (its candidates
+    /// shown there), ending stops following it. What the window is told (none: nothing).
+    fn ime(&mut self, id: WindowId, ime: winit::event::Ime) -> Option<PlatformEvent> {
+        let composing = matches!(&ime, winit::event::Ime::Preedit(text, _) if !text.is_empty());
+        if let Some(state) = self.state(id) {
+            let told = ime_caret::lock(&state.ime).composing(composing);
+            if let Some(area) = told {
+                ime_caret::tell(&state.window, area);
+            }
+        }
+        match ime {
+            winit::event::Ime::Preedit(text, cursor) => {
+                Some(PlatformEvent::Ime(ImeEvent::Preedit { text, cursor }))
+            }
+            winit::event::Ime::Commit(text) => Some(PlatformEvent::Ime(ImeEvent::Commit(text))),
+            winit::event::Ime::Enabled | winit::event::Ime::Disabled => None,
+        }
+    }
+
+    /// A file dragged over the window, dropped or taken away: the drag follows it, and tells
+    /// the window only that it was taken away (when it was over it).
+    fn file_dragged(&mut self, id: WindowId, event: WindowEvent) -> Option<PlatformEvent> {
+        let state = self.state(id)?;
+        match event {
+            WindowEvent::HoveredFile(path) => state.drag.hovered(path),
+            WindowEvent::DroppedFile(path) => state.drag.dropped(path),
+            WindowEvent::HoveredFileCancelled if state.drag.cancelled() => {
+                return Some(PlatformEvent::FilesHoverCancelled);
+            }
+            _ => {}
+        }
+        None
+    }
+
+    /// The modifiers held now: told when they changed.
+    fn modifiers_changed(&mut self, id: WindowId, changed: Modifiers) -> Option<PlatformEvent> {
+        let state = self.state(id)?;
+        if changed == state.modifiers {
+            return None;
+        }
+        state.modifiers = changed;
+        Some(PlatformEvent::ModifiersChanged(changed))
+    }
+
+    /// A button pressed or let go, where the cursor is (none: a button not followed).
+    fn mouse_input(
+        &mut self,
+        id: WindowId,
+        (state, button): (ElementState, winit::event::MouseButton),
+    ) -> Option<PlatformEvent> {
+        #[cfg(target_os = "macos")]
+        titlebar::end_drag(self.windows.iter().map(|w| &w.window));
+        let button = match button {
+            winit::event::MouseButton::Left => MouseButton::Left,
+            winit::event::MouseButton::Right => MouseButton::Right,
+            winit::event::MouseButton::Middle => MouseButton::Middle,
+            _ => return None,
+        };
+        let (cursor, modifiers) =
+            self.state(id).map(|s| (s.cursor, s.modifiers)).unwrap_or_default();
+        Some(match state {
+            ElementState::Pressed => {
+                PlatformEvent::MouseDown { button, position: cursor, modifiers }
+            }
+            ElementState::Released => PlatformEvent::MouseUp { button, position: cursor },
+        })
+    }
 }

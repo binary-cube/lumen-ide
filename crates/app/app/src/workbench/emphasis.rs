@@ -77,7 +77,7 @@ impl Workbench {
             emphasis.keep(render_api::Keep::new(region.rect, region.radius));
         }
         // The editor's popups: over its content, never muted.
-        let popups = [self.completion.bounds(), self.code_hover.bounds()];
+        let popups = [self.completion.popup.bounds(), self.tips.code.bounds()];
         for rect in popups.into_iter().flatten() {
             emphasis.keep(render_api::Keep::new(rect, 0.0));
         }
@@ -102,7 +102,7 @@ impl Workbench {
         for rect in strips {
             push(RegionKind::ToolStrip, rect, 0.0, false);
         }
-        let editor = matches!(self.focus, Focus::Editor | Focus::Find);
+        let editor = matches!(self.focus.owner, Focus::Editor | Focus::Find);
         if self.editors.groups.len() <= 1 {
             push(RegionKind::EditorGroup, self.card, card, editor);
         } else {
@@ -116,15 +116,20 @@ impl Workbench {
             }
         }
         for side in &self.tools.sides {
-            push(RegionKind::SidePanel, side.bounds, card, self.focus == Focus::Side(side.dock));
+            push(
+                RegionKind::SidePanel,
+                side.bounds,
+                card,
+                self.focus.owner == Focus::Side(side.dock),
+            );
         }
         if let Some(window) = self.tools.window() {
             for (g, group) in window.groups.iter().enumerate() {
-                let focused = self.focus == Focus::Panel && g == window.current;
+                let focused = self.focus.owner == Focus::Panel && g == window.current;
                 push(RegionKind::BottomGroup, group.bounds, card, focused);
             }
         }
-        push(RegionKind::StatusBar, self.status.bounds(), 0.0, false);
+        push(RegionKind::StatusBar, self.status_area.bar.bounds(), 0.0, false);
         if !self.chrome.top_bar_hides() || self.chrome.top_bar_reveal.value() > 0.0 {
             push(RegionKind::TopBar, self.chrome.top_bar.bounds(), 0.0, false);
         }

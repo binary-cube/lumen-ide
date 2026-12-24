@@ -64,22 +64,12 @@ impl Contour {
 /// (width, height).
 pub type Forest<'a> = (&'a [Vec<usize>], &'a [usize], &'a [(f32, f32)]);
 
-/// The cards of a forest laid out: `children[i]` node `i`'s children in their order,
-/// `roots` the trees in theirs, `sizes[i]` its card's (width, height). Returns each node's
-/// rectangle (diagram space, the first root's top left at the origin; a node reached from
-/// no root keeps an empty one).
-pub fn tidy((children, roots, sizes): Forest<'_>, (flow, gaps): (Flow, Gaps)) -> Vec<Rect> {
-    let n = sizes.len();
-    // Breadth (across the levels) and depth (along them) of each card.
-    let breadth = |i: usize| match flow {
-        Flow::Down => sizes[i].0,
-        Flow::Right => sizes[i].1,
-    };
-    let depth_of = |i: usize| match flow {
-        Flow::Down => sizes[i].1,
-        Flow::Right => sizes[i].0,
-    };
-    // Depth first, parents before children (iteratively: plans may be deep).
+/// The nodes depth first, parents before children (iteratively: plans may be deep), with each
+/// one's level and parent (`usize::MAX`: none, or not reached from a root).
+fn depth_first(
+    (children, roots): (&[Vec<usize>], &[usize]),
+    n: usize,
+) -> (Vec<usize>, Vec<usize>, Vec<usize>) {
     let mut order: Vec<usize> = Vec::with_capacity(n);
     let mut level = vec![usize::MAX; n];
     let mut parent = vec![usize::MAX; n];
@@ -97,45 +87,61 @@ pub fn tidy((children, roots, sizes): Forest<'_>, (flow, gaps): (Flow, Gaps)) ->
             }
         }
     }
+    (order, level, parent)
+}
+
+/// `next` placed right of `acc` as far as their contours need on every common level (`gap(l)`
+/// between them on level `l`), and the two as one: the longer keeps its vectors, the shorter's
+/// levels written into it. Also how far `next` moved.
+fn beside(mut acc: Contour, mut next: Contour, gap: impl Fn(usize) -> f32) -> (Contour, f32) {
+    let common = acc.len().min(next.len());
+    let mut shift = f32::MIN;
+    for l in 0..common {
+        shift = shift.max(acc.at(l).1 - next.at(l).0 + gap(l));
+    }
+    next.offset += shift;
+    if next.len() > acc.len() {
+        for l in 0..common {
+            let k = next.len() - 1 - l;
+            next.lo[k] = acc.at(l).0 - next.offset;
+        }
+        (next, shift)
+    } else {
+        for l in 0..common {
+            let k = acc.len() - 1 - l;
+            acc.hi[k] = next.at(l).1 - acc.offset;
+        }
+        (acc, shift)
+    }
+}
+
+/// Bottom up: each subtree's contour and its children's places relative to it (`breadths`:
+/// each card's across the levels).
+fn subtree_contours(
+    children: &[Vec<usize>],
+    (order, parent): (&[usize], &[usize]),
+    (breadths, gaps): (&[f32], Gaps),
+) -> (Vec<f32>, Vec<Option<Contour>>) {
+    let n = breadths.len();
     let parent_of = &parent;
     let kids = |i: usize| children[i].iter().copied().filter(move |&c| c < n && parent_of[c] == i);
-    // Bottom up: each subtree's contour and its children's places relative to it.
     let mut rel = vec![0.0f32; n];
     let mut contours: Vec<Option<Contour>> = (0..n).map(|_| None).collect();
     for &i in order.iter().rev() {
-        let own = breadth(i) / 2.0;
+        let own = breadths[i] / 2.0;
         let mut merged: Option<Contour> = None;
         let mut places: Vec<(usize, f32)> = Vec::new();
         for c in kids(i) {
-            let Some(mut next) = contours[c].take() else { continue };
-            let Some(mut acc) = merged.take() else {
+            let Some(next) = contours[c].take() else { continue };
+            let Some(acc) = merged.take() else {
                 places.push((c, 0.0));
                 merged = Some(next);
                 continue;
             };
-            // How far right of what's placed it must go: on every common level.
-            let common = acc.len().min(next.len());
-            let mut shift = f32::MIN;
-            for l in 0..common {
-                let gap = if l == 0 { gaps.sibling } else { gaps.subtree };
-                shift = shift.max(acc.at(l).1 - next.at(l).0 + gap);
-            }
+            let gap = |l: usize| if l == 0 { gaps.sibling } else { gaps.subtree };
+            let (both, shift) = beside(acc, next, gap);
             places.push((c, shift));
-            next.offset += shift;
-            // The longer one keeps its vectors; the shorter's levels are written into it.
-            if next.len() > acc.len() {
-                for l in 0..common {
-                    let i_next = next.len() - 1 - l;
-                    next.lo[i_next] = acc.at(l).0 - next.offset;
-                }
-                merged = Some(next);
-            } else {
-                for l in 0..common {
-                    let i_acc = acc.len() - 1 - l;
-                    acc.hi[i_acc] = next.at(l).1 - acc.offset;
-                }
-                merged = Some(acc);
-            }
+            merged = Some(both);
         }
         let mut contour = match merged {
             Some(mut m) => {
@@ -154,37 +160,41 @@ pub fn tidy((children, roots, sizes): Forest<'_>, (flow, gaps): (Flow, Gaps)) ->
         contour.hi.push(own - contour.offset);
         contours[i] = Some(contour);
     }
+    (rel, contours)
+}
+
+/// The cards of a forest laid out: `children[i]` node `i`'s children in their order,
+/// `roots` the trees in theirs, `sizes[i]` its card's (width, height). Returns each node's
+/// rectangle (diagram space, the first root's top left at the origin; a node reached from
+/// no root keeps an empty one).
+pub fn tidy((children, roots, sizes): Forest<'_>, (flow, gaps): (Flow, Gaps)) -> Vec<Rect> {
+    let n = sizes.len();
+    // Breadth (across the levels) and depth (along them) of each card.
+    let breadth = |i: usize| match flow {
+        Flow::Down => sizes[i].0,
+        Flow::Right => sizes[i].1,
+    };
+    let depth_of = |i: usize| match flow {
+        Flow::Down => sizes[i].1,
+        Flow::Right => sizes[i].0,
+    };
+    let (order, level, parent) = depth_first((children, roots), n);
+    let breadths: Vec<f32> = (0..n).map(breadth).collect();
+    let (rel, mut contours) = subtree_contours(children, (&order, &parent), (&breadths, gaps));
     // The roots side by side, as their contours allow.
     let mut root_at: Vec<(usize, f32)> = Vec::new();
     let mut acc: Option<Contour> = None;
     for &r in roots.iter().filter(|&&r| r < n) {
-        let Some(mut next) = contours[r].take() else { continue };
+        let Some(next) = contours[r].take() else { continue };
         match acc.take() {
             None => {
                 root_at.push((r, 0.0));
                 acc = Some(next);
             }
-            Some(mut a) => {
-                let common = a.len().min(next.len());
-                let mut shift = f32::MIN;
-                for l in 0..common {
-                    shift = shift.max(a.at(l).1 - next.at(l).0 + gaps.subtree);
-                }
+            Some(a) => {
+                let (both, shift) = beside(a, next, |_| gaps.subtree);
                 root_at.push((r, shift));
-                next.offset += shift;
-                if next.len() > a.len() {
-                    for l in 0..common {
-                        let k = next.len() - 1 - l;
-                        next.lo[k] = a.at(l).0 - next.offset;
-                    }
-                    acc = Some(next);
-                } else {
-                    for l in 0..common {
-                        let k = a.len() - 1 - l;
-                        a.hi[k] = next.at(l).1 - a.offset;
-                    }
-                    acc = Some(a);
-                }
+                acc = Some(both);
             }
         }
     }

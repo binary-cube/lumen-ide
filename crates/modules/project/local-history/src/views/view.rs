@@ -9,6 +9,8 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 use ui_components::ds::Pen;
+use ui_components::ds::space;
+use ui_components::ds::type_scale;
 
 use history::{HistoryStore, Revision};
 
@@ -317,14 +319,13 @@ impl Viewer for HistoryView {
     }
 
     fn set_data(&mut self, data: &dyn std::any::Any) {
-        if let Some(follow) = data.downcast_ref::<FollowData>() {
-            self.follow = Some(follow.clone());
-            self.followed = None;
-            self.follow_active();
-            return;
-        }
-        let Some(data) = data.downcast_ref::<HistoryData>() else { return };
-        self.take(data.clone());
+        ui_components::Given::of(data)
+            .on(|follow: &FollowData| {
+                self.follow = Some(follow.clone());
+                self.followed = None;
+                self.follow_active();
+            })
+            .on(|data: &HistoryData| self.take(data.clone()));
     }
 
     /// Its action: `reload` (the module's command).
@@ -434,29 +435,24 @@ impl HistoryView {
         let mut y = b.min_y() + px(28.0);
 
         // The title, the file.
-        let title_font = ds.ui_font(4.0).with_weight(Font::SEMIBOLD);
+        let title_font = ds.ui_font(type_scale::DISPLAY_SM).with_weight(Font::SEMIBOLD);
         let title = ctx.text.shape_line(&t("history.title"), &title_font);
         draw_text(layer, (&title, (x0, y + title_font.size), p.text));
         if let Some(data) = &self.data {
-            let bx = x0 + title.width + px(12.0);
-            ds::badge(
+            let bx = x0 + title.width + px(space::MD);
+            ds::Badge::new(&data.path).tone(Tone::Accent).paint(
                 &mut Pen { layer, text: ctx.text, icons: ctx.icons, ds: &ds },
-                ds::BadgeSpec {
-                    label: &data.path,
-                    x: bx,
-                    mid: y + px(14.0),
-                    align_right: false,
-                    tone: Tone::Accent,
-                },
+                bx,
+                y + px(14.0),
             );
         }
         y += px(48.0);
-        let small = ds.ui_font(-1.0);
+        let small = ds.ui_font(type_scale::SECONDARY);
         let summary = ctx.text.shape_line(&t("history.explain"), &small);
         draw_text(layer, (&summary, (x0, ds::optical_baseline(y, px(20.0), &small)), p.text_muted));
         y += px(34.0);
 
-        self.area = Rect::new((x0, y), (width, (b.max_y() - y - px(16.0)).max(0.0)));
+        self.area = Rect::new((x0, y), (width, (b.max_y() - y - px(space::LG)).max(0.0)));
         if self.revisions.is_empty() {
             let (title, detail) = match self.shown {
                 Some(Shown::NoFile) => (t("history.no_file"), Some(t("history.no_file_detail"))),

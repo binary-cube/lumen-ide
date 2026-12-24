@@ -58,7 +58,7 @@ impl Workbench {
 
     /// Without recording opened projects in the recent list (e.g. `--snapshot`).
     pub fn forget_projects(&mut self) {
-        self.remember_projects = false;
+        self.keeping.remember_projects = false;
     }
 
     #[cfg(any(test, feature = "snapshot"))]
@@ -103,30 +103,30 @@ impl Workbench {
     #[cfg(feature = "snapshot")]
     /// The text searched in settings (diagnostics / snapshots).
     pub fn settings_query(&mut self, query: &str) {
-        self.settings.type_text(query);
+        self.settings_ui.view.type_text(query);
     }
 
     /// The model a module finds texts by meaning with (semantic search's, if on and
     /// loaded), for searching in the settings; asked again at each opening.
     pub fn take_settings_embedder(&mut self) {
         let embedder = self.support.embeddings.iter().find_map(|e| e.embedder());
-        self.settings.set_embedder(embedder);
+        self.settings_ui.view.set_embedder(embedder);
         // Its search's vectors made in the background wake the window when they're here.
-        self.settings.set_waker(self.waker.as_ref().map(|w| Arc::clone(&w.0)));
+        self.settings_ui.view.set_waker(self.from_app.waker.as_ref().map(|w| Arc::clone(&w.0)));
     }
 
     pub fn open_settings(&mut self, model: SettingsModel) {
         self.take_settings_embedder();
         self.set_settings_model(model);
-        self.settings.open();
+        self.settings_ui.view.open();
     }
 
     /// The state shown in settings (after a change made by the app), with this window's
     /// modules and its project's frameworks.
     pub fn set_settings_model(&mut self, mut model: SettingsModel) {
         self.fill_modules(&mut model);
-        self.settings.set_sections(&model);
-        self.settings_model = model;
+        self.settings_ui.view.set_sections(&model);
+        self.settings_ui.model = model;
     }
 
     /// The UI language changed: the computed texts (error messages) are redone.
@@ -137,9 +137,9 @@ impl Workbench {
     }
 
     pub fn close_settings(&mut self) {
-        self.settings.close();
+        self.settings_ui.view.close();
         // The other icon styles were only drawn for the previews.
-        self.icons.release_unused();
+        self.look.icons.release_unused();
     }
 
     // ─── Bottom window tabs ───
@@ -169,7 +169,7 @@ impl Workbench {
             check: None,
             list: Vec::new(),
         });
-        self.dialogs.tool_rename = Some(i);
+        self.over_editor.dialogs.tool_rename = Some(i);
     }
 
     /// Tab `i`'s view can be renamed (a session's terminal).
@@ -198,7 +198,7 @@ impl Workbench {
             check: None,
             list: Vec::new(),
         });
-        self.dialogs.view_rename = Some(id);
+        self.over_editor.dialogs.view_rename = Some(id);
     }
 
     /// An action of a bottom window tab's menu. `true` if something changed.
@@ -236,22 +236,22 @@ impl Workbench {
 
     /// Opens a dialog; the answer (the button id) comes through [`Self::take_dialog_answer`].
     pub fn open_dialog(&mut self, spec: ui_workbench::DialogSpec) {
-        self.completion.close();
-        self.tooltips.hide();
-        self.dialogs.dialog.open(spec);
+        self.completion.popup.close();
+        self.tips.tooltips.hide();
+        self.over_editor.dialogs.dialog.open(spec);
     }
 
     pub fn dialog_open(&self) -> bool {
-        self.dialogs.dialog.is_open()
+        self.over_editor.dialogs.dialog.is_open()
     }
 
     /// The answered dialog's checkbox was checked.
     pub fn take_dialog_checked(&mut self) -> bool {
-        std::mem::take(&mut self.dialogs.checked)
+        std::mem::take(&mut self.over_editor.dialogs.checked)
     }
 
     pub fn take_dialog_value(&mut self) -> Option<String> {
-        self.dialogs.value.take()
+        self.over_editor.dialogs.value.take()
     }
 
     pub fn can_reopen(&self) -> bool {
@@ -264,32 +264,32 @@ impl Workbench {
     }
 
     pub fn take_dialog_answer(&mut self) -> Option<&'static str> {
-        self.dialogs.answer.take()
+        self.over_editor.dialogs.answer.take()
     }
 
     pub(crate) fn answer_dialog(&mut self, answer: Option<&'static str>) -> bool {
         let Some(answer) = answer else { return false };
-        self.dialogs.answered();
+        self.over_editor.dialogs.answered();
         // The projects list's question (a group's name) stays here.
         if let Some(ask) = self.home.recent_ask.take() {
             self.answer_recent(ask, answer);
             return true;
         }
         // A module's question (`confirm`): its "yes" runs here.
-        if let Some(Confirming(then)) = self.dialogs.confirming.take() {
+        if let Some(Confirming(then)) = self.over_editor.dialogs.confirming.take() {
             if answer == "yes" {
                 then(self);
                 // Asked from the settings (a module's button): they show what it did.
-                if self.settings.is_open() {
-                    self.settings_model.blocks = self.settings_blocks();
+                if self.settings_ui.view.is_open() {
+                    self.settings_ui.model.blocks = self.settings_blocks();
                 }
             }
             return true;
         }
         // Renaming a tab's view (a session's terminal): its new name, one line.
-        if let Some(id) = self.dialogs.view_rename.take() {
+        if let Some(id) = self.over_editor.dialogs.view_rename.take() {
             if answer == "rename"
-                && let Some(name) = self.dialogs.value.take()
+                && let Some(name) = self.over_editor.dialogs.value.take()
             {
                 let name: String = name.chars().filter(|c| !c.is_control()).collect();
                 let name = name.trim();
@@ -298,22 +298,22 @@ impl Workbench {
                 {
                     // What it asks then (its session renamed too) taken at the next turn.
                     if let Some(action) = v.viewer.rename(name) {
-                        self.held_view_action = Some(action);
+                        self.actions.held_view = Some(action);
                     }
                 }
             }
             return true;
         }
         // Renaming a bottom window's tab stays here (doesn't reach the app).
-        if let Some(i) = self.dialogs.tool_rename.take() {
+        if let Some(i) = self.over_editor.dialogs.tool_rename.take() {
             if answer == "rename"
-                && let Some(name) = self.dialogs.value.take()
+                && let Some(name) = self.over_editor.dialogs.value.take()
             {
                 self.tools.rename_view(i, &name);
             }
             return true;
         }
-        self.dialogs.answer = Some(answer);
+        self.over_editor.dialogs.answer = Some(answer);
         true
     }
 
@@ -341,11 +341,7 @@ impl Workbench {
     /// The tooltip of the element under the mouse: the bar buttons, the panel buttons, the
     /// tabs, the status bar and the viewer components (from modules).
     pub(super) fn tooltip_at(&self, p: Point) -> Option<ui_workbench::Tip> {
-        use ui_workbench::{TabHit, Tip, TopBarHit};
-        let with = |rect: Rect, key: &str, command: Option<command_model::CommandId>| {
-            Tip::new(rect, i18n::t(&format!("tooltip.{key}")))
-                .with_shortcut(command.and_then(crate::commands::shortcut_label))
-        };
+        use ui_workbench::Tip;
         // Nothing behind an open window (a modal, a context menu, a popover) shows a
         // tooltip: only the overlay on top may give one, of what it holds itself.
         if let Some(o) = self.active_overlay() {
@@ -390,25 +386,43 @@ impl Workbench {
         {
             return Some(tip);
         }
-        if let Some((rect, id)) =
-            self.tools.strip.hit_rect(p).or_else(|| self.tools.right_strip.hit_rect(p))
+        // The window's own parts, in turn: each says its tooltip (or that none shows there),
+        // or isn't under the mouse.
+        for answer in
+            [Self::strip_tip, Self::bottom_tip, Self::top_bar_tip, Self::tab_tip, Self::status_tip]
         {
-            // A registered tool window: its title, its toggle's shortcut.
-            if let Some(tool) = self.tool(id) {
-                let command = tool.toggle_command().map(command_model::CommandId);
-                // Its count says what it is (`Git · 3 files changed`).
-                let title = match self.tool_badge(id) {
-                    Some(badge) => format!("{} · {}", tool.title(), badge.label),
-                    None => tool.title(),
-                };
-                return Some(
-                    Tip::new(rect, title)
-                        .with_shortcut(command.and_then(crate::commands::shortcut_label)),
-                );
+            if let Some(tip) = answer(self, p) {
+                return tip;
             }
-            return Some(with(rect, id, None));
         }
-        // The bottom window's size buttons and its hide.
+        if let Some(tip) = self.toolbar_tooltip(p) {
+            return Some(tip);
+        }
+        let tab = self.tabs.get(self.active)?;
+        let viewer = tab.viewer.as_ref().filter(|v| v.viewer_visible() && v.bounds.contains(p))?;
+        viewer.viewer.tooltip_at(p)
+    }
+
+    /// A tool window's button on the strips: its title (with its count: `Git · 3 files
+    /// changed`) and its toggle's shortcut. `None`: no button there.
+    fn strip_tip(&self, p: Point) -> Option<Option<ui_workbench::Tip>> {
+        use ui_workbench::Tip;
+        let (rect, id) =
+            self.tools.strip.hit_rect(p).or_else(|| self.tools.right_strip.hit_rect(p))?;
+        let Some(tool) = self.tool(id) else { return Some(Some(tooltip_of(rect, id, None))) };
+        let command = tool.toggle_command().map(command_model::CommandId);
+        let title = match self.tool_badge(id) {
+            Some(badge) => format!("{} · {}", tool.title(), badge.label),
+            None => tool.title(),
+        };
+        Some(Some(
+            Tip::new(rect, title).with_shortcut(command.and_then(crate::commands::shortcut_label)),
+        ))
+    }
+
+    /// The bottom window's size buttons and its hide, then what its view says of what's
+    /// under the mouse (as a side panel's).
+    fn bottom_tip(&self, p: Point) -> Option<Option<ui_workbench::Tip>> {
         if let Some((rect, hit)) = self.tools.hits.iter().find(|(r, _)| r.contains(p)) {
             use tools::windows::{BottomSize, ToolHit};
             let key = match hit {
@@ -419,117 +433,115 @@ impl Workbench {
                 _ => None,
             };
             if let Some(key) = key {
-                return Some(with(*rect, key.trim_start_matches("tooltip."), None));
+                return Some(Some(tooltip_of(*rect, key.trim_start_matches("tooltip."), None)));
             }
         }
-        // What the bottom window's view says of what's under the mouse (as a side panel's).
-        if let Some(tip) = self.tool_view_tooltip(p) {
-            return Some(tip);
-        }
-        if let Some((rect, hit)) = self.chrome.top_bar.hit_rect(p) {
-            return Some(match hit {
-                TopBarHit::Menu => {
-                    Tip::new(rect, i18n::t("tooltip.menu")).with_shortcut(self.menu_shortcut())
-                }
-                TopBarHit::Projects => with(rect, "projects", None),
-                TopBarHit::Branch => {
-                    let action = self.branch_action()?;
-                    Tip::new(rect, i18n::t(action.tooltip))
-                        .with_shortcut(crate::commands::shortcut_label(action.command))
-                }
-                TopBarHit::Badge => {
-                    Tip::new(rect, self.chrome.badge.as_ref().map(|b| b.tooltip.clone())?)
-                }
-                TopBarHit::Action(id) => match self.tool(id) {
-                    // A switch says how it stands.
-                    Some(tool) => Tip::new(
-                        rect,
-                        switch_title(tool.title(), self.tool_switched(tool.as_ref())),
-                    )
-                    .with_shortcut(
-                        tool.toggle_command()
-                            .map(command_model::CommandId)
-                            .and_then(crate::commands::shortcut_label),
-                    ),
-                    None => with(rect, id, None),
-                },
-                TopBarHit::Minimize => with(rect, "minimize", None),
-                TopBarHit::Maximize if self.chrome.full_screen => {
-                    with(rect, "exit_full_screen", Some(crate::commands::FULL_SCREEN))
-                }
-                // The system shows its snap layouts there (Windows): no tooltip over them.
-                TopBarHit::Maximize => return None,
-                TopBarHit::Close => with(rect, "close_window", None),
-                TopBarHit::Empty => return None,
-            });
-        }
-        // Resting on a tab: its file's full path (`~` for the home directory).
-        if let Some(TabHit::Activate(i)) = self.tab_bar.hit(p)
+        self.tool_view_tooltip(p).map(Some)
+    }
+
+    /// The top bar's parts: the menu, the projects, the branch's action, the badge, the
+    /// actions (a switch says how it stands), the window's buttons (none over Windows' snap
+    /// layouts, none on its empty part).
+    fn top_bar_tip(&self, p: Point) -> Option<Option<ui_workbench::Tip>> {
+        use ui_workbench::{Tip, TopBarHit};
+        let (rect, hit) = self.chrome.top_bar.hit_rect(p)?;
+        let with = |key: &str, command| Some(tooltip_of(rect, key, command));
+        Some(match hit {
+            TopBarHit::Menu => {
+                Some(Tip::new(rect, i18n::t("tooltip.menu")).with_shortcut(self.menu_shortcut()))
+            }
+            TopBarHit::Projects => with("projects", None),
+            TopBarHit::Branch => self.branch_action().map(|action| {
+                Tip::new(rect, i18n::t(action.tooltip))
+                    .with_shortcut(crate::commands::shortcut_label(action.command))
+            }),
+            TopBarHit::Badge => {
+                self.chrome.badge.as_ref().map(|b| Tip::new(rect, b.tooltip.clone()))
+            }
+            TopBarHit::Action(id) => match self.tool(id) {
+                Some(tool) => Some(
+                    Tip::new(rect, switch_title(tool.title(), self.tool_switched(tool.as_ref())))
+                        .with_shortcut(
+                            tool.toggle_command()
+                                .map(command_model::CommandId)
+                                .and_then(crate::commands::shortcut_label),
+                        ),
+                ),
+                None => with(id, None),
+            },
+            TopBarHit::Minimize => with("minimize", None),
+            TopBarHit::Maximize if self.chrome.full_screen => {
+                with("exit_full_screen", Some(crate::commands::FULL_SCREEN))
+            }
+            TopBarHit::Maximize | TopBarHit::Empty => None,
+            TopBarHit::Close => with("close_window", None),
+        })
+    }
+
+    /// The tabs' strip: resting on a tab, its file's full path (`~` for the home directory;
+    /// outside the project said so); its buttons (back, forward, the editor's size, close).
+    fn tab_tip(&self, p: Point) -> Option<Option<ui_workbench::Tip>> {
+        use ui_workbench::{TabHit, Tip};
+        if let Some(TabHit::Activate(i)) = self.tab_strip.bar.hit(p)
             && let (Some(rect), Some(path)) =
-                (self.tab_bar.tab_rect(i), self.tabs.get(i).and_then(|t| t.doc.path()))
+                (self.tab_strip.bar.tab_rect(i), self.tabs.get(i).and_then(|t| t.doc.path()))
         {
             let mut shown = home_relative(path);
             let root = self.project.as_ref().map(|p| p.root_path());
             if super::paint::outside_project(path, root) {
                 shown = format!("{} · {shown}", i18n::t("tooltip.outside_project"));
             }
-            return Some(Tip::new(rect, shown).with_delay(std::time::Duration::from_millis(1000)));
+            let tip = Tip::new(rect, shown).with_delay(std::time::Duration::from_millis(1000));
+            return Some(Some(tip));
         }
-        if let Some((rect, hit)) = self.tab_bar.hit_rect(p) {
-            return Some(match hit {
-                TabHit::Back => with(rect, "back", Some(crate::commands::NAVIGATE_BACK)),
-                TabHit::Forward => with(rect, "forward", Some(crate::commands::NAVIGATE_FORWARD)),
-                TabHit::Maximize => {
-                    let key = if self.editor_full() { "editor_restore" } else { "editor_full" };
-                    with(rect, key, Some(crate::commands::EDITOR_FULL))
-                }
-                _ => with(rect, "close_tab", Some(crate::commands::CLOSE_TAB)),
-            });
-        }
-        // The file's path cut short in the status bar: all of it.
-        if let Some((rect, path)) = self.status.tooltip_at(p) {
-            return Some(Tip::new(rect, path));
-        }
-        if let Some((rect, action)) = self.status.hit_rect(p) {
-            // The padlock: what a click does now (or why it can't).
-            if action == crate::commands::TOGGLE_READ_ONLY.0
-                && let Some(tip) = self.lock_tooltip()
-            {
-                return Some(Tip::new(rect, tip));
+        let (rect, hit) = self.tab_strip.bar.hit_rect(p)?;
+        let with = |key: &str, command| Some(Some(tooltip_of(rect, key, Some(command))));
+        match hit {
+            TabHit::Back => with("back", crate::commands::NAVIGATE_BACK),
+            TabHit::Forward => with("forward", crate::commands::NAVIGATE_FORWARD),
+            TabHit::Maximize => {
+                let key = if self.editor_full() { "editor_restore" } else { "editor_full" };
+                with(key, crate::commands::EDITOR_FULL)
             }
-            let key = match action {
-                "project.language_level" => "language_level",
-                // The resources' meter: no tooltip (it shows its figures, its window says the
-                // rest; one over it at every pass got in the way).
-                a if a == workbench_model::SHOW_RESOURCES.0 || a == super::status::RESOURCES => {
-                    return None;
-                }
-                // Its window open: it says it all (no tooltip over it).
-                a if self.status_popover.owner() == Some(a) => return None,
-                a if a == super::status::FILE_DETAILS => {
-                    return Some(Tip::new(rect, i18n::t("status.file_details")));
-                }
-                a if a == ui_workbench::STATUS_MORE => {
-                    return Some(Tip::new(rect, i18n::t("status.more_items")));
-                }
-                // A command (the zoom's): its name and its keys.
-                a if crate::commands::by_id(a).is_some() => {
-                    let id = command_model::CommandId(a);
-                    return Some(
-                        Tip::new(rect, crate::commands::label(id))
-                            .with_shortcut(crate::commands::shortcut_label(id)),
-                    );
-                }
-                other => other,
-            };
-            return Some(with(rect, key, None));
+            _ => with("close_tab", crate::commands::CLOSE_TAB),
         }
-        if let Some(tip) = self.toolbar_tooltip(p) {
-            return Some(tip);
+    }
+
+    /// The status bar: the file's path cut short (all of it), the padlock (what a click does
+    /// now, or why it can't), an item's tooltip or its command's name and keys; none over the
+    /// resources' meter (it shows its figures) nor an item whose window is open.
+    fn status_tip(&self, p: Point) -> Option<Option<ui_workbench::Tip>> {
+        use ui_workbench::Tip;
+        if let Some((rect, path)) = self.status_area.bar.tooltip_at(p) {
+            return Some(Some(Tip::new(rect, path)));
         }
-        let tab = self.tabs.get(self.active)?;
-        let viewer = tab.viewer.as_ref().filter(|v| v.viewer_visible() && v.bounds.contains(p))?;
-        viewer.viewer.tooltip_at(p)
+        let (rect, action) = self.status_area.bar.hit_rect(p)?;
+        if action == crate::commands::TOGGLE_READ_ONLY.0
+            && let Some(tip) = self.lock_tooltip()
+        {
+            return Some(Some(Tip::new(rect, tip)));
+        }
+        let key = match action {
+            "project.language_level" => "language_level",
+            a if a == workbench_model::SHOW_RESOURCES.0 || a == super::status::RESOURCES => {
+                return Some(None);
+            }
+            a if self.status_area.popover.owner() == Some(a) => return Some(None),
+            a if a == super::status::FILE_DETAILS => {
+                return Some(Some(Tip::new(rect, i18n::t("status.file_details"))));
+            }
+            a if a == ui_workbench::STATUS_MORE => {
+                return Some(Some(Tip::new(rect, i18n::t("status.more_items"))));
+            }
+            a if crate::commands::by_id(a).is_some() => {
+                let id = command_model::CommandId(a);
+                let tip = Tip::new(rect, crate::commands::label(id))
+                    .with_shortcut(crate::commands::shortcut_label(id));
+                return Some(Some(tip));
+            }
+            other => other,
+        };
+        Some(Some(tooltip_of(rect, key, None)))
     }
 
     /// No tab is open: the empty screen shows the project list.
@@ -610,36 +622,36 @@ impl Workbench {
     /// Opens our context menu at `at` (right click).
     pub fn open_context_menu(&mut self, entries: Vec<ui_workbench::MenuEntry>, at: Point) {
         self.close_hovers_for_menu();
-        self.context_menu.open(entries, at);
+        self.menus.context.open(entries, at);
     }
 
     /// What floats over the editor goes as a context menu opens.
     pub(super) fn close_hovers_for_menu(&mut self) {
-        self.code_hover.hide();
-        self.completion.close();
-        self.tooltips.hide();
+        self.tips.code.hide();
+        self.completion.popup.close();
+        self.tips.tooltips.hide();
     }
 
     /// Opens the About window.
     pub fn open_about(&mut self) {
-        self.about.open();
+        self.cards.about.open();
     }
 
     /// The request produced by keys (e.g. Enter on a project), taken by the app.
     /// Esc while recording a shortcut: the recording given up.
     pub fn settings_escape(&mut self) {
-        self.settings.cancel_text();
+        self.settings_ui.view.cancel_text();
     }
 
     #[cfg(feature = "snapshot")]
     /// Settings → Shortcuts: `command` opened, recording its next keys (snapshots).
     pub fn open_shortcut(&mut self, command: &str) {
-        self.settings.open_shortcut(command);
+        self.settings_ui.view.open_shortcut(command);
     }
 
     /// Settings → Shortcuts is recording the next keys pressed.
     pub fn recording_shortcut(&self) -> bool {
-        self.settings.is_open() && self.settings.recording_shortcut()
+        self.settings_ui.view.is_open() && self.settings_ui.view.recording_shortcut()
     }
 
     /// Keys pressed while recording a shortcut (as written, as shown): the change to make,
@@ -649,11 +661,11 @@ impl Workbench {
         spec: &str,
         shown: &str,
     ) -> Option<ui_workbench::SettingsAction> {
-        self.settings.record_shortcut(spec, shown)
+        self.settings_ui.view.record_shortcut(spec, shown)
     }
 
     pub fn take_request(&mut self) -> Option<MouseResult> {
-        self.request.take()
+        self.actions.request.take()
     }
 }
 
@@ -730,3 +742,13 @@ impl Overlay {
 #[cfg(test)]
 #[path = "../../tests/unit/workbench/overlays.rs"]
 mod tests;
+
+/// A part's tooltip: its text (`tooltip.<key>`), and its command's shortcut when it has one.
+fn tooltip_of(
+    rect: Rect,
+    key: &str,
+    command: Option<command_model::CommandId>,
+) -> ui_workbench::Tip {
+    ui_workbench::Tip::new(rect, i18n::t(&format!("tooltip.{key}")))
+        .with_shortcut(command.and_then(crate::commands::shortcut_label))
+}

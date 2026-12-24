@@ -19,6 +19,7 @@
 //! bar's).
 
 use crate::ds::Pen;
+use crate::ds::type_scale;
 use kernel::{Rect, Rgba};
 use render_api::{Layer, Quad};
 use ui_kit::draw_text;
@@ -318,7 +319,7 @@ impl<'a> ProgressBar<'a> {
     /// Drawn in `rect`: the text row at its top (when there's one), the bar at its bottom,
     /// as wide as `rect`.
     pub fn paint(&self, pen: &mut Pen<'_, '_>, rect: Rect) {
-        let Pen { layer, text, ds: ctx, .. } = pen.lend();
+        let ctx = pen.ds;
         // To a screen reader: a progress named by its label, how far as its value (none: it
         // goes on without a known end).
         let _told = ui_kit::access::open(|| {
@@ -332,27 +333,27 @@ impl<'a> ProgressBar<'a> {
         let px = |v: f32| ctx.px(v);
         let p = ctx.palette;
         if self.has_row() {
-            let font = ctx.ui_font(-1.0);
+            let font = ctx.ui_font(type_scale::SECONDARY);
             let row = Rect::new((rect.min_x(), rect.min_y()), (rect.size.width, px(ROW)));
             let base = optical_baseline(row.min_y(), row.size.height, &font);
-            let value = self.value_text().map(|v| text.shape_line(&v, &font));
+            let value = self.value_text().map(|v| pen.text.shape_line(&v, &font));
             let value_w = value.as_ref().map_or(0.0, |v| v.width + px(8.0));
             if let Some(label) = self.label {
                 let room = (rect.size.width - value_w).max(0.0);
                 super::draw_ellipsized(
-                    (layer, text),
+                    (pen.layer, pen.text),
                     (label, &font, ctx.fade(p.text_muted)),
                     ((row.min_x(), base), room),
                 );
             }
             if let Some(value) = value {
                 let x = (row.max_x() - value.width).round();
-                draw_text(layer, (&value, (x, base), ctx.fade(p.text)));
+                draw_text(pen.layer, (&value, (x, base), ctx.fade(p.text)));
             }
         }
         let h = px(self.thickness);
         self.paint_bar(
-            layer,
+            pen.layer,
             ctx,
             Rect::new((rect.min_x(), rect.max_y() - h), (rect.size.width, h)),
         );

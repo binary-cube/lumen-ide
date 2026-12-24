@@ -2,34 +2,12 @@
 //! row, a key cap.
 
 mod avatar;
+use crate::ds::type_scale;
 pub use avatar::*;
 mod keycaps;
 pub use keycaps::*;
 mod paint;
 use super::*;
-
-/// What [`badge`] draws, and where.
-#[derive(Debug, Clone, Copy)]
-pub struct BadgeSpec<'a> {
-    pub label: &'a str,
-    pub x: f32,
-    pub mid: f32,
-    pub align_right: bool,
-    pub tone: Tone,
-}
-
-/// A rounded badge with small text (e.g. `Linia 11`, `semantic`), vertically centered on
-/// `mid`; `x` is the right edge if `align_right`. Returns the rectangle.
-pub fn badge(pen: &mut Pen<'_, '_>, spec: BadgeSpec<'_>) -> Rect {
-    let Pen { layer, text, icons, ds: ctx } = pen.lend();
-    let BadgeSpec { label, x, mid, align_right, tone } = spec;
-    let badge = Badge::new(label).tone(tone);
-    if align_right {
-        badge.paint_right(&mut Pen { layer, text, icons, ds: ctx }, x, mid)
-    } else {
-        badge.paint(&mut Pen { layer, text, icons, ds: ctx }, x, mid)
-    }
-}
 
 /// A badge's height, by name (logical pixels).
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
@@ -392,44 +370,44 @@ pub struct FileRow<'a> {
 
 /// Paints `row` in `rect` (the row without its buttons), vertically centered.
 pub fn file_row(pen: &mut Pen<'_, '_>, rect: Rect, row: FileRow<'_>) {
-    let Pen { layer, text, icons, ds: ctx } = pen.lend();
-    let (font, small) = (ctx.ui_font(0.0), ctx.ui_font(-1.0));
+    let ctx = pen.ds;
+    let (font, small) = (ctx.ui_font(type_scale::BODY), ctx.ui_font(type_scale::SECONDARY));
     let (top, h) = (rect.min_y(), rect.size.height);
-    let mark = text.shape_line(row.mark, &small.clone().with_weight(Font::SEMIBOLD));
+    let mark = pen.text.shape_line(row.mark, &small.clone().with_weight(Font::SEMIBOLD));
     let mark_x = rect.min_x() + ctx.px(4.0);
-    draw_text(layer, (&mark, (mark_x, optical_baseline(top, h, &small)), ctx.fade(row.color)));
+    draw_text(pen.layer, (&mark, (mark_x, optical_baseline(top, h, &small)), ctx.fade(row.color)));
     let mut right = rect.max_x();
     if let Some((tag, tone)) = row.tag {
         // Cut only when it doesn't fit (a text made only then).
-        let (tag_font, tag_room) = (ctx.ui_font(-1.5), (rect.size.width * 0.4).max(0.0));
+        let (tag_font, tag_room) =
+            (ctx.ui_font(type_scale::LABEL), (rect.size.width * 0.4).max(0.0));
         let cut;
-        let tag = if text.shape_line(tag, &tag_font).width <= tag_room {
+        let tag = if pen.text.shape_line(tag, &tag_font).width <= tag_room {
             tag
         } else {
-            cut = ellipsize(text, (tag, &tag_font), tag_room);
+            cut = ellipsize(pen.text, (tag, &tag_font), tag_room);
             cut.as_str()
         };
         if !tag.is_empty() {
             let mid = top + h / 2.0;
-            let spec = BadgeSpec { label: tag, x: right, mid, align_right: true, tone };
             right =
-                badge(&mut Pen { layer, text, icons, ds: ctx }, spec).min_x() - ctx.px(space::MD);
+                Badge::new(tag).tone(tone).paint_right(pen, right, mid).min_x() - ctx.px(space::MD);
         }
     }
     let (folder, name) = row.path.rsplit_once('/').unwrap_or(("", row.path));
     let x = rect.min_x() + ctx.px(26.0);
     let baseline = optical_baseline(top, h, &font);
     let (name_w, _) = draw_ellipsized(
-        (layer, text),
+        (pen.layer, pen.text),
         (name, &font, ctx.fade(ctx.palette.text)),
         ((x, baseline), (right - x).max(0.0)),
     );
     let fx = x + name_w + ctx.px(space::MD);
     if !folder.is_empty() && right - fx > ctx.px(24.0) {
-        let folder = ellipsize_middle(text, (folder, &small), right - fx);
-        let shaped = text.shape_line(&folder, &small);
+        let folder = ellipsize_middle(pen.text, (folder, &small), right - fx);
+        let shaped = pen.text.shape_line(&folder, &small);
         let muted = ctx.fade(ctx.palette.text_muted);
-        draw_text(layer, (&shaped, (fx, optical_baseline(top, h, &small)), muted));
+        draw_text(pen.layer, (&shaped, (fx, optical_baseline(top, h, &small)), muted));
     }
 }
 
@@ -503,8 +481,10 @@ pub fn glass_badge_size(
     ctx: &Ctx<'_>,
     badge: &GlassBadge<'_>,
 ) -> (f32, f32) {
-    let title = text.shape_line(badge.title, &ctx.ui_font(0.5).with_weight(Font::SEMIBOLD));
-    let detail = badge.detail.map_or(0.0, |d| text.shape_line(d, &ctx.ui_font(-1.5)).width);
+    let title = text
+        .shape_line(badge.title, &ctx.ui_font(type_scale::HEADING_XS).with_weight(Font::SEMIBOLD));
+    let detail =
+        badge.detail.map_or(0.0, |d| text.shape_line(d, &ctx.ui_font(type_scale::LABEL)).width);
     let (tile, pad, gap) = glass_badge_parts(ctx, badge);
     let words = title.width.max(detail);
     ((pad + tile + gap + words + ctx.px(16.0)).round(), (pad * 2.0 + tile).round())
@@ -513,55 +493,55 @@ pub fn glass_badge_size(
 /// Draws `badge` in `area`. The frost is painted, not a backdrop blur: a blur would keep a copy
 /// of the window for as long as the pane is up. Returns the pane.
 pub fn glass_badge(pen: &mut Pen<'_, '_>, area: Rect, badge: &GlassBadge<'_>) -> Rect {
-    let Pen { layer, text, icons, ds: ctx } = pen.lend();
+    let (icons, ctx) = (pen.icons, pen.ds);
     let px = |v: f32| ctx.px(v);
     let shown = |alpha: f32| badge.tint.with_alpha(alpha * badge.opacity);
-    let title_font = ctx.ui_font(0.5).with_weight(Font::SEMIBOLD);
-    let detail_font = ctx.ui_font(-1.5);
-    let title = text.shape_line(badge.title, &title_font);
-    let detail = badge.detail.map(|d| text.shape_line(d, &detail_font));
+    let title_font = ctx.ui_font(type_scale::HEADING_XS).with_weight(Font::SEMIBOLD);
+    let detail_font = ctx.ui_font(type_scale::LABEL);
+    let title = pen.text.shape_line(badge.title, &title_font);
+    let detail = badge.detail.map(|d| pen.text.shape_line(d, &detail_font));
     let (tile, pad, gap) = glass_badge_parts(ctx, badge);
-    let size = glass_badge_size(text, ctx, badge);
+    let size = glass_badge_size(pen.text, ctx, badge);
     let at = in_corner(area, size, (badge.corner, px(badge.margin)));
     let (x, y) = (at.x.round(), at.y.round());
     let pane = Rect::new((x, y), (size.0, size.1));
     // Painted frost: a badge may stay up for hours (the dimmed screen).
     let look =
         crate::screen_widgets::GlassLook { tint: badge.tint, opacity: badge.opacity, night: false };
-    crate::screen_widgets::glass_pane((layer, ctx), pane, look);
+    crate::screen_widgets::glass_pane((pen.layer, ctx), pane, look);
     let tile_at = Rect::new((x + pad, y + pad), (tile, tile));
     if let Some(image) = badge.image {
-        layer.images.push(render_api::ImageInstance::new(
+        pen.layer.images.push(render_api::ImageInstance::new(
             image.clone(),
             tile_at,
             badge.opacity.clamp(0.0, 1.0),
         ));
     } else {
-        layer.quad(Quad::filled(tile_at, shown(0.1)).rounded(px(radius::LG)));
+        pen.layer.quad(Quad::filled(tile_at, shown(0.1)).rounded(px(radius::LG)));
     }
     if let Some(id) = icons.id(badge.icon).filter(|_| badge.image.is_none()) {
         let side = px(18.0);
         let inset = ((tile - side) / 2.0).round();
         let icon = Rect::new((tile_at.min_x() + inset, tile_at.min_y() + inset), (side, side));
-        ui_kit::draw_icon((layer, icons), (id, icon, shown(0.9)));
+        ui_kit::draw_icon((pen.layer, icons), (id, icon, shown(0.9)));
     }
     let words_x = tile_at.max_x() + gap;
     match &detail {
         Some(detail) => {
             let line = tile / 2.0;
             draw_text(
-                layer,
+                pen.layer,
                 (&title, (words_x, optical_baseline(y + pad, line, &title_font)), shown(0.92)),
             );
             let below = y + pad + line;
             draw_text(
-                layer,
+                pen.layer,
                 (detail, (words_x, optical_baseline(below, line, &detail_font)), shown(0.58)),
             );
         }
         None => {
             draw_text(
-                layer,
+                pen.layer,
                 (&title, (words_x, optical_baseline(y + pad, tile, &title_font)), shown(0.92)),
             );
         }

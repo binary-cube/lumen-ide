@@ -3,6 +3,9 @@
 //! a point. Made when the data, the size or what's shown changes, never per frame: the
 //! drawing reads it, the mouse searches it.
 
+mod marks;
+use marks::{bars, bins_of, legend_names, lines, place_categories, plot_room, points_of};
+
 use kernel::{Point, Rect};
 
 use crate::prepare::{Prepared, Shape};
@@ -211,18 +214,7 @@ fn legend(
 /// `p` laid out in `view` (`measure`: a label's width).
 pub fn lay_out(p: &Prepared, view: &View<'_>, measure: &mut dyn FnMut(&str) -> f32) -> Geometry {
     let shown = |i: usize| !view.hidden.get(i).copied().unwrap_or(false);
-    let names: Vec<(usize, String)> = match &p.shape {
-        Shape::Slices { slices, rest } => slices
-            .iter()
-            .map(|s| s.name.clone())
-            .chain(rest.map(|(n, _)| format!("+{n}")))
-            .enumerate()
-            .collect(),
-        _ if p.series_count() > 1 => {
-            (0..p.series_count()).map(|i| (i, p.series_name(i).to_owned())).collect()
-        }
-        _ => Vec::new(),
-    };
+    let names = legend_names(p);
     let names = if view.legend { names } else { Vec::new() };
     let (legend, legend_h) = legend(&names, view, measure);
     let mut g = Geometry { area: view.area, legend, ..Geometry::default() };
@@ -246,24 +238,7 @@ pub fn lay_out(p: &Prepared, view: &View<'_>, measure: &mut dyn FnMut(&str) -> f
         None => y_ticks(p, view.options, &shown),
     };
     let m = view.metrics;
-    let plot = if view.axes {
-        // As they'll be written (the owner's format wider than the ticks' own: `50.0%`).
-        let y_label_w = match view.y_label {
-            Some(Written(write)) => {
-                y_ticks.values.iter().map(|v| measure(&write(*v))).fold(0.0f32, f32::max)
-            }
-            None => y_ticks.labels.iter().map(|l| measure(l)).fold(0.0f32, f32::max),
-        };
-        Rect::new(
-            (body.min_x() + y_label_w + m.tick + m.pad, body.min_y() + m.label_h / 2.0),
-            (
-                (body.size.width - y_label_w - m.tick - m.pad * 2.0).max(1.0),
-                (body.size.height - m.label_h * 1.5 - m.tick - m.pad).max(1.0),
-            ),
-        )
-    } else {
-        body
-    };
+    let plot = if view.axes { plot_room(view, (body, &y_ticks), measure) } else { body };
     g.plot = plot;
     let y_of = |v: f64| plot.max_y() - (y_ticks.scale.unit(v) as f32) * plot.size.height;
     let every = fitting_every(y_ticks.values.len(), (plot.size.height, m.label_h));
@@ -286,53 +261,8 @@ pub fn lay_out(p: &Prepared, view: &View<'_>, measure: &mut dyn FnMut(&str) -> f
                 ((&y_of, floor_y), measure),
             );
         }
-        Shape::Points(points) => {
-            let xs = points.iter().flat_map(|s| s.points.iter().map(|q| q[0]));
-            let ticks = x_ticks(xs, p.x_time, view.zoom);
-            let x_of = place(&ticks.scale, plot);
-            g.x_ticks = ticks_at(&ticks, &x_of);
-            g.x_scale = Some(ticks.scale);
-            let biggest =
-                points.iter().flat_map(|s| s.points.iter().map(|q| q[2])).fold(0.0, f64::max);
-            for (si, s) in points.iter().enumerate().filter(|(i, _)| shown(*i)) {
-                for (i, q) in s.points.iter().enumerate() {
-                    let center = Point::new(x_of(q[0]), y_of(q[1]));
-                    if !plot.contains(center) {
-                        continue;
-                    }
-                    let radius = if p.kind == ChartKind::Bubble && biggest > 0.0 {
-                        (m.bubble * ((q[2].max(0.0) / biggest).sqrt() as f32)).max(m.point)
-                    } else {
-                        m.point
-                    };
-                    g.marks.push(Mark {
-                        series: si,
-                        index: i,
-                        shape: MarkShape::Point { center, radius },
-                    });
-                }
-            }
-        }
-        Shape::Bins { bins, .. } => {
-            let lo = bins.first().map_or(0.0, |b| b.from);
-            let hi = bins.last().map_or(1.0, |b| b.to);
-            let ticks = x_ticks([lo, hi].into_iter(), p.y_time, None);
-            let x_of = place(&Scale { lo, hi, log: false }, plot);
-            g.x_ticks = ticks_at(&ticks, &x_of)
-                .into_iter()
-                .filter(|t| t.at >= plot.min_x() - 0.5 && t.at <= plot.max_x() + 0.5)
-                .collect();
-            let gap = m.point * 0.3;
-            for (i, b) in bins.iter().enumerate() {
-                let (x0, x1) = (x_of(b.from), x_of(b.to));
-                let top = y_of(b.count);
-                let rect =
-                    Rect::new((x0 + gap, top), ((x1 - x0 - 2.0 * gap).max(1.0), floor_y - top));
-                g.marks.push(Mark { series: 0, index: i, shape: MarkShape::Bar(rect) });
-                g.slots.push((x0 + x1) / 2.0);
-            }
-            g.slot_width = plot.size.width / bins.len().max(1) as f32;
-        }
+        Shape::Points(points) => points_of((&mut g, p), (view, points), (&y_of, &shown)),
+        Shape::Bins { bins, .. } => bins_of((&mut g, p, m), bins, (&y_of, floor_y)),
         Shape::Slices { .. } => {}
     }
     g
@@ -454,42 +384,20 @@ type Measure<'a> = &'a mut dyn FnMut(&str) -> f32;
 /// A value's height on the plot.
 type YOf<'a> = &'a dyn Fn(f64) -> f32;
 
+/// Series `s`'s value at category `i` (to 100 % when asked).
+type ValueOf<'a> = &'a dyn Fn(usize, usize) -> Option<f64>;
+
 /// Bars, lines and areas over categories.
 fn categories(
     (g, p): (&mut Geometry, &Prepared),
     (view, (labels, xs, series)): (&View<'_>, Data<'_>),
     ((y_of, floor_y), measure): ((YOf<'_>, f32), Measure<'_>),
 ) {
-    let plot = g.plot;
     let m = view.metrics;
-    let n = labels.len().max(1);
     let shown: Vec<usize> =
         (0..series.len()).filter(|&i| !view.hidden.get(i).copied().unwrap_or(false)).collect();
     // Where each category is along X.
-    match xs {
-        Some(xs) if p.kind.lined() => {
-            let ticks = x_ticks(xs.iter().copied(), p.x_time, view.zoom);
-            let x_of = place(&ticks.scale, plot);
-            g.slots = xs.iter().map(|&x| x_of(x)).collect();
-            g.x_ticks = ticks_at(&ticks, &x_of);
-            g.x_scale = Some(ticks.scale);
-            g.slot_width = plot.size.width / n as f32;
-        }
-        _ => {
-            let w = plot.size.width / n as f32;
-            g.slot_width = w;
-            g.slots = (0..n).map(|i| plot.min_x() + (i as f32 + 0.5) * w).collect();
-            // Every k-th label, so they don't run into each other.
-            let widest = labels.iter().map(|l| measure(l)).fold(0.0f32, f32::max) + m.pad;
-            let every = ((widest / w).ceil() as usize).max(1);
-            g.x_ticks = labels
-                .iter()
-                .enumerate()
-                .filter(|(i, _)| i % every == 0)
-                .map(|(i, l)| Tick { at: g.slots[i], value: i as f64, label: l.clone() })
-                .collect();
-        }
-    }
+    place_categories((g, p), (view, labels, xs), measure);
     let percent = view.options.percent && p.kind.stacked();
     let total = |i: usize| -> f64 {
         shown
@@ -505,75 +413,9 @@ fn categories(
     };
     match p.kind {
         ChartKind::Bar | ChartKind::StackedBar => {
-            let group = g.slot_width * 0.8;
-            let stacked = p.kind == ChartKind::StackedBar;
-            let width = if stacked { group } else { group / shown.len().max(1) as f32 };
-            let gap = if width > 6.0 { m.point * 0.3 } else { 0.0 };
-            for i in 0..labels.len() {
-                let left = g.slots[i] - group / 2.0;
-                let (mut up, mut down) = (0.0, 0.0);
-                for (k, &s) in shown.iter().enumerate() {
-                    let Some(v) = value(s, i) else { continue };
-                    let (from, to) = if stacked {
-                        let base = if v >= 0.0 { &mut up } else { &mut down };
-                        let from = *base;
-                        *base += v;
-                        (from, *base)
-                    } else {
-                        (0.0, v)
-                    };
-                    let (a, b) = (y_of(from), y_of(to));
-                    let x = if stacked { left } else { left + k as f32 * width };
-                    let rect = Rect::new(
-                        (x + gap / 2.0, a.min(b)),
-                        ((width - gap).max(1.0), (a - b).abs()),
-                    );
-                    g.marks.push(Mark { series: s, index: i, shape: MarkShape::Bar(rect) });
-                }
-            }
+            bars((g, p, m), (labels.len(), &shown), (&value, y_of));
         }
-        _ => {
-            // Lines and areas: a run of points per series, split where a value is missing.
-            let stacked = p.kind == ChartKind::StackedArea;
-            let mut under: Vec<f64> = vec![0.0; labels.len()];
-            for &s in &shown {
-                let mut ys: Vec<Option<f32>> = vec![None; labels.len()];
-                let mut runs: Vec<Vec<Point>> = Vec::new();
-                let mut floors: Vec<Vec<Point>> = Vec::new();
-                let (mut run, mut floor) = (Vec::new(), Vec::new());
-                for (i, below) in under.iter_mut().enumerate() {
-                    let Some(v) = value(s, i) else {
-                        if !run.is_empty() {
-                            runs.push(std::mem::take(&mut run));
-                            floors.push(std::mem::take(&mut floor));
-                        }
-                        continue;
-                    };
-                    let base = if stacked { *below } else { 0.0 };
-                    let top = base + v;
-                    if stacked {
-                        *below = top;
-                    }
-                    let at = Point::new(g.slots[i], y_of(top));
-                    ys[i] = Some(at.y);
-                    run.push(at);
-                    floor.push(Point::new(g.slots[i], if stacked { y_of(base) } else { floor_y }));
-                    if view.options.points || p.kind == ChartKind::Line && labels.len() == 1 {
-                        let shape = MarkShape::Point { center: at, radius: m.point };
-                        g.marks.push(Mark { series: s, index: i, shape });
-                    }
-                }
-                if !run.is_empty() {
-                    runs.push(run);
-                    floors.push(floor);
-                }
-                let runs = runs.into_iter().map(|r| thin(r, plot.size.width)).collect();
-                let floor = (p.kind != ChartKind::Line)
-                    .then(|| floors.into_iter().map(|f| thin(f, plot.size.width)).collect());
-                g.lines.push(Line { series: s, runs, floor, stepped: view.options.stepped });
-                g.levels.push(Level { series: s, ys });
-            }
-        }
+        _ => lines((g, p, view), (labels.len(), &shown), ((&value, y_of), floor_y)),
     }
 }
 

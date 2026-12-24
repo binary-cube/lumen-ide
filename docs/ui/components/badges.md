@@ -24,8 +24,8 @@ button with something to upload; `change_badge` / `file_row`: changed files; `ke
 
 ## Options
 
-**Badge** — `Badge::new(label)`; `badge(…, BadgeSpec { label, x, mid, align_right, tone })`
-is its defaults.
+**Badge** — `Badge::new(label)`, then its options, `.paint(pen, x, mid)` or
+`.paint_right(pen, right, mid)`; without options it's the usual badge.
 
 | Option | Default | Effect |
 |---|---|---|

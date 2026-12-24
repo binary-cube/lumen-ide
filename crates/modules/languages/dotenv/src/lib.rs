@@ -17,7 +17,6 @@
 //! everything else stands on.
 
 // The disk, as the module's infrastructure reads it.
-use lang_dotenv_infra as disk;
 pub mod catalog;
 pub mod checks;
 pub mod conceal;
@@ -186,3 +185,6 @@ mod fixture;
 
 // Its texts: `locales/{ro,en}.toml`.
 i18n::module_texts!();
+
+/// What the module asks of the world outside it: the local system (the one place it's chosen).
+pub(crate) const OUTSIDE: &dyn lang_dotenv_domain::Outside = &lang_dotenv_infra::Local;

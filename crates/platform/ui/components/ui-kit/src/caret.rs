@@ -143,13 +143,48 @@ pub fn paint(layer: &mut Layer, caret: CaretPaint) -> Option<Rect> {
     let thickness = caret.thickness.unwrap_or(look.width * caret.scale);
     let target = shape_rect(caret.cell, caret.shape.unwrap_or(look.shape), thickness);
     let now = kernel::time::now();
-    let (rect, trail, moving) = TRACKS.with(|tracks| {
+    let (rect, trail, moving) = followed(caret.id, (target, now), &look);
+    if !STILL.with(Cell::get)
+        && let Some(at) = next_frame(moving, caret.steady)
+    {
+        // Gliding or fading: it moves; else its blink's next change, a redraw only.
+        if at <= now {
+            layer.want_frame(at, "caret");
+        } else {
+            layer.want_redraw(at, "caret");
+        }
+    }
+    // The trail: the places it left, fading (shown even while the blink hides the caret).
+    for (r, strength) in trail {
+        layer.quad(
+            Quad::filled(r, fade(caret.color, 0.35 * strength))
+                .rounded(r.size.width.min(r.size.height) / 2.0),
+        );
+    }
+    if alpha <= 0.01 {
+        return None;
+    }
+    if look.glow > 0.0 {
+        paint_glow(layer, rect, (caret.color, (look.glow, alpha)));
+    }
+    layer.quad(Quad::filled(rect, fade(caret.color, alpha)));
+    Some(rect)
+}
+
+/// Caret `id` followed to `target` at `now`: where it's drawn (gliding there from where it
+/// was), its trail (each place left and its strength) and whether it still moves.
+fn followed(
+    id: u64,
+    (target, now): (Rect, Instant),
+    look: &CaretLook,
+) -> (Rect, Vec<(Rect, f32)>, bool) {
+    TRACKS.with(|tracks| {
         let mut tracks = tracks.borrow_mut();
-        if !tracks.contains_key(&caret.id) {
+        if !tracks.contains_key(&id) {
             // A new caret: the ones not drawn for a while are forgotten first.
             tracks.retain(|_, track| now.duration_since(track.seen) < FORGET);
         }
-        let track = tracks.entry(caret.id).or_insert_with(|| Track {
+        let track = tracks.entry(id).or_insert_with(|| Track {
             from: target,
             to: target,
             start: now,
@@ -185,44 +220,22 @@ pub fn paint(layer: &mut Layer, caret: CaretPaint) -> Option<Rect> {
             })
             .collect();
         (rect, trail, moving)
-    });
-    if !STILL.with(Cell::get)
-        && let Some(at) = next_frame(moving, caret.steady)
-    {
-        // Gliding or fading: it moves; else its blink's next change, a redraw only.
-        if at <= now {
-            layer.want_frame(at, "caret");
-        } else {
-            layer.want_redraw(at, "caret");
-        }
-    }
-    // The trail: the places it left, fading (shown even while the blink hides the caret).
-    for (r, strength) in trail {
-        layer.quad(
-            Quad::filled(r, fade(caret.color, 0.35 * strength))
-                .rounded(r.size.width.min(r.size.height) / 2.0),
+    })
+}
+
+/// The caret's glow: three halos, as wide as the caret is tall (whatever the screen's
+/// density), `glow` its strength, at the caret's `alpha`.
+fn paint_glow(layer: &mut Layer, rect: Rect, (color, (glow, alpha)): (Rgba, (f32, f32))) {
+    // As wide as the caret is tall (whatever the screen's density).
+    let tall = rect.size.height.max(rect.size.width);
+    for (grow, strength) in [(0.38, 0.07), (0.22, 0.13), (0.11, 0.22)] {
+        let g = (grow * tall).round().max(1.0);
+        let halo = Rect::new(
+            (rect.min_x() - g, rect.min_y() - g),
+            (rect.size.width + 2.0 * g, rect.size.height + 2.0 * g),
         );
+        layer.quad(Quad::filled(halo, fade(color, glow * strength * alpha)).rounded(g * 1.5));
     }
-    if alpha <= 0.01 {
-        return None;
-    }
-    if look.glow > 0.0 {
-        // As wide as the caret is tall (whatever the screen's density).
-        let tall = rect.size.height.max(rect.size.width);
-        for (grow, strength) in [(0.38, 0.07), (0.22, 0.13), (0.11, 0.22)] {
-            let g = (grow * tall).round().max(1.0);
-            let halo = Rect::new(
-                (rect.min_x() - g, rect.min_y() - g),
-                (rect.size.width + 2.0 * g, rect.size.height + 2.0 * g),
-            );
-            layer.quad(
-                Quad::filled(halo, fade(caret.color, look.glow * strength * alpha))
-                    .rounded(g * 1.5),
-            );
-        }
-    }
-    layer.quad(Quad::filled(rect, fade(caret.color, alpha)));
-    Some(rect)
 }
 
 /// The caret's rectangle in a character cell (`thickness` in physical pixels).

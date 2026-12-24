@@ -1,6 +1,7 @@
 //! The remote folder chosen: its contents, the root's chip, the tree and its rows, the exclusions.
 
 use super::*;
+use ui_components::ds::space;
 
 impl ConnectView {
     pub(in crate::views::connect_view) fn paint_folder(
@@ -21,7 +22,10 @@ impl ConnectView {
             ButtonSpec::new(ButtonKind::Soft).icon("arrow-up").hovered(self.hover == Some(Hit::Up));
         ds::button(&mut Pen { layer, text, icons, ds }, up, spec);
         self.hits.push((up, Hit::Up));
-        let r = Rect::new((up.max_x() + px(8.0), *y), (width - up.size.width - px(8.0), field_h));
+        let r = Rect::new(
+            (up.max_x() + px(space::SM), *y),
+            (width - up.size.width - px(space::SM), field_h),
+        );
         let style = TextInputStyle { font: mono, ..self.style(ds) };
         self.input(Field::Path).paint((layer, text), (r, !self.on_list), ("/", &style));
         self.hits.push((r, Hit::Field(Field::Path)));
@@ -96,7 +100,7 @@ impl ConnectView {
         let from = text.shape_line(&t(key), small);
         let row_h = px(28.0);
         draw_text(layer, (&from, (x0, ds::optical_baseline(*y, row_h, small)), p.text_muted));
-        let chip_x = x0 + from.width + px(12.0);
+        let chip_x = x0 + from.width + px(space::MD);
         let path =
             ds::ellipsize(text, (self.root(), mono), (width - from.width - px(40.0)).max(0.0));
         ds::Badge::new(&path)
@@ -169,13 +173,13 @@ impl ConnectView {
                 layer,
                 (
                     &shaped,
-                    (x0 + px(8.0), ds::optical_baseline(row.min_y(), row.size.height, mono)),
+                    (x0 + px(space::SM), ds::optical_baseline(row.min_y(), row.size.height, mono)),
                     p.text,
                 ),
             );
             let size = px(18.0);
             let close = Rect::new(
-                (row.max_x() - size - px(4.0), row.min_y() + (row.size.height - size) / 2.0),
+                (row.max_x() - size - px(space::XS), row.min_y() + (row.size.height - size) / 2.0),
                 (size, size),
             );
             let spec = quiet_icon("x").round().hovered(self.hover == Some(Hit::Unexclude(i)));

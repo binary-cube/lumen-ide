@@ -13,7 +13,7 @@ pub const MAX_FILE: u64 = 64 << 20;
 /// The file's text; `None`: it isn't there (a new diagram when first opened; later, gone
 /// or moved — not an empty diagram).
 pub fn read(path: &Path) -> Result<Option<Arc<str>>, String> {
-    let read = diagram_web_infra::read_bounded(path, MAX_FILE).map_err(|e| e.to_string())?;
+    let read = crate::OUTSIDE.read_bounded(path, MAX_FILE).map_err(|e| e.to_string())?;
     let Some(bytes) = read else { return Ok(None) };
     if bytes.len() as u64 > MAX_FILE {
         return Err(i18n::tr!("diagram_web.too_large", size = i18n::bytes(MAX_FILE)));
@@ -50,7 +50,7 @@ pub fn write_over(path: &Path, xml: &str, expected: Option<&str>) -> Result<Wrot
 
 /// `xml` written as the file, whole or not at all.
 pub fn write(path: &Path, xml: &str) -> Result<(), String> {
-    diagram_web_infra::write(path, xml).map_err(|e| e.to_string())
+    crate::OUTSIDE.write(path, xml.as_bytes()).map_err(|e| e.to_string())
 }
 
 /// A free name beside `path` for what the page held (`flow (mine).drawio`, then
@@ -65,7 +65,7 @@ pub fn beside(path: &Path) -> std::path::PathBuf {
             let tag = if n == 1 { mine.clone() } else { format!("{mine} {n}") };
             dir.join(format!("{stem} ({tag}).{ext}"))
         })
-        .find(|p| !diagram_web_infra::exists(p))
+        .find(|p| !crate::OUTSIDE.exists(p))
         .unwrap_or_else(|| dir.join(format!("{stem} ({mine} {}).{ext}", kernel::id::new_uuid())))
 }
 

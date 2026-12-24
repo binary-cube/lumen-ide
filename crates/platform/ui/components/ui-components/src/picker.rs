@@ -17,6 +17,7 @@ mod input;
 mod paint;
 mod process_wide;
 use crate::ds::Pen;
+use crate::ds::type_scale;
 use kernel::{Point, Rect};
 use render_api::{Layer, Quad};
 use text_layout::{Font, TextSystem};
@@ -137,7 +138,7 @@ impl PickerRows for PathRows {
         if folder.is_empty() || content.max_x() - fx < px(24.0) {
             return;
         }
-        let small = ctx.ui_font(-1.5);
+        let small = ctx.ui_font(type_scale::LABEL);
         let base = ds::optical_baseline(content.min_y(), content.size.height, &small);
         let muted = ctx.fade(pal.text_muted);
         ds::draw_ellipsized_middle(
@@ -201,7 +202,7 @@ fn hint_labels() -> std::sync::Arc<[String; 3]> {
 const LEAD: f32 = 28.0;
 
 fn name_font(ctx: &Ctx<'_>) -> Font {
-    ctx.ui_font(-0.5)
+    ctx.ui_font(type_scale::FIELD)
 }
 
 /// The default rows: the avatar, the name, the detail muted in a column of its own — after
@@ -238,7 +239,7 @@ impl PickerRows for ItemRows {
         if item.detail.is_empty() || content.max_x() <= x {
             return;
         }
-        let small = p.ctx.ui_font(-1.5);
+        let small = p.ctx.ui_font(type_scale::LABEL);
         let base = ds::optical_baseline(content.min_y(), content.size.height, &small);
         let (room, muted) = (content.max_x() - x, p.ctx.palette.text_muted);
         ds::draw_ellipsized((p.layer, p.text), (&item.detail, &small, muted), ((x, base), room));
@@ -298,7 +299,7 @@ impl PickerRows for TableRows {
     }
 
     fn paint_header(&self, p: &mut RowPaint<'_, '_>, area: Rect) {
-        let font = p.ctx.ui_font(-1.5).with_weight(Font::SEMIBOLD);
+        let font = p.ctx.ui_font(type_scale::LABEL).with_weight(Font::SEMIBOLD);
         let base = ds::optical_baseline(area.min_y(), area.size.height, &font);
         for (column, (x, w)) in self.columns.iter().zip(&self.spans) {
             let title = ds::ellipsize(p.text, (&column.title, &font), *w);
@@ -309,7 +310,7 @@ impl PickerRows for TableRows {
     }
 
     fn paint_row(&self, p: &mut RowPaint<'_, '_>, item: &PickerItem, content: Rect) {
-        let small = p.ctx.ui_font(-0.5);
+        let small = p.ctx.ui_font(type_scale::FIELD);
         for (i, (column, (x, w))) in self.columns.iter().zip(&self.spans).enumerate() {
             if i == 0 {
                 let cell =

@@ -382,7 +382,7 @@ impl Workbench {
             ui_workbench::ToolContent::Panel => self.tools.sides.iter().any(|s| s.id == id),
             ui_workbench::ToolContent::Views { .. } => {
                 self.bottom_shows(id)
-                    || (self.context_menu.is_open() && self.tools.menu_open == Some(id))
+                    || (self.menus.context.is_open() && self.tools.menu_open == Some(id))
             }
             ui_workbench::ToolContent::Command { tab, .. } => {
                 tool.active()
@@ -400,7 +400,7 @@ impl Workbench {
             workbench_model::BadgeKind::Warning => ui_workbench::ds::BadgeKind::Warning,
             workbench_model::BadgeKind::Error => ui_workbench::ds::BadgeKind::Error,
         });
-        let (icon, group) = (self.icons.id_or_file(tool.icon()), tool.group());
+        let (icon, group) = (self.look.icons.id_or_file(tool.icon()), tool.group());
         ToolButton { id, icon, active, bottom, badge, group, tone: tool.active_tone() }
     }
 
@@ -422,7 +422,7 @@ impl Workbench {
     /// next turn of the loop).
     pub(super) fn run_tool_command(&mut self, id: command_model::CommandId) {
         if self.run_command(id).is_none() {
-            self.request = Some(MouseResult::Command(id.0));
+            self.actions.request = Some(MouseResult::Command(id.0));
         }
     }
 
@@ -475,7 +475,7 @@ impl Workbench {
         let id = id.to_owned();
         let Some(entries) = self.tool_menu_entries(&id) else { return false };
         self.close_hovers_for_menu();
-        self.context_menu.open_left_of(entries, rect, 6.0 * self.scale);
+        self.menus.context.open_left_of(entries, rect, 6.0 * self.scale);
         self.tools.menu_open = menu_id(&Arc::clone(&self.support), &id);
         true
     }
@@ -499,9 +499,9 @@ impl Workbench {
     /// What the next menu's commands act on (what was right-clicked), with the modules'
     /// facts; `None`: the keyboard's context.
     pub fn set_menu_context(&mut self, context: Option<ActionContext>) {
-        self.menu_context = context.map(|c| self.with_facts(c));
-        *self.menu_text.get_mut() = None;
-        *self.menu_probe.get_mut() = None;
+        self.menu_asked.context = context.map(|c| self.with_facts(c));
+        *self.menu_asked.text.get_mut() = None;
+        *self.menu_asked.probe.get_mut() = None;
     }
 
     /// The menu acts on entry `path` (a tab's file, the tree's entry); `None`: the keyboard's
@@ -512,9 +512,7 @@ impl Workbench {
     }
 
     pub fn clear_menu_target(&mut self) {
-        self.menu_context = None;
-        *self.menu_text.get_mut() = None;
-        *self.menu_probe.get_mut() = None;
+        self.menu_asked.clear();
     }
 
     /// A right click at `p` on a side panel's entries (the project tree's rows): what it's
@@ -523,12 +521,12 @@ impl Workbench {
         let side = self.tools.side_at(p).filter(|s| s.content.contains(p))?;
         let context = side.panel.context_at(p)?;
         self.set_menu_context(Some(context));
-        self.menu_context.clone()
+        self.menu_asked.context.clone()
     }
 
     /// What the menu acts on, if it was opened on something.
     pub(super) fn menu_target(&self) -> Option<&Path> {
-        self.menu_context.as_ref()?.path()
+        self.menu_asked.context.as_ref()?.path()
     }
 
     /// The context of entry `path`: a module's view; else, in the tree's place, a folder or
@@ -571,10 +569,10 @@ impl Workbench {
     /// What a command acts on: the menu's, else the keyboard's — the focused side panel's
     /// selection, else the active tab's file.
     pub(super) fn action_context(&self) -> ActionContext {
-        if let Some(context) = &self.menu_context {
+        if let Some(context) = &self.menu_asked.context {
             return context.clone();
         }
-        let side = match self.focus {
+        let side = match self.focus.owner {
             Focus::Side(dock) if !self.keyboard_in_overlay() => {
                 self.tools.side_on(dock).and_then(|s| s.panel.context())
             }
@@ -601,12 +599,13 @@ impl Workbench {
         let text: Arc<str> = match open {
             Some(tab) => tab.text(),
             None => {
-                let cached = self.menu_text.borrow().clone().filter(|(p, _)| p == path);
+                let cached = self.menu_asked.text.borrow().clone().filter(|(p, _)| p == path);
                 match cached {
                     Some((_, text)) => text,
                     None => {
                         let text: Arc<str> = Arc::from(read_text(&*self.ports.disk, path)?);
-                        *self.menu_text.borrow_mut() = Some((path.clone(), Arc::clone(&text)));
+                        *self.menu_asked.text.borrow_mut() =
+                            Some((path.clone(), Arc::clone(&text)));
                         text
                     }
                 }
@@ -631,14 +630,14 @@ impl Workbench {
         if open {
             return Some(path.to_path_buf());
         }
-        let known = self.menu_probe.borrow().clone().filter(|(p, _)| p == path);
+        let known = self.menu_asked.probe.borrow().clone().filter(|(p, _)| p == path);
         let text = match known {
             Some((_, text)) => text,
             None => {
                 let check = document::probe_text(path, &*self.ports.disk).ok();
                 let text =
                     matches!(check, Some(document::TextCheck::Text | document::TextCheck::Large));
-                *self.menu_probe.borrow_mut() = Some((path.to_path_buf(), text));
+                *self.menu_asked.probe.borrow_mut() = Some((path.to_path_buf(), text));
                 text
             }
         };

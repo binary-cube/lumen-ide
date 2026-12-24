@@ -1,0 +1,21 @@
+# wide-structs: the files doing it before plan 123, by count. The list only shrinks.
+app/app/src/modules.rs 20
+app/app/src/snapshot/mod.rs 54
+app/app/src/workbench/mod.rs 16
+app/app/ui-workbench/src/editor_view/mod.rs 27
+app/app/ui-workbench/src/menu_drawer.rs 3
+app/app/ui-workbench/src/settings_view/mod.rs 17
+modules/ai/agent-sessions/src/views/panel/mod.rs 11
+modules/appearance/theme-studio/src/views/studio.rs 11
+modules/database/console/src/views/profile/view.rs 7
+modules/database/diagram/src/views/view/mod.rs 2
+modules/database/explorer/src/views/data/mod.rs 8
+modules/editing/compare/src/model.rs 13
+modules/project/indexing/src/views/search_panel.rs 11
+modules/project/remote-projects/src/session/mod.rs 2
+modules/system/task-manager/src/views/view/mod.rs 20
+modules/terminal/panel/src/views/view/mod.rs 10
+modules/vcs/git/src/views/commit_view.rs 9
+modules/vcs/git/src/views/log_view.rs 25
+platform/ui/components/ui-components/src/list_view.rs 1
+platform/ui/components/ui-components/src/palette.rs 32

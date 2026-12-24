@@ -36,6 +36,23 @@ mod places;
 mod question;
 mod view;
 
+/// What the user is told of `failure`: its kind in their words, with what the reader or the
+/// disk said where only that tells what's wrong.
+pub(super) fn failure_text(failure: &kernel::Failure) -> String {
+    use kernel::FailureKind;
+    let detail = failure.detail.as_str();
+    match failure.kind {
+        FailureKind::Missing => i18n::t("code_templates.failure_missing"),
+        FailureKind::Denied => i18n::t("code_templates.failure_denied"),
+        FailureKind::Invalid => i18n::tr!("code_templates.failure_invalid", detail = detail),
+        FailureKind::TooLarge => i18n::t("code_templates.failure_too_large"),
+        FailureKind::NotText => i18n::t("code_templates.failure_not_text"),
+        FailureKind::Busy => i18n::t("code_templates.failure_busy"),
+        FailureKind::Stopped => i18n::t("code_templates.failure_stopped"),
+        FailureKind::Other => i18n::tr!("code_templates.failure_other", detail = detail),
+    }
+}
+
 pub(crate) use list::RowKey;
 use list::Rows;
 

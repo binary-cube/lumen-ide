@@ -12,37 +12,27 @@ use agents::AgentSession;
 
 use crate::format::{self, Facts};
 
+/// A session and the name it's given.
+#[derive(Debug, Clone, Copy)]
+pub struct Named<'a> {
+    pub id: &'a str,
+    pub title: &'a str,
+}
+
 /// Session `id` working in `root` named `title`, as Claude Code's `/rename` does: its record
 /// added at the end of the session's file (only an existing one, a file itself — never a
 /// link —, and only an id that can name a file).
-pub fn rename((projects, root): (&Path, &Path), (id, title): (&str, &str)) -> Result<(), String> {
-    use std::io::Write;
+pub fn rename(
+    (projects, root): (&Path, &Path),
+    Named { id, title }: Named<'_>,
+) -> Result<(), String> {
     if !format::valid_id(id) {
         return Err("not a session's id".into());
     }
     let folder = projects.join(format::folder_name(&root.to_string_lossy()));
     let file = folder.join(format!("{id}.jsonl"));
-    let meta = std::fs::symlink_metadata(&file).map_err(|_| "the session's file isn't there")?;
-    if !meta.is_file() {
-        return Err("the session's file isn't a file".into());
-    }
-    let mut record = format::title_record(id, title);
-    // Its last line ended (else the record starts a line of its own).
-    let ended = {
-        let mut f = File::open(&file).map_err(|e| e.to_string())?;
-        let len = meta.len();
-        len == 0 || {
-            let mut last = [0u8; 1];
-            f.seek(SeekFrom::Start(len - 1)).and_then(|_| f.read_exact(&mut last)).is_ok()
-                && last[0] == b'\n'
-        }
-    };
-    if !ended {
-        record.insert(0, '\n');
-    }
-    let mut out =
-        std::fs::OpenOptions::new().append(true).open(&file).map_err(|e| e.to_string())?;
-    out.write_all(record.as_bytes()).map_err(|e| e.to_string())
+    let record = format::title_record(id, title);
+    crate::OUTSIDE.append_line(&file, &record).map_err(|why| why.to_string())
 }
 
 /// The most entries looked at in a project's folder (sorted by time after: the newest are

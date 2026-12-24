@@ -8,6 +8,8 @@ use super::*;
 use ui_components::control::{Control, Press};
 use ui_components::ds::Pen;
 use ui_components::ds::ScenePen;
+use ui_components::ds::space;
+use ui_components::ds::type_scale;
 use ui_components::search_field::{SearchExtras, SearchField};
 
 /// A line of the bar (logical pixels): it takes one, or two when narrow.
@@ -25,6 +27,10 @@ const ROW_H: f32 = 28.0;
 const VISIBLE_ROWS: usize = 10;
 /// A list's keys at its bottom (logical pixels).
 const KEYS_H: f32 = 34.0;
+/// The open list's padding inside its card, in points.
+const POPUP_PAD: f32 = 8.0;
+/// A list text's inset from its row's edge (a title, a message, a detail), in points.
+const TEXT_INSET: f32 = 10.0;
 /// The text's `.*` and `Cc`: each one's size and the gap between them (logical pixels);
 /// the room they take in its field, on the right.
 const TOGGLE_W: f32 = button_size::COMPACT;
@@ -161,7 +167,7 @@ impl LogView {
         let (layer, text, icons, ds) = (&mut *pen.layer, &mut *pen.text, pen.icons, &pen.ds);
         let body = open || self.hover == Some(Hit::Pill(kind));
         let clear = self.hover == Some(Hit::ClearPill(kind));
-        let spec = pill_spec(label, set, (body, clear));
+        let spec = pill_spec(label, set, PillHover { body, clear });
         let h = ds.px(button_size::MEDIUM);
         let w = ds::button_width((text, ds), &spec, h);
         let pill = Rect::new((x.round(), (mid - h / 2.0).round()), (w, h));
@@ -176,22 +182,20 @@ impl LogView {
         pill
     }
 
-    /// The open list, over the log under its pill (within `view`): its search field, its
-    /// rows (those in view), the interval's fields for Date ▾.
-    pub(super) fn paint_popup(&mut self, pen: &mut ScenePen<'_, '_>, view: Rect) {
-        let ScenePen { scene, text, icons, ds } = pen.lend();
-        let p = ds.palette;
+    /// Where the open list goes under its pill `anchor` (within `view`, the bottom bar's gap
+    /// kept): its card and its list's height (a row while the lists are read, at most
+    /// `VISIBLE_ROWS`, fewer when there's no room).
+    fn popup_rect(
+        &self,
+        ds: &Ctx<'_>,
+        (kind, loading): (FilterKind, bool),
+        (anchor, view): (Rect, Rect),
+    ) -> (Rect, f32) {
         let px = |v: f32| ds.px(v);
-        let Some(kind) = self.bar.popup.as_ref().and_then(|pp| pp.kind) else { return };
-        let Some(anchor) = self.bar.pills.iter().find(|(k, _)| *k == kind).map(|(_, r)| *r) else {
-            return;
-        };
-        let loading =
-            matches!(kind, FilterKind::User | FilterKind::Paths) && self.bar.lists.is_none();
         let popup = self.bar.popup.as_ref().map_or(0, |pp| pp.rows.len());
         let more = self.bar.popup.as_ref().map_or(0, |pp| pp.more);
         let width = px(if kind == FilterKind::Paths { 420.0 } else { 320.0 });
-        let pad = px(8.0);
+        let pad = px(POPUP_PAD);
         let search_h = if kind.searched() { px(30.0) + pad } else { 0.0 };
         let more_h = if more > 0 { px(ROW_H) } else { 0.0 };
         let keys_h = px(KEYS_H);
@@ -207,16 +211,40 @@ impl LogView {
         let list_h =
             (shown as f32 * px(ROW_H)).min((room / px(ROW_H)).floor().max(1.0) * px(ROW_H));
         let height = pad * 2.0 + search_h + list_h + more_h + keys_h;
-        let x = anchor.min_x().min(view.max_x() - width - px(8.0)).max(view.min_x() + px(8.0));
-        let rect =
-            Rect::new((x.round(), (anchor.max_y() + px(4.0)).round()), (width, height.round()));
-        let layer = scene.push_layer(Some(view));
+        let x = anchor
+            .min_x()
+            .min(view.max_x() - width - px(space::SM))
+            .max(view.min_x() + px(space::SM));
+        let rect = Rect::new(
+            (x.round(), (anchor.max_y() + px(space::XS)).round()),
+            (width, height.round()),
+        );
+        (rect, list_h)
+    }
+
+    /// The open list, over the log under its pill (within `view`): its search field, its
+    /// rows (those in view), the interval's fields for Date ▾.
+    pub(super) fn paint_popup(&mut self, pen: &mut ScenePen<'_, '_>, view: Rect) {
+        let (icons, ds) = (pen.icons, pen.ds);
+        let p = ds.palette;
+        let px = |v: f32| ds.px(v);
+        let Some(kind) = self.bar.popup.as_ref().and_then(|pp| pp.kind) else { return };
+        let Some(anchor) = self.bar.pills.iter().find(|(k, _)| *k == kind).map(|(_, r)| *r) else {
+            return;
+        };
+        let loading =
+            matches!(kind, FilterKind::User | FilterKind::Paths) && self.bar.lists.is_none();
+        let more = self.bar.popup.as_ref().map_or(0, |pp| pp.more);
+        let pad = px(POPUP_PAD);
+        let keys_h = px(KEYS_H);
+        let (rect, list_h) = self.popup_rect(ds, (kind, loading), (anchor, view));
+        let layer = pen.scene.push_layer(Some(view));
         ds::surface_with(
             (layer, ds),
             rect,
             ((ds::Elevation::High, radius::LG), p.hover_background),
         );
-        let layer = scene.push_layer(Some(rect));
+        let layer = pen.scene.push_layer(Some(rect));
         self.hits.push((rect, Hit::Popup));
         let mut y = rect.min_y() + pad;
         let inner_x = rect.min_x() + pad;
@@ -228,7 +256,11 @@ impl LogView {
             let field = Rect::new((inner_x, y), (inner_w, px(30.0)));
             let placeholder = t("git.filter_search");
             let focused = focus == Some(Field::Query);
-            popup.query.paint(&mut Pen { layer, text, icons, ds }, (field, focused), &placeholder);
+            popup.query.paint(
+                &mut Pen { layer, text: pen.text, icons, ds },
+                (field, focused),
+                &placeholder,
+            );
             self.hits.push((field, Hit::PopupQuery));
             y = field.max_y() + pad;
         }
@@ -245,32 +277,11 @@ impl LogView {
         } else {
             inner_w
         };
-        let rows_layer = scene.push_layer(Some(list));
-        if loading {
-            let reading = t("git.filter_reading");
-            let spinner = ds::Loader::with_text(&reading);
-            ds::loader(
-                &mut Pen { layer: rows_layer, text, icons, ds },
-                (inner_x + px(8.0), list.min_y() + row_h / 2.0),
-                &spinner,
-            );
-        } else if popup.rows.is_empty() {
-            let shaped = text.shape_line(&t("git.filter_no_match"), &ds.ui_font(-0.5));
-            draw_text(
-                rows_layer,
-                (
-                    &shaped,
-                    (
-                        inner_x + px(10.0),
-                        ds::optical_baseline(list.min_y(), row_h, &ds.ui_font(-0.5)),
-                    ),
-                    p.text_muted,
-                ),
-            );
+        let rows_layer = pen.scene.push_layer(Some(list));
+        if loading || popup.rows.is_empty() {
+            let pen = &mut Pen { layer: rows_layer, text: pen.text, icons, ds };
+            paint_popup_empty(pen, loading, (inner_x, list.min_y()));
         }
-        let font = ds.ui_font(-0.5);
-        let strong = font.clone().with_weight(Font::SEMIBOLD);
-        let small = ds.ui_font(-1.5);
         let first = (popup.scroll / row_h) as usize;
         let count = (list.size.height / row_h).ceil() as usize + 1;
         let hover = self.hover;
@@ -279,100 +290,17 @@ impl LogView {
             let row = &popup.rows[i];
             let top = (list.min_y() + i as f32 * row_h - popup.scroll).round();
             let r = Rect::new((inner_x, top), (row_w, row_h));
-            if row.choice == Choice::Header {
-                let shaped = text.shape_line(
-                    &row.label.to_uppercase(),
-                    &small.clone().with_weight(Font::SEMIBOLD),
-                );
-                draw_text(
-                    rows_layer,
-                    (
-                        &shaped,
-                        (
-                            r.min_x() + px(10.0),
-                            ds::optical_baseline(top + px(4.0), row_h - px(4.0), &small),
-                        ),
-                        p.text_muted,
-                    ),
-                );
+            let look = (hover == Some(Hit::PopupRow(i)), popup.active == Some(i));
+            let rows_pen = &mut Pen { layer: rows_layer, text: pen.text, icons, ds };
+            if !paint_popup_row(rows_pen, (row, kind), (r, look)) {
                 continue;
-            }
-            // The shared check row draws the highlight and the ✓; its label, icon and detail
-            // are this list's own (a path ellipsized from its start, a count on the right).
-            let spec = ds::CheckRowSpec::new("", row.checked, hover == Some(Hit::PopupRow(i)))
-                .active(popup.active == Some(i))
-                .untinted();
-            ds::check_row(&mut Pen { layer: rows_layer, text, icons, ds }, r, spec);
-            let mid = top + row_h / 2.0;
-            let s = px(14.0);
-            let mut tx = r.min_x() + px(30.0);
-            if !row.icon.is_empty()
-                && let Some(id) = icons.id(row.icon)
-            {
-                let color = if row.icon == "folder" { p.folder_icon } else { p.text_muted };
-                ui_kit::draw_icon(
-                    (rows_layer, icons),
-                    (id, Rect::new((tx, (mid - s / 2.0).round()), (s, s)), color),
-                );
-                tx += s + px(8.0);
-            }
-            let f = if row.checked { &strong } else { &font };
-            let detail_w = if row.detail.is_empty() {
-                0.0
-            } else {
-                text.shape_line(&row.detail, &small).width + px(10.0)
-            };
-            let room = (r.max_x() - tx - px(8.0) - detail_w).max(0.0);
-            let label = if kind == FilterKind::Paths {
-                ds::ellipsize_start(text, (&row.label, f), room)
-            } else {
-                ds::ellipsize(text, (&row.label, f), room)
-            };
-            let lit = if label == row.label { row.lit.as_slice() } else { &[] };
-            let base = ds::optical_baseline(top, row_h, f);
-            crate::views::files_tree::draw_lit(
-                (rows_layer, text),
-                (f, &label, (tx, base)),
-                ((p.text, p.accent), lit),
-            );
-            if !row.detail.is_empty() {
-                let shaped = text.shape_line(&row.detail, &small);
-                draw_text(
-                    rows_layer,
-                    (
-                        &shaped,
-                        (
-                            r.max_x() - px(8.0) - shaped.width,
-                            ds::optical_baseline(top, row_h, &small),
-                        ),
-                        p.text_muted,
-                    ),
-                );
             }
             if let Some(visible) = r.intersect(&list) {
                 hits.push((visible, Hit::PopupRow(i)));
             }
         }
-        popup.bar.paint(scene, (p, ds.scale), (list, content, popup.scroll));
-        let layer = scene.push_layer(Some(rect));
-        let y = list.max_y();
-        if more > 0 {
-            let shaped = text.shape_line(&tr!("git.filter_more", count = more), &small);
-            draw_text(
-                layer,
-                (
-                    &shaped,
-                    (inner_x + px(10.0), ds::optical_baseline(y, row_h, &small)),
-                    p.text_muted,
-                ),
-            );
-        }
-        // The list's keys, at its bottom.
-        let (choose, select, close) = (t("keys.choose"), t("picker.hint_select"), t("keys.close"));
-        let hints: &[ui_kit::KeyHint<'_>] =
-            &[(&["↑", "↓"], &choose), (&["↵"], &select), (&["esc"], &close)];
-        let keys = Rect::new((rect.min_x(), rect.max_y() - keys_h), (rect.size.width, keys_h));
-        ds::footer_in_card(&mut ScenePen { scene, text, icons, ds }, (keys, radius::LG), hints);
+        popup.bar.paint(pen.scene, (p, ds.scale), (list, content, popup.scroll));
+        paint_popup_foot(pen, (rect, list), (more, keys_h));
         self.hits.extend(hits);
     }
 
@@ -576,9 +504,17 @@ pub(super) fn panel_tint(p: &ui_components::Palette) -> Rgba {
     p.text.with_alpha(0.02)
 }
 
+/// What of a pill is under the mouse: its body, its ×.
+#[derive(Debug, Clone, Copy, Default)]
+struct PillHover {
+    body: bool,
+    clear: bool,
+}
+
 /// A pill's look: the shared chip when `set` (in the accent, with its ×), else a round soft
 /// button with its ▾.
-fn pill_spec(label: &str, set: bool, (hovered, clear_hovered): (bool, bool)) -> ButtonSpec<'_> {
+fn pill_spec(label: &str, set: bool, hover: PillHover) -> ButtonSpec<'_> {
+    let PillHover { body: hovered, clear: clear_hovered } = hover;
     if set {
         return ds::chip_spec(label, (true, hovered), clear_hovered);
     }
@@ -587,6 +523,149 @@ fn pill_spec(label: &str, set: bool, (hovered, clear_hovered): (bool, bool)) -> 
 
 /// A pill's width for `label` (with its × when `set`), as [`LogView::paint_pill`] draws it.
 fn pill_width((text, ds): (&mut TextSystem, &Ctx<'_>), label: &str, set: bool) -> f32 {
-    let spec = pill_spec(label, set, (false, false));
+    let spec = pill_spec(label, set, PillHover::default());
     ds::button_width((text, ds), &spec, ds.px(button_size::MEDIUM))
+}
+
+/// A row of the open filter's list in `r` (hovered, chosen by the keys): a group's title in
+/// capitals, or the shared check row (its highlight and ✓) with this list's own label, icon
+/// and detail (a path ellipsized from its start, a count on the right). Whether it's a row
+/// that can be chosen.
+fn paint_popup_row(
+    pen: &mut Pen<'_, '_>,
+    (row, kind): (&filters::Row, FilterKind),
+    (r, (hovered, active)): (Rect, (bool, bool)),
+) -> bool {
+    let ds = pen.ds;
+    let (p, px) = (ds.palette, |v: f32| ds.px(v));
+    let (top, row_h) = (r.min_y(), r.size.height);
+    let font = ds.ui_font(type_scale::FIELD);
+    let strong = font.clone().with_weight(Font::SEMIBOLD);
+    let small = ds.ui_font(type_scale::LABEL);
+    if row.choice == Choice::Header {
+        let shaped = pen
+            .text
+            .shape_line(&row.label.to_uppercase(), &small.clone().with_weight(Font::SEMIBOLD));
+        draw_text(
+            pen.layer,
+            (
+                &shaped,
+                (
+                    r.min_x() + px(TEXT_INSET),
+                    ds::optical_baseline(top + px(space::XS), row_h - px(space::XS), &small),
+                ),
+                p.text_muted,
+            ),
+        );
+        return false;
+    }
+    // The shared check row draws the highlight and the ✓; its label, icon and detail
+    // are this list's own (a path ellipsized from its start, a count on the right).
+    let spec = ds::CheckRowSpec::new("", row.checked, hovered).active(active).untinted();
+    ds::check_row(pen, r, spec);
+    let mid = top + row_h / 2.0;
+    let s = px(14.0);
+    let mut tx = r.min_x() + px(30.0);
+    if !row.icon.is_empty()
+        && let Some(id) = pen.icons.id(row.icon)
+    {
+        let color = if row.icon == "folder" { p.folder_icon } else { p.text_muted };
+        ui_kit::draw_icon(
+            (&mut *pen.layer, pen.icons),
+            (id, Rect::new((tx, (mid - s / 2.0).round()), (s, s)), color),
+        );
+        tx += s + px(space::SM);
+    }
+    let f = if row.checked { &strong } else { &font };
+    let detail_w = if row.detail.is_empty() {
+        0.0
+    } else {
+        pen.text.shape_line(&row.detail, &small).width + px(TEXT_INSET)
+    };
+    let room = (r.max_x() - tx - px(space::SM) - detail_w).max(0.0);
+    let label = if kind == FilterKind::Paths {
+        ds::ellipsize_start(pen.text, (&row.label, f), room)
+    } else {
+        ds::ellipsize(pen.text, (&row.label, f), room)
+    };
+    let lit = if label == row.label { row.lit.as_slice() } else { &[] };
+    let base = ds::optical_baseline(top, row_h, f);
+    crate::views::files_tree::draw_lit(
+        (&mut *pen.layer, &mut *pen.text),
+        (f, &label, (tx, base)),
+        ((p.text, p.accent), lit),
+    );
+    if !row.detail.is_empty() {
+        let shaped = pen.text.shape_line(&row.detail, &small);
+        draw_text(
+            pen.layer,
+            (
+                &shaped,
+                (
+                    r.max_x() - px(space::SM) - shaped.width,
+                    ds::optical_baseline(top, row_h, &small),
+                ),
+                p.text_muted,
+            ),
+        );
+    }
+    true
+}
+
+/// The open list's foot under `list` in its card `rect`: how many more there are, then the
+/// list's keys (`keys_h` tall).
+fn paint_popup_foot(
+    pen: &mut ScenePen<'_, '_>,
+    (rect, list): (Rect, Rect),
+    (more, keys_h): (usize, f32),
+) {
+    let ds = pen.ds;
+    let (p, px) = (ds.palette, |v: f32| ds.px(v));
+    let (row_h, small) = (px(ROW_H), ds.ui_font(type_scale::LABEL));
+    let inner_x = rect.min_x() + px(POPUP_PAD);
+    let layer = pen.scene.push_layer(Some(rect));
+    let y = list.max_y();
+    if more > 0 {
+        let shaped = pen.text.shape_line(&tr!("git.filter_more", count = more), &small);
+        draw_text(
+            layer,
+            (
+                &shaped,
+                (inner_x + px(TEXT_INSET), ds::optical_baseline(y, row_h, &small)),
+                p.text_muted,
+            ),
+        );
+    }
+    // The list's keys, at its bottom.
+    let (choose, select, close) = (t("keys.choose"), t("picker.hint_select"), t("keys.close"));
+    let hints: &[ui_kit::KeyHint<'_>] =
+        &[(&["↑", "↓"], &choose), (&["↵"], &select), (&["esc"], &close)];
+    let keys = Rect::new((rect.min_x(), rect.max_y() - keys_h), (rect.size.width, keys_h));
+    ds::footer_in_card(pen, (keys, radius::LG), hints);
+}
+
+/// What the open list says in place of its rows from `top`: the lists being read (a
+/// loader), or nothing found.
+fn paint_popup_empty(pen: &mut Pen<'_, '_>, loading: bool, (inner_x, top): (f32, f32)) {
+    let ds = pen.ds;
+    let (p, px) = (ds.palette, |v: f32| ds.px(v));
+    let row_h = px(ROW_H);
+    if loading {
+        let reading = t("git.filter_reading");
+        let spinner = ds::Loader::with_text(&reading);
+        ds::loader(pen, (inner_x + px(space::SM), top + row_h / 2.0), &spinner);
+    } else {
+        let shaped = pen.text.shape_line(&t("git.filter_no_match"), &ds.ui_font(type_scale::FIELD));
+        draw_text(
+            pen.layer,
+            (
+                &shaped,
+                (
+                    inner_x + px(TEXT_INSET),
+                    ds::optical_baseline(top, row_h, &ds.ui_font(type_scale::FIELD)),
+                ),
+                p.text_muted,
+            ),
+        );
+    }
 }

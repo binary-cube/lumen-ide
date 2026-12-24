@@ -65,7 +65,11 @@ impl ProjectServers {
             let events = paths
                 .into_iter()
                 .map(|p| {
-                    let event = if p.exists() { FileEvent::Created } else { FileEvent::Deleted };
+                    let event = if crate::OUTSIDE.exists(&p) {
+                        FileEvent::Created
+                    } else {
+                        FileEvent::Deleted
+                    };
                     (p, event)
                 })
                 .collect();

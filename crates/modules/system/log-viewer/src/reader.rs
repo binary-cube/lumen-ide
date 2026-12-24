@@ -73,7 +73,8 @@ pub enum Answer {
 /// The log files in `path`'s folder named as the log names them, in their order (by day,
 /// then part): the one before `path` and the one after.
 pub fn neighbors(path: &Path) -> (Option<PathBuf>, Option<PathBuf>) {
-    let mut files: Vec<(String, u32, PathBuf)> = log_viewer_infra::beside(path)
+    let mut files: Vec<(String, u32, PathBuf)> = crate::OUTSIDE
+        .beside(path)
         .into_iter()
         .filter_map(|(name, path)| {
             let (day, part) = crate::log_name(&name)?;

@@ -84,15 +84,19 @@ fn past_its_limit_the_file_is_compacted() {
 struct Broken;
 
 impl HistoryStore for Broken {
-    fn load(&self, _source: DataSourceId) -> Result<Loaded, String> {
+    fn load(&self, _source: DataSourceId) -> Result<Loaded, kernel::Failure> {
         Ok(Loaded { entries: Vec::new(), broken: Some("a.toml.broken".into()) })
     }
 
-    fn append(&self, _source: DataSourceId, _entry: &HistoryEntry) -> Result<(), String> {
+    fn append(&self, _source: DataSourceId, _entry: &HistoryEntry) -> Result<(), kernel::Failure> {
         Ok(())
     }
 
-    fn rewrite(&self, _source: DataSourceId, _entries: &[HistoryEntry]) -> Result<(), String> {
+    fn rewrite(
+        &self,
+        _source: DataSourceId,
+        _entries: &[HistoryEntry],
+    ) -> Result<(), kernel::Failure> {
         Ok(())
     }
 }

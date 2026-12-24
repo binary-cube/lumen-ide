@@ -1,6 +1,7 @@
 //! A form's gallery of cards: their grid and each card.
 
 use super::*;
+use crate::ds::type_scale;
 
 /// A gallery card's tag: the room on each side of its label (logical pixels).
 pub(super) const CARD_BADGE_PAD: f32 = 6.0;
@@ -67,7 +68,7 @@ pub struct GalleryCardSpec<'a> {
 /// A gallery's card: its frame, room for its thumbnail at the top (returned: the caller
 /// draws it), the title (and the tag), the line under it. Selected: ringed in the accent.
 pub fn gallery_card(pen: &mut Pen<'_, '_>, spec: GalleryCardSpec<'_>) -> Rect {
-    let Pen { layer, text, icons, ds: ctx } = pen.lend();
+    let ctx = pen.ds;
     let p = ctx.palette;
     let px = |v: f32| ctx.px(v);
     let r = spec.rect;
@@ -78,7 +79,7 @@ pub fn gallery_card(pen: &mut Pen<'_, '_>, spec: GalleryCardSpec<'_>) -> Rect {
     } else {
         (p.text.with_alpha(0.02), p.border, ctx.line())
     };
-    layer.quad(
+    pen.layer.quad(
         Quad::filled(r, ctx.fade(fill)).rounded(px(radius::LG)).bordered(width, ctx.fade(border)),
     );
     let inset = px(6.0);
@@ -87,8 +88,8 @@ pub fn gallery_card(pen: &mut Pen<'_, '_>, spec: GalleryCardSpec<'_>) -> Rect {
         (r.size.width - 2.0 * inset, px(spec.thumb_h)),
     );
     let pad = px(10.0);
-    let title_font = ctx.ui_font(-1.0).with_weight(Font::SEMIBOLD);
-    let small = ctx.ui_font(-2.5);
+    let title_font = ctx.ui_font(type_scale::SECONDARY).with_weight(Font::SEMIBOLD);
+    let small = ctx.ui_font(type_scale::COUNT);
     let mut room = r.size.width - 2.0 * pad;
     let badge = spec.badge.map(|(label, tone)| {
         let badge = crate::ds::Badge::new(label)
@@ -96,14 +97,14 @@ pub fn gallery_card(pen: &mut Pen<'_, '_>, spec: GalleryCardSpec<'_>) -> Rect {
             .size(crate::ds::BadgeSize::Small)
             .pad(CARD_BADGE_PAD)
             .font(&small);
-        room -= badge.width(text, ctx) + px(6.0);
+        room -= badge.width(pen.text, ctx) + px(6.0);
         badge
     });
-    let title = ellipsize(text, (spec.title, &title_font), room.max(0.0));
-    let shaped = text.shape_line(&title, &title_font);
+    let title = ellipsize(pen.text, (spec.title, &title_font), room.max(0.0));
+    let shaped = pen.text.shape_line(&title, &title_font);
     let ty = thumb.max_y() + px(8.0);
     draw_text(
-        layer,
+        pen.layer,
         (
             &shaped,
             (r.min_x() + pad, optical_baseline(ty, px(18.0), &title_font)),
@@ -111,18 +112,14 @@ pub fn gallery_card(pen: &mut Pen<'_, '_>, spec: GalleryCardSpec<'_>) -> Rect {
         ),
     );
     if let Some(badge) = badge {
-        badge.paint_right(
-            &mut Pen { layer, text, icons, ds: ctx },
-            r.max_x() - pad,
-            ty + px(18.0) / 2.0,
-        );
+        badge.paint_right(pen, r.max_x() - pad, ty + px(18.0) / 2.0);
     }
     if let Some(detail) = spec.detail {
-        let font = ctx.ui_font(-2.5);
-        let line = ellipsize(text, (detail, &font), r.size.width - 2.0 * pad);
-        let shaped = text.shape_line(&line, &font);
+        let font = ctx.ui_font(type_scale::COUNT);
+        let line = ellipsize(pen.text, (detail, &font), r.size.width - 2.0 * pad);
+        let shaped = pen.text.shape_line(&line, &font);
         draw_text(
-            layer,
+            pen.layer,
             (
                 &shaped,
                 (r.min_x() + pad, optical_baseline(ty + px(18.0), px(16.0), &font)),

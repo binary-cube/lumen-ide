@@ -31,7 +31,7 @@ impl Catalog {
                 Err(e) => catalog.errors.push(format!("{}: {e}", d.module)),
             }
         }
-        if let Some(text) = user.and_then(|p| language_servers_infra::read_text(p).ok()) {
+        if let Some(text) = user.and_then(|p| crate::OUTSIDE.read_text(p).ok()) {
             match spec::parse(&text, "user") {
                 Ok(servers) => {
                     for server in servers {
@@ -253,13 +253,13 @@ pub fn add_user_server(
     );
     // Checked before it's written: a description that can't be read isn't added.
     spec::parse(&table, "user")?;
-    let mut text = language_servers_infra::read_text(&path).unwrap_or_default();
+    let mut text = crate::OUTSIDE.read_text(&path).unwrap_or_default();
     if spec::parse(&text, "user").is_ok_and(|servers| servers.iter().any(|s| s.name == name)) {
         return Err(format!("a server named {name} exists already"));
     }
     text.push_str(&table);
     if let Some(dir) = path.parent() {
-        language_servers_infra::make_dir(dir).map_err(|e| e.to_string())?;
+        crate::OUTSIDE.make_dir(dir).map_err(|e| e.to_string())?;
     }
     storage::write_atomic(&path, &text).map_err(|e| e.to_string())?;
     reload();

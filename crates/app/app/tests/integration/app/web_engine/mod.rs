@@ -74,7 +74,11 @@ fn drawio_follows_the_editors_theme() {
         let sum: u64 =
             pixels.chunks(4).map(|p| u64::from(p[0]) + u64::from(p[1]) + u64::from(p[2])).sum();
         let mean = sum / (pixels.len() as u64 / 4 * 3);
-        eprintln!("draw.io {}: lightness {mean}, ready in {:?}", look.look().1, started.elapsed());
+        eprintln!(
+            "draw.io {}: lightness {mean}, ready in {:?}",
+            look.look().dark,
+            started.elapsed()
+        );
         Some(mean)
     };
     let (Some(dark), Some(light)) = (lightness(&dark_palette), lightness(&light_palette)) else {

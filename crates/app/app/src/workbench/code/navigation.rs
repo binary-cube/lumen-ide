@@ -352,7 +352,7 @@ impl Workbench {
         // The type itself chosen first (its supertypes above it).
         let focus = h.rows().iter().position(|(side, ..)| *side == 0).unwrap_or(0);
         let open = self.open_navigation_list(text, (&title, &subject, "layers"), rows);
-        self.choice_menu.step(focus as isize);
+        self.menus.choice.step(focus as isize);
         open
     }
 
@@ -423,12 +423,12 @@ impl Workbench {
     ) -> bool {
         let anchor = self.caret_rect(text).map(|r| Point::new(r.min_x(), r.max_y()));
         let (choices, targets): (Vec<_>, Vec<_>) = rows.into_iter().unzip();
-        self.code_hover.hide();
-        self.completion.close();
+        self.tips.code.hide();
+        self.completion.popup.close();
         let action = i18n::t("navigation.open");
-        self.choice_menu.open((header.0, header.1, header.2, &action), choices, anchor);
-        self.choice_purpose = ChoicePurpose::Navigate(targets);
-        self.choice_menu.is_open()
+        self.menus.choice.open((header.0, header.1, header.2, &action), choices, anchor);
+        self.menus.purpose = ChoicePurpose::Navigate(targets);
+        self.menus.choice.is_open()
     }
 
     /// Opens `path` (if it isn't the active file) with the cursor at `offset`.
@@ -446,7 +446,7 @@ impl Workbench {
     pub(in crate::workbench) fn navigation_picked(&mut self, row: NavRow) {
         match row {
             NavRow::Place(path, offset) => {
-                self.pending_place = Some((path, FilePlace::Offset(offset)));
+                self.going_to.place = Some((path, FilePlace::Offset(offset)));
             }
             NavRow::Command(id) => {
                 let _ = self.run_command(id);

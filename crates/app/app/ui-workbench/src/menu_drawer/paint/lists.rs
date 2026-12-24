@@ -1,6 +1,8 @@
 //! The drawer's lists drawn: its menus, a search's results, a menu's items and submenus.
 
 use super::*;
+use crate::ds::space;
+use ui_components::ds::type_scale;
 
 impl MenuDrawer {
     /// The categories' panel: the filter on top, the categories (or the results) under it.
@@ -30,25 +32,25 @@ impl MenuDrawer {
 
         // The list's room, under the field.
         let room = Rect::new(
-            (first.min_x(), field.max_y() + px(8.0)),
-            (first.size.width, (first.max_y() - field.max_y() - px(8.0) - px(6.0)).max(0.0)),
+            (first.min_x(), field.max_y() + px(space::SM)),
+            (first.size.width, (first.max_y() - field.max_y() - px(space::SM) - px(6.0)).max(0.0)),
         );
         self.menus_room = room;
         self.menus_scroll.set_viewport(room.size.height);
-        let font = ctx.ui_font(0.0);
-        let row_x = first.min_x() + px(8.0);
+        let font = ctx.ui_font(type_scale::BODY);
+        let row_x = first.min_x() + px(space::SM);
         // The rows' places, from the list's top (content coordinates), then scrolled.
         let filtering = self.nav.filtering();
         let count = if filtering { self.nav.results().len() } else { self.nav.menus().len() };
         let row_h = px(MENU_ROW);
-        let content = row_h * count as f32 + px(4.0);
+        let content = row_h * count as f32 + px(space::XS);
         // Lit: the result chosen, or the category whose submenu is shown.
         let selected = if filtering { self.nav.selected_result() } else { self.nav.open_menu() };
         // The scroll measured before the rows are placed (their heights are all the same).
         self.menus_scroll.measure(0.0, content);
         // Scrolling, the rows leave the scrollbar its lane.
         let lane = if self.menus_scroll.overflows() { px(10.0) } else { 0.0 };
-        let row_w = first.size.width - px(16.0) - lane;
+        let row_w = first.size.width - px(space::LG) - lane;
         if self.reveal
             && let Some(i) = selected
         {
@@ -58,14 +60,19 @@ impl MenuDrawer {
         let origin = self.menus_scroll.origin(room.min_y()) + px(2.0);
         let layer = scene.push_layer(Some(room));
         if filtering && count == 0 {
-            let empty = text.shape_line(&i18n::t("menu_drawer.nothing"), &ctx.ui_font(-0.5));
+            let empty =
+                text.shape_line(&i18n::t("menu_drawer.nothing"), &ctx.ui_font(type_scale::FIELD));
             draw_text(
                 layer,
                 (
                     &empty,
                     (
                         (first.min_x() + (first.size.width - empty.width) / 2.0).round(),
-                        ds::optical_baseline(room.min_y() + px(10.0), row_h, &ctx.ui_font(-0.5)),
+                        ds::optical_baseline(
+                            room.min_y() + px(10.0),
+                            row_h,
+                            &ctx.ui_font(type_scale::FIELD),
+                        ),
                     ),
                     p.text_muted,
                 ),
@@ -163,8 +170,8 @@ impl MenuDrawer {
         let shortcut = why.or_else(|| shortcut.clone());
         let lit = lit && disabled.is_none();
         paint_icon((layer, icons, ctx), (icon.or(menu.icon), row), ((px(ICON), px(ICON_AT)), lit));
-        let font = ctx.ui_font(-0.5);
-        let key_font = ctx.ui_font(-1.0);
+        let font = ctx.ui_font(type_scale::FIELD);
+        let key_font = ctx.ui_font(type_scale::SECONDARY);
         let baseline = ds::optical_baseline(row.min_y(), row.size.height, &font);
         let mut right = row.max_x() - px(10.0);
         if let Some(key) = shortcut {
@@ -178,7 +185,7 @@ impl MenuDrawer {
                     p.text_muted,
                 ),
             );
-            right = x - px(12.0);
+            right = x - px(space::MD);
         }
         let x = row.min_x() + px(LABEL_AT);
         let room = (right - x).max(0.0);
@@ -215,7 +222,7 @@ impl MenuDrawer {
         let pad = px(PAD);
         let inner = Rect::new((second.min_x(), second.min_y()), (full, second.size.height));
         // The title, level with the filter.
-        let title_font = ctx.ui_font(0.5).with_weight(Font::SEMIBOLD);
+        let title_font = ctx.ui_font(type_scale::HEADING_XS).with_weight(Font::SEMIBOLD);
         let head = Rect::new(
             (inner.min_x() + pad, inner.min_y() + pad),
             (inner.size.width - pad * 2.0, px(FIELD_H)),
@@ -234,16 +241,16 @@ impl MenuDrawer {
             ),
         );
         let room = Rect::new(
-            (second.min_x(), head.max_y() + px(8.0)),
-            (second.size.width, (second.max_y() - head.max_y() - px(8.0) - px(6.0)).max(0.0)),
+            (second.min_x(), head.max_y() + px(space::SM)),
+            (second.size.width, (second.max_y() - head.max_y() - px(space::SM) - px(6.0)).max(0.0)),
         );
         self.items_room = room;
         self.items_scroll.set_viewport(room.size.height);
-        let row_x = inner.min_x() + px(8.0);
+        let row_x = inner.min_x() + px(space::SM);
         let (tops, content) = row_tops(&menu.entries, ctx);
         self.items_scroll.measure(0.0, content);
         let lane = if self.items_scroll.overflows() { px(10.0) } else { 0.0 };
-        let row_w = inner.size.width - px(16.0) - lane;
+        let row_w = inner.size.width - px(space::LG) - lane;
         let selected = self.nav.selected_item();
         if self.reveal
             && let Some(i) = selected
@@ -315,17 +322,19 @@ impl MenuDrawer {
             // Over the submenu: its own surface.
             layer.quad(Quad::filled(third, p.popup_background));
         } else {
-            ds::divider_vertical_faded((layer, ctx), third.min_x(), (third.min_y(), third.max_y()));
+            ds::Divider::down(third.min_x(), (third.min_y(), third.max_y()))
+                .fade(ds::Fade::BothEnds)
+                .paint((layer, ctx));
         }
         let ctx = &ctx.with_opacity(fade);
         let pad = px(PAD);
         let inner = Rect::new((third.min_x(), third.min_y()), (full, third.size.height));
         let (tops, content) = row_tops(&entries, ctx);
         let head_h = px(FIELD_H);
-        let title_font = ctx.ui_font(0.5).with_weight(Font::SEMIBOLD);
+        let title_font = ctx.ui_font(type_scale::HEADING_XS).with_weight(Font::SEMIBOLD);
         // Where its rows start: under the header (narrow), else level with the row that
         // opened it, as far up as they need to fit (never over the panel's top).
-        let highest = inner.min_y() + pad + head_h + px(8.0);
+        let highest = inner.min_y() + pad + head_h + px(space::SM);
         let rows_top = match anchor {
             Some(row) if !self.narrow => {
                 let lowest = third.max_y() - px(6.0) - content;
@@ -334,7 +343,7 @@ impl MenuDrawer {
             _ => highest,
         };
         let head = Rect::new(
-            (inner.min_x() + pad, rows_top - px(8.0) - head_h),
+            (inner.min_x() + pad, rows_top - px(space::SM) - head_h),
             (inner.size.width - pad * 2.0, head_h),
         );
         let x = head.min_x() + px(LABEL_AT - PAD + 8.0);
@@ -342,8 +351,8 @@ impl MenuDrawer {
         if self.narrow {
             // ‹ Code › Folding: a click (or ←) back to the submenu.
             self.sub_back = Rect::new(
-                (inner.min_x() + px(8.0), head.min_y()),
-                (inner.size.width - px(16.0), head_h),
+                (inner.min_x() + px(space::SM), head.min_y()),
+                (inner.size.width - px(space::LG), head_h),
             );
             ds::RowHighlight::new(false, self.under == Some(Under::SubBack))
                 .hover(ds::HoverFill::Faint(ROW_UNDER))
@@ -376,9 +385,9 @@ impl MenuDrawer {
         self.sub_room = room;
         self.sub_scroll.set_viewport(room.size.height);
         self.sub_scroll.measure(0.0, content);
-        let row_x = inner.min_x() + px(8.0);
+        let row_x = inner.min_x() + px(space::SM);
         let lane = if self.sub_scroll.overflows() { px(10.0) } else { 0.0 };
-        let row_w = inner.size.width - px(16.0) - lane;
+        let row_w = inner.size.width - px(space::LG) - lane;
         let selected = self.nav.selected_sub_item();
         if self.reveal
             && let Some(j) = selected

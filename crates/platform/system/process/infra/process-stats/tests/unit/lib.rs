@@ -3,20 +3,26 @@ use super::*;
 #[test]
 fn a_busy_named_thread_is_seen_with_its_cpu_time() {
     let (tx, rx) = std::sync::mpsc::channel::<()>();
+    let (busy_tx, busy) = std::sync::mpsc::channel::<()>();
     let worker = std::thread::Builder::new()
         .name("stats-probe".into())
         .spawn(move || {
-            // Busy for a while, then waits to be looked at.
-            let start = std::time::Instant::now();
+            // Busy until its own CPU time is past what's checked (a machine busy with other
+            // programs gives it less of each second: by the clock it may take longer; the
+            // deadline ends it), then waits to be looked at.
+            let spent = kernel::cpu::Spent::now();
+            let deadline = std::time::Instant::now() + Duration::from_secs(10);
             let mut x = 0u64;
-            while start.elapsed() < Duration::from_millis(150) {
-                x = x.wrapping_mul(31).wrapping_add(7);
+            while spent.took() < Duration::from_millis(60) && std::time::Instant::now() < deadline {
+                for _ in 0..10_000 {
+                    x = std::hint::black_box(x.wrapping_mul(31).wrapping_add(7));
+                }
             }
-            std::hint::black_box(x);
+            let _ = busy_tx.send(());
             let _ = rx.recv();
         })
         .unwrap();
-    std::thread::sleep(Duration::from_millis(200));
+    let _ = busy.recv();
     let threads = threads();
     let _ = tx.send(());
     worker.join().unwrap();

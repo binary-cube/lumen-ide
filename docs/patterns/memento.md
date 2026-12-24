@@ -65,7 +65,7 @@ impl Field {
   a restorable view says what it needs to be made again; the session keeps that string and
   gives it back in `Restored::memento`
   (`crates/platform/ui/components/ui-components/src/viewer/actions.rs`).
-- `Undo` in `crates/platform/code/refactor/domain/src/applying.rs`: the changed files'
+- `Undo` in `crates/platform/code/refactor/domain/refactor/src/applying.rs`: the changed files'
   text before a refactoring, and its renames, kept to undo it.
 
 ## Related patterns

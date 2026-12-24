@@ -28,6 +28,7 @@ impl Module for ScssModule {
         ctx.contribute(languages::LanguageRank { id: "less", rank: 90 });
         ctx.contribute(
             LanguageDescriptor::new("scss", "SCSS")
+                .import_extensions(5, &["scss"])
                 .word_chars("-$")
                 .extensions(&["scss"])
                 .line_comment("//")

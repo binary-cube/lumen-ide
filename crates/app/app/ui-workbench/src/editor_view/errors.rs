@@ -2,6 +2,7 @@
 //! a problem, the tooltip.
 
 use super::*;
+use crate::ds::space;
 use kernel::text::one_line;
 use ui_components::ds::Pen;
 
@@ -84,27 +85,9 @@ impl EditorView {
         let chip_font = Font::new(self.font_family.clone(), px(palette.code_font_size - 1.5));
 
         // The content: the code lines (measured) and the header.
-        let mut display = String::new();
-        let mut rows = Vec::new();
-        let mut code_w: f32 = 0.0;
-        for line in first..=last {
-            let mut source = String::new();
-            buffer.write_line_upto(line, super::LINE_START_READ, &mut source);
-            expand_tabs(&source, (200, tab), &mut display);
-            let shaped = text.shape_line(&display, &code_font);
-            code_w = code_w.max(shaped.width);
-            let start = buffer.line_start(line);
-            rows.push(PreviewRow { line, start, source, display: display.clone(), shaped });
-        }
+        let (rows, code_w) = code_rows(buffer, (first, last), (tab, text, &code_font));
         // The common indentation is trimmed (the code sits right next to the line numbers).
-        let indent = rows
-            .iter()
-            .filter(|r| !r.source.trim().is_empty())
-            .map(|r| r.display.len() - r.display.trim_start().len())
-            .min()
-            .unwrap_or(0);
-        let indent_x =
-            rows.iter().find(|r| r.display.len() > indent).map_or(0.0, |r| r.shaped.x_at(indent));
+        let indent_x = indent_width(&rows);
         // Shaped as single lines: a newline in a message or a code (a parameter written over
         // two lines) would draw its second part back at the start, over the first.
         let msg = text.shape_line(&one_line(message), &ui);
@@ -120,9 +103,9 @@ impl EditorView {
             + px(10.0)
             + msg.width
             + chip.as_ref().map_or(0.0, |c| c.width + px(18.0))
-            + px(16.0)
+            + px(space::LG)
             + label.width
-            + px(16.0)
+            + px(space::LG)
             + pad;
         let body_w = gutter + (code_w - indent_x) + 2.0 * pad;
         let width =
@@ -130,7 +113,7 @@ impl EditorView {
         let header_h = px(42.0);
         let line_h = (code_font.size * 1.55).round();
         let body_h = (last - first + 1) as f32 * line_h + px(14.0);
-        let height = header_h + body_h + px(8.0);
+        let height = header_h + body_h + px(space::SM);
         Preview {
             t,
             scale: s,
@@ -164,10 +147,10 @@ impl EditorView {
     pub(super) fn preview_card(&self, p: &Preview<'_>, mark_y: f32) -> Rect {
         let px = |v: f32| (v * self.scale).round();
         let track = self.vbar.track_rect();
-        let x = track.min_x() - px(12.0) - p.width + (1.0 - p.t) * px(10.0);
-        let y = (mark_y - p.header_h / 2.0 - px(4.0)).clamp(
-            self.bounds.min_y() + px(8.0),
-            (self.bounds.max_y() - p.height - px(8.0)).max(self.bounds.min_y()),
+        let x = track.min_x() - px(space::MD) - p.width + (1.0 - p.t) * px(10.0);
+        let y = (mark_y - p.header_h / 2.0 - px(space::XS)).clamp(
+            self.bounds.min_y() + px(space::SM),
+            (self.bounds.max_y() - p.height - px(space::SM)).max(self.bounds.min_y()),
         );
         Rect::new((x.round(), y.round()), (p.width.round(), p.height.round()))
     }
@@ -200,14 +183,16 @@ impl EditorView {
         let h = px(34.0);
         let w = px(12.0)
             + icon
-            + px(8.0)
+            + px(space::SM)
             + msg.width
             + chip.as_ref().map_or(0.0, |c| c.width + px(20.0))
             + px(14.0);
-        let x = at.x.min(self.bounds.max_x() - w - px(8.0)).max(self.bounds.min_x() + px(4.0));
+        let x =
+            at.x.min(self.bounds.max_x() - w - px(space::SM))
+                .max(self.bounds.min_x() + px(space::XS));
         let mut y = at.y + px(20.0);
         if y + h > self.bounds.max_y() {
-            y = at.y - h - px(12.0);
+            y = at.y - h - px(space::MD);
         }
         let tip = Rect::new((x.round(), y.round()), (w.round(), h));
         let layer = scene.push_layer(None);
@@ -217,12 +202,12 @@ impl EditorView {
         let bang = Font::new(palette.ui_font.clone(), px(10.0)).with_weight(Font::BOLD);
         let ic = error_mark(&bang, tone, TIP_MARK).paint(
             &mut Pen { layer, text, icons, ds: &ctx },
-            tip.min_x() + px(12.0),
+            tip.min_x() + px(space::MD),
             mid,
         );
-        let mut cx = ic.max_x() + px(8.0);
+        let mut cx = ic.max_x() + px(space::SM);
         draw_text(layer, (&msg, (cx, centered_baseline(tip.min_y(), h, &um)), palette.text));
-        cx += msg.width + px(8.0);
+        cx += msg.width + px(space::SM);
         if let Some(code) = code {
             code_chip(&one_line(code), &chip_font, tone).paint(
                 &mut Pen { layer, text, icons, ds: &ctx },
@@ -373,7 +358,7 @@ impl Preview<'_> {
                 self.fade(palette.text),
             ),
         );
-        cx += self.message.width + px(8.0);
+        cx += self.message.width + px(space::SM);
         if let Some(code) = &self.chip_text {
             code_chip(code, &self.chip_font, palette.danger).paint(
                 &mut Pen { layer, text, icons, ds: &ctx },
@@ -399,7 +384,7 @@ impl Preview<'_> {
         let (line_h, cm) = (self.line_h, &self.code_metrics);
         let panel = Rect::new(
             (card.min_x() + px(6.0), card.min_y() + self.header_h),
-            (card.size.width - px(12.0), self.body_h),
+            (card.size.width - px(space::MD), self.body_h),
         );
         layer.quad(Quad::filled(panel, self.fade(palette.text.with_alpha(0.028))).rounded(px(8.0)));
         let x0 = panel.min_x() + self.gutter;
@@ -634,4 +619,37 @@ fn code_chip<'f>(code: &'f str, font: &'f Font, tone: Rgba) -> crate::ds::Badge<
         .pad(CHIP_PAD)
         .font(font)
         .baseline(crate::ds::BadgeBaseline::Metrics)
+}
+
+/// The lines `first..=last` of `buffer`, their tabs expanded and shaped: the rows and the
+/// widest one's width.
+fn code_rows(
+    buffer: &document::TextBuffer,
+    (first, last): (usize, usize),
+    (tab, text, code_font): (u32, &mut TextSystem, &Font),
+) -> (Vec<PreviewRow>, f32) {
+    let mut display = String::new();
+    let mut rows = Vec::new();
+    let mut code_w: f32 = 0.0;
+    for line in first..=last {
+        let mut source = String::new();
+        buffer.write_line_upto(line, super::LINE_START_READ, &mut source);
+        expand_tabs(&source, (200, tab), &mut display);
+        let shaped = text.shape_line(&display, code_font);
+        code_w = code_w.max(shaped.width);
+        let start = buffer.line_start(line);
+        rows.push(PreviewRow { line, start, source, display: display.clone(), shaped });
+    }
+    (rows, code_w)
+}
+
+/// The rows' common indentation (blank ones aside), as wide as it's drawn.
+fn indent_width(rows: &[PreviewRow]) -> f32 {
+    let indent = rows
+        .iter()
+        .filter(|r| !r.source.trim().is_empty())
+        .map(|r| r.display.len() - r.display.trim_start().len())
+        .min()
+        .unwrap_or(0);
+    rows.iter().find(|r| r.display.len() > indent).map_or(0.0, |r| r.shaped.x_at(indent))
 }

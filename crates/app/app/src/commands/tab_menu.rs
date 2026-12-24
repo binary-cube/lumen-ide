@@ -72,95 +72,109 @@ pub fn tab_context_menu(
     state: TabMenuState,
     (file_manager, compare): (&str, Vec<MenuItem>),
 ) -> Vec<ui_workbench::MenuEntry> {
-    let TabMenuState {
-        count,
-        has_path,
-        in_project,
-        pinned,
-        can_reopen,
-        locked,
-        renamable,
-        provisional,
-    } = state;
     // A renamable view's tab has a name, not a file.
-    let has_path = has_path && !renamable;
+    let has_path = state.has_path && !state.renamable;
     use ui_workbench::MenuEntry::Separator;
-    let item = |id: CommandId, label: &str| {
-        let shortcuts = crate::keymaps::shortcuts(id);
-        MenuItem::command(&format!("{}@{doc}", id.0), label, shortcuts.first().map(String::as_str))
-    };
-    // Every close under Close › (this one alone when it's the only tab).
-    let mut closes = vec![item(TAB_CLOSE, &label(TAB_CLOSE))];
-    if count > 1 {
-        closes.push(item(TAB_CLOSE_OTHERS, &label(TAB_CLOSE_OTHERS)));
-        closes.push(MenuItem::Separator);
-        if tab > 0 {
-            closes.push(item(TAB_CLOSE_LEFT, &label(TAB_CLOSE_LEFT)));
-        }
-        if tab + 1 < count {
-            closes.push(item(TAB_CLOSE_RIGHT, &label(TAB_CLOSE_RIGHT)));
-        }
-        closes.push(MenuItem::Separator);
-        closes.push(item(TAB_CLOSE_SAVED, &label(TAB_CLOSE_SAVED)));
-        closes.push(item(TAB_CLOSE_ALL, &label(TAB_CLOSE_ALL)));
-    }
-    let mut entries = group(i18n::t("menu.close"), Some("x"), closes);
+    let mut entries = group(i18n::t("menu.close"), Some("x"), close_items(doc, (tab, state.count)));
     if has_path {
         entries.push(Separator);
         entries.extend(menu_entries(vec![
-            item(COPY_PATH, &label(COPY_PATH)),
-            item(COPY_PATH_MENU, &label(COPY_PATH_MENU)),
+            doc_item(doc, COPY_PATH, &label(COPY_PATH)),
+            doc_item(doc, COPY_PATH_MENU, &label(COPY_PATH_MENU)),
         ]));
-        // Split: the file also opens in the new group (or moves there, if there are other tabs).
         entries.push(Separator);
-        let mut splits = vec![item(SPLIT_RIGHT, &label(SPLIT_RIGHT))];
-        if count > 1 {
-            splits.push(item(SPLIT_MOVE_RIGHT, &label(SPLIT_MOVE_RIGHT)));
-        }
-        splits.push(item(SPLIT_DOWN, &label(SPLIT_DOWN)));
-        if count > 1 {
-            splits.push(item(SPLIT_MOVE_DOWN, &label(SPLIT_MOVE_DOWN)));
-        }
-        entries.extend(group(i18n::t("menu.split"), Some("view-split"), splits));
+        entries.extend(group(
+            i18n::t("menu.split"),
+            Some("view-split"),
+            split_items(doc, state.count),
+        ));
         entries.extend(submenu(i18n::t("menu.compare_with"), Some("compare"), compare));
     }
     entries.push(Separator);
-    let pin = if pinned { localized("command.unpin_tab", "Unpin Tab") } else { label(TAB_PIN) };
+    entries.extend(menu_entries(own_items(doc, &state, has_path)));
+    if has_path {
+        entries.push(Separator);
+        let mut reveal = vec![doc_item(doc, REVEAL_IN_FILE_MANAGER, file_manager)];
+        if state.in_project {
+            reveal.push(doc_item(doc, REVEAL_IN_PROJECT, &label(REVEAL_IN_PROJECT)));
+        }
+        reveal.push(MenuItem::Separator);
+        reveal.push(doc_item(doc, TAB_RENAME, &label(TAB_RENAME)));
+        entries.extend(menu_entries(reveal));
+    }
+    entries
+}
+
+/// A command of the tab's menu, carrying its document (`@doc`), with its first shortcut.
+fn doc_item(doc: u64, id: CommandId, label: &str) -> MenuItem {
+    let shortcuts = crate::keymaps::shortcuts(id);
+    MenuItem::command(&format!("{}@{doc}", id.0), label, shortcuts.first().map(String::as_str))
+}
+
+/// Every close under Close › (this one alone when it's the only tab; to the left, to the
+/// right only where there are tabs there).
+fn close_items(doc: u64, (tab, count): (usize, usize)) -> Vec<MenuItem> {
+    let mut closes = vec![doc_item(doc, TAB_CLOSE, &label(TAB_CLOSE))];
+    if count <= 1 {
+        return closes;
+    }
+    closes.push(doc_item(doc, TAB_CLOSE_OTHERS, &label(TAB_CLOSE_OTHERS)));
+    closes.push(MenuItem::Separator);
+    if tab > 0 {
+        closes.push(doc_item(doc, TAB_CLOSE_LEFT, &label(TAB_CLOSE_LEFT)));
+    }
+    if tab + 1 < count {
+        closes.push(doc_item(doc, TAB_CLOSE_RIGHT, &label(TAB_CLOSE_RIGHT)));
+    }
+    closes.push(MenuItem::Separator);
+    closes.push(doc_item(doc, TAB_CLOSE_SAVED, &label(TAB_CLOSE_SAVED)));
+    closes.push(doc_item(doc, TAB_CLOSE_ALL, &label(TAB_CLOSE_ALL)));
+    closes
+}
+
+/// Split ›: the file also opens in the new group (or moves there, if there are other tabs).
+fn split_items(doc: u64, count: usize) -> Vec<MenuItem> {
+    let mut splits = vec![doc_item(doc, SPLIT_RIGHT, &label(SPLIT_RIGHT))];
+    if count > 1 {
+        splits.push(doc_item(doc, SPLIT_MOVE_RIGHT, &label(SPLIT_MOVE_RIGHT)));
+    }
+    splits.push(doc_item(doc, SPLIT_DOWN, &label(SPLIT_DOWN)));
+    if count > 1 {
+        splits.push(doc_item(doc, SPLIT_MOVE_DOWN, &label(SPLIT_MOVE_DOWN)));
+    }
+    splits
+}
+
+/// The tab's own actions: keeping it open (a provisional one), pinning, renaming (a view
+/// with a name), locking (only where it can be), a new window (a file's), reopening a closed
+/// tab.
+fn own_items(doc: u64, state: &TabMenuState, has_path: bool) -> Vec<MenuItem> {
     let mut own = Vec::new();
-    if provisional {
-        own.push(item(TAB_KEEP, &label(TAB_KEEP)));
+    if state.provisional {
+        own.push(doc_item(doc, TAB_KEEP, &label(TAB_KEEP)));
     }
-    own.push(item(TAB_PIN, &pin));
-    if renamable {
-        own.push(item(TAB_RENAME, &localized("command.rename_tab", "Rename Tab…")));
+    let pin =
+        if state.pinned { localized("command.unpin_tab", "Unpin Tab") } else { label(TAB_PIN) };
+    own.push(doc_item(doc, TAB_PIN, &pin));
+    if state.renamable {
+        own.push(doc_item(doc, TAB_RENAME, &localized("command.rename_tab", "Rename Tab…")));
     }
-    // Lock (Read-only) / Unlock: only where it can be.
-    if let Some(locked) = locked {
+    // Lock (Read-only) / Unlock.
+    if let Some(locked) = state.locked {
         let lock = if locked {
             localized("command.unlock_tab", "Unlock")
         } else {
             localized("command.lock_tab", "Lock (Read-only)")
         };
-        own.push(item(TOGGLE_READ_ONLY, &lock));
+        own.push(doc_item(doc, TOGGLE_READ_ONLY, &lock));
     }
     if has_path {
-        own.push(item(TAB_NEW_WINDOW, &label(TAB_NEW_WINDOW)));
+        own.push(doc_item(doc, TAB_NEW_WINDOW, &label(TAB_NEW_WINDOW)));
     }
-    if can_reopen {
+    if state.can_reopen {
         let shortcuts = crate::keymaps::shortcuts(REOPEN_CLOSED_TAB);
         let shortcut = shortcuts.first().map(String::as_str);
         own.push(MenuItem::command(REOPEN_CLOSED_TAB.0, &label(REOPEN_CLOSED_TAB), shortcut));
     }
-    entries.extend(menu_entries(own));
-    if has_path {
-        entries.push(Separator);
-        let mut reveal = vec![item(REVEAL_IN_FILE_MANAGER, file_manager)];
-        if in_project {
-            reveal.push(item(REVEAL_IN_PROJECT, &label(REVEAL_IN_PROJECT)));
-        }
-        reveal.push(MenuItem::Separator);
-        reveal.push(item(TAB_RENAME, &label(TAB_RENAME)));
-        entries.extend(menu_entries(reveal));
-    }
-    entries
+    own
 }

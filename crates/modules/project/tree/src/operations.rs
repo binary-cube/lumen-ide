@@ -50,6 +50,77 @@ impl ProjectFiles {
 // process-wide: each open project's, held weakly: gone with it.
 static PROJECTS: Mutex<Vec<Weak<ProjectFiles>>> = Mutex::new(Vec::new());
 
+/// A paste followed as an operation of the project's (for the Task Manager): its files, its
+/// bytes.
+fn followed_paste(project: Option<ProjectId>, (sources, cut): (&[PathBuf], bool)) -> Followed {
+    files_of(project).map(|files| {
+        let kind = if cut { ActivityKind::Move } else { ActivityKind::Copy };
+        let subject = match sources {
+            [one] => kernel::paths::file_name(one),
+            many => i18n::tr!("tasks.operation_files", count = many.len()),
+        };
+        let id = files
+            .activities
+            .start((Some(files.project), kind), (subject, ActivityUnit::Files, None));
+        (files, id)
+    })
+}
+
+/// A paste on its worker: what (the sources, whether cut, the folder), its operation
+/// counted, its stream of progress, the window to wake, the flag that stops it.
+struct PasteRun {
+    what: (Vec<PathBuf>, bool, PathBuf),
+    counting: Followed,
+    tx: std::sync::mpsc::Sender<PasteEvent>,
+    waker: Option<kernel::Wake>,
+    stop: Arc<AtomicBool>,
+}
+
+impl PasteRun {
+    /// The paste made: its progress sent a few times a second (a redraw then, not per
+    /// file), its outcome at the end.
+    fn paste(self) {
+        let PasteRun { what: (sources, cut, target), counting, tx, waker, stop } = self;
+        let wake = || {
+            if let Some(w) = &waker {
+                w();
+            }
+        };
+        let mut last = std::time::Instant::now();
+        let mut counted = 0;
+        // A redraw a few times a second, not per file.
+        let mut progress = |done: u64, total: u64| {
+            if let Some((files, id)) = &counting {
+                files.activities.set_total(*id, total);
+                files.activities.advance(*id, done.saturating_sub(counted));
+                counted = done;
+            }
+            if last.elapsed() > std::time::Duration::from_millis(100) {
+                last = std::time::Instant::now();
+                let _ = tx.send(PasteEvent::Progress(done, total));
+                wake();
+            }
+        };
+        let outcome = workspace::entries::paste(
+            &LocalEntries,
+            (sources, cut, &target),
+            (
+                &mut progress,
+                // A copy reads the file and writes it.
+                &mut |bytes| {
+                    if let Some((files, _)) = &counting {
+                        files.disk.read(bytes);
+                        files.disk.written(bytes);
+                    }
+                },
+                &|| stop.load(Ordering::Relaxed),
+            ),
+        );
+        let _ = tx.send(PasteEvent::Done(outcome));
+        wake();
+    }
+}
+
 /// Project `id`'s file operations, if it's open.
 fn files_of(id: Option<ProjectId>) -> Option<Arc<ProjectFiles>> {
     let id = id?;
@@ -154,9 +225,16 @@ fn paste_progress(cut: bool, (done, total): (u64, u64)) -> Progress {
     }
 }
 
+/// The entries a command acts on, and which of them are folders (as the tree knows them).
+#[derive(Debug, Clone, Copy)]
+pub struct Chosen<'a> {
+    pub paths: &'a [PathBuf],
+    pub folders: &'a [PathBuf],
+}
+
 /// The folder an entry's paste or new entry goes into (a file's own folder).
-fn folder_of(path: &Path) -> PathBuf {
-    if path.is_dir() { path.to_path_buf() } else { path.parent().unwrap_or(path).to_path_buf() }
+fn folder_of((path, is_dir): (&Path, bool)) -> PathBuf {
+    if is_dir { path.to_path_buf() } else { path.parent().unwrap_or(path).to_path_buf() }
 }
 
 impl Operations {
@@ -191,7 +269,7 @@ impl Operations {
     /// Pastes into `into`'s folder: files copied in the system's file manager when they're
     /// not what was copied here, else what was copied / cut here, else paths in the
     /// clipboard's text — in the background. `false`: nothing to paste, or a paste running.
-    pub fn paste(&self, host: &mut dyn WorkbenchHost, into: &Path) -> bool {
+    pub fn paste(&self, host: &mut dyn WorkbenchHost, (into, is_dir): (&Path, bool)) -> bool {
         let Ok(mut slot) = self.paste.lock() else { return false };
         if slot.as_ref().is_some_and(PasteJob::orphaned)
             && let Some(job) = slot.take()
@@ -201,7 +279,7 @@ impl Operations {
         if slot.is_some() {
             return false;
         }
-        let dir = folder_of(into);
+        let dir = folder_of((into, is_dir));
         let ours = CLIPBOARD.lock().ok().and_then(|c| c.clone());
         let os_files = host.clipboard_files();
         let text = host.clipboard_text();
@@ -219,65 +297,21 @@ impl Operations {
         let bulk = uuid::Uuid::new_v4().as_u128();
         host.events().publish(&workspace::events::BulkChangeStarted { id: bulk });
         // An operation of the project's (for the Task Manager): its files, its bytes.
-        let files = files_of(host.project_id());
-        let followed: Followed = files.map(|files| {
-            let kind = if cut { ActivityKind::Move } else { ActivityKind::Copy };
-            let subject = match sources.as_slice() {
-                [one] => kernel::paths::file_name(one),
-                many => i18n::tr!("tasks.operation_files", count = many.len()),
-            };
-            let id = files
-                .activities
-                .start((Some(files.project), kind), (subject, ActivityUnit::Files, None));
-            (files, id)
-        });
+        let followed = followed_paste(host.project_id(), (&sources, cut));
         let counting = followed.clone();
         let cancel = Arc::new(AtomicBool::new(false));
         // a stream: the paste's progress (a few times a second), then its outcome.
         let (tx, rx) = std::sync::mpsc::channel();
         // The pasting window's own (the last attached may be another's).
         let waker = followed.as_ref().map(|(f, _)| Arc::clone(&f.wake)).or_else(|| self.waker());
-        let stop = Arc::clone(&cancel);
-        let target = dir.clone();
-        kernel::work::run("paste", move || {
-            let wake = || {
-                if let Some(w) = &waker {
-                    w();
-                }
-            };
-            let mut last = std::time::Instant::now();
-            let mut counted = 0;
-            // A redraw a few times a second, not per file.
-            let mut progress = |done: u64, total: u64| {
-                if let Some((files, id)) = &counting {
-                    files.activities.set_total(*id, total);
-                    files.activities.advance(*id, done.saturating_sub(counted));
-                    counted = done;
-                }
-                if last.elapsed() > std::time::Duration::from_millis(100) {
-                    last = std::time::Instant::now();
-                    let _ = tx.send(PasteEvent::Progress(done, total));
-                    wake();
-                }
-            };
-            let outcome = workspace::entries::paste(
-                &LocalEntries,
-                (sources, cut, &target),
-                (
-                    &mut progress,
-                    // A copy reads the file and writes it.
-                    &mut |bytes| {
-                        if let Some((files, _)) = &counting {
-                            files.disk.read(bytes);
-                            files.disk.written(bytes);
-                        }
-                    },
-                    &|| stop.load(Ordering::Relaxed),
-                ),
-            );
-            let _ = tx.send(PasteEvent::Done(outcome));
-            wake();
-        });
+        let run = PasteRun {
+            what: (sources, cut, dir.clone()),
+            counting,
+            tx,
+            waker,
+            stop: Arc::clone(&cancel),
+        };
+        kernel::work::run("paste", move || run.paste());
         host.set_progress(PASTING, Some(paste_progress(cut, (0, 0))));
         let project = host.project_id();
         *slot = Some(PasteJob {
@@ -344,7 +378,8 @@ impl Operations {
 
     /// Asks before moving `paths` (inside the project, not twice) to the trash; then does it
     /// in the background. `false`: nothing to delete, or a deletion running.
-    pub fn delete(self: &Arc<Self>, host: &mut dyn WorkbenchHost, paths: &[PathBuf]) -> bool {
+    pub fn delete(self: &Arc<Self>, host: &mut dyn WorkbenchHost, chosen: &Chosen<'_>) -> bool {
+        let Chosen { paths, folders } = *chosen;
         let Some(root) = host.project_root() else { return false };
         let paths = workspace::delete::deletion_roots(paths, &root);
         let Some(first) = paths.first() else { return false };
@@ -358,7 +393,7 @@ impl Operations {
             return false;
         }
         let name = format!("**{}**", kernel::paths::file_name(first));
-        let message = match (paths.len(), first.is_dir()) {
+        let message = match (paths.len(), folders.contains(first)) {
             (1, true) => i18n::tr!("dialog.delete_folder", name = name),
             (1, false) => i18n::tr!("dialog.delete_file", name = name),
             (n, _) => i18n::tr!("dialog.delete_many", count = n),
@@ -569,10 +604,22 @@ impl CommandHandler for Command {
             },
             CUT | COPY => self.operations.copy(host, paths, self.id == CUT),
             PASTE => match context.path() {
-                Some(into) => self.operations.paste(host, into),
+                Some(into) => {
+                    let is_dir = context.targets.first().is_some_and(|t| t.is_dir);
+                    self.operations.paste(host, (into, is_dir))
+                }
                 None => false,
             },
-            DELETE => self.operations.delete(host, &paths),
+            DELETE => {
+                // What's a folder, as the menu's targets know it (nothing asked of the disk).
+                let folders: Vec<PathBuf> = context
+                    .targets
+                    .iter()
+                    .filter(|t| t.of_disk() && t.is_dir)
+                    .map(|t| t.path.clone())
+                    .collect();
+                self.operations.delete(host, &Chosen { paths: &paths, folders: &folders })
+            }
             // Every entry chosen read again.
             READ_AGAIN => paths.iter().fold(false, |told, path| {
                 let again = EntriesRequest::ReadAgain { path: path.clone() };

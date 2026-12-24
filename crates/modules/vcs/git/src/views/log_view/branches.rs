@@ -4,6 +4,7 @@
 use super::branch_rows::BranchNodes;
 use super::filters::Field;
 use super::*;
+use ui_components::ds::space;
 use ui_components::ds::{Pen, ScenePen};
 use ui_components::list_view::ListSource;
 
@@ -27,10 +28,10 @@ impl LogView {
         let h = px(28.0);
         let field = Rect::new(
             (
-                head.min_x() + px(8.0),
+                head.min_x() + px(space::SM),
                 (head.min_y() + (px(super::filter_bar::BAR_H) - h) / 2.0).round(),
             ),
-            ((head.size.width - px(16.0)).max(0.0), h),
+            ((head.size.width - px(space::LG)).max(0.0), h),
         );
         let mut pen = ui_components::ds::Pen { layer, text, icons, ds };
         self.paint_search_field(&mut pen, field, Field::Branches);

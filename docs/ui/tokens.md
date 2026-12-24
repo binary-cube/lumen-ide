@@ -35,11 +35,24 @@ An icon is about half its button's height (15 in 28, never under 12). Rows, bars
 headers have their constants beside their component (`table::HEADER_H`, `picker`'s
 rows, `ds::MODAL_FOOTER_H`): use them, never a height of your own.
 
-## Type (`ctx.ui_font(Δ)`)
+## Type (`ctx.ui_font(type_scale::…)`)
 
-One family (the user's interface font), sizes relative to its base: `ui_font(0.0)` for
-reading text, `-0.5` for a field's value, `-1.0` for secondary text, `-1.5` for labels
-and axis ticks, `-2.5` for counts in badges; `+1.0…+3.0` for titles. Weights:
+One family (the user's interface font), sizes relative to its base, named by role in
+`ds::type_scale` — a view names the step, never the number (`check-deps` counts numbers
+written in `ui_font(…)`):
+
+| Step | Δ | For |
+|---|---|---|
+| `BODY` | 0.0 | reading text |
+| `FIELD` | −0.5 | a field's value |
+| `SECONDARY` | −1.0 | secondary text |
+| `LABEL` | −1.5 | labels, axis ticks |
+| `SMALL` | −2.0 | small print (a key cap, a hint) |
+| `COUNT` | −2.5 | counts in badges |
+| `TINY` | −3.0 | a mark's letter |
+| `HEADING_XS` … `HEADING_XL` | +0.5 … +3.0 | titles (a card's, a section's, a page's) |
+| `DISPLAY_SM` … `DISPLAY_XL` | +4.0 … +7.0 | a big figure, a welcome's title |
+ Weights:
 `Font::SEMIBOLD` for titles and chosen items, never bold for emphasis in a sentence.
 Code is the editor's font (`Monospace`).
 

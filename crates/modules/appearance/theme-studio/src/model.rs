@@ -221,69 +221,70 @@ pub(crate) fn catalog(draft: &ThemeDraft, input: &StudioInput, effects: bool) ->
             );
         }
     }
-    let backdrop = group_name("backdrop");
+    surfaces(draft, &mut out);
+    effect_entries((draft, effects), &mut out);
+    let locale = i18n::locale();
+    for (n, o) in draft.options.iter().enumerate() {
+        out.push(Entry {
+            id: SettingId::Option(n),
+            category: Category::Options,
+            group: group_name("options"),
+            label: o.label.get(&locale).to_owned(),
+            words: String::new(),
+        });
+    }
+    out
+}
+
+/// The surfaces' settings: the backdrop (its color, its rows), the floating surfaces.
+fn surfaces(draft: &ThemeDraft, out: &mut Vec<Entry>) {
+    let mut push = |id, group: &str, label: String, words: String| {
+        out.push(Entry {
+            id,
+            category: Category::Interface,
+            group: group_name(group),
+            label,
+            words,
+        });
+    };
     push(
         SettingId::BackdropColor,
-        Category::Interface,
-        backdrop.clone(),
+        "backdrop",
         t("studio.backdrop_color"),
         t("studio.backdrop_color_detail"),
     );
     for row in BackdropRow::ALL {
         let r = Row::Backdrop(row);
-        push(
-            SettingId::Backdrop(row),
-            Category::Interface,
-            backdrop.clone(),
-            r.label(draft),
-            r.choices(draft).join(" "),
-        );
+        push(SettingId::Backdrop(row), "backdrop", r.label(draft), r.choices(draft).join(" "));
     }
-    let floating = group_name("floating");
     for row in FloatingRow::ALL {
         let r = Row::Floating(row);
-        push(
-            SettingId::Floating(row),
-            Category::Interface,
-            floating.clone(),
-            r.label(draft),
-            r.choices(draft).join(" "),
-        );
+        push(SettingId::Floating(row), "floating", r.label(draft), r.choices(draft).join(" "));
     }
+}
+
+/// The effects' settings: each active layer (its kind, the words of its fields), then — when
+/// they're to show — the decorations' own (`effects`).
+fn effect_entries((draft, effects): (&ThemeDraft, bool), out: &mut Vec<Entry>) {
+    let mut push = |id, group: &str, label: String, words: String| {
+        out.push(Entry { id, category: Category::Effects, group: group_name(group), label, words });
+    };
     for (i, layer) in draft.decorations.layers.iter().enumerate() {
         let kind = layer.spec.kind();
         let words: Vec<String> =
             kind.fields().iter().map(|f| t(&format!("studio.field_{}", f.key))).collect();
-        push(
-            SettingId::Layer(i),
-            Category::Effects,
-            group_name("active"),
-            rows::kind_label(kind),
-            words.join(" "),
-        );
+        push(SettingId::Layer(i), "active", rows::kind_label(kind), words.join(" "));
     }
     if effects {
         for g in Global::ALL {
             push(
                 SettingId::Global(g),
-                Category::Effects,
-                group_name("performance"),
+                "performance",
                 t(&format!("studio.global_{}", g.key())),
                 t(&format!("studio.global_{}_detail", g.key())),
             );
         }
     }
-    let locale = i18n::locale();
-    for (n, o) in draft.options.iter().enumerate() {
-        push(
-            SettingId::Option(n),
-            Category::Options,
-            group_name("options"),
-            o.label.get(&locale).to_owned(),
-            String::new(),
-        );
-    }
-    out
 }
 
 /// Whether setting `id` differs in `draft` from the theme it started from (`base`).

@@ -8,6 +8,7 @@
 //! view's one, so two fields never show a caret at once.
 
 use crate::ds::Pen;
+use crate::ds::type_scale;
 use kernel::{Point, Rect, Rgba};
 use render_api::Layer;
 use text_layout::TextSystem;
@@ -102,9 +103,9 @@ impl SearchField {
         (rect, focused): (Rect, bool),
         placeholder: &str,
     ) {
-        let Pen { layer, text, icons, ds: ctx } = pen.lend();
+        let (icons, ctx) = (pen.icons, pen.ds);
         self.paint_with(
-            (layer, text, icons),
+            (pen.layer, pen.text, icons),
             ctx,
             ((rect, focused), placeholder, SearchExtras::default()),
         );
@@ -147,7 +148,7 @@ impl SearchField {
             input_rect.size.width = (clear.min_x() - ctx.px(6.0) - input_rect.min_x()).max(0.0);
         }
         let style = TextInputStyle {
-            font: ctx.ui_font(-0.5),
+            font: ctx.ui_font(type_scale::FIELD),
             background: Rgba::TRANSPARENT,
             border: Rgba::TRANSPARENT,
             border_focused: Rgba::TRANSPARENT,

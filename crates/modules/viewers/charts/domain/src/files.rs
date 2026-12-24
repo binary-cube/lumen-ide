@@ -6,7 +6,7 @@ use std::path::Path;
 pub trait ChartFiles: Send + Sync + std::fmt::Debug {
     /// `svg` written to `path`: as it is for an `.svg`, rasterized to PNG otherwise, whole or
     /// not at all. The file's name on success, why not otherwise.
-    fn save(&self, path: &Path, svg: &str) -> Result<String, String>;
+    fn save(&self, path: &Path, svg: &str) -> Result<String, kernel::Failure>;
 }
 
 /// No disk (a pane before the module wired it): nothing saved.
@@ -14,7 +14,7 @@ pub trait ChartFiles: Send + Sync + std::fmt::Debug {
 pub struct Unwired;
 
 impl ChartFiles for Unwired {
-    fn save(&self, _: &Path, _: &str) -> Result<String, String> {
-        Err("no disk".to_owned())
+    fn save(&self, _: &Path, _: &str) -> Result<String, kernel::Failure> {
+        Err(kernel::Failure::new(kernel::FailureKind::Missing).detail("no disk"))
     }
 }

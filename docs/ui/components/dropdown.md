@@ -35,8 +35,8 @@ structs (`DropdownLook::default()` is `dropdown`'s look).
 | `look.dot` | none | a status dot first, in this color |
 | `look.compact` | off | a toolbar pill: smaller font and room (its height is the rect's) |
 | `look.value_color` | the text's | the value and its chevron in this color (a method) |
-| `dropdown_with_icon(…, icon)` | none | an icon after the dot, before the prefix |
-| `dropdown_width(…)` / `dropdown_width_with_icon(…)` | — | the width that shows the whole value (rounded up) |
+| `look.icon(name)` | none | an icon after the dot, before the prefix (`dropdown_with_icon(…, icon)` is the same, kept as a shorthand) |
+| `dropdown_width(…)` | — | the width that shows the whole value (rounded up), its icon's room counted when `look.icon` is set (`dropdown_width_with_icon` counts it always) |
 
 ## States and interaction
 

@@ -111,6 +111,7 @@ mod menus;
 mod overlays;
 mod paint;
 mod paint_phases;
+mod parts;
 mod ports;
 mod preview_split;
 mod previews;
@@ -287,293 +288,25 @@ pub const PROJECT_TOOL: &str = workbench_model::PROJECT_PANEL;
 #[derive(Debug)]
 pub struct Workbench {
     palette: Palette,
-    /// The window's renderer draws backdrop blurs (else Glass backdrops are drawn simple).
-    blur: bool,
-    /// What draws the window (`wgpu / Metal / Apple M3`), for the resources.
-    renderer: Option<String>,
     /// The disk, the session and settings stores, watching: the domain's ports.
     ports: Ports,
     project: Option<FileTree>,
     tabs: Vec<Tab>,
     active: usize,
-    tab_bar: TabBar,
-    status: StatusBar,
-    /// The editor area takes the window: what it hid, brought back after.
-    editor_full: Option<editor::full::Hidden>,
-    /// Who has the keys: set only through [`Self::move_focus`].
-    focus: Focus,
-    /// How many times the focus was moved ([`Self::focus_moves`]).
-    focus_moves: u64,
-    code_font: FontFamily,
-    next_untitled: u32,
     size: PhysicalSize,
     scale: f32,
-    editor_area: Rect,
     /// The rounded card that holds the tabs and the editor.
     card: Rect,
     support: Arc<LanguageSupport>,
-    /// Background parsing; without it (e.g. `--snapshot`), parsing is synchronous.
-    worker: Option<SyntaxWorker>,
-    highlighter: Highlighter,
-    spans: Vec<HighlightSpan>,
-    colors: Vec<ColorSpan>,
-    theme: Option<ResolvedTheme>,
-    /// The color of each syntax capture in the active theme (cleared when the theme changes).
-    scope_colors: HashMap<ScopeKey, Option<ScopeStyle>>,
-    /// The environment's look (`code::levels::warm_generation`) the project's levels were loaded
-    /// with.
-    levels_warmed: u64,
-    /// Incremented on each new theme (invalidates the cached syntax colors).
-    theme_generation: u64,
-    /// The files' icons by name (the tabs', the breadcrumbs', the status bar's).
-    file_icons: FileIcons,
-    /// The window's usage (the process and the estimated GPU memory), shown in the status bar.
-    resources: Option<(Sample, Option<render_api::GpuMemory>)>,
-    /// The last minute of them (the bar's meter and its window's graphs).
-    resource_trail: status::ResourceTrail,
-    /// The resources window pinned (the setting, read once; `None`: not yet).
-    resources_pinned: Option<bool>,
-    /// The widths the side panels' headers needed when they were last laid out for them.
-    laid_for_headers: Vec<f32>,
-    icons: Arc<Icons>,
-    drag_unit: Option<DragUnit>,
-    settings: SettingsView,
-    settings_model: SettingsModel,
-    /// The language chosen on the settings' Languages page (`None`: its first).
-    settings_language: Option<String>,
-    /// "Copy": the ways to copy a file's path / reference, with previews.
-    choice_menu: ui_workbench::ChoiceMenu,
-    /// A dropdown's list a bar asked for (`ToolbarAction::List`): the shared picker, the
-    /// field it opened under, and each row's command (back to the bar).
-    dropdown_list: ui_workbench::picker::Picker,
-    dropdown_anchor: kernel::Rect,
-    dropdown_ids: Vec<String>,
-    /// The right-click menu (drawn by us, the same on every system).
-    context_menu: ui_workbench::ContextMenu,
-    /// The app's menus in a drawer from the window's bar: made when it first opens, gone
-    /// once it has slid out.
-    menu_drawer: Option<Box<ui_workbench::MenuDrawer>>,
-    /// What the open choice list is for (what its rows do).
-    choice_purpose: ChoicePurpose,
-    /// The notifications drawn (their layout, where each went, what's under the mouse);
-    /// what they are is the project's (`data.notifications`).
-    toasts: ui_workbench::toast::ToastStack,
-    /// The hint shown (a module's, see `hints`), its card as last drawn, and whether it has
-    /// the keyboard (clicked).
-    hint: Option<workbench_model::HintTour>,
-    /// Tabs tinted to draw the eye (a hint is about one).
-    tab_tints: tab::tints::TabTints,
-    /// The tab the shown hint is about (its identity), found as it showed.
-    hint_tab: Option<u128>,
-    hint_card: ui_workbench::hint_card::HintCard,
-    hint_focused: bool,
-    /// A status bar item's window (the file's details, the resources).
-    status_popover: ui_workbench::status_popover::StatusPopover,
-    /// The pictures drawn in place of the pages a window is open over (page id, picture):
-    /// the app's, given after each frame they change.
-    page_pictures: Vec<(u128, render_api::ImageData)>,
-    /// The windows over the editor were drawn last on the layer over the system's web pages
-    /// (nothing of the window under them there: a toast can't blur it).
-    overlays_floating: bool,
-    /// The popups over the pages the app draws.
-    page_popups: Vec<PagePopup>,
-    /// The accessibility trees of the pages the app draws (while a screen reader runs).
-    page_access: Vec<(u128, platform_api::PageAccess)>,
-    /// The pages can have holes (what floats over them shows through): the window's say.
-    page_holes_ok: bool,
-    /// The resources pinned: their pills in the editor's corner (apart from the window a
-    /// bar item opens over it, which they never keep from opening).
-    resource_pills: ui_workbench::status_popover::StatusPopover,
-    /// When time last passed for them (a frame).
-    toast_clock: Option<std::time::Instant>,
-    /// Files from the system's file manager dragged over the window.
-    file_drop: Option<files::drop::FileDropHover>,
-    /// Where this window's notifications show instead of the setting (the tests).
-    toast_position: Option<workbench_model::ToastPosition>,
-    /// A search opened a file with a place in its text (`User.php:12:5`): the cursor goes
-    /// there once the file is shown (0-based line, column).
-    pending_goto: Option<(u32, u32)>,
-    /// A place in a file to go to before the next frame (a navigation list's row chosen, a
-    /// file read meanwhile whose opening asked for it).
-    pending_place: Option<(PathBuf, files::place::Place)>,
-    /// What a menu's commands act on (what was right-clicked), instead of the keyboard's.
-    menu_context: Option<workbench_model::ActionContext>,
-    /// The menu's target file's text read from disk (not open): read once while the menu
-    /// asks its commands whether they apply, not once per command.
-    menu_text: std::cell::RefCell<Option<(PathBuf, Arc<str>)>>,
-    /// Whether the menu's target file (not open) is text, looked at once per menu.
-    menu_probe: std::cell::RefCell<Option<(PathBuf, bool)>>,
-    /// The status bar's cursor position, by what it was computed from.
-    status_cursor: std::cell::RefCell<Memo<StatusCursorKey, (usize, String)>>,
-    /// The About window.
-    about: ui_workbench::AboutView,
-    /// The text size in the editor (1 = 100%), for all tabs.
-    editor_zoom: f32,
-    /// The theme chosen only for the window's project (from the session).
-    project_theme: Option<String>,
-    /// The language version picker (popover from the status bar) and its language.
-    level_language: Option<LanguageId>,
-    /// The entries moved or removed by anyone, heard (the tabs follow).
-    entry_changes: files::entry_events::EntryChanges,
-    /// Work going on, shown in the status bar (by id).
-    progress: Vec<(&'static str, workbench_model::Progress)>,
-    /// The system clipboard's files (set by the window).
-    files_clipboard: Option<FilesClipboard>,
-    /// When the project's session is saved (the last one saved; frozen while the tabs are
-    /// being closed: closing the window doesn't overwrite the session with an empty one).
-    session: workbench_model::SessionKeeper,
-    /// Where project sessions are kept (`<project dir>/session.toml`).
-    sessions: session::QueuedSessions,
-    /// The project's recent files, written in the background.
-    recent_writes: files::recent_writes::QueuedRecentFiles,
     /// The open project's data (indexes, caches, histories): replaced as a whole when
     /// another project is opened, so nothing is left over from the previous one.
     data: ProjectData,
-    /// The last sweep for unseen tabs' syntax trees (see `release_unseen_syntax`).
-    syntax_swept: std::time::Instant,
     /// How long the first frames' parts took.
     pub(crate) paint_phases: paint_phases::PaintPhases,
-    /// A request for the app produced by keys (e.g. Enter on a project in the list).
-    request: Option<MouseResult>,
-    /// A module asked about its work still running before restarting it (a reconnect): the
-    /// app asks once the current input is handled.
-    running_request: Option<running::RunningRequest>,
-    /// What the active view asked for with a command run on it that needs the text system
-    /// (opening a file at a line): done at its next action's turn.
-    held_view_action: Option<ui_workbench::ViewerAction>,
-    /// What the bottom views' background work prepared, to be done at this wake.
-    panel_actions: Vec<ui_workbench::ViewerAction>,
-    /// What the side panels' polls prepared, to be done at this wake.
-    side_actions: Vec<ui_workbench::ToolPanelAction>,
-    /// ⌘ (Ctrl) is held down: the symbols under the mouse become links to their declaration.
-    /// ⌘⌥ (Ctrl+Alt) is held: the mouse wheel zooms.
-    wheel_zoom: bool,
-    link_mode: bool,
-    link: Option<DefinitionLink>,
-    /// The active document's byte under the pointer (on its text): a hidden part there is
-    /// shown.
-    pointer_text: Option<(DocumentId, usize)>,
-    /// The tooltips (a single layer, above everything).
-    tooltips: ui_workbench::Tooltips,
-    /// What the parts drawn in the last frame wished (a list appearing asks for its own
-    /// frames: `render_api::FrameWish`), the main scene's and the floating one's joined.
-    /// When that frame was done drawing: a wish stamped before it (now, while drawing) is a
-    /// movement, one after it a frame for later.
-    painted_at: Option<std::time::Instant>,
-    painted_wish: render_api::FrameWish,
-    /// The error under the mouse (its index in the tab) and the mouse position, for the tooltip.
-    error_tip: Option<(usize, Point)>,
-    /// The card explaining the code under the mouse (a signature, a syntax).
-    code_hover: ui_workbench::CodeHover,
-    /// The text a language inserted as a character was typed, that the next one may take
-    /// back: the document, its version and the cursor after it, and those characters.
-    typed_insert: Option<(kernel::DocumentId, u64, usize, &'static [char])>,
-    /// The document the frameworks last checked: its id, its version, their models'
-    /// generations (summed) — checked again when one changes.
-    framework_checked: Option<(kernel::DocumentId, u64, u64)>,
-    /// The modules' status signs as last drawn (a change: drawn again).
-    shown_indicators: Vec<workbench_model::Indicator>,
-    /// The projects open in the app's windows (this one's marked), as the app tells.
-    project_windows: Vec<workbench_model::ProjectWindow>,
-    /// A module asked for this window's picture (taken before the next frame).
-    capture_wanted: bool,
-    /// The signature of the call being typed.
-    param_hint: ui_workbench::ParamHint,
-    /// When the text was last changed (automatic saving waits for a pause).
-    last_edit: Option<std::time::Instant>,
-    /// When a locked tab's edit was last refused with a word to the user (said once a
-    /// while, not on every key).
-    lock_hint: Option<std::time::Instant>,
-    /// Watches files created / deleted / renamed, for the tree.
-    tree_watcher: Option<Box<dyn workspace::FileWatcher>>,
-    /// Watches the files open outside the project (or with none open): their writes, for
-    /// their tabs ([`files::outside`]).
-    outside_watcher: Option<files::outside::OutsideWatch>,
-    completion: CompletionPopup,
-    /// The text replaced by the chosen suggestion.
-    completion_replace: Option<std::ops::Range<usize>>,
-    /// The open list came from a module's assist, of this generation: made again when it
-    /// changes (the columns it asked for came).
-    completion_assist: Option<u64>,
-    /// Opened projects are recorded in the recent list (but not in `--snapshot`).
-    remember_projects: bool,
-    waker: Option<Waker>,
-    /// What the modules' services follow of the window itself (a project in it or not):
-    /// let go with it.
-    window_subscriptions: Vec<kernel::Subscription>,
     /// The automatic saves being written on the worker.
     saving: saving::Saving,
-    /// The document links' candidate files the disk was asked about, for one version of one
-    /// document (⌘ over its words): whether each is a file.
-    link_files: Option<((DocumentId, u64), HashMap<PathBuf, bool>)>,
-    /// Files changed on disk read again for their tabs on a worker, back here.
-    reloads: (
-        std::sync::mpsc::Sender<Vec<tree::Reloaded>>,
-        std::sync::mpsc::Receiver<Vec<tree::Reloaded>>,
-    ),
-    /// The open files' stamps being compared on a worker (the window taken again): another
-    /// return meanwhile waits for it.
-    files_checking: Arc<std::sync::atomic::AtomicBool>,
-    /// Files read again in the encoding the user chose, on a worker, back here.
-    format_reads: (
-        std::sync::mpsc::Sender<files::format::FormatRead>,
-        std::sync::mpsc::Receiver<files::format::FormatRead>,
-    ),
-    /// A large document's selected word searched whole on a worker, back here.
-    words: (
-        std::sync::mpsc::Sender<occurrences::FoundWords>,
-        std::sync::mpsc::Receiver<occurrences::FoundWords>,
-    ),
-    /// A large document's find searched whole on a worker, back here.
-    found: (
-        std::sync::mpsc::Sender<find::search::Found>,
-        std::sync::mpsc::Receiver<find::search::Found>,
-    ),
-    clipboard: Option<ClipboardReader>,
-    themes: Option<Themes>,
-    /// The history of active tabs, for the ← → buttons (closed documents are skipped).
-    back: Vec<DocumentId>,
-    forward: Vec<DocumentId>,
-    /// The navigation bar below the tabs (`file › class › method`).
-    breadcrumbs: ui_workbench::Breadcrumbs,
-    /// Each segment's target: the declaration offset (`None`: the file).
-    /// The breadcrumbs (and each segment's target offset; `None`: the file), for what they
-    /// were computed for (see `crumbs`).
-    crumbs: Memo<CrumbKey, (Vec<ui_workbench::Crumb>, Vec<Option<usize>>)>,
-    /// The colors written on the visible lines: (line, color) for the gutter and the literal
-    /// (absolute range), for the picker.
-    swatches: Memo<SwatchKey, Swatches>,
-    /// Click in a viewer with no action: the following moves go to it (pan).
-    viewer_drag: bool,
-    /// Where a side panel's dragged files would go in the text (shown while it moves).
-    side_drop: Option<editor::dropping::SideDrop>,
-    /// A module's view in a modal window (a wizard).
-    modal_view: Option<overlays::modal::ModalView>,
-    /// The view over every window this one shows, or was asked to ([`everywhere`]).
-    everywhere: everywhere::Everywhere,
-    /// What modules start after a while without input (Relax mode): each one's watch.
-    idle: Vec<workbench_model::IdleWatch>,
-    /// Files being brought to disk to be opened (a remote project's).
-    fetching: Vec<files::listing::Fetching>,
-    /// Files being read on a worker to be shown (`show_file`).
-    opening: Vec<files::opening::Opening>,
-    /// The file browsed, only while it's being opened (`as_browsed`) or its read is applied:
-    /// a tab made for it then is its group's provisional one (plan 117).
-    browsing: Option<PathBuf>,
-    /// What the Task Manager reads (the app's parts, the modules' reporters).
-    task_data: Arc<task_data::AppResources>,
-    task_refreshed: Option<std::time::Instant>,
-    /// The window is hidden (occluded, minimized): its views are told they're hidden.
-    occluded: bool,
-    /// The index's memory as last measured, and when (walking it is measured at most every
-    /// few seconds, never waiting for the indexer's lock).
-    index_memory: std::cell::Cell<Option<(std::time::Instant, u64)>>,
-    /// The comparison a view last showed beside it (replaced by the next one).
-    beside_compare: Option<PathBuf>,
     /// The top bar, the tint and the window controls.
     chrome: chrome::Chrome,
-    /// The open dialog and its answer.
-    dialogs: overlays::dialogs::Dialogs,
     /// The empty screen, the projects modal and the recent projects.
     home: home::HomeScreen,
     /// The editor groups (split) and their separators.
@@ -584,10 +317,82 @@ pub struct Workbench {
     dividers: ui_workbench::control::Controls,
     /// The region being worked in, emphasized while a module asks (Focus mode).
     emphasis: emphasis::WindowEmphasis,
-    /// A test's folders (its project), removed when the window goes: the last field, so
-    /// what's above it has let them go ([`Self::keep`]).
-    #[cfg(test)]
-    kept: Vec<kernel::Scratch>,
+    /// The list of a field's choices open over the window: the shared picker, the field it hangs under, the ids its rows stand for.
+    dropdown: parts::OpenDropdown,
+    /// The completion shown at the caret: its list, the text a choice replaces, the assist asked last.
+    completion: parts::Completion,
+    /// The symbols under the mouse as links to their declaration while ⌘ (Ctrl) is held: the mode, the link shown, what the disk said of the candidate files.
+    links: parts::Links,
+    /// The notifications floating over the window: their stack, the clock they're timed by, where they go.
+    toasts: parts::Toasts,
+    /// What the app uses, in the status bar: the last sample (with the GPU's memory), its trail, whether it's pinned, its window of pills.
+    resources: parts::Resources,
+    /// What the window shows of the web pages: the pictures in place of those a window is open over, their popups, their trees for a screen reader, whether their holes were cut.
+    pages: parts::PagePictures,
+    /// What a context menu being built asked: its context, the text and the probe read for it (kept for one path).
+    menu_asked: parts::MenuAsked,
+    /// The last frame drawn: when, and what it wished for later.
+    painted: parts::Painted,
+    /// The settings window: its view, its model, the language chosen on its Languages page.
+    settings_ui: parts::SettingsWindow,
+    /// The theme in use (resolved, and its generation: the cached syntax colors follow it), the themes known, the one chosen only for the window's project.
+    theming: parts::Theming,
+    /// Where the cursor goes once a file is shown: a place in its text a search found, a place a navigation list's row asked for.
+    going_to: parts::GoingTo,
+    /// The side panels' work at this wake: what their polls prepared, where their dragged files would go in the text.
+    side: parts::SidePanels,
+    /// What the Task Manager reads (the app's parts, the modules' reporters), and when it was last refreshed.
+    task: parts::TaskData,
+    /// Files moving between the window and the system: the clipboard's files, the open files' stamps being compared, files dragged over the window.
+    file_exchange: parts::FileExchange,
+    /// The editor's room in the window: what taking the whole window hid, its area, its text size (1 = 100%).
+    editor_frame: parts::EditorFrame,
+    /// Who has the keys (set only through `move_focus`), and how many times the focus moved.
+    focus: parts::FocusState,
+    /// The files gone back from and forward to, newest last.
+    history: parts::History,
+    /// The breadcrumbs over the editor: the bar, and its crumbs kept for the cursor's place.
+    crumbs: parts::Crumbs,
+    /// What the pointer shows over the editor: the tooltips, an error's tip, the code's hover card, the text under it.
+    tips: parts::PointerTips,
+    /// The menus over the window: the choice menu and what it chooses for, the context menu, the menu drawer.
+    menus: parts::Menus,
+    /// When the text was last edited, and when a locked file's hint was last shown.
+    edit_moments: parts::EditMoments,
+    /// What follows the disk: the project tree's watcher, the one for the open files outside it.
+    watchers: parts::Watchers,
+    /// What the workers send back, taken at the poll: the tree's folders read again, a format's reads, the words found, a search's results.
+    inboxes: parts::Inboxes,
+    /// The syntax colors: the highlighter, the spans and colors of the text shown, the scopes' styles kept, the levels warmed and the language they're for.
+    highlighting: parts::Highlighting,
+    /// The status bar and what it shows: its items' popover, the cursor's place kept, the indicators shown, the work in progress.
+    status_area: parts::StatusArea,
+    /// What the window was asked to do and hasn't yet: a request of a press, the one running, a view's action held, the panels' actions.
+    actions: parts::Actions,
+    /// Files on their way: listings fetched, files being opened, a folder browsed, a file to compare beside.
+    file_work: parts::FileWork,
+    /// What the editor's input is in the middle of: a drag's unit, a view dragged, a zoom by the wheel, an insert typed, a framework's check.
+    editor_input: parts::EditorInput,
+    /// The syntax worker, and when the open files' trees were last swept.
+    syntax_work: parts::SyntaxWork,
+    /// What's kept so it isn't made again each frame: the colors' swatches, the headers' widths laid out, the index's memory last read.
+    memos: parts::Memos,
+    /// The window as the system tells it: blurred or not, hidden, floating windows over it, a picture of it wanted, the renderer's name.
+    window_state: parts::WindowState,
+    /// What the window keeps of itself for next time: its session, the sessions and recent files waiting to be written, whether projects are remembered.
+    keeping: parts::Keeping,
+    /// What follows the project and the other windows: the entries' changes, the idle watches, the project's windows, the window's subscriptions, the scratch folders kept for it.
+    following: parts::Following,
+    /// The tabs' strip: its bar, the tabs tinted, the next untitled file's number.
+    tab_strip: parts::TabStrip,
+    /// The cards shown over the editor: a hint, the parameters' hint, the About window.
+    cards: parts::Cards,
+    /// How the window draws its text and files: the code's font, the files' icons, the icon set.
+    look: parts::Look,
+    /// The windows over the editor that the app holds itself: a module's modal, the dialogs, Search Everywhere.
+    over_editor: parts::OverEditor,
+    /// What the app gave the window: its waker, its clipboard's reader.
+    from_app: parts::FromApp,
 }
 
 impl Workbench {
@@ -624,11 +429,11 @@ impl Workbench {
     // ─── Editing ───
 
     fn push_tab(&mut self, mut tab: Tab) {
-        tab.view.set_zoom(self.editor_zoom);
+        tab.view.set_zoom(self.editor_frame.zoom);
         // Read-only on disk, or the same file already open locked: it opens locked.
         self.lock_on_open(&mut tab);
         // A cancelled close (or a new file after it): the session is tracked again.
-        self.session.thaw();
+        self.keeping.keeper.thaw();
         if let Some(path) = tab.doc.path().map(Path::to_path_buf) {
             self.remember_file(&path);
         }
@@ -636,7 +441,7 @@ impl Workbench {
         if !self.place_tab(tab) {
             self.move_focus(Focus::Editor);
         }
-        self.tab_bar.reveal_active();
+        self.tab_strip.bar.reveal_active();
         self.layout();
     }
 
@@ -644,7 +449,7 @@ impl Workbench {
     /// when it had them: what holds the keyboard outside the workbench (a page the app
     /// draws) gives it back.
     fn move_focus(&mut self, focus: Focus) {
-        Self::focus_to(&mut self.focus, &mut self.focus_moves, focus);
+        Self::focus_to(&mut self.focus.owner, &mut self.focus.moves, focus);
     }
 
     /// [`Self::move_focus`] on the fields alone, where another part of the workbench is
@@ -657,7 +462,7 @@ impl Workbench {
     /// How many times the focus was moved: another count than last seen, and the app's
     /// focus went elsewhere since.
     pub fn focus_moves(&self) -> u64 {
-        self.focus_moves
+        self.focus.moves
     }
 }
 

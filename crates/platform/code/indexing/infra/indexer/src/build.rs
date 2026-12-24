@@ -11,18 +11,7 @@ impl Worker {
         // Already built (a refresh): what's in memory is the newest, taken (not copied) and
         // given back if the build is interrupted.
         let in_memory = use_cache && !self.files.is_empty();
-        let cached: HashMap<Arc<str>, CachedFile> = if in_memory {
-            std::mem::take(&mut self.files)
-        } else if use_cache {
-            map_file(&self.cache_file())
-                .and_then(|bytes| {
-                    codec::decode(self.extractors(), &bytes, &mut self.pool.borrow_mut())
-                })
-                .map(|files| files.into_iter().map(|f| (Arc::clone(&f.path), f)).collect())
-                .unwrap_or_default()
-        } else {
-            HashMap::new()
-        };
+        let cached = self.cached_files((in_memory, use_cache));
         let mut files = HashMap::new();
         let (mut reused, mut parsed) = (0usize, 0usize);
         self.usage.builds.fetch_add(1, Ordering::Relaxed);
@@ -42,58 +31,7 @@ impl Worker {
                 self.usage.built.fetch_add(1, Ordering::Relaxed);
                 return;
             }
-            let wanted: Vec<(&PathBuf, String)> = batch
-                .iter()
-                .filter(|p| self.intelligence_for(p).is_some())
-                .map(|p| (p, relative(&self.root, p)))
-                .collect();
-            // Read and parsed on a few threads (the parser is each thread's), in order.
-            let reader = self.reader();
-            let read = |part: &[(&PathBuf, String)]| -> Vec<Option<(CachedFile, bool)>> {
-                part.iter()
-                    .map(|(path, relative)| {
-                        reader.read(path, relative, cached.get(relative.as_str()))
-                    })
-                    .collect()
-            };
-            let entries: Vec<Option<(CachedFile, bool)>> = if readers > 1 && wanted.len() > 1 {
-                let size = wanted.len().div_ceil(readers);
-                // own thread: an index build's readers, scoped to that build (joined before it ends).
-                #[allow(clippy::disallowed_methods)]
-                std::thread::scope(|scope| {
-                    let parts: Vec<_> = wanted
-                        .chunks(size)
-                        .skip(1)
-                        .map(|part| {
-                            let read = &read;
-                            let usage = &*self.usage;
-                            // own thread: one of an index build's readers, scoped to that build (joined before it ends).
-                            #[allow(clippy::disallowed_methods)]
-                            std::thread::Builder::new().name("index-read".into()).spawn_scoped(
-                                scope,
-                                move || {
-                                    let out = read(part);
-                                    usage.note_helper_cpu();
-                                    out
-                                },
-                            )
-                        })
-                        .collect();
-                    let mut all = read(&wanted[..size.min(wanted.len())]);
-                    for part in parts {
-                        // A thread that couldn't start or ended badly: its part is missing
-                        // and the batch is read here (below).
-                        if let Ok(Ok(out)) = part.map(|h| h.join()) {
-                            all.extend(out);
-                        }
-                    }
-                    all
-                })
-            } else {
-                read(&wanted)
-            };
-            // A part lost (a thread that failed): its files read here, in order.
-            let entries = if entries.len() == wanted.len() { entries } else { read(&wanted) };
+            let entries = self.read_batch(batch, (&cached, readers));
             for mut entry in entries.into_iter().flatten() {
                 if entry.1 {
                     parsed += 1;
@@ -109,15 +47,7 @@ impl Worker {
             self.usage.files_done.store(done as u64, Ordering::Relaxed);
             self.usage.note_cpu();
         }
-        let mut index = SymbolIndex::default();
-        for (relative, file) in &mut files {
-            let library = self.is_library(relative);
-            give((&mut index, &self.root.join(&**relative)), (file, library));
-        }
-        index.shrink_to_fit();
-        if let Ok(mut shared) = self.index.write() {
-            shared.replace_symbols(index);
-        }
+        self.publish_symbols(&mut files);
         tracing::debug!(reused, parsed, elapsed = ?started.elapsed(), "symbol index");
         // The symbols first (navigation, completion), then the search index (slower: the
         // vectors), published to the app as soon as they're ready.
@@ -141,6 +71,97 @@ impl Worker {
         // pages go back to the system instead of staying in the process's footprint.
         kernel::memory::release_free();
         (self.waker)();
+    }
+
+    /// The files already known: taken from memory (a refresh), read from the cache, or none.
+    fn cached_files(
+        &mut self,
+        (in_memory, use_cache): (bool, bool),
+    ) -> HashMap<Arc<str>, CachedFile> {
+        if in_memory {
+            std::mem::take(&mut self.files)
+        } else if use_cache {
+            map_file(&self.cache_file())
+                .and_then(|bytes| {
+                    codec::decode(self.extractors(), &bytes, &mut self.pool.borrow_mut())
+                })
+                .map(|files| files.into_iter().map(|f| (Arc::clone(&f.path), f)).collect())
+                .unwrap_or_default()
+        } else {
+            HashMap::new()
+        }
+    }
+
+    /// A batch's files that a language indexes, read and parsed on a few threads (each its
+    /// parser), in order; a part lost (a thread that failed) read here.
+    fn read_batch(
+        &self,
+        batch: &[PathBuf],
+        (cached, readers): (&HashMap<Arc<str>, CachedFile>, usize),
+    ) -> Vec<Option<(CachedFile, bool)>> {
+        let wanted: Vec<(&PathBuf, String)> = batch
+            .iter()
+            .filter(|p| self.intelligence_for(p).is_some())
+            .map(|p| (p, relative(&self.root, p)))
+            .collect();
+        // Read and parsed on a few threads (the parser is each thread's), in order.
+        let reader = self.reader();
+        let read = |part: &[(&PathBuf, String)]| -> Vec<Option<(CachedFile, bool)>> {
+            part.iter()
+                .map(|(path, relative)| reader.read(path, relative, cached.get(relative.as_str())))
+                .collect()
+        };
+        let entries: Vec<Option<(CachedFile, bool)>> = if readers > 1 && wanted.len() > 1 {
+            let size = wanted.len().div_ceil(readers);
+            // own thread: an index build's readers, scoped to that build (joined before it ends).
+            #[allow(clippy::disallowed_methods)]
+            std::thread::scope(|scope| {
+                let parts: Vec<_> = wanted
+                    .chunks(size)
+                    .skip(1)
+                    .map(|part| {
+                        let read = &read;
+                        let usage = &*self.usage;
+                        // own thread: one of an index build's readers, scoped to that build (joined before it ends).
+                        #[allow(clippy::disallowed_methods)]
+                        std::thread::Builder::new().name("index-read".into()).spawn_scoped(
+                            scope,
+                            move || {
+                                let out = read(part);
+                                usage.note_helper_cpu();
+                                out
+                            },
+                        )
+                    })
+                    .collect();
+                let mut all = read(&wanted[..size.min(wanted.len())]);
+                for part in parts {
+                    // A thread that couldn't start or ended badly: its part is missing
+                    // and the batch is read here (below).
+                    if let Ok(Ok(out)) = part.map(|h| h.join()) {
+                        all.extend(out);
+                    }
+                }
+                all
+            })
+        } else {
+            read(&wanted)
+        };
+        // A part lost (a thread that failed): its files read here, in order.
+        if entries.len() == wanted.len() { entries } else { read(&wanted) }
+    }
+
+    /// The files' symbols put in a new index, published to the app's.
+    fn publish_symbols(&self, files: &mut HashMap<Arc<str>, CachedFile>) {
+        let mut index = SymbolIndex::default();
+        for (relative, file) in files.iter_mut() {
+            let library = self.is_library(relative);
+            give((&mut index, &self.root.join(&**relative)), (file, library));
+        }
+        index.shrink_to_fit();
+        if let Ok(mut shared) = self.index.write() {
+            shared.replace_symbols(index);
+        }
     }
 
     /// A file's symbols: from the cache if the fingerprint is the same, otherwise extracted.

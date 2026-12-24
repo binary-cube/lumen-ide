@@ -2,6 +2,8 @@
 
 use super::*;
 use ui_components::ds::Pen;
+use ui_components::ds::space;
+use ui_components::ds::type_scale;
 
 impl ResultView {
     /// Where every row goes: the system's "Save As", at the console's folder, the result's
@@ -182,16 +184,69 @@ impl ResultView {
         None
     }
 
+    /// How long the result took (its execution and fetching), after a clock, at `x`: where
+    /// what follows starts.
+    fn paint_time(&mut self, pen: &mut Pen<'_, '_>, (x, bar): (f32, Rect)) -> f32 {
+        let Some(view) = self.grid.source().result() else { return x };
+        let ds = pen.ds;
+        let px = |v: f32| ds.px(v);
+        let p = ds.palette;
+        let font = ds.ui_font(type_scale::SECONDARY);
+        let mid = (bar.min_y() + bar.size.height / 2.0).round();
+        let total = view.execution + view.fetching;
+        let label = millis(total);
+        let shaped = pen.text.shape_line(&label, &font);
+        let s = px(13.0);
+        if let Some(id) = pen.icons.id("clock") {
+            let ir = Rect::new(((x + px(space::XS)).round(), (mid - s / 2.0).round()), (s, s));
+            draw_icon((pen.layer, pen.icons), (id, ir, p.text_muted));
+        }
+        let base = ds::optical_baseline(bar.min_y(), bar.size.height, &font);
+        draw_text(pen.layer, (&shaped, ((x + px(22.0)).round(), base), p.text_muted));
+        let w = px(22.0) + shaped.width + px(6.0);
+        self.hits.push((Rect::new((x, bar.min_y()), (w, bar.size.height)), Hit::Time));
+        x + w + px(10.0)
+    }
+
+    /// What to know of the rows, as a pill between `x` and `right` (when there's room for it:
+    /// its label cut to fit).
+    fn paint_note(&mut self, pen: &mut Pen<'_, '_>, (x, right, mid): (f32, f32, f32)) {
+        let Some((note, _)) = self.note() else { return };
+        let ds = pen.ds;
+        let px = |v: f32| ds.px(v);
+        let room = (right - px(10.0) - x).max(0.0);
+        let h = px(button_size::SMALL);
+        let hovered = self.hover == Some(Hit::Note);
+        let note_spec = |label| {
+            ButtonSpec::new(ButtonKind::Soft)
+                .round()
+                .icon("info")
+                .label(label)
+                .tone(Tone::Neutral)
+                .hovered(hovered)
+        };
+        // What the pill takes besides its label: its icon, the gap, the padding.
+        let chrome = ds::button_width((pen.text, ds), &note_spec(""), h);
+        let font = ds::button_label_font(ds);
+        let line = ds::ellipsize(pen.text, (&note, &font), (room - chrome).max(0.0));
+        if room > px(NOTE_MIN_ROOM) {
+            let w = ds::button_width((pen.text, ds), &note_spec(&line), h);
+            let r = Rect::new((x, (mid - h / 2.0).round()), (w, h));
+            ds::button(pen, r, note_spec(&line));
+            self.hits.push((r, Hit::Note));
+        }
+    }
+
     pub(super) fn paint_bar(&mut self, ctx: &mut ViewerPaint<'_>, bar: Rect) {
         let p = ctx.palette;
         let ds = Ctx::new(p, ctx.scale);
         let px = |v: f32| ds.px(v);
         let layer = ctx.scene.push_layer(Some(bar));
         layer.quad(Quad::filled(bar, p.editor_background));
-        ds::divider((layer, &ds), (bar.min_x(), bar.max_x()), bar.max_y() - ds.line());
+        ds::Divider::across((bar.min_x(), bar.max_x()), bar.max_y() - ds.line())
+            .paint((layer, &ds));
         let mid = (bar.min_y() + bar.size.height / 2.0).round();
-        let font = ds.ui_font(-1.0);
-        let mut x = bar.min_x() + px(8.0);
+        let mut x = bar.min_x() + px(space::SM);
         let side = px(button_size::MEDIUM);
         let button = |x: f32| Rect::new((x, (mid - side / 2.0).round()), (side, side));
         // Commit and Rollback while the console's transaction is open.
@@ -209,31 +264,18 @@ impl ResultView {
                 self.hits.push((r, hit));
                 x += side + px(2.0);
             }
-            ds::divider_vertical(
-                (layer, &ds),
-                (x + px(4.0)).round(),
-                (mid - px(8.0), mid + px(8.0)),
-            );
+            ds::Divider::down(
+                (x + px(space::XS)).round(),
+                (mid - px(space::SM), mid + px(space::SM)),
+            )
+            .paint((layer, &ds));
             x += px(10.0);
         }
         // How long it took.
-        if let Some(view) = self.grid.source().result() {
-            let total = view.execution + view.fetching;
-            let label = millis(total);
-            let shaped = ctx.text.shape_line(&label, &font);
-            let s = px(13.0);
-            if let Some(id) = ctx.icons.id("clock") {
-                let ir = Rect::new(((x + px(4.0)).round(), (mid - s / 2.0).round()), (s, s));
-                draw_icon((layer, ctx.icons), (id, ir, p.text_muted));
-            }
-            let base = ds::optical_baseline(bar.min_y(), bar.size.height, &font);
-            draw_text(layer, (&shaped, ((x + px(22.0)).round(), base), p.text_muted));
-            let w = px(22.0) + shaped.width + px(6.0);
-            self.hits.push((Rect::new((x, bar.min_y()), (w, bar.size.height)), Hit::Time));
-            x += w + px(10.0);
-        }
+        let mut pen = Pen { layer: &mut *layer, text: &mut *ctx.text, icons: ctx.icons, ds: &ds };
+        x = self.paint_time(&mut pen, (x, bar));
         // The export, at the right; the panes offered left of it.
-        let export = button(bar.max_x() - px(8.0) - side);
+        let export = button(bar.max_x() - px(space::SM) - side);
         let mut right = export.min_x() - px(2.0);
         if let Some(panes) = &self.panes {
             let hovered = match self.hover {
@@ -257,32 +299,8 @@ impl ResultView {
             self.hits.push((export, Hit::Export));
         }
         // What to know of the rows, between.
-        if let Some((note, _)) = self.note() {
-            let room = (right - px(10.0) - x).max(0.0);
-            let h = px(button_size::SMALL);
-            let note_spec = |label| {
-                ButtonSpec::new(ButtonKind::Soft)
-                    .round()
-                    .icon("info")
-                    .label(label)
-                    .tone(Tone::Neutral)
-                    .hovered(self.hover == Some(Hit::Note))
-            };
-            // What the pill takes besides its label: its icon, the gap, the padding.
-            let chrome = ds::button_width((ctx.text, &ds), &note_spec(""), h);
-            let font = ds::button_label_font(&ds);
-            let line = ds::ellipsize(ctx.text, (&note, &font), (room - chrome).max(0.0));
-            if room > px(NOTE_MIN_ROOM) {
-                let w = ds::button_width((ctx.text, &ds), &note_spec(&line), h);
-                let r = Rect::new((x, (mid - h / 2.0).round()), (w, h));
-                ds::button(
-                    &mut Pen { layer, text: ctx.text, icons: ctx.icons, ds: &ds },
-                    r,
-                    note_spec(&line),
-                );
-                self.hits.push((r, Hit::Note));
-            }
-        }
+        let mut pen = Pen { layer, text: ctx.text, icons: ctx.icons, ds: &ds };
+        self.paint_note(&mut pen, (x, right, mid));
         let _ = Font::SEMIBOLD;
     }
 }

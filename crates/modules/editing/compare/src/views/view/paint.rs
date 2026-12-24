@@ -2,6 +2,8 @@
 
 use super::*;
 use ui_components::ds::ScenePen;
+use ui_components::ds::space;
+use ui_components::ds::type_scale;
 
 impl Compare {
     /// Draws the view (its [`Viewer::paint`]).
@@ -40,23 +42,13 @@ impl Compare {
         self.clamp_scroll();
         if !self.loaded {
             if self.diffing.model().busy {
-                let font = ds.ui_font(-0.5);
-                let shaped = ctx.text.shape_line(&t("compare.comparing"), &font);
-                let list = self.list;
-                draw_text(
-                    layer,
-                    (&shaped, (list.min_x() + px(20.0), list.min_y() + px(32.0)), p.text_muted),
-                );
+                self.paint_comparing((layer, ctx.text), &ds);
             }
             return;
         }
         let columns = self.columns(&ds);
         let number_font = ds.code_font(-2.0);
-        let number_w = ctx
-            .text
-            .shape_line(&format!("{}", self.left.len().max(self.right.len()) + 1), &number_font)
-            .width
-            + px(16.0);
+        let number_w = self.numbers_width(ctx.text, (&number_font, &ds));
         let mut grid = Grid { font, number_font, number_w, first: 0, visible: 0 };
         let rows = std::mem::take(&mut self.rows);
         // Columns, each in its own layer (clipped to its edges: long text does not spill into the
@@ -67,7 +59,106 @@ impl Compare {
         // How far each column's code scrolls across: its longest line past its room.
         let advance = ctx.text.metrics(&grid.font).advance;
         self.advance = advance;
-        let number_w = |which: usize| if which == 1 { px(12.0) } else { grid.number_w };
+        let gutters = [grid.number_w, px(12.0), grid.number_w];
+        self.lay_across(each, (advance, &gutters));
+        // The columns' widths in characters, while wrapping; the rows' heights for them.
+        self.settle_wrap(each, &rows, advance);
+        (grid.first, grid.visible) = self.rows_in_view_of(rows.len());
+        let pen = &mut ScenePen { scene: ctx.scene, text: ctx.text, icons: ctx.icons, ds: &ds };
+        self.paint_columns(pen, (&grid, &rows), (each, &gutters));
+        // A click on a difference's rows (any column) makes it the current one.
+        self.push_change_hits(&grid, &rows);
+        // "Compose": the current difference and the one under the mouse get their choices —
+        // one pill in the result column (the separators stay plain splitters).
+        if self.merge
+            && !writing
+            && let Some(mid) = columns.mid
+        {
+            let layer = ctx.scene.push_layer(Some(mid));
+            self.paint_compose(Pen { layer, text: ctx.text, icons: ctx.icons, ds: &ds }, mid);
+        }
+        if let Some(mid) = columns.mid {
+            let pen = &mut ScenePen { scene: ctx.scene, text: ctx.text, icons: ctx.icons, ds: &ds };
+            self.paint_by_hand(pen, (mid, ctx.focused));
+        }
+        // Over the columns and their choices: the handles reach into both sides.
+        self.paint_splitters(ctx.scene, &columns, (p, ctx.scale));
+        self.rows = rows;
+        let overview = ctx.scene.push_layer(Some(b));
+        self.paint_overview(overview, &ds);
+        self.paint_across_bars(ctx.scene, (p, ctx.scale), &gutters);
+    }
+
+    /// Said while the files are compared, at the list's top.
+    fn paint_comparing(
+        &self,
+        (layer, text): (&mut render_api::Layer, &mut text_layout::TextSystem),
+        ds: &Ctx<'_>,
+    ) {
+        let font = ds.ui_font(type_scale::FIELD);
+        let shaped = text.shape_line(&t("compare.comparing"), &font);
+        let at = (self.list.min_x() + ds.px(20.0), self.list.min_y() + ds.px(32.0));
+        draw_text(layer, (&shaped, at, ds.palette.text_muted));
+    }
+
+    /// The line numbers' column: as wide as the longest side's last number, and some room.
+    fn numbers_width(
+        &self,
+        text: &mut text_layout::TextSystem,
+        (font, ds): (&Font, &Ctx<'_>),
+    ) -> f32 {
+        let last = format!("{}", self.left.len().max(self.right.len()) + 1);
+        text.shape_line(&last, font).width + ds.px(space::LG)
+    }
+
+    /// Each column: its tints and numbers (fixed), then — clipped after its numbers
+    /// (`gutters`) — what's selected under its code, and its code.
+    fn paint_columns(
+        &mut self,
+        pen: &mut ScenePen<'_, '_>,
+        (grid, rows): (&Grid, &[Row]),
+        (each, gutters): ([(usize, Option<Rect>); 3], &[f32; 3]),
+    ) {
+        for (which, col) in each {
+            let Some(col) = col else { continue };
+            // The tints and the numbers (fixed), then the code clipped after the numbers.
+            let layer = pen.scene.push_layer(Some(col));
+            let back = Pen { layer, text: &mut *pen.text, icons: pen.icons, ds: pen.ds };
+            self.paint_column(back, (grid, rows), (which, col, Pass::Back));
+            let code = Rect::new(
+                (col.min_x() + gutters[which], col.min_y()),
+                ((col.size.width - gutters[which]).max(0.0), col.size.height),
+            );
+            self.code_x[which] = code.min_x();
+            let layer = pen.scene.push_layer(Some(code));
+            // What's selected, under the code.
+            self.paint_selection((&mut *layer, pen.ds), which, (grid, rows));
+            let front = Pen { layer, text: &mut *pen.text, icons: pen.icons, ds: pen.ds };
+            self.paint_column(front, (grid, rows), (which, col, Pass::Code));
+        }
+    }
+
+    /// The result written by hand, in the middle column (its caret while the view has the
+    /// keys).
+    fn paint_by_hand(&mut self, pen: &mut ScenePen<'_, '_>, (mid, focused): (Rect, bool)) {
+        let Some(field) = self.by_hand() else { return };
+        let spec = ui_components::MultilineSpec {
+            placeholder: "",
+            focused,
+            subject_limit: None,
+            marks: &[],
+        };
+        field.paint(pen, mid, spec);
+    }
+
+    /// How far each column's code scrolls across: its longest line past its room (`advance`:
+    /// a character's width; `gutters`: each column's numbers); wrapping, never.
+    fn lay_across(
+        &mut self,
+        each: [(usize, Option<Rect>); 3],
+        (advance, gutters): (f32, &[f32; 3]),
+    ) {
+        let px = |v: f32| (v * self.scale).round();
         for (which, col) in each {
             let across = &mut self.across[which];
             let Some(col) = col else {
@@ -75,8 +166,8 @@ impl Compare {
                 continue;
             };
             across.area = col;
-            across.room = (col.size.width - number_w(which) - px(6.0)).max(0.0);
-            let content = self.widest[which] as f32 * advance + px(24.0);
+            across.room = (col.size.width - gutters[which] - px(6.0)).max(0.0);
+            let content = self.widest[which] as f32 * advance + px(space::XL);
             across.max = (content - across.room).max(0.0);
             // Wrapping: every line fits its column (a column kept for the wrap's mark).
             if self.wrap {
@@ -84,7 +175,12 @@ impl Compare {
             }
             across.clamp();
         }
-        // The columns' widths in characters, while wrapping; the rows' heights for them.
+    }
+
+    /// Wrapping: each column's width in characters (a column kept for the wrap's mark), the
+    /// rows' heights for them; the rows shown wrapped for real (a long file at a new width:
+    /// only these), the row at the top kept where it is unless the thumb is held.
+    fn settle_wrap(&mut self, each: [(usize, Option<Rect>); 3], rows: &[Row], advance: f32) {
         self.wrap_columns = [0; 3];
         if self.wrap {
             for (which, col) in each {
@@ -95,7 +191,7 @@ impl Compare {
                 }
             }
             self.heights.refresh(
-                (&rows, &self.left, &self.right),
+                (rows, &self.left, &self.right),
                 self.rows_generation,
                 self.wrap_columns,
             );
@@ -106,76 +202,40 @@ impl Compare {
             let screen = (self.list.size.height / row_h).ceil() as u32 + 1;
             let moved = self
                 .heights
-                .settle_shown((&rows, &self.left, &self.right), (top, screen, self.wrap_columns));
+                .settle_shown((rows, &self.left, &self.right), (top, screen, self.wrap_columns));
             let held = self.overview_grab.is_some();
             if moved != 0 && !held {
                 self.scroll = (self.scroll + moved as f32 * row_h).round();
                 self.clamp_scroll();
             }
         }
-        (grid.first, grid.visible) = self.rows_in_view_of(rows.len());
-        for (which, col) in each {
-            let Some(col) = col else { continue };
-            // The tints and the numbers (fixed), then the code clipped after the numbers.
-            let layer = ctx.scene.push_layer(Some(col));
-            let pen = Pen { layer, text: ctx.text, icons: ctx.icons, ds: &ds };
-            self.paint_column(pen, (&grid, &rows), (which, col, Pass::Back));
-            let code = Rect::new(
-                (col.min_x() + number_w(which), col.min_y()),
-                ((col.size.width - number_w(which)).max(0.0), col.size.height),
-            );
-            self.code_x[which] = code.min_x();
-            let layer = ctx.scene.push_layer(Some(code));
-            // What's selected, under the code.
-            self.paint_selection((layer, &ds), which, (&grid, &rows));
-            let pen = Pen { layer, text: ctx.text, icons: ctx.icons, ds: &ds };
-            self.paint_column(pen, (&grid, &rows), (which, col, Pass::Code));
-        }
-        // A click on a difference's rows (any column) makes it the current one.
+    }
+
+    /// The rows of the differences in view, hit (only their visible part: a row under the
+    /// toolbar must not take their clicks).
+    fn push_change_hits(&mut self, grid: &Grid, rows: &[Row]) {
         for (ri, row) in rows.iter().enumerate().skip(grid.first).take(grid.visible) {
             if let Some(change) = row.change {
                 let y = (self.list.min_y() + self.row_top(ri) - self.scroll).round();
                 let r =
                     Rect::new((self.list.min_x(), y), (self.list.size.width, self.row_height(ri)));
-                // Only the visible part: a row under the toolbar must not take its clicks.
                 if let Some(r) = r.intersect(&self.list) {
                     self.hits.push((r, Hit::Select(change)));
                 }
             }
         }
-        // "Compose": the current difference and the one under the mouse get their choices —
-        // one pill in the result column (the separators stay plain splitters).
-        if self.merge
-            && !writing
-            && let Some(mid) = columns.mid
-        {
-            let layer = ctx.scene.push_layer(Some(mid));
-            self.paint_compose(Pen { layer, text: ctx.text, icons: ctx.icons, ds: &ds }, mid);
-        }
-        if let (Some(mid), focused) = (columns.mid, ctx.focused)
-            && let Some(field) = self.by_hand()
-        {
-            let spec = ui_components::MultilineSpec {
-                placeholder: "",
-                focused,
-                subject_limit: None,
-                marks: &[],
-            };
-            field.paint(
-                &mut ScenePen { scene: ctx.scene, text: ctx.text, icons: ctx.icons, ds: &ds },
-                mid,
-                spec,
-            );
-        }
-        // Over the columns and their choices: the handles reach into both sides.
-        self.paint_splitters(ctx.scene, &columns, (p, ctx.scale));
-        self.rows = rows;
-        let overview = ctx.scene.push_layer(Some(b));
-        self.paint_overview(overview, &ds);
-        // A column with lines longer than its room: its own bar across, along its bottom.
-        // The whole track: the thumb widened on hover fits it (a thinner one cut its
-        // rounded ends); at rest it sits by the edge as before.
-        let thickness = ui_components::Scrollbar::track_thickness(ctx.scale);
+    }
+
+    /// Each column with lines longer than its room: its own bar across, along its bottom.
+    /// The whole track: the thumb widened on hover fits it (a thinner one cut its rounded
+    /// ends); at rest it sits by the edge.
+    fn paint_across_bars(
+        &mut self,
+        scene: &mut render_api::Scene,
+        (p, scale): (&ui_components::Palette, f32),
+        gutters: &[f32; 3],
+    ) {
+        let thickness = ui_components::Scrollbar::track_thickness(scale);
         let style = ui_components::ScrollbarStyle::from_palette(p);
         for (which, across) in self.across.iter_mut().enumerate() {
             if across.max <= 0.0 {
@@ -183,7 +243,7 @@ impl Compare {
                 continue;
             }
             let c = across.area;
-            let x = c.min_x() + number_w(which);
+            let x = c.min_x() + gutters[which];
             let track =
                 Rect::new((x, c.max_y() - thickness), ((c.max_x() - x).max(0.0), thickness));
             let metrics = across.metrics();
@@ -191,10 +251,10 @@ impl Compare {
                 ui_components::Scrollbar::new(style.clone(), ui_components::Orientation::Horizontal)
             });
             bar.set_style(style.clone());
-            bar.set_track(track, ctx.scale);
+            bar.set_track(track, scale);
             // A thin line; hovered or held, only its thumb thickens (no wide rail).
             bar.set_expansion(0.0);
-            bar.paint(ctx.scene, metrics);
+            bar.paint(scene, metrics);
         }
     }
 }

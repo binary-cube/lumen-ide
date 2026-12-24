@@ -60,7 +60,7 @@ fn a_place_waits_for_its_file_to_be_read() {
     assert!(wb.open_at(&mut text, (&path, Place::Line(1))));
     Wait::up_to(Duration::from_secs(10)).saying(|| "the file read".into()).surely(|| {
         wb.poll_opening();
-        wb.tabs.len() > before && wb.opening.is_empty()
+        wb.tabs.len() > before && wb.file_work.opening.is_empty()
     });
     wb.go_to_pending_place(&mut text);
     assert_eq!(wb.tabs[wb.active].doc.path(), Some(path.as_path()));
@@ -69,7 +69,7 @@ fn a_place_waits_for_its_file_to_be_read() {
     assert!(wb.open_at(&mut text, (&dir.join("b.php"), Place::Offset(3))));
     Wait::up_to(Duration::from_secs(10)).saying(|| "the second file read".into()).surely(|| {
         wb.poll_opening();
-        wb.opening.is_empty()
+        wb.file_work.opening.is_empty()
     });
     wb.go_to_pending_place(&mut text);
     assert!(wb.open_at(&mut text, (&path, Place::Position(2, 3))));

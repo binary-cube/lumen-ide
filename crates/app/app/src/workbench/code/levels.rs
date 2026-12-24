@@ -50,7 +50,7 @@ impl Workbench {
         };
         self.data.levels.set_file(&file, language, level);
         crate::levels::save(&*self.ports.levels, &root, &self.data.levels);
-        self.completion.close();
+        self.completion.popup.close();
         true
     }
 
@@ -94,7 +94,7 @@ impl Workbench {
         let intelligence = &support.intelligence;
         self.data.levels.set(intelligence, language, level);
         crate::levels::save(&*self.ports.levels, &root, &self.data.levels);
-        self.completion.close();
+        self.completion.popup.close();
         true
     }
 
@@ -131,20 +131,20 @@ impl Workbench {
     pub fn open_level_picker(&mut self) -> bool {
         let Some(menu) = self.level_menu() else { return false };
         let anchor =
-            self.status.action_rect(crate::commands::LANGUAGE_LEVEL.0).unwrap_or_else(|| {
-                Rect::new((self.size.width as f32 - 200.0, self.size.height as f32), (0.0, 0.0))
-            });
+            self.status_area.bar.action_rect(crate::commands::LANGUAGE_LEVEL.0).unwrap_or_else(
+                || Rect::new((self.size.width as f32 - 200.0, self.size.height as f32), (0.0, 0.0)),
+            );
         let Some(choices) = self.level_choices(anchor) else { return false };
         if !self.open_bare_view(ui_workbench::LEVEL_PICKER_EXTENSION, &choices, true) {
             return false;
         }
-        self.level_language = Some(menu.language);
+        self.highlighting.level_language = Some(menu.language);
         true
     }
 
     /// The choice from the popover: the project's or the file's version.
     pub(crate) fn apply_level_pick(&mut self, pick: ui_workbench::LevelPick) {
-        let Some(language) = self.level_language.take() else { return };
+        let Some(language) = self.highlighting.level_language.take() else { return };
         match pick {
             ui_workbench::LevelPick::Project(level) => {
                 self.set_language_level(&language, level.as_deref());

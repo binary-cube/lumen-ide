@@ -9,6 +9,8 @@ use render_api::Quad;
 use text_layout::Font;
 use ui_components::ds::Pen;
 use ui_components::ds::ScenePen;
+use ui_components::ds::space;
+use ui_components::ds::type_scale;
 use ui_components::ds::{self, ButtonKind, ButtonSpec, Tone, button_size};
 use ui_kit::draw_text;
 
@@ -102,8 +104,13 @@ pub(crate) fn column_notes(structure: &Structure, column: &database::ColumnInfo)
 }
 
 fn sections(structure: &Structure, focus: Option<&str>) -> Vec<Section> {
+    vec![column_section(structure, focus), index_section(structure), key_section(structure)]
+}
+
+/// The columns: name, type, null, default, notes (the one asked for lit).
+fn column_section(structure: &Structure, focus: Option<&str>) -> Section {
     let t = i18n::t;
-    let columns = Section {
+    Section {
         title: i18n::tr!("database.columns", count = structure.columns.len()),
         heads: vec![
             t("database.col_name"),
@@ -134,8 +141,13 @@ fn sections(structure: &Structure, focus: Option<&str>) -> Vec<Section> {
                 .position(|c| c.name == f)
                 .or_else(|| columns.iter().position(|c| c.name.eq_ignore_ascii_case(f)))
         }),
-    };
-    let indexes = Section {
+    }
+}
+
+/// The indexes: name, columns, unique.
+fn index_section(structure: &Structure) -> Section {
+    let t = i18n::t;
+    Section {
         title: i18n::tr!("database.indexes", count = structure.indexes.len()),
         heads: vec![
             t("database.col_name"),
@@ -160,8 +172,13 @@ fn sections(structure: &Structure, focus: Option<&str>) -> Vec<Section> {
             .collect(),
         empty: t("database.none"),
         focus: None,
-    };
-    let keys = Section {
+    }
+}
+
+/// The foreign keys: name, columns, references, actions.
+fn key_section(structure: &Structure) -> Section {
+    let t = i18n::t;
+    Section {
         title: i18n::tr!("database.foreign_keys", count = structure.foreign_keys.len()),
         heads: vec![
             t("database.col_name"),
@@ -188,22 +205,21 @@ fn sections(structure: &Structure, focus: Option<&str>) -> Vec<Section> {
             .collect(),
         empty: t("database.none"),
         focus: None,
-    };
-    vec![columns, indexes, keys]
+    }
 }
 
 impl DataView {
     pub(super) fn paint_structure(&mut self, pen: &mut ScenePen<'_, '_>, area: Rect) {
-        let ScenePen { scene, text, icons, ds } = pen.lend();
+        let (icons, ds) = (pen.icons, pen.ds);
         let px = |v: f32| ds.px(v);
-        let layer = scene.push_layer(Some(area));
+        let layer = pen.scene.push_layer(Some(area));
         let structure = self.grid.as_ref().and_then(|g| g.source().structure().cloned());
         let Some(structure) = structure else {
             let label = i18n::t("grid.loading");
             let loader = ds::Loader::with_text(&label);
-            let w = loader.width(text, ds);
+            let w = loader.width(pen.text, ds);
             ds::loader(
-                &mut Pen { layer, text, icons, ds },
+                &mut Pen { layer, text: pen.text, icons, ds },
                 (area.min_x() + (area.size.width - w) / 2.0, area.min_y() + area.size.height / 2.0),
                 &loader,
             );
@@ -217,12 +233,12 @@ impl DataView {
             (Part::Indexes, can.indexes),
             (Part::Keys, can.foreign_keys),
         ];
-        let row_h = px(30.0);
+        let row_h = px(SECTION_ROW_H);
         let content: f32 = sections
             .iter()
-            .map(|s| px(56.0) + row_h * (s.rows.len().max(1) as f32 + 1.0) + px(16.0))
+            .map(|s| px(56.0) + row_h * (s.rows.len().max(1) as f32 + 1.0) + px(space::LG))
             .sum::<f32>()
-            + px(24.0);
+            + px(space::XL);
         // The column pointed at, brought into view once (its row centered when it can be).
         if std::mem::take(&mut self.structure_reveal)
             && let Some(row) = sections.first().and_then(|s| s.focus)
@@ -233,13 +249,13 @@ impl DataView {
         self.structure_scroll =
             self.structure_scroll.clamp(0.0, (content - area.size.height).max(0.0));
         let mut y = area.min_y() + px(20.0) - self.structure_scroll;
-        let x = area.min_x() + px(24.0);
+        let x = area.min_x() + px(space::XL);
         let width = (area.size.width - px(48.0)).max(px(200.0));
         for (section, (part, can)) in sections.iter().zip(adds) {
             let add = (can && !view).then(|| add_label(part));
             let hovered = self.hover == Some(Hit::Add(part));
             let painted = paint_section(
-                &mut Pen { layer, text, icons, ds },
+                &mut Pen { layer, text: pen.text, icons, ds },
                 (section, add.as_deref().map(|label| (label, hovered))),
                 (x, y, width),
             );
@@ -262,7 +278,7 @@ impl DataView {
             }
         }
         let scroll = self.structure_scroll;
-        self.structure_bar.paint(scene, (ds.palette, ds.scale), (area, content, scroll));
+        self.structure_bar.paint(pen.scene, (ds.palette, ds.scale), (area, content, scroll));
     }
 }
 
@@ -282,53 +298,27 @@ fn paint_section(
     (section, add): (&Section, Option<(&str, bool)>),
     (x, mut y, width): (f32, f32, f32),
 ) -> Painted {
-    let Pen { layer, text, icons, ds } = pen.lend();
+    let ds = pen.ds;
     let p = ds.palette;
     let px = |v: f32| ds.px(v);
-    let title_font = ds.ui_font(0.5).with_weight(Font::SEMIBOLD);
-    let mut add_rect = None;
-    let mut compact = false;
-    let mut title_room = width;
-    if let Some((label, hovered)) = add {
-        // A quiet button on the title's line, at the right: `+ Column` (only `+` when the
-        // title wouldn't fit beside it, its label then in its tooltip).
-        let spec = ButtonSpec::new(ButtonKind::Ghost)
-            .icon("plus")
-            .label(label)
-            .tone(Tone::Accent)
-            .hovered(hovered);
-        let h = px(button_size::MEDIUM);
-        let full = ds::button_width((text, ds), &spec, h);
-        let title_w = text.shape_line(&section.title, &title_font).width;
-        compact = title_w + px(12.0) + full > width;
-        let (w, spec) =
-            if compact { (h, ButtonSpec { label: None, ..spec }) } else { (full, spec) };
-        let r = Rect::new(((x + width - w).round(), (y - px(2.0)).round()), (w, h));
-        ds::button(&mut Pen { layer, text, icons, ds }, r, spec);
-        title_room = r.min_x() - x - px(12.0);
-        add_rect = Some(r);
-    }
-    let title = ds::ellipsize(text, (&section.title, &title_font), title_room.max(0.0));
-    let shaped = text.shape_line(&title, &title_font);
-    draw_text(layer, (&shaped, (x, (y + px(18.0)).round()), p.text));
+    let (add_rect, compact) = paint_section_title(pen, (section, add), (x, y, width));
     y += px(32.0);
     let mut row_rects = Vec::new();
-    let row_h = px(30.0);
+    let row_h = px(SECTION_ROW_H);
     let rows = section.rows.len().max(1);
     let card = Rect::new((x, y), (width, row_h * (rows as f32 + 1.0)));
-    layer.quad(
+    pen.layer.quad(
         Quad::filled(card, p.text.with_alpha(0.015))
             .rounded(px(ds::radius::MD))
             .bordered(ds.line(), p.border),
     );
     let head = Rect::new((x, y), (width, row_h));
-    layer.quad(Quad::filled(
+    pen.layer.quad(Quad::filled(
         Rect::new((x + ds.line(), y + ds.line()), (width - 2.0 * ds.line(), row_h - ds.line())),
         p.text.with_alpha(0.025),
     ));
-    let head_font = ds.ui_font(-1.5).with_weight(Font::SEMIBOLD);
-    let cell_font = ds.ui_font(-0.5);
-    let mono = ds.code_font(-1.5);
+    let head_font = ds.ui_font(type_scale::LABEL).with_weight(Font::SEMIBOLD);
+    let cell_font = ds.ui_font(type_scale::FIELD);
     let mut edges = vec![x];
     let mut acc = x;
     for share in &section.shares {
@@ -336,25 +326,29 @@ fn paint_section(
         edges.push(acc);
     }
     for (i, h) in section.heads.iter().enumerate() {
-        let room = edges[i + 1] - edges[i] - px(24.0);
-        let line = ds::ellipsize(text, (&h.to_uppercase(), &head_font), room.max(0.0));
-        let shaped = text.shape_line(&line, &head_font);
+        let room = edges[i + 1] - edges[i] - px(space::XL);
+        let line = ds::ellipsize(pen.text, (&h.to_uppercase(), &head_font), room.max(0.0));
+        let shaped = pen.text.shape_line(&line, &head_font);
         draw_text(
-            layer,
+            pen.layer,
             (
                 &shaped,
-                (edges[i] + px(12.0), ds::optical_baseline(head.min_y(), row_h, &head_font)),
+                (edges[i] + px(space::MD), ds::optical_baseline(head.min_y(), row_h, &head_font)),
                 p.text_muted,
             ),
         );
     }
     y += row_h;
     if section.rows.is_empty() {
-        ds::divider((layer, ds), (x, x + width), y);
-        let shaped = text.shape_line(&section.empty, &cell_font);
+        ds::Divider::across((x, x + width), y).paint((pen.layer, ds));
+        let shaped = pen.text.shape_line(&section.empty, &cell_font);
         draw_text(
-            layer,
-            (&shaped, (x + px(12.0), ds::optical_baseline(y, row_h, &cell_font)), p.text_muted),
+            pen.layer,
+            (
+                &shaped,
+                (x + px(space::MD), ds::optical_baseline(y, row_h, &cell_font)),
+                p.text_muted,
+            ),
         );
         y += row_h;
     }
@@ -366,30 +360,86 @@ fn paint_section(
             ds::RowHighlight::new(true, false)
                 .selected_alpha(FOCUS_FILL)
                 .radius(0.0)
-                .paint(layer, ds, lit);
-            layer.quad(Quad::filled(Rect::new((x + ds.line(), y), (px(3.0), row_h)), p.accent));
+                .paint(pen.layer, ds, lit);
+            pen.layer.quad(Quad::filled(Rect::new((x + ds.line(), y), (px(3.0), row_h)), p.accent));
         }
-        ds::divider((layer, ds), (x, x + width), y);
-        for (i, cell) in row.iter().enumerate() {
-            let mut cx = edges[i] + px(12.0);
-            let mut room = edges[i + 1] - edges[i] - px(24.0);
-            if cell.key
-                && let Some(id) = icons.id("key")
-            {
-                let s = px(12.0);
-                let mark = Rect::new((cx, (y + (row_h - s) / 2.0).round()), (s, s));
-                ui_kit::draw_icon((layer, icons), (id, mark, p.warning));
-                keys.push(mark);
-                cx += s + px(6.0);
-                room -= s + px(6.0);
-            }
-            let font = if cell.mono { &mono } else { &cell_font };
-            let line = ds::ellipsize(text, (&cell.text, font), room.max(0.0));
-            let shaped = text.shape_line(&line, font);
-            let color = if cell.muted { p.text_muted } else { p.text };
-            draw_text(layer, (&shaped, (cx, ds::optical_baseline(y, row_h, font)), color));
-        }
+        paint_section_row(pen, (row, &edges, &mut keys), (x, y, width));
         y += row_h;
     }
-    Painted { bottom: y + px(24.0), rows: row_rects, add: add_rect, compact, keys }
+    Painted { bottom: y + px(space::XL), rows: row_rects, add: add_rect, compact, keys }
 }
+
+/// A section's title, and its title's button on the right (`+ Column`; only `+` when the
+/// title wouldn't fit beside it, its label then in its tooltip): the button's place, and
+/// whether it's only `+`.
+fn paint_section_title(
+    pen: &mut Pen<'_, '_>,
+    (section, add): (&Section, Option<(&str, bool)>),
+    (x, y, width): (f32, f32, f32),
+) -> (Option<Rect>, bool) {
+    let ds = pen.ds;
+    let p = ds.palette;
+    let px = |v: f32| ds.px(v);
+    let title_font = ds.ui_font(type_scale::HEADING_XS).with_weight(Font::SEMIBOLD);
+    let mut add_rect = None;
+    let mut compact = false;
+    let mut title_room = width;
+    if let Some((label, hovered)) = add {
+        let spec = ButtonSpec::new(ButtonKind::Ghost)
+            .icon("plus")
+            .label(label)
+            .tone(Tone::Accent)
+            .hovered(hovered);
+        let h = px(button_size::MEDIUM);
+        let full = ds::button_width((pen.text, ds), &spec, h);
+        let title_w = pen.text.shape_line(&section.title, &title_font).width;
+        compact = title_w + px(space::MD) + full > width;
+        let (w, spec) =
+            if compact { (h, ButtonSpec { label: None, ..spec }) } else { (full, spec) };
+        let r = Rect::new(((x + width - w).round(), (y - px(2.0)).round()), (w, h));
+        ds::button(pen, r, spec);
+        title_room = r.min_x() - x - px(space::MD);
+        add_rect = Some(r);
+    }
+    let title = ds::ellipsize(pen.text, (&section.title, &title_font), title_room.max(0.0));
+    let shaped = pen.text.shape_line(&title, &title_font);
+    draw_text(pen.layer, (&shaped, (x, (y + px(18.0)).round()), p.text));
+    (add_rect, compact)
+}
+
+/// A row's cells at `y` across the `edges` (a key's mark before its name, kept in `keys`).
+fn paint_section_row(
+    pen: &mut Pen<'_, '_>,
+    (row, edges, keys): (&[Cell], &[f32], &mut Vec<Rect>),
+    (x, y, width): (f32, f32, f32),
+) {
+    let (icons, ds) = (pen.icons, pen.ds);
+    let p = ds.palette;
+    let px = |v: f32| ds.px(v);
+    let row_h = px(SECTION_ROW_H);
+    let cell_font = ds.ui_font(type_scale::FIELD);
+    let mono = ds.code_font(-1.5);
+    ds::Divider::across((x, x + width), y).paint((pen.layer, ds));
+    for (i, cell) in row.iter().enumerate() {
+        let mut cx = edges[i] + px(space::MD);
+        let mut room = edges[i + 1] - edges[i] - px(space::XL);
+        if cell.key
+            && let Some(id) = icons.id("key")
+        {
+            let s = px(12.0);
+            let mark = Rect::new((cx, (y + (row_h - s) / 2.0).round()), (s, s));
+            ui_kit::draw_icon((pen.layer, icons), (id, mark, p.warning));
+            keys.push(mark);
+            cx += s + px(6.0);
+            room -= s + px(6.0);
+        }
+        let font = if cell.mono { &mono } else { &cell_font };
+        let line = ds::ellipsize(pen.text, (&cell.text, font), room.max(0.0));
+        let shaped = pen.text.shape_line(&line, font);
+        let color = if cell.muted { p.text_muted } else { p.text };
+        draw_text(pen.layer, (&shaped, (cx, ds::optical_baseline(y, row_h, font)), color));
+    }
+}
+
+/// A section's row, and its head's (logical pixels).
+const SECTION_ROW_H: f32 = 30.0;

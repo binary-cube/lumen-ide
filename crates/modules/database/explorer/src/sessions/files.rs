@@ -90,7 +90,20 @@ impl Sessions {
                 worker.close_now();
             }
         }
-        // Shown by themselves: known by their new path (their key worked out outside the lock).
+        let shown = self.rekey_shown(from, to);
+        self.move_sources(from, to);
+        self.move_layouts(from, to);
+        // The "Database" window lists the files shown by themselves.
+        if shown {
+            self.events
+                .publish(&database::events::DataSourcesChanged { scope: database::Scope::Project });
+        }
+    }
+
+    /// The files shown by themselves under `from`: known by their new path (their key
+    /// worked out outside the lock). Whether there were any.
+    fn rekey_shown(&self, from: &Path, to: &Path) -> bool {
+        use workspace::clipboard::moved_path;
         let moved: Vec<(FileKey, PathBuf)> = {
             let files = self.files.locked();
             files
@@ -112,7 +125,13 @@ impl Sessions {
                 }
             }
         }
-        // Configured sources of the file.
+        shown
+    }
+
+    /// The configured sources of a file under `from`: their file changed (their name too,
+    /// when it was the file's).
+    fn move_sources(&self, from: &Path, to: &Path) {
+        use workspace::clipboard::moved_path;
         let name_of = |p: &Path| p.file_name().map(|n| n.to_string_lossy().into_owned());
         for source in self.catalog.all() {
             let Some(file) = source.file_in(&self.root) else { continue };
@@ -128,7 +147,11 @@ impl Sessions {
                 tracing::warn!(error = %why, "a data source's file didn't follow its rename");
             }
         }
-        // The layouts kept by the file's path.
+    }
+
+    /// The grids' layouts kept by a file's path under `from`: kept under the new one.
+    fn move_layouts(&self, from: &Path, to: &Path) {
+        use workspace::clipboard::moved_path;
         let mut layouts = self.layouts.locked();
         let mut changed = false;
         for (key, _) in &mut layouts.kept {
@@ -156,11 +179,6 @@ impl Sessions {
             self.write_layouts_later(layouts);
         } else {
             drop(layouts);
-        }
-        // The "Database" window lists the files shown by themselves.
-        if shown {
-            self.events
-                .publish(&database::events::DataSourcesChanged { scope: database::Scope::Project });
         }
     }
 

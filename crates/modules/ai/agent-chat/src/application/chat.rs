@@ -230,7 +230,7 @@ impl Model for Chat {
                     let resume = start.session.as_deref();
                     match starter.start(Start { launch: &launch, cwd: &cwd, resume, wake }) {
                         Ok(process) => Started::Agent(process),
-                        Err(why) => Started::Failed(why),
+                        Err(why) => Started::Failed(why.to_string()),
                     }
                 }
             })

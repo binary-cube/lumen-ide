@@ -2,6 +2,7 @@
 
 use super::*;
 use ui_components::ds::Pen;
+use ui_components::ds::space;
 use ui_components::ds::{ButtonKind, ButtonSpec, Tone};
 
 impl ProjectSearch {
@@ -20,7 +21,7 @@ impl ProjectSearch {
         let pad = px(8.0);
         let area = Rect::new(
             (right - shaped.width - pad, top + px(2.0)),
-            (shaped.width + pad * 2.0, f.header_h - px(4.0)),
+            (shaped.width + pad * 2.0, f.header_h - px(space::XS)),
         );
         let label = t("search.clear_recent");
         // Forgetting them all: in the danger color under the mouse.
@@ -126,6 +127,20 @@ impl ProjectSearch {
         }
     }
 
+    /// How many results there are (still searching, capped), when there's a search to count.
+    fn results_label(&self, f: &Frame<'_>) -> Option<String> {
+        let exact = self.exact.filter(|_| !f.recent);
+        if exact.is_none() && (f.recent || f.count + f.folders == 0) {
+            return None;
+        }
+        let count = f.count + f.folders;
+        Some(match exact {
+            Some(ExactState { done: false, .. }) => tr!("search.searching_count", count = count),
+            Some(ExactState { capped: true, .. }) => tr!("search.results_capped", count = count),
+            _ => tr!("search.results", count = count),
+        })
+    }
+
     /// The footer: the keys on the left; on the right the search mode or its action.
     pub(super) fn paint_footer(
         &mut self,
@@ -157,18 +172,7 @@ impl ProjectSearch {
             ds::footer(&mut Pen { layer: foot_layer, text, icons: f.icons, ds: ctx }, foot, hints);
         let mid = foot.min_y() + footer_h / 2.0;
         // The number of results, after the keys.
-        let exact = self.exact.filter(|_| !f.recent);
-        if exact.is_some() || !f.recent && f.count + f.folders > 0 {
-            let count = f.count + f.folders;
-            let label = match exact {
-                Some(ExactState { done: false, .. }) => {
-                    tr!("search.searching_count", count = count)
-                }
-                Some(ExactState { capped: true, .. }) => {
-                    tr!("search.results_capped", count = count)
-                }
-                _ => tr!("search.results", count = count),
-            };
+        if let Some(label) = self.results_label(f) {
             let shaped = text.shape_line(&label, small);
             let x = foot.min_x() + foot.size.width * 0.5 - shaped.width / 2.0;
             draw_text(
@@ -206,12 +210,14 @@ impl ProjectSearch {
                         palette.accent,
                     ),
                 );
-                self.enable =
-                    Rect::new((x - px(6.0), foot.min_y()), (shaped.width + px(12.0), footer_h));
+                self.enable = Rect::new(
+                    (x - px(6.0), foot.min_y()),
+                    (shaped.width + px(space::MD), footer_h),
+                );
                 return;
             }
         };
-        let spec = ds::BadgeSpec { label: &label, x: right, mid, align_right: true, tone };
-        ds::badge(&mut Pen { layer: foot_layer, text, icons: f.icons, ds: ctx }, spec);
+        let pen = &mut Pen { layer: foot_layer, text, icons: f.icons, ds: ctx };
+        ds::Badge::new(&label).tone(tone).paint_right(pen, right, mid);
     }
 }

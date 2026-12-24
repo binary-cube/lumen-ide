@@ -219,31 +219,87 @@ impl TableData {
     }
 }
 
+impl TableData {
+    /// The source opened: kept with what it holds, its tables read.
+    fn open_with(&mut self, asked: OpenedAsk, write: &mut Write) {
+        let OpenedAsk { sessions, worker, client, lease, watches, file, cheap } = asked;
+        self.file = file;
+        self.cheap = cheap;
+        self.opened = Some(Opened { sessions, worker, client, _lease: lease, _watches: watches });
+        self.error.set_if_changed(write, None);
+        self.reload(write);
+    }
+
+    /// Closed: its counts let go, its tables emptied.
+    fn closed(&mut self, write: &mut Write) {
+        let client = self.opened.as_ref().map(|o| &o.client);
+        self.counts.update(write, |c| c.cancel(client));
+        self.opened = None;
+        self.tables_ticket = None;
+        self.tables.set(write, Vec::new());
+        self.error.set_if_changed(write, None);
+        self.loading.set_if_changed(write, false);
+    }
+
+    /// The disk's stamp read (the `n`th): everything read again, unless our own write left
+    /// it so (waiting for our own stamp first).
+    fn disk_stamped(&mut self, n: u64, now: Stamp, write: &mut Write) {
+        if n != self.disk_reads {
+            return;
+        }
+        if self.own_pending {
+            self.disk_waiting = Some(now);
+            return;
+        }
+        // Unless our own write left it so, everything is read again.
+        if now.is_none() || now != self.own {
+            self.reload(write);
+        }
+    }
+
+    /// Our own write's stamp read (the `n`th): a disk change waiting read again unless it's
+    /// ours; a file's size kept.
+    fn own_stamped(&mut self, n: u64, stamp: Stamp, write: &mut Write) {
+        if n != self.own_reads {
+            return;
+        }
+        self.own_pending = false;
+        self.own = stamp;
+        if let Some(now) = self.disk_waiting.take()
+            && (now.is_none() || now != self.own)
+        {
+            self.reload(write);
+        }
+        if self.file.is_some() {
+            self.file_bytes.set_if_changed(write, stamp.map(|(len, _)| len));
+        }
+    }
+
+    /// The file's size read (the `n`th): kept; cheap to count, the counts asked again.
+    fn sized(&mut self, (n, bytes, cheap): (u64, Option<u64>, bool), write: &mut Write) {
+        if n != self.size_reads {
+            return;
+        }
+        if self.file.is_some() {
+            self.file_bytes.set_if_changed(write, bytes);
+        }
+        if cheap {
+            let tables = self.tables.get().clone();
+            let client = self.opened.as_ref().map(|o| &o.client);
+            self.counts.update(write, |c| c.reset(client, &tables, true));
+        }
+    }
+}
+
 impl Model for TableData {
     type Message = TableMessage;
     const NAME: &'static str = "database-table-data";
 
     fn apply(&mut self, message: TableMessage, write: &mut Write) {
         match message {
-            TableMessage::Open(asked) => {
-                let OpenedAsk { sessions, worker, client, lease, watches, file, cheap } = *asked;
-                self.file = file;
-                self.cheap = cheap;
-                self.opened =
-                    Some(Opened { sessions, worker, client, _lease: lease, _watches: watches });
-                self.error.set_if_changed(write, None);
-                self.reload(write);
-            }
+            TableMessage::Open(asked) => self.open_with(*asked, write),
             TableMessage::Failed(why) => self.error.set(write, Some(why)),
-            TableMessage::Close => {
-                let client = self.opened.as_ref().map(|o| &o.client);
-                self.counts.update(write, |c| c.cancel(client));
-                self.opened = None;
-                self.tables_ticket = None;
-                self.tables.set(write, Vec::new());
-                self.error.set_if_changed(write, None);
-                self.loading.set_if_changed(write, false);
-            }
+            TableMessage::Close => self.closed(write),
             TableMessage::Reload => self.reload(write),
             TableMessage::Take => self.take(write),
             TableMessage::DiskChanged => {
@@ -253,19 +309,7 @@ impl Model for TableData {
                     self.asks.update(write, |n| *n += 1);
                 }
             }
-            TableMessage::DiskStamped(n, now) => {
-                if n != self.disk_reads {
-                    return;
-                }
-                if self.own_pending {
-                    self.disk_waiting = Some(now);
-                    return;
-                }
-                // Unless our own write left it so, everything is read again.
-                if now.is_none() || now != self.own {
-                    self.reload(write);
-                }
-            }
+            TableMessage::DiskStamped(n, now) => self.disk_stamped(n, now, write),
             TableMessage::Restructured => {
                 self.restructured.update(write, |n| *n += 1);
                 self.reload(write);
@@ -278,34 +322,8 @@ impl Model for TableData {
                     self.asks.update(write, |n| *n += 1);
                 }
             }
-            TableMessage::OwnStamped(n, stamp) => {
-                if n != self.own_reads {
-                    return;
-                }
-                self.own_pending = false;
-                self.own = stamp;
-                if let Some(now) = self.disk_waiting.take()
-                    && (now.is_none() || now != self.own)
-                {
-                    self.reload(write);
-                }
-                if self.file.is_some() {
-                    self.file_bytes.set_if_changed(write, stamp.map(|(len, _)| len));
-                }
-            }
-            TableMessage::Sized(n, bytes, cheap) => {
-                if n != self.size_reads {
-                    return;
-                }
-                if self.file.is_some() {
-                    self.file_bytes.set_if_changed(write, bytes);
-                }
-                if cheap {
-                    let tables = self.tables.get().clone();
-                    let client = self.opened.as_ref().map(|o| &o.client);
-                    self.counts.update(write, |c| c.reset(client, &tables, true));
-                }
-            }
+            TableMessage::OwnStamped(n, stamp) => self.own_stamped(n, stamp, write),
+            TableMessage::Sized(n, bytes, cheap) => self.sized((n, bytes, cheap), write),
             TableMessage::Reselect(table) => self.reselect = Some(table),
             TableMessage::Want(i) => {
                 let tables = self.tables.get().clone();
@@ -353,10 +371,10 @@ impl Model for TableData {
             let n = self.size_reads;
             let (file, cheap) = (self.file.clone(), self.cheap.clone());
             let job = move || {
-                let bytes = file.as_deref().and_then(database_explorer_infra::size);
+                let bytes = file.as_deref().and_then(|p| crate::OUTSIDE.size(p));
                 let cheap = cheap
                     .as_deref()
-                    .and_then(database_explorer_infra::size)
+                    .and_then(|p| crate::OUTSIDE.size(p))
                     .is_some_and(|len| len <= list_counts::CHEAP_FILE);
                 TableMessage::Sized(n, bytes, cheap)
             };
@@ -367,7 +385,7 @@ impl Model for TableData {
 
 /// `path`'s stamp (its infrastructure's).
 fn database_stamp(path: &Path) -> Stamp {
-    database_explorer_infra::stamp(path)
+    crate::OUTSIDE.stamp(path)
 }
 
 #[cfg(test)]

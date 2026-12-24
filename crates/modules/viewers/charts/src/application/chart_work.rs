@@ -113,7 +113,8 @@ impl Model for ChartWork {
             self.saving = true;
             self.saves += 1;
             let files = Arc::clone(&self.files);
-            let job = move || ChartMessage::Saved(files.save(&path, &svg));
+            let job =
+                move || ChartMessage::Saved(files.save(&path, &svg).map_err(|why| why.to_string()));
             let gave = ChartMessage::Saved(Err(i18n::t("charts.save_stopped")));
             // A write: it runs to its end, the pane closed or not.
             run.start_kept_or(Work::on(POOL), ("save", self.saves), (job, gave));

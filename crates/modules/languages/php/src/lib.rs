@@ -9,20 +9,19 @@ mod hover;
 mod infer;
 mod intelligence;
 // The PHP installed, found by the module's infrastructure.
-use lang_php_infra::interpreter;
 mod level_check;
 mod locals;
 mod namespaces;
-mod parameters;
+use lang_php_domain::parameters;
 mod phpdoc;
 mod quality;
 mod requirements;
 mod signature;
-mod stubs;
+use lang_php_domain::stubs;
 mod template_vars;
 mod templates;
 mod types;
-mod typing;
+use lang_php_domain::typing;
 mod unused;
 mod version;
 
@@ -125,6 +124,7 @@ impl Module for PhpModule {
         ctx.contribute(workbench_model::ModuleThreads(&["php-input", "php-output", DETECT_THREAD]));
         ctx.contribute(
             LanguageDescriptor::new("php", "PHP")
+                .import_extensions(7, &["php"])
                 .icon_sample(0, "index.php")
                 .word_chars("$")
                 // Its HTML (outside `<?php`).
@@ -280,3 +280,6 @@ pub(crate) const SERVERS: code_intelligence::servers::ServerData =
 #[cfg(test)]
 #[path = "../tests/unit/lib.rs"]
 mod tests;
+
+/// What the module asks of the world outside it: the local system (the one place it's chosen).
+pub(crate) const OUTSIDE: &dyn lang_php_domain::Outside = &lang_php_infra::Local;

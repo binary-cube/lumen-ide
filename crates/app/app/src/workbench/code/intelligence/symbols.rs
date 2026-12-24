@@ -23,7 +23,7 @@ impl Workbench {
             return;
         };
         if self.data.symbol_worker.is_none() {
-            let wake: Arc<dyn Fn() + Send + Sync> = match &self.waker {
+            let wake: Arc<dyn Fn() + Send + Sync> = match &self.from_app.waker {
                 Some(w) => Arc::clone(&w.0),
                 None => Arc::new(|| {}),
             };
@@ -113,7 +113,7 @@ impl Workbench {
     pub(in crate::workbench) fn start_symbol_index(&mut self, root: PathBuf) {
         self.data.indexer = None;
         let Some(provider) = self.support.index_providers.first() else { return };
-        let wake: Arc<dyn Fn() + Send + Sync> = match &self.waker {
+        let wake: Arc<dyn Fn() + Send + Sync> = match &self.from_app.waker {
             Some(w) => Arc::clone(&w.0),
             None => Arc::new(|| {}),
         };
@@ -264,7 +264,7 @@ impl Workbench {
     /// The symbols' thread (started on the first request).
     pub(super) fn symbol_worker(&mut self) -> Option<&mut editor_services::symbols::SymbolWorker> {
         if self.data.symbol_worker.is_none() {
-            let wake: Arc<dyn Fn() + Send + Sync> = match &self.waker {
+            let wake: Arc<dyn Fn() + Send + Sync> = match &self.from_app.waker {
                 Some(w) => Arc::clone(&w.0),
                 None => Arc::new(|| {}),
             };

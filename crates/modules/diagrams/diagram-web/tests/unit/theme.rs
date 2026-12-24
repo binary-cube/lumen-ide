@@ -15,7 +15,7 @@ fn a_dark_theme_gives_draw_io_its_dark_look_in_our_colors() {
     let p = Palette::dark();
     let theme = Theme::from_palette(&p);
     assert!(theme.dark);
-    assert_eq!(theme.look(), ("kennedy", "1"));
+    assert_eq!(theme.look(), crate::page::Look { ui: "kennedy", dark: "1" });
     assert_eq!(theme.page, p.editor_background.to_hex());
     let config = config(&theme);
     assert_eq!(config["darkColor"], json!(theme.page));
@@ -29,7 +29,7 @@ fn a_dark_theme_gives_draw_io_its_dark_look_in_our_colors() {
 fn a_light_theme_gives_its_page_and_grid() {
     let theme = Theme::from_palette(&light());
     assert!(!theme.dark);
-    assert_eq!(theme.look(), ("kennedy", "0"));
+    assert_eq!(theme.look(), crate::page::Look { ui: "kennedy", dark: "0" });
     let config = config(&theme);
     assert_eq!(config["defaultPageBackgroundColor"], json!("#ffffff"));
     assert_eq!(config["defaultGridColor"], json!(theme.grid));

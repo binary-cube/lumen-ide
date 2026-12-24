@@ -3,20 +3,14 @@
 
 use super::modules::{APPLY_BAND_ROOM, pending_modules};
 use super::*;
+use crate::ds::space;
 use ui_components::Painter;
 use ui_components::ds::ScenePen;
 
 impl SettingsView {
     pub fn paint(&mut self, model: &SettingsModel, painter: Painter<'_>) {
         let Painter { text, scene, palette, icons } = painter;
-        // A setting found flashing asks for its own frames (its window appearing: the modal's),
-        // a card playing its picture (a scene) its next one at its pace.
-        if self.flash.as_ref().is_some_and(|(_, _, t)| t.animating()) {
-            scene.want_frame(kernel::time::now(), "settings-flash");
-        }
-        if let Some(at) = self.card_deadline() {
-            scene.want_frame(at, "settings-card");
-        }
+        self.ask_frames(scene);
         self.forget_painted();
         // The entries are only needed while searching.
         let entries = if self.has_query() { self.entries_of(model) } else { Default::default() };
@@ -30,26 +24,7 @@ impl SettingsView {
         let hint_texts = self.key_hints();
         let hints: Vec<KeyHint<'_>> =
             hint_texts.iter().map(|(keys, what)| (*keys, what.as_str())).collect();
-        let spec = ModalSpec {
-            title: &title,
-            subtitle: Some(&subtitle),
-            icon: Some("gear"),
-            size: ModalSize::XLarge,
-            sections: &sections,
-            active: if self.has_query() { None } else { Some(self.active()) },
-            // The keys that work now, as the list modals show theirs (the footer stays at the
-            // bottom; the navigation and the content scroll above it).
-            hints: &hints,
-            buttons: &[],
-            status: None,
-            nav_header: 0.0,
-            header_field: SEARCH_FIELD_W,
-            fit: None,
-            fit_width: None,
-            title_widens: true,
-            closable: true,
-            zoom: None,
-        };
+        let spec = self.spec((&title, &subtitle), (&sections, &hints));
         let _dialog = self.modal.told(&spec);
         let Some(shown) = self.modal.paint(&spec, Painter { text, scene, palette, icons }) else {
             return;
@@ -63,7 +38,7 @@ impl SettingsView {
         self.content = content;
         // Whole pixels: a fractional scroll (trackpad momentum) would move text and boxes
         // out of step by a pixel (jitter).
-        let y = content.min_y() + ctx.px(24.0) - self.scroll.round();
+        let y = content.min_y() + ctx.px(space::XL) - self.scroll.round();
         if self.has_query() {
             self.paint_results(
                 &entries,
@@ -82,7 +57,72 @@ impl SettingsView {
         let banded = active == MODULES && pending_modules(model) > 0;
         let y = if banded { y + ctx.px(APPLY_BAND_ROOM) } else { y };
         let area = SectionArea { layer, text, icons, ctx: &ctx, x0, top: y, width };
+        self.paint_page(model, active, area);
+        self.clamp_scroll(ctx.px(24.0));
+        self.paint_revealed(layer, &ctx);
+        if banded {
+            self.paint_apply_band(
+                model,
+                &mut ui_components::ds::ScenePen { scene, text, icons, ds: &ctx },
+            );
+        }
+        // The cards' pictures, over the content's layer (the modules push their own).
+        self.paint_card_pictures((scene, text), (palette, ctx.scale));
+        self.paint_bar(scene, palette, ctx.px(1.0));
+        self.paint_open_picker(&mut ScenePen { scene, text, icons, ds: &ctx });
+    }
+
+    /// The frames it asks for: a setting found flashing (its window appearing: the modal's),
+    /// a card playing its picture (a scene) at its pace.
+    fn ask_frames(&self, scene: &mut Scene) {
+        if self.flash.as_ref().is_some_and(|(_, _, t)| t.animating()) {
+            scene.want_frame(kernel::time::now(), "settings-flash");
+        }
+        if let Some(at) = self.card_deadline() {
+            scene.want_frame(at, "settings-card");
+        }
+    }
+
+    /// The settings' window: its title and subtitle, its pages in the navigation, the keys
+    /// that work now in its footer.
+    fn spec<'a>(
+        &self,
+        (title, subtitle): (&'a str, &'a str),
+        (sections, hints): (&'a [ModalSection<'a>], &'a [KeyHint<'a>]),
+    ) -> ModalSpec<'a> {
+        ModalSpec {
+            title,
+            subtitle: Some(subtitle),
+            icon: Some("gear"),
+            size: ModalSize::XLarge,
+            sections,
+            active: if self.has_query() { None } else { Some(self.active()) },
+            // The keys that work now, as the list modals show theirs (the footer stays at the
+            // bottom; the navigation and the content scroll above it).
+            hints,
+            buttons: &[],
+            status: None,
+            nav_header: 0.0,
+            header_field: SEARCH_FIELD_W,
+            fit: None,
+            fit_width: None,
+            title_widens: true,
+            closable: true,
+            zoom: None,
+        }
+    }
+
+    /// The page in force: the app's own pages draw their content first, a page's blocks
+    /// follow it.
+    fn paint_page(
+        &mut self,
+        model: &SettingsModel,
+        active: &'static str,
+        area: SectionArea<'_, '_>,
+    ) {
         // The app's pages draw their own content first; a page's blocks follow it.
+        let SectionArea { layer, text, icons, ctx, x0, top: y, width } = area;
+        let area = SectionArea { layer, text, icons, ctx, x0, top: y, width };
         let fixed = match active {
             MODULES => {
                 self.paint_modules(model, area);
@@ -109,25 +149,17 @@ impl SettingsView {
             _ => false,
         };
         if !fixed || model.blocks.iter().any(|b| b.page == active) {
-            let top = if fixed { self.painted_bottom() + ctx.px(24.0) } else { y };
+            let top = if fixed { self.painted_bottom() + ctx.px(space::XL) } else { y };
             self.paint_blocks(
                 model,
                 active,
-                SectionArea { layer, text, icons, ctx: &ctx, x0, top, width },
+                SectionArea { layer, text, icons, ctx, x0, top, width },
             );
         }
-        self.clamp_scroll(ctx.px(24.0));
-        self.paint_revealed(layer, &ctx);
-        if banded {
-            self.paint_apply_band(
-                model,
-                &mut ui_components::ds::ScenePen { scene, text, icons, ds: &ctx },
-            );
-        }
-        // The cards' pictures, over the content's layer (the modules push their own).
-        self.paint_card_pictures((scene, text), (palette, ctx.scale));
-        self.paint_bar(scene, palette, ctx.px(1.0));
-        // A dropdown's list, over everything, from its field (where it is now).
+    }
+
+    /// A dropdown's list, over everything, from its field (where it is now).
+    fn paint_open_picker(&mut self, pen: &mut ScenePen<'_, '_>) {
         if let Some(open) = &self.picker_for
             && self.picker.is_open()
         {
@@ -136,11 +168,7 @@ impl SettingsView {
                 .iter()
                 .find(|d| d.block == open.block && d.key == open.key)
                 .map_or(open.field, |d| d.field);
-            self.picker.paint(
-                &mut ScenePen { scene, text, icons, ds: &ctx },
-                (field, self.viewport),
-                "",
-            );
+            self.picker.paint(pen, (field, self.viewport), "");
         }
     }
 

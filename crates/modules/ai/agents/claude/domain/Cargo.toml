@@ -1,6 +1,6 @@
 [package]
 name = "agent-claude-domain"
-description = "The agent-claude module's domain: its models and rules, pure (only kernel, reactive and the common domains). It holds nothing yet: the module has no rule of its own apart from its views, and one added later has its place and its bounds here."
+description = "The agent-claude module's domain: its port for writing to Claude Code's files."
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
@@ -9,6 +9,7 @@ publish.workspace = true
 doctest = false
 
 [dependencies]
+kernel.workspace = true
 
 [lints]
 workspace = true

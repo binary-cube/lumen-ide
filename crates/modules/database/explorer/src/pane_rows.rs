@@ -142,6 +142,29 @@ impl Drop for PaneRows {
     }
 }
 
+impl State {
+    /// A page's `rows` kept, up to `limit` rows in all; a short page, or the limit reached,
+    /// ends the reading (saying whether there were more).
+    fn took(&mut self, mut rows: Vec<Vec<Value>>, limit: usize) {
+        let came = rows.len();
+        let room = limit.saturating_sub(self.rows);
+        rows.truncate(room);
+        self.rows += rows.len();
+        if !rows.is_empty() {
+            self.pages.push(Arc::from(rows));
+        }
+        self.version += 1;
+        let full = self.rows >= limit;
+        if came < PAGE as usize || full {
+            self.done = true;
+            // More left: rows of this page cut off at the limit, or a full page ending at it
+            // (the next may have more).
+            self.more = came > room || (full && came == PAGE as usize);
+            self.client = None;
+        }
+    }
+}
+
 /// One step: the page that came kept, the next asked — or the end. The lock only moves
 /// the state in and out: the client is polled and asked outside it.
 fn step(shared: &Arc<Shared>) {
@@ -166,25 +189,7 @@ fn step(shared: &Arc<Shared>) {
             }
             s.ticket = None;
             match reply.result {
-                Ok(Response::Page(page)) => {
-                    let came = page.rows.len();
-                    let room = ask.limit.saturating_sub(s.rows);
-                    let mut rows = page.rows;
-                    rows.truncate(room);
-                    s.rows += rows.len();
-                    if !rows.is_empty() {
-                        s.pages.push(Arc::from(rows));
-                    }
-                    s.version += 1;
-                    let full = s.rows >= ask.limit;
-                    if came < PAGE as usize || full {
-                        s.done = true;
-                        // More left: rows of this page cut off at the limit, or a full page
-                        // ending at it (the next may have more).
-                        s.more = came > room || (full && came == PAGE as usize);
-                        s.client = None;
-                    }
-                }
+                Ok(Response::Page(page)) => s.took(page.rows, ask.limit),
                 Ok(_) => {}
                 Err(e) => {
                     s.failed = Some(message(&e));

@@ -326,21 +326,7 @@ impl Notebook {
                 self.folders.push(Folder { id, name });
                 self.put(Node::Folder(id), at)
             }
-            Change::Move { nodes, to } => {
-                // Each after the one before it: the order given is kept.
-                let mut place = to;
-                for node in nodes {
-                    if !self.holds(node) {
-                        return Err(Refused::Unknown);
-                    }
-                    self.put(node, place)?;
-                    place = match to {
-                        Place::Into(_) => to,
-                        Place::Before(_) | Place::After(_) => Place::After(node),
-                    };
-                }
-                Ok(())
-            }
+            Change::Move { nodes, to } => self.move_nodes(nodes, to),
             Change::RenameFolder { id, name } => {
                 let name = tidy_name(&name);
                 if name.is_empty() {
@@ -367,25 +353,45 @@ impl Notebook {
                 }
                 Ok(())
             }
-            Change::PutLabel(label) => {
-                let name = tidy_name(&label.name);
-                if name.is_empty() {
-                    return Err(Refused::EmptyName);
-                }
-                let label = Label { name, ..label };
-                let full = self.labels.len() >= MAX_LABELS;
-                match self.labels.iter_mut().find(|l| l.id == label.id) {
-                    Some(kept) => *kept = label,
-                    None if full => return Err(Refused::Full),
-                    None => self.labels.push(label),
-                }
-                Ok(())
-            }
+            Change::PutLabel(label) => self.put_label(label),
             Change::RemoveLabel(id) => {
                 self.labels.retain(|l| l.id != id);
                 Ok(())
             }
         }
+    }
+
+    /// `nodes` moved to `to`, each after the one before it: the order given is kept.
+    fn move_nodes(&mut self, nodes: Vec<Node>, to: Place) -> Result<(), Refused> {
+        let mut place = to;
+        for node in nodes {
+            if !self.holds(node) {
+                return Err(Refused::Unknown);
+            }
+            self.put(node, place)?;
+            place = match to {
+                Place::Into(_) => to,
+                Place::Before(_) | Place::After(_) => Place::After(node),
+            };
+        }
+        Ok(())
+    }
+
+    /// `label` kept (its name tidied), in place of the one with its id or added; refused
+    /// past [`MAX_LABELS`].
+    fn put_label(&mut self, label: Label) -> Result<(), Refused> {
+        let name = tidy_name(&label.name);
+        if name.is_empty() {
+            return Err(Refused::EmptyName);
+        }
+        let label = Label { name, ..label };
+        let full = self.labels.len() >= MAX_LABELS;
+        match self.labels.iter_mut().find(|l| l.id == label.id) {
+            Some(kept) => *kept = label,
+            None if full => return Err(Refused::Full),
+            None => self.labels.push(label),
+        }
+        Ok(())
     }
 
     fn check_room(&self) -> Result<(), Refused> {

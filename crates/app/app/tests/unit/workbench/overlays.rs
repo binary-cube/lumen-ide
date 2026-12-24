@@ -77,7 +77,7 @@ fn a_modal_keeps_everything_behind_it_from_input() {
         wb.type_text(&mut text, "x");
         wb.edit_key(&mut text, EditKey::Backspace { word: false });
         assert!(wb.overlay_is_open(o), "{o:?}: typing doesn't close it");
-        let a = wb.editor_area;
+        let a = wb.editor_frame.area;
         let editor = Point::new(a.min_x() + a.size.width / 2.0, a.min_y() + a.size.height / 2.0);
         assert!(!wb.zoom_by(1.5, editor), "{o:?}: no zoom behind it");
         assert!(!wb.open_project_search(), "{o:?}: no search over it");
@@ -121,7 +121,10 @@ fn the_overlay_drawn_on_top_gets_the_keys_first() {
     wb.open_dialog(dialog_spec(true));
     paint(&mut wb, &mut text);
     wb.type_text(&mut text, "s");
-    assert_eq!(wb.dialogs.dialog.input.as_ref().map(|i| i.text().to_owned()).as_deref(), Some("s"));
+    assert_eq!(
+        wb.over_editor.dialogs.dialog.input.as_ref().map(|i| i.text().to_owned()).as_deref(),
+        Some("s")
+    );
     wb.edit_key(&mut text, EditKey::Escape);
     assert!(!wb.dialog_open(), "Esc closes the dialog on top");
     assert!(wb.overlay_is_open(Overlay::About), "About, under it, stays");
@@ -182,14 +185,14 @@ fn the_keyboard_order_is_the_drawing_order() {
 fn esc_goes_to_what_is_in_front_then_to_what_had_the_keyboard() {
     let (mut wb, dir, mut text) = opened("esc-order");
     let dock = wb.tools.sides.first().map(|s| s.dock).expect("the project panel is shown");
-    wb.focus = Focus::Side(dock);
+    wb.focus.owner = Focus::Side(dock);
     wb.open_settings(SettingsModel::default());
     paint(&mut wb, &mut text);
     assert!(wb.focused_side().is_none(), "the panel doesn't get keys under the modal");
     wb.edit_key(&mut text, EditKey::Escape);
     paint(&mut wb, &mut text);
     assert!(!wb.overlay_is_open(Overlay::Settings), "the first Esc: the modal");
-    assert_eq!(wb.focus, Focus::Side(dock), "the panel kept the keyboard");
+    assert_eq!(wb.focus.owner, Focus::Side(dock), "the panel kept the keyboard");
     assert!(wb.focused_side().is_some(), "the next Esc goes to the panel");
     kernel::scratch::remove_all(&dir);
 }
@@ -259,9 +262,10 @@ fn esc_clears_a_search_first_and_the_cursor_keys_move_in_the_field() {
         paint(&mut wb, &mut text);
         wb.type_text(&mut text, "tema");
         let field = |wb: &Workbench| match o {
-            Overlay::Settings => {
-                (wb.settings.query_input().text().to_owned(), wb.settings.query_input().cursor())
-            }
+            Overlay::Settings => (
+                wb.settings_ui.view.query_input().text().to_owned(),
+                wb.settings_ui.view.query_input().cursor(),
+            ),
             _ => (
                 wb.home.projects_menu.query.text().to_owned(),
                 wb.home.projects_menu.query.input.cursor(),
@@ -358,12 +362,12 @@ fn no_tooltip_shows_behind_an_open_context_menu() {
     assert!(wb.overlay_open());
     assert_eq!(wb.tooltip_at(p), None, "the menu is open: nothing behind it has a tooltip");
     wb.hover(p);
-    assert_eq!(wb.tooltips.deadline(), None, "no tooltip waits to appear over the menu");
-    wb.context_menu.close();
+    assert_eq!(wb.tips.tooltips.deadline(), None, "no tooltip waits to appear over the menu");
+    wb.menus.context.close();
     assert!(!wb.overlay_open());
     assert!(wb.tooltip_at(p).is_some());
     wb.hover(p);
-    assert!(wb.tooltips.deadline().is_some());
+    assert!(wb.tips.tooltips.deadline().is_some());
 }
 
 /// A dialog's list, its thumb pressed and dragged: the list follows, until released.
@@ -374,20 +378,20 @@ fn a_dialog_s_list_follows_its_thumb() {
     spec.list = (0..40).map(|i| format!("src/f{i}.php")).collect();
     wb.open_dialog(spec);
     paint(&mut wb, &mut text);
-    let card = wb.dialogs.dialog.card();
+    let card = wb.over_editor.dialogs.dialog.card();
     // The list ends at the footer: its thumb, at the top, is a list's height above it.
     let list_top = card.max_y() - 58.0 - (ui_workbench::LIST_ROWS as f32 * 24.0 + 8.0);
     let thumb = Point::new(card.max_x() - 3.0, list_top + 10.0);
     wb.mouse_down(&mut text, (thumb, 1), (false, false, false));
     assert!(wb.drag_pending(), "the mouse follows the thumb");
     assert!(wb.mouse_drag(&mut text, Point::new(thumb.x, thumb.y + 80.0)));
-    let moved = wb.dialogs.dialog.list_offset();
+    let moved = wb.over_editor.dialogs.dialog.list_offset();
     assert!(moved > 0.0, "the list followed");
     assert!(wb.mouse_up(&mut text));
-    assert!(!wb.dialogs.dialog.held(), "released");
+    assert!(!wb.over_editor.dialogs.dialog.held(), "released");
     assert!(!wb.drag_pending());
-    assert_eq!(wb.dialogs.dialog.list_offset(), moved, "released: it stays");
-    assert!(wb.dialogs.dialog.is_open(), "a press on its scrollbar doesn't answer it");
+    assert_eq!(wb.over_editor.dialogs.dialog.list_offset(), moved, "released: it stays");
+    assert!(wb.over_editor.dialogs.dialog.is_open(), "a press on its scrollbar doesn't answer it");
     kernel::scratch::remove_all(&dir);
 }
 
@@ -435,13 +439,13 @@ fn the_editor_s_cards_float() {
 fn a_waiting_hover_card_goes_at_a_press_and_the_wheel() {
     let (mut wb, dir, mut text) = opened("waiting-card");
     let p = Point::new(300.0, 200.0);
-    wb.code_hover.track(Some(0..3), p, false);
-    assert!(wb.code_hover.deadline().is_some(), "waiting");
+    wb.tips.code.track(Some(0..3), p, false);
+    assert!(wb.tips.code.deadline().is_some(), "waiting");
     wb.mouse_down(&mut text, (Point::new(310.0, 220.0), 1), (false, false, false));
-    assert!(wb.code_hover.deadline().is_none(), "a press elsewhere: gone");
-    wb.code_hover.track(Some(0..3), p, false);
+    assert!(wb.tips.code.deadline().is_none(), "a press elsewhere: gone");
+    wb.tips.code.track(Some(0..3), p, false);
     wb.scroll(Point::new(310.0, 220.0), 0.0, 10.0);
-    assert!(wb.code_hover.deadline().is_none(), "the wheel: gone");
+    assert!(wb.tips.code.deadline().is_none(), "the wheel: gone");
     kernel::scratch::remove_all(&dir);
 }
 
@@ -505,7 +509,7 @@ fn a_release_after_a_press_that_closed_something_reaches_nothing() {
             (0..1200)
                 .flat_map(|x| (0..160).map(move |y| Point::new(x as f32, y as f32 * 5.0)))
                 .find(|p| {
-                    matches!(wb.toasts.hit(*p), Some(ui_workbench::toast::ToastHit::Close(_)))
+                    matches!(wb.toasts.stack.hit(*p), Some(ui_workbench::toast::ToastHit::Close(_)))
                 })
         });
     let before = wb.tabs[wb.active].doc.selections().clone();

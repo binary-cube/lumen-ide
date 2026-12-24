@@ -3,6 +3,8 @@
 use super::*;
 use std::sync::atomic::Ordering;
 use ui_components::ds::ScenePen;
+use ui_components::ds::space;
+use ui_components::ds::type_scale;
 
 impl TransferReview {
     /// "Select all" and "All removals" (when there are any) from `x0`, on the line at `top`:
@@ -11,7 +13,7 @@ impl TransferReview {
         let Pen { layer, text, icons, ds } = pen;
         let p = ds.palette;
         let px = |v: f32| ds.px(v);
-        let (line_h, font) = (px(30.0), ds.ui_font(-0.5));
+        let (line_h, font) = (px(30.0), ds.ui_font(type_scale::FIELD));
         let mid = top + line_h / 2.0;
         let enabled = *self.phase() == Phase::Review;
         let removals = self.checked_of(Reach::Removals);
@@ -25,7 +27,7 @@ impl TransferReview {
             }
             let label = format!("{} ({on} / {all})", t(key));
             let shaped = text.shape_line(&label, &font);
-            let w = px(8.0) + px(16.0) + px(10.0) + shaped.width + px(12.0);
+            let w = px(8.0) + px(space::LG) + px(10.0) + shaped.width + px(space::MD);
             let r = Rect::new((x, top), (w.round(), line_h));
             let hovered = enabled && self.hover == Some(hit);
             ds::RowHighlight::new(false, hovered)
@@ -34,7 +36,7 @@ impl TransferReview {
             let check = ds::Checkbox::new(Check::of(on, all))
                 .enabled(enabled)
                 .hovered(hovered)
-                .paint(&mut Pen { layer, text, icons, ds }, (x + px(8.0), mid));
+                .paint(&mut Pen { layer, text, icons, ds }, (x + px(space::SM), mid));
             let color = if enabled { p.text } else { p.text_muted };
             draw_text(
                 layer,
@@ -47,7 +49,7 @@ impl TransferReview {
             if enabled {
                 self.hits.push((r, hit));
             }
-            x = r.max_x() + px(12.0);
+            x = r.max_x() + px(space::MD);
         }
     }
 
@@ -105,17 +107,20 @@ impl TransferReview {
     ) -> RowLayout {
         let Column { x0, width } = column;
         let px = |v: f32| ds.px(v);
-        let font = ds.ui_font(-0.5);
-        let badge_font = ds.ui_font(-1.5);
+        let font = ds.ui_font(type_scale::FIELD);
+        let badge_font = ds.ui_font(type_scale::LABEL);
         let right = x0 + width - px(14.0);
         let (server_label, mine_label, compare_label) =
             (t("remote.take_server"), t("remote.take_mine"), t("remote.compare"));
         let pill = |text: &mut text_layout::TextSystem, label: &str| {
-            (text.shape_line(label, &ds.ui_font(0.0)).width + px(28.0)).round()
+            (text.shape_line(label, &ds.ui_font(type_scale::BODY)).width + px(28.0)).round()
         };
-        let compare_w = text.shape_line(&compare_label, &font).width + px(16.0);
-        let controls_w =
-            pill(text, &server_label) + px(6.0) + pill(text, &mine_label) + px(12.0) + compare_w;
+        let compare_w = text.shape_line(&compare_label, &font).width + px(space::LG);
+        let controls_w = pill(text, &server_label)
+            + px(6.0)
+            + pill(text, &mine_label)
+            + px(space::MD)
+            + compare_w;
         let widest_reason = self
             .rows()
             .iter()
@@ -124,12 +129,12 @@ impl TransferReview {
         let any_conflict = self.rows().iter().any(|r| r.change.conflict);
         // Narrow: a conflict's controls go under its path (two lines a row), nothing past
         // the edge.
-        let path_x = x0 + px(8.0) + px(18.0) + px(38.0);
+        let path_x = x0 + px(space::SM) + px(18.0) + px(38.0);
         let one_line = path_x
             + px(160.0)
             + widest_reason
-            + px(16.0)
-            + if any_conflict { controls_w + px(16.0) } else { 0.0 }
+            + px(space::LG)
+            + if any_conflict { controls_w + px(space::LG) } else { 0.0 }
             <= right;
         let row_h = if one_line || !any_conflict { px(38.0) } else { px(70.0) };
         RowLayout {
@@ -173,10 +178,10 @@ impl TransferReview {
         let on_check = matches!(self.hover, Some(Hit::Check(h)) if h == i);
         let check = ds::Checkbox::new(state)
             .hovered(on_check)
-            .paint(&mut Pen { layer, text, icons, ds }, (x0 + px(8.0), mid));
+            .paint(&mut Pen { layer, text, icons, ds }, (x0 + px(space::SM), mid));
         let area = Rect::new(
-            (check.min_x() - px(4.0), check.min_y() - px(4.0)),
-            (check.size.width + px(8.0), check.size.height + px(8.0)),
+            (check.min_x() - px(space::XS), check.min_y() - px(space::XS)),
+            (check.size.width + px(space::SM), check.size.height + px(space::SM)),
         );
         // The line checks too (its controls, pushed after, win).
         push_row_hit(&mut self.hits, (r, rows.list), Hit::Check(i));
@@ -188,7 +193,7 @@ impl TransferReview {
         };
         if let Some(id) = icons.id(action_icon(row.change.action)) {
             let s = px(15.0);
-            let ir = Rect::new((check.max_x() + px(12.0), mid - s / 2.0), (s, s));
+            let ir = Rect::new((check.max_x() + px(space::MD), mid - s / 2.0), (s, s));
             ui_kit::draw_icon((layer, icons), (id, ir, color));
         }
         // On one line: path · why · controls (right-aligned); else the controls below.
@@ -196,15 +201,16 @@ impl TransferReview {
         let controls_x = if on_line { right - rows.controls_w } else { right };
         let (why, tone) = reason(&row.change);
         let reason_w = text.shape_line(&why, badge_font).width + px(14.0);
-        let reason_right = if on_line { controls_x - px(16.0) } else { right };
-        ds::badge(
+        let reason_right = if on_line { controls_x - px(space::LG) } else { right };
+        ds::Badge::new(&why).tone(tone).paint_right(
             &mut Pen { layer, text, icons, ds },
-            ds::BadgeSpec { label: &why, x: reason_right, mid, align_right: true, tone },
+            reason_right,
+            mid,
         );
         let path = ds::ellipsize_start(
             text,
             (&row.change.path, font),
-            (reason_right - reason_w - px(12.0) - rows.path_x).max(0.0),
+            (reason_right - reason_w - px(space::MD) - rows.path_x).max(0.0),
         );
         let shaped = text.shape_line(&path, font);
         let path_color = if row.change.chosen { p.text } else { p.text_muted };
@@ -216,7 +222,7 @@ impl TransferReview {
             let (x, controls_mid) = if rows.one_line {
                 (controls_x, mid)
             } else {
-                (rows.path_x, top + line_h + px(12.0))
+                (rows.path_x, top + line_h + px(space::MD))
             };
             self.paint_conflict(Pen { layer, text, icons, ds }, (rows, i), (x, controls_mid));
         }
@@ -260,13 +266,13 @@ impl TransferReview {
     }
 
     pub(super) fn paint_footer(&mut self, pen: &mut ScenePen<'_, '_>, column: Column, foot: Rect) {
-        let ScenePen { scene, text, icons, ds } = pen.lend();
+        let (icons, ds) = (pen.icons, pen.ds);
         let Column { x0, width } = column;
         let p = ds.palette;
         let px = |v: f32| ds.px(v);
         let footer_h = foot.size.height;
-        let layer = scene.push_layer(Some(foot));
-        ds::divider_card((layer, ds), (foot.min_x(), foot.max_x()), foot.min_y());
+        let layer = pen.scene.push_layer(Some(foot));
+        ds::Divider::across((foot.min_x(), foot.max_x()), foot.min_y()).card().paint((layer, ds));
         let mid = foot.min_y() + footer_h / 2.0;
         // As the wizard's: as wide as their label, not wider.
         let button_h = px(ds::BUTTON_H);
@@ -278,15 +284,15 @@ impl TransferReview {
             Phase::Planning | Phase::Applying => (t("remote.review_apply_plain"), false),
             Phase::Done { .. } | Phase::Failed(_) => (t("remote.review_close"), true),
         };
-        let main_w = ds::primary_width(text, ds, &[&label]);
+        let main_w = ds::primary_width(pen.text, ds, &[&label]);
         let main = Rect::new((x0 + width - main_w, mid - button_h / 2.0), (main_w, button_h));
         ds::primary_button(
-            &mut Pen { layer, text, icons, ds },
+            &mut Pen { layer, text: pen.text, icons, ds },
             (main, &label),
             (enabled, self.hover == Some(Hit::Apply)),
         );
         self.hits.push((main, Hit::Apply));
-        let mut right = main.min_x() - px(12.0);
+        let mut right = main.min_x() - px(space::MD);
         // Before: give up; while transferring: stop it.
         let second = match self.phase() {
             Phase::Review | Phase::Planning => Some((t("remote.review_cancel"), Hit::Close)),
@@ -300,45 +306,17 @@ impl TransferReview {
             // Stopping a transfer can't be undone: in the danger color.
             let kind = if hit == Hit::Stop { ButtonKind::Danger } else { ButtonKind::Secondary };
             let spec = ButtonSpec::new(kind).label(&label).hovered(self.hover == Some(hit));
-            let w = ds::button_width((text, ds), &spec, button_h);
+            let w = ds::button_width((pen.text, ds), &spec, button_h);
             let button = Rect::new((right - w, main.min_y()), (w, button_h));
-            ds::button(&mut Pen { layer, text, icons, ds }, button, spec);
+            ds::button(&mut Pen { layer, text: pen.text, icons, ds }, button, spec);
             self.hits.push((button, hit));
-            right = button.min_x() - px(12.0);
+            right = button.min_x() - px(space::MD);
         }
         let room = (right - x0).max(0.0);
-        let small = ds.ui_font(-0.5);
+        let small = ds.ui_font(type_scale::FIELD);
         match &self.phase() {
             Phase::Applying => {
-                // Files and bytes (the bar follows the bytes; nothing to move: the files).
-                let (done, total) = (
-                    self.review.model().progress.0.load(Ordering::Relaxed),
-                    self.review.model().progress.1.load(Ordering::Relaxed),
-                );
-                let (moved, size) = (
-                    self.review.model().bytes.0.load(Ordering::Relaxed),
-                    self.review.model().bytes.1.load(Ordering::Relaxed),
-                );
-                let mut label = tr!("remote.review_applying", done = done, total = total);
-                if size > 0 {
-                    let (moved, size) = (i18n::bytes(moved.min(size)), i18n::bytes(size));
-                    label = format!("{label} · {moved} / {size}");
-                }
-                let fraction = if size > 0 {
-                    Some(moved as f32 / size as f32)
-                } else if total > 0 {
-                    Some(done as f32 / total as f32)
-                } else {
-                    None
-                };
-                let label = ds::ellipsize(text, (&label, &small), room - px(30.0));
-                ds::loader(
-                    &mut Pen { layer, text, icons, ds },
-                    (x0, mid - px(9.0)),
-                    &ds::Loader::with_text(&label),
-                );
-                let bar = Rect::new((x0, mid + px(9.0)), ((room - px(12.0)).max(0.0), px(4.0)));
-                ds::ProgressBar::from(fraction).paint_bar(layer, ds, bar);
+                self.paint_applying(&mut Pen { layer, text: pen.text, icons, ds }, (x0, mid, room));
             }
             Phase::Done { done, failed, stopped } => {
                 let (message, color) = if *stopped {
@@ -348,8 +326,8 @@ impl TransferReview {
                 } else {
                     (tr!("remote.review_done_failed", count = *done, failed = *failed), p.danger)
                 };
-                let message = ds::ellipsize(text, (&message, &small), room);
-                let shaped = text.shape_line(&message, &small);
+                let message = ds::ellipsize(pen.text, (&message, &small), room);
+                let shaped = pen.text.shape_line(&message, &small);
                 draw_text(
                     layer,
                     (&shaped, (x0, ds::optical_baseline(foot.min_y(), footer_h, &small)), color),
@@ -357,5 +335,38 @@ impl TransferReview {
             }
             _ => {}
         }
+    }
+
+    /// The transfer under way, from `x0` in `room` around `mid`: files and bytes (the bar
+    /// follows the bytes; nothing to move: the files).
+    fn paint_applying(&self, pen: &mut Pen<'_, '_>, (x0, mid, room): (f32, f32, f32)) {
+        let ds = pen.ds;
+        let px = |v: f32| ds.px(v);
+        let small = ds.ui_font(type_scale::FIELD);
+        // Files and bytes (the bar follows the bytes; nothing to move: the files).
+        let (done, total) = (
+            self.review.model().progress.0.load(Ordering::Relaxed),
+            self.review.model().progress.1.load(Ordering::Relaxed),
+        );
+        let (moved, size) = (
+            self.review.model().bytes.0.load(Ordering::Relaxed),
+            self.review.model().bytes.1.load(Ordering::Relaxed),
+        );
+        let mut label = tr!("remote.review_applying", done = done, total = total);
+        if size > 0 {
+            let (moved, size) = (i18n::bytes(moved.min(size)), i18n::bytes(size));
+            label = format!("{label} · {moved} / {size}");
+        }
+        let fraction = if size > 0 {
+            Some(moved as f32 / size as f32)
+        } else if total > 0 {
+            Some(done as f32 / total as f32)
+        } else {
+            None
+        };
+        let label = ds::ellipsize(pen.text, (&label, &small), room - px(30.0));
+        ds::loader(&mut pen.lend(), (x0, mid - px(9.0)), &ds::Loader::with_text(&label));
+        let bar = Rect::new((x0, mid + px(9.0)), ((room - px(space::MD)).max(0.0), px(4.0)));
+        ds::ProgressBar::from(fraction).paint_bar(&mut *pen.layer, ds, bar);
     }
 }

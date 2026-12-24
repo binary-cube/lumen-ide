@@ -221,86 +221,13 @@ impl Application for AppWindows {
             Control::Close
         });
         let control = match control {
-            Control::Close => {
-                // A window's going is timed: its parts are what a slow close comes from.
-                let asked = started.elapsed();
-                let gone = std::time::Instant::now();
-                let project_leaving = if self.windows.len() == 1 {
-                    self.leaving = leaving();
-                    None
-                } else {
-                    self.project_leaving(i)
-                };
-                self.windows.remove(i);
-                // Its window gone (its terminals closed): what its programs detached is
-                // stopped, on a thread of its own.
-                if let Some(left) = project_leaving {
-                    stop_project_leaving(left);
-                }
-                if asked + gone.elapsed() >= std::time::Duration::from_millis(100) {
-                    tracing::info!(?asked, dropped = ?gone.elapsed(), "a window's close was slow");
-                }
-                self.shared.windows.set(self.windows.len());
-                self.windows_changed = true;
-                // The last window closed: the app quits as it should (unless it crashed: the
-                // session stays marked as ended badly).
-                if self.windows.is_empty() && !crashed {
-                    self.sessions.end();
-                }
-                Control::Close
-            }
+            Control::Close => self.window_closed(i, (started, crashed)),
             // Quitting the app: each window closes its documents (asking about changes); if one
             // cancels, the app stays open.
-            Control::Exit => {
-                // The windows as they are before their documents close.
-                self.record_session(true);
-                // Each window's project and files, kept for the modules applied again.
-                let held: Vec<_> =
-                    self.windows.iter_mut().map(|(id, app)| (*id, app.reload_session())).collect();
-                let cancelled = self.windows.iter_mut().any(|(_, app)| !app.prepare_quit());
-                if cancelled {
-                    // Asked for an update: not now (the user kept a window open).
-                    for (_, app) in &mut self.windows {
-                        app.take_update();
-                    }
-                    Control::Continue
-                } else {
-                    // Only the window that quit: an update asked for in another and cancelled
-                    // there is never put in place by this Quit.
-                    self.update = self.windows.get_mut(i).and_then(|(_, app)| app.take_update());
-                    for (_, app) in &mut self.windows {
-                        app.take_update();
-                    }
-                    // The modules applied: the windows made again here, the app stays.
-                    if self.update == Some(crate::updating::Restart::Reload) {
-                        self.update = None;
-                        self.begin_reload(held);
-                        return Control::Continue;
-                    }
-                    self.sessions.end();
-                    Control::Exit
-                }
-            }
+            Control::Exit => self.quit_asked(i),
             Control::Continue => Control::Continue,
         };
-        // Shared changes (theme, language, a view over every window) made in one window
-        // reach all of them.
-        let mut told = None;
-        for (_, app) in &mut self.windows {
-            told = app.publish_everywhere().or(told);
-        }
-        match told {
-            // Opened or closed here: the app's other instances too.
-            Some(wanted) => crate::peers::tell(wanted),
-            // Opened or closed in another instance: every window here follows.
-            None => {
-                if let Some(wanted) = crate::peers::take() {
-                    let mut everywhere = self.shared.everywhere.borrow_mut();
-                    everywhere.0 += 1;
-                    everywhere.1 = wanted;
-                }
-            }
-        }
+        self.share_everywhere();
         for (_, app) in &mut self.windows {
             app.sync_shared();
         }
@@ -437,46 +364,109 @@ fn stop_leaving(left: &process::descendants::Descendants) {
 const REOPEN_PAUSE: std::time::Duration = std::time::Duration::from_millis(300);
 
 impl AppWindows {
+    /// The window `i` closed (`crashed`: by a panic; `started`: when its event began): its
+    /// going timed (its parts are what a slow close comes from), what its programs detached
+    /// stopped on a thread of its own, and the last one ending the session as it should
+    /// (unless it crashed: the session stays marked as ended badly).
+    fn window_closed(
+        &mut self,
+        i: usize,
+        (started, crashed): (std::time::Instant, bool),
+    ) -> Control {
+        // A window's going is timed: its parts are what a slow close comes from.
+        let asked = started.elapsed();
+        let gone = std::time::Instant::now();
+        let project_leaving = if self.windows.len() == 1 {
+            self.leaving = leaving();
+            None
+        } else {
+            self.project_leaving(i)
+        };
+        self.windows.remove(i);
+        // Its window gone (its terminals closed): what its programs detached is
+        // stopped, on a thread of its own.
+        if let Some(left) = project_leaving {
+            stop_project_leaving(left);
+        }
+        if asked + gone.elapsed() >= std::time::Duration::from_millis(100) {
+            tracing::info!(?asked, dropped = ?gone.elapsed(), "a window's close was slow");
+        }
+        self.shared.windows.set(self.windows.len());
+        self.windows_changed = true;
+        // The last window closed: the app quits as it should (unless it crashed: the
+        // session stays marked as ended badly).
+        if self.windows.is_empty() && !crashed {
+            self.sessions.end();
+        }
+        Control::Close
+    }
+
+    /// Quitting the app, asked from the window `i`: each window closes its documents (asking
+    /// about changes); if one cancels, the app stays open (an update asked for: not now).
+    fn quit_asked(&mut self, i: usize) -> Control {
+        // The windows as they are before their documents close.
+        self.record_session(true);
+        // Each window's project and files, kept for the modules applied again.
+        let held: Vec<_> =
+            self.windows.iter_mut().map(|(id, app)| (*id, app.reload_session())).collect();
+        let cancelled = self.windows.iter_mut().any(|(_, app)| !app.prepare_quit());
+        if cancelled {
+            // Asked for an update: not now (the user kept a window open).
+            for (_, app) in &mut self.windows {
+                app.take_update();
+            }
+            Control::Continue
+        } else {
+            // Only the window that quit: an update asked for in another and cancelled
+            // there is never put in place by this Quit.
+            self.update = self.windows.get_mut(i).and_then(|(_, app)| app.take_update());
+            for (_, app) in &mut self.windows {
+                app.take_update();
+            }
+            // The modules applied: the windows made again here, the app stays.
+            if self.update == Some(crate::updating::Restart::Reload) {
+                self.update = None;
+                self.begin_reload(held);
+                return Control::Continue;
+            }
+            self.sessions.end();
+            Control::Exit
+        }
+    }
+
+    /// Shared changes (theme, language, a view over every window) made in one window reach
+    /// all of them, and the app's other instances.
+    fn share_everywhere(&mut self) {
+        let mut told = None;
+        for (_, app) in &mut self.windows {
+            told = app.publish_everywhere().or(told);
+        }
+        match told {
+            // Opened or closed here: the app's other instances too.
+            Some(wanted) => crate::peers::tell(wanted),
+            // Opened or closed in another instance: every window here follows.
+            None => {
+                if let Some(wanted) = crate::peers::take() {
+                    let mut everywhere = self.shared.everywhere.borrow_mut();
+                    everywhere.0 += 1;
+                    everywhere.1 = wanted;
+                }
+            }
+        }
+    }
+
     /// A past session's reopening (plan 78): started when asked, stopped when asked, one
     /// window at a time (the asking window first, if it's blank), the progress on the
     /// asking window's status bar, the loop woken when the next step is due.
     fn step_reopen(&mut self) {
         use std::time::Instant;
-        if let Some((session, asked)) = self.shared.reopen_ask.take() {
-            // Another one asked meanwhile: that one ends here.
-            self.finish_reopen();
-            self.shared.reopen_stop.set(false);
-            if let Some(session) = crate::sessions::past().get(session) {
-                let windows = session.windows.clone();
-                let (send, receive) = std::sync::mpsc::channel();
-                let waker = self.waker.clone();
-                // What still exists, looked at on a worker (a click reads no disk).
-                kernel::work::run(crate::sessions::THREAD, move || {
-                    let _ = send.send(existing(windows));
-                    if let Some(waker) = waker {
-                        waker();
-                    }
-                });
-                self.reopen_found = Some((receive, asked));
-            }
-        }
+        self.ask_reopen();
         if self.shared.reopen_stop.take() {
             self.reopen_found = None;
             self.finish_reopen();
             return;
         }
-        if let Some((receive, asked)) = &self.reopen_found
-            && let Ok(windows) = receive.try_recv()
-        {
-            let asked = *asked;
-            self.reopen_found = None;
-            let limit = crate::config::settings().get(&crate::settings::SESSIONS_REOPEN);
-            let limit = usize::try_from(limit).unwrap_or(0);
-            let reopen =
-                workspace::sessions::Reopen::new(windows, (limit, REOPEN_PAUSE, Instant::now()));
-            self.reopen = Some((reopen, asked));
-            self.reopen_shown = None;
-        }
+        self.take_reopen_found();
         let Some((reopen, asked)) = &mut self.reopen else { return };
         let asked = *asked;
         let now = Instant::now();
@@ -528,6 +518,45 @@ impl AppWindows {
                 due.saturating_duration_since(now),
                 move || waker(),
             );
+        }
+    }
+
+    /// A reopening asked: another one under way ends here, and what of the session still
+    /// exists is looked at on a worker (a click reads no disk).
+    fn ask_reopen(&mut self) {
+        let Some((session, asked)) = self.shared.reopen_ask.take() else { return };
+        self.finish_reopen();
+        self.shared.reopen_stop.set(false);
+        let past = crate::sessions::past();
+        let Some(session) = past.get(session) else { return };
+        let windows = session.windows.clone();
+        let (send, receive) = std::sync::mpsc::channel();
+        let waker = self.waker.clone();
+        kernel::work::run(crate::sessions::THREAD, move || {
+            let _ = send.send(existing(windows));
+            if let Some(waker) = waker {
+                waker();
+            }
+        });
+        self.reopen_found = Some((receive, asked));
+    }
+
+    /// The session's windows that still exist, come from the worker: the reopening starts,
+    /// as many at once as the setting says.
+    fn take_reopen_found(&mut self) {
+        if let Some((receive, asked)) = &self.reopen_found
+            && let Ok(windows) = receive.try_recv()
+        {
+            let asked = *asked;
+            self.reopen_found = None;
+            let limit = crate::config::settings().get(&crate::settings::SESSIONS_REOPEN);
+            let limit = usize::try_from(limit).unwrap_or(0);
+            let reopen = workspace::sessions::Reopen::new(
+                windows,
+                (limit, REOPEN_PAUSE, std::time::Instant::now()),
+            );
+            self.reopen = Some((reopen, asked));
+            self.reopen_shown = None;
         }
     }
 

@@ -84,41 +84,7 @@ impl Module for HttpClientModule {
             views::collection_view::CollectionProvider,
         ));
         ctx.contribute::<Arc<dyn ui_components::ServiceProvider>>(Arc::new(services::HttpServices));
-        ctx.contribute(CommandContribution {
-            spec: CommandSpec {
-                id: RUN,
-                label: "Run HTTP Request",
-                menu: None,
-                shortcuts: &["CmdOrCtrl+Enter"],
-            },
-            icon: Some("play"),
-            handler: Arc::new(OnRequestFile(false)),
-        });
-        ctx.contribute(CommandContribution {
-            spec: CommandSpec {
-                id: RUN_ALL,
-                label: "Run All HTTP Requests",
-                menu: None,
-                shortcuts: &[],
-            },
-            icon: Some("play"),
-            handler: Arc::new(OnRequestFile(true)),
-        });
-        ctx.contribute(CommandContribution {
-            spec: CommandSpec {
-                id: GRAPH,
-                label: "Show HTTP Requests Chain",
-                menu: None,
-                shortcuts: &[],
-            },
-            icon: Some("graph"),
-            handler: Arc::new(ShowGraph),
-        });
-        ctx.contribute(CommandContribution {
-            spec: CommandSpec { id: EDIT, label: "Edit HTTP Request", menu: None, shortcuts: &[] },
-            icon: Some("file-pen"),
-            handler: Arc::new(EditAtCursor),
-        });
+        contribute_commands(ctx);
         ctx.contribute::<Arc<dyn ui_components::ToolWindowProvider>>(Arc::new(
             views::window::HttpTool,
         ));
@@ -151,6 +117,45 @@ impl Module for HttpClientModule {
         ctx.contribute::<Arc<dyn workbench_model::ResourceReporter>>(Arc::new(tasks::Reporter));
         Ok(())
     }
+}
+
+/// Its commands on a request file: run one, run all, the chain, edit the one at the cursor.
+fn contribute_commands(ctx: &mut ModuleContext<'_>) {
+    ctx.contribute(CommandContribution {
+        spec: CommandSpec {
+            id: RUN,
+            label: "Run HTTP Request",
+            menu: None,
+            shortcuts: &["CmdOrCtrl+Enter"],
+        },
+        icon: Some("play"),
+        handler: Arc::new(OnRequestFile(false)),
+    });
+    ctx.contribute(CommandContribution {
+        spec: CommandSpec {
+            id: RUN_ALL,
+            label: "Run All HTTP Requests",
+            menu: None,
+            shortcuts: &[],
+        },
+        icon: Some("play"),
+        handler: Arc::new(OnRequestFile(true)),
+    });
+    ctx.contribute(CommandContribution {
+        spec: CommandSpec {
+            id: GRAPH,
+            label: "Show HTTP Requests Chain",
+            menu: None,
+            shortcuts: &[],
+        },
+        icon: Some("graph"),
+        handler: Arc::new(ShowGraph),
+    });
+    ctx.contribute(CommandContribution {
+        spec: CommandSpec { id: EDIT, label: "Edit HTTP Request", menu: None, shortcuts: &[] },
+        icon: Some("file-pen"),
+        handler: Arc::new(EditAtCursor),
+    });
 }
 
 fn is_request_file(path: &std::path::Path) -> bool {

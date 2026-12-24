@@ -91,26 +91,7 @@ impl MySession {
         let text = |r: &Vec<Option<String>>, i: usize| r.get(i).cloned().flatten();
         let mut columns = Vec::new();
         for r in self.catalog(&catalog::columns(schema, &table.name))? {
-            let mut column =
-                ColumnInfo::new(text(&r, 0).unwrap_or_default(), text(&r, 1).unwrap_or_default());
-            column.nullable = text(&r, 2).as_deref() == Some("YES");
-            let extra = text(&r, 4).unwrap_or_default();
-            let data_type = text(&r, 7).unwrap_or_default();
-            match catalog::generated(&extra) {
-                Some(stored) => {
-                    column.generated =
-                        Some(Generated { expression: text(&r, 5).unwrap_or_default(), stored });
-                }
-                None => {
-                    column.auto_increment = catalog::auto_increment(&extra);
-                    column.default = catalog::default_of(
-                        (text(&r, 3).as_deref(), &extra),
-                        (&data_type, mariadb),
-                    );
-                }
-            }
-            column.collation = text(&r, 6);
-            columns.push(column);
+            columns.push(column_of(&r, mariadb));
         }
         if columns.is_empty() {
             return Err(DbError::Query(format!("no table {table}")));
@@ -234,4 +215,29 @@ impl MySession {
             }
         }
     }
+}
+
+/// A column from its catalog row: its name, its type, nullable, its default (`mariadb`'s way
+/// of writing it) or what it's generated from (stored or not), auto-incremented, its
+/// collation.
+fn column_of(r: &[Option<String>], mariadb: bool) -> ColumnInfo {
+    let text = |r: &[Option<String>], i: usize| r.get(i).cloned().flatten();
+    let mut column =
+        ColumnInfo::new(text(r, 0).unwrap_or_default(), text(r, 1).unwrap_or_default());
+    column.nullable = text(r, 2).as_deref() == Some("YES");
+    let extra = text(r, 4).unwrap_or_default();
+    let data_type = text(r, 7).unwrap_or_default();
+    match catalog::generated(&extra) {
+        Some(stored) => {
+            column.generated =
+                Some(Generated { expression: text(r, 5).unwrap_or_default(), stored });
+        }
+        None => {
+            column.auto_increment = catalog::auto_increment(&extra);
+            column.default =
+                catalog::default_of((text(r, 3).as_deref(), &extra), (&data_type, mariadb));
+        }
+    }
+    column.collation = text(r, 6);
+    column
 }

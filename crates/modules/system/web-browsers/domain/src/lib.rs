@@ -64,10 +64,10 @@ pub trait BrowserFinder: Send + Sync {
 /// Starts a browser on a page.
 pub trait BrowserLauncher: Send + Sync {
     /// `browser` opened on the page `page` (an absolute path).
-    fn open(&self, browser: &Browser, page: &Path) -> Result<(), String>;
+    fn open(&self, browser: &Browser, page: &Path) -> Result<(), kernel::Failure>;
 
     /// `page` opened in the system's default browser, the system's own way.
-    fn open_default(&self, page: &Path) -> Result<(), String>;
+    fn open_default(&self, page: &Path) -> Result<(), kernel::Failure>;
 }
 
 /// The browsers as shown: one per id (the first kept), the default first, then by name

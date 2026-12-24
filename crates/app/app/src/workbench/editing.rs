@@ -17,7 +17,7 @@ impl TabViewer {
 impl Workbench {
     /// The active tab's view taking Select All and Copy beside the text ([`TabViewer::selects`]).
     pub(super) fn selecting_viewer(&mut self) -> Option<&mut TabViewer> {
-        if self.focus != Focus::Editor {
+        if self.focus.owner != Focus::Editor {
             return None;
         }
         self.tabs.get_mut(self.active)?.viewer.as_mut().filter(|v| v.selects())
@@ -26,7 +26,7 @@ impl Workbench {
     /// The active tab's view, when it has the keys: shown without the editor, or beside
     /// it (Split) after a click in it while the editor area has the focus.
     pub(super) fn keyed_viewer(&mut self) -> Option<&mut TabViewer> {
-        let editor_focus = self.focus == Focus::Editor;
+        let editor_focus = self.focus.owner == Focus::Editor;
         let v = self.tabs.get_mut(self.active)?.viewer.as_mut()?;
         (!v.editor_visible() || (editor_focus && v.has_keys())).then_some(v)
     }
@@ -34,7 +34,7 @@ impl Workbench {
     /// A view beside the text (Split) has the keys: the text's own edits (⌘D, a line
     /// deleted) don't run.
     pub fn view_keys_beside_text(&self) -> bool {
-        self.focus == Focus::Editor
+        self.focus.owner == Focus::Editor
             && self
                 .tabs
                 .get(self.active)
@@ -58,7 +58,7 @@ impl Workbench {
         if let Some(input) = self.active_input_mut() {
             let done = input.edit_command(id).unwrap_or_default();
             // The find bar's query changed (a cut, an undo, a case…): searched again, as typed.
-            if done.changed && self.focus == Focus::Find {
+            if done.changed && self.focus.owner == Focus::Find {
                 let sink = self.find_sink();
                 if let Some(tab) = self.tabs.get_mut(self.active)
                     && tab.find_bar.focus() == FindField::Query
@@ -93,7 +93,7 @@ impl Workbench {
 
     /// The keyboard is in a file's editor (not the tree, the terminal or a view).
     pub fn editor_focused(&self) -> bool {
-        self.focus == Focus::Editor
+        self.focus.owner == Focus::Editor
             && self.tabs.get(self.active).is_some_and(|t| {
                 t.doc.path().is_some_and(|p| !is_virtual(p))
                     && t.viewer.as_ref().is_none_or(|v| !v.has_keys())
@@ -168,7 +168,7 @@ impl Workbench {
         tab.folded(widen, f);
         let edited = tab.doc.version() != version;
         if edited {
-            self.last_edit = Some(kernel::time::now());
+            self.edit_moments.last = Some(kernel::time::now());
             // The language servers hear of it before anything asks them about it.
             self.announce_documents();
         }
@@ -195,7 +195,7 @@ impl Workbench {
     /// an element, a rule, as its language's module says — and stays in its block. Only in
     /// the editor: elsewhere (a search field) the keys select as they always did.
     pub fn move_code(&mut self, text: &mut TextSystem, up: bool, statements: bool) -> bool {
-        let in_editor = self.focus == Focus::Editor
+        let in_editor = self.focus.owner == Focus::Editor
             && !self.keyboard_in_overlay()
             && self.tabs.get(self.active).is_some_and(|t| t.editor_visible());
         if !in_editor {
@@ -234,12 +234,12 @@ impl Workbench {
 
     /// Typed text (or from the IME): into the search field if it has focus, else the document.
     pub fn type_text(&mut self, text: &mut TextSystem, typed: &str) -> bool {
-        self.code_hover.hide();
+        self.tips.code.hide();
         // The overlay on top takes the text (About: nowhere to type).
         if let Some(o) = self.active_overlay() {
             return o.slot().text(self, text, typed);
         }
-        if self.home_visible() && self.focus == Focus::Editor {
+        if self.home_visible() && self.focus.owner == Focus::Editor {
             self.home.picker.type_text(typed);
             return true;
         }
@@ -259,7 +259,7 @@ impl Workbench {
             return used;
         }
         let sink = self.find_sink();
-        if self.focus == Focus::Find
+        if self.focus.owner == Focus::Find
             && let Some(tab) = self.tabs.get_mut(self.active)
         {
             tab.find_bar.focused_input().insert(typed);
@@ -285,12 +285,20 @@ impl Workbench {
         }
         // Locked: nothing typed (nor completion offered for it).
         if self.refuse_if_locked() {
-            self.completion.close();
+            self.completion.popup.close();
             return false;
         }
-        // A single character: pairs are closed automatically (brackets, quotes, tags).
+        let changed = self.type_into_document(text, typed);
+        self.follow_typed_completion(text, typed);
+        self.update_param_hint(matches!(typed, "(" | ","));
+        changed
+    }
+
+    /// The text typed into the document: a single character with its pair closed
+    /// automatically (brackets, quotes, tags), else inserted as it is. `true`: it changed.
+    fn type_into_document(&mut self, text: &mut TextSystem, typed: &str) -> bool {
         let mut single = typed.chars();
-        let changed = match (single.next(), single.next()) {
+        match (single.next(), single.next()) {
             (Some(c), None) => {
                 // What the language just inserted, taken back by this one (`<?=`).
                 self.retract_typed(text, c);
@@ -304,24 +312,25 @@ impl Workbench {
                 changed
             }
             _ => self.edit(text, |doc| commands::insert_text(doc, typed)),
-        };
-        // Completion is recomputed on characters that can start a suggestion (a name's, and
-        // those the language at the cursor says: `$`, `->`, `.`, `<`, quotes…); the language
-        // decides whether there's anything to suggest. Any other character closes it.
+        }
+    }
+
+    /// Completion after a character typed: recomputed on those that can start a suggestion (a
+    /// name's, and those the language at the cursor says: `$`, `->`, `.`, `<`, quotes…; the
+    /// language decides whether there's anything to suggest); any other closes it.
+    fn follow_typed_completion(&mut self, text: &mut TextSystem, typed: &str) {
         let triggers = self.intelligence().map_or("", |i| i.completion_triggers());
         let head = self.tabs.get(self.active).map_or(0, |t| t.doc.selections().primary().head);
         let served = self.served_triggers(head) + &self.assist_triggers(head);
         let mut chars = typed.chars();
         let trigger = matches!((chars.next(), chars.next()), (Some(c), None)
-            if c.is_alphanumeric() || c == '_' || triggers.contains(c) || served.contains(c));
+        if c.is_alphanumeric() || c == '_' || triggers.contains(c) || served.contains(c));
         if trigger {
             self.update_completion(text);
         } else {
-            self.completion.close();
+            self.completion.popup.close();
             self.dismiss_served_completion();
         }
-        self.update_param_hint(matches!(typed, "(" | ","));
-        changed
     }
 }
 

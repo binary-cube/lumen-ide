@@ -2,6 +2,8 @@
 
 use super::*;
 use ui_components::ds::Pen;
+use ui_components::ds::space;
+use ui_components::ds::type_scale;
 
 impl RefDialog {
     /// Draws the view (its [`Viewer::paint`]).
@@ -30,8 +32,8 @@ impl RefDialog {
             (&placeholder, &style(bad)),
         );
         self.hits.push((field, Hit::Name));
-        let small = ds.ui_font(-1.0);
-        let mut y = field.max_y() + px(8.0);
+        let small = ds.ui_font(type_scale::SECONDARY);
+        let mut y = field.max_y() + px(space::SM);
         let (note, color) = match (self.write.model().failed(), &problem) {
             (Some(failed), _) => (failed.to_owned(), p.danger),
             (None, Some(why)) if !self.name.text().is_empty() => (why.clone(), p.danger),
@@ -48,26 +50,7 @@ impl RefDialog {
             RefKindAsked::NewBranch { .. } => {
                 // Checked out after creating it.
                 let row = Rect::new((b.min_x() + pad, y), (b.size.width - 2.0 * pad, px(28.0)));
-                let state = if self.checkout { ds::Check::On } else { ds::Check::Off };
-                let mid = row.min_y() + row.size.height / 2.0;
-                let r = ds::checkbox(
-                    &mut Pen { layer, text, icons: ctx.icons, ds: &ds },
-                    (row.min_x(), mid),
-                    (state, true),
-                );
-                let label = text.shape_line(&t("git.checkout_after"), &ds.ui_font(-0.5));
-                draw_text(
-                    layer,
-                    (
-                        &label,
-                        (
-                            r.max_x() + px(8.0),
-                            ds::optical_baseline(row.min_y(), row.size.height, &ds.ui_font(-0.5)),
-                        ),
-                        p.text,
-                    ),
-                );
-                self.hits.push((row, Hit::Checkout));
+                self.paint_checkout(&mut Pen { layer, text, icons: ctx.icons, ds: &ds }, row);
             }
             RefKindAsked::NewTag { .. } => {
                 // The message (an annotated tag).
@@ -82,5 +65,18 @@ impl RefDialog {
             }
             RefKindAsked::RenameBranch { .. } | RefKindAsked::FromStash { .. } => {}
         }
+    }
+
+    /// The row asking to check the new branch out: its checkbox and its label.
+    fn paint_checkout(&mut self, pen: &mut Pen<'_, '_>, row: Rect) {
+        let ds = pen.ds;
+        let state = if self.checkout { ds::Check::On } else { ds::Check::Off };
+        let mid = row.min_y() + row.size.height / 2.0;
+        let r = ds::checkbox(pen, (row.min_x(), mid), (state, true));
+        let font = ds.ui_font(type_scale::FIELD);
+        let label = pen.text.shape_line(&t("git.checkout_after"), &font);
+        let baseline = ds::optical_baseline(row.min_y(), row.size.height, &font);
+        draw_text(pen.layer, (&label, (r.max_x() + ds.px(space::SM), baseline), ds.palette.text));
+        self.hits.push((row, Hit::Checkout));
     }
 }

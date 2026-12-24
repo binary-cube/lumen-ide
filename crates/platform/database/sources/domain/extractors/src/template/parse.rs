@@ -269,6 +269,149 @@ fn check_place(
     Ok(())
 }
 
+/// A section opened by `tag` (`#name`, `^name` inverted): known, in its place (the rows
+/// once, at the top level; the columns not in themselves; first / last in a loop), not too
+/// deep.
+fn opened(
+    text: &str,
+    (tag, name): (&Tag<'_>, &str),
+    (open, rows_at): (&[Open], Option<usize>),
+) -> Result<Open, TemplateError> {
+    let inverted = tag.inner.starts_with('^');
+    let name_at = tag.inner_at + 1 + (name.len() - name.trim_start().len());
+    let name = name.trim();
+    let Some(section) = section_of(name) else {
+        return Err(error(
+            text,
+            name_at,
+            i18n::tr!("extract.template_section_unknown", name = name),
+        ));
+    };
+    let looped = matches!(section, Section::Rows | Section::Columns);
+    if inverted && looped {
+        return Err(error(
+            text,
+            tag.inner_at,
+            i18n::tr!("extract.template_not_inverted", name = name),
+        ));
+    }
+    if open.len() >= MAX_DEPTH {
+        return Err(error(text, tag.inner_at, i18n::t("extract.template_too_deep")));
+    }
+    match section {
+        Section::Rows => {
+            if !open.is_empty() {
+                return Err(error(text, tag.inner_at, i18n::t("extract.template_rows_top")));
+            }
+            if rows_at.is_some() {
+                return Err(error(text, tag.inner_at, i18n::t("extract.template_rows_once")));
+            }
+        }
+        Section::Columns => {
+            if open.iter().any(|o| o.section == Section::Columns) {
+                return Err(error(text, tag.inner_at, i18n::t("extract.template_columns_nested")));
+            }
+        }
+        Section::First | Section::Last => {
+            if !open.iter().any(|o| matches!(o.section, Section::Rows | Section::Columns)) {
+                return Err(error(text, tag.inner_at, i18n::t("extract.template_needs_loop")));
+            }
+        }
+        Section::Null | Section::Number => {
+            check_place((text, tag.inner_at), (true, true), open)?;
+        }
+        Section::Key => check_place((text, tag.inner_at), (false, true), open)?,
+    }
+    Ok(Open { section, inverted, at: tag.start, body: Vec::new() })
+}
+
+/// The section `tag` closes (`/name`), the one last opened: its node.
+fn closed(
+    text: &str,
+    (tag, name): (&Tag<'_>, &str),
+    open: &mut Vec<Open>,
+) -> Result<(Section, Node), TemplateError> {
+    let name = name.trim();
+    let Some(last) = open.pop() else {
+        return Err(error(
+            text,
+            tag.inner_at,
+            i18n::tr!("extract.template_close_unopened", name = name),
+        ));
+    };
+    if section_of(name) != Some(last.section) {
+        let (line, column) = place(text, last.at);
+        return Err(error(
+            text,
+            tag.inner_at,
+            i18n::tr!(
+                "extract.template_close_other",
+                name = name,
+                open = last.section.name(),
+                line = line,
+                column = column
+            ),
+        ));
+    }
+    let node = Node::Section { section: last.section, inverted: last.inverted, body: last.body };
+    Ok((last.section, node))
+}
+
+/// An output: an expression (in its place) and its filters.
+fn output(text: &str, tag: &Tag<'_>, open: &[Open]) -> Result<Node, TemplateError> {
+    let mut parts = tag.inner.split('|');
+    let head = parts.next().unwrap_or("").trim();
+    let Some(expr) = expr_of(head) else {
+        let message = if head.is_empty() {
+            i18n::t("extract.template_empty_tag")
+        } else {
+            i18n::tr!("extract.template_field_unknown", name = head)
+        };
+        return Err(error(text, tag.inner_at, message));
+    };
+    match expr {
+        Expr::Value => check_place((text, tag.inner_at), (true, true), open)?,
+        Expr::ColumnName | Expr::ColumnType | Expr::ColumnKind | Expr::ColumnIndex => {
+            check_place((text, tag.inner_at), (false, true), open)?;
+        }
+        Expr::RowIndex | Expr::RowNumber => {
+            check_place((text, tag.inner_at), (true, false), open)?;
+        }
+        Expr::Table => {}
+    }
+    let mut filters = Vec::new();
+    let mut offset = tag.inner_at + tag.inner.find('|').unwrap_or(tag.inner.len());
+    for part in parts {
+        let part_at = offset + 1 + (part.len() - part.trim_start().len());
+        match filter_of(part) {
+            Ok(f) => filters.push(f),
+            Err(message) => return Err(error(text, part_at, message)),
+        }
+        offset += 1 + part.len();
+    }
+    Ok(Node::Output { expr, filters })
+}
+
+/// The template's top level around its rows' section: what's before it, its body, what's
+/// after it.
+fn split_rows(
+    root: Vec<Node>,
+    rows_at: Option<usize>,
+) -> (Vec<Node>, Option<Vec<Node>>, Vec<Node>) {
+    match rows_at {
+        Some(at) => {
+            let mut before = root;
+            let mut after = before.split_off(at);
+            let rows = after.remove(0);
+            let Node::Section { body, .. } = rows else {
+                unreachable!("the rows' section was put here")
+            };
+            (before, Some(body), after)
+        }
+        None => (root, None, Vec::new()),
+    }
+}
+
 /// `text` read as a template named `stem` (when its header names none).
 pub fn parse(text: &str, stem: &str) -> Result<Template, TemplateError> {
     if text.len() > MAX_LEN {
@@ -299,106 +442,12 @@ pub fn parse(text: &str, stem: &str) -> Result<Template, TemplateError> {
                     continue;
                 }
                 if let Some(name) = inner.strip_prefix('#').or_else(|| inner.strip_prefix('^')) {
-                    let inverted = inner.starts_with('^');
-                    let name_at = tag.inner_at + 1 + (name.len() - name.trim_start().len());
-                    let name = name.trim();
-                    let Some(section) = section_of(name) else {
-                        return Err(error(
-                            text,
-                            name_at,
-                            i18n::tr!("extract.template_section_unknown", name = name),
-                        ));
-                    };
-                    let looped = matches!(section, Section::Rows | Section::Columns);
-                    if inverted && looped {
-                        return Err(error(
-                            text,
-                            tag.inner_at,
-                            i18n::tr!("extract.template_not_inverted", name = name),
-                        ));
-                    }
-                    if open.len() >= MAX_DEPTH {
-                        return Err(error(
-                            text,
-                            tag.inner_at,
-                            i18n::t("extract.template_too_deep"),
-                        ));
-                    }
-                    match section {
-                        Section::Rows => {
-                            if !open.is_empty() {
-                                return Err(error(
-                                    text,
-                                    tag.inner_at,
-                                    i18n::t("extract.template_rows_top"),
-                                ));
-                            }
-                            if rows_at.is_some() {
-                                return Err(error(
-                                    text,
-                                    tag.inner_at,
-                                    i18n::t("extract.template_rows_once"),
-                                ));
-                            }
-                        }
-                        Section::Columns => {
-                            if open.iter().any(|o| o.section == Section::Columns) {
-                                return Err(error(
-                                    text,
-                                    tag.inner_at,
-                                    i18n::t("extract.template_columns_nested"),
-                                ));
-                            }
-                        }
-                        Section::First | Section::Last => {
-                            if !open
-                                .iter()
-                                .any(|o| matches!(o.section, Section::Rows | Section::Columns))
-                            {
-                                return Err(error(
-                                    text,
-                                    tag.inner_at,
-                                    i18n::t("extract.template_needs_loop"),
-                                ));
-                            }
-                        }
-                        Section::Null | Section::Number => {
-                            check_place((text, tag.inner_at), (true, true), &open)?;
-                        }
-                        Section::Key => check_place((text, tag.inner_at), (false, true), &open)?,
-                    }
-                    open.push(Open { section, inverted, at: tag.start, body: Vec::new() });
+                    open.push(opened(text, (&tag, name), (&open, rows_at))?);
                     continue;
                 }
                 if let Some(name) = inner.strip_prefix('/') {
-                    let name = name.trim();
-                    let Some(last) = open.pop() else {
-                        return Err(error(
-                            text,
-                            tag.inner_at,
-                            i18n::tr!("extract.template_close_unopened", name = name),
-                        ));
-                    };
-                    if section_of(name) != Some(last.section) {
-                        let (line, column) = place(text, last.at);
-                        return Err(error(
-                            text,
-                            tag.inner_at,
-                            i18n::tr!(
-                                "extract.template_close_other",
-                                name = name,
-                                open = last.section.name(),
-                                line = line,
-                                column = column
-                            ),
-                        ));
-                    }
-                    let node = Node::Section {
-                        section: last.section,
-                        inverted: last.inverted,
-                        body: last.body,
-                    };
-                    if last.section == Section::Rows {
+                    let (section, node) = closed(text, (&tag, name), &mut open)?;
+                    if section == Section::Rows {
                         rows_at = Some(root.len());
                     }
                     match open.last_mut() {
@@ -408,37 +457,7 @@ pub fn parse(text: &str, stem: &str) -> Result<Template, TemplateError> {
                     continue;
                 }
                 // An output: an expression and its filters.
-                let mut parts = inner.split('|');
-                let head = parts.next().unwrap_or("").trim();
-                let Some(expr) = expr_of(head) else {
-                    let message = if head.is_empty() {
-                        i18n::t("extract.template_empty_tag")
-                    } else {
-                        i18n::tr!("extract.template_field_unknown", name = head)
-                    };
-                    return Err(error(text, tag.inner_at, message));
-                };
-                match expr {
-                    Expr::Value => check_place((text, tag.inner_at), (true, true), &open)?,
-                    Expr::ColumnName | Expr::ColumnType | Expr::ColumnKind | Expr::ColumnIndex => {
-                        check_place((text, tag.inner_at), (false, true), &open)?;
-                    }
-                    Expr::RowIndex | Expr::RowNumber => {
-                        check_place((text, tag.inner_at), (true, false), &open)?;
-                    }
-                    Expr::Table => {}
-                }
-                let mut filters = Vec::new();
-                let mut offset = tag.inner_at + inner.find('|').unwrap_or(inner.len());
-                for part in parts {
-                    let part_at = offset + 1 + (part.len() - part.trim_start().len());
-                    match filter_of(part) {
-                        Ok(f) => filters.push(f),
-                        Err(message) => return Err(error(text, part_at, message)),
-                    }
-                    offset += 1 + part.len();
-                }
-                Node::Output { expr, filters }
+                output(text, &tag, &open)?
             }
         };
         match open.last_mut() {
@@ -453,18 +472,7 @@ pub fn parse(text: &str, stem: &str) -> Result<Template, TemplateError> {
             i18n::tr!("extract.template_unclosed_section", name = last.section.name()),
         ));
     }
-    let (before, row, after) = match rows_at {
-        Some(at) => {
-            let mut before = root;
-            let mut after = before.split_off(at);
-            let rows = after.remove(0);
-            let Node::Section { body, .. } = rows else {
-                unreachable!("the rows' section was put here")
-            };
-            (before, Some(body), after)
-        }
-        None => (root, None, Vec::new()),
-    };
+    let (before, row, after) = split_rows(root, rows_at);
     Ok(Template {
         name: name.unwrap_or_else(|| stem.to_owned()),
         extension: extension.unwrap_or_else(|| "txt".to_owned()),

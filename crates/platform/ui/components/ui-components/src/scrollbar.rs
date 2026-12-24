@@ -396,30 +396,8 @@ impl Scrollbar {
         if opacity <= 0.0 {
             return;
         }
-        // To a screen reader: a scrollbar, its value the share scrolled.
-        if m.content > m.viewport {
-            ui_kit::access::node(|| {
-                use ui_kit::access::{Described, Role};
-                let share = m.offset / (m.content - m.viewport) * 100.0;
-                Described::new(Role::ScrollBar, "", t)
-                    .value(format!("{:.0}%", share.clamp(0.0, 100.0)))
-            });
-        }
-        let faded;
-        let st = if opacity < 1.0 {
-            let fade = |c: Rgba| c.with_alpha(c.a * opacity);
-            faded = ScrollbarStyle {
-                track: fade(self.style.track),
-                thumb: fade(self.style.thumb),
-                thumb_active: fade(self.style.thumb_active),
-                rail: fade(self.style.rail),
-                rail_border: fade(self.style.rail_border),
-                ..self.style.clone()
-            };
-            &faded
-        } else {
-            &self.style
-        };
+        describe(t, m);
+        let st = &*self.style_at(opacity);
         let w = self.widening();
         let active = self.hovered || self.drag.is_some();
         let vertical = self.orientation == Orientation::Vertical;
@@ -471,6 +449,34 @@ impl Scrollbar {
         let color = if active { st.thumb_active } else { st.thumb };
         layer
             .quad(Quad::filled(rect(from.round(), len.round(), thick), color).rounded(thick / 2.0));
+    }
+
+    /// Its style at `opacity` (1: as it is; less: every color faded).
+    fn style_at(&self, opacity: f32) -> std::borrow::Cow<'_, ScrollbarStyle> {
+        if opacity >= 1.0 {
+            return std::borrow::Cow::Borrowed(&self.style);
+        }
+        let fade = |c: Rgba| c.with_alpha(c.a * opacity);
+        std::borrow::Cow::Owned(ScrollbarStyle {
+            track: fade(self.style.track),
+            thumb: fade(self.style.thumb),
+            thumb_active: fade(self.style.thumb_active),
+            rail: fade(self.style.rail),
+            rail_border: fade(self.style.rail_border),
+            ..self.style.clone()
+        })
+    }
+}
+
+/// To a screen reader: a scrollbar along `t`, its value the share scrolled (nothing to
+/// scroll: not told).
+fn describe(t: Rect, m: ScrollMetrics) {
+    if m.content > m.viewport {
+        ui_kit::access::node(|| {
+            use ui_kit::access::{Described, Role};
+            let share = m.offset / (m.content - m.viewport) * 100.0;
+            Described::new(Role::ScrollBar, "", t).value(format!("{:.0}%", share.clamp(0.0, 100.0)))
+        });
     }
 }
 

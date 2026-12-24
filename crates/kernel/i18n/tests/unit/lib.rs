@@ -139,3 +139,15 @@ fn the_generation_moves_with_the_messages() {
     register("test-generation", "test_generation = \"x\"");
     assert!(generation() > before);
 }
+
+/// Without arguments a message is what `t` says (the language isn't changed here, and the
+/// key is in both catalogs with the same text: other tests in the process change the language
+/// and compare the catalogs' keys).
+#[test]
+fn a_plain_text_says_what_t_says() {
+    register("en", "[probe]\nlabel = \"Label\"\n");
+    register("ro", "[probe]\nlabel = \"Label\"\n");
+    assert_eq!(&*text("probe.label"), "Label");
+    assert_eq!(&*text("probe.label"), t("probe.label"));
+    assert_eq!(&*text("probe.missing"), "probe.missing");
+}

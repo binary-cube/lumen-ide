@@ -1,6 +1,7 @@
 //! The studio's view: what it holds (the theme edited, its filters, its picker, its fields), its parts' places, what it answers.
 
 use crate::*;
+use ui_components::ds::type_scale;
 
 /// Which themes the gallery of starting points shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -555,7 +556,10 @@ pub(crate) struct Column<'a> {
 /// The name's field: the shared field's look (its frame, lit while it has the keys), with
 /// the room the studio's rows give it.
 pub(crate) fn name_style(ds: &Ctx<'_>) -> TextInputStyle {
-    TextInputStyle { padding: ds.px(NAME_PADDING), ..ds::field_style(ds, ds.ui_font(-0.5), false) }
+    TextInputStyle {
+        padding: ds.px(NAME_PADDING),
+        ..ds::field_style(ds, ds.ui_font(type_scale::FIELD), false)
+    }
 }
 
 /// The room inside the name's field, on each side (logical pixels).

@@ -41,12 +41,6 @@ impl Format {
     }
 }
 
-/// `#rrggbb`.
-fn hex(c: Rgba) -> String {
-    let [r, g, b, _] = c.to_rgba8();
-    format!("#{r:02x}{g:02x}{b:02x}")
-}
-
 /// `text` escaped for XML.
 fn escape(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
@@ -67,9 +61,9 @@ fn escape(text: &str) -> String {
 /// A color's attribute (`fill`, `stroke`) with its opacity when it has one.
 fn paint(name: &str, c: Rgba) -> String {
     if c.a < 1.0 {
-        format!(r#" {name}="{}" {name}-opacity="{:.3}""#, hex(c), c.a.max(0.0))
+        format!(r#" {name}="{}" {name}-opacity="{:.3}""#, c.to_hex(), c.a.max(0.0))
     } else {
-        format!(r#" {name}="{}""#, hex(c))
+        format!(r#" {name}="{}""#, c.to_hex())
     }
 }
 

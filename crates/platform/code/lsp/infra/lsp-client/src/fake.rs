@@ -64,6 +64,8 @@ pub struct Seen {
     pub methods: Vec<String>,
     /// The requests cancelled (`$/cancelRequest`'s ids).
     pub cancelled: Vec<i64>,
+    /// Every request's method and id, in order.
+    pub asked: Vec<(String, i64)>,
     /// The documents' texts as it has them, by URI.
     pub documents: BTreeMap<String, String>,
     /// The changes it got, one per `didChange`.
@@ -144,32 +146,11 @@ pub fn serve(
                 method.clone()
             }
             Message::Response { id, result } => {
-                if let Ok(mut s) = seen.lock() {
-                    match (id, result) {
-                        (Id::Text(t), Ok(v)) if t == "configuration" => s.configuration = v.clone(),
-                        (Id::Text(t), Ok(v)) if t == "apply" => s.applied = v["applied"].as_bool(),
-                        (Id::Text(t), answer) if t.starts_with("content:") => {
-                            let answer = match answer {
-                                Ok(v) => Ok(v.as_str().unwrap_or_default().to_owned()),
-                                Err(e) => Err(e.message.clone()),
-                            };
-                            s.contents.insert(t["content:".len()..].to_owned(), answer);
-                        }
-                        _ => {}
-                    }
-                }
+                note_answer(seen, (id, result));
                 continue;
             }
         };
-        if let Ok(mut s) = seen.lock() {
-            s.methods.push(method.clone());
-            if method == "textDocument/codeAction"
-                && let Message::Request { params, .. } = &message
-            {
-                let sent = params["context"]["diagnostics"].as_array().map_or(0, Vec::len);
-                s.action_diagnostics.push(sent);
-            }
-        }
+        note_asked(seen, (&message, &method));
         if behaviour.crash_on.as_deref() == Some(method.as_str()) {
             return;
         }
@@ -179,131 +160,192 @@ pub fn serve(
                     std::thread::sleep(behaviour.delay);
                 }
                 if method == "initialize" {
-                    if let Ok(mut s) = seen.lock() {
-                        s.initialize = params.clone();
-                    }
-                    let result = initialize_result(behaviour);
-                    let _ = send(&mut output, Message::Response { id, result: Ok(result) });
-                    if behaviour.progress {
-                        let _ = send(
-                            &mut output,
-                            notification(
-                                "$/progress",
-                                json!({"token": "index", "value": {"kind": "begin", "title": "Indexing", "percentage": 40}}),
-                            ),
-                        );
-                    }
-                    if let Some((kind, text)) = &behaviour.message {
-                        let options =
-                            params.get("initializationOptions").cloned().unwrap_or_default();
-                        let text = text.replace("{options}", &options.to_string());
-                        let _ = send(
-                            &mut output,
-                            notification(
-                                "window/showMessage",
-                                json!({"type": kind, "message": text}),
-                            ),
-                        );
-                    }
-                    hung = behaviour.hang;
+                    hung = initialize(&mut output, (behaviour, seen), (id, &params));
                     continue;
                 }
-                if behaviour.unanswered.contains(&method) {
-                    continue;
-                }
-                if let Some((_, wait)) = behaviour.slow.iter().find(|(m, _)| *m == method) {
-                    std::thread::sleep(*wait);
-                }
-                let result = if behaviour.silent_completion && method == "textDocument/completion" {
-                    Ok(json!({"isIncomplete": false, "items": []}))
-                } else if behaviour.failing.contains(&method) {
-                    Err(ResponseError { code: codes::INTERNAL_ERROR, message: "it failed".into() })
-                } else if behaviour.empty.contains(&method) {
-                    Ok(Value::Null)
-                } else {
-                    server.request(&method, &params)
-                };
-                let _ = send(&mut output, Message::Response { id, result });
-                if method == "workspace/executeCommand"
-                    && let Some(uri) = server.docs.keys().min().cloned()
-                {
-                    let zero = json!({"line": 0, "character": 0});
-                    let edit = json!({"changes": {uri: [{"range": {"start": zero, "end": zero}, "newText": "// done\n"}]}});
-                    let request = Message::Request {
-                        id: Id::Text("apply".into()),
-                        method: "workspace/applyEdit".into(),
-                        params: json!({"label": "Run a command", "edit": edit}),
-                    };
-                    let _ = send(&mut output, request);
-                }
+                answer(&mut output, (&mut server, behaviour), (id, &method, &params));
             }
             Message::Notification { method, params } => {
-                match method.as_str() {
-                    "exit" => return,
-                    "initialized" => {
-                        let request = Message::Request {
-                            id: Id::Text("configuration".into()),
-                            method: "workspace/configuration".into(),
-                            params: json!({"items": [{"section": "fake"}, {"section": "missing.key"}]}),
-                        };
-                        let _ = send(&mut output, request);
-                        for url in &behaviour.contents {
-                            let request = Message::Request {
-                                id: Id::Text(format!("content:{url}")),
-                                method: "vscode/content".into(),
-                                params: json!([url]),
-                            };
-                            let _ = send(&mut output, request);
-                        }
-                    }
-                    "$/cancelRequest" => {
-                        if let (Ok(mut s), Some(id)) =
-                            (seen.lock(), params.get("id").and_then(Value::as_i64))
-                        {
-                            s.cancelled.push(id);
-                        }
-                    }
-                    "workspace/didChangeConfiguration" => {
-                        if let Ok(mut s) = seen.lock() {
-                            s.settings = params.get("settings").cloned().unwrap_or(Value::Null);
-                        }
-                    }
-                    "workspace/didChangeWatchedFiles" => {
-                        if let Ok(mut s) = seen.lock() {
-                            let uris = params["changes"]
-                                .as_array()
-                                .into_iter()
-                                .flatten()
-                                .filter_map(|c| c["uri"].as_str().map(str::to_owned));
-                            s.watched.extend(uris);
-                        }
-                    }
-                    _ => {}
-                }
-                if let Some(uri) = server.notification(&method, &params) {
-                    if let Ok(mut s) = seen.lock() {
-                        if method == "textDocument/didChange" {
-                            s.changes += 1;
-                        }
-                        match server.docs.get(&uri) {
-                            Some(text) => s.documents.insert(uri.clone(), text.clone()),
-                            None => s.documents.remove(&uri),
-                        };
-                    }
-                    if !behaviour.pull
-                        && let Some(diagnostics) = server.diagnostics(&uri)
-                    {
-                        let params = json!({"uri": uri, "diagnostics": diagnostics});
-                        let _ = send(
-                            &mut output,
-                            notification("textDocument/publishDiagnostics", params),
-                        );
-                    }
+                if told(&mut output, (&mut server, behaviour, seen), (&method, &params)) {
+                    return;
                 }
             }
             Message::Response { .. } => {}
         }
     }
+}
+
+/// An answer to what the server asked the client: its settings, whether an edit was
+/// applied, a document's contents.
+fn note_answer(seen: &Mutex<Seen>, (id, result): (&Id, &Result<Value, ResponseError>)) {
+    if let Ok(mut s) = seen.lock() {
+        match (id, result) {
+            (Id::Text(t), Ok(v)) if t == "configuration" => s.configuration = v.clone(),
+            (Id::Text(t), Ok(v)) if t == "apply" => s.applied = v["applied"].as_bool(),
+            (Id::Text(t), answer) if t.starts_with("content:") => {
+                let answer = match answer {
+                    Ok(v) => Ok(v.as_str().unwrap_or_default().to_owned()),
+                    Err(e) => Err(e.message.clone()),
+                };
+                s.contents.insert(t["content:".len()..].to_owned(), answer);
+            }
+            _ => {}
+        }
+    }
+}
+
+/// What the client asked or told, kept: its method, a request's id, a code action's
+/// diagnostics.
+fn note_asked(seen: &Mutex<Seen>, (message, method): (&Message, &String)) {
+    if let Ok(mut s) = seen.lock() {
+        s.methods.push(method.clone());
+        if let Message::Request { id: Id::Number(id), .. } = &message {
+            s.asked.push((method.clone(), *id));
+        }
+        if method == "textDocument/codeAction"
+            && let Message::Request { params, .. } = &message
+        {
+            let sent = params["context"]["diagnostics"].as_array().map_or(0, Vec::len);
+            s.action_diagnostics.push(sent);
+        }
+    }
+}
+
+/// `initialize` answered (with its capabilities), then the progress and the message its
+/// behaviour sends. Whether it hangs from now on.
+fn initialize(
+    output: &mut impl Write,
+    (behaviour, seen): (&Behaviour, &Mutex<Seen>),
+    (id, params): (Id, &Value),
+) -> bool {
+    if let Ok(mut s) = seen.lock() {
+        s.initialize = params.clone();
+    }
+    let result = initialize_result(behaviour);
+    let _ = send(output, Message::Response { id, result: Ok(result) });
+    if behaviour.progress {
+        let _ = send(
+            output,
+            notification(
+                "$/progress",
+                json!({"token": "index", "value": {"kind": "begin", "title": "Indexing", "percentage": 40}}),
+            ),
+        );
+    }
+    if let Some((kind, text)) = &behaviour.message {
+        let options = params.get("initializationOptions").cloned().unwrap_or_default();
+        let text = text.replace("{options}", &options.to_string());
+        let _ = send(
+            output,
+            notification("window/showMessage", json!({"type": kind, "message": text})),
+        );
+    }
+    behaviour.hang
+}
+
+/// A request answered as its behaviour says (unanswered, slow, empty, failing, else the
+/// fake's own answer); running a command asks the client to apply an edit.
+fn answer(
+    output: &mut impl Write,
+    (server, behaviour): (&mut Server, &Behaviour),
+    (id, method, params): (Id, &String, &Value),
+) {
+    if behaviour.unanswered.contains(method) {
+        return;
+    }
+    if let Some((_, wait)) = behaviour.slow.iter().find(|(m, _)| m == method) {
+        std::thread::sleep(*wait);
+    }
+    let result = if behaviour.silent_completion && method == "textDocument/completion" {
+        Ok(json!({"isIncomplete": false, "items": []}))
+    } else if behaviour.failing.contains(method) {
+        Err(ResponseError { code: codes::INTERNAL_ERROR, message: "it failed".into() })
+    } else if behaviour.empty.contains(method) {
+        Ok(Value::Null)
+    } else {
+        server.request(method, params)
+    };
+    let _ = send(output, Message::Response { id, result });
+    if method == "workspace/executeCommand"
+        && let Some(uri) = server.docs.keys().min().cloned()
+    {
+        let zero = json!({"line": 0, "character": 0});
+        let edit = json!({"changes": {uri: [{"range": {"start": zero, "end": zero}, "newText": "// done\n"}]}});
+        let request = Message::Request {
+            id: Id::Text("apply".into()),
+            method: "workspace/applyEdit".into(),
+            params: json!({"label": "Run a command", "edit": edit}),
+        };
+        let _ = send(output, request);
+    }
+}
+
+/// A notification followed: the documents opened and changed (their diagnostics published
+/// unless they're pulled), the configuration, the watched files, the requests cancelled.
+/// Whether it's `exit`.
+fn told(
+    output: &mut impl Write,
+    (server, behaviour, seen): (&mut Server, &Behaviour, &Mutex<Seen>),
+    (method, params): (&String, &Value),
+) -> bool {
+    match method.as_str() {
+        "exit" => return true,
+        "initialized" => {
+            let request = Message::Request {
+                id: Id::Text("configuration".into()),
+                method: "workspace/configuration".into(),
+                params: json!({"items": [{"section": "fake"}, {"section": "missing.key"}]}),
+            };
+            let _ = send(output, request);
+            for url in &behaviour.contents {
+                let request = Message::Request {
+                    id: Id::Text(format!("content:{url}")),
+                    method: "vscode/content".into(),
+                    params: json!([url]),
+                };
+                let _ = send(output, request);
+            }
+        }
+        "$/cancelRequest" => {
+            if let (Ok(mut s), Some(id)) = (seen.lock(), params.get("id").and_then(Value::as_i64)) {
+                s.cancelled.push(id);
+            }
+        }
+        "workspace/didChangeConfiguration" => {
+            if let Ok(mut s) = seen.lock() {
+                s.settings = params.get("settings").cloned().unwrap_or(Value::Null);
+            }
+        }
+        "workspace/didChangeWatchedFiles" => {
+            if let Ok(mut s) = seen.lock() {
+                let uris = params["changes"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|c| c["uri"].as_str().map(str::to_owned));
+                s.watched.extend(uris);
+            }
+        }
+        _ => {}
+    }
+    if let Some(uri) = server.notification(method, params) {
+        if let Ok(mut s) = seen.lock() {
+            if method == "textDocument/didChange" {
+                s.changes += 1;
+            }
+            match server.docs.get(&uri) {
+                Some(text) => s.documents.insert(uri.clone(), text.clone()),
+                None => s.documents.remove(&uri),
+            };
+        }
+        if !behaviour.pull
+            && let Some(diagnostics) = server.diagnostics(&uri)
+        {
+            let params = json!({"uri": uri, "diagnostics": diagnostics});
+            let _ = send(output, notification("textDocument/publishDiagnostics", params));
+        }
+    }
+    false
 }
 
 fn notification(method: &str, params: Value) -> Message {
@@ -470,266 +512,6 @@ impl Server {
             .map(|(at, _)| (at, at + word.len()))
             .collect()
     }
-
-    fn request(&mut self, method: &str, params: &Value) -> Result<Value, ResponseError> {
-        let missing =
-            || ResponseError { code: codes::INVALID_PARAMS, message: "unknown document".into() };
-        if method == "shutdown" {
-            return Ok(Value::Null);
-        }
-        if method == "completionItem/resolve" {
-            let mut item = params.clone();
-            if item["label"] == "readFile" {
-                item["additionalTextEdits"] = json!([{"range": {"start": {"line": 0, "character": 0}, "end": {"line": 0, "character": 0}}, "newText": "import { readFile } from 'fs';\n"}]);
-                item["detail"] = json!("function readFile(path: string): string");
-            }
-            return Ok(item);
-        }
-        if method == "workspace/executeCommand" {
-            return Ok(Value::Null);
-        }
-        // A type's supertype is `Base`, its subtype `Child` (each once: theirs are none).
-        if let Some(up) = match method {
-            "typeHierarchy/supertypes" => Some(true),
-            "typeHierarchy/subtypes" => Some(false),
-            _ => None,
-        } {
-            let item = &params["item"];
-            let name = item["name"].as_str().unwrap_or_default();
-            if matches!(name, "Base" | "Child") {
-                return Ok(json!([]));
-            }
-            let mut other = item.clone();
-            other["name"] = json!(if up { "Base" } else { "Child" });
-            return Ok(json!([other]));
-        }
-        if method == "codeLens/resolve" {
-            let mut lens = params.clone();
-            lens["command"] = json!({"title": "resolved", "command": "fake.lens"});
-            return Ok(lens);
-        }
-        let uri = params["textDocument"]["uri"].as_str().unwrap_or_default().to_owned();
-        let text = self.docs.get(&uri).cloned().ok_or_else(missing)?;
-        let at = params.get("position").or_else(|| params.get("range").map(|r| &r["start"]));
-        let offset = at.map_or(0, |p| self.offset(&text, p));
-        let word = Self::word(&text, offset);
-        let name = word.map(|(s, e)| text[s..e].to_owned());
-        Ok(match method {
-            "textDocument/completion" => {
-                let start = word.map_or(offset, |(s, _)| s).min(offset);
-                let after_dot = text[..start].ends_with('.');
-                let range = self.range(&text, start, offset);
-                let mut items: Vec<Value> = Vec::new();
-                if after_dot {
-                    for (i, member) in ["log", "error", "warn", "table"].iter().enumerate() {
-                        items.push(json!({"label": member, "kind": 2, "detail": format!("(method) console.{member}(...data: any[]): void"),
-                            "sortText": format!("{i}"), "insertTextFormat": 2, "textEdit": {"range": range, "newText": format!("{member}($1)$0")}}));
-                    }
-                } else {
-                    let mut names: Vec<&str> = text
-                        .split(|c: char| !is_word(c))
-                        .filter(|w| w.len() >= 3 && !w.chars().all(|c| c.is_ascii_digit()))
-                        .collect();
-                    names.sort_unstable();
-                    names.dedup();
-                    // A stylesheet's words are its properties (as the CSS server says them),
-                    // any other file's its variables.
-                    let stylesheet = uri.ends_with(".css") || uri.ends_with(".scss");
-                    let kind = if stylesheet { 10 } else { 6 };
-                    for (i, n) in
-                        names.iter().enumerate().filter(|(_, n)| Some(**n) != name.as_deref())
-                    {
-                        items.push(json!({"label": n, "kind": kind, "sortText": format!("1{i:04}"), "textEdit": {"range": range, "newText": n}}));
-                    }
-                    items.push(json!({"label": "readFile", "kind": 3, "sortText": "2", "data": {"from": "fs"}}));
-                }
-                json!({"isIncomplete": false, "items": items})
-            }
-            "textDocument/hover" => match word {
-                Some((s, e)) => {
-                    json!({"contents": {"kind": "markdown", "value": format!("```typescript\nconst {}: number\n```\nThe value of **{}**.", &text[s..e], &text[s..e])},
-                    "range": self.range(&text, s, e)})
-                }
-                None => Value::Null,
-            },
-            "textDocument/signatureHelp" => {
-                let open = text[..offset].rfind('(');
-                match open.and_then(|o| Self::word(&text, o).map(|(s, _)| (s, o))) {
-                    Some((s, o)) => {
-                        let args = text[o + 1..offset].matches(',').count();
-                        json!({"signatures": [{"label": format!("{}(a: number, b: string): void", &text[s..o]),
-                            "parameters": [{"label": "a: number"}, {"label": "b: string"}]}], "activeSignature": 0, "activeParameter": args})
-                    }
-                    None => Value::Null,
-                }
-            }
-            "textDocument/definition" => match &name {
-                Some(n) => match Self::occurrences(&text, n).first() {
-                    Some(&(s, e)) => json!([{"uri": uri, "range": self.range(&text, s, e)}]),
-                    None => json!([]),
-                },
-                None => json!([]),
-            },
-            "textDocument/references" => {
-                let Some(n) = &name else { return Ok(json!([])) };
-                let mut out = Vec::new();
-                let mut uris: Vec<&String> = self.docs.keys().collect();
-                uris.sort();
-                for u in uris {
-                    let t = &self.docs[u];
-                    out.extend(
-                        Self::occurrences(t, n)
-                            .into_iter()
-                            .map(|(s, e)| json!({"uri": u, "range": self.range(t, s, e)})),
-                    );
-                }
-                Value::Array(out)
-            }
-            "textDocument/documentHighlight" => match &name {
-                Some(n) => Value::Array(
-                    Self::occurrences(&text, n)
-                        .into_iter()
-                        .map(|(s, e)| json!({"range": self.range(&text, s, e), "kind": 1}))
-                        .collect(),
-                ),
-                None => json!([]),
-            },
-            "textDocument/prepareRename" => match word {
-                Some((s, e)) => {
-                    json!({"range": self.range(&text, s, e), "placeholder": &text[s..e]})
-                }
-                None => Value::Null,
-            },
-            "textDocument/rename" => {
-                let Some(n) = &name else { return Ok(Value::Null) };
-                let new_name = params["newName"].as_str().unwrap_or_default();
-                let mut changes = serde_json::Map::new();
-                for (u, t) in &self.docs {
-                    let edits: Vec<Value> = Self::occurrences(t, n)
-                        .into_iter()
-                        .map(|(s, e)| json!({"range": self.range(t, s, e), "newText": new_name}))
-                        .collect();
-                    if !edits.is_empty() {
-                        changes.insert(u.clone(), Value::Array(edits));
-                    }
-                }
-                json!({"changes": changes})
-            }
-            "textDocument/diagnostic" => {
-                // The text's length as the version of what it reports.
-                let id = text.len().to_string();
-                if params["previousResultId"].as_str() == Some(id.as_str()) {
-                    json!({"kind": "unchanged", "resultId": id})
-                } else {
-                    json!({"kind": "full", "resultId": id, "items": self.diagnostics(&uri)})
-                }
-            }
-            "textDocument/documentSymbol" => {
-                let mut out = Vec::new();
-                for keyword in ["function ", "class "] {
-                    for (at, _) in text.match_indices(keyword) {
-                        let start = at + keyword.len();
-                        if let Some((s, e)) = Self::word(&text, start) {
-                            let end = text[s..].find('\n').map_or(text.len(), |i| s + i);
-                            out.push(json!({"name": &text[s..e], "kind": if keyword == "class " { 5 } else { 12 },
-                                "range": self.range(&text, at, end), "selectionRange": self.range(&text, s, e)}));
-                        }
-                    }
-                }
-                Value::Array(out)
-            }
-            "textDocument/formatting" => {
-                let mut edits = Vec::new();
-                let mut start = 0;
-                for line in text.split('\n') {
-                    let trimmed = line.trim_end_matches([' ', '\t']);
-                    if trimmed.len() < line.len() {
-                        edits.push(json!({"range": self.range(&text, start + trimmed.len(), start + line.len()), "newText": ""}));
-                    }
-                    start += line.len() + 1;
-                }
-                Value::Array(edits)
-            }
-            // Every later occurrence of the word implements it; its last one is its type.
-            "textDocument/implementation" => match &name {
-                Some(n) => Value::Array(
-                    Self::occurrences(&text, n)
-                        .into_iter()
-                        .skip(1)
-                        .map(|(s, e)| json!({"uri": uri, "range": self.range(&text, s, e)}))
-                        .collect(),
-                ),
-                None => json!([]),
-            },
-            "textDocument/typeDefinition" => match &name {
-                Some(n) => match Self::occurrences(&text, n).last() {
-                    Some(&(s, e)) => json!([{"uri": uri, "range": self.range(&text, s, e)}]),
-                    None => json!([]),
-                },
-                None => json!([]),
-            },
-            "textDocument/prepareTypeHierarchy" => match word {
-                Some((s, e)) => {
-                    json!([{"name": &text[s..e], "kind": 5, "detail": "Fake", "uri": uri,
-                    "range": self.range(&text, s, e), "selectionRange": self.range(&text, s, e)}])
-                }
-                None => json!([]),
-            },
-            // `n:` before each number right after `(`.
-            "textDocument/inlayHint" => {
-                let start = params["range"]["start"].clone();
-                let end = params["range"]["end"].clone();
-                let (from, to) = (self.offset(&text, &start), self.offset(&text, &end));
-                let mut out = Vec::new();
-                for (at, _) in text.match_indices('(') {
-                    let next = text[at + 1..].chars().next();
-                    if at >= from && at < to && next.is_some_and(|c| c.is_ascii_digit()) {
-                        out.push(json!({"position": self.position(&text, at + 1), "label": "n:", "kind": 2}));
-                    }
-                }
-                Value::Array(out)
-            }
-            // The first `function` gets `2 references`, the others a lens to resolve.
-            "textDocument/codeLens" => {
-                let mut out = Vec::new();
-                for (i, (at, _)) in text.match_indices("function ").enumerate() {
-                    let range = self.range(&text, at, at + 8);
-                    out.push(if i == 0 {
-                        json!({"range": range, "command": {"title": "2 references", "command": "fake.lens"}})
-                    } else {
-                        json!({"range": range, "data": i})
-                    });
-                }
-                Value::Array(out)
-            }
-            "textDocument/documentLink" => {
-                let mut out = Vec::new();
-                for (at, _) in text.match_indices("https://") {
-                    let end = text[at..]
-                        .find(|c: char| c.is_whitespace() || c == '\'' || c == '"')
-                        .map_or(text.len(), |n| at + n);
-                    out.push(
-                        json!({"range": self.range(&text, at, end), "target": &text[at..end]}),
-                    );
-                }
-                Value::Array(out)
-            }
-            "textDocument/codeAction" => match word {
-                Some((s, e)) => {
-                    json!([{"title": format!("Uppercase '{}'", &text[s..e]), "kind": "refactor.rewrite",
-                    "edit": {"changes": {uri: [{"range": self.range(&text, s, e), "newText": text[s..e].to_uppercase()}]}}},
-                    {"title": "Run a command", "command": "fake.command"}])
-                }
-                None => json!([]),
-            },
-            _ => {
-                return Err(ResponseError {
-                    code: codes::METHOD_NOT_FOUND,
-                    message: method.into(),
-                });
-            }
-        })
-    }
 }
 
 /// Serves on this process's stdin and stdout (the app's `--fake-language-server`).
@@ -741,3 +523,5 @@ pub fn serve_stdio() {
     };
     serve(io::stdin().lock(), io::stdout().lock(), (&behaviour, &seen));
 }
+
+mod answers;

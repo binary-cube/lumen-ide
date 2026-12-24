@@ -348,11 +348,15 @@ pub struct Loaded {
 /// Where the histories are kept (the project's files: `storage::TomlQueryHistory`).
 pub trait HistoryStore: Send + Sync + fmt::Debug {
     /// Source `source`'s blocks, oldest first (none yet: empty).
-    fn load(&self, source: DataSourceId) -> Result<Loaded, String>;
+    fn load(&self, source: DataSourceId) -> Result<Loaded, kernel::Failure>;
     /// `entry` added at the end of source `source`'s file.
-    fn append(&self, source: DataSourceId, entry: &HistoryEntry) -> Result<(), String>;
+    fn append(&self, source: DataSourceId, entry: &HistoryEntry) -> Result<(), kernel::Failure>;
     /// Source `source`'s file written again with `entries` (oldest first), atomically.
-    fn rewrite(&self, source: DataSourceId, entries: &[HistoryEntry]) -> Result<(), String>;
+    fn rewrite(
+        &self,
+        source: DataSourceId,
+        entries: &[HistoryEntry],
+    ) -> Result<(), kernel::Failure>;
 }
 
 /// No history kept (a host without a project).
@@ -360,15 +364,19 @@ pub trait HistoryStore: Send + Sync + fmt::Debug {
 pub struct NoHistory;
 
 impl HistoryStore for NoHistory {
-    fn load(&self, _source: DataSourceId) -> Result<Loaded, String> {
+    fn load(&self, _source: DataSourceId) -> Result<Loaded, kernel::Failure> {
         Ok(Loaded::default())
     }
 
-    fn append(&self, _source: DataSourceId, _entry: &HistoryEntry) -> Result<(), String> {
+    fn append(&self, _source: DataSourceId, _entry: &HistoryEntry) -> Result<(), kernel::Failure> {
         Ok(())
     }
 
-    fn rewrite(&self, _source: DataSourceId, _entries: &[HistoryEntry]) -> Result<(), String> {
+    fn rewrite(
+        &self,
+        _source: DataSourceId,
+        _entries: &[HistoryEntry],
+    ) -> Result<(), kernel::Failure> {
         Ok(())
     }
 }
@@ -389,11 +397,11 @@ impl MemoryHistory {
 }
 
 impl HistoryStore for MemoryHistory {
-    fn load(&self, source: DataSourceId) -> Result<Loaded, String> {
+    fn load(&self, source: DataSourceId) -> Result<Loaded, kernel::Failure> {
         Ok(Loaded { entries: self.blocks(source), broken: None })
     }
 
-    fn append(&self, source: DataSourceId, entry: &HistoryEntry) -> Result<(), String> {
+    fn append(&self, source: DataSourceId, entry: &HistoryEntry) -> Result<(), kernel::Failure> {
         let mut files = self.files.locked();
         match files.iter_mut().find(|(s, _)| *s == source) {
             Some((_, blocks)) => blocks.push(entry.clone()),
@@ -402,7 +410,11 @@ impl HistoryStore for MemoryHistory {
         Ok(())
     }
 
-    fn rewrite(&self, source: DataSourceId, entries: &[HistoryEntry]) -> Result<(), String> {
+    fn rewrite(
+        &self,
+        source: DataSourceId,
+        entries: &[HistoryEntry],
+    ) -> Result<(), kernel::Failure> {
         let mut files = self.files.locked();
         files.retain(|(s, _)| *s != source);
         files.push((source, entries.to_vec()));

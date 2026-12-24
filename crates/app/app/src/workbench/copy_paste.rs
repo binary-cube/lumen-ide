@@ -58,14 +58,14 @@ impl Workbench {
         }
         let tab = self.tabs.get(self.active)?;
         // Beside the text, a preview clicked last: its selected text (nothing if none).
-        if self.focus == Focus::Editor
+        if self.focus.owner == Focus::Editor
             && let Some(v) = tab.viewer.as_ref().filter(|v| v.selects())
         {
             return Some(v.viewer.selected_text());
         }
         // A view having the keys (a grid): what's selected in it.
         if let Some(v) = &tab.viewer
-            && (!v.editor_visible() || (self.focus == Focus::Editor && v.has_keys()))
+            && (!v.editor_visible() || (self.focus.owner == Focus::Editor && v.has_keys()))
         {
             let selected = v.viewer.selected_text();
             // Beside the text, nothing selected in it copies nothing (not the text's).
@@ -166,7 +166,7 @@ impl Workbench {
             return v.command("select_all");
         }
         // A viewer's text field (e.g. the canvas search, the theme name).
-        if self.focus == Focus::Editor
+        if self.focus.owner == Focus::Editor
             && let Some(v) = self.tabs.get_mut(self.active).and_then(|t| t.viewer.as_mut())
             && v.has_keys()
             && v.viewer.wants_text()
@@ -179,7 +179,7 @@ impl Workbench {
             return true;
         }
         // A view selecting what it shows (a grid's rows).
-        if self.focus == Focus::Editor
+        if self.focus.owner == Focus::Editor
             && let Some(v) = self.tabs.get_mut(self.active).and_then(|t| t.viewer.as_mut())
             && v.has_keys()
         {
@@ -194,7 +194,9 @@ impl Workbench {
     pub fn set_preedit(&mut self, preedit: Option<String>) -> bool {
         match self.tabs.get_mut(self.active) {
             // Locked: nothing composed in it either (what's committed is refused).
-            Some(tab) if self.focus == Focus::Editor && (preedit.is_none() || !tab.locked()) => {
+            Some(tab)
+                if self.focus.owner == Focus::Editor && (preedit.is_none() || !tab.locked()) =>
+            {
                 tab.view.set_preedit(preedit);
                 true
             }

@@ -13,6 +13,8 @@ use render_api::{Layer, Quad};
 use text_layout::{Font, TextSystem};
 use ui_components::charts::spark::{Samples, Style, sparkline};
 use ui_components::ds::Pen;
+use ui_components::ds::space;
+use ui_components::ds::type_scale;
 use ui_components::ds::{self, ButtonKind, ButtonSpec, Ctx, Tone, radius};
 use ui_components::tree;
 use ui_kit::draw_text;
@@ -83,7 +85,7 @@ impl TaskManager {
             ColumnId::Name => {
                 // From the column's left (the rows' inset): a part's chevron and icon, a
                 // program's guide.
-                let (part, program) = (ds.ui_font(-0.5), ds.code_font(-1.5));
+                let (part, program) = (ds.ui_font(type_scale::FIELD), ds.code_font(-1.5));
                 model
                     .items
                     .iter()
@@ -100,7 +102,7 @@ impl TaskManager {
                     .fold(0.0_f32, f32::max)
             }
             ColumnId::Project => {
-                let small = ds.ui_font(-1.0);
+                let small = ds.ui_font(type_scale::SECONDARY);
                 let dash = text.shape_line("—", &small).width;
                 model
                     .frame
@@ -111,11 +113,11 @@ impl TaskManager {
             }
             c if c.numeric() => {
                 let w = self.texts.widths[c.index()];
-                if w > 0.0 { w + px(12.0) } else { 0.0 }
+                if w > 0.0 { w + px(space::MD) } else { 0.0 }
             }
             _ => 0.0,
         };
-        (widest > 0.0).then(|| (widest + px(4.0)).ceil())
+        (widest > 0.0).then(|| (widest + px(space::XS)).ceil())
     }
 
     /// A row's hit, only its part inside the rows' area.

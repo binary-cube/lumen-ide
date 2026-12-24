@@ -11,35 +11,35 @@ impl OverlaySlot for ContextMenuSlot {
     }
 
     fn is_open(&self, wb: &Workbench) -> bool {
-        wb.context_menu.is_open()
+        wb.menus.context.is_open()
     }
 
     fn key(&self, wb: &mut Workbench, _text: &mut TextSystem, key: EditKey) -> bool {
         match key {
             // Esc / ← close the open submenu first; Esc then the menu.
             EditKey::Escape => {
-                if !wb.context_menu.enter_submenu(false) {
-                    wb.context_menu.close();
+                if !wb.menus.context.enter_submenu(false) {
+                    wb.menus.context.close();
                     wb.clear_menu_target();
                 }
             }
             EditKey::Move { motion: Motion::Left, .. } => {
-                wb.context_menu.enter_submenu(false);
+                wb.menus.context.enter_submenu(false);
             }
             EditKey::Move { motion: Motion::Right, .. } => {
-                wb.context_menu.enter_submenu(true);
+                wb.menus.context.enter_submenu(true);
             }
-            EditKey::Move { motion: Motion::Up, .. } => wb.context_menu.step(-1),
+            EditKey::Move { motion: Motion::Up, .. } => wb.menus.context.step(-1),
             EditKey::Move { motion: Motion::Down, .. } | EditKey::Tab { .. } => {
-                wb.context_menu.step(1)
+                wb.menus.context.step(1)
             }
             EditKey::Enter { .. } => {
                 // On a submenu's row it opens instead (the menu stays).
-                let switch = wb.context_menu.on_switch();
-                if let Some(id) = wb.context_menu.confirm() {
-                    wb.request = Some(MouseResult::MenuCommand(id));
+                let switch = wb.menus.context.on_switch();
+                if let Some(id) = wb.menus.context.confirm() {
+                    wb.actions.request = Some(MouseResult::MenuCommand(id));
                     if !switch {
-                        wb.context_menu.close();
+                        wb.menus.context.close();
                     }
                 }
             }
@@ -49,20 +49,20 @@ impl OverlaySlot for ContextMenuSlot {
     }
 
     fn click(&self, wb: &mut Workbench, _: &mut TextSystem, (p, _): (Point, u32)) -> MouseResult {
-        match wb.context_menu.hit(p) {
+        match wb.menus.context.hit(p) {
             // A row that only tells (the status bar's `…` listing a value): the menu closes.
             Some(ui_workbench::ContextAction::Run(id)) if id.is_empty() => {
-                wb.context_menu.close();
+                wb.menus.context.close();
                 MouseResult::Redraw
             }
             Some(ui_workbench::ContextAction::Run(id)) => {
-                wb.context_menu.close();
+                wb.menus.context.close();
                 MouseResult::MenuCommand(id)
             }
             // A setting's row: run, the menu stays and shows how it stands now.
             Some(ui_workbench::ContextAction::Switch(id)) => MouseResult::MenuCommand(id),
             Some(ui_workbench::ContextAction::Close) => {
-                wb.context_menu.close();
+                wb.menus.context.close();
                 wb.clear_menu_target();
                 MouseResult::Redraw
             }
@@ -71,7 +71,7 @@ impl OverlaySlot for ContextMenuSlot {
     }
 
     fn hover(&self, wb: &mut Workbench, p: Point) -> (bool, CursorIcon) {
-        (wb.context_menu.hover(p), pointer_if(wb.context_menu.over_item(p)))
+        (wb.menus.context.hover(p), pointer_if(wb.menus.context.over_item(p)))
     }
 
     /// A two-finger click on a trackpad comes with small scrolls: they must not close the
@@ -83,7 +83,7 @@ impl OverlaySlot for ContextMenuSlot {
     fn paint(&self, wb: &mut Workbench, text: &mut TextSystem, scene: &mut Scene) {
         let support = Arc::clone(&wb.support);
         // The modules' switches and the app's own (the window kept on top).
-        let states: Vec<(&'static str, Option<bool>)> = if wb.context_menu.is_open() {
+        let states: Vec<(&'static str, Option<bool>)> = if wb.menus.context.is_open() {
             let app = crate::commands::SPECS.iter().map(|s| (s.id.0, wb.app_switched(s.id)));
             support
                 .commands
@@ -94,9 +94,15 @@ impl OverlaySlot for ContextMenuSlot {
         } else {
             Vec::new()
         };
-        wb.context_menu
+        wb.menus
+            .context
             .refresh_switches(&|id| states.iter().find(|(c, _)| *c == id).and_then(|(_, on)| *on));
-        wb.context_menu.paint(Painter { text, scene, palette: &wb.palette, icons: &wb.icons });
+        wb.menus.context.paint(Painter {
+            text,
+            scene,
+            palette: &wb.palette,
+            icons: &wb.look.icons,
+        });
     }
 }
 
@@ -112,7 +118,7 @@ impl DropdownListSlot {
     ) -> MouseResult {
         match event {
             Some(ui_workbench::picker::PickerEvent::Chosen(i)) => {
-                let ids = std::mem::take(&mut wb.dropdown_ids);
+                let ids = std::mem::take(&mut wb.dropdown.ids);
                 match ids.into_iter().nth(i) {
                     Some(id) => MouseResult::MenuCommand(format!("{BAR_MENU}{id}")),
                     None => MouseResult::Redraw,
@@ -126,7 +132,7 @@ impl DropdownListSlot {
 
 impl OverlaySlot for DropdownListSlot {
     fn held(&self, wb: &mut Workbench) -> bool {
-        wb.dropdown_list.dragging()
+        wb.dropdown.list.dragging()
     }
 
     fn kind(&self, _wb: &Workbench) -> OverlayKind {
@@ -134,7 +140,7 @@ impl OverlaySlot for DropdownListSlot {
     }
 
     fn is_open(&self, wb: &Workbench) -> bool {
-        wb.dropdown_list.is_open()
+        wb.dropdown.list.is_open()
     }
 
     fn key(&self, wb: &mut Workbench, _text: &mut TextSystem, key: EditKey) -> bool {
@@ -146,20 +152,20 @@ impl OverlaySlot for DropdownListSlot {
             EditKey::Backspace { .. } => ui_workbench::ViewerKey::Backspace,
             _ => return true,
         };
-        let event = wb.dropdown_list.key(key, ui_workbench::KeyReach::default());
+        let event = wb.dropdown.list.key(key, ui_workbench::KeyReach::default());
         let result = Self::answered(wb, event);
         if !matches!(result, MouseResult::None) {
-            wb.request = Some(result);
+            wb.actions.request = Some(result);
         }
         true
     }
 
     fn text(&self, wb: &mut Workbench, _text: &mut TextSystem, typed: &str) -> bool {
-        wb.dropdown_list.text_input(typed)
+        wb.dropdown.list.text_input(typed)
     }
 
     fn click(&self, wb: &mut Workbench, _: &mut TextSystem, (p, _): (Point, u32)) -> MouseResult {
-        let event = wb.dropdown_list.press(p);
+        let event = wb.dropdown.list.press(p);
         match Self::answered(wb, event) {
             MouseResult::None => MouseResult::Redraw,
             result => result,
@@ -168,31 +174,31 @@ impl OverlaySlot for DropdownListSlot {
 
     fn hover(&self, wb: &mut Workbench, p: Point) -> (bool, CursorIcon) {
         // Its own cursor (a hand on its rows, the text's in its search), never what's under.
-        let cursor = wb.dropdown_list.cursor_at(p).map_or(CursorIcon::Default, super::cursor_icon);
-        (wb.dropdown_list.hover(p), cursor)
+        let cursor = wb.dropdown.list.cursor_at(p).map_or(CursorIcon::Default, super::cursor_icon);
+        (wb.dropdown.list.hover(p), cursor)
     }
 
     fn scroll(&self, wb: &mut Workbench, _: f32, dy: f32) -> Option<bool> {
-        Some(wb.dropdown_list.scroll(dy))
+        Some(wb.dropdown.list.scroll(dy))
     }
 
     fn drag(&self, wb: &mut Workbench, _: &mut TextSystem, p: Point) -> Option<bool> {
-        wb.dropdown_list.dragging().then(|| wb.dropdown_list.drag(p))
+        wb.dropdown.list.dragging().then(|| wb.dropdown.list.drag(p))
     }
 
     fn release(&self, wb: &mut Workbench, _: &mut TextSystem) -> Option<bool> {
-        wb.dropdown_list.release().then_some(true)
+        wb.dropdown.list.release().then_some(true)
     }
 
     fn paint(&self, wb: &mut Workbench, text: &mut TextSystem, scene: &mut Scene) {
-        if !wb.dropdown_list.is_open() {
+        if !wb.dropdown.list.is_open() {
             return;
         }
         let ctx = ui_workbench::ds::Ctx::new(&wb.palette, wb.scale);
         let bounds = kernel::Rect::new((0.0, 0.0), (wb.size.width as f32, wb.size.height as f32));
-        let anchor = wb.dropdown_anchor;
-        wb.dropdown_list.paint(
-            &mut ScenePen { scene, text, icons: &wb.icons, ds: &ctx },
+        let anchor = wb.dropdown.anchor;
+        wb.dropdown.list.paint(
+            &mut ScenePen { scene, text, icons: &wb.look.icons, ds: &ctx },
             (anchor, bounds),
             "",
         );
@@ -201,7 +207,7 @@ impl OverlaySlot for DropdownListSlot {
     /// Nothing of its own moves: drawn, the list asks for its own frames (appearing, its
     /// scrollbar fading).
     fn has_input(&self, wb: &Workbench) -> bool {
-        wb.dropdown_list.searches()
+        wb.dropdown.list.searches()
     }
 }
 
@@ -209,15 +215,15 @@ pub(super) struct ChoiceMenuSlot;
 
 impl OverlaySlot for ChoiceMenuSlot {
     fn held(&self, wb: &mut Workbench) -> bool {
-        wb.choice_menu.scrollbar_held()
+        wb.menus.choice.scrollbar_held()
     }
 
     fn drag(&self, wb: &mut Workbench, _: &mut TextSystem, p: Point) -> Option<bool> {
-        wb.choice_menu.scrollbar_held().then(|| wb.choice_menu.scrollbar_drag(p))
+        wb.menus.choice.scrollbar_held().then(|| wb.menus.choice.scrollbar_drag(p))
     }
 
     fn release(&self, wb: &mut Workbench, _: &mut TextSystem) -> Option<bool> {
-        wb.choice_menu.scrollbar_release().then_some(true)
+        wb.menus.choice.scrollbar_release().then_some(true)
     }
 
     fn kind(&self, _wb: &Workbench) -> OverlayKind {
@@ -225,20 +231,20 @@ impl OverlaySlot for ChoiceMenuSlot {
     }
 
     fn is_open(&self, wb: &Workbench) -> bool {
-        wb.choice_menu.is_open()
+        wb.menus.choice.is_open()
     }
 
     fn key(&self, wb: &mut Workbench, _text: &mut TextSystem, key: EditKey) -> bool {
         match key {
-            EditKey::Escape => wb.choice_menu.close(),
-            EditKey::Move { motion: Motion::Up, .. } => wb.choice_menu.step(-1),
+            EditKey::Escape => wb.menus.choice.close(),
+            EditKey::Move { motion: Motion::Up, .. } => wb.menus.choice.step(-1),
             EditKey::Move { motion: Motion::Down, .. } | EditKey::Tab { .. } => {
-                wb.choice_menu.step(1)
+                wb.menus.choice.step(1)
             }
             EditKey::Enter { .. } => {
-                let picked = wb.choice_menu.confirm();
-                wb.choice_menu.close();
-                wb.request = picked.map(|i| wb.choice_picked(i));
+                let picked = wb.menus.choice.confirm();
+                wb.menus.choice.close();
+                wb.actions.request = picked.map(|i| wb.choice_picked(i));
             }
             _ => {}
         }
@@ -247,16 +253,16 @@ impl OverlaySlot for ChoiceMenuSlot {
 
     fn click(&self, wb: &mut Workbench, _: &mut TextSystem, (p, _): (Point, u32)) -> MouseResult {
         // On its list's scrollbar: the list follows the thumb (a drag goes on).
-        if wb.choice_menu.scrollbar_press(p) {
+        if wb.menus.choice.scrollbar_press(p) {
             return MouseResult::StartDrag;
         }
-        match wb.choice_menu.hit(p) {
+        match wb.menus.choice.hit(p) {
             Some(ui_workbench::ChoiceAction::Pick(i)) => {
-                wb.choice_menu.close();
+                wb.menus.choice.close();
                 wb.choice_picked(i)
             }
             Some(ui_workbench::ChoiceAction::Close) => {
-                wb.choice_menu.close();
+                wb.menus.choice.close();
                 MouseResult::Redraw
             }
             _ => MouseResult::None,
@@ -264,15 +270,15 @@ impl OverlaySlot for ChoiceMenuSlot {
     }
 
     fn hover(&self, wb: &mut Workbench, p: Point) -> (bool, CursorIcon) {
-        (wb.choice_menu.hover(p), pointer_if(wb.choice_menu.over_clickable(p)))
+        (wb.menus.choice.hover(p), pointer_if(wb.menus.choice.over_clickable(p)))
     }
 
     fn scroll(&self, wb: &mut Workbench, _: f32, dy: f32) -> Option<bool> {
-        Some(wb.choice_menu.scroll(dy))
+        Some(wb.menus.choice.scroll(dy))
     }
 
     fn paint(&self, wb: &mut Workbench, text: &mut TextSystem, scene: &mut Scene) {
-        wb.choice_menu.paint(Painter { text, scene, palette: &wb.palette, icons: &wb.icons });
+        wb.menus.choice.paint(Painter { text, scene, palette: &wb.palette, icons: &wb.look.icons });
     }
 }
 
@@ -321,7 +327,7 @@ impl OverlaySlot for ProjectsMenuSlot {
             EditKey::Move { motion: Motion::Left, .. } if wb.fold_selected_group(true, true) => {}
             EditKey::Move { motion: Motion::Right, .. } if wb.fold_selected_group(true, false) => {}
             EditKey::Enter { .. } => match wb.home.projects_menu.confirm() {
-                Some(action) => wb.request = Some(wb.picker_action(action, true)),
+                Some(action) => wb.actions.request = Some(wb.picker_action(action, true)),
                 None => wb.home.projects_menu.close(),
             },
             _ => return false,
@@ -362,13 +368,13 @@ impl OverlaySlot for ProjectsMenuSlot {
     fn paint(&self, wb: &mut Workbench, text: &mut TextSystem, scene: &mut Scene) {
         // Open, the list has the keyboard (its field shows the caret / selection).
         wb.home.projects_menu.focused =
-            wb.home.projects_menu.is_open() && !wb.dialogs.dialog.is_open();
+            wb.home.projects_menu.is_open() && !wb.over_editor.dialogs.dialog.is_open();
         wb.sync_home_folds();
         let current = wb.current_project();
         wb.home.projects_menu.paint_modal(
             current.as_ref(),
             &wb.home.recent,
-            Painter { text, scene, palette: &wb.palette, icons: &wb.icons },
+            Painter { text, scene, palette: &wb.palette, icons: &wb.look.icons },
         );
     }
 

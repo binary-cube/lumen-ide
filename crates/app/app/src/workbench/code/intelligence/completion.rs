@@ -7,12 +7,12 @@ impl Workbench {
     pub fn update_completion(&mut self, text: &mut TextSystem) -> bool {
         let Some(tab) = self.tabs.get(self.active) else { return false };
         let head = tab.doc.selections().primary().head;
-        self.completion_assist = None;
+        self.completion.assist = None;
         // Nobody to suggest anything here (a log, a plain text): the list closes, the
         // document's text isn't taken (after an edit, a whole copy of it: 10 ms a key in a
         // 60 MB file, plan 107).
         if !self.completion_answerable(head) {
-            self.completion.close();
+            self.completion.popup.close();
             return false;
         }
         let Some(tab) = self.tabs.get(self.active) else { return false };
@@ -25,7 +25,7 @@ impl Workbench {
         let generation = self.assists_generation();
         let assisted = self.assist_completion(&source, head);
         if assisted.is_some() {
-            self.completion_assist = Some(generation);
+            self.completion.assist = Some(generation);
         }
         let framework = code_intelligence::template::join_suggestions(
             assisted,
@@ -37,69 +37,16 @@ impl Workbench {
         }
         // A language server's suggestions (the file's own language): alone, or joined with
         // the built-in engine's below.
-        let served = self.served_at(head);
-        let mut served_items = None;
-        // The server's list came after the built-in engine's was shown for the word: it
-        // joins it after (nothing moves under the cursor, the selection stays).
-        let mut late = false;
-        // The server's list is waited for: the built-in engine's is shown meanwhile.
-        let mut waiting = false;
-        if served.uses_server() {
-            use super::code::servers::Suggested;
-            match self.served_completion(&source, head) {
-                // Nothing from it (a class from the project's CSS in HTML's `class="…"`): the
-                // built-in engine's, as for a hover or a declaration.
-                Some(Suggested::Items { items, replace, late: false })
-                    if served == code_intelligence::servers::Engine::Server
-                        && !items.is_empty() =>
-                {
-                    // What no server knows joins its list: the project's names from other
-                    // languages (a stylesheet's classes in a script's `classList.add('…')`)
-                    // through the built-in engine, the frameworks' (React's hooks, htmx's
-                    // attributes) — or all the built-in engine's suggestions, where its
-                    // language keeps them (PHP's: the union).
-                    if self.served_kept().completion || self.built_in_joins_server(&source, head) {
-                        served_items = Some(items);
-                    } else {
-                        let items = Self::with_framework_items(items, framework.as_ref());
-                        return self.show_listed(text, items, (&source, replace));
-                    }
-                }
-                Some(Suggested::Items { items, late: came_late, .. }) => {
-                    served_items = Some(items);
-                    late = came_late;
-                }
-                // Asked: the list comes with the answer (the one shown stays meanwhile) —
-                // within its grace; past it, the built-in engine's.
-                Some(Suggested::Waiting { overdue: false })
-                    if served == code_intelligence::servers::Engine::Server =>
-                {
-                    return self.completion.is_open();
-                }
-                Some(Suggested::Waiting { .. }) => waiting = true,
-                None => {}
-            }
-        }
-        // The server's suggestions where the built-in engine has none of its own (no
-        // intelligence for the language, or nothing to suggest there): its alone.
-        let served_alone = |wb: &mut Self, text: &mut TextSystem, served: Vec<_>| {
-            let replace = served
-                .iter()
-                .find_map(|i: &code_intelligence::CompletionItem| i.replace.clone())
-                .map_or(head..head, |r| r.start..head);
-            let items = Self::with_framework_items(served, framework.as_ref());
-            wb.show_listed(text, items, (&source, replace))
-        };
+        let (served_items, late, waiting) =
+            match self.ask_served(text, (&source, head), framework.as_ref()) {
+                Served::Shown(shown) => return shown,
+                Served::Open => return self.completion.popup.is_open(),
+                Served::Joined { items, late, waiting } => (items, late, waiting),
+            };
+        // A language without an engine, its server silent here (no schema for this file):
+        // what a framework knows of it is all there is.
         let Some(intel) = self.intelligence() else {
-            if let Some(served) = served_items.filter(|s| !s.is_empty()) {
-                return served_alone(self, text, served);
-            }
-            // A language without an engine, its server silent here (no schema for this
-            // file): what a framework knows of it is all there is.
-            if let Some(f) = framework {
-                return self.show_listed(text, f.items, (&source, f.replace));
-            }
-            return self.show_listed(text, Vec::new(), (&source, head..head));
+            return self.show_without_engine(text, (&source, head), (served_items, framework));
         };
         // The context is cheap; the document's symbols are re-extracted only if needed.
         match intel.context(&source, head).kind {
@@ -107,13 +54,7 @@ impl Workbench {
             // `.http`): what a server or a framework offers, and the templates (a language
             // without contexts has its templates anywhere).
             code_intelligence::ContextKind::None => {
-                if let Some(served) = served_items.filter(|s| !s.is_empty()) {
-                    return served_alone(self, text, served);
-                }
-                if let Some(f) = framework {
-                    return self.show_listed(text, f.items, (&source, f.replace));
-                }
-                return self.show_listed(text, Vec::new(), (&source, head..head));
+                return self.show_without_engine(text, (&source, head), (served_items, framework));
             }
             code_intelligence::ContextKind::Vocabulary(_) => {}
             _ => self.refresh_symbols(),
@@ -134,10 +75,91 @@ impl Workbench {
             };
         }
         let shown = self.show_listed(text, items, (&source, context.replace));
-        if waiting && self.completion.is_open() {
+        if waiting && self.completion.popup.is_open() {
             self.built_in_list_shown();
         }
         shown
+    }
+
+    /// A language server's suggestions at `head`, when the file's language uses one: shown
+    /// alone (its list, the frameworks' joined: nothing else knows the place), the list open
+    /// kept while it's waited for (within its grace), or what joins the built-in engine's —
+    /// its items, whether they came after the engine's were shown, whether it's still waited
+    /// for (the engine's shown meanwhile).
+    fn ask_served(
+        &mut self,
+        text: &mut TextSystem,
+        (source, head): (&str, usize),
+        framework: Option<&code_intelligence::FrameworkCompletion>,
+    ) -> Served {
+        let served = self.served_at(head);
+        let mut items_kept = None;
+        // The server's list came after the built-in engine's was shown for the word: it
+        // joins it after (nothing moves under the cursor, the selection stays).
+        let mut late = false;
+        // The server's list is waited for: the built-in engine's is shown meanwhile.
+        let mut waiting = false;
+        if served.uses_server() {
+            use super::code::servers::Suggested;
+            match self.served_completion(source, head) {
+                // Nothing from it (a class from the project's CSS in HTML's `class="…"`): the
+                // built-in engine's, as for a hover or a declaration.
+                Some(Suggested::Items { items, replace, late: false })
+                    if served == code_intelligence::servers::Engine::Server
+                        && !items.is_empty() =>
+                {
+                    // What no server knows joins its list: the project's names from other
+                    // languages (a stylesheet's classes in a script's `classList.add('…')`)
+                    // through the built-in engine, the frameworks' (React's hooks, htmx's
+                    // attributes) — or all the built-in engine's suggestions, where its
+                    // language keeps them (PHP's: the union).
+                    if self.served_kept().completion || self.built_in_joins_server(source, head) {
+                        items_kept = Some(items);
+                    } else {
+                        let items = Self::with_framework_items(items, framework);
+                        return Served::Shown(self.show_listed(text, items, (source, replace)));
+                    }
+                }
+                Some(Suggested::Items { items, late: came_late, .. }) => {
+                    items_kept = Some(items);
+                    late = came_late;
+                }
+                // Asked: the list comes with the answer (the one shown stays meanwhile) —
+                // within its grace; past it, the built-in engine's.
+                Some(Suggested::Waiting { overdue: false })
+                    if served == code_intelligence::servers::Engine::Server =>
+                {
+                    return Served::Open;
+                }
+                Some(Suggested::Waiting { .. }) => waiting = true,
+                None => {}
+            }
+        }
+        Served::Joined { items: items_kept, late, waiting }
+    }
+
+    /// What's shown where the built-in engine has nothing (no intelligence for the language,
+    /// or no code context there): the server's suggestions alone (the frameworks' joined),
+    /// else what a framework knows, else nothing.
+    fn show_without_engine(
+        &mut self,
+        text: &mut TextSystem,
+        (source, head): (&str, usize),
+        (served, framework): (
+            Option<Vec<code_intelligence::CompletionItem>>,
+            Option<code_intelligence::FrameworkCompletion>,
+        ),
+    ) -> bool {
+        if let Some(served) = served.filter(|s| !s.is_empty()) {
+            let replace =
+                served.iter().find_map(|i| i.replace.clone()).map_or(head..head, |r| r.start..head);
+            let items = Self::with_framework_items(served, framework.as_ref());
+            return self.show_listed(text, items, (source, replace));
+        }
+        match framework {
+            Some(f) => self.show_listed(text, f.items, (source, f.replace)),
+            None => self.show_listed(text, Vec::new(), (source, head..head)),
+        }
     }
 
     /// Whether the built-in engine's suggestions at `head` join a server's: there, they are
@@ -210,10 +232,10 @@ impl Workbench {
     ) -> bool {
         let caret = self.caret_rect(text).unwrap_or_default();
         let viewport = Rect::new((0.0, 0.0), (self.size.width as f32, self.size.height as f32));
-        self.completion.set_extension(&self.completed_extension());
-        self.completion.show((items, String::new()), (caret, viewport, self.scale));
-        self.completion_replace = self.completion.is_open().then_some(replace);
-        self.completion.is_open()
+        self.completion.popup.set_extension(&self.completed_extension());
+        self.completion.popup.show((items, String::new()), (caret, viewport, self.scale));
+        self.completion.replace = self.completion.popup.is_open().then_some(replace);
+        self.completion.popup.is_open()
     }
 
     /// The extension of the file completed in (its language's name for a text not saved):
@@ -235,9 +257,9 @@ impl Workbench {
         let prefix = source.get(replace.clone()).unwrap_or_default().to_owned();
         let caret = self.caret_rect(text).unwrap_or_default();
         let viewport = Rect::new((0.0, 0.0), (self.size.width as f32, self.size.height as f32));
-        self.completion.set_extension(&self.completed_extension());
-        self.completion.show((items, prefix), (caret, viewport, self.scale));
-        self.completion_replace = self.completion.is_open().then_some(replace);
+        self.completion.popup.set_extension(&self.completed_extension());
+        self.completion.popup.show((items, prefix), (caret, viewport, self.scale));
+        self.completion.replace = self.completion.popup.is_open().then_some(replace);
         true
     }
 
@@ -245,15 +267,15 @@ impl Workbench {
     /// accepted) the enclosing call's signature is looked up; while it's shown, the argument
     /// being typed follows the cursor, and leaving the call hides it. Cheap when hidden.
     pub(in crate::workbench) fn update_param_hint(&mut self, trigger: bool) -> bool {
-        if !trigger && !self.param_hint.is_open() {
+        if !trigger && !self.cards.param_hint.is_open() {
             return false;
         }
         let Some(tab) = self.tabs.get(self.active).filter(|t| t.editor_visible()) else {
-            return self.param_hint.hide();
+            return self.cards.param_hint.hide();
         };
         let selection = tab.doc.selections().primary();
         if tab.doc.selections().len() != 1 || !selection.is_empty() {
-            return self.param_hint.hide();
+            return self.cards.param_hint.hide();
         }
         let head = selection.head;
         let buffer = tab.doc.buffer();
@@ -265,18 +287,18 @@ impl Workbench {
         let Some(call) =
             code_intelligence::enclosing_call_in(&before, before.len(), (name_chars, dashes))
         else {
-            return self.param_hint.hide();
+            return self.cards.param_hint.hide();
         };
         let open = start + call.open;
-        if self.param_hint.open_at() == Some(open)
-            && let Some(card) = self.param_hint.card()
+        if self.cards.param_hint.open_at() == Some(open)
+            && let Some(card) = self.cards.param_hint.card()
         {
             let active =
                 code_intelligence::active_parameter(&card.code, &card.params, call.argument);
-            return self.param_hint.set_active(active);
+            return self.cards.param_hint.set_active(active);
         }
         if !trigger {
-            return self.param_hint.hide();
+            return self.cards.param_hint.hide();
         }
         // A language server's signature (asked: shown with its answer; nothing to say: the
         // built-in engine's).
@@ -295,10 +317,10 @@ impl Workbench {
         };
         match card {
             Some(card) => {
-                self.param_hint.show(open, card);
+                self.cards.param_hint.show(open, card);
                 true
             }
-            None => self.param_hint.hide(),
+            None => self.cards.param_hint.hide(),
         }
     }
 
@@ -362,7 +384,8 @@ impl Workbench {
     /// template of that name is what Tab means then. A suggestion bringing an import or
     /// other edits isn't passed over.
     pub(in crate::workbench) fn completion_is_typed(&self) -> bool {
-        let (Some(item), Some(range)) = (self.completion.selected(), &self.completion_replace)
+        let (Some(item), Some(range)) =
+            (self.completion.popup.selected(), &self.completion.replace)
         else {
             return false;
         };
@@ -382,12 +405,12 @@ impl Workbench {
     /// Inserts the selected suggestion in place of the prefix.
     pub(in crate::workbench) fn accept_completion(&mut self, text: &mut TextSystem) -> bool {
         let (Some(item), Some(range)) =
-            (self.completion.selected().cloned(), self.completion_replace.take())
+            (self.completion.popup.selected().cloned(), self.completion.replace.take())
         else {
-            self.completion.close();
+            self.completion.popup.close();
             return false;
         };
-        self.completion.close();
+        self.completion.popup.close();
         let intel = self.intelligence();
         // A server's suggestion replaces its own range (from where it says, to the cursor).
         let range = match &item.replace {
@@ -495,4 +518,15 @@ impl Workbench {
             commands::click(doc, (end, true, false));
         })
     }
+}
+
+/// What a language server's suggestions came to.
+enum Served {
+    /// Shown alone (whether the list is open).
+    Shown(bool),
+    /// Waited for within its grace: the list open stays.
+    Open,
+    /// Joining the built-in engine's: its items (none, or not asked), whether they came after
+    /// the engine's were shown, whether it's still waited for.
+    Joined { items: Option<Vec<code_intelligence::CompletionItem>>, late: bool, waiting: bool },
 }

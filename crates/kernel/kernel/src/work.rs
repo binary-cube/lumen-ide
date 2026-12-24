@@ -19,6 +19,7 @@ mod pending;
 mod pools;
 mod priority;
 mod qos;
+mod returns;
 mod runner;
 mod timers;
 
@@ -27,6 +28,7 @@ pub use guard::{GUARD_EVERY, NOW_MOST, SPARE_MOST, Told, when_told};
 pub use pending::Pending;
 pub use pools::{Kind, PoolStats, kind, limit, pools};
 pub use priority::{AGE_STEP, Priority};
+pub use returns::{ReturnTo, Returns};
 pub use runner::{AtOnce, Job, Manual, OnPool, OnPools, Pools, Runner};
 pub use timers::{Deadline, after, every};
 

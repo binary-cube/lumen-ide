@@ -28,23 +28,26 @@ fn a_file_is_written_and_taken_away_only_where_it_belongs() {
     std::fs::create_dir_all(&root).unwrap();
     let config = scratch.path().join("config");
     let store = FsStore::new(Some(&root), Some(config.clone()));
-    store.write(Scope::Project, ("html.toml", "x")).unwrap();
-    store.write(Scope::Global, ("all.toml", "y")).unwrap();
+    store.write(Scope::Project, TemplateFile { name: "html.toml", text: "x" }).unwrap();
+    store.write(Scope::Global, TemplateFile { name: "all.toml", text: "y" }).unwrap();
     assert_eq!(
         std::fs::read_to_string(store.project.clone().unwrap().join("html.toml")).unwrap(),
         "x"
     );
     assert_eq!(std::fs::read_to_string(config.join(DIR).join("all.toml")).unwrap(), "y");
     for bad in ["../x.toml", ".hidden.toml", "a/b.toml", "x.txt", ""] {
-        assert!(store.write(Scope::Global, (bad, "z")).is_err(), "{bad}");
+        assert!(
+            store.write(Scope::Global, TemplateFile { name: bad, text: "z" }).is_err(),
+            "{bad}"
+        );
     }
-    assert!(store.write(Scope::BuiltIn, ("x.toml", "z")).is_err());
+    assert!(store.write(Scope::BuiltIn, TemplateFile { name: "x.toml", text: "z" }).is_err());
     store.remove(Scope::Project, "html.toml").unwrap();
     store.remove(Scope::Project, "html.toml").unwrap();
     assert!(store.files(Scope::Project).0.is_empty());
     // The project gone: its data folder isn't made again.
     std::fs::remove_dir_all(&root).unwrap();
-    assert!(store.write(Scope::Project, ("html.toml", "x")).is_err());
+    assert!(store.write(Scope::Project, TemplateFile { name: "html.toml", text: "x" }).is_err());
     assert!(!root.exists());
 }
 

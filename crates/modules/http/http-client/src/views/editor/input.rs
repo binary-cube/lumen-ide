@@ -162,22 +162,7 @@ impl RequestEditor {
 
     pub(super) fn press_hit(&mut self, hit: Hit, p: Point, clicks: u32) {
         match hit {
-            Hit::Field(focus) => {
-                self.focus = Some(focus);
-                self.dragging = Some(focus);
-                match focus {
-                    Focus::Area(area) => {
-                        if let Some(field) = self.area(area) {
-                            field.press(p, clicks, false);
-                        }
-                    }
-                    _ => {
-                        if let Some(input) = self.input(focus) {
-                            input.press(p.x, clicks);
-                        }
-                    }
-                }
-            }
+            Hit::Field(focus) => self.press_field(focus, (p, clicks)),
             Hit::Method => self.open_picker(Pick::Method),
             Hit::Cancel => {
                 if let (Some(data), Some(id)) = (&self.data, self.running()) {
@@ -191,34 +176,91 @@ impl RequestEditor {
                 self.focus = Some(focus);
                 self.typed_in(focus);
             }
-            Hit::Toggle(setting) => {
-                if let Some(form) = self.form.as_mut() {
-                    let on = match setting {
-                        Setting::Redirects => &mut form.follow_redirects,
-                        Setting::Cookies => &mut form.cookie_jar,
-                        Setting::History => &mut form.history,
-                        Setting::Encoding => &mut form.encoding,
-                    };
-                    *on = !*on;
-                }
-                self.changed();
-            }
+            Hit::Toggle(setting) => self.toggle_setting(setting),
             Hit::BodyKind => self.open_picker(Pick::Body),
             Hit::AuthKind => self.open_picker(Pick::Auth),
             Hit::Send => self.send(),
-            Hit::Tab(tab) => {
-                self.tab = Some(tab);
-                self.focus = None;
-                match tab {
-                    Tab::Params => self.ensure_new_row(Table::Params),
-                    Tab::Headers => self.ensure_new_row(Table::Headers),
-                    Tab::Body => {
-                        self.ensure_new_row(Table::Form);
-                        self.ensure_new_row(Table::Multipart);
-                    }
-                    _ => {}
+            Hit::Tab(tab) => self.show_tab(tab),
+            Hit::Check(..)
+            | Hit::Remove(..)
+            | Hit::FileToggle(_)
+            | Hit::Add(_)
+            | Hit::DeleteAll(_) => {
+                self.press_row(hit);
+            }
+            Hit::KeyPlace => {
+                if let Some(form) = self.form.as_mut() {
+                    form.key_in_query = !form.key_in_query;
+                }
+                self.changed();
+            }
+            Hit::Bulk => self.toggle_bulk(),
+            Hit::CopyUrl => {
+                if let Some(form) = &self.form {
+                    let url = form.url.text().to_owned();
+                    self.action =
+                        Some(ViewerAction::Request(ui_components::AppRequest::CopyText(url)));
                 }
             }
+            Hit::Part(part) => {
+                self.part = Some(part);
+                self.follow_response();
+            }
+            Hit::DocsMode(preview) => self.docs_preview = preview,
+        }
+    }
+
+    /// A field pressed: it has the keys, its caret where pressed (a drag selects in it).
+    fn press_field(&mut self, focus: Focus, (p, clicks): (Point, u32)) {
+        self.focus = Some(focus);
+        self.dragging = Some(focus);
+        match focus {
+            Focus::Area(area) => {
+                if let Some(field) = self.area(area) {
+                    field.press(p, clicks, false);
+                }
+            }
+            _ => {
+                if let Some(input) = self.input(focus) {
+                    input.press(p.x, clicks);
+                }
+            }
+        }
+    }
+
+    /// One of the request's switches (redirects, cookies, the log, the encoding) turned.
+    fn toggle_setting(&mut self, setting: Setting) {
+        if let Some(form) = self.form.as_mut() {
+            let on = match setting {
+                Setting::Redirects => &mut form.follow_redirects,
+                Setting::Cookies => &mut form.cookie_jar,
+                Setting::History => &mut form.history,
+                Setting::Encoding => &mut form.encoding,
+            };
+            *on = !*on;
+        }
+        self.changed();
+    }
+
+    /// A tab shown, its tables with an empty row to type a new one into.
+    fn show_tab(&mut self, tab: Tab) {
+        self.tab = Some(tab);
+        self.focus = None;
+        match tab {
+            Tab::Params => self.ensure_new_row(Table::Params),
+            Tab::Headers => self.ensure_new_row(Table::Headers),
+            Tab::Body => {
+                self.ensure_new_row(Table::Form);
+                self.ensure_new_row(Table::Multipart);
+            }
+            _ => {}
+        }
+    }
+
+    /// A table's row on or off, removed, a part's file or text turned, a row added, all of
+    /// them deleted (the URL's query follows the parameters).
+    fn press_row(&mut self, hit: Hit) {
+        match hit {
             Hit::Check(table, row) => {
                 if let Some(r) = self.form.as_mut().and_then(|f| f.rows(table).get_mut(row)) {
                     r.enabled = !r.enabled;
@@ -265,48 +307,33 @@ impl RequestEditor {
                 self.ensure_new_row(table);
                 self.changed();
             }
-            Hit::KeyPlace => {
-                if let Some(form) = self.form.as_mut() {
-                    form.key_in_query = !form.key_in_query;
-                }
-                self.changed();
+            _ => {}
+        }
+    }
+
+    /// The parameters edited in bulk (`name=value` a line) or back as rows.
+    fn toggle_bulk(&mut self) {
+        self.bulk = match self.bulk.take() {
+            Some(_) => None,
+            None => {
+                let lines: Vec<String> = self
+                    .form
+                    .as_ref()
+                    .map(|f| {
+                        f.params
+                            .iter()
+                            .filter(|r| r.enabled && !r.name.text().is_empty())
+                            .map(|r| format!("{}={}", r.name.text(), r.value.text()))
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                Some(MultilineField::new(&lines.join("\n")))
             }
-            Hit::Bulk => {
-                self.bulk = match self.bulk.take() {
-                    Some(_) => None,
-                    None => {
-                        let lines: Vec<String> = self
-                            .form
-                            .as_ref()
-                            .map(|f| {
-                                f.params
-                                    .iter()
-                                    .filter(|r| r.enabled && !r.name.text().is_empty())
-                                    .map(|r| format!("{}={}", r.name.text(), r.value.text()))
-                                    .collect()
-                            })
-                            .unwrap_or_default();
-                        Some(MultilineField::new(&lines.join("\n")))
-                    }
-                };
-                if self.bulk.is_some() {
-                    self.focus = Some(Focus::Area(Area::Bulk));
-                } else {
-                    self.ensure_new_row(Table::Params);
-                }
-            }
-            Hit::CopyUrl => {
-                if let Some(form) = &self.form {
-                    let url = form.url.text().to_owned();
-                    self.action =
-                        Some(ViewerAction::Request(ui_components::AppRequest::CopyText(url)));
-                }
-            }
-            Hit::Part(part) => {
-                self.part = Some(part);
-                self.follow_response();
-            }
-            Hit::DocsMode(preview) => self.docs_preview = preview,
+        };
+        if self.bulk.is_some() {
+            self.focus = Some(Focus::Area(Area::Bulk));
+        } else {
+            self.ensure_new_row(Table::Params);
         }
     }
 

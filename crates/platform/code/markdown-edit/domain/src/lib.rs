@@ -107,9 +107,20 @@ impl Edit {
     }
 }
 
+/// A link asked for: where it goes, and its label when nothing's selected.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LinkTo<'a> {
+    pub label: &'a str,
+    pub target: &'a str,
+}
+
 /// A link to `target` labeled by the selection (or `label` when nothing's selected): the
 /// edit inserting it, the label chosen after (a reference to a page, an attachment).
-pub fn link_to(text: &str, selection: Range<usize>, (label, target): (&str, &str)) -> Option<Edit> {
+pub fn link_to(
+    text: &str,
+    selection: Range<usize>,
+    LinkTo { label, target }: LinkTo<'_>,
+) -> Option<Edit> {
     let selection = clamp(text, selection)?;
     Some(blocks::link(text, selection, Some((label, target))))
 }

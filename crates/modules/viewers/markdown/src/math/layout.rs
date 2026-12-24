@@ -2,6 +2,13 @@
 
 use super::*;
 
+/// The delimiters around a fenced part of a formula (`(` and `)`, `\left[` and `\right.`).
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Fences<'a> {
+    pub left: &'a str,
+    pub right: &'a str,
+}
+
 impl Typesetter<'_> {
     pub(super) fn fraction(
         &mut self,
@@ -38,7 +45,7 @@ impl Typesetter<'_> {
             });
         }
         if parens {
-            return self.fenced(out, ("(", ")"), size);
+            return self.fenced(out, Fences { left: "(", right: ")" }, size);
         }
         out
     }
@@ -94,7 +101,12 @@ impl Typesetter<'_> {
     }
 
     /// `inner` between delimiters grown to its height.
-    pub(super) fn fenced(&mut self, inner: Box_, (left, right): (&str, &str), size: f32) -> Box_ {
+    pub(super) fn fenced(
+        &mut self,
+        inner: Box_,
+        Fences { left, right }: Fences<'_>,
+        size: f32,
+    ) -> Box_ {
         let a = axis(size);
         let half = (inner.asc - a).max(inner.desc + a).max(size * 0.5) + size * 0.1;
         let mut out = Box_::default();
@@ -141,38 +153,8 @@ impl Typesetter<'_> {
                     ),
                 ]
             }
-            "[" | "]" | "⌊" | "⌋" | "⌈" | "⌉" => {
-                let (has_top, has_bottom) = match d {
-                    "⌊" | "⌋" => (false, true),
-                    "⌈" | "⌉" => (true, false),
-                    _ => (true, true),
-                };
-                let mut s = Vec::new();
-                if has_top {
-                    s.push(Seg::Move(p(near, top)));
-                    s.push(Seg::Line(p(far, top)));
-                } else {
-                    s.push(Seg::Move(p(far, top)));
-                }
-                s.push(Seg::Line(p(far, bottom)));
-                if has_bottom {
-                    s.push(Seg::Line(p(near, bottom)));
-                }
-                s
-            }
-            "{" | "}" => {
-                let m = (far + near) / 2.0;
-                let q = (bottom - top) / 4.0;
-                vec![
-                    Seg::Move(p(near, top)),
-                    Seg::Cubic(p(m, top), p(m, top), p(m, top + q * 0.5)),
-                    Seg::Line(p(m, mid - q * 0.5)),
-                    Seg::Cubic(p(m, mid), p(m, mid), p(far, mid)),
-                    Seg::Cubic(p(m, mid), p(m, mid), p(m, mid + q * 0.5)),
-                    Seg::Line(p(m, bottom - q * 0.5)),
-                    Seg::Cubic(p(m, bottom), p(m, bottom), p(near, bottom)),
-                ]
-            }
+            "[" | "]" | "⌊" | "⌋" | "⌈" | "⌉" => bracket(d, (near, far), (top, bottom)),
+            "{" | "}" => brace((near, far), (top, mid, bottom)),
             "|" => vec![Seg::Move(p(x + w / 2.0, top)), Seg::Line(p(x + w / 2.0, bottom))],
             "‖" => {
                 out.items.push(Item::Path {
@@ -232,19 +214,7 @@ impl Typesetter<'_> {
                 widths[c] = widths[c].max(b.w);
             }
         }
-        let gap = |c: usize| -> f32 {
-            match env {
-                Env::Aligned => {
-                    if c % 2 == 1 {
-                        size * 0.25
-                    } else {
-                        size * 1.0
-                    }
-                }
-                Env::Cases => size * 1.0,
-                _ => size * 0.8,
-            }
-        };
+        let gap = |c: usize| column_gap(env, c, size);
         let row_gap = size * 0.3;
         let mut out = Box_::default();
         // Rows from the top: their baselines.
@@ -265,18 +235,7 @@ impl Typesetter<'_> {
             y -= asc;
             let mut x = 0.0;
             for (c, b) in row.into_iter().enumerate() {
-                let how = match env {
-                    Env::Aligned => {
-                        if c % 2 == 0 {
-                            'r'
-                        } else {
-                            'l'
-                        }
-                    }
-                    Env::Cases => 'l',
-                    Env::Array => align.get(c).copied().unwrap_or('c'),
-                    _ => 'c',
-                };
+                let how = cell_align(env, align, c);
                 let bw = b.w;
                 let dx = match how {
                     'l' => 0.0,
@@ -292,15 +251,7 @@ impl Typesetter<'_> {
         out.w = widths.iter().sum::<f32>() + (0..cols.saturating_sub(1)).map(gap).sum::<f32>();
         out.asc = out.asc.max(total / 2.0 + axis(size));
         out.desc = out.desc.max(total / 2.0 - axis(size));
-        let (l, r) = match env {
-            Env::PMatrix => ("(", ")"),
-            Env::BMatrix => ("[", "]"),
-            Env::BraceMatrix => ("{", "}"),
-            Env::VMatrix => ("|", "|"),
-            Env::DoubleVMatrix => ("‖", "‖"),
-            Env::Cases => ("{", ""),
-            _ => ("", ""),
-        };
+        let (l, r) = fences_of(env);
         if l.is_empty() && r.is_empty() {
             return out;
         }
@@ -309,7 +260,7 @@ impl Typesetter<'_> {
             items: padded.items.into_iter().map(|i| i.moved(size * 0.1, 0.0)).collect(),
             ..padded
         };
-        self.fenced(shifted, (l, r), size)
+        self.fenced(shifted, Fences { left: l, right: r }, size)
     }
 
     pub(super) fn big_op(&mut self, text: &str, symbol: bool, (style, base): (Style, f32)) -> Box_ {
@@ -327,7 +278,7 @@ impl Typesetter<'_> {
             _ => 1.35,
         };
         let big = size * k;
-        let w = self.width(text, big, (false, false, false));
+        let w = self.width(text, big, super::Face::default());
         // Centered on the axis: the glyph's middle (about 0.3 of its size above its
         // baseline for these) on it.
         let lift = axis(size) - big * 0.3;
@@ -410,5 +361,89 @@ impl Typesetter<'_> {
         }
         b.w = w + size * 0.04;
         b
+    }
+}
+
+/// A bracket's strokes, `near` to `far` across (the floor's and the ceiling's without their
+/// other end).
+fn bracket(d: &str, (near, far): (f32, f32), (top, bottom): (f32, f32)) -> Vec<Seg> {
+    let p = Point::new;
+    let (has_top, has_bottom) = match d {
+        "⌊" | "⌋" => (false, true),
+        "⌈" | "⌉" => (true, false),
+        _ => (true, true),
+    };
+    let mut s = Vec::new();
+    if has_top {
+        s.push(Seg::Move(p(near, top)));
+        s.push(Seg::Line(p(far, top)));
+    } else {
+        s.push(Seg::Move(p(far, top)));
+    }
+    s.push(Seg::Line(p(far, bottom)));
+    if has_bottom {
+        s.push(Seg::Line(p(near, bottom)));
+    }
+    s
+}
+
+/// A brace's stroke, its point at `far` on the axis (`mid`).
+fn brace((near, far): (f32, f32), (top, mid, bottom): (f32, f32, f32)) -> Vec<Seg> {
+    let p = Point::new;
+    let m = (far + near) / 2.0;
+    let q = (bottom - top) / 4.0;
+    vec![
+        Seg::Move(p(near, top)),
+        Seg::Cubic(p(m, top), p(m, top), p(m, top + q * 0.5)),
+        Seg::Line(p(m, mid - q * 0.5)),
+        Seg::Cubic(p(m, mid), p(m, mid), p(far, mid)),
+        Seg::Cubic(p(m, mid), p(m, mid), p(m, mid + q * 0.5)),
+        Seg::Line(p(m, bottom - q * 0.5)),
+        Seg::Cubic(p(m, bottom), p(m, bottom), p(near, bottom)),
+    ]
+}
+
+/// The room after column `c` of a matrix: an aligned pair's halves close, its pairs apart.
+fn column_gap(env: Env, c: usize, size: f32) -> f32 {
+    match env {
+        Env::Aligned => {
+            if c % 2 == 1 {
+                size * 0.25
+            } else {
+                size * 1.0
+            }
+        }
+        Env::Cases => size * 1.0,
+        _ => size * 0.8,
+    }
+}
+
+/// How column `c`'s cells are aligned: an aligned pair right then left, cases left, an array
+/// as written, the others centered.
+fn cell_align(env: Env, align: &[char], c: usize) -> char {
+    match env {
+        Env::Aligned => {
+            if c.is_multiple_of(2) {
+                'r'
+            } else {
+                'l'
+            }
+        }
+        Env::Cases => 'l',
+        Env::Array => align.get(c).copied().unwrap_or('c'),
+        _ => 'c',
+    }
+}
+
+/// A matrix's fences by its kind (cases: a brace on the left only).
+fn fences_of(env: Env) -> (&'static str, &'static str) {
+    match env {
+        Env::PMatrix => ("(", ")"),
+        Env::BMatrix => ("[", "]"),
+        Env::BraceMatrix => ("{", "}"),
+        Env::VMatrix => ("|", "|"),
+        Env::DoubleVMatrix => ("‖", "‖"),
+        Env::Cases => ("{", ""),
+        _ => ("", ""),
     }
 }

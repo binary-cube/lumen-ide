@@ -6,6 +6,8 @@
 
 use std::sync::Arc;
 use ui_components::ds::Pen;
+use ui_components::ds::space;
+use ui_components::ds::type_scale;
 
 use i18n::{t, tr};
 use kernel::{Point, Rect, Rgba};
@@ -27,6 +29,10 @@ use reactive::Store;
 pub const STATUS: f32 = 38.0;
 /// The mark at a wrapped row's end (its line goes on below).
 const WRAP_END: &str = "↩";
+
+/// The body's lines wrapped: what they were laid out for (the text's place and length, the
+/// columns), and their rows.
+type Wrapped = (Option<(usize, usize, usize)>, WrappedRows);
 
 /// Each of `lines`' rows when they wrap at `columns`, estimated from its length (nothing
 /// read: a long response, or one coming in, laid out again at once); the lines shown are wrapped
@@ -75,7 +81,7 @@ pub struct ResponseView {
     wrap: bool,
     /// While wrapping: each line's first row, for the lines (their text's place and
     /// length) and the columns they were made for; one more at the end, all of them.
-    wrapped: (Option<(usize, usize, usize)>, WrappedRows),
+    wrapped: Wrapped,
 }
 
 impl std::fmt::Debug for ResponseView {
@@ -157,9 +163,9 @@ impl ResponseView {
         let Pen { layer, text, ds, .. } = pen.lend();
         let p = ds.palette;
         let px = |v: f32| ds.px(v);
-        let font = ds.ui_font(-0.5);
+        let font = ds.ui_font(type_scale::FIELD);
         let mid_base = ds::optical_baseline(row.min_y(), row.size.height, &font);
-        let mut x = row.min_x() + px(12.0);
+        let mut x = row.min_x() + px(space::MD);
         let mut word =
             |layer: &mut Layer, text: &mut TextSystem, s: &str, color: Rgba, bold: bool| {
                 let f = if bold { font.clone().with_weight(Font::SEMIBOLD) } else { font.clone() };

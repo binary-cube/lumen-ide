@@ -260,30 +260,8 @@ impl Session for PgSession {
         let asked = ProfileOptions { verbose: options.verbose || extension.is_some(), ..*options };
         let prefix = profile::options(self.version, &asked, writes);
         let sql = format!("{prefix}{}", read.body);
-        let mut io_timing = None;
-        if runs {
-            if self.in_tx {
-                self.simple(&format!("SAVEPOINT {}", profile::SAVEPOINT))?;
-            } else {
-                self.simple(if writes || read.locks { "BEGIN" } else { "BEGIN READ ONLY" })?;
-            }
-            let prepared = (|| {
-                if let Some(timeout) = options.timeout {
-                    self.simple(&format!(
-                        "SET LOCAL statement_timeout = {}",
-                        timeout.as_millis().max(1)
-                    ))?;
-                }
-                if options.buffers {
-                    io_timing = self.show("track_io_timing");
-                }
-                Ok::<(), DbError>(())
-            })();
-            if let Err(e) = prepared {
-                self.undo_profile();
-                return Err(e);
-            }
-        }
+        let io_timing =
+            if runs { self.begin_profile(writes || read.locks, options)? } else { None };
         let mut rows = Collect::default();
         let result = self.stream((&sql, None), (&mut rows, cancel, OnStop::Cancel));
         if runs {
@@ -299,25 +277,7 @@ impl Session for PgSession {
             version_num: Some(self.version),
         };
         p.depth = options.depth;
-        let caps = profile::caps(self.version);
-        let has = |f: &dyn Fn(&database::profile::ProfileNode) -> bool| p.nodes.iter().any(f);
-        p.collected = database::ProfileCaps {
-            estimated: true,
-            actual: runs,
-            node_timing: options.depth == (ProfileDepth::Actual { timing: true }),
-            buffers: options.buffers && (runs || self.version >= 130_000),
-            io_timing: has(&|n| n.io.is_some_and(|i| i.read_ms.is_some() || i.write_ms.is_some())),
-            wal: options.wal && runs && writes && caps.wal,
-            memory: has(&|n| n.memory.is_some()),
-            spill: has(&|n| n.spill.is_some()),
-            parallel: has(&|n| n.parallel.is_some()),
-            settings: options.settings && caps.settings,
-            verbose_output: options.verbose,
-            jit: p.statement.jit.is_some(),
-            triggers: runs,
-            undo_writes: runs && writes,
-            ..database::ProfileCaps::NONE
-        };
+        p.collected = self.collected(&p, options, (runs, writes));
         if runs && writes {
             p.note(ProfileNote::RolledBack);
         }
@@ -554,5 +514,69 @@ impl Session for PgSession {
                 }
             })
             .collect())
+    }
+}
+
+impl PgSession {
+    /// A profile's run begun: a savepoint inside the user's transaction, or a transaction of
+    /// its own (read-only unless it `writes`), its timeout set; whether the I/O is timed
+    /// (with buffers). Undone when it can't be prepared.
+    fn begin_profile(
+        &mut self,
+        writes: bool,
+        options: &ProfileOptions,
+    ) -> Result<Option<String>, DbError> {
+        let mut io_timing = None;
+        if self.in_tx {
+            self.simple(&format!("SAVEPOINT {}", profile::SAVEPOINT))?;
+        } else {
+            self.simple(if writes { "BEGIN" } else { "BEGIN READ ONLY" })?;
+        }
+        let prepared = (|| {
+            if let Some(timeout) = options.timeout {
+                self.simple(&format!(
+                    "SET LOCAL statement_timeout = {}",
+                    timeout.as_millis().max(1)
+                ))?;
+            }
+            if options.buffers {
+                io_timing = self.show("track_io_timing");
+            }
+            Ok::<(), DbError>(())
+        })();
+        if let Err(e) = prepared {
+            self.undo_profile();
+            return Err(e);
+        }
+        Ok(io_timing)
+    }
+
+    /// What profile `p` holds: what was asked and what the server could give (its version's
+    /// capabilities), what its steps show.
+    fn collected(
+        &self,
+        p: &Profile,
+        options: &ProfileOptions,
+        (runs, writes): (bool, bool),
+    ) -> database::ProfileCaps {
+        let caps = profile::caps(self.version);
+        let has = |f: &dyn Fn(&database::profile::ProfileNode) -> bool| p.nodes.iter().any(f);
+        database::ProfileCaps {
+            estimated: true,
+            actual: runs,
+            node_timing: options.depth == (ProfileDepth::Actual { timing: true }),
+            buffers: options.buffers && (runs || self.version >= 130_000),
+            io_timing: has(&|n| n.io.is_some_and(|i| i.read_ms.is_some() || i.write_ms.is_some())),
+            wal: options.wal && runs && writes && caps.wal,
+            memory: has(&|n| n.memory.is_some()),
+            spill: has(&|n| n.spill.is_some()),
+            parallel: has(&|n| n.parallel.is_some()),
+            settings: options.settings && caps.settings,
+            verbose_output: options.verbose,
+            jit: p.statement.jit.is_some(),
+            triggers: runs,
+            undo_writes: runs && writes,
+            ..database::ProfileCaps::NONE
+        }
     }
 }

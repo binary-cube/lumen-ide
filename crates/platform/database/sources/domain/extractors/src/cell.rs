@@ -3,7 +3,6 @@
 //! to write them).
 
 use std::borrow::Cow;
-use std::fmt::Write as _;
 
 /// A value as its source holds it.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -46,10 +45,7 @@ impl<'a> Cell<'a> {
 
 /// `bytes` in lowercase hexadecimal.
 pub fn hex(bytes: &[u8]) -> String {
-    bytes.iter().fold(String::with_capacity(bytes.len() * 2), |mut s, b| {
-        let _ = write!(s, "{b:02x}");
-        s
-    })
+    kernel::hash::hex(bytes)
 }
 
 /// What kind of values a column holds.

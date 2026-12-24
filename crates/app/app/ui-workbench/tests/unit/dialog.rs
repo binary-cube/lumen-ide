@@ -83,7 +83,7 @@ fn the_checkbox_turns_the_dialog_to_danger() {
 fn a_message_s_lines_start_new_rows() {
     // The modals' font (as the dialog's own: the design system's).
     let palette = Palette::dark();
-    let font = Ctx::new(&palette, 1.0).ui_font(0.0);
+    let font = Ctx::new(&palette, 1.0).ui_font(ui_components::ds::type_scale::BODY);
     let rows = wrap_message(
         ("Delete 2 files?\n\n• **a.php**\n• **b.php**", (&font, &font)),
         (1000.0, &mut TextSystem::new()),
@@ -98,7 +98,7 @@ fn a_message_s_lines_start_new_rows() {
 #[test]
 fn a_long_path_in_the_message_breaks_after_its_slashes() {
     let palette = Palette::dark();
-    let font = Ctx::new(&palette, 1.0).ui_font(0.0);
+    let font = Ctx::new(&palette, 1.0).ui_font(ui_components::ds::type_scale::BODY);
     let strong = font.clone().with_weight(text_layout::Font::SEMIBOLD);
     let mut text = TextSystem::new();
     let path = "src/Http/Controllers/Api/Catalog/product-images/aaa/generate.php";
@@ -120,7 +120,7 @@ fn a_long_path_in_the_message_breaks_after_its_slashes() {
 #[test]
 fn a_long_title_wraps_and_a_long_name_breaks() {
     let palette = Palette::dark();
-    let font = Ctx::new(&palette, 1.0).ui_font(1.5);
+    let font = Ctx::new(&palette, 1.0).ui_font(ui_components::ds::type_scale::HEADING_MD);
     let mut text = TextSystem::new();
     let title = "Discard the changes in Notes_about_everything_to_check_before_the_release.txt?";
     let rows = wrap_title((title, &font), (260.0, &mut text));

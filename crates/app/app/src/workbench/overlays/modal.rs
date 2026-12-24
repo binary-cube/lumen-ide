@@ -66,7 +66,7 @@ impl Workbench {
             .find(|p| p.kind(&path) == Some(ui_workbench::ViewerKind::Replace));
         let Some(provider) = provider else { return false };
         // Over the window: the editor's suggestions close.
-        self.completion.close();
+        self.completion.popup.close();
         let mut viewer = match provider.open(&path) {
             Ok(viewer) => viewer,
             Err(e) => {
@@ -78,14 +78,14 @@ impl Workbench {
         // What a view over the window may need from the app (a calm screen's widgets: the
         // resources), as a side panel is given it.
         viewer.set_data(&workbench_model::ResourceData(
-            Arc::clone(&self.task_data) as Arc<dyn workbench_model::ResourceSource>
+            Arc::clone(&self.task.data) as Arc<dyn workbench_model::ResourceSource>
         ));
         viewer.set_data(data);
-        self.code_hover.hide();
-        self.completion.close();
-        self.tooltips.hide();
-        self.context_menu.close();
-        self.modal_view = Some(ModalView {
+        self.tips.code.hide();
+        self.completion.popup.close();
+        self.tips.tooltips.hide();
+        self.menus.context.close();
+        self.over_editor.modal = Some(ModalView {
             viewer,
             frame,
             popover,
@@ -99,13 +99,13 @@ impl Workbench {
     /// Where the view is drawn: the frame's content (from the last paint), or the window.
     /// The frame's footer status under `p`, when it was cut short: all of it.
     fn modal_frame_status_tip(&self, p: Point) -> Option<(Rect, String)> {
-        let (frame, _) = self.modal_view.as_ref()?.frame.as_ref()?;
+        let (frame, _) = self.over_editor.modal.as_ref()?.frame.as_ref()?;
         frame.status_tip(p)
     }
 
     fn modal_content(&self) -> Rect {
         let window = Rect::new((0.0, 0.0), (self.size.width as f32, self.size.height as f32));
-        match self.modal_view.as_ref().map(|m| &m.frame) {
+        match self.over_editor.modal.as_ref().map(|m| &m.frame) {
             Some(Some((frame, _))) => frame.content(),
             Some(None) => window,
             None => Rect::default(),
@@ -118,10 +118,10 @@ impl Workbench {
         scene: &mut Scene,
     ) {
         let window = Rect::new((0.0, 0.0), (self.size.width as f32, self.size.height as f32));
-        let waker = self.waker.as_ref().map(|w| Arc::clone(&w.0));
+        let waker = self.from_app.waker.as_ref().map(|w| Arc::clone(&w.0));
         let scale = self.scale;
         let window_focused = self.window_focused();
-        let Some(modal) = &mut self.modal_view else { return };
+        let Some(modal) = &mut self.over_editor.modal else { return };
         let Some((frame, title)) = &mut modal.frame else {
             // Bare: the view draws itself over the window (one drawing all of it told whether
             // the window has the keyboard: unfocused, it slows down).
@@ -132,7 +132,7 @@ impl Workbench {
                 text,
                 scene,
                 palette: &self.palette,
-                icons: &self.icons,
+                icons: &self.look.icons,
                 focused,
                 waker,
             });
@@ -173,7 +173,7 @@ impl Workbench {
             closable: modal.viewer.as_modal().modal_closable(),
         };
         // A dialog to a screen reader, named by its title: what's in it is under it.
-        let (icons, palette) = (&self.icons, &self.palette);
+        let (icons, palette) = (&self.look.icons, &self.palette);
         let dialog = || {
             use ui_kit::access::{Described, Role};
             Described::new(Role::Dialog, title.as_str(), window)
@@ -205,13 +205,13 @@ impl Workbench {
         text: &mut TextSystem,
         action: ui_workbench::ViewerAction,
     ) -> MouseResult {
-        let done = self.modal_view.as_ref().is_some_and(|m| m.viewer.closed());
+        let done = self.over_editor.modal.as_ref().is_some_and(|m| m.viewer.closed());
         if done && !matches!(action, ui_workbench::ViewerAction::Close) {
-            self.modal_view = None;
+            self.over_editor.modal = None;
         }
         match action {
             ui_workbench::ViewerAction::Close => {
-                self.modal_view = None;
+                self.over_editor.modal = None;
                 MouseResult::Redraw
             }
             // A project opened ends the wizard, another window's brought to the front ends
@@ -220,7 +220,7 @@ impl Workbench {
                 ui_workbench::AppRequest::OpenProject(_)
                 | ui_workbench::AppRequest::FocusProject(_),
             ) => {
-                self.modal_view = None;
+                self.over_editor.modal = None;
                 self.viewer_action(text, request)
             }
             // A plan from a window over the editor (Replace in Files): applied, no tab closed.
@@ -240,17 +240,17 @@ impl Workbench {
     /// Takes what the view's keys produced; a view done with nothing more to ask for is
     /// closed (never left open unseen, taking every click and key).
     pub(in crate::workbench) fn take_modal_action(&mut self, text: &mut TextSystem) {
-        let action = self.modal_view.as_mut().and_then(|m| m.viewer.take_action());
+        let action = self.over_editor.modal.as_mut().and_then(|m| m.viewer.take_action());
         let Some(action) = action else {
-            if self.modal_view.as_ref().is_some_and(|m| m.viewer.closed()) {
-                self.modal_view = None;
+            if self.over_editor.modal.as_ref().is_some_and(|m| m.viewer.closed()) {
+                self.over_editor.modal = None;
             }
             return;
         };
         if let result @ (MouseResult::ViewerRequest(_) | MouseResult::OpenProject(_)) =
             self.modal_action(text, action)
         {
-            self.request = Some(result);
+            self.actions.request = Some(result);
         }
     }
 
@@ -261,7 +261,7 @@ impl Workbench {
         p: Point,
         clicks: u32,
     ) -> Option<MouseResult> {
-        let modal = self.modal_view.as_mut()?;
+        let modal = self.over_editor.modal.as_mut()?;
         // Framed: its × closes it; its header, or outside: nothing (a stray click loses
         // nothing). Bare: the view gets every click (it knows its own outside).
         if let Some((frame, _)) = &modal.frame {
@@ -269,7 +269,7 @@ impl Workbench {
                 Some(ui_workbench::ModalHit::Close) => {
                     // The view may ask first (unsaved changes): then it closes itself.
                     if modal.viewer.as_modal().modal_closable() && modal.viewer.may_close() {
-                        self.modal_view = None;
+                        self.over_editor.modal = None;
                     }
                     return Some(MouseResult::Redraw);
                 }
@@ -314,19 +314,19 @@ impl Workbench {
 
     /// A press in the view: the following moves drag (the color picker's square).
     pub(in crate::workbench) fn modal_view_dragging(&self) -> bool {
-        self.modal_view.as_ref().is_some_and(|m| m.dragging)
+        self.over_editor.modal.as_ref().is_some_and(|m| m.dragging)
     }
 
     /// The view's press followed: `None` when it holds none (a move behind a popover goes
     /// on to what's under it).
     pub(in crate::workbench) fn drag_modal_view(&mut self, p: Point) -> Option<bool> {
-        let modal = self.modal_view.as_mut().filter(|m| m.dragging)?;
+        let modal = self.over_editor.modal.as_mut().filter(|m| m.dragging)?;
         Some(modal.viewer.drag(p))
     }
 
     /// The view's press let go: `None` when it held none.
     pub(in crate::workbench) fn release_modal_view(&mut self) -> Option<bool> {
-        let modal = self.modal_view.as_mut().filter(|m| m.dragging)?;
+        let modal = self.over_editor.modal.as_mut().filter(|m| m.dragging)?;
         modal.dragging = false;
         Some(modal.viewer.release())
     }
@@ -336,7 +336,7 @@ impl Workbench {
         p: Point,
     ) -> Option<(bool, CursorIcon)> {
         let inside = self.modal_content().contains(p);
-        let modal = self.modal_view.as_mut()?;
+        let modal = self.over_editor.modal.as_mut()?;
         let framed = modal.frame.as_mut().is_some_and(|(frame, _)| frame.hover(p));
         let bare = modal.frame.is_none();
         let viewer = &mut modal.viewer;
@@ -369,26 +369,26 @@ impl Workbench {
         if !self.modal_content().contains(p) {
             return None;
         }
-        self.modal_view.as_ref()?.viewer.tooltip_at(p)
+        self.over_editor.modal.as_ref()?.viewer.tooltip_at(p)
     }
 
     pub(in crate::workbench) fn scroll_modal_view(&mut self, dx: f32, dy: f32) -> Option<bool> {
         // ⌘⌥ (Ctrl+Alt) + wheel over a view that zooms: its zoom, around its middle (a
         // pinch zooms around the fingers).
-        if self.wheel_zoom {
+        if self.editor_input.wheel_zoom {
             let middle = Point::new(f32::MIN, f32::MIN);
             if let Some(zoomed) = self.zoom_modal_view((-dy * 0.004).exp(), middle) {
                 return Some(zoomed);
             }
         }
-        Some(self.modal_view.as_mut()?.viewer.scroll(dx, dy))
+        Some(self.over_editor.modal.as_mut()?.viewer.scroll(dx, dy))
     }
 
     /// The window's view zoomed by `factor` around `at` (its middle when `at` is outside
     /// it), when it zooms: `None` otherwise (no such window, or a view without a zoom).
     pub(in crate::workbench) fn zoom_modal_view(&mut self, factor: f32, at: Point) -> Option<bool> {
         let content = self.modal_content();
-        let modal = self.modal_view.as_mut()?;
+        let modal = self.over_editor.modal.as_mut()?;
         modal.viewer.zoom_level()?;
         let at = if content.contains(at) { at } else { content.center() };
         Some(modal.viewer.zoom(factor, at))
@@ -396,14 +396,14 @@ impl Workbench {
 
     /// The window's view back to 100%, when it zooms.
     pub(in crate::workbench) fn reset_modal_zoom(&mut self) -> Option<bool> {
-        let modal = self.modal_view.as_mut()?;
+        let modal = self.over_editor.modal.as_mut()?;
         modal.viewer.zoom_level()?;
         Some(modal.viewer.reset_zoom())
     }
 
     /// The window's view has a zoom (the zoom's commands are its while it's open).
     pub fn modal_view_zooms(&self) -> bool {
-        self.modal_view.as_ref().is_some_and(|m| m.viewer.zoom_level().is_some())
+        self.over_editor.modal.as_ref().is_some_and(|m| m.viewer.zoom_level().is_some())
     }
 
     /// A key for the window's view (it has the keyboard while open).
@@ -412,11 +412,11 @@ impl Workbench {
         text: &mut TextSystem,
         key: &EditKey,
     ) -> Option<bool> {
-        self.modal_view.as_ref()?;
+        self.over_editor.modal.as_ref()?;
         // With how far it reaches (a word, the selection extended) for the view's fields.
         let used = match super::super::editing::panel_key(key) {
             Some((key, reach)) => {
-                self.modal_view.as_mut().is_some_and(|m| m.viewer.edit_key_with(key, reach))
+                self.over_editor.modal.as_mut().is_some_and(|m| m.viewer.edit_key_with(key, reach))
             }
             None => false,
         };
@@ -430,7 +430,7 @@ impl Workbench {
         text: &mut TextSystem,
         typed: &str,
     ) -> Option<bool> {
-        let viewer = &mut self.modal_view.as_mut()?.viewer;
+        let viewer = &mut self.over_editor.modal.as_mut()?.viewer;
         // A view without a field: a single character is one of its keys (a diagram's `0`,
         // `1`, `+`), as in a tab.
         let mut chars = typed.chars();
@@ -444,7 +444,7 @@ impl Workbench {
 
     /// A module's view is open over everything (its right-click menu is the only one).
     pub fn has_modal_view(&self) -> bool {
-        self.modal_view.is_some()
+        self.over_editor.modal.is_some()
     }
 
     /// The window's view's right-click menu at `p` (`None`: no such window; `Some(None)`:
@@ -454,48 +454,48 @@ impl Workbench {
         p: Point,
     ) -> Option<Option<Vec<ui_workbench::ViewMenuEntry>>> {
         let content = self.modal_content();
-        let modal = self.modal_view.as_mut()?;
+        let modal = self.over_editor.modal.as_mut()?;
         Some(if content.contains(p) { modal.viewer.context_menu(p) } else { None })
     }
 
     /// A command for the window's view (⌘A in its field).
     pub(in crate::workbench) fn modal_view_command(&mut self, id: &str) -> Option<bool> {
-        Some(self.modal_view.as_mut()?.viewer.command(id))
+        Some(self.over_editor.modal.as_mut()?.viewer.command(id))
     }
 
     /// An edit command (undo, redo, cut) for the window's field, while one has the keys and
     /// no dialog of the app is over it: `None` when there's no such field.
     pub(in crate::workbench) fn modal_view_field_command(&mut self, id: &str) -> Option<bool> {
-        if self.dialogs.dialog.is_open() || !self.modal_view_has_input() {
+        if self.over_editor.dialogs.dialog.is_open() || !self.modal_view_has_input() {
             return None;
         }
-        let modal = self.modal_view.as_mut()?;
+        let modal = self.over_editor.modal.as_mut()?;
         Some(modal.viewer.command(id))
     }
 
     /// The window has a text field (it takes the clipboard commands).
     pub fn modal_view_has_input(&self) -> bool {
-        self.modal_view.as_ref().is_some_and(|m| m.viewer.wants_text())
+        self.over_editor.modal.as_ref().is_some_and(|m| m.viewer.wants_text())
     }
 
     /// Its background work. `true`: a redraw.
     pub(in crate::workbench) fn poll_modal_view(&mut self) -> bool {
-        let Some(modal) = self.modal_view.as_mut() else { return false };
+        let Some(modal) = self.over_editor.modal.as_mut() else { return false };
         let changed = modal.viewer.poll();
         // What the view asks for when its work ends (a project downloaded: open it).
         match modal.viewer.take_action() {
-            Some(ui_workbench::ViewerAction::Close) => self.modal_view = None,
+            Some(ui_workbench::ViewerAction::Close) => self.over_editor.modal = None,
             Some(ui_workbench::ViewerAction::Request(request)) => {
                 if matches!(request, ui_workbench::AppRequest::OpenProject(_)) {
-                    self.modal_view = None;
+                    self.over_editor.modal = None;
                 }
-                self.request = Some(MouseResult::ViewerRequest(request));
+                self.actions.request = Some(MouseResult::ViewerRequest(request));
             }
             Some(other) => {
                 tracing::debug!(?other, "a modal view's action after its work is ignored")
             }
             // Done with nothing to ask for: closed.
-            None if modal.viewer.closed() => self.modal_view = None,
+            None if modal.viewer.closed() => self.over_editor.modal = None,
             None => {}
         }
         changed
@@ -504,11 +504,14 @@ impl Workbench {
     /// A bare view drawing the whole window is open: nothing behind it is drawn.
     /// A popover's view takes the wheel now (the mouse over its list).
     pub(in crate::workbench) fn modal_view_takes_scroll(&self) -> bool {
-        self.modal_view.as_ref().is_some_and(|m| m.viewer.takes_scroll())
+        self.over_editor.modal.as_ref().is_some_and(|m| m.viewer.takes_scroll())
     }
 
     pub(in crate::workbench) fn modal_view_covers(&self) -> bool {
-        self.modal_view.as_ref().is_some_and(|m| m.frame.is_none() && m.viewer.covers_window())
+        self.over_editor
+            .modal
+            .as_ref()
+            .is_some_and(|m| m.frame.is_none() && m.viewer.covers_window())
     }
 }
 

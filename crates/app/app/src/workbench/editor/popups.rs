@@ -14,9 +14,7 @@ impl OverlaySlot for CodeHoverSlot {
     /// The card shows when the mouse rests; one waited for from a language server: at its
     /// grace's end instead (`served_deadline` has it).
     fn rest_deadline(&self, wb: &Workbench) -> Option<std::time::Instant> {
-        wb.code_hover
-            .deadline()
-            .filter(|at| *at > kernel::time::now() || !wb.served_hover_waiting())
+        wb.tips.code.deadline().filter(|at| *at > kernel::time::now() || !wb.served_hover_waiting())
     }
 
     fn kind(&self, _wb: &Workbench) -> OverlayKind {
@@ -24,7 +22,7 @@ impl OverlaySlot for CodeHoverSlot {
     }
 
     fn is_open(&self, wb: &Workbench) -> bool {
-        wb.code_hover.is_shown()
+        wb.tips.code.is_shown()
     }
 
     fn covers_home(&self, _wb: &Workbench) -> bool {
@@ -36,48 +34,48 @@ impl OverlaySlot for CodeHoverSlot {
     }
 
     fn holds(&self, wb: &Workbench, p: Point) -> bool {
-        wb.code_hover.contains(p)
+        wb.tips.code.contains(p)
     }
 
     fn area(&self, wb: &Workbench) -> Option<kernel::Rect> {
-        wb.code_hover.bounds()
+        wb.tips.code.bounds()
     }
 
     /// On its scrollbar: the content follows the thumb (a drag goes on); elsewhere on it
     /// the click stays there (the editor below doesn't move).
     fn click(&self, wb: &mut Workbench, _: &mut TextSystem, (p, _): (Point, u32)) -> MouseResult {
-        if wb.code_hover.scrollbar_press(p) {
+        if wb.tips.code.scrollbar_press(p) {
             return MouseResult::StartDrag;
         }
         MouseResult::None
     }
 
     fn press_elsewhere(&self, wb: &mut Workbench) {
-        wb.code_hover.hide();
+        wb.tips.code.hide();
     }
 
     fn scroll_elsewhere(&self, wb: &mut Workbench) {
-        wb.code_hover.hide();
+        wb.tips.code.hide();
     }
 
     fn hover(&self, wb: &mut Workbench, p: Point) -> (bool, CursorIcon) {
-        (wb.code_hover.scrollbar_hover(p), CursorIcon::Default)
+        (wb.tips.code.scrollbar_hover(p), CursorIcon::Default)
     }
 
     fn scroll(&self, wb: &mut Workbench, _: f32, dy: f32) -> Option<bool> {
-        Some(wb.code_hover.scroll_by(dy))
+        Some(wb.tips.code.scroll_by(dy))
     }
 
     fn held(&self, wb: &mut Workbench) -> bool {
-        wb.code_hover.scrollbar_held()
+        wb.tips.code.scrollbar_held()
     }
 
     fn drag(&self, wb: &mut Workbench, _: &mut TextSystem, p: Point) -> Option<bool> {
-        wb.code_hover.scrollbar_held().then(|| wb.code_hover.scrollbar_drag(p))
+        wb.tips.code.scrollbar_held().then(|| wb.tips.code.scrollbar_drag(p))
     }
 
     fn release(&self, wb: &mut Workbench, _: &mut TextSystem) -> Option<bool> {
-        wb.code_hover.scrollbar_release().then_some(true)
+        wb.tips.code.scrollbar_release().then_some(true)
     }
 
     /// Drawn by the editor, at its place.
@@ -92,7 +90,7 @@ impl OverlaySlot for CompletionSlot {
     }
 
     fn is_open(&self, wb: &Workbench) -> bool {
-        wb.completion.is_open()
+        wb.completion.popup.is_open()
     }
 
     fn covers_home(&self, _wb: &Workbench) -> bool {
@@ -104,11 +102,11 @@ impl OverlaySlot for CompletionSlot {
     }
 
     fn holds(&self, wb: &Workbench, p: Point) -> bool {
-        wb.completion.contains(p)
+        wb.completion.popup.contains(p)
     }
 
     fn area(&self, wb: &Workbench) -> Option<kernel::Rect> {
-        wb.completion.bounds()
+        wb.completion.popup.bounds()
     }
 
     /// On its scrollbar: the list follows the thumb (a drag goes on); on a row: that one is
@@ -119,36 +117,36 @@ impl OverlaySlot for CompletionSlot {
         text: &mut TextSystem,
         (p, _): (Point, u32),
     ) -> MouseResult {
-        if wb.completion.scrollbar_press(p) {
+        if wb.completion.popup.scrollbar_press(p) {
             return MouseResult::StartDrag;
         }
-        wb.completion.click(p);
+        wb.completion.popup.click(p);
         if wb.accept_completion(text) { MouseResult::Redraw } else { MouseResult::None }
     }
 
     fn press_elsewhere(&self, wb: &mut Workbench) {
-        wb.completion.close();
+        wb.completion.popup.close();
     }
 
     /// Its scrollbar shows when the pointer reaches its lane, and narrows when it leaves.
     fn hover(&self, wb: &mut Workbench, p: Point) -> (bool, CursorIcon) {
-        (wb.completion.hover(p), CursorIcon::Default)
+        (wb.completion.popup.hover(p), CursorIcon::Default)
     }
 
     fn scroll(&self, wb: &mut Workbench, _: f32, dy: f32) -> Option<bool> {
-        Some(wb.completion.scroll_by(dy))
+        Some(wb.completion.popup.scroll_by(dy))
     }
 
     fn held(&self, wb: &mut Workbench) -> bool {
-        wb.completion.scrollbar_held()
+        wb.completion.popup.scrollbar_held()
     }
 
     fn drag(&self, wb: &mut Workbench, _: &mut TextSystem, p: Point) -> Option<bool> {
-        wb.completion.scrollbar_held().then(|| wb.completion.scrollbar_drag(p))
+        wb.completion.popup.scrollbar_held().then(|| wb.completion.popup.scrollbar_drag(p))
     }
 
     fn release(&self, wb: &mut Workbench, _: &mut TextSystem) -> Option<bool> {
-        wb.completion.scrollbar_release().then_some(true)
+        wb.completion.popup.scrollbar_release().then_some(true)
     }
 
     /// Drawn by the editor, at its place.
@@ -165,7 +163,7 @@ impl OverlaySlot for ParamHintSlot {
     }
 
     fn is_open(&self, wb: &Workbench) -> bool {
-        wb.param_hint.is_open()
+        wb.cards.param_hint.is_open()
     }
 
     fn covers_home(&self, _wb: &Workbench) -> bool {
@@ -177,7 +175,7 @@ impl OverlaySlot for ParamHintSlot {
     }
 
     fn press_elsewhere(&self, wb: &mut Workbench) {
-        wb.param_hint.hide();
+        wb.cards.param_hint.hide();
     }
 
     /// Drawn by the editor, at its place.

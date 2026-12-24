@@ -86,6 +86,75 @@ pub struct IcicleLabels {
     pub approx: String,
 }
 
+/// Rows of siblings laid out one after another: the bars found, and the nodes still to follow
+/// down (a node, its left, its width, its depth).
+struct Placing<'a> {
+    nodes: &'a [IcicleNode],
+    /// Narrower than this (pixels), a bar joins its narrow neighbours.
+    min: f32,
+    out: Vec<IcicleCell>,
+    stack: Vec<(usize, f32, f32, usize)>,
+}
+
+impl Placing<'_> {
+    /// A row of siblings placed from `x0` with `k` pixels per unit, at `depth` (`approx`:
+    /// scaled into their parent).
+    fn place(&mut self, row: &[usize], (x0, k): (f32, f64), (depth, approx): (usize, bool)) {
+        let mut x = x0;
+        let mut narrow: Vec<usize> = Vec::new();
+        let mut narrow_x = x;
+        for &i in row {
+            let w = (self.nodes[i].value.max(0.0) * k) as f32;
+            if w < self.min {
+                if narrow.is_empty() {
+                    narrow_x = x;
+                }
+                narrow.push(i);
+                x += w;
+                continue;
+            }
+            self.join(&mut narrow, (narrow_x, x), (depth, approx));
+            self.out.push(IcicleCell {
+                node: Some(i),
+                merged: Vec::new(),
+                depth,
+                x,
+                w,
+                value: self.nodes[i].value,
+                approx,
+            });
+            self.stack.push((i, x, w, depth));
+            x += w;
+        }
+        self.join(&mut narrow, (narrow_x, x), (depth, approx));
+    }
+
+    /// The narrow ones next to one another from `from` to `to`, as one bar (one alone: its
+    /// own), not followed down.
+    fn join(
+        &mut self,
+        narrow: &mut Vec<usize>,
+        (from, to): (f32, f32),
+        (depth, approx): (usize, bool),
+    ) {
+        if narrow.is_empty() {
+            return;
+        }
+        let value = narrow.iter().map(|&i| self.nodes[i].value.max(0.0)).sum();
+        let one = narrow.len() == 1;
+        self.out.push(IcicleCell {
+            node: one.then(|| narrow[0]),
+            merged: if one { Vec::new() } else { std::mem::take(narrow) },
+            depth,
+            x: from,
+            w: to - from,
+            value,
+            approx,
+        });
+        narrow.clear();
+    }
+}
+
 /// The bars of `nodes` in `width` pixels: from `focus` (the whole width) or every root (by
 /// their values), each node's children under it from its left, as wide as their values —
 /// scaled into it when they're worth more (`approx`) —, the narrow ones (under `min`) next
@@ -95,71 +164,17 @@ pub fn layout(
     focus: Option<usize>,
     (width, min): (f32, f32),
 ) -> Vec<IcicleCell> {
-    let mut out = Vec::new();
     let tops: Vec<usize> = match focus {
         Some(f) if f < nodes.len() => vec![f],
         _ => roots.iter().copied().filter(|&r| r < nodes.len()).collect(),
     };
     let total: f64 = tops.iter().map(|&r| nodes[r].value.max(0.0)).sum();
     if total <= 0.0 || width <= 0.0 {
-        return out;
+        return Vec::new();
     }
-    let mut stack: Vec<(usize, f32, f32, usize)> = Vec::new();
-    // A row of siblings placed from `x0` with `k` pixels per unit.
-    let place = |row: &[usize],
-                 x0: f32,
-                 k: f64,
-                 depth: usize,
-                 approx: bool,
-                 out: &mut Vec<IcicleCell>,
-                 stack: &mut Vec<(usize, f32, f32, usize)>| {
-        let mut x = x0;
-        let mut narrow: Vec<usize> = Vec::new();
-        let mut narrow_x = x;
-        let flush = |narrow: &mut Vec<usize>, narrow_x: f32, x: f32, out: &mut Vec<IcicleCell>| {
-            if narrow.is_empty() {
-                return;
-            }
-            let value = narrow.iter().map(|&i| nodes[i].value.max(0.0)).sum();
-            let one = narrow.len() == 1;
-            out.push(IcicleCell {
-                node: one.then(|| narrow[0]),
-                merged: if one { Vec::new() } else { std::mem::take(narrow) },
-                depth,
-                x: narrow_x,
-                w: x - narrow_x,
-                value,
-                approx,
-            });
-            narrow.clear();
-        };
-        for &i in row {
-            let w = (nodes[i].value.max(0.0) * k) as f32;
-            if w < min {
-                if narrow.is_empty() {
-                    narrow_x = x;
-                }
-                narrow.push(i);
-                x += w;
-                continue;
-            }
-            flush(&mut narrow, narrow_x, x, out);
-            out.push(IcicleCell {
-                node: Some(i),
-                merged: Vec::new(),
-                depth,
-                x,
-                w,
-                value: nodes[i].value,
-                approx,
-            });
-            stack.push((i, x, w, depth));
-            x += w;
-        }
-        flush(&mut narrow, narrow_x, x, out);
-    };
-    place(&tops, 0.0, f64::from(width) / total, 0, false, &mut out, &mut stack);
-    while let Some((i, x, w, depth)) = stack.pop() {
+    let mut placing = Placing { nodes, min, out: Vec::new(), stack: Vec::new() };
+    placing.place(&tops, (0.0, f64::from(width) / total), (0, false));
+    while let Some((i, x, w, depth)) = placing.stack.pop() {
         let kids = &children[i];
         if kids.is_empty() {
             continue;
@@ -172,8 +187,9 @@ pub fn layout(
         if basis <= 0.0 {
             continue;
         }
-        place(kids, x, f64::from(w) / basis, depth + 1, approx, &mut out, &mut stack);
+        placing.place(kids, (x, f64::from(w) / basis), (depth + 1, approx));
     }
+    let mut out = placing.out;
     out.sort_by(|a, b| a.depth.cmp(&b.depth).then(a.x.total_cmp(&b.x)));
     out
 }

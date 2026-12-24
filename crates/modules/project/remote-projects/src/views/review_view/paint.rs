@@ -2,6 +2,8 @@
 
 use super::*;
 use ui_components::ds::ScenePen;
+use ui_components::ds::space;
+use ui_components::ds::type_scale;
 
 impl TransferReview {
     /// Draws the view (its [`Viewer::paint`]).
@@ -22,34 +24,11 @@ impl TransferReview {
         let Some(data) = self.review.model().data.get().clone() else { return };
         let width = px(860.0).min(b.size.width - px(48.0));
         let x0 = (b.min_x() + (b.size.width - width) / 2.0).round();
-        let mut y = b.min_y() + px(24.0);
+        let mut y = b.min_y() + px(space::XL);
 
         // The header: which way, what (the project, a folder, a file), what was found.
-        let (icon, key) = match data.direction {
-            Direction::Pull => ("download", "remote.review_pull"),
-            Direction::Push => ("upload", "remote.review_push"),
-            Direction::Sync => ("refresh", "remote.review_sync"),
-        };
-        let title_font = ds.ui_font(3.0).with_weight(Font::SEMIBOLD);
-        if let Some(id) = ctx.icons.id(icon) {
-            let s = px(20.0);
-            ui_kit::draw_icon(
-                (layer, ctx.icons),
-                (id, Rect::new((x0, y + px(4.0)), (s, s)), p.accent),
-            );
-        }
-        let what = if data.scope.is_empty() { t("remote.review_project") } else { data.scope };
-        let title = ctx.text.shape_line(&format!("{} · {what}", t(key)), &title_font);
-        draw_text(layer, (&title, (x0 + px(30.0), y + title_font.size + px(2.0)), p.text));
-        y += px(40.0);
-        let small = ds.ui_font(-1.0);
-        let line = match &self.phase() {
-            Phase::Review | Phase::Applying | Phase::Done { .. } => self.summary(),
-            _ => String::new(),
-        };
-        let shaped = ctx.text.shape_line(&line, &small);
-        draw_text(layer, (&shaped, (x0, ds::optical_baseline(y, px(18.0), &small)), p.text_muted));
-        y += px(30.0);
+        let head_pen = &mut Pen { layer, text: ctx.text, icons: ctx.icons, ds: &ds };
+        y = self.paint_review_head(head_pen, (data.direction, data.scope), (x0, y));
         // Above the list: everything, and every removal, checked at once.
         let listed = matches!(self.phase(), Phase::Review | Phase::Applying | Phase::Done { .. });
         if listed && self.checked_of(Reach::Every).1 > 0 {
@@ -65,7 +44,7 @@ impl TransferReview {
                 let label = t("remote.review_comparing");
                 ds::loader(
                     &mut Pen { layer, text: ctx.text, icons: ctx.icons, ds: &ds },
-                    (x0, y + px(16.0)),
+                    (x0, y + px(space::LG)),
                     &ds::Loader::with_text(&label),
                 );
             }
@@ -95,5 +74,46 @@ impl TransferReview {
             Column { x0, width },
             foot,
         );
+    }
+
+    /// The header from `y`: which way (its icon), what (the project, a folder, a file), what
+    /// was found. Where the list's top starts.
+    fn paint_review_head(
+        &self,
+        pen: &mut Pen<'_, '_>,
+        (direction, scope): (Direction, String),
+        (x0, mut y): (f32, f32),
+    ) -> f32 {
+        let ds = pen.ds;
+        let (p, px) = (ds.palette, |v: f32| ds.px(v));
+        let (icon, key) = match direction {
+            Direction::Pull => ("download", "remote.review_pull"),
+            Direction::Push => ("upload", "remote.review_push"),
+            Direction::Sync => ("refresh", "remote.review_sync"),
+        };
+        let title_font = ds.ui_font(type_scale::HEADING_XL).with_weight(Font::SEMIBOLD);
+        if let Some(id) = pen.icons.id(icon) {
+            let s = px(20.0);
+            ui_kit::draw_icon(
+                (&mut *pen.layer, pen.icons),
+                (id, Rect::new((x0, y + px(space::XS)), (s, s)), p.accent),
+            );
+        }
+        let what = if scope.is_empty() { t("remote.review_project") } else { scope };
+        let title = pen.text.shape_line(&format!("{} · {what}", t(key)), &title_font);
+        draw_text(pen.layer, (&title, (x0 + px(30.0), y + title_font.size + px(2.0)), p.text));
+        y += px(40.0);
+        let small = ds.ui_font(type_scale::SECONDARY);
+        let line = match &self.phase() {
+            Phase::Review | Phase::Applying | Phase::Done { .. } => self.summary(),
+            _ => String::new(),
+        };
+        let shaped = pen.text.shape_line(&line, &small);
+        draw_text(
+            pen.layer,
+            (&shaped, (x0, ds::optical_baseline(y, px(18.0), &small)), p.text_muted),
+        );
+        y += px(30.0);
+        y
     }
 }

@@ -20,7 +20,7 @@ fn opened(name: &str) -> (Workbench, PathBuf, TextSystem) {
 }
 
 fn paint(wb: &mut Workbench, text: &mut TextSystem) {
-    if let Some(drawer) = &mut wb.menu_drawer {
+    if let Some(drawer) = &mut wb.menus.drawer {
         drawer.settle();
     }
     wb.paint(text, &mut render_api::Scene::default());
@@ -39,7 +39,7 @@ fn click(wb: &mut Workbench, text: &mut TextSystem, p: Point) -> MouseResult {
 #[test]
 fn nothing_is_made_until_it_opens_and_it_is_gone_after_it_closes() {
     let (mut wb, dir, mut text) = opened("lifetime");
-    assert!(wb.menu_drawer.is_none(), "nothing before it first opens");
+    assert!(wb.menus.drawer.is_none(), "nothing before it first opens");
     let button = wb.chrome.top_bar.menu_button().expect("the bar has the menu button");
     // The button opens it: the native menus, a modal over the window.
     assert_eq!(click(&mut wb, &mut text, center(button)), MouseResult::Redraw);
@@ -47,7 +47,7 @@ fn nothing_is_made_until_it_opens_and_it_is_gone_after_it_closes() {
     assert_eq!(wb.active_overlay(), Some(Overlay::MenuDrawer));
     assert!(wb.modal_open(), "nothing behind it gets commands");
     let titles: Vec<String> =
-        wb.menu_drawer.as_ref().unwrap().nav().menus().iter().map(|m| m.title.clone()).collect();
+        wb.menus.drawer.as_ref().unwrap().nav().menus().iter().map(|m| m.title.clone()).collect();
     let native: Vec<String> = crate::commands::menus().into_iter().map(|m| m.title).collect();
     assert_eq!(titles, native);
     paint(&mut wb, &mut text);
@@ -55,7 +55,7 @@ fn nothing_is_made_until_it_opens_and_it_is_gone_after_it_closes() {
     click(&mut wb, &mut text, center(button));
     assert!(!wb.menu_drawer_open());
     paint(&mut wb, &mut text);
-    assert!(wb.menu_drawer.is_none(), "gone once closed");
+    assert!(wb.menus.drawer.is_none(), "gone once closed");
     assert!(!wb.animating(), "no frames asked for after");
     kernel::scratch::remove_all(&dir);
 }
@@ -83,7 +83,7 @@ fn the_keyboard_runs_a_command_the_way_the_native_menu_does() {
     let label = crate::commands::label(crate::commands::SAVE_AS);
     wb.type_text(&mut text, label.trim_end_matches('…'));
     paint(&mut wb, &mut text);
-    assert!(wb.menu_drawer.as_ref().unwrap().has_query());
+    assert!(wb.menus.drawer.as_ref().unwrap().has_query());
     assert_eq!(wb.tabs[wb.active].doc.buffer().to_string(), before);
     wb.edit_key(&mut text, EditKey::Enter { shift: false });
     assert!(!wb.menu_drawer_open(), "running a command closes it");
@@ -95,7 +95,7 @@ fn the_keyboard_runs_a_command_the_way_the_native_menu_does() {
     assert!(wb.toggle_menu_drawer());
     wb.type_text(&mut text, "x");
     wb.edit_key(&mut text, EditKey::Escape);
-    assert!(wb.menu_drawer_open() && !wb.menu_drawer.as_ref().unwrap().has_query());
+    assert!(wb.menu_drawer_open() && !wb.menus.drawer.as_ref().unwrap().has_query());
     wb.edit_key(&mut text, EditKey::Escape);
     assert!(!wb.menu_drawer_open());
     kernel::scratch::remove_all(&dir);
@@ -114,15 +114,15 @@ fn a_click_outside_closes_it_and_an_item_clicked_runs() {
     // A category clicked shows its submenu; its item clicked runs.
     wb.toggle_menu_drawer();
     paint(&mut wb, &mut text);
-    let drawer = wb.menu_drawer.as_ref().unwrap();
+    let drawer = wb.menus.drawer.as_ref().unwrap();
     let file = drawer.nav().menus().iter().position(|m| m.title == i18n::t("menu.file")).unwrap();
-    wb.menu_drawer.as_mut().unwrap().key(ui_workbench::NavKey::Down);
+    wb.menus.drawer.as_mut().unwrap().key(ui_workbench::NavKey::Down);
     for _ in 0..file {
-        wb.menu_drawer.as_mut().unwrap().key(ui_workbench::NavKey::Down);
+        wb.menus.drawer.as_mut().unwrap().key(ui_workbench::NavKey::Down);
     }
     paint(&mut wb, &mut text);
-    assert_eq!(wb.menu_drawer.as_ref().unwrap().nav().open_menu(), Some(file));
-    let row = wb.menu_drawer.as_ref().unwrap().item_rect(0).expect("File's first row drawn");
+    assert_eq!(wb.menus.drawer.as_ref().unwrap().nav().open_menu(), Some(file));
+    let row = wb.menus.drawer.as_ref().unwrap().item_rect(0).expect("File's first row drawn");
     let at = center(row);
     let result = click(&mut wb, &mut text, at);
     assert_eq!(result, MouseResult::MenuCommand(crate::commands::NEW_FILE.0.to_owned()));
@@ -138,7 +138,7 @@ fn the_tool_windows_open_as_a_third_panel_and_run_like_the_menu() {
     let (mut wb, dir, mut text) = opened("third");
     assert!(wb.toggle_menu_drawer());
     paint(&mut wb, &mut text);
-    let drawer = wb.menu_drawer.as_mut().unwrap();
+    let drawer = wb.menus.drawer.as_mut().unwrap();
     let view = drawer.nav().menus().iter().position(|m| m.title == i18n::t("menu.view")).unwrap();
     for _ in 0..=view {
         drawer.key(NavKey::Down);
@@ -159,14 +159,14 @@ fn the_tool_windows_open_as_a_third_panel_and_run_like_the_menu() {
     assert!(ids.contains(&"view.toggle_project".to_owned()), "{ids:?}");
     assert!(ids.contains(&"tool-window:git".to_owned()), "{ids:?}");
     paint(&mut wb, &mut text);
-    let drawer = wb.menu_drawer.as_ref().unwrap();
+    let drawer = wb.menus.drawer.as_ref().unwrap();
     let git = rows_index(drawer, "tool-window:git");
     let row = drawer.sub_item_rect(git).expect("drawn");
     // Not a repository: Git's row is there, greyed out, and runs nothing.
     assert_eq!(click(&mut wb, &mut text, center(row)), MouseResult::Redraw);
     assert!(wb.menu_drawer_open());
     paint(&mut wb, &mut text);
-    let drawer = wb.menu_drawer.as_ref().unwrap();
+    let drawer = wb.menus.drawer.as_ref().unwrap();
     let terminal = rows_index(drawer, "view.toggle_terminal");
     let row = drawer.sub_item_rect(terminal).expect("drawn");
     let result = click(&mut wb, &mut text, center(row));

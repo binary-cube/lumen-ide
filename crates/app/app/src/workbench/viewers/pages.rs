@@ -58,11 +58,15 @@ impl Workbench {
         // corner) over a page's lower half makes it shorter, ending above it — hidden, it
         // would stay hidden as long as it's pinned — and any other window over a page hides
         // it while it's open (a page is the system's view, always over what the app draws).
-        let held: Vec<kernel::Rect> = if self.page_holes_ok {
-            [self.status_popover.bounds(), self.resource_pills.bounds(), self.toasts.bounds()]
-                .into_iter()
-                .flatten()
-                .collect()
+        let held: Vec<kernel::Rect> = if self.pages.holes_ok {
+            [
+                self.status_area.popover.bounds(),
+                self.resources.pills.bounds(),
+                self.toasts.stack.bounds(),
+            ]
+            .into_iter()
+            .flatten()
+            .collect()
         } else {
             Vec::new()
         };
@@ -99,11 +103,12 @@ impl Workbench {
     /// The windows that stay over the pages where they can't have holes (the bar's, pinned;
     /// the resources' pills): a page ends above them.
     pub(super) fn pinned_over_pages(&self) -> [Option<kernel::Rect>; 2] {
-        if self.page_holes_ok {
+        if self.pages.holes_ok {
             return [None, None];
         }
-        let popover = self.status_popover.bounds().filter(|_| self.status_popover.pinned());
-        let pills = self.resource_pills.bounds().filter(|_| self.resource_pills.is_open());
+        let popover =
+            self.status_area.popover.bounds().filter(|_| self.status_area.popover.pinned());
+        let pills = self.resources.pills.bounds().filter(|_| self.resources.pills.is_open());
         [popover, pills]
     }
 
@@ -171,15 +176,16 @@ impl Workbench {
 
     /// What floats over the pages, walked.
     pub(super) fn floating_shapes(&self) -> impl Iterator<Item = (kernel::Rect, f32)> + '_ {
-        let toasts = self.toasts.bounds().map(|r| (r, ui_workbench::ds::radius::LG * self.scale));
-        let shapes = self.status_popover.shapes().iter().chain(self.resource_pills.shapes());
-        shapes.copied().chain(toasts).chain(self.tooltips.areas().iter().copied())
+        let toasts =
+            self.toasts.stack.bounds().map(|r| (r, ui_workbench::ds::radius::LG * self.scale));
+        let shapes = self.status_area.popover.shapes().iter().chain(self.resources.pills.shapes());
+        shapes.copied().chain(toasts).chain(self.tips.tooltips.areas().iter().copied())
     }
 
     /// What floats over the pages, cut out of the system's (shows through them); nothing
     /// where they can't have holes.
     pub fn page_holes(&self) -> Vec<(kernel::Rect, f32)> {
-        if !self.page_holes_ok {
+        if !self.pages.holes_ok {
             return Vec::new();
         }
         self.floating_over_pages()
@@ -187,7 +193,7 @@ impl Workbench {
 
     /// Whether the pages can have holes ([`Self::page_holes`]): the window says.
     pub fn set_page_holes(&mut self, ok: bool) {
-        self.page_holes_ok = ok;
+        self.pages.holes_ok = ok;
     }
 
     /// The pictures drawn in place of the pages a window is open over (page id, picture),
@@ -198,48 +204,28 @@ impl Workbench {
         pictures: &[(u128, render_api::ImageData)],
         popups: &[PagePopup],
     ) {
-        self.page_pictures.clear();
-        self.page_pictures.extend(pictures.iter().cloned());
-        self.page_popups.clear();
-        self.page_popups.extend(popups.iter().cloned());
+        self.pages.pictures.clear();
+        self.pages.pictures.extend(pictures.iter().cloned());
+        self.pages.popups.clear();
+        self.pages.popups.extend(popups.iter().cloned());
     }
 
     /// The accessibility trees of the pages the app draws, put under each page as it
     /// paints (while a screen reader runs).
     pub fn set_page_access(&mut self, trees: Vec<(u128, platform_api::PageAccess)>) {
-        self.page_access = trees;
+        self.pages.access = trees;
     }
 
     /// The pages' trees let go (the screen reader stopped): nothing done when none is held
     /// (asked at every whole frame without one).
     pub fn clear_page_access(&mut self) {
-        if !self.page_access.is_empty() {
-            self.page_access = Vec::new();
-        }
+        self.pages.clear_access();
     }
 
     /// Page `id`'s accessibility tree put where it paints (`area`): a group for the page,
     /// its nodes under it as the page nests them.
     pub(super) fn describe_page(&self, id: u128, area: kernel::Rect) {
-        use ui_kit::access::{self, Described, Role};
-        let Some((_, tree)) = self.page_access.iter().find(|(page, _)| *page == id) else {
-            return;
-        };
-        let Some(_page) = access::open(|| Described::new(Role::Group, "", area)) else { return };
-        let nodes = tree.nodes.iter().map(|node| {
-            let bounds = node.bounds.offset(area.origin);
-            let mut described = Described::new(node.role, node.name.clone(), bounds)
-                .state(node.state)
-                .key(node.id as u64);
-            if let Some(value) = &node.value {
-                described = described.value(value.clone());
-            }
-            if let Some(level) = node.level {
-                described = described.level(level.saturating_sub(1));
-            }
-            (node.id, node.parent, described)
-        });
-        access::nested(nodes);
+        self.pages.describe(id, area);
     }
 
     /// The pictures of the pages a window is open over, where those pages stand — only of
@@ -247,7 +233,7 @@ impl Workbench {
     /// changed: a page whose tab was just left isn't drawn over the new one). The views'
     /// pages walked, nothing gathered (their sights are made once a frame, for the sync).
     pub(in crate::workbench) fn paint_page_pictures(&self, scene: &mut Scene) {
-        if self.page_pictures.is_empty() && self.page_popups.is_empty() {
+        if self.pages.pictures.is_empty() && self.pages.popups.is_empty() {
             return;
         }
         let pinned = self.pinned_over_pages();
@@ -259,7 +245,7 @@ impl Workbench {
             if ui_kit::access::recording() {
                 self.describe_page(page.id, page.area);
             }
-            if let Some((_, picture)) = self.page_pictures.iter().find(|(id, _)| *id == page.id)
+            if let Some((_, picture)) = self.pages.pictures.iter().find(|(id, _)| *id == page.id)
                 // A live one (a page the app draws) has its frames' size, the page's.
                 && (picture.is_live() || fits(picture, page.area))
             {
@@ -269,7 +255,7 @@ impl Workbench {
             }
             // Its popup over it, where the page puts it: past its edges too (a list opened
             // near the bottom of a short view goes below it), within the window.
-            for popup in self.page_popups.iter().filter(|popup| popup.page == page.id) {
+            for popup in self.pages.popups.iter().filter(|popup| popup.page == page.id) {
                 scene.push_layer(None).image(&popup.image, popup.at.offset(page.area.origin));
             }
         }

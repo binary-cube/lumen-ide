@@ -321,17 +321,44 @@ fn ran(
     )
 }
 
-/// A request to the open session.
+/// A request to the open session: the console's (statements, cursors, plans, its
+/// transaction, the catalog) or the browsing's (the tree, the tables, their rows, changes).
 fn requested(
     (session, name, raw): (&mut dyn Session, &str, Option<&RawValue>),
     (context, output): (&Context<'_>, &mut dyn Write),
 ) -> Result<serde_json::Value, ErrorObject> {
-    let (cancel, protocol) = (context.cancel, context.protocol);
-    macro_rules! answered {
-        ($value:expr $(,)?) => {
-            result($value, protocol)
-        };
+    if CONSOLE_METHODS.contains(&name) {
+        console_requested((session, name, raw), (context, output))
+    } else {
+        browse_requested((session, name, raw), context)
     }
+}
+
+/// The console's methods (answered by [`console_requested`]).
+const CONSOLE_METHODS: &[&str] = &[
+    method::RUN,
+    method::FETCH,
+    method::CLOSE_CURSOR,
+    method::EXPLAIN,
+    method::PROFILE,
+    method::TABLE_STATS,
+    method::BEGIN,
+    method::COMMIT,
+    method::ROLLBACK,
+    method::SET_SCHEMA,
+    method::CURRENT,
+    method::DATABASES,
+    method::CATALOG_COLUMNS,
+    method::ROUTINES,
+];
+
+/// A console's request: a statement run, a cursor fetched or closed, a plan, a profile,
+/// tables' statistics, its transaction, its schema, the catalog.
+fn console_requested(
+    (session, name, raw): (&mut dyn Session, &str, Option<&RawValue>),
+    (context, output): (&Context<'_>, &mut dyn Write),
+) -> Result<serde_json::Value, ErrorObject> {
+    let (cancel, protocol) = (context.cancel, context.protocol);
     match name {
         method::RUN => {
             let asked: dto::Run = params(raw)?;
@@ -382,6 +409,18 @@ fn requested(
                 protocol,
             )
         }
+        _ => session_requested((session, name, raw), context),
+    }
+}
+
+/// A request about the console's session: its transaction begun or ended, its schema, where
+/// it is, the databases, the catalog's columns and routines.
+fn session_requested(
+    (session, name, raw): (&mut dyn Session, &str, Option<&RawValue>),
+    context: &Context<'_>,
+) -> Result<serde_json::Value, ErrorObject> {
+    let (cancel, protocol) = (context.cancel, context.protocol);
+    match name {
         method::BEGIN => {
             let asked: dto::Begin = params(raw)?;
             serialized(session.begin(&asked.into()), protocol)
@@ -412,6 +451,23 @@ fn requested(
                 protocol,
             )
         }
+        other => Err(ErrorObject::new(code::METHOD_NOT_FOUND, format!("no method `{other}`"))),
+    }
+}
+
+/// A browsing request: the tree's children, the tables, a structure, rows read or counted,
+/// a statement executed, changes applied, the schema altered or planned, a source rebuilt.
+fn browse_requested(
+    (session, name, raw): (&mut dyn Session, &str, Option<&RawValue>),
+    context: &Context<'_>,
+) -> Result<serde_json::Value, ErrorObject> {
+    let (cancel, protocol) = (context.cancel, context.protocol);
+    macro_rules! answered {
+        ($value:expr $(,)?) => {
+            result($value, protocol)
+        };
+    }
+    match name {
         method::CHILDREN => {
             let asked: dto::PathParams = params(raw)?;
             answered!(

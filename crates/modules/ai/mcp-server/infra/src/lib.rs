@@ -17,8 +17,7 @@ use std::time::Duration;
 
 use serde_json::Value;
 
-/// What answers a message (`None`: nothing to answer, a notification).
-pub type Handler = Arc<dyn Fn(&Value) -> Option<Value> + Send + Sync>;
+pub use mcp_server_domain::Handler;
 
 /// The limits on what a client sends.
 const HEADERS_MOST: usize = 16 * 1024;
@@ -345,8 +344,37 @@ fn serve(
     let _ = stream.shutdown(Shutdown::Both);
 }
 
+/// The local system, answering the module's port.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Local;
+
+impl mcp_server_domain::Outside for Local {
+    fn listen(
+        &self,
+        port: u16,
+        token: String,
+        handler: Handler,
+    ) -> Result<Box<dyn mcp_server_domain::Listening>, kernel::Failure> {
+        Ok(Box::new(Server::start(port, token, handler)?))
+    }
+
+    fn run_step(&self, launch: &agents::Launch) -> bool {
+        run_step(launch)
+    }
+}
+
+impl mcp_server_domain::Listening for Server {
+    fn port(&self) -> u16 {
+        self.port
+    }
+
+    fn url(&self) -> String {
+        Server::url(self)
+    }
+}
+
 /// An agent's set-up step run (its program, its folder, its environment): whether it went.
-pub fn run_step(launch: &agents::Launch) -> bool {
+fn run_step(launch: &agents::Launch) -> bool {
     let mut run = process::Run::new(&launch.program, &launch.args).owner("mcp-configure");
     if let Some(dir) = &launch.cwd {
         run = run.dir(dir);

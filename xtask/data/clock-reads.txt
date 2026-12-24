@@ -30,7 +30,7 @@ kernel/kernel/src/work/runner.rs 4
 kernel/kernel/src/work/timers.rs 2
 modules/ai/agent-sessions/src/follow.rs 2
 modules/ai/agent-sessions/src/lib.rs 2
-modules/ai/agent-sessions/src/panel/mod.rs 1
+modules/ai/agent-sessions/src/views/panel/mod.rs 1
 modules/ai/mcp-server/infra/src/lib.rs 2
 modules/database/console/src/assist.rs 4
 modules/database/console/src/consoles.rs 2

@@ -2,8 +2,53 @@
 
 use super::*;
 use ui_components::ds::Pen;
+use ui_components::ds::space;
+use ui_components::ds::type_scale;
 
 impl Studio {
+    /// The themes' filter by appearance (in segments) and how many it shows (`count`), from
+    /// `y`. Where the gallery starts.
+    fn paint_base_filter(
+        &mut self,
+        (pen, col): (&mut Pen<'_, '_>, &Column<'_>),
+        (count, y): (usize, f32),
+    ) -> f32 {
+        let ds = col.ds;
+        let px = |v: f32| ds.px(v);
+        let labels: Vec<String> = BaseFilter::ALL.iter().map(|f| f.label()).collect();
+        let refs: Vec<&str> = labels.iter().map(String::as_str).collect();
+        let width = ds::segmented_width(pen.text, &ds, &refs);
+        let mid = y + px(space::LG);
+        let selected = BaseFilter::ALL.iter().position(|f| *f == self.base_filter).unwrap_or(0);
+        let hovered = match &self.hover {
+            Some(Hit::BaseFilter(f)) => BaseFilter::ALL.iter().position(|x| x == f),
+            _ => None,
+        };
+        let mut segs = Vec::new();
+        ds::segmented_with(
+            &mut Pen { layer: pen.layer, text: pen.text, icons: pen.icons, ds: &ds },
+            ds::SegmentedSpec { right: col.x0 + width, mid, labels: &refs, selected, hovered },
+            |i, r| segs.push((r, Hit::BaseFilter(BaseFilter::ALL[i]))),
+        );
+        for (r, hit) in segs {
+            self.push_list_hit(r, hit);
+        }
+        let font = ds.ui_font(type_scale::SMALL);
+        let count = pen.text.shape_line(&i18n::tr!("studio.themes_count", n = count as i64), &font);
+        draw_text(
+            pen.layer,
+            (
+                &count,
+                (
+                    col.x0 + col.w - count.width,
+                    ds::optical_baseline(mid - px(10.0), px(20.0), &font),
+                ),
+                ds.palette.text_muted,
+            ),
+        );
+        mid + px(space::LG) + px(14.0)
+    }
+
     /// General: the theme's name, then the themes to start from (a gallery, filtered by
     /// appearance).
     pub(super) fn paint_general(
@@ -32,42 +77,10 @@ impl Studio {
         });
         y = self.header((pen, col), y, (("start", "layers"), &t("studio.section_start")));
         // The filter (and how many there are), then the gallery.
-        let labels: Vec<String> = BaseFilter::ALL.iter().map(|f| f.label()).collect();
-        let refs: Vec<&str> = labels.iter().map(String::as_str).collect();
-        let width = ds::segmented_width(pen.text, &ds, &refs);
-        let mid = y + px(16.0);
-        let selected = BaseFilter::ALL.iter().position(|f| *f == self.base_filter).unwrap_or(0);
-        let hovered = match &self.hover {
-            Some(Hit::BaseFilter(f)) => BaseFilter::ALL.iter().position(|x| x == f),
-            _ => None,
-        };
-        let mut segs = Vec::new();
-        ds::segmented_with(
-            &mut Pen { layer: pen.layer, text: pen.text, icons: pen.icons, ds: &ds },
-            ds::SegmentedSpec { right: col.x0 + width, mid, labels: &refs, selected, hovered },
-            |i, r| segs.push((r, Hit::BaseFilter(BaseFilter::ALL[i]))),
-        );
-        for (r, hit) in segs {
-            self.push_list_hit(r, hit);
-        }
         let shown: Vec<usize> = (0..input.themes.len())
             .filter(|i| input.themes[*i].id != PREVIEW_ID && self.passes(*i))
             .collect();
-        let font = ds.ui_font(-2.0);
-        let count =
-            pen.text.shape_line(&i18n::tr!("studio.themes_count", n = shown.len() as i64), &font);
-        draw_text(
-            pen.layer,
-            (
-                &count,
-                (
-                    col.x0 + col.w - count.width,
-                    ds::optical_baseline(mid - px(10.0), px(20.0), &font),
-                ),
-                ds.palette.text_muted,
-            ),
-        );
-        y = mid + px(16.0) + px(14.0);
+        y = self.paint_base_filter((pen, col), (shown.len(), y));
         let grid = form::Grid::new(((col.x0, y), col.w), (px(150.0), px(112.0), px(12.0)));
         for (n, i) in shown.iter().enumerate() {
             let cell = grid.cell(n);
@@ -311,9 +324,9 @@ impl Studio {
             &mut Pen { layer: pen.layer, text: pen.text, icons: pen.icons, ds },
             (col.x0, y),
             (&title, None),
-        ) + px(16.0);
+        ) + px(space::LG);
         if found.is_empty() {
-            let font = ds.ui_font(-1.0);
+            let font = ds.ui_font(type_scale::SECONDARY);
             let shaped = pen.text.shape_line(&t("studio.found_none"), &font);
             draw_text(
                 pen.layer,
@@ -322,8 +335,8 @@ impl Studio {
             return y + px(20.0);
         }
         let h = px(48.0);
-        let label_font = ds.ui_font(-0.5);
-        let small = ds.ui_font(-2.0);
+        let label_font = ds.ui_font(type_scale::FIELD);
+        let small = ds.ui_font(type_scale::SMALL);
         let rows: Vec<(String, String)> = found
             .iter()
             .map(|e| (e.label.clone(), format!("{} › {}", e.category.label(), e.group)))

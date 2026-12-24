@@ -1,0 +1,20 @@
+[package]
+name = "refactor"
+description = "Refactoring: the plan of changes (rename, signature) across the project's files, applying and undoing it; each language's rules come through ports."
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+# No doctests (none written); `rustdoc` per crate made `cargo test` 3× slower.
+[lib]
+doctest = false
+
+[dependencies]
+kernel.workspace = true
+code-intelligence.workspace = true
+# Its contracts (the plan, the targets, the ports), shared with the workbench and the
+# components without the plans' making.
+refactor-model.workspace = true
+
+[lints]
+workspace = true

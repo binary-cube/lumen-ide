@@ -7,6 +7,8 @@ use crate::*;
 use ui_components::Painter;
 use ui_components::ds::Pen;
 use ui_components::ds::ScenePen;
+use ui_components::ds::space;
+use ui_components::ds::type_scale;
 use ui_components::form::{self, NavItem};
 
 /// The dot before "N changes" (logical pixels).
@@ -73,40 +75,16 @@ impl Frame {
 }
 
 impl Studio {
-    /// The whole view, for one frame.
-    pub(crate) fn paint_frame(
+    /// The categories' navigation: down the side, or tabs over the panel (`tab_h` tall), each
+    /// with its count and a dot where something changed.
+    fn paint_navigation(
         &mut self,
-        mut ctx: ViewerPaint<'_>,
-        input: &StudioInput,
-        draft: &ThemeDraft,
+        ctx: &mut ViewerPaint<'_>,
+        (frame, tab_h): (Frame, f32),
+        (draft, entries, base): (&ThemeDraft, &[model::Entry], &ThemeDraft),
     ) {
         let ds = Ctx::new(ctx.palette, ctx.scale);
         let p = ctx.palette;
-        let b = ctx.bounds;
-        let frame = Frame::of(b, ctx.scale);
-        let base = self.base_draft().clone().unwrap_or_else(|| draft.clone());
-        let entries = model::catalog(draft, input, false);
-
-        // ── The panel (scrolled; under the rest). ──
-        self.list = frame.panel;
-        let mut panel = frame.panel;
-        let tabs = frame.nav.is_none();
-        let tab_h = if tabs { ds.px(form::NAV_TAB) + ds.line() + ds.px(4.0) } else { 0.0 };
-        panel = Rect::new(
-            (panel.min_x(), panel.min_y() + tab_h),
-            (panel.size.width, panel.size.height - tab_h),
-        );
-        self.list = panel;
-        self.clamp_scroll();
-        self.paint_panel(&mut ctx, (input, draft), &base);
-        // Its scrollbar (not over the gallery, which is laid out on its own).
-        if !self.gallery_open {
-            self.bar.set_auto_hiding(true);
-            let scrolled = self.scrolled();
-            self.bar.paint(ctx.scene, (p, ctx.scale), (panel, self.content_h, scrolled));
-        }
-
-        // ── The navigation: down the side, or tabs over the panel. ──
         let items: Vec<(Category, String)> =
             Category::shown(draft).map(|c| (c, c.label())).collect();
         let nav_items: Vec<NavItem<'_>> = items
@@ -115,7 +93,7 @@ impl Studio {
                 icon: c.icon(),
                 label,
                 count: (*c == Category::Effects).then_some(draft.decorations.layers.len()),
-                dot: model::category_changed(&entries, (draft, &base), *c),
+                dot: model::category_changed(entries, (draft, base), *c),
             })
             .collect();
         let selected = items.iter().position(|(c, _)| *c == self.category).unwrap_or(0);
@@ -124,7 +102,8 @@ impl Studio {
         if let Some(nav) = frame.nav {
             let layer = ctx.scene.push_layer(Some(nav));
             layer.quad(Quad::filled(nav, p.sidebar_background.with_alpha(0.0)));
-            ds::divider_vertical((layer, &ds), nav.max_x() - ds.line(), (nav.min_y(), nav.max_y()));
+            ds::Divider::down(nav.max_x() - ds.line(), (nav.min_y(), nav.max_y()))
+                .paint((layer, &ds));
             let pad = ds.px(14.0);
             form::nav_list(
                 &mut Pen { layer, text: ctx.text, icons: ctx.icons, ds: &ds },
@@ -149,7 +128,11 @@ impl Studio {
             form::nav_tabs(
                 &mut Pen { layer, text: ctx.text, icons: ctx.icons, ds: &ds },
                 (
-                    (strip.min_x() + pad, strip.min_y() + ds.px(4.0), strip.size.width - 2.0 * pad),
+                    (
+                        strip.min_x() + pad,
+                        strip.min_y() + ds.px(space::XS),
+                        strip.size.width - 2.0 * pad,
+                    ),
                     form::Nav::new(&nav_items, selected, hovered),
                 ),
                 |i, r| nav_hits.push((r, i)),
@@ -158,34 +141,26 @@ impl Studio {
         for (r, i) in nav_hits {
             self.hits.push((r, Hit::Category(items[i].0)));
         }
+    }
 
-        // ── The preview: beside, or over the panel when asked for (narrow). ──
-        let preview = frame.preview.or_else(|| self.preview_open.then_some(frame.panel));
-        if let Some(area) = preview {
-            let layer = ctx.scene.push_layer(Some(area));
-            layer.quad(Quad::filled(area, p.editor_background));
-            if frame.preview.is_some() {
-                ds::divider_vertical((layer, &ds), area.min_x(), (area.min_y(), area.max_y()));
-            }
-            self.paint_preview_pane(&mut ctx, area, (input, draft));
-        }
-
-        // ── The header: the title, the search, the changes. ──
-        self.paint_header(&mut ctx, frame, (&entries, draft));
-
-        // ── The footer: where it is used, and the buttons. ──
+    /// The footer: where the theme is used (only this project, everywhere), and the buttons —
+    /// on two rows when narrow.
+    fn paint_footer(&mut self, ctx: &mut ViewerPaint<'_>, frame: Frame, changed: bool) {
+        let ds = Ctx::new(ctx.palette, ctx.scale);
+        let p = ctx.palette;
         let footer = frame.footer;
         let layer = ctx.scene.push_layer(Some(footer));
         layer.quad(Quad::filled(footer, p.editor_background));
-        ds::divider((layer, &ds), (footer.min_x(), footer.max_x()), footer.min_y());
+        ds::Divider::across((footer.min_x(), footer.max_x()), footer.min_y()).paint((layer, &ds));
         let pad = ds.px(24.0);
-        let changed = model::changes(&entries, draft, &base) > 0;
         if frame.stacked_footer {
             let half = footer.size.height / 2.0;
-            let top =
-                Rect::new((footer.min_x(), footer.min_y() + ds.px(4.0)), (footer.size.width, half));
+            let top = Rect::new(
+                (footer.min_x(), footer.min_y() + ds.px(space::XS)),
+                (footer.size.width, half),
+            );
             let bottom = Rect::new(
-                (footer.min_x(), footer.min_y() + half - ds.px(4.0)),
+                (footer.min_x(), footer.min_y() + half - ds.px(space::XS)),
                 (footer.size.width, half),
             );
             self.paint_buttons(
@@ -210,6 +185,61 @@ impl Studio {
                 buttons,
             );
         }
+    }
+
+    /// The whole view, for one frame.
+    pub(crate) fn paint_frame(
+        &mut self,
+        mut ctx: ViewerPaint<'_>,
+        input: &StudioInput,
+        draft: &ThemeDraft,
+    ) {
+        let ds = Ctx::new(ctx.palette, ctx.scale);
+        let p = ctx.palette;
+        let b = ctx.bounds;
+        let frame = Frame::of(b, ctx.scale);
+        let base = self.base_draft().clone().unwrap_or_else(|| draft.clone());
+        let entries = model::catalog(draft, input, false);
+
+        // ── The panel (scrolled; under the rest). ──
+        self.list = frame.panel;
+        let mut panel = frame.panel;
+        let tabs = frame.nav.is_none();
+        let tab_h = if tabs { ds.px(form::NAV_TAB) + ds.line() + ds.px(space::XS) } else { 0.0 };
+        panel = Rect::new(
+            (panel.min_x(), panel.min_y() + tab_h),
+            (panel.size.width, panel.size.height - tab_h),
+        );
+        self.list = panel;
+        self.clamp_scroll();
+        self.paint_panel(&mut ctx, (input, draft), &base);
+        // Its scrollbar (not over the gallery, which is laid out on its own).
+        if !self.gallery_open {
+            self.bar.set_auto_hiding(true);
+            let scrolled = self.scrolled();
+            self.bar.paint(ctx.scene, (p, ctx.scale), (panel, self.content_h, scrolled));
+        }
+
+        // ── The navigation: down the side, or tabs over the panel. ──
+        self.paint_navigation(&mut ctx, (frame, tab_h), (draft, &entries, &base));
+
+        // ── The preview: beside, or over the panel when asked for (narrow). ──
+        let preview = frame.preview.or_else(|| self.preview_open.then_some(frame.panel));
+        if let Some(area) = preview {
+            let layer = ctx.scene.push_layer(Some(area));
+            layer.quad(Quad::filled(area, p.editor_background));
+            if frame.preview.is_some() {
+                ds::Divider::down(area.min_x(), (area.min_y(), area.max_y())).paint((layer, &ds));
+            }
+            self.paint_preview_pane(&mut ctx, area, (input, draft));
+        }
+
+        // ── The header: the title, the search, the changes. ──
+        self.paint_header(&mut ctx, frame, (&entries, draft));
+
+        // ── The footer: where it is used, and the buttons. ──
+        let changed = model::changes(&entries, draft, &base) > 0;
+        self.paint_footer(&mut ctx, frame, changed);
 
         // Over the panel: the gallery of effects.
         self.paint_gallery(
@@ -224,6 +254,76 @@ impl Studio {
             palette: p,
             icons: ctx.icons,
         });
+    }
+
+    /// The studio's title on the header's left (`h`, its middle `mid`), the theme it starts
+    /// from under it. Where the room after it begins.
+    fn paint_studio_title(&self, pen: &mut Pen<'_, '_>, (h, mid, pad): (Rect, f32, f32)) -> f32 {
+        let ds = pen.ds;
+        let (p, px) = (ds.palette, |v: f32| ds.px(v));
+        let title_font = ds.ui_font(type_scale::HEADING_LG).with_weight(Font::SEMIBOLD);
+        let small = ds.ui_font(type_scale::SMALL);
+        let title = pen.text.shape_line(&t("studio.title"), &title_font);
+        draw_text(
+            pen.layer,
+            (
+                &title,
+                (
+                    h.min_x() + pad,
+                    ds::optical_baseline((mid - px(19.0)).round(), px(22.0), &title_font),
+                ),
+                p.text,
+            ),
+        );
+        let base_name = self
+            .input()
+            .as_ref()
+            .and_then(|i| i.themes.get(self.base()))
+            .map_or_else(String::new, |th| th.name.clone());
+        let sub = i18n::tr!("studio.based_on", theme = base_name.as_str());
+        let sub = ds::ellipsize(pen.text, (&sub, &small), px(240.0));
+        let sub = pen.text.shape_line(&sub, &small);
+        draw_text(
+            pen.layer,
+            (
+                &sub,
+                (h.min_x() + pad, ds::optical_baseline((mid + px(2.0)).round(), px(18.0), &small)),
+                p.text_muted,
+            ),
+        );
+        h.min_x() + pad + title.width.max(sub.width) + px(space::XL)
+    }
+
+    /// How many changes are unsaved, ending at `right` (a dot before them when there are
+    /// some). Where the room before them ends.
+    fn paint_changes(
+        &self,
+        pen: &mut Pen<'_, '_>,
+        (entries, draft): (&[model::Entry], &ThemeDraft),
+        (right, mid): (f32, f32),
+    ) -> f32 {
+        let ds = pen.ds;
+        let (p, px) = (ds.palette, |v: f32| ds.px(v));
+        let base = self.base_draft().as_ref().unwrap_or(draft);
+        let n = model::changes(entries, draft, base);
+        let label =
+            if n == 0 { t("studio.no_changes") } else { i18n::tr!("studio.changes", n = n as i64) };
+        let font = ds.ui_font(type_scale::SECONDARY);
+        let shaped = pen.text.shape_line(&label, &font);
+        let lx = right - shaped.width;
+        draw_text(
+            pen.layer,
+            (
+                &shaped,
+                (lx, ds::optical_baseline((mid - px(10.0)).round(), px(20.0), &font)),
+                if n == 0 { p.text_muted } else { p.text },
+            ),
+        );
+        if n > 0 {
+            let center = Point::new(lx - px(8.0 + CHANGED_DOT / 2.0), mid);
+            ds::dot((&mut *pen.layer, ds), (center, CHANGED_DOT), p.accent);
+        }
+        lx - px(32.0)
     }
 
     /// The header: the studio's title on the left, the search in the middle, how many
@@ -245,47 +345,17 @@ impl Studio {
         let layer = scene.push_layer(Some(whole));
         layer.quad(Quad::filled(whole, p.editor_background));
         if frame.search_row.is_none() {
-            ds::divider((layer, &ds), (h.min_x(), h.max_x()), h.max_y() - ds.line());
+            ds::Divider::across((h.min_x(), h.max_x()), h.max_y() - ds.line()).paint((layer, &ds));
         }
         let mid = h.min_y() + h.size.height / 2.0;
         let pad = px(24.0);
-        // The title, with the theme it starts from under it.
-        let title_font = ds.ui_font(2.0).with_weight(Font::SEMIBOLD);
-        let small = ds.ui_font(-2.0);
-        let title = text.shape_line(&t("studio.title"), &title_font);
-        draw_text(
-            layer,
-            (
-                &title,
-                (
-                    h.min_x() + pad,
-                    ds::optical_baseline((mid - px(19.0)).round(), px(22.0), &title_font),
-                ),
-                p.text,
-            ),
-        );
-        let base_name = self
-            .input()
-            .as_ref()
-            .and_then(|i| i.themes.get(self.base()))
-            .map_or_else(String::new, |th| th.name.clone());
-        let sub = i18n::tr!("studio.based_on", theme = base_name.as_str());
-        let sub = ds::ellipsize(text, (&sub, &small), px(240.0));
-        let sub = text.shape_line(&sub, &small);
-        draw_text(
-            layer,
-            (
-                &sub,
-                (h.min_x() + pad, ds::optical_baseline((mid + px(2.0)).round(), px(18.0), &small)),
-                p.text_muted,
-            ),
-        );
-        let left_end = h.min_x() + pad + title.width.max(sub.width) + px(24.0);
+        let pen = &mut Pen { layer, text, icons, ds: &ds };
+        let left_end = self.paint_studio_title(pen, (h, mid, pad));
         // On the right: the changes (and the preview's button, narrow).
         let mut right = h.max_x() - pad;
         if frame.preview.is_none() {
             let label = t("studio.preview_button");
-            let w = ds::choice_width(text, &ds, &label);
+            let w = ds::choice_width(pen.text, &ds, &label);
             let spec = ds::ChoiceSpec {
                 x: right - w,
                 mid,
@@ -293,37 +363,22 @@ impl Studio {
                 selected: self.preview_open,
                 hovered: self.hover == Some(Hit::PreviewOpen),
             };
-            let r = ds::choice(&mut Pen { layer, text, icons, ds: &ds }, spec);
+            let r = ds::choice(pen, spec);
             self.hits.push((r, Hit::PreviewOpen));
-            right = r.min_x() - px(16.0);
+            right = r.min_x() - px(space::LG);
         }
-        let base = self.base_draft().as_ref().unwrap_or(draft);
-        let n = model::changes(entries, draft, base);
-        let label =
-            if n == 0 { t("studio.no_changes") } else { i18n::tr!("studio.changes", n = n as i64) };
-        let font = ds.ui_font(-1.0);
-        let shaped = text.shape_line(&label, &font);
-        let lx = right - shaped.width;
-        draw_text(
-            layer,
-            (
-                &shaped,
-                (lx, ds::optical_baseline((mid - px(10.0)).round(), px(20.0), &font)),
-                if n == 0 { p.text_muted } else { p.text },
-            ),
-        );
-        if n > 0 {
-            let center = Point::new(lx - px(8.0 + CHANGED_DOT / 2.0), mid);
-            ds::dot((layer, &ds), (center, CHANGED_DOT), p.accent);
-        }
-        right = lx - px(32.0);
+        right = self.paint_changes(pen, (entries, draft), (right, mid));
         // The search: in the middle (as wide as there's room for, at most 360), or on its
         // own row under the header when narrow.
         let place = match frame.search_row {
             Some(row) => {
-                ds::divider((layer, &ds), (row.min_x(), row.max_x()), row.max_y() - ds.line());
+                ds::Divider::across((row.min_x(), row.max_x()), row.max_y() - ds.line())
+                    .paint((&mut *pen.layer, &ds));
                 let w = row.size.width - 2.0 * pad;
-                Some(Rect::new((row.min_x() + pad, (row.min_y() + px(4.0)).round()), (w, px(34.0))))
+                Some(Rect::new(
+                    (row.min_x() + pad, (row.min_y() + px(space::XS)).round()),
+                    (w, px(34.0)),
+                ))
             }
             None => {
                 let w = (right - left_end).min(px(360.0));
@@ -336,11 +391,7 @@ impl Studio {
             self.hits.push((r, Hit::Search));
             // Its caret only while the view has the keyboard: one caret in the window.
             let focused = self.editing_query() && ctx.focused;
-            self.query.paint(
-                &mut Pen { layer, text, icons, ds: &ds },
-                (r, focused),
-                &t("studio.search"),
-            );
+            self.query.paint(pen, (r, focused), &t("studio.search"));
         }
     }
 
@@ -352,13 +403,13 @@ impl Studio {
         (footer, pad): (Rect, f32),
         limit: f32,
     ) {
-        let Pen { layer, text, icons, ds } = pen.lend();
+        let ds = pen.ds;
         let p = ds.palette;
         let px = |v: f32| ds.px(v);
         let mid = footer.min_y() + footer.size.height / 2.0;
         let labels = [t("studio.scope_project"), t("studio.scope_global")];
         let refs: Vec<&str> = labels.iter().map(String::as_str).collect();
-        let width = ds::segmented_width(text, ds, &refs);
+        let width = ds::segmented_width(pen.text, ds, &refs);
         let selected = usize::from(self.global());
         let hovered = match &self.hover {
             Some(Hit::Scope(g)) => Some(usize::from(*g)),
@@ -366,7 +417,7 @@ impl Studio {
         };
         let mut segs = Vec::with_capacity(2);
         ds::segmented_with(
-            &mut Pen { layer, text, icons, ds },
+            pen,
             ds::SegmentedSpec {
                 right: footer.min_x() + pad + width,
                 mid,
@@ -377,17 +428,17 @@ impl Studio {
             |i, r| segs.push((r, Hit::Scope(i == 1))),
         );
         self.hits.extend(segs);
-        let note_font = ds.ui_font(-2.0);
+        let note_font = ds.ui_font(type_scale::SMALL);
         let x = footer.min_x() + pad + width + px(14.0);
-        let room = limit - px(16.0) - x;
+        let room = limit - px(space::LG) - x;
         if room > px(120.0) {
-            let lines = ds::wrap(text, (&t("studio.saved_globally"), &note_font), (room, 2));
+            let lines = ds::wrap(pen.text, (&t("studio.saved_globally"), &note_font), (room, 2));
             let line_h = px(17.0);
             let top = mid - line_h * lines.len() as f32 / 2.0;
             for (i, line) in lines.iter().enumerate() {
-                let shaped = text.shape_line(line, &note_font);
+                let shaped = pen.text.shape_line(line, &note_font);
                 draw_text(
-                    layer,
+                    pen.layer,
                     (
                         &shaped,
                         (
@@ -413,29 +464,59 @@ impl Studio {
         (footer, pad): (Rect, f32),
         changed: bool,
     ) -> f32 {
-        let Pen { layer, text, icons, ds } = pen.lend();
+        let ds = pen.ds;
         let px = |v: f32| ds.px(v);
         let mid = footer.min_y() + footer.size.height / 2.0;
         let (save_label, discard_label) =
             (t("studio.save"), t(if changed { "studio.cancel" } else { "studio.close" }));
         let bh = px(ds::BUTTON_H);
-        let sw = ds::primary_width(text, ds, &[&save_label]);
-        let dw = ds::primary_width(text, ds, &[&t("studio.cancel"), &t("studio.close")]);
+        let sw = ds::primary_width(pen.text, ds, &[&save_label]);
+        let dw = ds::primary_width(pen.text, ds, &[&t("studio.cancel"), &t("studio.close")]);
         let save = Rect::new((footer.max_x() - pad - sw, (mid - bh / 2.0).round()), (sw, bh));
         let discard = Rect::new((save.min_x() - px(10.0) - dw, save.min_y()), (dw, bh));
-        ds::primary_button(
-            &mut Pen { layer, text, icons, ds },
-            (save, &save_label),
-            (true, self.hover == Some(Hit::Save)),
-        );
+        ds::primary_button(pen, (save, &save_label), (true, self.hover == Some(Hit::Save)));
         ds::secondary_button(
-            &mut Pen { layer, text, icons, ds },
+            pen,
             (discard, &discard_label),
             (true, self.hover == Some(Hit::Discard)),
         );
         self.hits.push((save, Hit::Save));
         self.hits.push((discard, Hit::Discard));
         discard.min_x()
+    }
+
+    /// Dark / light for a theme with both (which variant the preview shows: the draft's, or
+    /// the other one), from `x` on the row at `mid` — on a row of its own when there's no room
+    /// beside. The row's middle, and where it answers.
+    fn paint_light_switch(
+        &self,
+        pen: &mut Pen<'_, '_>,
+        draft: &ThemeDraft,
+        (x, mid, (left, right)): (f32, f32, (f32, f32)),
+    ) -> (f32, Vec<(Rect, Hit)>) {
+        let ds = pen.ds;
+        let labels = [t("studio.preview_dark"), t("studio.preview_light")];
+        let refs: Vec<&str> = labels.iter().map(String::as_str).collect();
+        let width = ds::segmented_width(pen.text, ds, &refs);
+        let hovered = match &self.hover {
+            Some(Hit::PreviewLight(l)) => Some(usize::from(*l)),
+            _ => None,
+        };
+        let light = rows::dark(draft) == self.preview_light;
+        let (x, mid) = if x + width > right { (left, mid + ds.px(42.0)) } else { (x, mid) };
+        let mut segs = Vec::new();
+        ds::segmented_with(
+            pen,
+            ds::SegmentedSpec {
+                right: x + width,
+                mid,
+                labels: &refs,
+                selected: usize::from(light),
+                hovered,
+            },
+            |i, r| segs.push((r, Hit::PreviewLight(i == 1))),
+        );
+        (mid, segs)
     }
 
     /// The preview's pane: its title and switches (moving / still; dark / light for a theme
@@ -452,7 +533,7 @@ impl Studio {
         let px = |v: f32| ds.px(v);
         let pad = px(24.0);
         let layer = scene.push_layer(Some(area));
-        let font = ds.ui_font(-1.5).with_weight(Font::SEMIBOLD);
+        let font = ds.ui_font(type_scale::LABEL).with_weight(Font::SEMIBOLD);
         let title = text.shape_line(&t("studio.preview").to_uppercase(), &font);
         let title_top = area.min_y() + px(22.0);
         draw_text(
@@ -487,38 +568,19 @@ impl Studio {
         );
         x += width + px(10.0);
         if self.sibling(input).is_some() {
-            let labels = [t("studio.preview_dark"), t("studio.preview_light")];
-            let refs: Vec<&str> = labels.iter().map(String::as_str).collect();
-            let width = ds::segmented_width(text, ds, &refs);
-            let hovered = match &self.hover {
-                Some(Hit::PreviewLight(l)) => Some(usize::from(*l)),
-                _ => None,
-            };
-            // Which variant shows: the draft's, or the other one.
-            let light = rows::dark(draft) == self.preview_light;
-            // No room beside: on a row of its own.
-            if x + width > area.max_x() - pad {
-                x = area.min_x() + pad;
-                head_mid += px(42.0);
-            }
-            {
-                ds::segmented_with(
-                    &mut Pen { layer, text, icons, ds },
-                    ds::SegmentedSpec {
-                        right: x + width,
-                        mid: head_mid,
-                        labels: &refs,
-                        selected: usize::from(light),
-                        hovered,
-                    },
-                    |i, r| segs.push((r, Hit::PreviewLight(i == 1))),
-                );
-            }
+            let pen = &mut Pen { layer, text, icons, ds };
+            let (mid, light_segs) = self.paint_light_switch(
+                pen,
+                draft,
+                (x, head_mid, (area.min_x() + pad, area.max_x() - pad)),
+            );
+            head_mid = mid;
+            segs.extend(light_segs);
         }
         self.hits.extend(segs);
         let window = Rect::new(
-            (area.min_x(), head_mid + px(4.0)),
-            (area.size.width, area.max_y() - head_mid - px(4.0)),
+            (area.min_x(), head_mid + px(space::XS)),
+            (area.size.width, area.max_y() - head_mid - px(space::XS)),
         );
         let shown = self.preview_draft(input, draft);
         let shown = shown.as_ref().unwrap_or(draft);

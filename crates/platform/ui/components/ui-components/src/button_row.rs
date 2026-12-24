@@ -73,7 +73,7 @@ impl<T: Copy + PartialEq> ButtonRow<T> {
                 if at + ctx.px(SIZE) > end {
                     break;
                 }
-                ds::divider_vertical((pen.layer, ctx), at, (mid - half, mid + half));
+                ds::Divider::down(at, (mid - half, mid + half)).paint((pen.layer, ctx));
                 x += ctx.px(GROUP_GAP * 2.0);
             }
             group = Some(item.group);

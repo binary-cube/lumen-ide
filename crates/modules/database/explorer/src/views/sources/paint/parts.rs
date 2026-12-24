@@ -2,6 +2,8 @@
 //! titles, notes, the inherited chip, the color swatches, a row with a check.
 
 use super::*;
+use ui_components::ds::space;
+use ui_components::ds::type_scale;
 
 impl SourcesView {
     pub(super) fn label(
@@ -11,12 +13,12 @@ impl SourcesView {
         (label, error): (&str, Option<&str>),
     ) {
         let ds = pen.ds;
-        let font = ds.ui_font(-1.0);
+        let font = ds.ui_font(type_scale::SECONDARY);
         let shaped = pen.text.shape_line(label, &font);
         let base = ds::optical_baseline(y, ds.px(18.0), &font);
         draw_text(pen.layer, (&shaped, (x, base), ds.palette.text_muted));
         if let Some(error) = error {
-            let room = (width - shaped.width - ds.px(16.0)).max(0.0);
+            let room = (width - shaped.width - ds.px(space::LG)).max(0.0);
             let shown = ds::ellipsize(pen.text, (error, &font), room);
             let e = pen.text.shape_line(&shown, &font);
             draw_text(pen.layer, (&e, (x + width - e.width, base), ds.palette.danger));
@@ -75,7 +77,7 @@ impl SourcesView {
     }
 
     pub(super) fn title(&self, pen: &mut Pen<'_, '_>, (x, y): (f32, f32), title: &str) {
-        let font = pen.ds.ui_font(0.0).with_weight(Font::SEMIBOLD);
+        let font = pen.ds.ui_font(type_scale::BODY).with_weight(Font::SEMIBOLD);
         let shaped = pen.text.shape_line(title, &font);
         draw_text(
             pen.layer,
@@ -91,7 +93,7 @@ impl SourcesView {
         text: &str,
     ) -> f32 {
         let ds = pen.ds;
-        let font = ds.ui_font(-1.0);
+        let font = ds.ui_font(type_scale::SECONDARY);
         let line_h = ds.px(19.0);
         let mut lines: Vec<String> = Vec::new();
         let mut line = String::new();
@@ -172,7 +174,7 @@ impl SourcesView {
                 .paint(pen.layer, ds, r);
             self.tips.push((r, t(&format!("datasources.color_{}", color.key()))));
             self.hits.push((r, hit));
-            sx += size + px(12.0);
+            sx += size + px(space::MD);
         }
     }
 
@@ -193,9 +195,9 @@ impl SourcesView {
             .enabled(enabled)
             .hovered(hovered)
             .paint(&mut Pen { layer: pen.layer, text: pen.text, icons: pen.icons, ds }, (x, mid));
-        let font = ds.ui_font(-0.5);
+        let font = ds.ui_font(type_scale::FIELD);
         let shaped = pen.text.shape_line(label, &font);
-        let lx = check.max_x() + px(8.0);
+        let lx = check.max_x() + px(space::SM);
         let color = if enabled { ds.palette.text } else { ds.palette.text_muted };
         draw_text(
             pen.layer,
@@ -204,8 +206,8 @@ impl SourcesView {
         if enabled {
             self.hits.push((
                 Rect::new(
-                    (x - px(4.0), mid - px(12.0)),
-                    (lx + shaped.width - x + px(8.0), px(24.0)),
+                    (x - px(space::XS), mid - px(space::MD)),
+                    (lx + shaped.width - x + px(space::SM), px(24.0)),
                 ),
                 hit,
             ));

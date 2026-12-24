@@ -11,6 +11,8 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use ui_components::ds::Pen;
+use ui_components::ds::space;
+use ui_components::ds::type_scale;
 
 use database::DataSourceId;
 use kernel::{Point, Rect, Rgba};
@@ -148,10 +150,10 @@ impl SqlFileBar {
         let px = |v: f32| ds.px(v);
         let layer = scene.push_layer(Some(b));
         let mid = (b.min_y() + b.size.height / 2.0).round();
-        ds::divider((layer, &ds), (b.min_x(), b.max_x()), b.max_y() - ds.line());
-        let font = ds.ui_font(-1.0);
+        ds::Divider::across((b.min_x(), b.max_x()), b.max_y() - ds.line()).paint((layer, &ds));
+        let font = ds.ui_font(type_scale::SECONDARY);
         let State::Detached(state) = &mut self.state else { return };
-        let mut x = b.min_x() + px(12.0);
+        let mut x = b.min_x() + px(space::MD);
         let s = px(14.0);
         if let Some(id) = icons.id("database") {
             draw_icon(
@@ -159,11 +161,11 @@ impl SqlFileBar {
                 (id, Rect::new((x.round(), (mid - s / 2.0).round()), (s, s)), p.text_muted),
             );
         }
-        x += s + px(8.0);
+        x += s + px(space::SM);
         let label = text.shape_line(&i18n::t("console.no_source"), &font);
         let base = ds::optical_baseline(mid - px(ATTACH_H) / 2.0, px(ATTACH_H), &font);
         draw_text(layer, (&label, (x.round(), base), p.text_muted));
-        x += label.width + px(12.0);
+        x += label.width + px(space::MD);
         // "Attach Data Source… ▾", the bar's call to act: in the accent, opening its menu.
         let label = i18n::t("console.attach");
         let h = px(ATTACH_H);

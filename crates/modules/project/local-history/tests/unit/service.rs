@@ -136,10 +136,11 @@ fn a_file_written_in_place_after_it_was_opened_is_not_kept() {
         fixed: Some(Retention::default()),
         pruned: AtomicBool::new(true),
         kept: Mutex::default(),
+        files: Arc::new(history_fs::LocalFiles { disk: &crate::DISK }),
     };
     let opened = || {
-        let stamp = stamp_of(&std::fs::metadata(&file).unwrap()).unwrap();
-        (std::fs::File::open(&file).unwrap(), stamp)
+        let stamp = keeper.files.stamp(&file).unwrap();
+        (keeper.files.open(&file).unwrap(), stamp)
     };
     // Replaced: the opened one still holds the old version.
     let (handle, stamp) = opened();

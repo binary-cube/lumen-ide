@@ -24,7 +24,8 @@ pub(crate) fn table_target(name: String) -> workbench_model::Target {
     workbench_model::Target::thing(TABLE, std::path::PathBuf::new(), name)
 }
 
-pub mod view;
+mod views;
+pub use views::view;
 
 use std::path::Path;
 use std::sync::Arc;

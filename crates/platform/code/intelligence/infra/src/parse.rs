@@ -21,7 +21,6 @@ use tree_sitter::{InputEdit, Node, Parser, Point, Query, QueryCursor, StreamingI
 use crate::grammar::{GrammarEntry, Grammars, Queries};
 use crate::injection::{
     Injection, InjectionContext, InjectionProvider, InjectionSource, comment_marker,
-    normalize_language,
 };
 use crate::regions::FoldProvider;
 use crate::text::SnapshotText;

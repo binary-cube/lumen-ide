@@ -9,6 +9,8 @@ use text_layout::Font;
 use ui_components::columns::Choice;
 use ui_components::ds::Pen;
 use ui_components::ds::ScenePen;
+use ui_components::ds::space;
+use ui_components::ds::type_scale;
 use ui_components::ds::{self, Elevation, radius};
 use ui_kit::draw_text;
 
@@ -135,59 +137,72 @@ impl TaskManager {
         }
     }
 
-    pub(super) fn paint_popover(&mut self, pen: &mut ScenePen<'_, '_>, page: &PageLayout) {
-        let ScenePen { scene, text, icons, ds } = pen.lend();
-        let Some((popover, anchor)) = self.popover else { return };
-        let anchor = if anchor.size.width > 0.0 {
-            anchor
-        } else {
-            match popover {
-                Popover::Columns => page.chooser.unwrap_or(page.toolbar),
-                _ => page.toolbar,
-            }
-        };
-        self.menu_rows(popover, page);
-        let p = ds.palette;
+    /// The open menu's size: as wide as its widest row (its note after it), as tall as its
+    /// rows and headings (`row_h`, `heading_h`).
+    fn popover_size(
+        &self,
+        text: &mut text_layout::TextSystem,
+        (page, ds): (&PageLayout, &ds::Ctx<'_>),
+        ((font, heading_font, note_font), (row_h, heading_h)): ((&Font, &Font, &Font), (f32, f32)),
+    ) -> (f32, f32) {
         let px = |v: f32| ds.px(v);
-        let font = ds.ui_font(-0.5);
-        let heading_font = ds.ui_font(-2.0).with_weight(Font::SEMIBOLD);
-        let note_font = ds.ui_font(-2.0);
-        let (row_h, heading_h) = (px(30.0), px(26.0));
         let mut width = px(200.0);
         let mut height = px(12.0);
-        for i in 0..self.menu.len() {
-            let action = self.menu[i];
+        for &action in &self.menu {
             let (label, _, note) = self.menu_label(action, page);
             let heading = matches!(action, MenuAction::Heading(_));
-            let f = if heading { &heading_font } else { &font };
-            let note_w = note.map_or(0.0, |n| text.shape_line(n, &note_font).width + px(12.0));
+            let f = if heading { heading_font } else { font };
+            let note_w = note.map_or(0.0, |n| text.shape_line(n, note_font).width + px(space::MD));
             width = width.max(text.shape_line(label, f).width + note_w + px(56.0));
             height += if heading { heading_h } else { row_h };
         }
+        (width, height)
+    }
+
+    pub(super) fn paint_popover(&mut self, pen: &mut ScenePen<'_, '_>, page: &PageLayout) {
+        let (icons, ds) = (pen.icons, pen.ds);
+        let Some((popover, anchor)) = self.popover else { return };
+        let anchor = popover_anchor((popover, anchor), page);
+        self.menu_rows(popover, page);
+        let p = ds.palette;
+        let px = |v: f32| ds.px(v);
+        let font = ds.ui_font(type_scale::FIELD);
+        let heading_font = ds.ui_font(type_scale::SMALL).with_weight(Font::SEMIBOLD);
+        let note_font = ds.ui_font(type_scale::SMALL);
+        let (row_h, heading_h) = (px(30.0), px(26.0));
+        let (width, height) = self.popover_size(
+            pen.text,
+            (page, ds),
+            ((&font, &heading_font, &note_font), (row_h, heading_h)),
+        );
         let bounds = page.bounds;
-        let width = width.min(bounds.size.width - px(16.0));
+        let width = width.min(bounds.size.width - px(space::LG));
         let gap = px(6.0);
         let x = (anchor.max_x() - width).clamp(
-            bounds.min_x() + px(8.0),
-            (bounds.max_x() - width - px(8.0)).max(bounds.min_x()),
+            bounds.min_x() + px(space::SM),
+            (bounds.max_x() - width - px(space::SM)).max(bounds.min_x()),
         );
         let below = anchor.max_y() + gap;
-        let height = height.min(bounds.max_y() - below - px(8.0)).max(row_h);
+        let height = height.min(bounds.max_y() - below - px(space::SM)).max(row_h);
         let rect = Rect::new((x.round(), below.round()), (width.round(), height.round()));
-        let layer = scene.push_layer(None);
+        let layer = pen.scene.push_layer(None);
         ds::surface((layer, ds), rect, (Elevation::Medium, radius::MD));
         self.hits.push((rect, Hit::PopoverArea));
-        let layer = scene.push_layer(Some(rect));
+        let layer = pen.scene.push_layer(Some(rect));
         let mut y = rect.min_y() + px(6.0);
         for i in 0..self.menu.len() {
             let action = self.menu[i];
             if let MenuAction::Heading(_) = action {
                 let (label, ..) = self.menu_label(action, page);
-                let base = ds::optical_baseline(y + px(4.0), heading_h - px(4.0), &heading_font);
+                let base = ds::optical_baseline(
+                    y + px(space::XS),
+                    heading_h - px(space::XS),
+                    &heading_font,
+                );
                 draw_text(
                     layer,
                     (
-                        &text.shape_line(label, &heading_font),
+                        &pen.text.shape_line(label, &heading_font),
                         (rect.min_x() + px(14.0), base),
                         p.text_muted,
                     ),
@@ -195,11 +210,14 @@ impl TaskManager {
                 y += heading_h;
                 continue;
             }
-            let row = Rect::new((rect.min_x() + px(4.0), y), (rect.size.width - px(8.0), row_h));
+            let row = Rect::new(
+                (rect.min_x() + px(space::XS), y),
+                (rect.size.width - px(space::SM), row_h),
+            );
             let hit = Hit::Menu(action);
             self.hits.push((row, hit));
             let (label, checked, note) = self.menu_label(action, page);
-            let note_w = note.map_or(0.0, |n| text.shape_line(n, &note_font).width + px(10.0));
+            let note_w = note.map_or(0.0, |n| pen.text.shape_line(n, &note_font).width + px(10.0));
             let spec = ds::CheckRowSpec::new(label, checked == Some(true), self.hover == Some(hit))
                 .active(self.menu_at == Some(i))
                 .untinted()
@@ -207,16 +225,28 @@ impl TaskManager {
                 .radius(radius::SM)
                 .hover_fill(p.hover_background)
                 .trailing(LABEL_END + note_w / ds.scale);
-            ds::check_row(&mut Pen { layer, text, icons, ds }, row, spec);
+            ds::check_row(&mut Pen { layer, text: pen.text, icons, ds }, row, spec);
             if let Some(note) = note {
                 let nb = ds::optical_baseline(row.min_y(), row_h, &note_font);
                 super::table::right_text(
-                    (layer, text),
+                    (layer, pen.text),
                     (note, &note_font, p.text_muted),
                     (row.max_x() - px(10.0), nb),
                 );
             }
             y += row_h;
         }
+    }
+}
+
+/// What the menu hangs under: the button it was opened from, else its bar's place (the
+/// columns' chooser for its menu, the toolbar for the others).
+fn popover_anchor((popover, anchor): (Popover, Rect), page: &PageLayout) -> Rect {
+    if anchor.size.width > 0.0 {
+        return anchor;
+    }
+    match popover {
+        Popover::Columns => page.chooser.unwrap_or(page.toolbar),
+        _ => page.toolbar,
     }
 }

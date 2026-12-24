@@ -8,25 +8,9 @@ use ui_components::Selecting;
 mod capabilities;
 mod paint;
 
-impl Viewer for Compare {
-    fn text_editing(&self) -> Option<&dyn ui_components::TextEditing> {
-        Some(self)
-    }
-
-    fn text_editing_mut(&mut self) -> Option<&mut dyn ui_components::TextEditing> {
-        Some(self)
-    }
-
-    fn set_data(&mut self, data: &dyn std::any::Any) {
-        if let Some(sizes) = data.downcast_ref::<workbench_model::LayoutSizes>() {
-            self.take_sizes(sizes);
-            return;
-        }
-        if let Some(input) = data.downcast_ref::<MergeInput>() {
-            self.take_merge(input);
-            return;
-        }
-        let Some(input) = data.downcast_ref::<CompareInput>() else { return };
+impl Compare {
+    /// Two texts to compare, laid side by side and compared on a worker.
+    fn take_compare(&mut self, input: &CompareInput) {
         self.resolving = None;
         self.follow_field();
         let (left, lcrlf, ltrail) = split_lines(&input.left.1);
@@ -42,6 +26,23 @@ impl Viewer for Compare {
         self.scroll = 0.0;
         self.loaded = false;
         self.diff_in_background();
+    }
+}
+
+impl Viewer for Compare {
+    fn text_editing(&self) -> Option<&dyn ui_components::TextEditing> {
+        Some(self)
+    }
+
+    fn text_editing_mut(&mut self) -> Option<&mut dyn ui_components::TextEditing> {
+        Some(self)
+    }
+
+    fn set_data(&mut self, data: &dyn std::any::Any) {
+        ui_components::Given::of(data)
+            .on(|sizes: &workbench_model::LayoutSizes| self.take_sizes(sizes))
+            .on(|input: &MergeInput| self.take_merge(input))
+            .on(|input: &CompareInput| self.take_compare(input));
     }
 
     fn poll(&mut self) -> bool {

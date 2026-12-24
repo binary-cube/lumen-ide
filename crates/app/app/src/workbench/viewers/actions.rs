@@ -45,15 +45,7 @@ impl Workbench {
                 MouseResult::Redraw
             }
             ViewerAction::SaveText { path, text } => {
-                if let Err(e) = self.save_text(&path, &text) {
-                    let name = path.display().to_string();
-                    let message =
-                        i18n::tr!("files.save_failed", name = name, reason = e.to_string());
-                    workbench_model::WorkbenchHost::notify(
-                        self,
-                        workbench_model::Notification::error(message),
-                    );
-                }
+                self.save_asked(&path, &text);
                 MouseResult::Redraw
             }
             ViewerAction::Compare(input, title) => {
@@ -67,24 +59,13 @@ impl Workbench {
             ViewerAction::Ask(asked) => {
                 asked.send(self);
                 // What it changed may be shown by the settings under the view that asked.
-                if self.settings.is_open() {
-                    self.settings_model.blocks = self.settings_blocks();
+                if self.settings_ui.view.is_open() {
+                    self.settings_ui.model.blocks = self.settings_blocks();
                 }
                 MouseResult::Redraw
             }
             ViewerAction::OpenView(view) => {
-                let data: &dyn std::any::Any = &*view.data;
-                let opened = if view.modal {
-                    workbench_model::ViewHost::open_modal(self, &view.title, view.extension, data)
-                } else {
-                    workbench_model::ViewHost::open_view(self, &view.title, view.extension, data)
-                };
-                if let (false, Some(why)) = (opened, view.unavailable) {
-                    workbench_model::WorkbenchHost::notify(
-                        self,
-                        workbench_model::Notification::info(why),
-                    );
-                }
+                self.open_asked_view(view);
                 MouseResult::Redraw
             }
             ViewerAction::WithHost(work) => {
@@ -92,15 +73,7 @@ impl Workbench {
                 MouseResult::Redraw
             }
             ViewerAction::ApplyRefactoring(plan) => {
-                // The preview's tab (the active one) closes once it's applied.
-                let preview = self.active;
-                match self.apply_refactoring(&plan) {
-                    Ok(_) => self.close_tab(preview),
-                    Err(e) => workbench_model::WorkbenchHost::notify(
-                        self,
-                        workbench_model::Notification::error(e),
-                    ),
-                }
+                self.apply_previewed(&plan);
                 MouseResult::Redraw
             }
             ViewerAction::Replace { path, lines, text: replacement } => {
@@ -108,6 +81,45 @@ impl Workbench {
                 self.replace_lines(&path, lines, &replacement);
                 MouseResult::Redraw
             }
+        }
+    }
+
+    /// A text a view asked to save: a failure told (the file's name and why).
+    fn save_asked(&mut self, path: &Path, text: &str) {
+        if let Err(e) = self.save_text(path, text) {
+            let name = path.display().to_string();
+            let message = i18n::tr!("files.save_failed", name = name, reason = e.to_string());
+            workbench_model::WorkbenchHost::notify(
+                self,
+                workbench_model::Notification::error(message),
+            );
+        }
+    }
+
+    /// A view a view asked to open (in a tab or as a modal): when none can open it, why is
+    /// told, where the asker gave it.
+    fn open_asked_view(&mut self, view: ui_workbench::OpenView) {
+        let data: &dyn std::any::Any = &*view.data;
+        let opened = if view.modal {
+            workbench_model::ViewHost::open_modal(self, &view.title, view.extension, data)
+        } else {
+            workbench_model::ViewHost::open_view(self, &view.title, view.extension, data)
+        };
+        if let (false, Some(why)) = (opened, view.unavailable) {
+            workbench_model::WorkbenchHost::notify(self, workbench_model::Notification::info(why));
+        }
+    }
+
+    /// A refactoring applied from its preview: the preview's tab (the active one) closes once
+    /// it's applied; a failure is told.
+    fn apply_previewed(&mut self, plan: &refactor::Plan) {
+        let preview = self.active;
+        match self.apply_refactoring(plan) {
+            Ok(_) => self.close_tab(preview),
+            Err(e) => workbench_model::WorkbenchHost::notify(
+                self,
+                workbench_model::Notification::error(e),
+            ),
         }
     }
 
@@ -204,14 +216,14 @@ impl Workbench {
         if let Some(used) = self.modal_view_command(id) {
             return used;
         }
-        if self.focus == Focus::Panel
+        if self.focus.owner == Focus::Panel
             && let Some(viewer) = self.tools.panel_viewer()
         {
             return viewer.command(id);
         }
         // The side panel having the keys, for its own commands (F5 in the "Database"
         // window); what it doesn't take goes on to the view.
-        if let Focus::Side(dock) = self.focus
+        if let Focus::Side(dock) = self.focus.owner
             && !self.keyboard_in_overlay()
             && let Some(side) = self.tools.sides.iter_mut().find(|s| s.dock == dock)
             && side.panel.keyed()
@@ -229,7 +241,7 @@ impl Workbench {
 
     /// Takes the action produced by the active viewer's keys.
     pub(crate) fn take_viewer_action(&mut self, text: &mut TextSystem) {
-        let action = self.held_view_action.take().or_else(|| {
+        let action = self.actions.held_view.take().or_else(|| {
             self.tabs
                 .get_mut(self.active)
                 .and_then(|t| t.viewer.as_mut())
@@ -240,7 +252,7 @@ impl Workbench {
             // file or a page a link opens (decided on the release, after the press's turn).
             match self.viewer_action(text, action) {
                 MouseResult::None | MouseResult::Redraw => {}
-                result => self.request = Some(result),
+                result => self.actions.request = Some(result),
             }
         }
     }
@@ -252,12 +264,12 @@ impl Workbench {
         use ui_workbench::ViewerAction;
         // The bottom view having the keys took it: what it asks of the app is done now; the
         // rest at its window's next poll, as its other actions.
-        if self.focus == Focus::Panel {
+        if self.focus.owner == Focus::Panel {
             match self.tools.panel_viewer().and_then(|v| v.take_action()) {
                 Some(ViewerAction::Request(request)) => {
-                    self.request = Some(MouseResult::ViewerRequest(request));
+                    self.actions.request = Some(MouseResult::ViewerRequest(request));
                 }
-                Some(other) => self.panel_actions.push(other),
+                Some(other) => self.actions.panel.push(other),
                 None => {}
             }
             return;
@@ -270,14 +282,14 @@ impl Workbench {
             .and_then(|v| v.viewer.take_action());
         match action {
             Some(ViewerAction::Request(request)) => {
-                self.request = Some(MouseResult::ViewerRequest(request));
+                self.actions.request = Some(MouseResult::ViewerRequest(request));
             }
             Some(ViewerAction::RunCommand(id)) => {
                 if !workbench_model::WorkbenchHost::request_command_named(self, &id) {
-                    self.held_view_action = Some(ViewerAction::RunCommand(id));
+                    self.actions.held_view = Some(ViewerAction::RunCommand(id));
                 }
             }
-            Some(other) => self.held_view_action = Some(other),
+            Some(other) => self.actions.held_view = Some(other),
             None => {}
         }
     }
@@ -287,12 +299,12 @@ impl Workbench {
     #[cfg(feature = "snapshot")]
     pub fn take_theme_preview(&mut self) -> Option<String> {
         self.take_command_action();
-        match self.request.take() {
+        match self.actions.request.take() {
             Some(MouseResult::ViewerRequest(ui_workbench::AppRequest::PreviewTheme(src))) => {
                 Some(src)
             }
             other => {
-                self.request = other;
+                self.actions.request = other;
                 None
             }
         }

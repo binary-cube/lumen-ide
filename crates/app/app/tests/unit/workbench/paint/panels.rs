@@ -36,11 +36,11 @@ pub(in crate::workbench::paint) fn rings(wb: &mut Workbench) -> Vec<render_api::
 fn the_card_with_the_keyboard_is_outlined() {
     let (mut wb, _scratch) = opened();
     let side = wb.tools.sides.first().map(|s| (s.dock, s.bounds)).expect("the project panel");
-    wb.focus = Focus::Editor;
+    wb.focus.owner = Focus::Editor;
     let drawn = rings(&mut wb);
     assert_eq!(drawn.len(), 1, "one card outlined: {drawn:?}");
     assert_eq!(drawn[0].bounds, wb.card, "the editor's");
-    wb.focus = Focus::Side(side.0);
+    wb.focus.owner = Focus::Side(side.0);
     let drawn = rings(&mut wb);
     let card = wb.tools.sides.first().map(|s| s.bounds).unwrap_or(side.1);
     assert!(drawn.iter().any(|q| q.bounds == card), "its card outlined: {drawn:?}");

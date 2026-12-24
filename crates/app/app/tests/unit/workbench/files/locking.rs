@@ -136,11 +136,11 @@ fn the_lock_is_offered_only_where_it_applies() {
     // Nothing open: the padlock still in its corner (nothing moves when a file opens), faint,
     // doing nothing, its tooltip naming what it's for.
     wb.paint(&mut text, &mut scene);
-    assert!(wb.status.action_rect(toggle.0).is_none());
-    let bar = wb.status.bounds();
+    assert!(wb.status_area.bar.action_rect(toggle.0).is_none());
+    let bar = wb.status_area.bar.bounds();
     let tip = (0..60)
         .map(|dx| Point::new(bar.max_x() - dx as f32, bar.min_y() + bar.size.height / 2.0))
-        .find_map(|p| wb.status.tooltip_at(p));
+        .find_map(|p| wb.status_area.bar.tooltip_at(p));
     assert_eq!(tip.map(|(_, t)| t), Some(crate::commands::label(toggle)), "the padlock, faint");
     wb.open_file(&dir.join("b.bin")).unwrap();
     assert_eq!(wb.active_lock(), None, "a binary file's notice can't be locked");
@@ -150,12 +150,12 @@ fn the_lock_is_offered_only_where_it_applies() {
         RowState::Disabled(Some(command_model::Requires::Lockable))
     );
     wb.paint(&mut text, &mut scene);
-    assert!(wb.status.action_rect(toggle.0).is_none(), "a padlock doing nothing");
+    assert!(wb.status_area.bar.action_rect(toggle.0).is_none(), "a padlock doing nothing");
     wb.open_file(&dir.join("a.txt")).unwrap();
     let context = wb.menu_context();
     assert_eq!(wb.row_state(&context, toggle.0), RowState::Enabled);
     wb.paint(&mut text, &mut scene);
-    let rect = wb.status.action_rect(toggle.0).expect("the padlock in the status bar");
+    let rect = wb.status_area.bar.action_rect(toggle.0).expect("the padlock in the status bar");
     assert_eq!(wb.lock_tooltip(), Some(i18n::t("lock.make_read_only")));
     let center = Point::new(rect.min_x() + rect.size.width / 2.0, rect.min_y() + 4.0);
     match wb.mouse_down(&mut text, (center, 1), (false, false, false)) {
@@ -165,7 +165,7 @@ fn the_lock_is_offered_only_where_it_applies() {
     assert!(wb.toggle_active_lock());
     wb.paint(&mut text, &mut scene);
     assert_eq!(wb.lock_tooltip(), Some(i18n::t("lock.make_writable")));
-    assert!(wb.status.action_rect(toggle.0).is_some(), "closed now, still there");
+    assert!(wb.status_area.bar.action_rect(toggle.0).is_some(), "closed now, still there");
     kernel::scratch::remove_all(&dir);
 }
 

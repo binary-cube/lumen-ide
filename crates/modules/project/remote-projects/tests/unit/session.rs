@@ -1389,13 +1389,17 @@ fn what_waits_shows_in_the_editor_the_tree_and_the_button() {
     project.save("src/app/a.txt", "edited");
     refresh(&state);
     assert!(project.wait(|_| state.outgoing.under("src").len() == 1));
-    let bar = crate::views::upload_bar::UploadBar::new(
-        project.id,
-        project.root.clone(),
-        "src/app/a.txt".into(),
-    );
     use ui_components::editor_toolbar::EditorToolbar;
-    assert!(bar.height() > 0.0, "waiting: the bar shows");
+    // The bar reads the list as its view has it (told after the list itself): waited for.
+    let make_bar = || {
+        crate::views::upload_bar::UploadBar::new(
+            project.id,
+            project.root.clone(),
+            "src/app/a.txt".into(),
+        )
+    };
+    assert!(project.wait(|_| make_bar().height() > 0.0), "waiting: the bar shows");
+    let bar = make_bar();
     assert_eq!(state.folder_mark("src"), workspace::Mark::Changed);
     assert_eq!(state.folder_mark("other"), workspace::Mark::None);
     assert_eq!(state.outgoing.summary().map(|s| s.1), Some(BadgeKind::Count));

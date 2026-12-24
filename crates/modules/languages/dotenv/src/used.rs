@@ -33,7 +33,7 @@ impl UsedKeys {
         (root, marks): (&Path, &PathMarks),
         (language_of, registered): (&LanguageOf, &[EnvReads]),
     ) {
-        let found = crate::disk::project_files(root, marks);
+        let found = crate::OUTSIDE.project_files(root, marks);
         let mut files = HashMap::with_capacity(found.len());
         for (path, stamp) in found {
             let name =
@@ -46,7 +46,7 @@ impl UsedKeys {
             let seen = match self.files.remove(&path) {
                 Some(seen) if seen.stamp == stamp => seen,
                 _ => {
-                    let Some(text) = crate::disk::read_text(&path) else { continue };
+                    let Some(text) = crate::OUTSIDE.read_text(&path) else { continue };
                     let keys = reads(&text, &file.accesses).into_iter().map(|r| text[r].to_owned());
                     Seen { stamp, keys: keys.collect() }
                 }

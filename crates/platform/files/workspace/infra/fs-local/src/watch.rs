@@ -188,115 +188,155 @@ impl TreeWatcher {
         waker: Arc<dyn Fn() + Send + Sync>,
     ) -> (Self, impl Fn(notify::Result<notify::Event>) + Send + 'static) {
         let (changed, written) = (Arc::<Heard>::default(), Arc::<Heard>::default());
-        let (tx, written_tx) = (Arc::clone(&changed), Arc::clone(&written));
         let own_written = Arc::<Heard>::default();
-        let own_tx = Arc::clone(&own_written);
         let vcs = Arc::new(AtomicBool::new(false));
-        let vcs_flag = Arc::clone(&vcs);
-        let vcs_waker = Arc::clone(&waker);
-        let vcs_dirs = dirs.vcs.clone();
-        let inside = root.to_path_buf();
-        let in_vcs_dir =
-            move |c: std::path::Component<'_>| vcs_dirs.iter().any(|d| c.as_os_str() == *d);
         let started = Arc::new(AtomicBool::new(false));
-        let dropped = Arc::clone(&started);
         let overflowed = Arc::clone(&started);
-        let storm = Arc::new(Storm::new());
         let storm_waker = Arc::clone(&waker);
         let look: Arc<dyn Fn() + Send + Sync> = Arc::new(move || {
             overflowed.store(true, Ordering::Relaxed);
             storm_waker();
         });
-        let dropped_waker = Arc::clone(&waker);
-        let handler = move |event: notify::Result<notify::Event>| {
-            let Ok(mut event) = event else { return };
-            // A file opened or read changes nothing; on Linux they are heard too, and reading
-            // `.git` (its `HEAD`, its refs) would be heard as a change of it, read again:
-            // a loop that never ends.
-            if only_read(&event.kind) {
-                return;
-            }
-            // The system dropped events (too many at once, under load): everything is looked
-            // at again, as when watching starts.
-            if event.need_rescan() {
-                dropped.store(true, Ordering::Relaxed);
-                dropped_waker();
-                return;
-            }
-            // A save's temporary file is nothing to anyone.
-            event.paths.retain(|p| !crate::own_saves::is_temporary(p));
-            if event.paths.is_empty() {
-                return;
-            }
-            // `.git/HEAD`, refs, the index: the gutter's committed texts may be out of date
-            // (a lock being written isn't a change yet).
-            let in_vcs = event.paths.iter().any(|p| {
-                p.components().any(&in_vcs_dir) && !p.extension().is_some_and(|e| e == "lock")
-            });
-            if in_vcs && !vcs_flag.swap(true, Ordering::Relaxed) {
-                vcs_waker();
-            }
-            let structural = matches!(
-                event.kind,
-                EventKind::Create(_)
-                    | EventKind::Remove(_)
-                    | EventKind::Modify(ModifyKind::Name(_))
-            );
-            // Written in place or put there (a temporary file renamed over it).
-            let written = matches!(event.kind, EventKind::Create(_) | EventKind::Modify(_));
-            // The repository's folder and our own change often (but for the user's files in
-            // ours: the consoles').
-            let internal = |path: &Path| dirs.internal(path.strip_prefix(&inside).unwrap_or(path));
-            // Too many to keep: everything is looked at again instead.
-            let kept = |heard: &Heard, path: PathBuf| {
-                if !heard.add(path) {
-                    storm.heard(Arc::clone(&look));
-                }
-            };
-            // Only what was kept wakes the loop: our own folders' writes (the repository's
-            // index refreshed by our `git status`, the sessions, the caches) wake nothing.
-            let mut heard = false;
-            if written {
-                // Files only: a folder is "modified" when an entry in it comes or goes (our
-                // save's temporary file renamed in it), which writes nothing of anyone's. Its
-                // entries are told as such (structural, below). Asked on this thread.
-                for path in event.paths.iter().filter(|p| !internal(p) && !p.is_dir()) {
-                    kept(&written_tx, path.clone());
-                    heard = true;
-                }
-                for path in &event.paths {
-                    let relative = path.strip_prefix(&inside).unwrap_or(path);
-                    // Too many of these is no reason to look at the whole project again.
-                    if workspace::WatchedDirs::own_file(relative) && internal(path) {
-                        own_tx.add(path.clone());
-                        heard = true;
-                    }
-                }
-                if !structural && heard {
-                    waker();
-                }
-            }
-            if !structural {
-                return;
-            }
-            for path in event.paths {
-                // A file a save of ours put in its own place: written (above), the same entry;
-                // the folder it's in, the same entries.
-                let ours = matches!(
-                    crate::own_saves::heard(&path),
-                    crate::own_saves::Heard::Replaced | crate::own_saves::Heard::Holder
-                );
-                if !internal(&path) && !ours {
-                    kept(&tx, path);
-                    heard = true;
-                }
-            }
-            if heard {
-                waker();
-            }
+        let hearer = Hearer {
+            changed: Arc::clone(&changed),
+            written: Arc::clone(&written),
+            own_written: Arc::clone(&own_written),
+            vcs: Arc::clone(&vcs),
+            rescan: Arc::clone(&started),
+            storm: Arc::new(Storm::new()),
+            look,
+            waker,
+            dirs,
+            inside: root.to_path_buf(),
         };
+        let handler = move |event: notify::Result<notify::Event>| hearer.hear(event);
         let slot = Arc::new(Mutex::new(None));
         (Self { _watcher: slot, changed, written, own_written, vcs, started }, handler)
+    }
+}
+
+/// What hears the system's events for a watcher: where it keeps what it heard (changed,
+/// written, written in our own folders), whether the repository's folder changed, whether
+/// everything is to be looked at again (events dropped, too many heard), and what it wakes.
+struct Hearer {
+    changed: Arc<Heard>,
+    written: Arc<Heard>,
+    own_written: Arc<Heard>,
+    vcs: Arc<AtomicBool>,
+    rescan: Arc<AtomicBool>,
+    storm: Arc<Storm>,
+    /// Looks at everything again (too many heard at once).
+    look: Arc<dyn Fn() + Send + Sync>,
+    waker: Arc<dyn Fn() + Send + Sync>,
+    dirs: WatchedDirs,
+    inside: PathBuf,
+}
+
+impl Hearer {
+    /// An event heard (only what was kept wakes the loop: our own folders' writes — the
+    /// repository's index refreshed by our `git status`, the sessions, the caches — wake
+    /// nothing).
+    fn hear(&self, event: notify::Result<notify::Event>) {
+        let Ok(mut event) = event else { return };
+        // A file opened or read changes nothing; on Linux they are heard too, and reading
+        // `.git` (its `HEAD`, its refs) would be heard as a change of it, read again: a loop
+        // that never ends.
+        if only_read(&event.kind) {
+            return;
+        }
+        // The system dropped events (too many at once, under load): everything is looked at
+        // again, as when watching starts.
+        if event.need_rescan() {
+            self.rescan.store(true, Ordering::Relaxed);
+            (self.waker)();
+            return;
+        }
+        // A save's temporary file is nothing to anyone.
+        event.paths.retain(|p| !crate::own_saves::is_temporary(p));
+        if event.paths.is_empty() {
+            return;
+        }
+        if self.in_vcs(&event.paths) && !self.vcs.swap(true, Ordering::Relaxed) {
+            (self.waker)();
+        }
+        let structural = matches!(
+            event.kind,
+            EventKind::Create(_) | EventKind::Remove(_) | EventKind::Modify(ModifyKind::Name(_))
+        );
+        // Written in place or put there (a temporary file renamed over it).
+        let written = matches!(event.kind, EventKind::Create(_) | EventKind::Modify(_));
+        let mut heard = written && self.heard_written(&event.paths);
+        if written && !structural && heard {
+            (self.waker)();
+        }
+        if !structural {
+            return;
+        }
+        heard |= self.heard_entries(event.paths);
+        if heard {
+            (self.waker)();
+        }
+    }
+
+    /// `.git/HEAD`, refs, the index: the gutter's committed texts may be out of date (a lock
+    /// being written isn't a change yet).
+    fn in_vcs(&self, paths: &[PathBuf]) -> bool {
+        let in_vcs_dir =
+            |c: std::path::Component<'_>| self.dirs.vcs.iter().any(|d| c.as_os_str() == *d);
+        paths
+            .iter()
+            .any(|p| p.components().any(in_vcs_dir) && !p.extension().is_some_and(|e| e == "lock"))
+    }
+
+    /// The repository's folder and our own change often (but for the user's files in ours:
+    /// the consoles').
+    fn internal(&self, path: &Path) -> bool {
+        self.dirs.internal(path.strip_prefix(&self.inside).unwrap_or(path))
+    }
+
+    /// `path` kept in `heard`; too many to keep: everything is looked at again instead.
+    fn kept(&self, heard: &Heard, path: PathBuf) {
+        if !heard.add(path) {
+            self.storm.heard(Arc::clone(&self.look));
+        }
+    }
+
+    /// Files written: only files (a folder is "modified" when an entry in it comes or goes —
+    /// our save's temporary file renamed in it —, which writes nothing of anyone's; its
+    /// entries are told as such), asked on this thread; our own folders' files apart (too
+    /// many of these is no reason to look at the whole project again). Whether any was kept.
+    fn heard_written(&self, paths: &[PathBuf]) -> bool {
+        let mut heard = false;
+        for path in paths.iter().filter(|p| !self.internal(p) && !p.is_dir()) {
+            self.kept(&self.written, path.clone());
+            heard = true;
+        }
+        for path in paths {
+            let relative = path.strip_prefix(&self.inside).unwrap_or(path);
+            if workspace::WatchedDirs::own_file(relative) && self.internal(path) {
+                self.own_written.add(path.clone());
+                heard = true;
+            }
+        }
+        heard
+    }
+
+    /// Entries that came, went or were renamed: kept unless internal, or a file a save of
+    /// ours put in its own place (written, above; the same entry) or the folder it's in (the
+    /// same entries). Whether any was kept.
+    fn heard_entries(&self, paths: Vec<PathBuf>) -> bool {
+        let mut heard = false;
+        for path in paths {
+            let ours = matches!(
+                crate::own_saves::heard(&path),
+                crate::own_saves::Heard::Replaced | crate::own_saves::Heard::Holder
+            );
+            if !self.internal(&path) && !ours {
+                self.kept(&self.changed, path);
+                heard = true;
+            }
+        }
+        heard
     }
 }
 

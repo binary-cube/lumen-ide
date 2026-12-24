@@ -130,30 +130,30 @@ impl Workbench {
     #[cfg(feature = "snapshot")]
     /// Moves to a settings section (diagnostics / snapshots).
     pub fn settings_step(&mut self, delta: isize) -> bool {
-        self.settings.step_section(delta)
+        self.settings_ui.view.step_section(delta)
     }
 
     #[cfg(feature = "snapshot")]
     /// The wheel over the settings' content (snapshots).
     pub fn settings_wheel(&mut self, dy: f32) -> bool {
-        self.settings.scroll_by(dy)
+        self.settings_ui.view.scroll_by(dy)
     }
 
     /// A settings page opened by its id (Help › Keyboard Shortcuts…, snapshots).
     pub fn settings_show_page(&mut self, id: &str) {
-        self.settings.show_page(id);
+        self.settings_ui.view.show_page(id);
     }
 
     #[cfg(feature = "snapshot")]
     /// Every settings page's "Advanced" opened (diagnostics / snapshots).
     pub fn settings_open_advanced(&mut self) {
-        self.settings.open_advanced();
+        self.settings_ui.view.open_advanced();
     }
 
     #[cfg(feature = "snapshot")]
     /// The settings' chosen search result opened (diagnostics / snapshots).
     pub fn settings_open_result(&mut self) {
-        self.settings.open_selected(&self.settings_model);
+        self.settings_ui.view.open_selected(&self.settings_ui.model);
         self.settings_result_opened();
     }
 }

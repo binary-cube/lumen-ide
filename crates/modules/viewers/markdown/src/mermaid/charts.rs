@@ -125,7 +125,30 @@ pub fn gantt(g: &Gantt, look: &Look, measure: &mut dyn Measure) -> Scene {
     let x = |t: f64| left + ((t - t0) / span) as f32 * width;
     let body_h = g.tasks.len() as f32 * row;
     let body = Rect::new((left, top), (width, body_h));
-    // Sections' bands (each task row in its section's color).
+    paint_sections(&mut scene, (g, (left, width), (top, row)), (look, small));
+    paint_time_axis(&mut scene, (g, &x, (t0, t1)), ((top, body_h), look));
+    for (i, task) in g.tasks.iter().enumerate() {
+        let y = top + i as f32 * row + (row - bar_h) / 2.0;
+        paint_task(&mut scene, (task, (x(task.start), x(task.end)), y), (look, measure));
+    }
+    scene.rect((body, 0.0), (None, Some(Line::solid(look.group_stroke, 1.0))));
+    let names_right = g
+        .tasks
+        .iter()
+        .map(|t| x(t.end) + 12.0 + text_size(measure, &t.name, (small, false)).0)
+        .fold(left + width, f32::max);
+    scene.width = names_right + 4.0;
+    scene.height = top + body_h + size * 2.0;
+    scene
+}
+
+/// The sections: each task row banded in its section's color, each section's name beside
+/// its rows.
+fn paint_sections(
+    scene: &mut Scene,
+    (g, (left, width), (top, row)): (&Gantt, (f32, f32), (f32, f32)),
+    (look, small): (&Look, f32),
+) {
     for (i, t) in g.tasks.iter().enumerate() {
         let y = top + i as f32 * row;
         let s = t.section.unwrap_or(0);
@@ -144,7 +167,18 @@ pub fn gantt(g: &Gantt, look: &Look, measure: &mut dyn Measure) -> Scene {
         let mid = top + (a + b + 1) as f32 * row / 2.0;
         scene.text(text((Point::new(8.0, mid), name), (small, look.text, true), Anchor::Start));
     }
-    // The axis: a tick every round interval, about eight of them.
+}
+
+/// The axis: a tick every round interval (about eight of them), its time under it, a line
+/// down the rows.
+fn paint_time_axis(
+    scene: &mut Scene,
+    (g, x, (t0, t1)): (&Gantt, &dyn Fn(f64) -> f32, (f64, f64)),
+    ((top, body_h), look): ((f32, f32), &Look),
+) {
+    let size = look.size;
+    let small = size * 0.88;
+    let span = (t1 - t0).max(DAY);
     let steps = [
         3600.0,
         6.0 * 3600.0,
@@ -178,71 +212,61 @@ pub fn gantt(g: &Gantt, look: &Look, measure: &mut dyn Measure) -> Scene {
         ));
         t += step;
     }
-    for (i, task) in g.tasks.iter().enumerate() {
-        let y = top + i as f32 * row + (row - bar_h) / 2.0;
-        let s = task.section.unwrap_or(0);
-        let base = look.series[s % look.series.len()];
-        let crit = look.series[5];
-        let (fill, stroke) = if task.done {
-            (look.muted.with_alpha(0.35), look.muted)
-        } else if task.crit {
-            (crit.mix(look.background, 0.25), crit)
-        } else if task.active {
-            (base.mix(look.background, 0.6), base)
-        } else {
-            (base.mix(look.background, 0.2), base.mix(look.text, 0.2))
-        };
-        let (x0, x1) = (x(task.start), x(task.end));
-        if task.milestone {
-            let c = Point::new(x0, y + bar_h / 2.0);
-            let h = bar_h / 2.0;
-            let p = Point::new;
-            scene.path(
-                scene::polygon(&[
-                    p(c.x, c.y - h),
-                    p(c.x + h, c.y),
-                    p(c.x, c.y + h),
-                    p(c.x - h, c.y),
-                ]),
-                Some(fill),
-                Some(Line::solid(stroke, 1.3)),
-            );
-            scene.text(text(
-                (Point::new(c.x + h + 6.0, c.y), &task.name),
-                (small, look.text, false),
-                Anchor::Start,
-            ));
-            continue;
-        }
-        let r = Rect::new((x0, y), ((x1 - x0).max(2.0), bar_h));
-        scene.rect(
-            (r, 4.0),
-            (
-                Some(fill),
-                Some(Line::solid(stroke, if task.active || task.crit { 1.6 } else { 1.0 })),
-            ),
+}
+
+/// A task's bar from `x0` to `x1` (done muted, critical in its color, active lighter), its
+/// name in it when it fits, else after it; a milestone a diamond, its name after it.
+fn paint_task(
+    scene: &mut Scene,
+    (task, (x0, x1), y): (&diagram_text::mermaid::gantt::Task, (f32, f32), f32),
+    (look, measure): (&Look, &mut dyn Measure),
+) {
+    let small = look.size * 0.88;
+    let bar_h = 22.0;
+    let s = task.section.unwrap_or(0);
+    let base = look.series[s % look.series.len()];
+    let crit = look.series[5];
+    let (fill, stroke) = if task.done {
+        (look.muted.with_alpha(0.35), look.muted)
+    } else if task.crit {
+        (crit.mix(look.background, 0.25), crit)
+    } else if task.active {
+        (base.mix(look.background, 0.6), base)
+    } else {
+        (base.mix(look.background, 0.2), base.mix(look.text, 0.2))
+    };
+    if task.milestone {
+        let c = Point::new(x0, y + bar_h / 2.0);
+        let h = bar_h / 2.0;
+        let p = Point::new;
+        scene.path(
+            scene::polygon(&[p(c.x, c.y - h), p(c.x + h, c.y), p(c.x, c.y + h), p(c.x - h, c.y)]),
+            Some(fill),
+            Some(Line::solid(stroke, 1.3)),
         );
-        let w = text_size(measure, &task.name, (small, false)).0;
-        let color = if task.done { look.muted } else { look.text };
-        if w + 12.0 <= r.size.width {
-            scene.text(text((r.center(), &task.name), (small, color, false), Anchor::Middle));
-        } else {
-            scene.text(text(
-                (Point::new(r.max_x() + 6.0, r.center().y), &task.name),
-                (small, color, false),
-                Anchor::Start,
-            ));
-        }
+        scene.text(text(
+            (Point::new(c.x + h + 6.0, c.y), &task.name),
+            (small, look.text, false),
+            Anchor::Start,
+        ));
+        return;
     }
-    scene.rect((body, 0.0), (None, Some(Line::solid(look.group_stroke, 1.0))));
-    let names_right = g
-        .tasks
-        .iter()
-        .map(|t| x(t.end) + 12.0 + text_size(measure, &t.name, (small, false)).0)
-        .fold(left + width, f32::max);
-    scene.width = names_right + 4.0;
-    scene.height = top + body_h + size * 2.0;
-    scene
+    let r = Rect::new((x0, y), ((x1 - x0).max(2.0), bar_h));
+    scene.rect(
+        (r, 4.0),
+        (Some(fill), Some(Line::solid(stroke, if task.active || task.crit { 1.6 } else { 1.0 }))),
+    );
+    let w = text_size(measure, &task.name, (small, false)).0;
+    let color = if task.done { look.muted } else { look.text };
+    if w + 12.0 <= r.size.width {
+        scene.text(text((r.center(), &task.name), (small, color, false), Anchor::Middle));
+    } else {
+        scene.text(text(
+            (Point::new(r.max_x() + 6.0, r.center().y), &task.name),
+            (small, color, false),
+            Anchor::Start,
+        ));
+    }
 }
 
 pub fn timeline(t: &Timeline, look: &Look, measure: &mut dyn Measure) -> Scene {

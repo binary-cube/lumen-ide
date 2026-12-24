@@ -47,7 +47,7 @@ pub fn since(word: &str) -> Option<&'static str> {
 pub fn detect(project: &Project<'_>) -> Option<DetectedLevel> {
     from_composer(project).or_else(|| {
         // Only as found in the background (`warm`): opening a project never waits for PHP.
-        let (full, _) = crate::interpreter::known()?;
+        let (full, _) = crate::OUTSIDE.known()?;
         Some(DetectedLevel { level: floor(full)?, source: format!("php {full}") })
     })
 }

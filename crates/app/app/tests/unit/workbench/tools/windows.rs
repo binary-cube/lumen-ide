@@ -50,11 +50,11 @@ fn the_bottom_area_shows_one_window_at_a_time() {
     // A module's view: its window takes the area.
     assert!(wb.show_in_panel((host(&wb), "Log"), ("Log", "view-canvas"), &()));
     assert!(wb.bottom_shows(host(&wb)) && !wb.bottom_shows(maker(&wb)));
-    assert_eq!(wb.focus, Focus::Panel);
+    assert_eq!(wb.focus.owner, Focus::Panel);
     // Its button hides it, then shows it again (its view kept).
     assert!(wb.toggle_tool_window(host(&wb)));
     assert!(wb.tools.bottom.is_none());
-    assert_eq!(wb.focus, Focus::Editor, "the keyboard left it");
+    assert_eq!(wb.focus.owner, Focus::Editor, "the keyboard left it");
     assert!(wb.tools.windows[0].hidden_since.is_some());
     assert!(wb.toggle_tool_window(host(&wb)));
     assert!(wb.bottom_shows(host(&wb)) && wb.tools.windows[0].hidden_since.is_none());
@@ -230,9 +230,9 @@ fn the_project_panel_is_registered_like_any_window() {
     assert_eq!(wb.tool_toggled_by(crate::commands::TOGGLE_PROJECT), Some(PROJECT_TOOL));
     assert!(!wb.tool_button_of(&left[0], false).active, "no project: not lit");
     assert!(wb.toggle_tool(PROJECT_TOOL));
-    assert_eq!(wb.request.take(), Some(MouseResult::Command("view.toggle_project")));
+    assert_eq!(wb.actions.request.take(), Some(MouseResult::Command("view.toggle_project")));
     assert!(wb.toggle_project_panel());
-    assert_eq!(wb.request.take(), Some(MouseResult::Command("project.open")));
+    assert_eq!(wb.actions.request.take(), Some(MouseResult::Command("project.open")));
 }
 
 /// A panel's "hide" runs the app's own command (its toggle), not only a module's: it
@@ -248,7 +248,7 @@ fn a_panel_s_hide_button_runs_the_app_s_toggle() {
         "view.toggle_project".into(),
     ));
     wb.side_action(&mut text, hide);
-    assert_eq!(wb.request.take(), Some(MouseResult::Command("view.toggle_project")));
+    assert_eq!(wb.actions.request.take(), Some(MouseResult::Command("view.toggle_project")));
 }
 
 /// A view / a panel counting how many times it was asked to clear its caches.
@@ -390,7 +390,7 @@ fn a_focused_view_has_its_actions_keys() {
     wb.resize(PhysicalSize::new(1200, 800), 1.0);
     assert_eq!(wb.key_place(), Some(command_model::When::Editor));
     assert!(wb.show_in_panel((host(&wb), "Log"), ("Log", "view-canvas"), &()));
-    assert_eq!(wb.focus, Focus::Panel);
+    assert_eq!(wb.focus.owner, Focus::Panel);
     assert_eq!(wb.key_place(), Some(command_model::When::View("canvas")));
     assert_eq!(workbench_model::WorkbenchHost::keyed_view(&wb), Some("canvas"));
     let zoom = crate::commands::contributed()
@@ -399,7 +399,7 @@ fn a_focused_view_has_its_actions_keys() {
         .map(|(s, _)| s.id)
         .unwrap();
     assert_eq!(wb.run_command(zoom), Some(true), "sent to the bottom window's canvas");
-    wb.focus = Focus::Editor;
+    wb.focus.owner = Focus::Editor;
     assert_eq!(wb.key_place(), Some(command_model::When::Editor));
 }
 
@@ -729,7 +729,7 @@ fn a_tab_moves_into_a_split_of_its_window() {
     assert!(w.tree.to_spec().starts_with("R("));
     let (left, right) = (w.groups[0].bounds, w.groups[1].bounds);
     assert!(left.max_x() < right.min_x() && left.min_y() == right.min_y(), "side by side");
-    assert_eq!(wb.focus, Focus::Panel);
+    assert_eq!(wb.focus.owner, Focus::Panel);
     wb.paint(&mut text, &mut Scene::default());
     // Each group's tabs in its own header; one hide, on the right.
     assert!(wb.tools.hits.iter().any(|(_, h)| *h == ToolHit::View(1, 0)));
@@ -978,7 +978,7 @@ fn a_tab_dropped_nowhere_stays() {
 #[test]
 fn the_group_keys_act_where_the_keyboard_is() {
     let (mut wb, _) = two_groups();
-    assert_eq!(wb.focus, Focus::Panel);
+    assert_eq!(wb.focus.owner, Focus::Panel);
     assert_eq!(wb.tools.window().unwrap().current, 1);
     assert!(wb.cycle_group(true));
     assert_eq!(wb.tools.window().unwrap().current, 0);
@@ -987,7 +987,7 @@ fn the_group_keys_act_where_the_keyboard_is() {
     assert!(wb.close_group());
     assert_eq!(group_titles(&wb), [vec!["Log", "History"]]);
     assert!(!wb.cycle_group(true), "one group left");
-    wb.focus = Focus::Editor;
+    wb.focus.owner = Focus::Editor;
     assert!(!wb.close_group(), "not the editor's");
     assert!(!wb.cycle_group(true), "the editor isn't split");
 }
@@ -1037,7 +1037,7 @@ fn a_fixed_tab_is_never_closed() {
     // Split off, then its group closed: back beside the other one.
     assert!(wb.tool_tab_action(A::SplitMoveRight, 1));
     assert_eq!(group_titles(&wb), [vec!["Log"], vec!["Changes"]]);
-    wb.focus = Focus::Panel;
+    wb.focus.owner = Focus::Panel;
     assert!(wb.close_group());
     assert_eq!(group_titles(&wb), [vec!["Log", "Changes"]]);
     // Alone, Close Group leaves them; the window stays.
@@ -1185,7 +1185,7 @@ fn the_edit_commands_reach_a_bottom_view_s_field() {
     let sent = Arc::new(std::sync::Mutex::new(Vec::new()));
     let field = Field { sent: Arc::clone(&sent), ..Field::default() };
     wb.tools.window_mut().unwrap().groups[0].views[0].viewer = Box::new(field);
-    wb.focus = Focus::Panel;
+    wb.focus.owner = Focus::Panel;
     assert!(wb.paste(&mut text, "chat bot\nsecond line"));
     assert_eq!(wb.copy(), None, "nothing selected: nothing copied");
     assert!(wb.select_all(&mut text));
@@ -1329,7 +1329,7 @@ fn a_press_opening_a_bottom_view_s_menu_is_released_in_it() {
     let area = view_of(&wb, 0);
     let inside = Point::new(area.min_x() + 40.0, area.min_y() + 40.0);
     wb.mouse_down(&mut text, (inside, 1), (false, false, false));
-    assert!(wb.context_menu.is_open(), "the app's menu");
+    assert!(wb.menus.context.is_open(), "the app's menu");
     wb.mouse_up(&mut text);
     assert_eq!(released.load(std::sync::atomic::Ordering::SeqCst), 1, "its release");
     assert!(!wb.tools.panel_dragging, "nothing held after");
@@ -1486,7 +1486,7 @@ fn paste_reaches_a_view_taking_the_keyboard() {
     let pasted = Arc::new(std::sync::Mutex::new(Vec::new()));
     let shell = Shell { pasted: Arc::clone(&pasted), asked: None };
     wb.tools.window_mut().unwrap().groups[0].views[0].viewer = Box::new(shell);
-    wb.focus = Focus::Panel;
+    wb.focus.owner = Focus::Panel;
     assert!(wb.view_takes_keyboard());
     assert!(wb.command_applies(crate::commands::PASTE), "Paste applies in it");
     let places = wb.key_places();
@@ -1546,7 +1546,7 @@ fn a_letter_on_a_bottom_view_s_rows_is_the_view_s() {
     }];
     wb.tools.windows.push(window);
     wb.tools.bottom = Some("test".into());
-    wb.focus = Focus::Panel;
+    wb.focus.owner = Focus::Panel;
     let mut text = TextSystem::new();
     assert!(wb.type_text(&mut text, "n"));
     assert_eq!(got.lock().unwrap().as_str(), "n", "the view's");

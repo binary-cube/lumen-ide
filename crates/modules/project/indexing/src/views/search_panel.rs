@@ -10,6 +10,7 @@ use text_layout::{Font, FontMetrics, TextSystem};
 use text_search::Hit;
 use ui_components::control::Control;
 use ui_components::ds::Pen;
+use ui_components::ds::type_scale;
 use ui_components::picker::Picker;
 use ui_components::search_field::SearchField;
 use ui_components::{ViewerCursor, ViewerKey};
@@ -607,7 +608,7 @@ impl ProjectSearch {
         }
         let layer = scene.push_layer(Some(p));
         let head = f.head_h();
-        ds::divider((layer, &f.ctx), (p.min_x(), p.max_x()), p.min_y() + head);
+        ds::Divider::across((p.min_x(), p.max_x()), p.min_y() + head).paint((layer, &f.ctx));
 
         // The list: recent searches (empty field) or the results; otherwise an empty state.
         let list = Rect::new(
@@ -741,7 +742,7 @@ impl Frame<'_> {
 
 impl Fonts {
     fn new(text: &mut TextSystem, ctx: &Ctx<'_>) -> Self {
-        let small = ctx.ui_font(-1.0);
+        let small = ctx.ui_font(type_scale::SECONDARY);
         let small_metrics = text.metrics(&small);
         Self { small, small_metrics }
     }

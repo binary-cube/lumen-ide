@@ -221,8 +221,18 @@ pub fn set_styles<'a>(
     )
 }
 
+/// A cell's new text: the cell, and the text.
+#[derive(Debug, Clone, Copy)]
+pub struct CellText<'a> {
+    pub id: &'a str,
+    pub value: &'a str,
+}
+
 /// Cell `id`'s text set.
-pub fn set_value((doc, page): (&Document, usize), (id, value): (&str, &str)) -> Transaction {
+pub fn set_value(
+    (doc, page): (&Document, usize),
+    CellText { id, value }: CellText<'_>,
+) -> Transaction {
     let Some(p) = doc.pages.get(page) else { return Transaction::default() };
     replace_each(
         (page, p),

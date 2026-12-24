@@ -59,17 +59,18 @@ fn the_status_bar_pins_its_resources_and_the_button_opens_the_task_manager() {
             .find(|&p| hit(wb, p))
     };
     // The resources' meter: its click pins them (the pills in the corner), another unpins.
-    let cpu = find(&wb, &|wb, p| wb.status.hit(p) == Some(crate::workbench::status::RESOURCES))
-        .expect("the status bar's resources");
+    let cpu =
+        find(&wb, &|wb, p| wb.status_area.bar.hit(p) == Some(crate::workbench::status::RESOURCES))
+            .expect("the status bar's resources");
     let was = wb.resources_pinned();
     click(&mut wb, &mut text, cpu);
     paint(&mut wb);
     assert_eq!(wb.resources_pinned(), !was);
-    assert_eq!(wb.resource_pills.is_open(), !was);
+    assert_eq!(wb.resources.pills.is_open(), !was);
     click(&mut wb, &mut text, cpu);
     paint(&mut wb);
     assert_eq!(wb.resources_pinned(), was);
-    assert_eq!(wb.resource_pills.is_open(), was);
+    assert_eq!(wb.resources.pills.is_open(), was);
     assert_eq!(task_managers(&wb), 0, "no Task Manager from the meter");
     let button = find(&wb, &|wb, p| wb.tools.right_strip.hit(p) == Some(task_manager::TOOL))
         .expect("its button on the right");
@@ -155,7 +156,7 @@ fn a_hidden_task_manager_keeps_nothing_running() {
     wb.run_command(task_manager::OPEN);
     paint(&mut wb);
     assert!(held(&wb) > 0, "shown: its source is held");
-    assert!(wb.task_data.watched());
+    assert!(wb.task.data.watched());
     // Another tab in front of it.
     wb.open_file(&dir.join("a.txt")).unwrap();
     paint(&mut wb);
@@ -205,7 +206,7 @@ fn each_window_has_its_own_task_manager() {
     use workbench_model::ResourceSource;
     first.refresh_task_data();
     second.refresh_task_data();
-    let own = first.task_data.snapshot();
+    let own = first.task.data.snapshot();
     assert!(own.parts.iter().all(|p| p.project.is_none() || p.project == Some(first.data.id)));
     assert!(own.parts.iter().all(|p| p.project != Some(second.data.id)));
     drop((first, second));

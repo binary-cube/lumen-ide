@@ -230,17 +230,7 @@ pub(super) fn context(text: &str, offset: usize) -> CompletionContext {
         kind: ContextKind::None,
     };
     // In a callable's string (`[$this, '|']`): the class's methods.
-    if let Some(context) = crate::callables::with_callable(text, offset, |_, c| {
-        let receiver = match &c.class {
-            crate::callables::Class::Object(_) => Receiver::Unknown,
-            class => Receiver::Class(crate::callables::written_class(text, class)),
-        };
-        Some(CompletionContext {
-            replace: c.name.start..offset,
-            prefix: text.get(c.name.start..offset)?.to_owned(),
-            kind: ContextKind::Methods(receiver),
-        })
-    }) {
+    if let Some(context) = callable_context(text, offset) {
         return context;
     }
     if in_comment_or_string(before) || prefix.chars().next().is_some_and(|c| c.is_ascii_digit()) {
@@ -338,24 +328,8 @@ pub(super) fn target(text: &str, offset: usize) -> Option<Target> {
         }
         return Some(Target::Static { class, name: word.to_owned() });
     }
-    // `use App\Models\User;` at line start: the name is already complete (`use function`:
-    // a function's, `use const`: a constant's).
-    let line = pre.rsplit('\n').next().unwrap_or(pre).trim_start();
-    if line.starts_with("use ") && !line.contains('(') {
-        let rest = line["use ".len()..].trim_start();
-        if rest.starts_with("function ") {
-            return Some(Target::Function(format!("\\{word}")));
-        }
-        if rest.starts_with("const ") {
-            let name = word.rsplit('\\').next().unwrap_or(word).to_owned();
-            return Some(Target::Named { name, kinds: vec![SymbolKind::Constant] });
-        }
-        // In a class's body, `use Trait;` names a trait as the file resolves it; an
-        // import's name is a full one.
-        if in_class_body(pre) {
-            return Some(Target::Class(word.to_owned()));
-        }
-        return Some(Target::Class(format!("\\{word}")));
+    if let Some(target) = use_target(pre, word) {
+        return Some(target);
     }
     // A method being declared (`function name(` in a class): itself, as its class's member.
     if pre.trim_end().ends_with("function") && in_class_body(pre) {
@@ -371,6 +345,43 @@ pub(super) fn target(text: &str, offset: usize) -> Option<Target> {
         return Some(Target::Function(text[start..end].to_owned()));
     }
     Some(Target::Class(text[start..end].to_owned()))
+}
+
+/// In a callable's string (`[$this, '|']`, `'App\Shop::|'`): the class's methods.
+fn callable_context(text: &str, offset: usize) -> Option<CompletionContext> {
+    crate::callables::with_callable(text, offset, |_, c| {
+        let receiver = match &c.class {
+            crate::callables::Class::Object(_) => Receiver::Unknown,
+            class => Receiver::Class(crate::callables::written_class(text, class)),
+        };
+        Some(CompletionContext {
+            replace: c.name.start..offset,
+            prefix: text.get(c.name.start..offset)?.to_owned(),
+            kind: ContextKind::Methods(receiver),
+        })
+    })
+}
+
+/// `word` in a `use` line (`pre`: what's before it): the name is already complete
+/// (`use function`: a function's, `use const`: a constant's; in a class's body, `use Trait;`
+/// names a trait as the file resolves it; an import's name is a full one). `None`: not one.
+fn use_target(pre: &str, word: &str) -> Option<Target> {
+    let line = pre.rsplit('\n').next().unwrap_or(pre).trim_start();
+    if !line.starts_with("use ") || line.contains('(') {
+        return None;
+    }
+    let rest = line["use ".len()..].trim_start();
+    if rest.starts_with("function ") {
+        return Some(Target::Function(format!("\\{word}")));
+    }
+    if rest.starts_with("const ") {
+        let name = word.rsplit('\\').next().unwrap_or(word).to_owned();
+        return Some(Target::Named { name, kinds: vec![SymbolKind::Constant] });
+    }
+    if in_class_body(pre) {
+        return Some(Target::Class(word.to_owned()));
+    }
+    Some(Target::Class(format!("\\{word}")))
 }
 
 /// Whether `word` (written after `pre`, `next` after it) names a constant — `LIMIT`,

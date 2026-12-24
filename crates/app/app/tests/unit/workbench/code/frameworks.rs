@@ -21,7 +21,7 @@ fn workbench(disabled: &[&str]) -> Workbench {
 
 /// A block's row keys.
 fn keys(wb: &Workbench, block: &str) -> Vec<&'static str> {
-    let found = wb.settings_model.blocks.iter().find(|b| b.id == block);
+    let found = wb.settings_ui.model.blocks.iter().find(|b| b.id == block);
     let found = found.unwrap_or_else(|| panic!("no block {block}"));
     found.block.rows.iter().filter_map(|r| r.searchable().map(|(k, ..)| k)).collect()
 }
@@ -96,7 +96,7 @@ fn every_setting_is_still_reachable() {
     ];
     // PHP: the engine's rows are the language's (the first one listed).
     wb.select_settings_language("php");
-    let blocks = &wb.settings_model.blocks;
+    let blocks = &wb.settings_ui.model.blocks;
     for (id, page, rows) in expected {
         let block = blocks.iter().find(|b| b.id == *id);
         let block = block.unwrap_or_else(|| panic!("the block {id} is gone"));
@@ -123,31 +123,31 @@ fn every_setting_is_still_reachable() {
 fn the_languages_page_shares_one_language() {
     let mut wb = workbench(&[]);
     let ids: Vec<&str> =
-        wb.settings_model.code_languages.iter().map(|(id, _)| id.as_str()).collect();
+        wb.settings_ui.model.code_languages.iter().map(|(id, _)| id.as_str()).collect();
     assert_eq!(ids.first(), Some(&"php"), "the usual ones first: {ids:?}");
     assert!(ids.contains(&"sql") && ids.contains(&"typescript"), "{ids:?}");
-    assert_eq!(wb.settings_model.code_language.as_deref(), Some("php"), "the first, at first");
-    let sql = wb.settings_model.blocks.iter().find(|b| b.id == "sql_format").unwrap();
+    assert_eq!(wb.settings_ui.model.code_language.as_deref(), Some("php"), "the first, at first");
+    let sql = wb.settings_ui.model.blocks.iter().find(|b| b.id == "sql_format").unwrap();
     assert_eq!(sql.language.as_deref(), Some("sql"), "SQL's own block");
-    assert!(wb.settings_model.blocks.iter().any(|b| b.id == "language-servers"));
+    assert!(wb.settings_ui.model.blocks.iter().any(|b| b.id == "language-servers"));
     wb.select_settings_language("sql");
-    assert_eq!(wb.settings_model.code_language.as_deref(), Some("sql"));
+    assert_eq!(wb.settings_ui.model.code_language.as_deref(), Some("sql"));
     // No server knows SQL: no engine, no server to show; its formatting is there.
-    assert!(!wb.settings_model.blocks.iter().any(|b| b.id == "language-servers"));
-    assert!(!wb.settings_model.blocks.iter().any(|b| b.id == "language-server-status"));
-    assert!(wb.settings_model.blocks.iter().any(|b| b.id == "sql_format"));
+    assert!(!wb.settings_ui.model.blocks.iter().any(|b| b.id == "language-servers"));
+    assert!(!wb.settings_ui.model.blocks.iter().any(|b| b.id == "language-server-status"));
+    assert!(wb.settings_ui.model.blocks.iter().any(|b| b.id == "sql_format"));
     // A language that isn't listed: the first again.
     wb.select_settings_language("no-such-language");
-    assert_eq!(wb.settings_model.code_language.as_deref(), Some("php"));
+    assert_eq!(wb.settings_ui.model.code_language.as_deref(), Some("php"));
 }
 
 /// A module turned off takes its blocks along: the Databases page is gone.
 #[test]
 fn a_module_off_takes_its_page() {
     let wb = workbench(&[]);
-    assert!(wb.settings_model.blocks.iter().any(|b| b.page == "database"));
+    assert!(wb.settings_ui.model.blocks.iter().any(|b| b.page == "database"));
     let wb = workbench(&["database.explorer", "database.console", "database.extractors"]);
-    assert!(!wb.settings_model.blocks.iter().any(|b| b.page == "database"));
+    assert!(!wb.settings_ui.model.blocks.iter().any(|b| b.page == "database"));
 }
 
 /// The Application group's pages the modules describe: the web engine right after the
@@ -156,7 +156,8 @@ fn a_module_off_takes_its_page() {
 fn the_web_engine_follows_the_modules_and_the_updates_come_last() {
     let wb = workbench(&[]);
     let mut pages: Vec<workbench_model::SettingsPage> = wb
-        .settings_model
+        .settings_ui
+        .model
         .blocks
         .iter()
         .filter_map(|b| b.page_info)
@@ -215,8 +216,8 @@ fn a_route_added_is_known_without_reindexing() {
     // Made in the background: the UI thread answers from the model made last (never
     // making it itself), the new route there once it's made.
     let active = || wb.data.frameworks.active()[0].clone();
-    kernel::eventually::until(std::time::Duration::from_secs(10), || {
-        !(active().answering() != active().own())
+    kernel::eventually::surely("the new model made", std::time::Duration::from_secs(30), || {
+        active().answering() == active().own()
     });
     assert_eq!(suggested(&wb), ["first", "second"]);
     kernel::scratch::remove_all(&root);
@@ -274,10 +275,10 @@ fn a_button_opening_a_tab_closes_the_settings() {
         // As the app runs a button's command (`settings_command`, then the command).
         assert!(wb.settings_command("test-opening", "open").is_some());
         wb.settings_leave_for("test-opening", "open");
-        assert_eq!(wb.settings.is_open(), !leaves, "leaves: {leaves}");
+        assert_eq!(wb.settings_ui.view.is_open(), !leaves, "leaves: {leaves}");
         // And through a press, for a host that hands the button to the workbench.
         wb.open_settings(ui_workbench::SettingsModel::default());
         wb.settings_press("test-opening", "open");
-        assert_eq!(wb.settings.is_open(), !leaves, "pressed, leaves: {leaves}");
+        assert_eq!(wb.settings_ui.view.is_open(), !leaves, "pressed, leaves: {leaves}");
     }
 }

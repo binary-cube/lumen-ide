@@ -5,22 +5,18 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 /// PHP on this computer: the shell's, else where it usually is (`usual`).
-pub fn php(usual: &[&str]) -> Option<PathBuf> {
+pub(crate) fn php(usual: &[&str]) -> Option<PathBuf> {
     process::which("php").or_else(|| usual.iter().map(PathBuf::from).find(|p| p.is_file()))
 }
 
 /// Whether `path` is a file.
-pub fn is_file(path: &Path) -> bool {
+pub(crate) fn is_file(path: &Path) -> bool {
     path.is_file()
 }
 
 /// `path`'s text, or why it can't be read.
-pub fn read_text(path: &Path) -> Result<String, String> {
-    std::fs::read_to_string(path).map_err(|e| e.to_string())
-}
-
 /// `text` written to `path`, its folder made first.
-pub fn write(path: &Path, text: &str) -> Result<(), String> {
+pub(crate) fn write(path: &Path, text: &str) -> Result<(), String> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     }
@@ -61,5 +57,28 @@ impl Console<'_> {
             return Err(last_error.unwrap_or_default());
         }
         Ok((all, read))
+    }
+}
+
+/// The local system, as the module's domain asks it ([`fw_symfony_domain::Outside`]).
+#[derive(Debug, Default, Clone, Copy)]
+pub struct Local;
+
+impl fw_symfony_domain::Outside for Local {
+    fn php(&self, usual: &[&str]) -> Option<PathBuf> {
+        php(usual)
+    }
+
+    fn is_file(&self, path: &Path) -> bool {
+        is_file(path)
+    }
+
+    fn read_text(&self, path: &Path) -> Result<String, kernel::Failure> {
+        std::fs::read_to_string(path).map_err(kernel::Failure::from)
+    }
+
+    fn write(&self, path: &Path, text: &str) -> Result<(), kernel::Failure> {
+        write(path, text)
+            .map_err(|why| kernel::Failure::new(kernel::FailureKind::Other).detail(why))
     }
 }

@@ -149,130 +149,53 @@ pub(super) fn node(
     let strategy = get("Strategy").and_then(Json::as_str);
     let operation = get("Operation").and_then(Json::as_str);
     let mut n = ProfileNode::new(op_of(&name, strategy, operation), name.clone());
-    let mut io = Io { block_size: Some(block_size), ..Io::default() };
-    let mut has_io = false;
-    let mut memory = Memory::default();
-    let mut hash = HashStats::default();
-    let mut cache = CacheStats::default();
-    let mut wal = Wal::default();
-    let mut parallel = Parallel::default();
-    let mut has_parallel = false;
-    let mut conditions: Vec<(usize, Condition)> = Vec::new();
-    let mut sort_space: Option<u64> = None;
-    let mut sort_type: Option<Storage> = None;
-    let mut disk_kb: Option<u64> = None;
-    let mut hashagg_batches: Option<u64> = None;
-    let mut max_storage_kb: Option<u64> = None;
+    let mut g = Gathered {
+        io: Io { block_size: Some(block_size), ..Io::default() },
+        ..Gathered::default()
+    };
     for (key, v) in map {
         let k = key.as_str();
         if let Some(at) = CONDITIONS.iter().position(|(c, _)| *c == k) {
             if let Some(t) = condition_text(v) {
-                conditions.push((at, Condition::new((CONDITIONS[at].1)(), t)));
+                g.conditions.push((at, Condition::new((CONDITIONS[at].1)(), t)));
             }
             continue;
         }
-        if io_key(&mut io, k, v) {
-            has_io = true;
+        if io_key(&mut g.io, k, v) {
+            g.has_io = true;
             continue;
         }
-        match k {
-            "Node Type" | "Plans" | "Operation" => {}
-            "Strategy" if matches!(n.op, OpKind::Aggregate(_)) => {}
-            "Parent Relationship" => n.role = v.as_str().and_then(role_of),
-            "Subplan Name" => n.subplan_name = text(v),
-            "Parallel Aware" => {
-                parallel.aware = v.as_bool().unwrap_or(false);
-                has_parallel |= parallel.aware;
-            }
-            "Async Capable" => n.flags.async_capable = v.as_bool().unwrap_or(false),
-            "Join Type" => n.join = v.as_str().and_then(JoinKind::from_words),
-            "Relation Name" => {}
-            "Schema" | "Alias" => {}
-            "Index Name" => {}
-            "CTE Name" | "Function Name" | "Table Function Name" => {}
-            "Scan Direction" => {
-                n.scan_direction = match v.as_str() {
-                    Some("Forward") => Some(ScanDirection::Forward),
-                    Some("Backward") => Some(ScanDirection::Backward),
-                    Some("NoMovement") => Some(ScanDirection::NoMovement),
-                    _ => None,
-                }
-            }
-            "Startup Cost" => n.estimates.startup_cost = number(v),
-            "Total Cost" => n.estimates.total_cost = number(v),
-            "Plan Rows" => n.estimates.rows = number(v),
-            "Plan Width" => n.estimates.width = number(v),
-            "Actual Startup Time" => n.actuals.startup_ms = number(v),
-            "Actual Total Time" => n.actuals.total_ms = number(v),
-            "Actual Rows" => n.actuals.rows = number(v),
-            "Actual Loops" => n.actuals.loops = number(v),
-            "Disabled" => n.flags.disabled = v.as_bool().unwrap_or(false),
-            "Output" => {
-                n.output = match v {
-                    Json::Array(items) => items.iter().filter_map(text).collect(),
-                    other => text(other).into_iter().collect(),
-                }
-            }
-            "Rows Removed by Filter" => n.actuals.rows_removed_by_filter = number(v),
-            "Rows Removed by Join Filter" => n.actuals.rows_removed_by_join_filter = number(v),
-            "Rows Removed by Index Recheck" => n.actuals.rows_removed_by_recheck = number(v),
-            "Heap Fetches" => n.actuals.heap_fetches = number(v),
-            "Index Searches" => n.actuals.index_searches = number(v),
-            "Exact Heap Blocks" => n.actuals.exact_blocks = number(v),
-            "Lossy Heap Blocks" => n.actuals.lossy_blocks = number(v),
-            "WAL Records" => wal.records = count(v),
-            "WAL FPI" => wal.full_page_images = count(v),
-            "WAL Bytes" => wal.bytes = count(v),
-            "WAL Buffers Full" => wal.buffers_full = count(v),
-            "Sort Method" => memory.sort_method = text(v),
-            "Sort Space Used" => sort_space = count(v),
-            "Sort Space Type" => sort_type = v.as_str().and_then(Storage::from_id),
-            "Peak Memory Usage" => memory.peak_bytes = count(v).map(|kb| kb * 1024),
-            "Hash Buckets" => hash.buckets = count(v),
-            "Original Hash Buckets" => hash.original_buckets = count(v),
-            "Hash Batches" => hash.batches = count(v),
-            "Original Hash Batches" => hash.original_batches = count(v),
-            "HashAgg Batches" => hashagg_batches = count(v),
-            "Disk Usage" => disk_kb = count(v),
-            "Cache Hits" => cache.hits = count(v),
-            "Cache Misses" => cache.misses = count(v),
-            "Cache Evictions" => cache.evictions = count(v),
-            "Cache Overflows" => cache.overflows = count(v),
-            "Storage" => memory.storage = v.as_str().and_then(Storage::from_id),
-            "Maximum Storage" => max_storage_kb = count(v),
-            "Workers Planned" => {
-                parallel.planned = count(v).map(|c| c as u32);
-                has_parallel = true;
-            }
-            "Workers Launched" => {
-                parallel.launched = count(v).map(|c| c as u32);
-                has_parallel = true;
-            }
-            "Workers" => {
-                if let Json::Array(items) = v {
-                    parallel.per_worker = items
-                        .iter()
-                        .filter_map(Json::as_object)
-                        .map(|w| worker(w, block_size))
-                        .collect();
-                    has_parallel = true;
-                }
-            }
-            other => {
-                let mut e = Extra::new(other, extra_value(v));
-                e.group = group_of(other).map(str::to_owned);
-                n.extra.push(e);
-            }
+        if node_field(&mut n, (k, v)) || g.stat((k, v), block_size) {
+            continue;
         }
+        let mut e = Extra::new(k, extra_value(v));
+        e.group = group_of(k).map(str::to_owned);
+        n.extra.push(e);
     }
     // A partial aggregate (its finalizing above it); the mode is kept as an extra too (as a
     // non-aggregate's `Strategy`, SetOp's `Hashed`).
     if let Some("Partial") = get("Partial Mode").and_then(Json::as_str) {
         n.flags.partial = true;
     }
-    conditions.sort_by_key(|(at, _)| *at);
-    n.conditions = conditions.into_iter().map(|(_, c)| c).collect();
-    // What it works on.
+    g.conditions.sort_by_key(|(at, _)| *at);
+    n.conditions = std::mem::take(&mut g.conditions).into_iter().map(|(_, c)| c).collect();
+    works_on(&mut n, map);
+    if n.actuals.loops == Some(0.0) {
+        n.actuals.never_executed = true;
+    }
+    g.finish(&mut n);
+    let id = profile.push(parent, n);
+    if let Some(Json::Array(children)) = get("Plans") {
+        for child in children.iter().filter_map(Json::as_object) {
+            node((profile, Some(id)), (child, block_size));
+        }
+    }
+}
+
+/// What a step works on: a table (its schema, its alias, the index it reads), an index, a
+/// CTE, a function, or what its alias names (a subquery's).
+fn works_on(n: &mut ProfileNode, map: &Map<String, Json>) {
+    let get = |key: &str| map.get(key);
     let relation = get("Relation Name").and_then(text);
     let alias = get("Alias").and_then(text);
     let schema = get("Schema").and_then(text);
@@ -294,77 +217,204 @@ pub(super) fn node(
             if n.op == OpKind::SubqueryScan { ObjectKind::Subquery } else { ObjectKind::Other };
         n.object = Some(ObjectRef::new(kind, alias));
     }
-    if n.actuals.loops == Some(0.0) {
-        n.actuals.never_executed = true;
+}
+
+/// A step's own field from key `k`: its role, its join, its scan's direction, its estimates
+/// and actuals, its output. Whether `k` was one (or one read elsewhere: its name, its
+/// object).
+fn node_field(n: &mut ProfileNode, (k, v): (&str, &Json)) -> bool {
+    match k {
+        "Node Type" | "Plans" | "Operation" => {}
+        "Strategy" if matches!(n.op, OpKind::Aggregate(_)) => {}
+        "Parent Relationship" => n.role = v.as_str().and_then(role_of),
+        "Subplan Name" => n.subplan_name = text(v),
+        "Async Capable" => n.flags.async_capable = v.as_bool().unwrap_or(false),
+        "Join Type" => n.join = v.as_str().and_then(JoinKind::from_words),
+        "Relation Name" => {}
+        "Schema" | "Alias" => {}
+        "Index Name" => {}
+        "CTE Name" | "Function Name" | "Table Function Name" => {}
+        "Scan Direction" => {
+            n.scan_direction = match v.as_str() {
+                Some("Forward") => Some(ScanDirection::Forward),
+                Some("Backward") => Some(ScanDirection::Backward),
+                Some("NoMovement") => Some(ScanDirection::NoMovement),
+                _ => None,
+            }
+        }
+        "Startup Cost" => n.estimates.startup_cost = number(v),
+        "Total Cost" => n.estimates.total_cost = number(v),
+        "Plan Rows" => n.estimates.rows = number(v),
+        "Plan Width" => n.estimates.width = number(v),
+        "Actual Startup Time" => n.actuals.startup_ms = number(v),
+        "Actual Total Time" => n.actuals.total_ms = number(v),
+        "Actual Rows" => n.actuals.rows = number(v),
+        "Actual Loops" => n.actuals.loops = number(v),
+        "Disabled" => n.flags.disabled = v.as_bool().unwrap_or(false),
+        "Output" => {
+            n.output = match v {
+                Json::Array(items) => items.iter().filter_map(text).collect(),
+                other => text(other).into_iter().collect(),
+            }
+        }
+        "Rows Removed by Filter" => n.actuals.rows_removed_by_filter = number(v),
+        "Rows Removed by Join Filter" => n.actuals.rows_removed_by_join_filter = number(v),
+        "Rows Removed by Index Recheck" => n.actuals.rows_removed_by_recheck = number(v),
+        "Heap Fetches" => n.actuals.heap_fetches = number(v),
+        "Index Searches" => n.actuals.index_searches = number(v),
+        "Exact Heap Blocks" => n.actuals.exact_blocks = number(v),
+        "Lossy Heap Blocks" => n.actuals.lossy_blocks = number(v),
+        _ => return false,
     }
-    if has_io {
-        n.io = Some(io);
+    true
+}
+
+/// What a step's keys say besides its own fields, gathered while they're read: its I/O, its
+/// memory, its hashing, its cache, its WAL, its workers, its conditions (in their order),
+/// what it spilled.
+#[derive(Default)]
+struct Gathered {
+    io: Io,
+    has_io: bool,
+    memory: Memory,
+    hash: HashStats,
+    cache: CacheStats,
+    wal: Wal,
+    parallel: Parallel,
+    has_parallel: bool,
+    conditions: Vec<(usize, Condition)>,
+    sort_space: Option<u64>,
+    sort_type: Option<Storage>,
+    disk_kb: Option<u64>,
+    hashagg_batches: Option<u64>,
+    max_storage_kb: Option<u64>,
+}
+
+impl Gathered {
+    /// A statistic from key `k` (its workers read with the plan's `block_size`). Whether it
+    /// was one.
+    fn stat(&mut self, (k, v): (&str, &Json), block_size: u32) -> bool {
+        match k {
+            "Parallel Aware" => {
+                self.parallel.aware = v.as_bool().unwrap_or(false);
+                self.has_parallel |= self.parallel.aware;
+            }
+            "WAL Records" => self.wal.records = count(v),
+            "WAL FPI" => self.wal.full_page_images = count(v),
+            "WAL Bytes" => self.wal.bytes = count(v),
+            "WAL Buffers Full" => self.wal.buffers_full = count(v),
+            "Sort Method" => self.memory.sort_method = text(v),
+            "Sort Space Used" => self.sort_space = count(v),
+            "Sort Space Type" => self.sort_type = v.as_str().and_then(Storage::from_id),
+            "Peak Memory Usage" => self.memory.peak_bytes = count(v).map(|kb| kb * 1024),
+            "Hash Buckets" => self.hash.buckets = count(v),
+            "Original Hash Buckets" => self.hash.original_buckets = count(v),
+            "Hash Batches" => self.hash.batches = count(v),
+            "Original Hash Batches" => self.hash.original_batches = count(v),
+            "HashAgg Batches" => self.hashagg_batches = count(v),
+            "Disk Usage" => self.disk_kb = count(v),
+            "Cache Hits" => self.cache.hits = count(v),
+            "Cache Misses" => self.cache.misses = count(v),
+            "Cache Evictions" => self.cache.evictions = count(v),
+            "Cache Overflows" => self.cache.overflows = count(v),
+            "Storage" => self.memory.storage = v.as_str().and_then(Storage::from_id),
+            "Maximum Storage" => self.max_storage_kb = count(v),
+            "Workers Planned" => {
+                self.parallel.planned = count(v).map(|c| c as u32);
+                self.has_parallel = true;
+            }
+            "Workers Launched" => {
+                self.parallel.launched = count(v).map(|c| c as u32);
+                self.has_parallel = true;
+            }
+            "Workers" => {
+                if let Json::Array(items) = v {
+                    self.parallel.per_worker = items
+                        .iter()
+                        .filter_map(Json::as_object)
+                        .map(|w| worker(w, block_size))
+                        .collect();
+                    self.has_parallel = true;
+                }
+            }
+            _ => return false,
+        }
+        true
     }
-    if hash != HashStats::default() {
-        memory.hash = Some(hash);
-    }
-    if cache != CacheStats::default() {
-        memory.cache = Some(cache);
-    }
-    if let Some(space) = sort_space {
-        memory.sort_space = Some((space * 1024, sort_type.unwrap_or(Storage::Memory)));
-    }
-    if max_storage_kb.is_some() && memory.peak_bytes.is_none() {
-        memory.peak_bytes = max_storage_kb.map(|kb| kb * 1024);
-    }
-    // What spilled to disk.
-    n.spill = if sort_type == Some(Storage::Disk)
-        || memory.sort_method.as_deref().is_some_and(|m| m.starts_with("external"))
-    {
-        Some(Spill {
-            kind: SpillKind::Sort,
-            disk_bytes: sort_space.map(|kb| kb * 1024),
-            batches: None,
-        })
-    } else if hashagg_batches.is_some_and(|b| b > 1) || disk_kb.is_some_and(|d| d > 0) {
-        Some(Spill {
-            kind: SpillKind::HashAgg,
-            disk_bytes: disk_kb.map(|kb| kb * 1024),
-            batches: hashagg_batches,
-        })
-    } else if hash.batches.is_some_and(|b| b > 1) {
-        Some(Spill { kind: SpillKind::Hash, disk_bytes: None, batches: hash.batches })
-    } else if memory.storage == Some(Storage::Disk) {
-        let kind = match n.op {
-            OpKind::WindowAgg => SpillKind::Window,
-            OpKind::CteScan | OpKind::Compound => SpillKind::Cte,
-            _ => SpillKind::Material,
+
+    /// What was gathered put on step `n`: its I/O, its memory (its hashing, its cache, the
+    /// sort's space, the most it stored), what spilled to disk (and what didn't, as extras),
+    /// its WAL, its workers.
+    fn finish(mut self, n: &mut ProfileNode) {
+        if self.has_io {
+            n.io = Some(self.io);
+        }
+        if self.hash != HashStats::default() {
+            self.memory.hash = Some(self.hash);
+        }
+        if self.cache != CacheStats::default() {
+            self.memory.cache = Some(self.cache);
+        }
+        if let Some(space) = self.sort_space {
+            self.memory.sort_space =
+                Some((space * 1024, self.sort_type.unwrap_or(Storage::Memory)));
+        }
+        if self.max_storage_kb.is_some() && self.memory.peak_bytes.is_none() {
+            self.memory.peak_bytes = self.max_storage_kb.map(|kb| kb * 1024);
+        }
+        // What spilled to disk.
+        n.spill = if self.sort_type == Some(Storage::Disk)
+            || self.memory.sort_method.as_deref().is_some_and(|m| m.starts_with("external"))
+        {
+            Some(Spill {
+                kind: SpillKind::Sort,
+                disk_bytes: self.sort_space.map(|kb| kb * 1024),
+                batches: None,
+            })
+        } else if self.hashagg_batches.is_some_and(|b| b > 1) || self.disk_kb.is_some_and(|d| d > 0)
+        {
+            Some(Spill {
+                kind: SpillKind::HashAgg,
+                disk_bytes: self.disk_kb.map(|kb| kb * 1024),
+                batches: self.hashagg_batches,
+            })
+        } else if self.hash.batches.is_some_and(|b| b > 1) {
+            Some(Spill { kind: SpillKind::Hash, disk_bytes: None, batches: self.hash.batches })
+        } else if self.memory.storage == Some(Storage::Disk) {
+            let kind = match n.op {
+                OpKind::WindowAgg => SpillKind::Window,
+                OpKind::CteScan | OpKind::Compound => SpillKind::Cte,
+                _ => SpillKind::Material,
+            };
+            Some(Spill { kind, disk_bytes: self.max_storage_kb.map(|kb| kb * 1024), batches: None })
+        } else {
+            None
         };
-        Some(Spill { kind, disk_bytes: max_storage_kb.map(|kb| kb * 1024), batches: None })
-    } else {
-        None
-    };
-    if hashagg_batches.is_some() && !matches!(n.spill, Some(Spill { kind: SpillKind::HashAgg, .. }))
-    {
-        n.extra.push(Extra::new(
-            "HashAgg Batches",
-            ExtraValue::Int(hashagg_batches.unwrap_or(0) as i64),
-        ));
-    }
-    if disk_kb.is_some() && n.spill.is_none() {
-        n.extra.push(Extra::new(
-            "Disk Usage",
-            ExtraValue::Quantity(Quantity::new(disk_kb.unwrap_or(0) as f64 * 1024.0, Unit::Bytes)),
-        ));
-    }
-    if memory != Memory::default() {
-        n.memory = Some(memory);
-    }
-    if wal != Wal::default() {
-        n.wal = Some(wal);
-    }
-    if has_parallel {
-        n.parallel = Some(parallel);
-    }
-    let id = profile.push(parent, n);
-    if let Some(Json::Array(children)) = get("Plans") {
-        for child in children.iter().filter_map(Json::as_object) {
-            node((profile, Some(id)), (child, block_size));
+        if self.hashagg_batches.is_some()
+            && !matches!(n.spill, Some(Spill { kind: SpillKind::HashAgg, .. }))
+        {
+            n.extra.push(Extra::new(
+                "HashAgg Batches",
+                ExtraValue::Int(self.hashagg_batches.unwrap_or(0) as i64),
+            ));
+        }
+        if self.disk_kb.is_some() && n.spill.is_none() {
+            n.extra.push(Extra::new(
+                "Disk Usage",
+                ExtraValue::Quantity(Quantity::new(
+                    self.disk_kb.unwrap_or(0) as f64 * 1024.0,
+                    Unit::Bytes,
+                )),
+            ));
+        }
+        if self.memory != Memory::default() {
+            n.memory = Some(self.memory);
+        }
+        if self.wal != Wal::default() {
+            n.wal = Some(self.wal);
+        }
+        if self.has_parallel {
+            n.parallel = Some(self.parallel);
         }
     }
 }

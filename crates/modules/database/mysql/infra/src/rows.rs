@@ -147,26 +147,7 @@ pub(crate) async fn stream(
     (cancel, deadline, on_stop): (&Cancel, Option<Instant>, OnStop),
 ) -> Result<Outcome, DbError> {
     let (stop, stopped_rx) = tokio::sync::oneshot::channel::<()>();
-    let watcher = {
-        let cancel = cancel.clone();
-        let killer = killer.clone();
-        tokio::spawn(async move {
-            let mut stopped_rx = stopped_rx;
-            let mut tick = tokio::time::interval(CANCEL_CHECK);
-            loop {
-                tokio::select! {
-                    _ = &mut stopped_rx => return false,
-                    _ = tick.tick() => {
-                        let late = deadline.is_some_and(|d| Instant::now() >= d);
-                        if cancel.is_cancelled() || late {
-                            killer.kill().await;
-                            return true;
-                        }
-                    }
-                }
-            }
-        })
-    };
+    let watcher = watch_cancel((cancel, deadline), killer, stopped_rx);
     let mut outcome = Outcome::default();
     let mut killed_for_stop = false;
     let ran = async {
@@ -183,21 +164,7 @@ pub(crate) async fn stream(
                 if outcome.stopped {
                     continue;
                 }
-                let raw = row.unwrap_raw();
-                let values = raw
-                    .into_iter()
-                    .enumerate()
-                    .map(|(i, v)| {
-                        let type_name = set.get(i).map_or("", |c| c.type_name.as_str());
-                        match v {
-                            Some(mysql_async::Value::Bytes(b)) => value(type_name, Some(&b)),
-                            Some(mysql_async::Value::NULL) | None => Value::Null,
-                            Some(other) => {
-                                value(type_name, text_of(Some(other)).as_deref().map(str::as_bytes))
-                            }
-                        }
-                    })
-                    .collect();
+                let values = values_of(row, &set);
                 outcome.rows += 1;
                 if sink.row(values) == Flow::Stop {
                     outcome.stopped = true;
@@ -234,4 +201,48 @@ pub(crate) async fn stream(
         }
         Err(e) => Err(error_in(e, Some(query))),
     }
+}
+
+/// What kills the query from another connection once `cancel` is asked or `deadline`
+/// passes, until `stopped` says it ended; whether it killed it.
+fn watch_cancel(
+    (cancel, deadline): (&Cancel, Option<Instant>),
+    killer: &Killer,
+    stopped: tokio::sync::oneshot::Receiver<()>,
+) -> tokio::task::JoinHandle<bool> {
+    let cancel = cancel.clone();
+    let killer = killer.clone();
+    tokio::spawn(async move {
+        let mut stopped = stopped;
+        let mut tick = tokio::time::interval(CANCEL_CHECK);
+        loop {
+            tokio::select! {
+                _ = &mut stopped => return false,
+                _ = tick.tick() => {
+                    let late = deadline.is_some_and(|d| Instant::now() >= d);
+                    if cancel.is_cancelled() || late {
+                        killer.kill().await;
+                        return true;
+                    }
+                }
+            }
+        }
+    })
+}
+
+/// A row's values typed by their columns (`set`): as the server sent them (bytes), null, or
+/// another kind as its text.
+fn values_of(row: mysql_async::Row, set: &[database::Column]) -> Vec<Value> {
+    row.unwrap_raw()
+        .into_iter()
+        .enumerate()
+        .map(|(i, v)| {
+            let type_name = set.get(i).map_or("", |c| c.type_name.as_str());
+            match v {
+                Some(mysql_async::Value::Bytes(b)) => value(type_name, Some(&b)),
+                Some(mysql_async::Value::NULL) | None => Value::Null,
+                Some(other) => value(type_name, text_of(Some(other)).as_deref().map(str::as_bytes)),
+            }
+        })
+        .collect()
 }

@@ -455,7 +455,9 @@ const HEADER_RULE: f32 = 0.7;
 /// The line between a card's header and its rows.
 pub fn header_divider((layer, ds): (&mut Layer, &Ctx<'_>), r: Rect, header: Rect) {
     let line = ds.palette.card_border.with_alpha(HEADER_RULE);
-    crate::ds::divider_in((layer, ds), (r.min_x(), r.max_x(), header.max_y()), line);
+    crate::ds::Divider::across((r.min_x(), r.max_x()), header.max_y())
+        .color(line)
+        .paint((layer, ds));
 }
 
 /// What a card's row shows: a mark before it (`+`, a key), its label, and a detail on its

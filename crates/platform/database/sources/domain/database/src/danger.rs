@@ -349,13 +349,52 @@ fn truncate((text, sig): (&str, &[(Token, usize)]), i: usize, dangers: &mut Vec<
     }
 }
 
-fn drop((text, sig): (&str, &[(Token, usize)]), i: usize, dangers: &mut Vec<Danger>) {
-    let depth = sig[i].1;
-    let end = statement_end(sig, i);
-    let start = i + 1;
+/// The words of what else `DROP` drops: `DROP EVENT TRIGGER x`, `DROP TEXT SEARCH
+/// CONFIGURATION x`, `DROP OWNED BY r`…
+const OTHER_DROPPED: [&str; 36] = [
+    "EXTENSION",
+    "ROLE",
+    "USER",
+    "GROUP",
+    "OWNED",
+    "SERVER",
+    "FOREIGN",
+    "DATA",
+    "WRAPPER",
+    "EVENT",
+    "TRIGGER",
+    "TEXT",
+    "SEARCH",
+    "CONFIGURATION",
+    "DICTIONARY",
+    "PARSER",
+    "TEMPLATE",
+    "ACCESS",
+    "METHOD",
+    "COLLATION",
+    "CONVERSION",
+    "LANGUAGE",
+    "PROCEDURAL",
+    "TRUSTED",
+    "OPERATOR",
+    "CLASS",
+    "FAMILY",
+    "POLICY",
+    "PUBLICATION",
+    "RULE",
+    "STATISTICS",
+    "SUBSCRIPTION",
+    "TABLESPACE",
+    "TRANSFORM",
+    "MAPPING",
+    "LOGIN",
+];
+
+/// What `DROP` drops, its words from `start`: its kind and how many words say it.
+fn dropped_kind((text, sig): (&str, &[(Token, usize)]), start: usize) -> (DropKind, usize) {
     let first_kind = word_at(text, sig, start).unwrap_or_default().to_ascii_uppercase();
     let second_kind = word_at(text, sig, start + 1).unwrap_or_default().to_ascii_uppercase();
-    let (kind, kind_len) = match (first_kind.as_str(), second_kind.as_str()) {
+    match (first_kind.as_str(), second_kind.as_str()) {
         ("FOREIGN" | "TEMPORARY" | "TEMP", "TABLE") => (DropKind::Table, 2),
         ("TABLE", _) => (DropKind::Table, 1),
         ("MATERIALIZED", "VIEW") => (DropKind::View, 2),
@@ -368,49 +407,15 @@ fn drop((text, sig): (&str, &[(Token, usize)]), i: usize, dangers: &mut Vec<Dang
         ("TRIGGER", _) => (DropKind::Trigger, 1),
         ("SEQUENCE", _) => (DropKind::Sequence, 1),
         ("TYPE" | "DOMAIN", _) => (DropKind::Type, 1),
-        _ => {
-            // `DROP EVENT TRIGGER x`, `DROP TEXT SEARCH CONFIGURATION x`, `DROP OWNED BY r`…
-            let other_words = [
-                "EXTENSION",
-                "ROLE",
-                "USER",
-                "GROUP",
-                "OWNED",
-                "SERVER",
-                "FOREIGN",
-                "DATA",
-                "WRAPPER",
-                "EVENT",
-                "TRIGGER",
-                "TEXT",
-                "SEARCH",
-                "CONFIGURATION",
-                "DICTIONARY",
-                "PARSER",
-                "TEMPLATE",
-                "ACCESS",
-                "METHOD",
-                "COLLATION",
-                "CONVERSION",
-                "LANGUAGE",
-                "PROCEDURAL",
-                "TRUSTED",
-                "OPERATOR",
-                "CLASS",
-                "FAMILY",
-                "POLICY",
-                "PUBLICATION",
-                "RULE",
-                "STATISTICS",
-                "SUBSCRIPTION",
-                "TABLESPACE",
-                "TRANSFORM",
-                "MAPPING",
-                "LOGIN",
-            ];
-            (DropKind::Other, skip_words((text, sig), start, &other_words) - start)
-        }
-    };
+        _ => (DropKind::Other, skip_words((text, sig), start, &OTHER_DROPPED) - start),
+    }
+}
+
+fn drop((text, sig): (&str, &[(Token, usize)]), i: usize, dangers: &mut Vec<Danger>) {
+    let depth = sig[i].1;
+    let end = statement_end(sig, i);
+    let start = i + 1;
+    let (kind, kind_len) = dropped_kind((text, sig), start);
     let after_kind = start + kind_len;
     let cascade = (i + 1..end).any(|j| sig[j].1 == depth && sig[j].0.is_word(text, "CASCADE"));
     let mut j = skip_words((text, sig), after_kind, &["CONCURRENTLY", "BY"]);

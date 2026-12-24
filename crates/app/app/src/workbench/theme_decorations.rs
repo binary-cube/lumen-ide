@@ -117,7 +117,7 @@ impl ThemeDecorations {
 impl Workbench {
     /// Makes the window's decorations for its theme (once), or lets them go.
     fn sync_theme_decorations(&mut self) {
-        let wanted = self.theme.as_ref().map(|t| Arc::clone(t.decorations()));
+        let wanted = self.theming.resolved.as_ref().map(|t| Arc::clone(t.decorations()));
         let provider = self.support.decorations.first();
         let version = provider.map_or(0, |p| p.version());
         let d = &mut self.chrome.decorations;
@@ -292,7 +292,7 @@ impl Workbench {
             covered: &self.chrome.decorations.covered,
             editor: &self.chrome.decorations.editor,
             time,
-            icons: Some(&self.icons),
+            icons: Some(&self.look.icons),
         };
         painter.paint(&frame, layer);
         self.chrome.decorations.painter = Some(painter);

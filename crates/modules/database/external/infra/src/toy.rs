@@ -148,8 +148,14 @@ enum Answer {
     Notice(String),
 }
 
+/// Where a statement is refused: its text, and the token at whose first place it is.
+struct At<'a> {
+    sql: &'a str,
+    token: &'a str,
+}
+
 /// A refusal of `sql` at `token` (its first place), as an engine would say it.
-fn refused((sql, token): (&str, &str), (code, message): (&str, String)) -> DbError {
+fn refused(At { sql, token }: At<'_>, (code, message): (&str, String)) -> DbError {
     let at = sql.find(token).map_or(1, |byte| sql[..byte].chars().count() + 1);
     DbError::sql(SqlError {
         sqlstate: Some(code.to_owned()),

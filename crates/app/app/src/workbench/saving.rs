@@ -143,7 +143,7 @@ impl Workbench {
     /// [`Self::save_in_background`] to `target` (Save As) or, if absent, its own path. A large
     /// text (over its file) is locked while it's written, its file held (see [`Saving::holds`]).
     pub(super) fn save_in_background_to(&mut self, i: usize, target: Option<PathBuf>) -> bool {
-        let Some(waker) = self.waker.as_ref().map(|w| Arc::clone(&w.0)) else {
+        let Some(waker) = self.from_app.waker.as_ref().map(|w| Arc::clone(&w.0)) else {
             if let Err(e) = self.save_tab(i, target) {
                 tracing::warn!(path = ?self.tabs[i].doc.path(), error = %e, "autosave failed");
             }

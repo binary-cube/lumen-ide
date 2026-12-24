@@ -47,7 +47,7 @@ impl TableStats {
 }
 
 use crate::profile::derive::ProfileReport;
-use crate::profile::node::{NodeId, ObjectKind, OpKind};
+use crate::profile::node::{NodeId, ObjectKind, OpKind, ProfileNode};
 use crate::profile::rules::{EvidenceKey, node_table, same_table};
 use crate::profile::sql_map::SqlMap;
 
@@ -177,37 +177,9 @@ pub fn usage(report: &ProfileReport, map: &SqlMap) -> Vec<TableUsage> {
         let node = p.node(id);
         let Some(access) = Access::of(node.op) else { continue };
         let Some(table) = node_table(node, map) else { continue };
-        let alias = node
-            .object
-            .as_ref()
-            .and_then(|o| o.alias.clone())
-            .filter(|a| !a.eq_ignore_ascii_case(&table.name))
-            .or_else(|| {
-                // SQLite names a table by its alias (`SCAN o`).
-                let named = node.object.as_ref()?.name.clone();
-                (!named.eq_ignore_ascii_case(&table.name)).then_some(named)
-            });
+        let alias = alias_of(node, &table);
         // A bitmap's index is its index scans'.
-        let index = node.index.clone().or_else(|| {
-            (node.op == OpKind::BitmapHeapScan)
-                .then(|| {
-                    let names: Vec<String> = descendants(report, id)
-                        .into_iter()
-                        .filter(|c| p.node(*c).op == OpKind::BitmapIndexScan)
-                        .filter_map(|c| {
-                            let n = p.node(c);
-                            n.index.clone().or_else(|| {
-                                n.object
-                                    .as_ref()
-                                    .filter(|o| o.kind == ObjectKind::Index)
-                                    .map(|o| o.name.clone())
-                            })
-                        })
-                        .collect();
-                    (!names.is_empty()).then(|| names.join(", "))
-                })
-                .flatten()
-        });
+        let index = index_of(report, id);
         let at = match out.iter().position(|u| same_table(&u.table, &table)) {
             Some(i) => i,
             None => {
@@ -225,46 +197,98 @@ pub fn usage(report: &ProfileReport, map: &SqlMap) -> Vec<TableUsage> {
         if access == Access::Write {
             continue;
         }
-        let d = report.derived(id);
-        let loops = node.actuals.loops.unwrap_or(1.0).max(1.0);
-        let read = if estimated {
-            node.estimates.rows.map(|r| r * loops)
-        } else {
-            d.total_rows.map(|kept| {
-                let a = &node.actuals;
-                kept + (a.rows_removed_by_filter.unwrap_or(0.0)
-                    + a.rows_removed_by_recheck.unwrap_or(0.0))
-                    * loops
-            })
-        };
-        let returned = if estimated { read } else { d.total_rows };
-        add(&mut u.rows_read, read);
-        add(&mut u.rows_returned, returned);
-        add(&mut u.self_ms, d.self_ms);
-        add(&mut u.share, if estimated { d.cost_pct } else { d.self_pct.or(d.cost_pct) });
+        add_read(u, (report, id), estimated);
     }
     for u in &mut out {
         if let Some(s) = u.share.as_mut() {
             *s = s.min(1.0);
         }
-        let nodes = u.nodes();
-        let mut found: Vec<usize> = (0..report.findings.len())
-            .filter(|&i| {
-                let f = &report.findings[i];
-                f.is_problem()
-                    && (f.nodes.iter().any(|n| nodes.contains(n))
-                        || f.text_of(EvidenceKey::Table).is_some_and(|t| names(t, &u.table)))
-            })
-            .collect();
-        found.sort_by(|a, b| {
-            let (fa, fb) = (&report.findings[*a], &report.findings[*b]);
-            fb.severity.cmp(&fa.severity).then(fb.impact.total_cmp(&fa.impact))
-        });
-        u.findings = found;
+        u.findings = findings_of(report, u);
     }
     // The heaviest first; ties as the plan met them.
     out.sort_by(|a, b| b.share.unwrap_or(0.0).total_cmp(&a.share.unwrap_or(0.0)));
     out
+}
+
+/// The name a step reads its table by when it isn't the table's own: its alias (SQLite names
+/// a table by it: `SCAN o`).
+fn alias_of(node: &ProfileNode, table: &TableRef) -> Option<String> {
+    node.object
+        .as_ref()
+        .and_then(|o| o.alias.clone())
+        .filter(|a| !a.eq_ignore_ascii_case(&table.name))
+        .or_else(|| {
+            // SQLite names a table by its alias (`SCAN o`).
+            let named = node.object.as_ref()?.name.clone();
+            (!named.eq_ignore_ascii_case(&table.name)).then_some(named)
+        })
+}
+
+/// The index a step reads by: its own, or (a bitmap's) its index scans'.
+fn index_of(report: &ProfileReport, id: NodeId) -> Option<String> {
+    let p = &report.profile;
+    let node = p.node(id);
+    node.index.clone().or_else(|| {
+        (node.op == OpKind::BitmapHeapScan)
+            .then(|| {
+                let names: Vec<String> = descendants(report, id)
+                    .into_iter()
+                    .filter(|c| p.node(*c).op == OpKind::BitmapIndexScan)
+                    .filter_map(|c| {
+                        let n = p.node(c);
+                        n.index.clone().or_else(|| {
+                            n.object
+                                .as_ref()
+                                .filter(|o| o.kind == ObjectKind::Index)
+                                .map(|o| o.name.clone())
+                        })
+                    })
+                    .collect();
+                (!names.is_empty()).then(|| names.join(", "))
+            })
+            .flatten()
+    })
+}
+
+/// What the step `id` read and returned, its time and its share, added to its table's
+/// (`estimated`: as planned, not run).
+fn add_read(u: &mut TableUsage, (report, id): (&ProfileReport, NodeId), estimated: bool) {
+    let node = report.profile.node(id);
+    let d = report.derived(id);
+    let loops = node.actuals.loops.unwrap_or(1.0).max(1.0);
+    let read = if estimated {
+        node.estimates.rows.map(|r| r * loops)
+    } else {
+        d.total_rows.map(|kept| {
+            let a = &node.actuals;
+            kept + (a.rows_removed_by_filter.unwrap_or(0.0)
+                + a.rows_removed_by_recheck.unwrap_or(0.0))
+                * loops
+        })
+    };
+    let returned = if estimated { read } else { d.total_rows };
+    add(&mut u.rows_read, read);
+    add(&mut u.rows_returned, returned);
+    add(&mut u.self_ms, d.self_ms);
+    add(&mut u.share, if estimated { d.cost_pct } else { d.self_pct.or(d.cost_pct) });
+}
+
+/// The problems found on a table's steps or naming it, the gravest first.
+fn findings_of(report: &ProfileReport, u: &TableUsage) -> Vec<usize> {
+    let nodes = u.nodes();
+    let mut found: Vec<usize> = (0..report.findings.len())
+        .filter(|&i| {
+            let f = &report.findings[i];
+            f.is_problem()
+                && (f.nodes.iter().any(|n| nodes.contains(n))
+                    || f.text_of(EvidenceKey::Table).is_some_and(|t| names(t, &u.table)))
+        })
+        .collect();
+    found.sort_by(|a, b| {
+        let (fa, fb) = (&report.findings[*a], &report.findings[*b]);
+        fb.severity.cmp(&fa.severity).then(fb.impact.total_cmp(&fa.impact))
+    });
+    found
 }
 
 fn add(sum: &mut Option<f64>, value: Option<f64>) {

@@ -30,6 +30,9 @@ use workbench_model::{
 
 pub use feed::{Feed, Sink, Work};
 
+/// The disk the index's feed asks of paths: its port, answered by the local system.
+pub(crate) const OUTSIDE: &dyn indexing_domain::disk::Outside = &indexing_infra::Local;
+
 static MANIFEST: ModuleManifest = ModuleManifest {
     id: ModuleId::new_static("indexing"),
     name: "Indexing",

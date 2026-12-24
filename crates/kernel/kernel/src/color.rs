@@ -54,6 +54,21 @@ impl Rgba {
         format!("#{r:02x}{g:02x}{b:02x}")
     }
 
+    /// `#RRGGBB`, in capitals (the alpha left out): as some file formats write colors.
+    pub fn to_hex_upper(self) -> String {
+        self.to_hex().to_ascii_uppercase()
+    }
+
+    /// `#rrggbb`, or `#rrggbbaa` when it's translucent: as a theme writes it.
+    pub fn to_hex_translucent(self) -> String {
+        let [r, g, b, a] = self.to_rgba8();
+        if a == u8::MAX {
+            format!("#{r:02x}{g:02x}{b:02x}")
+        } else {
+            format!("#{r:02x}{g:02x}{b:02x}{a:02x}")
+        }
+    }
+
     /// From HSL as in CSS: hue in degrees, saturation and lightness 0..1.
     pub fn from_hsl((h, s, l): (f32, f32, f32), a: f32) -> Self {
         let h = h.rem_euclid(360.0) / 360.0;

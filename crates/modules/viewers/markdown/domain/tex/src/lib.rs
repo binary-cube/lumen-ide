@@ -344,6 +344,26 @@ impl<'a> Parser<'a> {
         }
     }
 
+    /// `\frac{a}{b}` and its kin: `d…` in display style, `t…` in text style, `binom`s in
+    /// parentheses without a bar.
+    fn fraction(&mut self, name: &str) -> Result<Node, ParseError> {
+        let num = self.argument()?;
+        let den = self.argument()?;
+        let binom = name.ends_with("binom");
+        let display = match name {
+            "dfrac" | "cfrac" | "dbinom" => Some(true),
+            "tfrac" | "tbinom" => Some(false),
+            _ => None,
+        };
+        Ok(Node::Frac {
+            num: Box::new(num),
+            den: Box::new(den),
+            bar: !binom,
+            parens: binom,
+            display,
+        })
+    }
+
     fn atom(&mut self, token: Token<'a>) -> Result<Vec<Node>, ParseError> {
         self.bump(&token);
         let name = match token {
@@ -356,21 +376,7 @@ impl<'a> Parser<'a> {
         let one = |n: Node| Ok(vec![n]);
         match name {
             "frac" | "dfrac" | "tfrac" | "cfrac" | "binom" | "dbinom" | "tbinom" => {
-                let num = self.argument()?;
-                let den = self.argument()?;
-                let binom = name.ends_with("binom");
-                let display = match name {
-                    "dfrac" | "cfrac" | "dbinom" => Some(true),
-                    "tfrac" | "tbinom" => Some(false),
-                    _ => None,
-                };
-                one(Node::Frac {
-                    num: Box::new(num),
-                    den: Box::new(den),
-                    bar: !binom,
-                    parens: binom,
-                    display,
-                })
+                one(self.fraction(name)?)
             }
             "sqrt" => {
                 let index = self.optional()?.map(Box::new);
@@ -396,14 +402,7 @@ impl<'a> Parser<'a> {
             "text" | "textrm" | "textnormal" | "mbox" | "hbox" | "textit" | "textbf" | "texttt"
             | "textsf" => {
                 let text = self.raw_argument()?;
-                let font = match name {
-                    "textit" => Font::Italic,
-                    "textbf" => Font::Bold,
-                    "texttt" => Font::Monospace,
-                    "textsf" => Font::SansSerif,
-                    _ => Font::Roman,
-                };
-                one(Node::Text { text, font })
+                one(Node::Text { text, font: text_font(name) })
             }
             "operatorname" | "operatorname*" => {
                 let text = self.raw_argument()?;
@@ -411,17 +410,7 @@ impl<'a> Parser<'a> {
             }
             "mathbb" | "mathcal" | "mathscr" | "mathfrak" | "mathbf" | "mathrm" | "mathit"
             | "mathsf" | "mathtt" | "boldsymbol" | "bm" | "mathbold" => {
-                let font = match name {
-                    "mathbb" => Font::DoubleStruck,
-                    "mathcal" | "mathscr" => Font::Script,
-                    "mathfrak" => Font::Fraktur,
-                    "mathbf" | "mathbold" => Font::Bold,
-                    "boldsymbol" | "bm" => Font::BoldItalic,
-                    "mathrm" => Font::Roman,
-                    "mathsf" => Font::SansSerif,
-                    "mathtt" => Font::Monospace,
-                    _ => Font::Italic,
-                };
+                let font = math_font(name);
                 let body = match self.argument()? {
                     Node::Group(mut nodes) if nodes.len() == 1 => nodes.remove(0),
                     body => body,
@@ -440,34 +429,13 @@ impl<'a> Parser<'a> {
             "hat" | "widehat" | "bar" | "overline" | "underline" | "vec" | "overrightarrow"
             | "dot" | "ddot" | "tilde" | "widetilde" | "acute" | "grave" | "breve" | "check"
             | "overbrace" | "underbrace" => {
-                let accent = match name {
-                    "hat" => Accent::Hat,
-                    "widehat" => Accent::WideHat,
-                    "bar" => Accent::Bar,
-                    "overline" => Accent::Overline,
-                    "underline" => Accent::Underline,
-                    "vec" | "overrightarrow" => Accent::Vec,
-                    "dot" => Accent::Dot,
-                    "ddot" => Accent::Ddot,
-                    "tilde" => Accent::Tilde,
-                    "widetilde" => Accent::WideTilde,
-                    "acute" => Accent::Acute,
-                    "grave" => Accent::Grave,
-                    "breve" => Accent::Breve,
-                    "check" => Accent::Check,
-                    "overbrace" => Accent::OverBrace,
-                    _ => Accent::UnderBrace,
-                };
+                let accent = accent_of(name);
                 let body = Box::new(self.argument()?);
                 one(Node::Accent { accent, body })
             }
-            "," | "thinspace" => one(Node::Space(0.17)),
-            ":" | ">" | "medspace" => one(Node::Space(0.22)),
-            ";" | "thickspace" => one(Node::Space(0.28)),
-            "!" | "negthinspace" => one(Node::Space(-0.17)),
-            " " => one(Node::Space(0.33)),
-            "quad" => one(Node::Space(1.0)),
-            "qquad" => one(Node::Space(2.0)),
+            space if space_of(space).is_some() => {
+                one(Node::Space(space_of(space).unwrap_or_default()))
+            }
             "displaystyle" | "textstyle" | "scriptstyle" | "limits" | "nolimits" | "nonumber"
             | "notag" | "big" | "Big" | "bigg" | "Bigg" | "bigl" | "bigr" | "Bigl" | "Bigr"
             | "biggl" | "biggr" => Ok(Vec::new()),
@@ -628,6 +596,68 @@ fn with_font(node: Node, font: Font) -> Node {
         },
         other => other,
     }
+}
+
+/// A `\text…` command's font.
+fn text_font(name: &str) -> Font {
+    match name {
+        "textit" => Font::Italic,
+        "textbf" => Font::Bold,
+        "texttt" => Font::Monospace,
+        "textsf" => Font::SansSerif,
+        _ => Font::Roman,
+    }
+}
+
+/// A `\math…` command's font.
+fn math_font(name: &str) -> Font {
+    match name {
+        "mathbb" => Font::DoubleStruck,
+        "mathcal" | "mathscr" => Font::Script,
+        "mathfrak" => Font::Fraktur,
+        "mathbf" | "mathbold" => Font::Bold,
+        "boldsymbol" | "bm" => Font::BoldItalic,
+        "mathrm" => Font::Roman,
+        "mathsf" => Font::SansSerif,
+        "mathtt" => Font::Monospace,
+        _ => Font::Italic,
+    }
+}
+
+/// An accent's command.
+fn accent_of(name: &str) -> Accent {
+    match name {
+        "hat" => Accent::Hat,
+        "widehat" => Accent::WideHat,
+        "bar" => Accent::Bar,
+        "overline" => Accent::Overline,
+        "underline" => Accent::Underline,
+        "vec" | "overrightarrow" => Accent::Vec,
+        "dot" => Accent::Dot,
+        "ddot" => Accent::Ddot,
+        "tilde" => Accent::Tilde,
+        "widetilde" => Accent::WideTilde,
+        "acute" => Accent::Acute,
+        "grave" => Accent::Grave,
+        "breve" => Accent::Breve,
+        "check" => Accent::Check,
+        "overbrace" => Accent::OverBrace,
+        _ => Accent::UnderBrace,
+    }
+}
+
+/// A spacing command's width (in ems).
+fn space_of(name: &str) -> Option<f32> {
+    Some(match name {
+        "," | "thinspace" => 0.17,
+        ":" | ">" | "medspace" => 0.22,
+        ";" | "thickspace" => 0.28,
+        "!" | "negthinspace" => -0.17,
+        " " => 0.33,
+        "quad" => 1.0,
+        "qquad" => 2.0,
+        _ => return None,
+    })
 }
 
 #[cfg(test)]

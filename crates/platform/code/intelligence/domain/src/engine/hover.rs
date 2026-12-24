@@ -79,17 +79,7 @@ fn describe(
     let own = language.is_empty() || language == intelligence.language().as_str();
     let naming = if own { intelligence.naming() } else { Naming::default() };
     // `new X(`: the constructor, under the class.
-    let constructing = symbol.kind.is_type() && intelligence.constructs_at(text, word.start);
-    let constructor = constructing
-        .then(|| {
-            // `new` is written in this text: its language names the constructor.
-            let naming = intelligence.naming();
-            index.members_of(&symbol.fqn).into_iter().find(|(_, s)| naming.is_constructor(&s.name))
-        })
-        .flatten()
-        .map(|(p, s)| {
-            (Location { path: p.to_path_buf(), offset: s.offset, line: s.line }, s.clone())
-        });
+    let constructor = constructor_of((intelligence, index), (symbol, text, word.start));
     let read =
         |file: &Path| if file == path { Some(text.to_owned()) } else { (project.read)(file) };
     let class_at = at;
@@ -97,19 +87,8 @@ fn describe(
         Some((l, s)) => (l, s),
         None => (at, symbol),
     };
-    let short = |fqn: &str| naming.short_name(fqn).to_owned();
-    let namespace = |fqn: &str| naming.namespace_of(fqn).map(str::to_owned);
     // The header: the declaring type (or the type itself), its namespace dimmed.
-    let (title, subtitle) = match &shown.container {
-        Some(class) => {
-            let kind = index.type_by_fqn(class).map_or(CompletionKind::Class, |(_, t)| kind_of(t));
-            (Some((short(class), Some(kind))), namespace(class))
-        }
-        None if shown.kind.is_type() => {
-            (Some((shown.name.to_string(), Some(kind_of(shown)))), namespace(&shown.fqn))
-        }
-        None => (None, None),
-    };
+    let (title, subtitle) = header(index, &naming, shown);
     let modifiers = naming.parameter_modifiers;
     let detail = shown.detail.as_deref().map(|d| strip_modifiers(d, modifiers));
     // The declaring file's language reads it (a CSS rule from a stylesheet, hovered in a
@@ -144,30 +123,12 @@ fn describe(
         });
     // A summary starting with the declaration's own name (a common doc convention)
     // repeats the header: that line goes.
-    let summary = summary.map(|s| {
-        let names = [&*shown.name, &*symbol.name];
-        match s.split_once('\n') {
-            Some((first, rest)) if names.contains(&first.trim()) => rest.to_owned(),
-            None if names.contains(&s.trim()) => String::new(),
-            _ => s,
-        }
-    });
+    let summary = summary.map(|s| without_name(s, [&*shown.name, &*symbol.name]));
     let callable = matches!(shown.kind, SymbolKind::Function | SymbolKind::Method);
-    let params = callable
-        .then(|| crate::parameters(&code))
-        .flatten()
-        .unwrap_or_default()
-        .into_iter()
-        .map(|r| {
-            let param = &code[r];
-            let (ty, name) =
-                if own { intelligence.split_param(param) } else { split_param_plainly(param) };
-            let doc = docs.as_ref().and_then(|d| d.param(&name)).map(str::to_owned);
-            // No type in the code (JavaScript): the doc comment's.
-            let ty = ty.or_else(|| docs.as_ref()?.param_type(&name).map(str::to_owned));
-            crate::HoverParam { ty, name, doc }
-        })
-        .collect();
+    let split = |param: &str| {
+        if own { intelligence.split_param(param) } else { split_param_plainly(param) }
+    };
+    let params = if callable { params_of(&code, docs.as_ref(), &split) } else { Vec::new() };
     // Deprecated: its doc comment says so, or what its language writes on it.
     let deprecated = docs.as_ref().is_some_and(|d| d.deprecated)
         || language_of(&at.path).is_deprecated(shown)
@@ -175,21 +136,10 @@ fn describe(
     let notes = if deprecated { vec![crate::HoverNote::Deprecated] } else { Vec::new() };
     // `new X(`: the class's card, its constructor's signature in it.
     let code = match &constructor {
-        Some(_) => {
-            let class = match project.intelligence_for(&class_at.path) {
-                Some(declaring) => declaring.signature(symbol, None),
-                None => signature_plainly(symbol, None),
-            };
-            format!("{class}\n{code}")
-        }
+        Some(_) => format!("{}\n{code}", class_signature(project, (class_at, symbol))),
         None => code,
     };
-    let source = project
-        .root
-        .and_then(|root| at.path.strip_prefix(root).ok())
-        .unwrap_or(&at.path)
-        .display()
-        .to_string();
+    let source = shown_path(project.root, &at.path);
     crate::HoverInfo {
         range: word,
         code,
@@ -201,6 +151,89 @@ fn describe(
         params_label: None,
         source: Some(source),
     }
+}
+
+/// `new X(`: the type's constructor, where it's declared (`new` is written in this text: its
+/// language names the constructor).
+fn constructor_of(
+    (intelligence, index): (&dyn LanguageIntelligence, &SymbolIndex),
+    (symbol, text, start): (&Symbol, &str, usize),
+) -> Option<(Location, Symbol)> {
+    let constructing = symbol.kind.is_type() && intelligence.constructs_at(text, start);
+    constructing
+        .then(|| {
+            // `new` is written in this text: its language names the constructor.
+            let naming = intelligence.naming();
+            index.members_of(&symbol.fqn).into_iter().find(|(_, s)| naming.is_constructor(&s.name))
+        })
+        .flatten()
+        .map(|(p, s)| {
+            (Location { path: p.to_path_buf(), offset: s.offset, line: s.line }, s.clone())
+        })
+}
+
+/// A type's signature, by the language of the file declaring it (written plainly when the
+/// project doesn't know it).
+fn class_signature(project: &Project<'_>, (class_at, symbol): (&Location, &Symbol)) -> String {
+    match project.intelligence_for(&class_at.path) {
+        Some(declaring) => declaring.signature(symbol, None),
+        None => signature_plainly(symbol, None),
+    }
+}
+
+/// The hover card's header: the declaring type (or the type itself) and its kind, its
+/// namespace (dimmed).
+fn header(
+    index: &SymbolIndex,
+    naming: &Naming,
+    shown: &Symbol,
+) -> (Option<(String, Option<CompletionKind>)>, Option<String>) {
+    let short = |fqn: &str| naming.short_name(fqn).to_owned();
+    let namespace = |fqn: &str| naming.namespace_of(fqn).map(str::to_owned);
+    match &shown.container {
+        Some(class) => {
+            let kind = index.type_by_fqn(class).map_or(CompletionKind::Class, |(_, t)| kind_of(t));
+            (Some((short(class), Some(kind))), namespace(class))
+        }
+        None if shown.kind.is_type() => {
+            (Some((shown.name.to_string(), Some(kind_of(shown)))), namespace(&shown.fqn))
+        }
+        None => (None, None),
+    }
+}
+
+/// A summary without its first line when that's only the declaration's name.
+fn without_name(s: String, names: [&str; 2]) -> String {
+    match s.split_once('\n') {
+        Some((first, rest)) if names.contains(&first.trim()) => rest.to_owned(),
+        None if names.contains(&s.trim()) => String::new(),
+        _ => s,
+    }
+}
+
+/// A callable's parameters from its signature: each its type (its doc's when the code has
+/// none), its name, its doc.
+fn params_of(
+    code: &str,
+    docs: Option<&crate::DocBlock>,
+    split: &dyn Fn(&str) -> (Option<String>, String),
+) -> Vec<crate::HoverParam> {
+    crate::parameters(code)
+        .unwrap_or_default()
+        .into_iter()
+        .map(|r| {
+            let (ty, name) = split(&code[r]);
+            let doc = docs.and_then(|d| d.param(&name)).map(str::to_owned);
+            // No type in the code (JavaScript): the doc comment's.
+            let ty = ty.or_else(|| docs?.param_type(&name).map(str::to_owned));
+            crate::HoverParam { ty, name, doc }
+        })
+        .collect()
+}
+
+/// A declaration's file as shown: under the project's root when it's there.
+fn shown_path(root: Option<&Path>, path: &Path) -> String {
+    root.and_then(|root| path.strip_prefix(root).ok()).unwrap_or(path).display().to_string()
 }
 
 /// A declaration's signature on one line as most languages write it: `name(…)` for a

@@ -1,0 +1,22 @@
+# pen-destructured: the files doing it before plan 123, by count. The list only shrinks.
+app/app/ui-workbench/src/editor_view/errors.rs 1
+modules/appearance/theme-studio/src/views/effects/gallery.rs 1
+modules/appearance/theme-studio/src/views/preview.rs 1
+modules/database/diagram/src/views/view/paint.rs 2
+modules/editing/refactoring/src/views/plan_list.rs 1
+modules/http/http-client/src/views/response_view.rs 1
+modules/insight/structure/src/views/panel.rs 1
+modules/project/remote-projects/src/views/review_view/rows.rs 1
+modules/system/services-panel/src/views/paint.rs 1
+modules/system/task-manager/src/views/view/detail.rs 1
+modules/vcs/git/src/views/commit_view/diff.rs 1
+modules/vcs/git/src/views/commit_view/paint.rs 1
+modules/vcs/git/src/views/log_view/branches.rs 1
+modules/vcs/git/src/views/log_view/filter_bar.rs 1
+modules/vcs/git/src/views/push_dialog/view.rs 1
+platform/ui/components/ui-components/src/changed_files/paint.rs 1
+platform/ui/components/ui-components/src/ds/button_row.rs 1
+platform/ui/components/ui-components/src/ds/segmented.rs 1
+platform/ui/components/ui-components/src/list_view/paint.rs 1
+platform/ui/components/ui-components/src/picker/paint.rs 1
+platform/ui/components/ui-components/src/tooltip.rs 1

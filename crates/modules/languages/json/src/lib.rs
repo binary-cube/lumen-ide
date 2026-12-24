@@ -32,6 +32,8 @@ impl Module for JsonModule {
         ctx.contribute(languages::LanguageRank { id: "json", rank: 100 });
         ctx.contribute(
             LanguageDescriptor::new("json", "JSON")
+                .aliases(&["jsonc", "json5"])
+                .import_extensions(8, &["json"])
                 .icon_sample(3, "package.json")
                 .extensions(&["json", "jsonc", "webmanifest", "har"])
                 .file_names(&["composer.lock", ".babelrc", ".prettierrc", ".eslintrc", ".jshintrc"])

@@ -103,3 +103,11 @@ fn the_rows_version_moves_only_with_the_rows() {
     t.refresh_visible();
     assert!(t.rows_version() > first, "a folder read and opened");
 }
+
+#[test]
+fn a_taken_name_is_known_from_the_tree_as_the_disk_would_take_it() {
+    let t = tree();
+    assert!(t.has_child_like(t.root(), "README.md"));
+    assert_eq!(t.has_child_like(t.root(), "readme.md"), cfg!(any(target_os = "macos", windows)));
+    assert!(!t.has_child_like(t.root(), "new.txt"));
+}

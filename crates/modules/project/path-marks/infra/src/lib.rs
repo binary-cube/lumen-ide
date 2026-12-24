@@ -5,23 +5,42 @@
 use std::path::Path;
 use std::time::Instant;
 
+use path_marks_domain::{MarksDisk, MarksFile};
+
+/// The local disk.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct LocalMarks;
+
+impl MarksDisk for LocalMarks {
+    fn save(&self, root: &Path, file: MarksFile<'_>, text: &str) -> Result<(), kernel::Failure> {
+        save(root, file, text).map_err(kernel::Failure::from)
+    }
+
+    fn read_text(&self, file: &Path) -> Option<String> {
+        std::fs::read_to_string(file).ok()
+    }
+
+    fn files_under(&self, root: &Path, until: Instant) -> Vec<(String, u64)> {
+        files_under(root, until)
+    }
+}
+
 /// `text` kept as `name` in the project's own folder under `root`, which lets `let_through`
 /// through to version control (another module's line kept).
-pub fn save(root: &Path, (name, let_through): (&str, &str), text: &str) -> std::io::Result<()> {
+fn save(
+    root: &Path,
+    MarksFile { name, let_through }: MarksFile<'_>,
+    text: &str,
+) -> std::io::Result<()> {
     let dir = kernel::paths::project_data(root);
     kernel::paths::make_project_dir(root, &dir)?;
     files::ignore::let_through(&dir, &[let_through])?;
     files::write_atomic_into(&dir.join(name), text.as_bytes())
 }
 
-/// `file`'s text (`None`: it can't be read).
-pub fn read_text(file: &Path) -> Option<String> {
-    std::fs::read_to_string(file).ok()
-}
-
 /// The files under `root` (relative, with `/`) and their sizes, the folders the search never
 /// walks left out; the walk stops at `until`.
-pub fn files_under(root: &Path, until: Instant) -> Vec<(String, u64)> {
+fn files_under(root: &Path, until: Instant) -> Vec<(String, u64)> {
     let mut found = Vec::new();
     let mut stack = vec![root.to_path_buf()];
     while let Some(dir) = stack.pop() {

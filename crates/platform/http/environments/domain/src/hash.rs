@@ -79,7 +79,7 @@ pub fn from_hex(text: &str) -> Option<Vec<u8>> {
 
 /// Bytes as lowercase hexadecimal.
 pub fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
+    kernel::hash::hex(bytes)
 }
 
 /// Bytes as Base64 (`url`: the URL-safe alphabet, unpadded — PKCE's).

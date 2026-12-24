@@ -9,7 +9,7 @@ it drew each button and where the mouse is.
 
 - Each button is the shared ghost button (`ds::button`, `ButtonKind::Ghost`), 26 px
   (`button_size::MEDIUM`), 2 px apart; lit while it's **on** (a format the cursor is in).
-- Groups are parted by a thin vertical line (`ds::divider_vertical`, 14 px high) with 6 px
+- Groups are parted by a thin vertical line (`ds::Divider::down`, 14 px high) with 6 px
   of room on each side.
 - What doesn't fit the room given isn't drawn (a narrow bar shows the first groups).
 

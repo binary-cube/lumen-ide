@@ -52,7 +52,7 @@ pub mod consoles;
 pub mod edit;
 pub mod history;
 pub mod layout;
-pub mod profile;
+pub use views::profile;
 pub mod provider;
 pub mod results;
 pub mod runner;
@@ -76,6 +76,9 @@ pub use consoles::{Consoles, ConsolesService};
 /// The module's id.
 pub const MODULE_ID: &str = "database.console";
 
+/// The consoles' files on the disk: the domain's port, answered by the local system.
+pub(crate) const FILES: &dyn database_console_domain::ConsoleFiles =
+    &database_console_infra::LocalFiles;
 static MANIFEST: ModuleManifest = ModuleManifest {
     id: ModuleId::new_static(MODULE_ID),
     name: "Query consoles",
@@ -125,8 +128,15 @@ type Spec = (
 );
 
 fn commands() -> Vec<Spec> {
-    use commands::{OnConsole, OnSqlFile, Run};
-    let everywhere = When::Everywhere;
+    let mut all = run_commands();
+    all.extend(console_commands());
+    all
+}
+
+/// Running a console's statements: execute, a script, stop, explain, its parameters, its
+/// history, its transaction's end.
+fn run_commands() -> Vec<Spec> {
+    use commands::{OnConsole, OnSqlFile};
     vec![
         (
             RUN,
@@ -191,6 +201,15 @@ fn commands() -> Vec<Spec> {
             Some("undo"),
             Arc::new(OnConsole(|h| commands::finish(h, false))),
         ),
+    ]
+}
+
+/// The consoles themselves: jumping to one, a new one, a source attached or detached, the
+/// columns expanded, a name gone to, the console opened in Services.
+fn console_commands() -> Vec<Spec> {
+    use commands::{OnConsole, Run};
+    let everywhere = When::Everywhere;
+    vec![
         (
             JUMP,
             "Jump to Query Console…",
@@ -255,30 +274,7 @@ impl Module for DatabaseConsoleModule {
         ctx.contribute::<Arc<dyn EditorToolbarProvider>>(Arc::new(provider::ConsoleBarProvider));
         ctx.contribute::<Arc<dyn SettingsContribution>>(Arc::new(settings::ConsoleSettings));
         ctx.contribute::<Arc<dyn SettingsContribution>>(Arc::new(settings::ProfileSettings));
-        // Its confirmation and its parameters (modals of its own).
-        ctx.contribute::<Arc<dyn ui_components::ViewerProvider>>(Arc::new(
-            views::confirm::ConfirmProvider,
-        ));
-        ctx.contribute::<Arc<dyn ui_components::ViewerProvider>>(Arc::new(
-            views::results_tab::ResultsProvider,
-        ));
-        ctx.contribute::<Arc<dyn ui_components::ViewerProvider>>(Arc::new(
-            views::params::ParamsProvider,
-        ));
-        // Its history, its consoles' popover and their renaming (views of its own).
-        ctx.contribute::<Arc<dyn ui_components::ViewerProvider>>(Arc::new(
-            views::history_view::HistoryProvider,
-        ));
-        ctx.contribute::<Arc<dyn ui_components::ViewerProvider>>(Arc::new(
-            views::jump::JumpProvider { files: Arc::new(database_console_infra::LocalFiles) },
-        ));
-        ctx.contribute::<Arc<dyn ui_components::ViewerProvider>>(Arc::new(
-            views::rename::RenameProvider,
-        ));
-        // A profile in an editor tab of its own (`view-profile`), and its actions.
-        ctx.contribute::<Arc<dyn ui_components::ViewerProvider>>(Arc::new(
-            profile::ProfileViewProvider,
-        ));
+        views::contribute(ctx);
         for command in profile::commands() {
             ctx.contribute(command);
         }

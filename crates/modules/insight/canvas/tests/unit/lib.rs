@@ -63,7 +63,7 @@ fn the_search_field_keeps_its_key_with_the_clear_button_left_of_it() {
     let (mut text, icons) = (TextSystem::new(), icons::Icons::builtin());
     let field = Rect::new((0.0, 0.0), (340.0, 40.0));
     let key = if cfg!(target_os = "macos") { "⌘K" } else { "Ctrl K" };
-    let key_w = text.shape_line(key, &ds.ui_font(-2.0)).width;
+    let key_w = text.shape_line(key, &ds.ui_font(ui_components::ds::type_scale::SMALL)).width;
     let mut canvas = Canvas::default();
     for typed in [None, Some(""), Some("user")] {
         canvas.search = typed.map(|q| {

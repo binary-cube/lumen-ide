@@ -193,35 +193,11 @@ pub fn fit<K: Copy + PartialEq>(
             !hidden
         })
         .collect();
-    let needed = |kept: &[bool], leasts: &[f32]| {
-        let (sum, count) = leasts
-            .iter()
-            .zip(kept)
-            .filter(|(_, k)| **k)
-            .fold((0.0, 0usize), |(s, n), (w, _)| (s + w, n + 1));
-        sum + gap * count.saturating_sub(1) as f32
-    };
+    let needed = |kept: &[bool], leasts: &[f32]| needed(kept, leasts, gap);
     // Each one's least: a sized one's its width (the user's choice stands; the others
     // leave for it by their priority).
     let mut leasts: Vec<f32> = columns.iter().map(ColumnSpec::least).collect();
-    // The next to leave: the highest priority not pinned, then the pinned ones; never the
-    // first rank or the sorted one; equal priorities, the last listed first.
-    let next = |kept: &[bool]| {
-        let candidates = |pinned: bool| {
-            columns
-                .iter()
-                .enumerate()
-                .filter(|&(i, c)| {
-                    kept[i]
-                        && c.priority > 0
-                        && !is_sorted(c)
-                        && (c.choice == Choice::Pinned) == pinned
-                })
-                .max_by_key(|&(i, c)| (c.priority, i))
-                .map(|(i, _)| i)
-        };
-        candidates(false).or_else(|| candidates(true))
-    };
+    let next = |kept: &[bool]| next_to_leave(columns, kept, sorted);
     while needed(&kept, &leasts) > width + 0.01 {
         let Some(i) = next(&kept) else {
             out.cramped = true;
@@ -259,32 +235,7 @@ pub fn fit<K: Copy + PartialEq>(
         }
         out.cramped = needed(&kept, &leasts) > width + 0.01;
     }
-    // Widths: their least, then what's left grows the flexible ones not sized; the rest
-    // goes to the first, or to the last shown once the first is sized.
-    let mut widths = leasts.clone();
-    let slack = (width - needed(&kept, &leasts)).max(0.0);
-    let mut spare = slack;
-    for (i, c) in columns.iter().enumerate().skip(1) {
-        if kept[i] && c.set.is_none() && c.max_width > c.least() {
-            let grow = (c.max_width - c.least()).min(spare);
-            widths[i] += grow;
-            spare -= grow;
-        }
-    }
-    if let Some(first) = columns.first()
-        && kept[0]
-    {
-        if out.cramped {
-            // What can't leave, wider than the room: the first column gives it up.
-            let others: f32 =
-                (1..columns.len()).filter(|&i| kept[i]).map(|i| widths[i] + gap).sum();
-            widths[0] = (width - others).max(0.0);
-        } else if first.set.is_none() {
-            widths[0] += spare.min((first.max_width - first.least()).max(0.0));
-        } else if let Some(last) = (0..columns.len()).rev().find(|&i| kept[i]) {
-            widths[last] += spare;
-        }
-    }
+    let (widths, slack) = widths_of(columns, (&kept, &leasts), ((width, gap), out.cramped));
     let mut x = x0.round();
     for (i, c) in columns.iter().enumerate() {
         if kept[i] {
@@ -301,3 +252,71 @@ pub fn fit<K: Copy + PartialEq>(
 #[cfg(test)]
 #[path = "../tests/unit/columns.rs"]
 mod tests;
+
+/// The room `kept` columns need at their `leasts`, with the gaps between them.
+fn needed(kept: &[bool], leasts: &[f32], gap: f32) -> f32 {
+    let (sum, count) = leasts
+        .iter()
+        .zip(kept)
+        .filter(|(_, k)| **k)
+        .fold((0.0, 0usize), |(s, n), (w, _)| (s + w, n + 1));
+    sum + gap * count.saturating_sub(1) as f32
+}
+
+/// The next column to leave: the highest priority not pinned, then the pinned ones; never the
+/// first rank or the sorted one; equal priorities, the last listed first.
+fn next_to_leave<K: Copy + PartialEq>(
+    columns: &[ColumnSpec<K>],
+    kept: &[bool],
+    sorted: Option<K>,
+) -> Option<usize> {
+    let candidates = |pinned: bool| {
+        columns
+            .iter()
+            .enumerate()
+            .filter(|&(i, c)| {
+                kept[i]
+                    && c.priority > 0
+                    && sorted != Some(c.id)
+                    && (c.choice == Choice::Pinned) == pinned
+            })
+            .max_by_key(|&(i, c)| (c.priority, i))
+            .map(|(i, _)| i)
+    };
+    candidates(false).or_else(|| candidates(true))
+}
+
+/// The columns' widths: their least, then what's left grows the flexible ones not sized; the
+/// rest goes to the first, or to the last shown once the first is sized (`cramped`: what can't
+/// leave, wider than the room, the first column gives it up). Also the room left over.
+fn widths_of<K: Copy + PartialEq>(
+    columns: &[ColumnSpec<K>],
+    (kept, leasts): (&[bool], &[f32]),
+    ((width, gap), cramped): ((f32, f32), bool),
+) -> (Vec<f32>, f32) {
+    let mut widths = leasts.to_vec();
+    let slack = (width - needed(kept, leasts, gap)).max(0.0);
+    let mut spare = slack;
+    for (i, c) in columns.iter().enumerate().skip(1) {
+        if kept[i] && c.set.is_none() && c.max_width > c.least() {
+            let grow = (c.max_width - c.least()).min(spare);
+            widths[i] += grow;
+            spare -= grow;
+        }
+    }
+    if let Some(first) = columns.first()
+        && kept[0]
+    {
+        if cramped {
+            // What can't leave, wider than the room: the first column gives it up.
+            let others: f32 =
+                (1..columns.len()).filter(|&i| kept[i]).map(|i| widths[i] + gap).sum();
+            widths[0] = (width - others).max(0.0);
+        } else if first.set.is_none() {
+            widths[0] += spare.min((first.max_width - first.least()).max(0.0));
+        } else if let Some(last) = (0..columns.len()).rev().find(|&i| kept[i]) {
+            widths[last] += spare;
+        }
+    }
+    (widths, slack)
+}

@@ -9,10 +9,7 @@ pub fn keycap(
     (key, hovered): (&str, bool),
     (right, mid): (f32, f32),
 ) -> Rect {
-    let Pen { layer, text, icons, ds: ctx } = pen.lend();
-    Keycap::new(key)
-        .hovered(hovered)
-        .paint_right(&mut Pen { layer, text, icons, ds: ctx }, (right, mid))
+    Keycap::new(key).hovered(hovered).paint_right(pen, (right, mid))
 }
 
 /// The width [`keycap`] draws `key` at (physical pixels), to place it.
@@ -103,27 +100,27 @@ impl<'a> Keycap<'a> {
 
     /// Drawn ending at `right`, centered on `mid`. Returns its rectangle.
     pub fn paint_right(&self, pen: &mut Pen<'_, '_>, (right, mid): (f32, f32)) -> Rect {
-        let Pen { layer, text, icons, ds: ctx } = pen.lend();
-        let w = self.width(text, ctx);
-        self.paint_at(&mut Pen { layer, text, icons, ds: ctx }, (right - w, mid, w))
+        let ctx = pen.ds;
+        let w = self.width(pen.text, ctx);
+        self.paint_at(pen, (right - w, mid, w))
     }
 
     /// Drawn from `left`, centered on `mid`. Returns its rectangle.
     pub fn paint(&self, pen: &mut Pen<'_, '_>, left: f32, mid: f32) -> Rect {
-        let Pen { layer, text, icons, ds: ctx } = pen.lend();
-        let w = self.width(text, ctx);
-        self.paint_at(&mut Pen { layer, text, icons, ds: ctx }, (left, mid, w))
+        let ctx = pen.ds;
+        let w = self.width(pen.text, ctx);
+        self.paint_at(pen, (left, mid, w))
     }
 
     pub(super) fn paint_at(&self, pen: &mut Pen<'_, '_>, (left, mid, w): (f32, f32, f32)) -> Rect {
-        let Pen { layer, text, ds: ctx, .. } = pen.lend();
+        let ctx = pen.ds;
         let font = self.font(ctx);
-        let shaped = text.shape_line(self.key, &font);
+        let shaped = pen.text.shape_line(self.key, &font);
         let h = ctx.px(self.size.metrics().0);
         let rect = Rect::new((left.round(), (mid - h / 2.0).round()), (w.round(), h));
         let base = optical_baseline(rect.min_y(), h, &font);
         let x = ui_kit::keycap_label_x(rect.min_x(), w, shaped.width);
-        ui_kit::paint_keycap(layer, (rect, &shaped), ((x, base), &self.look(ctx)));
+        ui_kit::paint_keycap(pen.layer, (rect, &shaped), ((x, base), &self.look(ctx)));
         rect
     }
 }

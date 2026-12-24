@@ -2,6 +2,7 @@
 //! its own), the buttons and the footer telling which collection.
 
 use super::*;
+use ui_components::ds::space;
 use ui_components::ds::{Pen, ScenePen};
 
 /// The room above the rows (logical pixels).
@@ -38,7 +39,7 @@ impl RequestTree {
         self.buttons_at.clear();
         if self.buttons {
             let size = px(BUTTON);
-            let mut x = self.field.max_x() + px(4.0);
+            let mut x = self.field.max_x() + px(space::XS);
             for button in Button::ALL {
                 let r = Rect::new((x, self.field.min_y()), (size, size));
                 let spec = ButtonSpec::new(ButtonKind::Ghost)
@@ -85,10 +86,11 @@ impl RequestTree {
 
     /// The keys' footer: how the rows are walked (or, a name being typed, how it's kept).
     fn paint_footer(&self, pen: &mut Pen<'_, '_>, footer: Rect) {
-        let Pen { layer, text, ds, .. } = pen.lend();
+        let ds = pen.ds;
         let p = ds.palette;
-        layer.quad(Quad::filled(footer, ds.fade(p.text.with_alpha(0.022))));
-        ds::divider((layer, ds), (footer.min_x(), footer.max_x()), footer.min_y());
+        pen.layer.quad(Quad::filled(footer, ds.fade(p.text.with_alpha(0.022))));
+        ds::Divider::across((footer.min_x(), footer.max_x()), footer.min_y())
+            .paint((pen.layer, ds));
         let naming = self.naming.is_some();
         let labels: Vec<String> = if naming {
             vec![t("http.keys_keep"), t("http.keys_cancel")]
@@ -104,6 +106,6 @@ impl RequestTree {
             (footer.min_x() + ds.px(14.0), footer.min_y()),
             ((footer.size.width - ds.px(28.0)).max(0.0), footer.size.height),
         );
-        ui_kit::paint_key_hints((layer, text), (&hints, row, &p.key_hints(ds.scale)));
+        ui_kit::paint_key_hints((pen.layer, pen.text), (&hints, row, &p.key_hints(ds.scale)));
     }
 }

@@ -15,11 +15,11 @@ never draw it: they contribute a `workbench_model::HintContribution` and ask for
  ┌────────────────────────────────────────┐
  │ (☾)  TIP                       2 / 4 ×  │  ← icon in a soft accent circle, eyebrow
  │      Idle sessions can sleep            │    (accent, capitals), counter (a tour), ×
- ├────────────────────────────────────────┤  ← ds::divider, the whole card wide
+ ├────────────────────────────────────────┤  ← ds::Divider::across, the whole card wide
  │ A session left alone for a while stops  │  ← the text, the card's whole width (≤ 6 lines)
  │ and frees its memory…                   │
  │ ⚙ Settings › Terminal › Sleeping…       │  ← where it lives: a muted line of its own
- ├────────────────────────────────────────┤  ← ds::divider
+ ├────────────────────────────────────────┤  ← ds::Divider::across
  │ Don't show again   [Settings…] [On ↵]   │  ← one row: link left, compact buttons right
  └────────────────────────────────────────┘
  ╭────────╮                                  ← a thin accent ring just inside the anchor (spotlight)

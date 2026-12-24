@@ -96,7 +96,7 @@ impl Workbench {
             for side in &mut self.tools.sides {
                 side.key = None;
             }
-            self.crumbs = Memo::default();
+            self.crumbs.laid = Memo::default();
         }
         moved
     }
@@ -108,7 +108,7 @@ impl Workbench {
 
     /// Applies the entries' changes heard meanwhile to the tabs. `true` if one changed.
     pub fn poll_entry_changes(&mut self) -> bool {
-        let changes = self.entry_changes.take();
+        let changes = self.following.entry_changes.take();
         let mut changed = false;
         for change in changes {
             match change {

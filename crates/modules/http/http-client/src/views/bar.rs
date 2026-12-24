@@ -7,6 +7,8 @@ use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use ui_components::ds::Pen;
+use ui_components::ds::space;
+use ui_components::ds::type_scale;
 
 use crate::application::bar_file::{BarFile, BarMessage, Parsed};
 
@@ -295,11 +297,11 @@ impl EditorToolbar for HttpBar {
         let ds = Ctx::new(p, scale);
         let px = |v: f32| ds.px(v);
         let layer = scene.push_layer(Some(b));
-        ds::divider((layer, &ds), (b.min_x(), b.max_x()), b.max_y() - ds.line());
+        ds::Divider::across((b.min_x(), b.max_x()), b.max_y() - ds.line()).paint((layer, &ds));
         self.hits.clear();
         let mid = b.min_y() + b.size.height / 2.0;
         let size = button_size::MEDIUM;
-        let mut x = b.min_x() + px(8.0);
+        let mut x = b.min_x() + px(space::SM);
         for (tool, icon, tone) in
             [(Tool::RunAll, "play", Tone::Success), (Tool::Stop, "square", Tone::Danger)]
         {
@@ -313,9 +315,10 @@ impl EditorToolbar for HttpBar {
             self.hits.push((r, tool));
             x = r.max_x() + px(2.0);
         }
-        ds::divider_vertical((layer, &ds), (x + px(6.0)).round(), (mid - px(9.0), mid + px(9.0)));
+        ds::Divider::down((x + px(6.0)).round(), (mid - px(9.0), mid + px(9.0)))
+            .paint((layer, &ds));
         x += px(14.0);
-        let font = ds.ui_font(-1.0);
+        let font = ds.ui_font(type_scale::SECONDARY);
         let label = text.shape_line(&t("http.run_with"), &font);
         draw_text(
             layer,
@@ -325,7 +328,7 @@ impl EditorToolbar for HttpBar {
                 p.text_muted,
             ),
         );
-        x += label.width + px(8.0);
+        x += label.width + px(space::SM);
         let value = self.environment_label();
         let value_w = text.shape_line(&value, &font.clone().with_weight(Font::NORMAL)).width;
         let field =
@@ -341,7 +344,7 @@ impl EditorToolbar for HttpBar {
         ds::dropdown(&mut Pen { layer, text, icons, ds: &ds }, field, spec);
         self.hits.push((field, Tool::Environment));
         // The chain as a graph, at the bar's right end.
-        let graph = ds::square_button(&ds, (b.max_x() - px(8.0) - px(size), mid), size);
+        let graph = ds::square_button(&ds, (b.max_x() - px(space::SM) - px(size), mid), size);
         let spec = ButtonSpec::new(ButtonKind::Ghost)
             .icon("graph")
             .hovered(self.hover == Some(Tool::Graph));

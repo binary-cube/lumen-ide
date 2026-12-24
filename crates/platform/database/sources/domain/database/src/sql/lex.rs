@@ -177,11 +177,54 @@ impl Lexer<'_> {
 
     fn next(&mut self, prev: Option<TokenKind>) -> (TokenKind, bool) {
         let b = self.bytes[self.pos];
+        // A comment or a quoted text first (their guards before the punctuation's).
+        if let Some(token) = self.comment_or_quoted(b) {
+            return token;
+        }
         match b {
             b' ' | b'\t' | b'\n' | b'\r' | b'\x0b' | b'\x0c' => {
                 self.whitespace();
                 (TokenKind::Whitespace, false)
             }
+            b'$' => self.dollar(),
+            b'?' => self.question(),
+            b':' => self.colon(),
+            b'@' if !self.postgres() => self.named_or_operator(1),
+            b'0'..=b'9' => {
+                self.number();
+                (TokenKind::Number, false)
+            }
+            b'.' if self.peek(1).is_some_and(|d| d.is_ascii_digit())
+                && !matches!(
+                    prev,
+                    Some(TokenKind::Word | TokenKind::QuotedIdent | TokenKind::CloseParen)
+                ) =>
+            {
+                self.number();
+                (TokenKind::Number, false)
+            }
+            b'(' => self.one(TokenKind::OpenParen),
+            b')' => self.one(TokenKind::CloseParen),
+            b',' => self.one(TokenKind::Comma),
+            b'.' => self.one(TokenKind::Dot),
+            b';' => self.one(TokenKind::Semicolon),
+            b'[' | b']' | b'{' | b'}' => self.one(TokenKind::Punct),
+            b'@' | b'#' => {
+                self.operator();
+                (TokenKind::Operator, false)
+            }
+            _ if is_operator_byte(b) => {
+                self.operator();
+                (TokenKind::Operator, false)
+            }
+            _ => self.other(),
+        }
+    }
+
+    /// A comment or a quoted text (a string, a quoted name) starting at `b`, as the flavor
+    /// writes them: the token and whether it's left open (none: something else).
+    fn comment_or_quoted(&mut self, b: u8) -> Option<(TokenKind, bool)> {
+        Some(match b {
             b'-' if self.peek(1) == Some(b'-') && self.line_comment_dashes() => {
                 self.skip_line();
                 (TokenKind::LineComment, false)
@@ -215,49 +258,21 @@ impl Lexer<'_> {
                 let closed = self.until(b']');
                 (TokenKind::QuotedIdent, !closed)
             }
-            b'$' => self.dollar(),
-            b'?' => self.question(),
-            b':' => self.colon(),
-            b'@' if !self.postgres() => self.named_or_operator(1),
-            b'0'..=b'9' => {
-                self.number();
-                (TokenKind::Number, false)
-            }
-            b'.' if self.peek(1).is_some_and(|d| d.is_ascii_digit())
-                && !matches!(
-                    prev,
-                    Some(TokenKind::Word | TokenKind::QuotedIdent | TokenKind::CloseParen)
-                ) =>
-            {
-                self.number();
-                (TokenKind::Number, false)
-            }
-            b'(' => self.one(TokenKind::OpenParen),
-            b')' => self.one(TokenKind::CloseParen),
-            b',' => self.one(TokenKind::Comma),
-            b'.' => self.one(TokenKind::Dot),
-            b';' => self.one(TokenKind::Semicolon),
-            b'[' | b']' | b'{' | b'}' => self.one(TokenKind::Punct),
-            b'@' | b'#' => {
-                self.operator();
-                (TokenKind::Operator, false)
-            }
-            _ if is_operator_byte(b) => {
-                self.operator();
-                (TokenKind::Operator, false)
-            }
-            _ => {
-                let c = self.char_at(self.pos).unwrap_or('\u{fffd}');
-                if c.is_whitespace() {
-                    self.whitespace();
-                    (TokenKind::Whitespace, false)
-                } else if is_word_start(c) {
-                    self.word_or_prefixed()
-                } else {
-                    self.pos += c.len_utf8();
-                    (TokenKind::Punct, false)
-                }
-            }
+            _ => return None,
+        })
+    }
+
+    /// Anything else: a space of another script, a word, or a sign of its own.
+    fn other(&mut self) -> (TokenKind, bool) {
+        let c = self.char_at(self.pos).unwrap_or('\u{fffd}');
+        if c.is_whitespace() {
+            self.whitespace();
+            (TokenKind::Whitespace, false)
+        } else if is_word_start(c) {
+            self.word_or_prefixed()
+        } else {
+            self.pos += c.len_utf8();
+            (TokenKind::Punct, false)
         }
     }
 

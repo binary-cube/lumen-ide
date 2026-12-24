@@ -2,6 +2,7 @@
 
 use super::*;
 use ui_components::ds::Pen;
+use ui_components::ds::space;
 
 impl Studio {
     /// Effect `i`'s card: its header, and (opened) its options in sections; returns the `y`
@@ -26,16 +27,7 @@ impl Studio {
             Some(Hit::Menu(h)) if *h == i => Some(FoldPart::Menu),
             _ => None,
         };
-        let mut title = rows::kind_label(kind);
-        if let Some(when) = &deco.when {
-            let locale = i18n::locale();
-            let name = draft
-                .options
-                .iter()
-                .find(|o| o.id == when.option)
-                .map_or_else(|| when.option.clone(), |o| o.label.get(&locale).to_owned());
-            title = format!("{title} · {}", i18n::tr!("studio.deco_when", option = name.as_str()));
-        }
+        let title = effect_title(deco, draft);
         let summary = summary(deco);
         let area = form::fold_card_head(
             &mut Pen { layer: pen.layer, text: pen.text, icons: pen.icons, ds: &ds },
@@ -60,72 +52,85 @@ impl Studio {
         self.rows_at.push((SettingId::Layer(i), area.header));
         let mut y = area.header.max_y();
         if open {
-            let inner = Column { ds, x0: col.x0 + px(12.0), w: col.w - px(24.0) };
-            let icon_style = matches!(&deco.spec, LayerSpec::Corners(c) if c.style == theming::decorations::CornerStyle::Icon);
-            for sec in Sec::ALL {
-                let fields: Vec<(usize, &'static theming::decorations::Field)> = kind
-                    .fields()
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, f)| {
-                        Sec::of(f.key) == sec && (f.kind != FieldKind::Text || icon_style)
-                    })
-                    .collect();
-                if fields.is_empty() {
-                    continue;
-                }
-                let sec_open = self.section_open(i, sec);
-                let hovered = self.hover == Some(Hit::Section(i, sec));
-                let r = form::fold_section(
-                    pen,
-                    (inner.x0, y, inner.w),
-                    (&t(&format!("studio.sec_{}", sec.id())), sec_open, hovered),
-                );
-                self.push_list_hit(r, Hit::Section(i, sec));
-                y = r.max_y();
-                if !sec_open {
-                    continue;
-                }
-                for (field_at, field) in fields {
-                    let row = Row::Field { layer: i, field: field_at };
-                    let control = match field.kind {
-                        FieldKind::Choice(ids) if ids.len() <= 3 => Control::Segmented(row),
-                        FieldKind::Choice(_) => Control::Pills(row),
-                        FieldKind::Amount(_) => Control::Slider(row),
-                        FieldKind::Color | FieldKind::Colors { .. } => {
-                            Control::Swatches(i, field.key)
-                        }
-                        FieldKind::Text => Control::Icons(Row::Icon(i)),
-                    };
-                    let label = if matches!(field.kind, FieldKind::Color | FieldKind::Colors { .. })
-                    {
-                        colors_label(draft, i, field.key)
-                    } else {
-                        row.label(draft)
-                    };
-                    y = self.paint_setting(
-                        pen,
-                        draft,
-                        RowAt {
-                            col: &inner,
-                            y,
-                            id: None,
-                            label,
-                            detail: row.detail(draft),
-                            control,
-                            reset: rows::differs(row, draft, base).then_some(Hit::ResetRow(row)),
-                        },
-                    );
-                }
-            }
-            y += px(8.0);
+            let inner = Column { ds, x0: col.x0 + px(space::MD), w: col.w - px(space::XL) };
+            y = self.paint_effect_sections((pen, &inner), (draft, base), (i, y)) + px(8.0);
         }
         let card = Rect::new((col.x0, top), (col.w, y - top));
         let dragging = self.drag.is_some_and(|d| d.layer == i);
-        pen.layer
-            .quads
-            .insert(card_at, form::fold_card_quad(&ds, card, (hovered.is_some(), dragging)));
+        pen.layer.quads.insert(
+            card_at,
+            form::fold_card_quad(
+                &ds,
+                card,
+                form::CardState { hovered: hovered.is_some(), dragging },
+            ),
+        );
         self.cards_at.push((i, card));
+        y
+    }
+
+    /// An opened effect's options in their sections (each folded or open), from `y`. Where
+    /// they end.
+    fn paint_effect_sections(
+        &mut self,
+        (pen, inner): (&mut Pen<'_, '_>, &Column<'_>),
+        (draft, base): (&ThemeDraft, &ThemeDraft),
+        (i, mut y): (usize, f32),
+    ) -> f32 {
+        let Some(deco) = draft.decorations.layers.get(i) else { return y };
+        let kind = deco.spec.kind();
+        let icon_style = matches!(&deco.spec, LayerSpec::Corners(c) if c.style == theming::decorations::CornerStyle::Icon);
+        for sec in Sec::ALL {
+            let fields: Vec<(usize, &'static theming::decorations::Field)> = kind
+                .fields()
+                .iter()
+                .enumerate()
+                .filter(|(_, f)| Sec::of(f.key) == sec && (f.kind != FieldKind::Text || icon_style))
+                .collect();
+            if fields.is_empty() {
+                continue;
+            }
+            let sec_open = self.section_open(i, sec);
+            let hovered = self.hover == Some(Hit::Section(i, sec));
+            let r = form::fold_section(
+                pen,
+                (inner.x0, y, inner.w),
+                (&t(&format!("studio.sec_{}", sec.id())), sec_open, hovered),
+            );
+            self.push_list_hit(r, Hit::Section(i, sec));
+            y = r.max_y();
+            if !sec_open {
+                continue;
+            }
+            for (field_at, field) in fields {
+                let row = Row::Field { layer: i, field: field_at };
+                let control = match field.kind {
+                    FieldKind::Choice(ids) if ids.len() <= 3 => Control::Segmented(row),
+                    FieldKind::Choice(_) => Control::Pills(row),
+                    FieldKind::Amount(_) => Control::Slider(row),
+                    FieldKind::Color | FieldKind::Colors { .. } => Control::Swatches(i, field.key),
+                    FieldKind::Text => Control::Icons(Row::Icon(i)),
+                };
+                let label = if matches!(field.kind, FieldKind::Color | FieldKind::Colors { .. }) {
+                    colors_label(draft, i, field.key)
+                } else {
+                    row.label(draft)
+                };
+                y = self.paint_setting(
+                    pen,
+                    draft,
+                    RowAt {
+                        col: inner,
+                        y,
+                        id: None,
+                        label,
+                        detail: row.detail(draft),
+                        control,
+                        reset: rows::differs(row, draft, base).then_some(Hit::ResetRow(row)),
+                    },
+                );
+            }
+        }
         y
     }
 
@@ -263,4 +268,18 @@ impl Studio {
         });
         self.preview();
     }
+}
+
+/// An effect's title: its kind, and the option it's drawn under (`when`), named as the
+/// theme names it.
+fn effect_title(deco: &theming::decorations::DecorationLayer, draft: &ThemeDraft) -> String {
+    let title = rows::kind_label(deco.spec.kind());
+    let Some(when) = &deco.when else { return title };
+    let locale = i18n::locale();
+    let name = draft
+        .options
+        .iter()
+        .find(|o| o.id == when.option)
+        .map_or_else(|| when.option.clone(), |o| o.label.get(&locale).to_owned());
+    format!("{title} · {}", i18n::tr!("studio.deco_when", option = name.as_str()))
 }

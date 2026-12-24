@@ -27,7 +27,8 @@ fn paint(wb: &mut Workbench) {
 #[test]
 fn a_hidden_item_s_window_opens_from_the_more_list() {
     let (mut wb, _dir) = opened(900);
-    let hidden = |wb: &Workbench| wb.status.hidden().iter().any(|i| i.action == Some(FILE_DETAILS));
+    let hidden =
+        |wb: &Workbench| wb.status_area.bar.hidden().iter().any(|i| i.action == Some(FILE_DETAILS));
     // Narrowed until it's under the `…`.
     let mut width = 900;
     while !hidden(&wb) && width > 200 {
@@ -48,9 +49,9 @@ fn a_hidden_item_s_window_opens_from_the_more_list() {
     assert!(ids.contains(&row), "{ids:?}");
     assert_eq!(wb.status_more_chosen(FILE_DETAILS), None, "no command: its window");
     paint(&mut wb);
-    assert_eq!(wb.status_popover.owner(), Some(FILE_DETAILS), "open over the `…`, kept");
-    let more = wb.status.action_rect(ui_workbench::STATUS_MORE).unwrap();
-    let window = wb.status_popover.bounds().expect("drawn");
+    assert_eq!(wb.status_area.popover.owner(), Some(FILE_DETAILS), "open over the `…`, kept");
+    let more = wb.status_area.bar.action_rect(ui_workbench::STATUS_MORE).unwrap();
+    let window = wb.status_area.popover.bounds().expect("drawn");
     assert!(window.max_y() <= more.min_y(), "above the bar");
 }
 
@@ -59,10 +60,10 @@ fn a_hidden_item_s_window_opens_from_the_more_list() {
 #[test]
 fn what_floats_over_the_pages_is_known_without_holes() {
     let (mut wb, _dir) = opened(900);
-    let anchor = wb.status.action_rect(FILE_DETAILS).expect("the file's item shown");
-    wb.status_popover.open(FILE_DETAILS, anchor);
+    let anchor = wb.status_area.bar.action_rect(FILE_DETAILS).expect("the file's item shown");
+    wb.status_area.popover.open(FILE_DETAILS, anchor);
     paint(&mut wb);
-    let window = wb.status_popover.bounds().expect("drawn");
+    let window = wb.status_area.popover.bounds().expect("drawn");
     wb.set_page_holes(false);
     assert!(wb.page_holes().is_empty(), "nothing cut");
     assert!(wb.floating_over_pages().iter().any(|(r, _)| *r == window), "the app's to click");
@@ -75,12 +76,12 @@ fn what_floats_over_the_pages_is_known_without_holes() {
 #[test]
 fn pinned_resources_leave_the_other_windows_free() {
     let (mut wb, _dir) = opened(1400);
-    wb.resource_pills.open(RESOURCES, Rect::default());
-    wb.resource_pills.set_pinned(true);
-    let item = wb.status.action_rect(FILE_DETAILS).expect("the file's item shown");
+    wb.resources.pills.open(RESOURCES, Rect::default());
+    wb.resources.pills.set_pinned(true);
+    let item = wb.status_area.bar.action_rect(FILE_DETAILS).expect("the file's item shown");
     assert!(wb.hover_status_popover(item.center()));
-    assert_eq!(wb.status_popover.owner(), Some(FILE_DETAILS));
-    assert!(wb.resource_pills.is_open() && wb.resource_pills.pinned());
+    assert_eq!(wb.status_area.popover.owner(), Some(FILE_DETAILS));
+    assert!(wb.resources.pills.is_open() && wb.resources.pills.pinned());
 }
 
 /// The mouse going onto a page the app draws: the bar's window open by hover closes (it
@@ -89,16 +90,16 @@ fn pinned_resources_leave_the_other_windows_free() {
 #[test]
 fn entering_a_page_ends_the_apps_hover() {
     let (mut wb, _dir) = opened(1400);
-    let item = wb.status.action_rect(FILE_DETAILS).expect("the file's item shown");
+    let item = wb.status_area.bar.action_rect(FILE_DETAILS).expect("the file's item shown");
     let _ = wb.hover(item.center());
-    assert_eq!(wb.status_popover.owner(), Some(FILE_DETAILS), "open by hover");
+    assert_eq!(wb.status_area.popover.owner(), Some(FILE_DETAILS), "open by hover");
     assert!(wb.hover_cleared(), "a redraw");
-    assert!(!wb.status_popover.is_open(), "closed");
-    assert!(wb.tooltips.areas().is_empty());
+    assert!(!wb.status_area.popover.is_open(), "closed");
+    assert!(wb.tips.tooltips.areas().is_empty());
     let _ = wb.hover(item.center());
-    wb.status_popover.set_pinned(true);
+    wb.status_area.popover.set_pinned(true);
     let _ = wb.hover_cleared();
-    assert_eq!(wb.status_popover.owner(), Some(FILE_DETAILS), "pinned: it stays");
+    assert_eq!(wb.status_area.popover.owner(), Some(FILE_DETAILS), "pinned: it stays");
 }
 
 /// The resources' trail is a minute by time: values told within a second replace each
@@ -129,7 +130,7 @@ fn the_resources_meter_has_no_tooltip() {
         None,
     );
     paint(&mut wb);
-    let meter = wb.status.action_rect(RESOURCES).expect("the meter shown");
+    let meter = wb.status_area.bar.action_rect(RESOURCES).expect("the meter shown");
     assert!(wb.tooltip_at(meter.center()).is_none());
 }
 
@@ -143,14 +144,14 @@ fn pinned_resources_open_no_window_over_their_meter() {
         Some(render_api::GpuMemory { shared: 0, window: 1024 }),
     );
     paint(&mut wb);
-    let meter = wb.status.action_rect(RESOURCES).expect("the meter shown");
+    let meter = wb.status_area.bar.action_rect(RESOURCES).expect("the meter shown");
     assert!(wb.hover_status_popover(meter.center()));
-    assert_eq!(wb.status_popover.owner(), Some(RESOURCES), "unpinned: its window");
-    wb.status_popover.close();
-    wb.resource_pills.open(RESOURCES, Rect::default());
-    wb.resource_pills.set_pinned(true);
+    assert_eq!(wb.status_area.popover.owner(), Some(RESOURCES), "unpinned: its window");
+    wb.status_area.popover.close();
+    wb.resources.pills.open(RESOURCES, Rect::default());
+    wb.resources.pills.set_pinned(true);
     wb.hover_status_popover(meter.center());
-    assert!(!wb.status_popover.is_open(), "pinned: no window");
+    assert!(!wb.status_area.popover.is_open(), "pinned: no window");
 }
 
 /// The resources' pills and their window stand in the cards' corner, by their meter: as far
@@ -163,21 +164,21 @@ fn the_resources_stand_over_their_meter() {
         Some(render_api::GpuMemory { shared: 0, window: 1024 }),
     );
     paint(&mut wb);
-    let meter = wb.status.action_rect(RESOURCES).expect("the meter shown");
-    let bar = wb.status.bounds();
+    let meter = wb.status_area.bar.action_rect(RESOURCES).expect("the meter shown");
+    let bar = wb.status_area.bar.bounds();
     assert!(wb.hover_status_popover(meter.center()));
     paint(&mut wb);
-    let window = wb.status_popover.bounds().expect("its window");
+    let window = wb.status_area.popover.bounds().expect("its window");
     let corner = wb.cards_corner();
     let cards = wb.card.max_x();
     assert!(corner.x < cards, "{corner:?} in the cards");
     let right = corner.x.min(meter.max_x());
     assert!((window.max_x() - right).abs() <= 1.0, "{window:?} at {right}");
     assert!((window.max_y() - corner.y).abs() <= 1.0 && window.max_y() <= bar.min_y());
-    wb.status_popover.close();
+    wb.status_area.popover.close();
     wb.toggle_resources_pin();
     paint(&mut wb);
-    let pills = wb.resource_pills.bounds().expect("the pills");
+    let pills = wb.resources.pills.bounds().expect("the pills");
     assert!((pills.max_x() - right).abs() <= 1.0, "{pills:?} at {right}");
     assert!((pills.max_y() - corner.y).abs() <= 1.0);
     // As far from the cards' right edge as from their bottom.
@@ -211,7 +212,7 @@ fn the_resources_say_the_app_its_programs_and_the_total() {
         programs_bytes: 1000 * mb,
         ..Default::default()
     };
-    wb.resources = Some((sample, None));
+    wb.resources.sample = Some((sample, None));
     let values: Vec<(String, String)> = wb
         .resource_rows()
         .into_iter()
@@ -229,7 +230,7 @@ fn the_resources_say_the_app_its_programs_and_the_total() {
     );
     // None running: the rows stay (the window keeps its shape), saying 0.
     let none = crate::resources::Sample { programs: 0, programs_bytes: 0, ..sample };
-    wb.resources = Some((none, None));
+    wb.resources.sample = Some((none, None));
     let values: Vec<String> = wb
         .resource_rows()
         .into_iter()
@@ -253,7 +254,7 @@ fn the_ram_pill_says_the_app_and_the_total() {
         programs_bytes: 169 * mb,
         ..Default::default()
     };
-    wb.resources = Some((sample, None));
+    wb.resources.sample = Some((sample, None));
     let pills = wb.resource_pills();
     let ram = pills.iter().find(|p| p.label == tr!("status.ram")).expect("a RAM pill");
     assert_eq!((ram.value.as_str(), ram.more.as_deref()), ("198 MB", Some("367 MB")));
@@ -274,7 +275,7 @@ fn word_wrap_s_item_says_whether_it_is_on_and_turns_it() {
         assert_eq!(item.switch, Some(on), "drawn on as a switch only while on");
         assert_eq!(item.action, Some(command));
     }
-    let item = wb.status.action_rect(command).expect("the item shown");
+    let item = wb.status_area.bar.action_rect(command).expect("the item shown");
     let clicked = wb.mouse_down(&mut TextSystem::new(), (item.center(), 1), (false, false, false));
     assert!(matches!(clicked, MouseResult::Command(c) if c == command), "{clicked:?}");
 }
@@ -309,7 +310,7 @@ fn word_wrap_s_item_shows_for_a_view_whose_text_wraps() {
     for follows in [true, false] {
         let mut doc = Document::new("");
         doc.mark_saved(PathBuf::from(format!("/virtual/view-{follows}")));
-        let mut tab = Tab::new((doc, LanguageId::PLAIN_TEXT), (wb.code_font.clone(), None));
+        let mut tab = Tab::new((doc, LanguageId::PLAIN_TEXT), (wb.look.code_font.clone(), None));
         tab.viewer = Some(TabViewer::new(
             Box::new(TextShown(follows)),
             ("sample", ui_workbench::ViewerKind::Replace),
@@ -318,6 +319,10 @@ fn word_wrap_s_item_shows_for_a_view_whose_text_wraps() {
         wb.push_tab(tab);
         wb.active = wb.tabs.len() - 1;
         paint(&mut wb);
-        assert_eq!(wb.status.action_rect(command).is_some(), follows, "follows: {follows}");
+        assert_eq!(
+            wb.status_area.bar.action_rect(command).is_some(),
+            follows,
+            "follows: {follows}"
+        );
     }
 }

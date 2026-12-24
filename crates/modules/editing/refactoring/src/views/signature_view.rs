@@ -12,6 +12,7 @@ use refactor::{NameStyle, Plan, valid_name};
 use render_api::Quad;
 use text_layout::Font;
 use ui_components::control::{Control, Controls};
+use ui_components::ds::type_scale;
 use ui_components::ds::{self, ButtonKind, ButtonSpec, Ctx, Tone, button_size, radius, space};
 use ui_components::tools::panel::KeyReach;
 use ui_components::{Viewer, ViewerAction, ViewerKey, ViewerPaint};
@@ -362,20 +363,15 @@ impl SignatureView {
         let p = ds.palette;
         let px = |v: f32| ds.px(v);
         let x0 = page.x0;
-        let title_font = ds.ui_font(4.0).with_weight(Font::SEMIBOLD);
+        let title_font = ds.ui_font(type_scale::DISPLAY_SM).with_weight(Font::SEMIBOLD);
         let title = text.shape_line(&t("refactor.signature_title"), &title_font);
         draw_text(layer, (&title, (x0, y + title_font.size), p.text));
         let name = self.context.as_ref().map_or(String::new(), |c| c.target.name.clone());
         let bx = x0 + title.width + px(space::MD);
-        ds::badge(
+        ds::Badge::new(&name).tone(Tone::Accent).paint(
             &mut Pen { layer, text, icons, ds },
-            ds::BadgeSpec {
-                label: &name,
-                x: bx,
-                mid: y + px(14.0),
-                align_right: false,
-                tone: Tone::Accent,
-            },
+            bx,
+            y + px(14.0),
         );
         let hovered = self.hover == Some(Hit::Close);
         let cap = ds::keycap(
@@ -400,11 +396,15 @@ impl SignatureView {
                 .bordered(ds.line(), p.border),
         );
         let signature =
-            ds::ellipsize(text, (&self.signature_line(), code), line.size.width - px(24.0));
+            ds::ellipsize(text, (&self.signature_line(), code), line.size.width - px(space::XL));
         let shaped = text.shape_line(&signature, code);
         draw_text(
             layer,
-            (&shaped, (x0 + px(12.0), ds::optical_baseline(y, line.size.height, code)), p.text),
+            (
+                &shaped,
+                (x0 + px(space::MD), ds::optical_baseline(y, line.size.height, code)),
+                p.text,
+            ),
         );
         let button = Rect::new((line.max_x() + px(space::MD), y), (button_w, px(ds::BUTTON_H)));
         let hovered = self.hover == Some(Hit::Apply);
@@ -503,7 +503,7 @@ impl SignatureView {
                     layer,
                     (
                         &dash,
-                        (field.min_x() + px(8.0), ds::optical_baseline(fy, field_h, small)),
+                        (field.min_x() + px(space::SM), ds::optical_baseline(fy, field_h, small)),
                         p.text_muted,
                     ),
                 );

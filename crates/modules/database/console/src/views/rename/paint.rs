@@ -2,6 +2,8 @@
 
 use super::*;
 use ui_components::ds::Pen;
+use ui_components::ds::space;
+use ui_components::ds::type_scale;
 
 impl RenameView {
     /// Draws the view (its [`Viewer::paint`]).
@@ -17,22 +19,7 @@ impl RenameView {
             (b.size.width - 2.0 * pad, px(36.0)),
         );
         let problem = self.problem();
-        let style = TextInputStyle {
-            font: ds.code_font(-0.5),
-            background: p.input_background,
-            border: if problem.is_some() { p.danger } else { p.input_border },
-            border_focused: if problem.is_some() { p.danger } else { p.accent },
-            text: p.text,
-            placeholder: p.text_muted,
-            selection: p.selection,
-            caret: p.caret,
-            radius: px(ds::radius::MD),
-            border_width: ds.line(),
-            padding: px(10.0),
-            caret_width: px(1.5).max(1.0),
-            lead: 0.0,
-            trail: 0.0,
-        };
+        let style = name_style(&ds, p, problem.is_some());
         self.input.paint((layer, text), (field, true), (&t("console.rename_placeholder"), &style));
         // `.sql` after the name, as the file will be.
         let suffix = text.shape_line(".sql", &style.font);
@@ -48,8 +35,8 @@ impl RenameView {
             ),
         );
         self.field = field;
-        let small = ds.ui_font(-1.0);
-        let note_y = field.max_y() + px(8.0);
+        let small = ds.ui_font(type_scale::SECONDARY);
+        let note_y = field.max_y() + px(space::SM);
         let (note, color) = match &problem {
             Some(why) => (why.clone(), p.danger),
             None => (t("console.rename_note"), p.text_muted),
@@ -96,5 +83,26 @@ impl RenameView {
             (true, self.hover == Some(Hit::Cancel)),
         );
         self.hits.push((c, Hit::Cancel));
+    }
+}
+
+/// The name's field: in the danger color while the name is refused.
+fn name_style(ds: &Ctx, p: &ui_components::Palette, refused: bool) -> TextInputStyle {
+    let px = |v: f32| ds.px(v);
+    TextInputStyle {
+        font: ds.code_font(-0.5),
+        background: p.input_background,
+        border: if refused { p.danger } else { p.input_border },
+        border_focused: if refused { p.danger } else { p.accent },
+        text: p.text,
+        placeholder: p.text_muted,
+        selection: p.selection,
+        caret: p.caret,
+        radius: px(ds::radius::MD),
+        border_width: ds.line(),
+        padding: px(10.0),
+        caret_width: px(1.5).max(1.0),
+        lead: 0.0,
+        trail: 0.0,
     }
 }

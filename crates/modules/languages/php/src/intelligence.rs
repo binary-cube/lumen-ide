@@ -422,7 +422,7 @@ impl LanguageIntelligence for PhpIntelligence {
         // Task Manager; the caller waits for it (it's already off the UI thread).
         let found = std::thread::Builder::new()
             .name(crate::DETECT_THREAD.into())
-            .spawn(|| crate::interpreter::installed().is_some());
+            .spawn(|| crate::OUTSIDE.installed().is_some());
         if let Ok(found) = found {
             let _ = found.join();
         }

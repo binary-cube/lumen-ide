@@ -136,30 +136,9 @@ impl LayerSpec {
             FieldKind::Colors { min, max } => (min, max),
             _ => (0, 0),
         };
+        let limits = Limits { max, colors: min_n..=max_n };
         match self {
-            Self::Garland(g) => match key {
-                "strand" => g.strand = choice(value, Strand::parse)?,
-                "items" => g.items = choice(value, Items::parse)?,
-                "edges" => {
-                    g.edges = choice(value, |s| {
-                        // `sides`: an alias written by the first version of the format.
-                        if s == "sides" {
-                            Some(GarlandEdges::TopSides)
-                        } else {
-                            GarlandEdges::parse(s)
-                        }
-                    })?;
-                }
-                "lights" => g.lights = amount(value, max)?,
-                "twinkle" => g.twinkle = amount(value, max)?,
-                "glow" => g.glow = amount(value, max)?,
-                "colors" => g.colors = colors(value, min_n, max_n)?,
-                "ornaments" => g.ornaments = colors(value, min_n, max_n)?,
-                "wire" => g.wire = color(value)?,
-                "drop" => g.drop = amount(value, max)?,
-                "opacity" => g.opacity = amount(value, max)?,
-                _ => return Err(FieldError::Unknown),
-            },
+            Self::Garland(g) => set_garland(g, (key, value), limits)?,
             Self::Particles(p) => match key {
                 "shape" => p.shape = choice(value, ParticleShape::parse)?,
                 "density" => p.density = amount(value, max)?,
@@ -171,35 +150,7 @@ impl LayerSpec {
                 "glass" => p.glass = amount(value, max)?,
                 _ => return Err(FieldError::Unknown),
             },
-            Self::Effect(e) => match key {
-                "style" => {
-                    let styles = e.styles();
-                    e.style = match value {
-                        FieldValue::Text(s) => styles
-                            .iter()
-                            .copied()
-                            .find(|x| x == s)
-                            .ok_or(FieldError::Invalid("not one of its choices"))?,
-                        _ => return Err(FieldError::Invalid("not one of its choices")),
-                    };
-                }
-                "colors" => e.colors = colors(value, min_n, max_n)?,
-                "density" => e.density = amount(value, max)?,
-                "speed" => e.speed = amount(value, max)?,
-                "size" => e.size = amount(value, max)?,
-                "glow" => e.glow = amount(value, max)?,
-                "opacity" => e.opacity = amount(value, max)?,
-                "zone" => {
-                    let zone = choice(value, Zone::parse)?;
-                    // Only the places its kind offers.
-                    if !matches!(field.kind, FieldKind::Choice(ids) if ids.contains(&zone.id())) {
-                        return Err(FieldError::Invalid("not one of its choices"));
-                    }
-                    e.zone = zone;
-                }
-                "glass" => e.glass = amount(value, max)?,
-                _ => return Err(FieldError::Unknown),
-            },
+            Self::Effect(e) => set_effect(e, (key, value), (field, limits))?,
             Self::Corners(c) => match key {
                 "style" => c.style = choice(value, CornerStyle::parse)?,
                 "icon" => match value {
@@ -345,4 +296,79 @@ impl LayerSpec {
         }
         self
     }
+}
+
+/// The limits of an option being set: its amount's most, how many colors it takes.
+#[derive(Clone)]
+struct Limits {
+    max: f32,
+    colors: std::ops::RangeInclusive<usize>,
+}
+
+/// A garland's option `key` set: its strand, its items, its edges (`sides`: the first
+/// format's alias), its lights, twinkle, glow, colors, ornaments, wire, drop, opacity.
+fn set_garland(
+    g: &mut GarlandSpec,
+    (key, value): (&str, &FieldValue),
+    limits: Limits,
+) -> Result<(), FieldError> {
+    match key {
+        "strand" => g.strand = choice(value, Strand::parse)?,
+        "items" => g.items = choice(value, Items::parse)?,
+        "edges" => {
+            g.edges = choice(value, |s| {
+                // `sides`: an alias written by the first version of the format.
+                if s == "sides" { Some(GarlandEdges::TopSides) } else { GarlandEdges::parse(s) }
+            })?;
+        }
+        "lights" => g.lights = amount(value, limits.max)?,
+        "twinkle" => g.twinkle = amount(value, limits.max)?,
+        "glow" => g.glow = amount(value, limits.max)?,
+        "colors" => g.colors = colors(value, *limits.colors.start(), *limits.colors.end())?,
+        "ornaments" => g.ornaments = colors(value, *limits.colors.start(), *limits.colors.end())?,
+        "wire" => g.wire = color(value)?,
+        "drop" => g.drop = amount(value, limits.max)?,
+        "opacity" => g.opacity = amount(value, limits.max)?,
+        _ => return Err(FieldError::Unknown),
+    }
+    Ok(())
+}
+
+/// An effect's option `key` set: its style (one of its kind's), colors, density, speed,
+/// size, glow, opacity, zone (only the places its kind offers, `field`), glass.
+fn set_effect(
+    e: &mut EffectSpec,
+    (key, value): (&str, &FieldValue),
+    (field, limits): (super::fields::Field, Limits),
+) -> Result<(), FieldError> {
+    match key {
+        "style" => {
+            let styles = e.styles();
+            e.style = match value {
+                FieldValue::Text(s) => styles
+                    .iter()
+                    .copied()
+                    .find(|x| x == s)
+                    .ok_or(FieldError::Invalid("not one of its choices"))?,
+                _ => return Err(FieldError::Invalid("not one of its choices")),
+            };
+        }
+        "colors" => e.colors = colors(value, *limits.colors.start(), *limits.colors.end())?,
+        "density" => e.density = amount(value, limits.max)?,
+        "speed" => e.speed = amount(value, limits.max)?,
+        "size" => e.size = amount(value, limits.max)?,
+        "glow" => e.glow = amount(value, limits.max)?,
+        "opacity" => e.opacity = amount(value, limits.max)?,
+        "zone" => {
+            let zone = choice(value, Zone::parse)?;
+            // Only the places its kind offers.
+            if !matches!(field.kind, FieldKind::Choice(ids) if ids.contains(&zone.id())) {
+                return Err(FieldError::Invalid("not one of its choices"));
+            }
+            e.zone = zone;
+        }
+        "glass" => e.glass = amount(value, limits.max)?,
+        _ => return Err(FieldError::Unknown),
+    }
+    Ok(())
 }

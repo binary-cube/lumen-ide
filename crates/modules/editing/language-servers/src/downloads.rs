@@ -186,7 +186,7 @@ fn runtime(role: Role) -> Option<PathBuf> {
     let c = manifest.of(role)?;
     let found = found(&c.name)?;
     let bin = c.bin(platform())?;
-    Some(store::path_in(&found.dir, bin)).filter(|p| p.is_file())
+    Some(store::path_in(&found.dir, bin)).filter(|p| crate::OUTSIDE.is_file(p))
 }
 
 /// Node downloaded, if it is.
@@ -384,15 +384,7 @@ pub fn install(name: &str, wake: Option<&(dyn Fn() + Send + Sync)>) -> Result<Fo
         return wait_for(name);
     }
     // Its progress and stop flag made by `start` already, or now.
-    let stop = with(|s| {
-        s.errors.remove(name);
-        s.jobs
-            .entry(name.to_owned())
-            .or_insert(Progress { total: c.size(platform()), ..Progress::default() });
-        Arc::clone(
-            s.stops.entry(name.to_owned()).or_insert_with(|| Arc::new(AtomicBool::new(false))),
-        )
-    });
+    let stop = claim(name, c.size(platform()));
     changed();
     let total = c.size(platform());
     let activity = crate::install::ACTIVITIES.start(
@@ -438,6 +430,28 @@ pub fn install(name: &str, wake: Option<&(dyn Fn() + Send + Sync)>) -> Result<Fo
         (fetch.as_ref(), &progress, &waiting),
         &stop,
     );
+    forget_install(name, &outcome);
+    told_end(activity, &c, (&outcome, started));
+    changed();
+    outcome
+}
+
+/// Component `name`'s progress (`total` bytes to come) and stop flag: made by `start`
+/// already, or now; its last failure forgotten. The stop flag.
+fn claim(name: &str, total: u64) -> Arc<AtomicBool> {
+    with(|s| {
+        s.errors.remove(name);
+        s.jobs.entry(name.to_owned()).or_insert(Progress { total, ..Progress::default() });
+        Arc::clone(
+            s.stops.entry(name.to_owned()).or_insert_with(|| Arc::new(AtomicBool::new(false))),
+        )
+    })
+}
+
+/// Component `name`'s install ended (`outcome`): its progress, its stop flag and what was
+/// found of it forgotten, its failure kept (unless stopped); the install no longer running,
+/// those waiting for it told (once the lock is let go).
+fn forget_install(name: &str, outcome: &Result<Found, FetchError>) {
     with(|s| {
         s.jobs.remove(name);
         s.stops.remove(name);
@@ -460,6 +474,15 @@ pub fn install(name: &str, wake: Option<&(dyn Fn() + Send + Sync)>) -> Result<Fo
     }
     // Told once the lock is let go.
     INSTALL_ENDED.notify_all();
+}
+
+/// The end of component `c`'s download said: its activity ended (done, stopped, failed),
+/// the log told how long it took, the references written when it's done.
+fn told_end(
+    activity: u128,
+    c: &Component,
+    (outcome, started): (&Result<Found, FetchError>, Instant),
+) {
     match &outcome {
         Ok(found) => {
             crate::install::ACTIVITIES.end(activity, Outcome::Done);
@@ -475,8 +498,6 @@ pub fn install(name: &str, wake: Option<&(dyn Fn() + Send + Sync)>) -> Result<Fo
             tracing::warn!(component = %c.name, error = %e, "a language server's download failed");
         }
     }
-    changed();
-    outcome
 }
 
 /// The components whose install runs on some thread of this process.
@@ -536,7 +557,7 @@ pub fn remove(name: &str) -> Result<(), String> {
     let outcome = store::Lock::acquire(&root, &c.name, (&never, &|| {})).and_then(|_lock| {
         let versions = store::path_in(&root, &c.group());
         let mut result = Ok(());
-        for entry in language_servers_infra::entries(&versions) {
+        for entry in crate::OUTSIDE.entries(&versions) {
             let named = store::marker(&entry).is_some_and(|m| m.name == c.name);
             if named && let Err(e) = store::remove_dir(&entry) {
                 result = Err(e);
@@ -544,7 +565,7 @@ pub fn remove(name: &str) -> Result<(), String> {
         }
         // A server's own folder left empty.
         if c.role == Role::Server {
-            language_servers_infra::remove_if_empty(&versions);
+            crate::OUTSIDE.remove_if_empty(&versions);
         }
         result
     });
@@ -657,13 +678,13 @@ pub fn maintain_now(wake: Option<Arc<dyn Fn() + Send + Sync>>) {
 /// data in `<old>/data/<server>`; `<old>`: `<config>/lsp`) moved to the shared folder
 /// `root`.
 pub fn migrate_from(old: &std::path::Path, root: &std::path::Path) {
-    if !old.is_dir() {
+    if !crate::OUTSIDE.is_dir(old) {
         return;
     }
     for (from, to) in
         [(old.join("installed"), root.join("servers")), (old.join("data"), root.join("data"))]
     {
-        for (entry, target, moved) in language_servers_infra::move_into(&from, &to) {
+        for (entry, target, moved) in crate::OUTSIDE.move_into(&from, &to) {
             match moved {
                 Ok(()) => {
                     tracing::info!(from = %entry.display(), to = %target.display(), "an installed language server moved")
@@ -674,9 +695,9 @@ pub fn migrate_from(old: &std::path::Path, root: &std::path::Path) {
             }
         }
     }
-    language_servers_infra::remove_if_empty(&old.join("installed"));
-    language_servers_infra::remove_if_empty(&old.join("data"));
-    language_servers_infra::remove_if_empty(old);
+    crate::OUTSIDE.remove_if_empty(&old.join("installed"));
+    crate::OUTSIDE.remove_if_empty(&old.join("data"));
+    crate::OUTSIDE.remove_if_empty(old);
     crate::install::forget();
 }
 

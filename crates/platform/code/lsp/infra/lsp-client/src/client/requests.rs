@@ -419,33 +419,7 @@ impl Client {
                 Box::new(move |result, _, d| {
                     let here = d.docs.get(&doc).map(|x| x.path.clone());
                     done(result.map(|v| {
-                        let change = d.workspace_edit(&v);
-                        // The name renamed is what the edit at the place replaces (`--gap`,
-                        // `card-title`: more than the word there, which was sent as the
-                        // new name); the places are where that is replaced by it.
-                        let renamed = change
-                            .files
-                            .iter()
-                            .filter(|f| Some(&f.path) == here.as_ref())
-                            .flat_map(|f| &f.edits)
-                            .find(|e| e.range.start <= offset && offset <= e.range.end)
-                            .map_or_else(|| name.clone(), |e| e.original.clone());
-                        change
-                            .files
-                            .iter()
-                            .flat_map(|f| {
-                                let renamed = renamed.clone();
-                                let name = name.clone();
-                                f.edits
-                                    .iter()
-                                    .filter(move |e| e.original == renamed && e.text == name)
-                                    .map(move |e| ServedLocation {
-                                        path: f.path.clone(),
-                                        range: e.range.clone(),
-                                        line: e.line,
-                                    })
-                            })
-                            .collect()
+                        renamed_places(&d.workspace_edit(&v), (here.as_ref(), offset), &name)
                     }));
                 }),
             );
@@ -577,4 +551,32 @@ impl Client {
             ),
         )
     }
+}
+
+/// The places a rename to the same `name` changes: where the name renamed is replaced by it
+/// — the name renamed being what the edit at the place (`offset` in `here`) replaces
+/// (`--gap`, `card-title`: more than the word there, which was sent as the new name).
+fn renamed_places(
+    change: &WorkspaceChange,
+    (here, offset): (Option<&std::path::PathBuf>, usize),
+    name: &str,
+) -> Vec<ServedLocation> {
+    let renamed = change
+        .files
+        .iter()
+        .filter(|f| Some(&f.path) == here)
+        .flat_map(|f| &f.edits)
+        .find(|e| e.range.start <= offset && offset <= e.range.end)
+        .map_or_else(|| name.to_owned(), |e| e.original.clone());
+    change
+        .files
+        .iter()
+        .flat_map(|f| {
+            let renamed = renamed.clone();
+            let name = name.to_owned();
+            f.edits.iter().filter(move |e| e.original == renamed && e.text == name).map(move |e| {
+                ServedLocation { path: f.path.clone(), range: e.range.clone(), line: e.line }
+            })
+        })
+        .collect()
 }

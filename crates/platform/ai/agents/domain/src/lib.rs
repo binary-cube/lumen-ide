@@ -108,9 +108,10 @@ pub trait AgentProvider: Send + Sync + Debug {
     /// in memory over its files): session `id`, working in `folder`, named `title` in the
     /// agent's own files, as its own rename does. The title's already one line, its length
     /// bounded. `Err`: it can't be (no such session, not this agent's way).
-    fn rename_session(&self, folder: &Path, id: &str, title: &str) -> Result<(), String> {
+    fn rename_session(&self, folder: &Path, id: &str, title: &str) -> Result<(), kernel::Failure> {
         let _ = (folder, id, title);
-        Err("this agent's sessions can't be renamed".into())
+        Err(kernel::Failure::new(kernel::FailureKind::Denied)
+            .detail("this agent's sessions can't be renamed"))
     }
     /// Whether its sessions can be renamed ([`Self::rename_session`]): cheap, asked as a
     /// menu is made.

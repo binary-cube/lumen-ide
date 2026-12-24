@@ -556,10 +556,7 @@ pub fn check_ref_name(name: &str) -> Result<(), RefNameError> {
 
 /// `path` relative to the repository at `root`, with `/` (Windows too); `None` outside it.
 pub fn relative_path(root: &Path, path: &Path) -> Option<String> {
-    let relative = path.strip_prefix(root).ok()?;
-    let parts: Vec<String> =
-        relative.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect();
-    (!parts.is_empty()).then(|| parts.join("/"))
+    kernel::paths::relative(root, path)
 }
 
 /// A stash: its name (`stash@{0}`, which moves as others are made), its message

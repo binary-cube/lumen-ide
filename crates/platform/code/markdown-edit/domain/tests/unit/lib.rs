@@ -86,7 +86,7 @@ fn blocks_stand_on_lines_of_their_own() {
     assert_eq!(run(Format::Link, "see [docs] now"), "see [docs]([https://]) now");
     assert_eq!(run(Format::Link, "|"), "[[link]](https://)");
     let (text, sel) = unmark("see [this]");
-    let edit = link_to(&text, sel, ("Page", "other.md")).unwrap();
+    let edit = link_to(&text, sel, LinkTo { label: "Page", target: "other.md" }).unwrap();
     assert_eq!(mark(&edit.applied_to(&text), edit.select), "see [[this]](other.md)");
     let (text, sel) = unmark("a|b");
     let edit = insert(&text, sel, ("![p](p.png)", true)).unwrap();

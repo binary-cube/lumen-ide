@@ -203,6 +203,19 @@ impl FileTree {
         children.iter().copied().find(|c| self.nodes[c.index as usize].name == name)
     }
 
+    /// Directory `dir` (read) has an entry the disk would take as `name`
+    /// (`kernel::paths::same_name`): asked of the tree, never of the disk.
+    pub fn has_child_like(&self, dir: NodeId, name: &str) -> bool {
+        if !self.contains(dir) {
+            return false;
+        }
+        let Some(children) = self.nodes.get(dir.index as usize).and_then(|n| n.children.as_ref())
+        else {
+            return false;
+        };
+        children.iter().any(|c| kernel::paths::same_name(&self.nodes[c.index as usize].name, name))
+    }
+
     pub fn root(&self) -> NodeId {
         self.id_at(0)
     }

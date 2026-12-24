@@ -9,7 +9,10 @@
 use kernel::sync::Locked;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
+use ui_components::ds;
 use ui_components::ds::Pen;
+use ui_components::ds::space;
+use ui_components::ds::type_scale;
 
 use remote::application::Connector;
 use remote::properties::Algo;
@@ -95,6 +98,117 @@ impl Checksums {
 }
 
 impl super::PropertiesView {
+    /// The algorithm's choice and Calculate (Stop while it runs), on the row at `y`. Where
+    /// the files start.
+    fn paint_algo_row(&mut self, pen: &mut Pen<'_, '_>, (x0, y): (f32, f32), running: bool) -> f32 {
+        use super::{Hit, LABEL_W, Pick, ROW_H};
+        let ds = pen.ds;
+        let (p, px) = (ds.palette, |v: f32| ds.px(v));
+        let font = ds.ui_font(type_scale::FIELD);
+        let label = pen.text.shape_line(&i18n::t("remote.props_algo"), &font);
+        let base = ds::optical_baseline(y, px(ROW_H), &font);
+        ui_kit::draw_text(pen.layer, (&label, (x0, base), p.text_muted));
+        let field = kernel::Rect::new((x0 + px(LABEL_W), y), (px(240.0), px(ROW_H)));
+        let spec = ds::DropdownSpec {
+            value: self.sums.algo().label(),
+            open: self.picking == Some(Pick::Algo),
+            hovered: self.hover == Some(Hit::Algo),
+            enabled: true,
+            note: None,
+            placeholder: None,
+        };
+        ds::dropdown(pen, field, spec);
+        self.hits.push((field, Hit::Algo));
+        self.anchors.push((Pick::Algo, field));
+        let go = if running {
+            i18n::t("remote.props_measure_stop")
+        } else {
+            i18n::t("remote.props_calculate")
+        };
+        let w = ds::primary_width(pen.text, ds, &[&go]);
+        let button = kernel::Rect::new((field.max_x() + px(space::MD), y), (w, px(ROW_H)));
+        let hovered = self.hover == Some(Hit::Calculate);
+        if running {
+            ds::secondary_button(pen, (button, &go), (true, hovered));
+        } else {
+            ds::primary_button(pen, (button, &go), (self.model().reachable(), hovered));
+        }
+        if self.model().reachable() {
+            self.hits.push((button, Hit::Calculate));
+        }
+        y + px(ROW_H) + px(14.0)
+    }
+
+    /// File `i`'s row from `top`: its name, how it compares with the local copy and a button
+    /// copying its digest (on the right), under it the digest and where it was computed — or
+    /// what's going on.
+    fn paint_sum_row(
+        &mut self,
+        pen: &mut Pen<'_, '_>,
+        (i, path, sum): (usize, &str, &Sum),
+        (x0, x1, top, running): (f32, f32, f32, bool),
+    ) {
+        use super::Hit;
+        use i18n::t;
+        use ui_components::ds::{ButtonKind, ButtonSpec, Tone, button_size};
+        let ds = pen.ds;
+        let (p, px) = (ds.palette, |v: f32| ds.px(v));
+        let strong = ds.ui_font(type_scale::FIELD).with_weight(text_layout::Font::SEMIBOLD);
+        let small = ds.ui_font(type_scale::SECONDARY);
+        let mono = ds.code_font(-1.0);
+        let name = path.rsplit('/').next().unwrap_or(path);
+        let mut right = x1;
+        if let Sum::Done { local, .. } = sum {
+            let s = px(button_size::MEDIUM);
+            let copy = kernel::Rect::new((right - s, top), (s, s));
+            let spec = ButtonSpec::new(ButtonKind::Ghost)
+                .icon("copy")
+                .rest_tone(Tone::Neutral)
+                .hovered(self.hover == Some(Hit::Copy(i)));
+            ds::button(pen, copy, spec);
+            self.hits.push((copy, Hit::Copy(i)));
+            right = copy.min_x() - px(space::SM);
+            let (key, tone) = match local {
+                Local::Same => ("remote.props_same", Tone::Success),
+                Local::Different => ("remote.props_different", Tone::Danger),
+                Local::Missing => ("remote.props_missing", Tone::Neutral),
+            };
+            let badge = t(key);
+            right =
+                ds::Badge::new(&badge).tone(tone).paint_right(pen, right, top + s / 2.0).min_x()
+                    - px(10.0);
+        }
+        let shown_name = ds::ellipsize_file(pen.text, (name, &strong), (right - x0).max(0.0));
+        let shaped = pen.text.shape_line(&shown_name, &strong);
+        ui_kit::draw_text(
+            pen.layer,
+            (&shaped, (x0, ds::optical_baseline(top, px(26.0), &strong)), p.text),
+        );
+        let line = top + px(26.0);
+        let (body, color, font) = match sum {
+            Sum::Done { sum, .. } => (sum.hex.clone(), p.text, &mono),
+            Sum::Failed(why) => (why.clone(), p.danger, &small),
+            Sum::Waiting if running => (t("remote.props_sum_running"), p.text_muted, &small),
+            Sum::Waiting => (t("remote.props_sum_waiting"), p.text_muted, &small),
+        };
+        let mut room = x1 - x0;
+        if let Sum::Done { sum, .. } = sum {
+            let key =
+                if sum.on_server { "remote.props_sum_server" } else { "remote.props_sum_here" };
+            let shaped = pen.text.shape_line(&t(key), &small);
+            let wx = x1 - shaped.width;
+            let base = ds::optical_baseline(line, px(22.0), &small);
+            ui_kit::draw_text(pen.layer, (&shaped, (wx, base), p.text_muted));
+            room = wx - x0 - px(space::MD);
+        }
+        let body = ds::ellipsize_middle(pen.text, (&body, font), room.max(0.0));
+        let shaped = pen.text.shape_line(&body, font);
+        ui_kit::draw_text(
+            pen.layer,
+            (&shaped, (x0, ds::optical_baseline(line, px(22.0), font)), color),
+        );
+    }
+
     /// The tab: the algorithm and Calculate (Stop while it runs), then each file — its name,
     /// where its digest was computed, how it compares with the local copy, its digest (a
     /// button copies it).
@@ -104,132 +218,31 @@ impl super::PropertiesView {
         (x0, x1): (f32, f32),
         mut y: f32,
     ) {
-        let (layer, text, icons, ds) = (&mut *pen.layer, &mut *pen.text, pen.icons, &pen.ds);
-        use i18n::t;
-        use kernel::Rect;
-        use text_layout::Font;
-        use ui_components::ds::{self, ButtonKind, ButtonSpec, Tone, button_size};
-        use ui_kit::draw_text;
-
-        use super::{Hit, LABEL_W, Pick, ROW_H};
-        let p = ds.palette;
-        let px = |v: f32| ds.px(v);
-        let font = ds.ui_font(-0.5);
+        let ds = pen.ds;
+        let (p, px) = (ds.palette, |v: f32| ds.px(v));
         y += px(4.0);
         // The algorithm, Calculate.
-        let label = text.shape_line(&t("remote.props_algo"), &font);
-        draw_text(layer, (&label, (x0, ds::optical_baseline(y, px(ROW_H), &font)), p.text_muted));
-        let field = Rect::new((x0 + px(LABEL_W), y), (px(240.0), px(ROW_H)));
-        let spec = ds::DropdownSpec {
-            value: self.sums.algo().label(),
-            open: self.picking == Some(Pick::Algo),
-            hovered: self.hover == Some(Hit::Algo),
-            enabled: true,
-            note: None,
-            placeholder: None,
-        };
-        ds::dropdown(&mut Pen { layer, text, icons, ds }, field, spec);
-        self.hits.push((field, Hit::Algo));
-        self.anchors.push((Pick::Algo, field));
         let running = self.sums.is_running();
-        let go = if running { t("remote.props_measure_stop") } else { t("remote.props_calculate") };
-        let w = ds::primary_width(text, ds, &[&go]);
-        let button = Rect::new((field.max_x() + px(12.0), y), (w, px(ROW_H)));
-        let hovered = self.hover == Some(Hit::Calculate);
-        if running {
-            ds::secondary_button(
-                &mut Pen { layer, text, icons, ds },
-                (button, &go),
-                (true, hovered),
-            );
-        } else {
-            ds::primary_button(
-                &mut Pen { layer, text, icons, ds },
-                (button, &go),
-                (self.model().reachable(), hovered),
-            );
-        }
-        if self.model().reachable() {
-            self.hits.push((button, Hit::Calculate));
-        }
-        y += px(ROW_H) + px(14.0);
-        ds::divider((layer, ds), (x0, x1), y);
+        y = self.paint_algo_row(&mut pen.lend(), (x0, y), running);
+        ds::Divider::across((x0, x1), y).paint((&mut *pen.layer, ds));
         y += px(6.0);
         // The files.
-        let strong = ds.ui_font(-0.5).with_weight(Font::SEMIBOLD);
-        let small = ds.ui_font(-1.0);
-        let mono = ds.code_font(-1.0);
+        let small = ds.ui_font(type_scale::SECONDARY);
         let row_h = px(58.0);
-        let bottom = self.footer_top - px(12.0);
+        let bottom = self.footer_top - px(space::MD);
         let fits = ((bottom - y) / row_h).floor().max(1.0) as usize;
         let count = self.sums.rows().len();
         let shown = if count > fits { fits - 1 } else { count };
         for i in 0..shown {
             let (path, sum) = self.sums.rows()[i].clone();
-            let top = y + px(6.0);
-            let name = path.rsplit('/').next().unwrap_or(&path);
-            // On the right: the copy button, how it compares.
-            let mut right = x1;
-            if let Sum::Done { local, .. } = &sum {
-                let s = px(button_size::MEDIUM);
-                let copy = Rect::new((right - s, top), (s, s));
-                let spec = ButtonSpec::new(ButtonKind::Ghost)
-                    .icon("copy")
-                    .rest_tone(Tone::Neutral)
-                    .hovered(self.hover == Some(Hit::Copy(i)));
-                ds::button(&mut Pen { layer, text, icons, ds }, copy, spec);
-                self.hits.push((copy, Hit::Copy(i)));
-                right = copy.min_x() - px(8.0);
-                let (key, tone) = match local {
-                    Local::Same => ("remote.props_same", Tone::Success),
-                    Local::Different => ("remote.props_different", Tone::Danger),
-                    Local::Missing => ("remote.props_missing", Tone::Neutral),
-                };
-                let badge = t(key);
-                let spec = ds::BadgeSpec {
-                    label: &badge,
-                    x: right,
-                    mid: top + s / 2.0,
-                    align_right: true,
-                    tone,
-                };
-                right = ds::badge(&mut Pen { layer, text, icons, ds }, spec).min_x() - px(10.0);
-            }
-            let shown_name = ds::ellipsize_file(text, (name, &strong), (right - x0).max(0.0));
-            let shaped = text.shape_line(&shown_name, &strong);
-            draw_text(layer, (&shaped, (x0, ds::optical_baseline(top, px(26.0), &strong)), p.text));
-            // Under it: the digest and where it was computed, or what's going on.
-            let line = top + px(26.0);
-            let (body, color, font) = match &sum {
-                Sum::Done { sum, .. } => (sum.hex.clone(), p.text, &mono),
-                Sum::Failed(why) => (why.clone(), p.danger, &small),
-                Sum::Waiting if running => (t("remote.props_sum_running"), p.text_muted, &small),
-                Sum::Waiting => (t("remote.props_sum_waiting"), p.text_muted, &small),
-            };
-            let mut room = x1 - x0;
-            if let Sum::Done { sum, .. } = &sum {
-                let key =
-                    if sum.on_server { "remote.props_sum_server" } else { "remote.props_sum_here" };
-                let shaped = text.shape_line(&t(key), &small);
-                let wx = x1 - shaped.width;
-                draw_text(
-                    layer,
-                    (&shaped, (wx, ds::optical_baseline(line, px(22.0), &small)), p.text_muted),
-                );
-                room = wx - x0 - px(12.0);
-            }
-            let body = ds::ellipsize_middle(text, (&body, font), room.max(0.0));
-            let shaped = text.shape_line(&body, font);
-            draw_text(layer, (&shaped, (x0, ds::optical_baseline(line, px(22.0), font)), color));
+            self.paint_sum_row(&mut pen.lend(), (i, &path, &sum), (x0, x1, y + px(6.0), running));
             y += row_h;
         }
         if shown < count {
             let more = i18n::tr!("remote.props_more", count = count - shown);
-            let shaped = text.shape_line(&more, &small);
-            draw_text(
-                layer,
-                (&shaped, (x0, ds::optical_baseline(y, px(22.0), &small)), p.text_muted),
-            );
+            let shaped = pen.text.shape_line(&more, &small);
+            let base = ds::optical_baseline(y, px(22.0), &small);
+            ui_kit::draw_text(pen.layer, (&shaped, (x0, base), p.text_muted));
         }
     }
 }

@@ -2,6 +2,8 @@
 
 use super::*;
 use ui_components::ds::Pen;
+use ui_components::ds::space;
+use ui_components::ds::type_scale;
 
 impl JumpView {
     /// How the jump's list is drawn.
@@ -19,44 +21,17 @@ impl JumpView {
         let width = px(WIDTH).min(v.size.width - px(32.0));
         let field_h = px(FIELD_H) + px(space::SM) * 2.0;
         let height = px(HEADER_H) + field_h + pad + shown as f32 * px(ROW_H) + pad + px(FOOTER_H);
-        let x = (v.min_x() + (v.size.width - width) / 2.0).max(v.min_x() + px(16.0));
+        let x = (v.min_x() + (v.size.width - width) / 2.0).max(v.min_x() + px(space::LG));
         let y = (v.min_y() + v.size.height * 0.18)
             .min(v.max_y() - height - px(ds::POPOVER_GAP))
-            .max(v.min_y() + px(8.0));
+            .max(v.min_y() + px(space::SM));
         let panel = Rect::new((x.round(), y.round()), (width.round(), height));
         self.panel = panel;
         let layer = scene.push_layer(None);
         ds::surface_with((layer, &ds), panel, ((Elevation::High, radius::LG), p.hover_background));
         let layer = scene.push_layer(Some(panel));
         // The header: the icon in its tile, the title and the source, `esc`.
-        let mid = panel.min_y() + px(HEADER_H) / 2.0;
-        let tile_rect =
-            ds::icon_tile((layer, icons, &ds), (panel.min_x() + px(space::LG), mid), "console");
-        let esc = ds::keycap(
-            &mut Pen { layer, text, icons, ds: &ds },
-            ("esc", self.hover == Some(Hit::Esc)),
-            (panel.max_x() - px(space::LG), mid),
-        );
-        self.hits.push((esc, Hit::Esc));
-        let tx = tile_rect.max_x() + px(space::MD);
-        let title_font = ds.ui_font(0.5).with_weight(text_layout::Font::SEMIBOLD);
-        let shaped = text.shape_line(&t("console.jump_title"), &title_font);
-        draw_text(
-            layer,
-            (&shaped, (tx, ds::optical_baseline(mid - px(17.0), px(18.0), &title_font)), p.text),
-        );
-        let small = ds.ui_font(-1.0);
-        let subject = ds::ellipsize_middle(
-            text,
-            (&data.source_name, &small),
-            esc.min_x() - px(space::MD) - tx,
-        );
-        let shaped = text.shape_line(&subject, &small);
-        draw_text(
-            layer,
-            (&shaped, (tx, ds::optical_baseline(mid + px(1.0), px(16.0), &small)), p.text_muted),
-        );
-        ds::divider((layer, &ds), (panel.min_x(), panel.max_x()), panel.min_y() + px(HEADER_H));
+        self.paint_header(&mut Pen { layer, text, icons, ds: &ds }, (panel, &data.source_name));
         // The filter, with the keyboard.
         let field = Rect::new(
             (panel.min_x() + px(space::LG), panel.min_y() + px(HEADER_H) + px(space::SM)),
@@ -70,10 +45,6 @@ impl JumpView {
             Rect::new((panel.min_x(), list_top), (panel.size.width, shown as f32 * px(ROW_H)));
         self.first = self.first.min(rows.saturating_sub(VISIBLE));
         let rows_layer = scene.push_layer(Some(list));
-        let label_font = ds.ui_font(0.0);
-        let lit_font = ds.ui_font(0.0).with_weight(text_layout::Font::SEMIBOLD);
-        let detail_font = ds.code_font(-1.5);
-        let code_font = ds.code_font(-1.5);
         let row_h = px(ROW_H);
         for row in self.first..(self.first + shown).min(rows) {
             let top = list.min_y() + (row - self.first) as f32 * row_h;
@@ -83,102 +54,11 @@ impl JumpView {
                 .selected_alpha(ROW_CHOSEN)
                 .hover(ds::HoverFill::Faint(ROW_HOVER))
                 .paint(rows_layer, &ds, rect);
-            let inner = rect.min_x() + px(space::MD);
-            let (icon, name, detail, name_lit, line) = if row == 0 {
-                ("plus", t("console.new_console"), data.source_name.clone(), Vec::new(), None)
-            } else {
-                let found = &self.found[row - 1];
-                let console = &data.consoles[found.index];
-                (
-                    "console",
-                    console.name.clone(),
-                    console.detail.clone(),
-                    found.name_lit.clone(),
-                    found.line.clone(),
-                )
-            };
-            if let Some(id) = icons.id(icon) {
-                let s = px(16.0);
-                let color = if chosen { p.accent } else { p.text_muted };
-                draw_icon(
-                    (rows_layer, icons),
-                    (id, Rect::new((inner, (top + (row_h - s) / 2.0).round()), (s, s)), color),
-                );
-            }
-            let text_x = inner + px(28.0);
-            let mut right = rect.max_x() - px(space::MD);
-            // A console's own buttons, while it's chosen or under the mouse.
-            let hovered = matches!(self.hover, Some(Hit::Row(r) | Hit::Rename(r) | Hit::Delete(r)) if r == row);
-            if row > 0 && (chosen || hovered) {
-                for (icon, hit) in [("trash", Hit::Delete(row)), ("file-pen", Hit::Rename(row))] {
-                    let b = ds::square_button(
-                        &ds,
-                        (right - px(button_size::MEDIUM), top + row_h / 2.0),
-                        button_size::MEDIUM,
-                    );
-                    // Muted at rest, lit under the mouse.
-                    let spec = ButtonSpec::new(ButtonKind::Ghost)
-                        .icon(icon)
-                        .rest_tone(Tone::Neutral)
-                        .hovered(self.hover == Some(hit));
-                    ds::button(&mut Pen { layer: rows_layer, text, icons, ds: &ds }, b, spec);
-                    self.hits.push((b, hit));
-                    right = b.min_x() - px(space::XS);
-                }
-            }
-            // The name, what matched in it in bold and the accent's color.
-            let shown_name = ds::ellipsize(text, (&name, &label_font), right - text_x);
-            let base = ds::optical_baseline(top + px(7.0), px(18.0), &label_font);
-            let mut nx = text_x;
-            for (i, ch) in shown_name.char_indices() {
-                let lit = name_lit.iter().any(|r| r.start == i);
-                let piece = &shown_name[i..i + ch.len_utf8()];
-                let font = if lit { &lit_font } else { &label_font };
-                let shaped = text.shape_line(piece, font);
-                draw_text(
-                    rows_layer,
-                    (&shaped, (nx.round(), base), if lit { p.accent } else { p.text }),
-                );
-                nx += shaped.width;
-            }
-            // Under it: the line of its text that matched (lit), else its last run.
-            match line {
-                Some((line, lit)) => {
-                    crate::views::listing::lit_code(
-                        &mut Pen { layer: rows_layer, text, icons, ds: &ds },
-                        ((&line, &code_font), &lit),
-                        ((text_x, right), (top + px(27.0), px(20.0))),
-                    );
-                    // Its last run at the right of the name.
-                    let shaped = text.shape_line(&detail, &detail_font);
-                    if nx + px(16.0) + shaped.width < right {
-                        draw_text(
-                            rows_layer,
-                            (
-                                &shaped,
-                                (
-                                    (right - shaped.width).round(),
-                                    ds::optical_baseline(top + px(7.0), px(18.0), &detail_font),
-                                ),
-                                p.text_muted,
-                            ),
-                        );
-                    }
-                }
-                None => {
-                    let detail =
-                        ds::ellipsize_middle(text, (&detail, &detail_font), right - text_x);
-                    let shaped = text.shape_line(&detail, &detail_font);
-                    draw_text(
-                        rows_layer,
-                        (
-                            &shaped,
-                            (text_x, ds::optical_baseline(top + px(28.0), px(16.0), &detail_font)),
-                            if chosen { p.code_text } else { p.text_muted },
-                        ),
-                    );
-                }
-            }
+            self.paint_row(
+                &mut Pen { layer: rows_layer, text, icons, ds: &ds },
+                (row, rect, chosen),
+                &data,
+            );
             self.hits.push((rect, Hit::Row(row)));
         }
         // The app's scrollbar when there are more rows than shown (a row its unit).
@@ -191,12 +71,173 @@ impl JumpView {
             self.bar = ui_components::EdgeScrollbar::default();
         }
         let layer = scene.push_layer(Some(panel));
+        self.paint_bottom(&mut Pen { layer, text, icons, ds: &ds }, (panel, list, shown));
+    }
+
+    /// The header: the icon in its tile, the title and the source, `esc`.
+    fn paint_header(&mut self, pen: &mut Pen<'_, '_>, (panel, source_name): (Rect, &str)) {
+        let p = pen.ds.palette;
+        let px = |x: f32| pen.ds.px(x);
+        let mid = panel.min_y() + px(HEADER_H) / 2.0;
+        let tile_rect = ds::icon_tile(
+            (pen.layer, pen.icons, pen.ds),
+            (panel.min_x() + px(space::LG), mid),
+            "console",
+        );
+        let esc = ds::keycap(
+            pen,
+            ("esc", self.hover == Some(Hit::Esc)),
+            (panel.max_x() - px(space::LG), mid),
+        );
+        self.hits.push((esc, Hit::Esc));
+        let tx = tile_rect.max_x() + px(space::MD);
+        let title_font =
+            pen.ds.ui_font(type_scale::HEADING_XS).with_weight(text_layout::Font::SEMIBOLD);
+        let shaped = pen.text.shape_line(&t("console.jump_title"), &title_font);
+        draw_text(
+            pen.layer,
+            (&shaped, (tx, ds::optical_baseline(mid - px(17.0), px(18.0), &title_font)), p.text),
+        );
+        let small = pen.ds.ui_font(type_scale::SECONDARY);
+        let subject =
+            ds::ellipsize_middle(pen.text, (source_name, &small), esc.min_x() - px(space::MD) - tx);
+        let shaped = pen.text.shape_line(&subject, &small);
+        draw_text(
+            pen.layer,
+            (&shaped, (tx, ds::optical_baseline(mid + px(1.0), px(16.0), &small)), p.text_muted),
+        );
+        ds::Divider::across((panel.min_x(), panel.max_x()), panel.min_y() + px(HEADER_H))
+            .paint((pen.layer, pen.ds));
+    }
+
+    /// Row `row` (the first: a new console), lit while `chosen`: its icon, its name (what
+    /// matched lit), its buttons while chosen or under the mouse, and under it the line of
+    /// its text that matched, else its last run.
+    fn paint_row(
+        &mut self,
+        pen: &mut Pen<'_, '_>,
+        (row, rect, chosen): (usize, Rect, bool),
+        data: &JumpData,
+    ) {
+        let p = pen.ds.palette;
+        let px = |x: f32| pen.ds.px(x);
+        let (top, row_h) = (rect.min_y(), rect.size.height);
+        let label_font = pen.ds.ui_font(type_scale::BODY);
+        let detail_font = pen.ds.code_font(-1.5);
+        let code_font = pen.ds.code_font(-1.5);
+        let inner = rect.min_x() + px(space::MD);
+        let (icon, name, detail, name_lit, line) = if row == 0 {
+            ("plus", t("console.new_console"), data.source_name.clone(), Vec::new(), None)
+        } else {
+            let found = &self.found[row - 1];
+            let console = &data.consoles[found.index];
+            (
+                "console",
+                console.name.clone(),
+                console.detail.clone(),
+                found.name_lit.clone(),
+                found.line.clone(),
+            )
+        };
+        if let Some(id) = pen.icons.id(icon) {
+            let s = px(16.0);
+            let color = if chosen { p.accent } else { p.text_muted };
+            draw_icon(
+                (pen.layer, pen.icons),
+                (id, Rect::new((inner, (top + (row_h - s) / 2.0).round()), (s, s)), color),
+            );
+        }
+        let text_x = inner + px(28.0);
+        let right = rect.max_x() - px(space::MD);
+        // A console's own buttons, while it's chosen or under the mouse.
+        let right = self.paint_row_buttons(pen, (row, top, row_h), (chosen, right));
+        // The name, what matched in it in bold and the accent's color.
+        let shown_name = ds::ellipsize(pen.text, (&name, &label_font), right - text_x);
+        let base = ds::optical_baseline(top + px(7.0), px(18.0), &label_font);
+        let nx = paint_lit_name(pen, (&shown_name, &name_lit), (text_x, base));
+        // Under it: the line of its text that matched (lit), else its last run.
+        match line {
+            Some((line, lit)) => {
+                crate::views::listing::lit_code(
+                    pen,
+                    ((&line, &code_font), &lit),
+                    ((text_x, right), (top + px(27.0), px(20.0))),
+                );
+                // Its last run at the right of the name.
+                let shaped = pen.text.shape_line(&detail, &detail_font);
+                if nx + px(space::LG) + shaped.width < right {
+                    draw_text(
+                        pen.layer,
+                        (
+                            &shaped,
+                            (
+                                (right - shaped.width).round(),
+                                ds::optical_baseline(top + px(7.0), px(18.0), &detail_font),
+                            ),
+                            p.text_muted,
+                        ),
+                    );
+                }
+            }
+            None => {
+                let detail =
+                    ds::ellipsize_middle(pen.text, (&detail, &detail_font), right - text_x);
+                let shaped = pen.text.shape_line(&detail, &detail_font);
+                draw_text(
+                    pen.layer,
+                    (
+                        &shaped,
+                        (text_x, ds::optical_baseline(top + px(28.0), px(16.0), &detail_font)),
+                        if chosen { p.code_text } else { p.text_muted },
+                    ),
+                );
+            }
+        }
+    }
+
+    /// A console's own buttons (delete, rename), right to left from `right`, while it's
+    /// chosen or under the mouse. Where the room left of them ends.
+    fn paint_row_buttons(
+        &mut self,
+        pen: &mut Pen<'_, '_>,
+        (row, top, row_h): (usize, f32, f32),
+        (chosen, mut right): (bool, f32),
+    ) -> f32 {
+        let px = |x: f32| pen.ds.px(x);
+        let hovered =
+            matches!(self.hover, Some(Hit::Row(r) | Hit::Rename(r) | Hit::Delete(r)) if r == row);
+        if row > 0 && (chosen || hovered) {
+            for (icon, hit) in [("trash", Hit::Delete(row)), ("file-pen", Hit::Rename(row))] {
+                let b = ds::square_button(
+                    pen.ds,
+                    (right - px(button_size::MEDIUM), top + row_h / 2.0),
+                    button_size::MEDIUM,
+                );
+                // Muted at rest, lit under the mouse.
+                let spec = ButtonSpec::new(ButtonKind::Ghost)
+                    .icon(icon)
+                    .rest_tone(Tone::Neutral)
+                    .hovered(self.hover == Some(hit));
+                ds::button(pen, b, spec);
+                self.hits.push((b, hit));
+                right = b.min_x() - px(space::XS);
+            }
+        }
+        right
+    }
+
+    /// Under the rows: nothing found said (under "New Query Console"), and the footer's keys.
+    fn paint_bottom(&mut self, pen: &mut Pen<'_, '_>, (panel, list, shown): (Rect, Rect, usize)) {
+        let p = pen.ds.palette;
+        let px = |x: f32| pen.ds.px(x);
+        let pad = px(space::SM);
+        let small = pen.ds.ui_font(type_scale::SECONDARY);
         // Nothing found: said under "New Query Console".
         if self.found.is_empty() && !self.filter.text().trim().is_empty() && shown == 1 {
             let note = i18n::tr!("console.jump_none", query = self.filter.text().trim());
-            let shaped = text.shape_line(&note, &small);
+            let shaped = pen.text.shape_line(&note, &small);
             draw_text(
-                layer,
+                pen.layer,
                 (
                     &shaped,
                     (
@@ -214,6 +255,28 @@ impl JumpView {
         );
         let (choose, open, close) = (t("keys.choose"), t("console.choose_open"), t("keys.close"));
         let hints: &[KeyHint<'_>] = &[(&["↑", "↓"], &choose), (&["↵"], &open), (&["esc"], &close)];
-        ds::footer(&mut Pen { layer, text, icons, ds: &ds }, foot, hints);
+        ds::footer(pen, foot, hints);
     }
+}
+
+/// A console's name from `x` on `base`, what matched in it (`lit`) in bold and the accent's
+/// color. Where it ends.
+fn paint_lit_name(
+    pen: &mut Pen<'_, '_>,
+    (shown_name, name_lit): (&str, &[std::ops::Range<usize>]),
+    (text_x, base): (f32, f32),
+) -> f32 {
+    let p = pen.ds.palette;
+    let label_font = pen.ds.ui_font(type_scale::BODY);
+    let lit_font = pen.ds.ui_font(type_scale::BODY).with_weight(text_layout::Font::SEMIBOLD);
+    let mut nx = text_x;
+    for (i, ch) in shown_name.char_indices() {
+        let lit = name_lit.iter().any(|r| r.start == i);
+        let piece = &shown_name[i..i + ch.len_utf8()];
+        let font = if lit { &lit_font } else { &label_font };
+        let shaped = pen.text.shape_line(piece, font);
+        draw_text(pen.layer, (&shaped, (nx.round(), base), if lit { p.accent } else { p.text }));
+        nx += shaped.width;
+    }
+    nx
 }

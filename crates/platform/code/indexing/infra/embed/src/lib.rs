@@ -126,18 +126,25 @@ pub fn download(dir: &Path, progress: &dyn Fn(u64, u64)) -> io::Result<()> {
     Ok(())
 }
 
+/// The model's vocabulary from its `tokenizer.json` (each token's id), and the id of its
+/// unknown token.
+fn read_vocabulary(dir: &Path) -> io::Result<(HashMap<String, u32>, Option<u32>)> {
+    let tokenizer: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(dir.join("tokenizer.json"))?)
+            .map_err(|e| invalid(format!("tokenizer.json: {e}")))?;
+    let vocab: HashMap<String, u32> = tokenizer["model"]["vocab"]
+        .as_object()
+        .ok_or_else(|| invalid("tokenizer.json without a vocabulary"))?
+        .iter()
+        .filter_map(|(k, v)| Some((k.clone(), u32::try_from(v.as_u64()?).ok()?)))
+        .collect();
+    let unk = tokenizer["model"]["unk_token"].as_str().and_then(|u| vocab.get(u).copied());
+    Ok((vocab, unk))
+}
+
 impl Model2Vec {
     pub fn load(dir: &Path) -> io::Result<Self> {
-        let tokenizer: serde_json::Value =
-            serde_json::from_slice(&std::fs::read(dir.join("tokenizer.json"))?)
-                .map_err(|e| invalid(format!("tokenizer.json: {e}")))?;
-        let vocab: HashMap<String, u32> = tokenizer["model"]["vocab"]
-            .as_object()
-            .ok_or_else(|| invalid("tokenizer.json without a vocabulary"))?
-            .iter()
-            .filter_map(|(k, v)| Some((k.clone(), u32::try_from(v.as_u64()?).ok()?)))
-            .collect();
-        let unk = tokenizer["model"]["unk_token"].as_str().and_then(|u| vocab.get(u).copied());
+        let (vocab, unk) = read_vocabulary(dir)?;
         let config: serde_json::Value = std::fs::read(dir.join("config.json"))
             .ok()
             .and_then(|b| serde_json::from_slice(&b).ok())

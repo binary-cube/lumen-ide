@@ -40,12 +40,13 @@ impl Ignored {
             return false;
         }
         // The repository: the nearest folder above with a `.git`.
+        let tree = crate::tree();
         let mut dirs = Vec::new();
         let mut dir = path.parent();
         let root = loop {
             let Some(d) = dir else { return false };
             dirs.push(d);
-            if d.join(".git").exists() {
+            if tree.exists(&d.join(".git")) {
                 break d;
             }
             dir = d.parent();

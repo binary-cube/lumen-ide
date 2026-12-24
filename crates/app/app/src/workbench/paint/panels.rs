@@ -27,6 +27,59 @@ impl Workbench {
         self.tools.sides = sides;
     }
 
+    /// A panel's header buttons in their groups (consecutive buttons of one group together),
+    /// with the window's own: a bottom panel sizes and hides as the bottom windows do (its own
+    /// group, at the end: half the height, all of it, its options, hide); a side panel's
+    /// options ("⋮") right before its own hide (or last).
+    fn header_actions(
+        &self,
+        buttons: &[ui_workbench::PanelButton],
+        bottom: bool,
+    ) -> Vec<Vec<PanelAction>> {
+        let mut actions: Vec<Vec<PanelAction>> = buttons
+            .chunk_by(|a, b| a.group == b.group)
+            .map(|group| {
+                group
+                    .iter()
+                    .map(|b| PanelAction {
+                        id: b.id,
+                        icon: self.look.icons.id_or_file(b.icon),
+                        lit: false,
+                    })
+                    .collect()
+            })
+            .collect();
+        // A bottom panel sizes and hides as the bottom windows do: its own group, at the
+        // end (half the height, all of it, hide).
+        if bottom {
+            use super::tools::windows::BottomSize;
+            let now = self.tools.bottom_size;
+            let full = if now == BottomSize::Full { "minimize-2" } else { "maximize-2" };
+            let button =
+                |id, icon, lit| PanelAction { id, icon: self.look.icons.id_or_file(icon), lit };
+            actions.push(vec![
+                button(tools::side_panel::BOTTOM_HALF, "view-split-down", now == BottomSize::Half),
+                button(tools::side_panel::BOTTOM_FULL, full, false),
+                button(super::window::menu::WINDOW_MORE, "more-vertical", false),
+                button(tools::side_panel::BOTTOM_HIDE, "minus", false),
+            ]);
+        } else {
+            // The window's options ("⋮"), right before its own hide (or last).
+            let more = PanelAction {
+                id: super::window::menu::WINDOW_MORE,
+                icon: self.look.icons.id_or_file("more-vertical"),
+                lit: false,
+            };
+            match actions.last_mut() {
+                Some(last) if last.last().is_some_and(|a| a.id == "hide") => {
+                    last.insert(last.len() - 1, more);
+                }
+                _ => actions.push(vec![more]),
+            }
+        }
+        actions
+    }
+
     /// A side panel: a card, the header the app draws for those asking (their icon and
     /// title from the registry, their buttons), then the panel.
     pub(super) fn paint_side_panel(
@@ -55,55 +108,10 @@ impl Workbench {
             let tool = self.tool(side.id);
             let title = tool.map(|t| t.title()).unwrap_or_default();
             let icon = side.panel.header_icon().or_else(|| tool.map(|t| t.icon()));
-            let icon = icon.map(|i| self.icons.id_or_file(i));
-            // Consecutive buttons of one group together.
-            let mut actions: Vec<Vec<PanelAction>> = buttons
-                .chunk_by(|a, b| a.group == b.group)
-                .map(|group| {
-                    group
-                        .iter()
-                        .map(|b| PanelAction {
-                            id: b.id,
-                            icon: self.icons.id_or_file(b.icon),
-                            lit: false,
-                        })
-                        .collect()
-                })
-                .collect();
-            // A bottom panel sizes and hides as the bottom windows do: its own group, at the
-            // end (half the height, all of it, hide).
-            if bottom {
-                use super::tools::windows::BottomSize;
-                let now = self.tools.bottom_size;
-                let full = if now == BottomSize::Full { "minimize-2" } else { "maximize-2" };
-                let button =
-                    |id, icon, lit| PanelAction { id, icon: self.icons.id_or_file(icon), lit };
-                actions.push(vec![
-                    button(
-                        tools::side_panel::BOTTOM_HALF,
-                        "view-split-down",
-                        now == BottomSize::Half,
-                    ),
-                    button(tools::side_panel::BOTTOM_FULL, full, false),
-                    button(super::window::menu::WINDOW_MORE, "more-vertical", false),
-                    button(tools::side_panel::BOTTOM_HIDE, "minus", false),
-                ]);
-            } else {
-                // The window's options ("⋮"), right before its own hide (or last).
-                let more = PanelAction {
-                    id: super::window::menu::WINDOW_MORE,
-                    icon: self.icons.id_or_file("more-vertical"),
-                    lit: false,
-                };
-                match actions.last_mut() {
-                    Some(last) if last.last().is_some_and(|a| a.id == "hide") => {
-                        last.insert(last.len() - 1, more);
-                    }
-                    _ => actions.push(vec![more]),
-                }
-            }
+            let icon = icon.map(|i| self.look.icons.id_or_file(i));
+            let actions = self.header_actions(&buttons, bottom);
             let groups: Vec<&[PanelAction]> = actions.iter().map(Vec::as_slice).collect();
-            let painter = Painter { text, scene, palette, icons: &self.icons };
+            let painter = Painter { text, scene, palette, icons: &self.look.icons };
             side.header.paint((icon, &title), &groups, painter);
         }
         {
@@ -115,9 +123,9 @@ impl Workbench {
                 text,
                 scene,
                 palette,
-                icons: &self.icons,
-                focused: self.focus == Focus::Side(side.dock) && !keyboard_in_overlay,
-                waker: self.waker.as_ref().map(|w| Arc::clone(&w.0)),
+                icons: &self.look.icons,
+                focused: self.focus.owner == Focus::Side(side.dock) && !keyboard_in_overlay,
+                waker: self.from_app.waker.as_ref().map(|w| Arc::clone(&w.0)),
             });
         }
         self.round_card_corners(scene, b, side.content.min_y());
@@ -182,13 +190,14 @@ impl Workbench {
             .iter()
             .map(|t| ui_workbench::TopBarAction {
                 id: t.id(),
-                icon: self.icons.id_or_file(t.icon()),
+                icon: self.look.icons.id_or_file(t.icon()),
                 group: t.group(),
                 on: self.tool_switched(t.as_ref()),
             })
             .collect();
         // What the modules say of this window's project (its shortcut).
         let badge = self
+            .following
             .project_windows
             .iter()
             .find(|p| p.current)
@@ -223,7 +232,7 @@ impl Workbench {
             self.chrome.top_bar.paint(
                 model,
                 menu_open,
-                Painter { text, scene, palette: &self.palette, icons: &self.icons },
+                Painter { text, scene, palette: &self.palette, icons: &self.look.icons },
             );
         }
     }

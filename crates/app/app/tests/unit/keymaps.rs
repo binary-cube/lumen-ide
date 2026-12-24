@@ -185,7 +185,16 @@ fn the_context_menus_keep_their_rows() {
     if found != golden {
         let out = std::env::temp_dir().join("context_menus.found");
         let _ = std::fs::write(&out, &found);
-        panic!("the context menus changed (now in {})", out.display());
+        // The first lines that differ, in the message itself (the file may be gone by then).
+        let differ: Vec<String> = golden
+            .lines()
+            .zip(found.lines())
+            .enumerate()
+            .filter(|(_, (was, now))| was != now)
+            .take(6)
+            .map(|(i, (was, now))| format!("line {}: {was:?} → {now:?}", i + 1))
+            .collect();
+        panic!("the context menus changed (now in {}):\n{}", out.display(), differ.join("\n"));
     }
 }
 

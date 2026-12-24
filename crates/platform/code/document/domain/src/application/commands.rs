@@ -174,29 +174,8 @@ pub fn newline_with(doc: &mut Document, base_of: &dyn Fn(usize) -> Option<String
             insert = format!("\n{indent}{star}");
             cursor_offset = insert.len();
         } else if let Some(base) = base_of(range.start) {
-            let rest = rest.trim_start();
-            let closes = rest.starts_with([')', ']', '}']) || rest.starts_with("</");
-            // Between a pair: inside one level in, the closer on its own line at the base.
-            let pair = opens.is_some_and(|(_, close)| after == Some(*close))
-                || (before == Some('>') && rest.starts_with("</"));
-            if pair {
-                insert = format!("\n{base}{unit}");
-                cursor_offset = insert.len();
-                insert.push_str(&format!("\n{base}"));
-            } else if closes {
-                insert = format!("\n{base}");
-                cursor_offset = insert.len();
-            } else {
-                insert = format!("\n{base}{unit}");
-                cursor_offset = insert.len();
-                // `function a() {` + Enter with no `}` yet: added below, at the base.
-                if let Some((open, close)) = opens
-                    && rest.is_empty()
-                    && unbalanced(buffer.chunks().flat_map(str::chars), *open, *close)
-                {
-                    insert.push_str(&format!("\n{base}{close}"));
-                }
-            }
+            (insert, cursor_offset) =
+                on_base((&base, &unit), (rest.trim_start(), before, after), (opens, buffer));
         } else if let Some((open, close)) = opens {
             insert.push_str(&unit);
             cursor_offset = insert.len();
@@ -218,6 +197,39 @@ pub fn newline_with(doc: &mut Document, base_of: &dyn Fn(usize) -> Option<String
     }
     let primary = doc.selections().primary_index();
     doc.apply(Transaction::new(edits), Some(Selections::new(cursors, primary)), EditKind::Command);
+}
+
+/// Enter where the syntax tree knows the block's base: the text put and where the cursor goes
+/// in it. Between a pair: inside one level in, the closer on its own line at the base; before
+/// a closer: at the base; else one level in (and a missing closer added below).
+fn on_base(
+    (base, unit): (&str, &str),
+    (rest, before, after): (&str, Option<char>, Option<char>),
+    (opens, buffer): (Option<&(char, char)>, &crate::TextBuffer),
+) -> (String, usize) {
+    let closes = rest.starts_with([')', ']', '}']) || rest.starts_with("</");
+    let pair = opens.is_some_and(|(_, close)| after == Some(*close))
+        || (before == Some('>') && rest.starts_with("</"));
+    if pair {
+        let insert = format!("\n{base}{unit}");
+        let at = insert.len();
+        (format!("{insert}\n{base}"), at)
+    } else if closes {
+        let insert = format!("\n{base}");
+        let at = insert.len();
+        (insert, at)
+    } else {
+        let mut insert = format!("\n{base}{unit}");
+        let at = insert.len();
+        // `function a() {` + Enter with no `}` yet: added below, at the base.
+        if let Some((open, close)) = opens
+            && rest.is_empty()
+            && unbalanced(buffer.chunks().flat_map(str::chars), *open, *close)
+        {
+            insert.push_str(&format!("\n{base}{close}"));
+        }
+        (insert, at)
+    }
 }
 
 /// Where the last `open` bracket not closed in `text` is (ignoring strings and single-line

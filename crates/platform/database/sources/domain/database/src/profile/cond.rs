@@ -493,99 +493,21 @@ impl Reader<'_> {
     }
 
     fn operand(&self, lo: usize, hi: usize, out: &mut ParsedCondition) -> Operand {
-        // A list of values (`IN (1, 2)`): commas inside its parentheses.
-        if self.kind(lo) == Some(TokenKind::OpenParen) && self.closing(lo, hi) == Some(hi - 1) {
-            let items = self.args(lo + 1, hi - 1);
-            if items.len() > 1 {
-                let values: Vec<Operand> =
-                    items.iter().map(|&(a, b)| self.operand(a, b, out)).collect();
-                if values.iter().all(|v| matches!(v, Operand::Value { .. })) {
-                    let literal =
-                        values.iter().all(|v| matches!(v, Operand::Value { literal: true, .. }));
-                    return Operand::Value { literal, leading_wildcard: false };
-                }
-                return Operand::Other;
-            }
+        if let Some(list) = self.value_list(lo, hi, out) {
+            return list;
         }
         let (lo, hi) = self.strip(lo, hi);
         if lo >= hi {
             return Operand::Other;
         }
-        // `x::type` (the last cast at the top level).
-        let mut depth = 0usize;
-        let mut cast_at = None;
-        for i in lo..hi {
-            match self.tokens[i].kind {
-                TokenKind::OpenParen => depth += 1,
-                TokenKind::CloseParen => depth = depth.saturating_sub(1),
-                TokenKind::Cast if depth == 0 => cast_at = Some(i),
-                _ => {}
-            }
-        }
-        if let Some(c) = cast_at {
-            let ty = self.text[self.range(c + 1, hi)].trim().to_ascii_lowercase();
-            return match self.operand(lo, c, out) {
-                Operand::Column { column, wrapper, cast } => {
-                    Operand::Column { column, wrapper, cast: cast.or(Some(ty)) }
-                }
-                other => other,
-            };
-        }
-        let first = self.tokens[lo];
-        // A value.
-        match first.kind {
-            TokenKind::String(_) | TokenKind::DollarBody if hi == lo + 1 => {
-                let raw = first.text(self.text);
-                let body = raw.trim_start_matches(['E', 'e', 'N', 'n']).trim_start_matches('\'');
-                return Operand::Value { literal: true, leading_wildcard: body.starts_with('%') };
-            }
-            TokenKind::Number if hi == lo + 1 => {
-                return Operand::Value { literal: true, leading_wildcard: false };
-            }
-            TokenKind::Parameter(_) if hi == lo + 1 => {
-                return Operand::Value { literal: false, leading_wildcard: false };
-            }
-            TokenKind::Operator
-                if first.text(self.text) == "-"
-                    && hi == lo + 2
-                    && self.kind(lo + 1) == Some(TokenKind::Number) =>
-            {
-                return Operand::Value { literal: true, leading_wildcard: false };
-            }
-            _ => {}
-        }
-        // `CAST(x AS type)`.
-        if self.word(lo, "CAST")
-            && self.kind(lo + 1) == Some(TokenKind::OpenParen)
-            && let Some(close) = self.closing(lo + 1, hi)
-            && close == hi - 1
-        {
-            {
-                let inner = lo + 2..close;
-                let as_at = (inner.clone()).rev().find(|&i| self.word(i, "AS"));
-                if let Some(as_at) = as_at {
-                    let ty = self.text[self.range(as_at + 1, close)].trim().to_ascii_lowercase();
-                    return match self.operand(inner.start, as_at, out) {
-                        Operand::Column { column, wrapper, cast } => {
-                            Operand::Column { column, wrapper, cast: cast.or(Some(ty)) }
-                        }
-                        other => other,
-                    };
-                }
-            }
-        }
-        // A typed literal (`DATE '2024-01-01'`, `INTERVAL '1 day'`).
-        if first.kind == TokenKind::Word
-            && hi == lo + 2
-            && matches!(self.kind(lo + 1), Some(TokenKind::String(_)))
-        {
-            return Operand::Value { literal: true, leading_wildcard: false };
-        }
-        if first.kind == TokenKind::Word
-            && hi == lo + 1
-            && VALUE_WORDS.iter().any(|v| first.is_word(self.text, v))
-        {
-            return Operand::Value { literal: true, leading_wildcard: false };
+        // In this order: the first that reads it says what it is.
+        let read = self
+            .cast_suffix(lo, hi, out)
+            .or_else(|| self.literal(lo, hi))
+            .or_else(|| self.cast_call(lo, hi, out))
+            .or_else(|| self.typed_literal(lo, hi));
+        if let Some(operand) = read {
+            return operand;
         }
         // A column alone.
         if let Some((column, next)) = self.column_at(lo, hi)
@@ -594,57 +516,11 @@ impl Reader<'_> {
             out.columns.push(column.clone());
             return Operand::Column { column, wrapper: None, cast: None };
         }
-        // A function's call: `name(args)` (its name maybe qualified).
-        let mut name_end = lo;
-        while name_end < hi && self.tokens[name_end].is_name() {
-            name_end += 1;
-            if self.kind(name_end) == Some(TokenKind::Dot) {
-                name_end += 1;
-            } else {
-                break;
-            }
-        }
-        if name_end > lo
-            && self.kind(name_end) == Some(TokenKind::OpenParen)
-            && let Some(close) = self.closing(name_end, hi)
-            && close == hi - 1
-        {
-            {
-                let function = self.text[self.range(lo, name_end)].to_owned();
-                let args = self.args(name_end + 1, close);
-                let mut column: Option<(ColumnRef, Option<String>)> = None;
-                let mut columns = 0;
-                for &(a, b) in &args {
-                    if let Operand::Column { column: c, cast, .. } = self.operand(a, b, out) {
-                        columns += 1;
-                        column.get_or_insert((c, cast));
-                    }
-                }
-                let upper = function.to_ascii_uppercase();
-                if upper == "ANY" || upper == "ALL" || upper == "SOME" || upper == "ARRAY" {
-                    return if columns == 0 {
-                        Operand::Value { literal: true, leading_wildcard: false }
-                    } else {
-                        Operand::Other
-                    };
-                }
-                return match column {
-                    Some((column, cast)) if columns == 1 => Operand::Column {
-                        column,
-                        wrapper: Some(Wrapper {
-                            function,
-                            range: self.range(lo, hi),
-                            single: args.len() == 1,
-                        }),
-                        cast,
-                    },
-                    Some(_) => Operand::Other,
-                    // A function of values (`now()`, `coalesce(1, 2)`) is a value.
-                    None => Operand::Value { literal: false, leading_wildcard: false },
-                };
-            }
+        if let Some(call) = self.call(lo, hi, out) {
+            return call;
         }
         // A list of values (`IN (1, 2)`), an array (`ARRAY[…]`).
+        let first = self.tokens[lo];
         if first.kind == TokenKind::OpenParen || first.is_word(self.text, "ARRAY") {
             let before = out.columns.len();
             self.mention(lo, hi, out);
@@ -656,6 +532,144 @@ impl Reader<'_> {
         }
         self.mention(lo, hi, out);
         Operand::Other
+    }
+
+    /// A list of values (`IN (1, 2)`): commas inside its parentheses; values only (literal
+    /// when they all are), else something else. `None`: not a list.
+    fn value_list(&self, lo: usize, hi: usize, out: &mut ParsedCondition) -> Option<Operand> {
+        if self.kind(lo) != Some(TokenKind::OpenParen) || self.closing(lo, hi) != Some(hi - 1) {
+            return None;
+        }
+        let items = self.args(lo + 1, hi - 1);
+        if items.len() <= 1 {
+            return None;
+        }
+        let values: Vec<Operand> = items.iter().map(|&(a, b)| self.operand(a, b, out)).collect();
+        if values.iter().all(|v| matches!(v, Operand::Value { .. })) {
+            let literal = values.iter().all(|v| matches!(v, Operand::Value { literal: true, .. }));
+            return Some(Operand::Value { literal, leading_wildcard: false });
+        }
+        Some(Operand::Other)
+    }
+
+    /// `x::type` (the last cast at the top level): what's cast, its type kept on a column.
+    fn cast_suffix(&self, lo: usize, hi: usize, out: &mut ParsedCondition) -> Option<Operand> {
+        let mut depth = 0usize;
+        let mut cast_at = None;
+        for i in lo..hi {
+            match self.tokens[i].kind {
+                TokenKind::OpenParen => depth += 1,
+                TokenKind::CloseParen => depth = depth.saturating_sub(1),
+                TokenKind::Cast if depth == 0 => cast_at = Some(i),
+                _ => {}
+            }
+        }
+        let c = cast_at?;
+        let ty = self.text[self.range(c + 1, hi)].trim().to_ascii_lowercase();
+        Some(cast_to(self.operand(lo, c, out), ty))
+    }
+
+    /// A value written alone: a string (a `LIKE`'s pattern starting with `%` says so), a
+    /// number, a parameter, a negative number.
+    fn literal(&self, lo: usize, hi: usize) -> Option<Operand> {
+        let first = self.tokens[lo];
+        match first.kind {
+            TokenKind::String(_) | TokenKind::DollarBody if hi == lo + 1 => {
+                let raw = first.text(self.text);
+                let body = raw.trim_start_matches(['E', 'e', 'N', 'n']).trim_start_matches('\'');
+                Some(Operand::Value { literal: true, leading_wildcard: body.starts_with('%') })
+            }
+            TokenKind::Number if hi == lo + 1 => {
+                Some(Operand::Value { literal: true, leading_wildcard: false })
+            }
+            TokenKind::Parameter(_) if hi == lo + 1 => {
+                Some(Operand::Value { literal: false, leading_wildcard: false })
+            }
+            TokenKind::Operator
+                if first.text(self.text) == "-"
+                    && hi == lo + 2
+                    && self.kind(lo + 1) == Some(TokenKind::Number) =>
+            {
+                Some(Operand::Value { literal: true, leading_wildcard: false })
+            }
+            _ => None,
+        }
+    }
+
+    /// `CAST(x AS type)`: what's cast, its type kept on a column.
+    fn cast_call(&self, lo: usize, hi: usize, out: &mut ParsedCondition) -> Option<Operand> {
+        if !self.word(lo, "CAST") || self.kind(lo + 1) != Some(TokenKind::OpenParen) {
+            return None;
+        }
+        let close = self.closing(lo + 1, hi).filter(|&close| close == hi - 1)?;
+        let inner = lo + 2..close;
+        let as_at = (inner.clone()).rev().find(|&i| self.word(i, "AS"))?;
+        let ty = self.text[self.range(as_at + 1, close)].trim().to_ascii_lowercase();
+        Some(cast_to(self.operand(inner.start, as_at, out), ty))
+    }
+
+    /// A typed literal (`DATE '2024-01-01'`, `INTERVAL '1 day'`), or a word that is a value
+    /// (`TRUE`, `NULL`…).
+    fn typed_literal(&self, lo: usize, hi: usize) -> Option<Operand> {
+        let first = self.tokens[lo];
+        let typed = first.kind == TokenKind::Word
+            && hi == lo + 2
+            && matches!(self.kind(lo + 1), Some(TokenKind::String(_)));
+        let word = first.kind == TokenKind::Word
+            && hi == lo + 1
+            && VALUE_WORDS.iter().any(|v| first.is_word(self.text, v));
+        (typed || word).then_some(Operand::Value { literal: true, leading_wildcard: false })
+    }
+
+    /// A function's call: `name(args)` (its name maybe qualified). On one column: that
+    /// column wrapped; on values only: a value; `ANY` / `ALL` / `SOME` / `ARRAY` of values: a
+    /// literal. `None`: not a call.
+    fn call(&self, lo: usize, hi: usize, out: &mut ParsedCondition) -> Option<Operand> {
+        let mut name_end = lo;
+        while name_end < hi && self.tokens[name_end].is_name() {
+            name_end += 1;
+            if self.kind(name_end) == Some(TokenKind::Dot) {
+                name_end += 1;
+            } else {
+                break;
+            }
+        }
+        if name_end == lo || self.kind(name_end) != Some(TokenKind::OpenParen) {
+            return None;
+        }
+        let close = self.closing(name_end, hi).filter(|&close| close == hi - 1)?;
+        let function = self.text[self.range(lo, name_end)].to_owned();
+        let args = self.args(name_end + 1, close);
+        let mut column: Option<(ColumnRef, Option<String>)> = None;
+        let mut columns = 0;
+        for &(a, b) in &args {
+            if let Operand::Column { column: c, cast, .. } = self.operand(a, b, out) {
+                columns += 1;
+                column.get_or_insert((c, cast));
+            }
+        }
+        let upper = function.to_ascii_uppercase();
+        if upper == "ANY" || upper == "ALL" || upper == "SOME" || upper == "ARRAY" {
+            return Some(if columns == 0 {
+                Operand::Value { literal: true, leading_wildcard: false }
+            } else {
+                Operand::Other
+            });
+        }
+        Some(match column {
+            Some((column, cast)) if columns == 1 => Operand::Column {
+                column,
+                wrapper: Some(Wrapper {
+                    function,
+                    range: self.range(lo, hi),
+                    single: args.len() == 1,
+                }),
+                cast,
+            },
+            Some(_) => Operand::Other,
+            // A function of values (`now()`, `coalesce(1, 2)`) is a value.
+            None => Operand::Value { literal: false, leading_wildcard: false },
+        })
     }
 
     /// A call's arguments (`lo..hi` inside its parentheses), split at its top-level commas.
@@ -695,3 +709,13 @@ fn is_keyword(word: &str) -> bool {
 #[cfg(test)]
 #[path = "../../tests/unit/profile/cond.rs"]
 mod tests;
+
+/// What's cast to `ty`: a column keeps its first cast, the rest as they are.
+fn cast_to(operand: Operand, ty: String) -> Operand {
+    match operand {
+        Operand::Column { column, wrapper, cast } => {
+            Operand::Column { column, wrapper, cast: cast.or(Some(ty)) }
+        }
+        other => other,
+    }
+}

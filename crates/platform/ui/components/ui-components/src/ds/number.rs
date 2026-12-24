@@ -5,6 +5,7 @@
 //! pipette) that opens the color picker.
 
 use super::*;
+use crate::ds::type_scale;
 
 /// Where a [`number_field`]'s parts went.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -21,7 +22,7 @@ pub fn number_field(
     rect: Rect,
     (shown, typing): (&str, bool),
 ) -> NumberArea {
-    let Pen { layer, text, ds: ctx, .. } = pen.lend();
+    let ctx = pen.ds;
     // To a screen reader: a number stepped up or down, named by the text on its line, its
     // value the number (its − and + and the number drawn not read apart).
     ui_kit::access::node(|| {
@@ -31,7 +32,7 @@ pub fn number_field(
     let _quiet = ui_kit::access::silenced();
     let p = ctx.palette;
     let border = if typing { p.search_field_border_focused } else { p.input_border };
-    layer.quad(
+    pen.layer.quad(
         Quad::filled(rect, ctx.fade(p.input_background))
             .rounded(ctx.px(radius::MD))
             .bordered(ctx.line(), ctx.fade(border)),
@@ -43,12 +44,12 @@ pub fn number_field(
         (minus.max_x(), rect.min_y()),
         ((plus.min_x() - minus.max_x()).max(0.0), rect.size.height),
     );
-    let font = ctx.ui_font(-0.5);
+    let font = ctx.ui_font(type_scale::FIELD);
     for (r, sign) in [(minus, "−"), (plus, "+")] {
-        let shaped = text.shape_line(sign, &font);
+        let shaped = pen.text.shape_line(sign, &font);
         let x = (r.center().x - shaped.width / 2.0).round();
         draw_text(
-            layer,
+            pen.layer,
             (
                 &shaped,
                 (x, optical_baseline(r.min_y(), r.size.height, &font)),
@@ -57,10 +58,10 @@ pub fn number_field(
         );
     }
     if !typing {
-        let shaped = text.shape_line(shown, &font);
+        let shaped = pen.text.shape_line(shown, &font);
         let x = (value.center().x - shaped.width / 2.0).round();
         draw_text(
-            layer,
+            pen.layer,
             (
                 &shaped,
                 (x, optical_baseline(value.min_y(), value.size.height, &font)),
@@ -334,7 +335,7 @@ impl<'a> ColorField<'a> {
 
     /// Drawn in `rect`. Returns its swatch's area (where the picker opens).
     pub fn paint(&self, pen: &mut Pen<'_, '_>, rect: Rect) -> Rect {
-        let Pen { layer, text, icons, ds: ctx } = pen.lend();
+        let (icons, ctx) = (pen.icons, pen.ds);
         // To a screen reader: one button, its value the color as written (what's drawn in
         // it, its swatch and its text, says the same: not read again).
         let _told = ui_kit::access::open(|| {
@@ -353,7 +354,7 @@ impl<'a> ColorField<'a> {
         };
         let border =
             if self.editing { p.accent.with_alpha(COLOR_FIELD_EDITING_BORDER) } else { p.border };
-        layer.quad(
+        pen.layer.quad(
             Quad::filled(rect, ctx.fade(fill))
                 .rounded(px(radius::SM))
                 .bordered(ctx.line(), ctx.fade(border)),
@@ -364,11 +365,13 @@ impl<'a> ColorField<'a> {
             (rect.min_x() + px(COLOR_FIELD_INSET), (mid - side / 2.0).round()),
             (side, side),
         );
-        ColorSwatch::new(self.color).radius(COLOR_FIELD_SWATCH_RADIUS).paint(layer, ctx, swatch);
+        ColorSwatch::new(self.color)
+            .radius(COLOR_FIELD_SWATCH_RADIUS)
+            .paint(pen.layer, ctx, swatch);
         let font = ctx.code_font(COLOR_FIELD_FONT);
-        let shaped = text.shape_line(self.value, &font);
+        let shaped = pen.text.shape_line(self.value, &font);
         draw_text(
-            layer,
+            pen.layer,
             (
                 &shaped,
                 (
@@ -386,7 +389,7 @@ impl<'a> ColorField<'a> {
             );
             let lit = self.hovered || self.editing;
             ui_kit::draw_icon(
-                (layer, icons),
+                (pen.layer, icons),
                 (id, at, ctx.fade(if lit { p.text } else { p.text_muted })),
             );
         }

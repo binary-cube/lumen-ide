@@ -380,24 +380,7 @@ fn compatible(from: &ColumnInfo, to: &ColumnInfo) -> Option<bool> {
 /// already are (the engine's, the accepted): by table, then column.
 pub fn infer(graph: &SchemaGraph) -> Vec<Candidate> {
     // Each table by its name's keys: exact, singular, and without a prefix.
-    let mut by_name: HashMap<String, Vec<(usize, Named)>> = HashMap::new();
-    for (i, t) in graph.tables.iter().enumerate() {
-        if t.external || t.kind == TableKind::View {
-            continue;
-        }
-        let w = words(&t.table().name);
-        let (exact, ones) = keys(&w);
-        by_name.entry(exact).or_default().push((i, Named::Exact));
-        for one in ones {
-            by_name.entry(one).or_default().push((i, Named::Plural));
-        }
-        if w.len() >= 2 && PREFIXES.contains(&w[0].as_str()) {
-            let (exact, ones) = keys(&w[1..]);
-            for key in std::iter::once(exact).chain(ones) {
-                by_name.entry(key).or_default().push((i, Named::Prefixed));
-            }
-        }
-    }
+    let by_name = tables_by_name(graph);
     // The columns already in a link (by table, lowercased): found at once for each column.
     let in_links: HashSet<(usize, String)> = graph
         .links
@@ -419,27 +402,7 @@ pub fn infer(graph: &SchemaGraph) -> Vec<Candidate> {
             if stem.words.is_empty() {
                 continue;
             }
-            let (exact, ones) = keys(&stem.words);
-            // The best table so named: exact before plural before prefixed, then the
-            // same schema, then the first. (A plural stem, `users_id`, names `user` too.)
-            let mut found: Vec<(usize, Named)> = Vec::new();
-            for &(t, how) in by_name.get(&exact).into_iter().flatten() {
-                found.push((t, how));
-            }
-            for one in &ones {
-                for &(t, how) in by_name.get(one).into_iter().flatten() {
-                    found.push((t, how.min(Named::Plural)));
-                }
-            }
-            let schema = &table.table().schema;
-            found.sort_by(|a, b| {
-                b.1.cmp(&a.1)
-                    .then_with(|| {
-                        let same = |t: usize| graph.tables[t].table().schema == *schema;
-                        same(b.0).cmp(&same(a.0))
-                    })
-                    .then(a.0.cmp(&b.0))
-            });
+            let found = named_tables((graph, &by_name), (&stem.words, &table.table().schema));
             let (to, named, tree) = match found.first() {
                 Some(&(to, named)) => (to, named, false),
                 None if stem.words.len() == 1 && SELF.contains(&stem.words[0].as_str()) => {
@@ -453,15 +416,7 @@ pub fn infer(graph: &SchemaGraph) -> Vec<Candidate> {
                 continue;
             }
             let target = &graph.tables[to];
-            let key = target
-                .structure
-                .columns
-                .iter()
-                .find(|c| c.name.eq_ignore_ascii_case("id"))
-                .or_else(|| match target.structure.primary_key().as_slice() {
-                    [one] => target.structure.column(one),
-                    _ => None,
-                });
+            let key = key_of(target);
             let Some(key) = key else { continue };
             if key.name.eq_ignore_ascii_case(&column.name) && to == from {
                 continue;
@@ -495,6 +450,70 @@ pub fn infer(graph: &SchemaGraph) -> Vec<Candidate> {
     }
     out
 }
+
+/// Each table (not a view, not an external one) by its name's keys: exact, singular, and
+/// without a prefix.
+fn tables_by_name(graph: &SchemaGraph) -> ByName {
+    let mut by_name: ByName = HashMap::new();
+    for (i, t) in graph.tables.iter().enumerate() {
+        if t.external || t.kind == TableKind::View {
+            continue;
+        }
+        let w = words(&t.table().name);
+        let (exact, ones) = keys(&w);
+        by_name.entry(exact).or_default().push((i, Named::Exact));
+        for one in ones {
+            by_name.entry(one).or_default().push((i, Named::Plural));
+        }
+        if w.len() >= 2 && PREFIXES.contains(&w[0].as_str()) {
+            let (exact, ones) = keys(&w[1..]);
+            for key in std::iter::once(exact).chain(ones) {
+                by_name.entry(key).or_default().push((i, Named::Prefixed));
+            }
+        }
+    }
+    by_name
+}
+
+/// The tables a column's stem names, best first: exact before plural before prefixed, then
+/// the same schema, then the first. (A plural stem, `users_id`, names `user` too.)
+fn named_tables(
+    (graph, by_name): (&SchemaGraph, &ByName),
+    (words, schema): (&[String], &Option<String>),
+) -> Vec<(usize, Named)> {
+    let (exact, ones) = keys(words);
+    let mut found: Vec<(usize, Named)> = Vec::new();
+    for &(t, how) in by_name.get(&exact).into_iter().flatten() {
+        found.push((t, how));
+    }
+    for one in &ones {
+        for &(t, how) in by_name.get(one).into_iter().flatten() {
+            found.push((t, how.min(Named::Plural)));
+        }
+    }
+    found.sort_by(|a, b| {
+        b.1.cmp(&a.1)
+            .then_with(|| {
+                let same = |t: usize| graph.tables[t].table().schema == *schema;
+                same(b.0).cmp(&same(a.0))
+            })
+            .then(a.0.cmp(&b.0))
+    });
+    found
+}
+
+/// The column a link points to in `target`: its `id`, else its key of one column.
+fn key_of(target: &crate::diagram::GraphTable) -> Option<&ColumnInfo> {
+    target.structure.columns.iter().find(|c| c.name.eq_ignore_ascii_case("id")).or_else(|| {
+        match target.structure.primary_key().as_slice() {
+            [one] => target.structure.column(one),
+            _ => None,
+        }
+    })
+}
+
+/// The tables by their names' keys, each how it is named so.
+type ByName = HashMap<String, Vec<(usize, Named)>>;
 
 #[cfg(test)]
 #[path = "../tests/unit/relations.rs"]

@@ -83,7 +83,7 @@ fn the_pointer_colors_the_region_under_it_until_a_key() {
     let (mut wb, asking, mut text, mut scene) = window(None);
     asking.set(Some(Follow::Both));
     paint(&mut wb, &mut text, &mut scene);
-    let status = wb.status.bounds();
+    let status = wb.status_area.bar.bounds();
     let over = Point::new(status.min_x() + 40.0, status.min_y() + 4.0);
     assert!(wb.hover(over).0, "another region: a frame");
     paint(&mut wb, &mut text, &mut scene);
@@ -123,7 +123,7 @@ fn overlays_are_never_muted_and_what_is_behind_a_modal_stays() {
     assert_eq!(below, content, "the content only");
     assert!(scene.layers().len() > below, "About drawn over it, not muted");
     // The pointer over the status bar behind it: nothing changes.
-    let status = wb.status.bounds();
+    let status = wb.status_area.bar.bounds();
     assert!(!wb.hover(Point::new(status.min_x() + 40.0, status.min_y() + 4.0)).0);
     paint(&mut wb, &mut text, &mut scene);
     assert_eq!(kept(&scene), vec![wb.card]);

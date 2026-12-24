@@ -4,6 +4,7 @@
 use super::*;
 use crate::ds::Pen;
 use crate::ds::ScenePen;
+use crate::ds::type_scale;
 
 impl FilesTree {
     /// The tree in `area`: the count with the buttons (Tree / List, Expand / Collapse All),
@@ -58,7 +59,7 @@ impl FilesTree {
             } else {
                 t("changed_files.no_match")
             };
-            let font = ds.ui_font(-0.5);
+            let font = ds.ui_font(type_scale::FIELD);
             let shaped = text.shape_line(&message, &font);
             let base = ds::optical_baseline(list.min_y(), px(crate::list_view::ROW_HEIGHT), &font);
             draw_text(layer, (&shaped, (list.min_x() + px(18.0), base), p.text_muted));
@@ -83,14 +84,14 @@ impl FilesTree {
     /// "64 files changed", then on the right: Expand All, Collapse All, Tree / List. Where
     /// the count ends and the buttons begin.
     pub(super) fn paint_header(&mut self, pen: &mut Pen<'_, '_>, header: Rect) -> (f32, f32) {
-        let Pen { layer, text, icons, ds } = pen.lend();
+        let ds = pen.ds;
         let p = ds.palette;
         let px = |v: f32| ds.px(v);
-        let small = ds.ui_font(-1.0).with_weight(Font::SEMIBOLD);
+        let small = ds.ui_font(type_scale::SECONDARY).with_weight(Font::SEMIBOLD);
         let count = tr!("changed_files.changed", count = self.files.len());
-        let shaped = text.shape_line(&count, &small);
+        let shaped = pen.text.shape_line(&count, &small);
         draw_text(
-            layer,
+            pen.layer,
             (
                 &shaped,
                 (
@@ -117,7 +118,7 @@ impl FilesTree {
                 .icon(icon)
                 .rest_tone(ds::Tone::Neutral)
                 .hovered(self.hover == Some(hit));
-            ds::button(&mut Pen { layer, text, icons, ds }, r, spec);
+            ds::button(pen, r, spec);
             self.hits.push((r, hit));
             right = r.min_x() - px(2.0);
         }

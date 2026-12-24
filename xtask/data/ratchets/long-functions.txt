@@ -1,0 +1,18 @@
+# long-functions: the files doing it before plan 123, by count. The list only shrinks.
+app/app/src/builtin_modules.rs 1
+app/app/src/commands/menu_icons.rs 1
+app/app/src/modules.rs 1
+app/app/src/snapshot/capture.rs 1
+app/app/src/snapshot/console_steps.rs 1
+app/app/src/snapshot/data_steps.rs 2
+app/app/src/snapshot/frames.rs 1
+app/app/src/snapshot/mod.rs 3
+app/app/src/snapshot/options.rs 1
+app/app/src/snapshot/overlay_steps.rs 1
+app/app/src/snapshot/setup.rs 1
+app/app/src/workbench/construct.rs 1
+modules/database/console/src/views/profile/sample.rs 2
+modules/viewers/markdown/domain/tex/src/symbols.rs 1
+platform/appearance/theming/domain/src/decorations/effect.rs 1
+platform/appearance/theming/domain/src/decorations/presets.rs 1
+platform/ui/components/ui-components/src/palette.rs 3

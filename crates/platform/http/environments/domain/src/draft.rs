@@ -259,31 +259,7 @@ impl Draft {
         }
         let mut headers = self.headers.clone();
         let mut params = self.params.clone();
-        match &self.auth {
-            Auth::None => {}
-            Auth::ApiKey { name, value, in_query } => {
-                if *in_query {
-                    out.push_str(&format!("# @auth api-key-query {name}\n"));
-                    params.retain(|p| p.name != *name);
-                    params.push(Field::on(name, value));
-                } else {
-                    out.push_str(&format!("# @auth api-key {name}\n"));
-                    headers.retain(|h| !h.name.eq_ignore_ascii_case(name));
-                    headers.push(Field::on(name, value));
-                }
-            }
-            auth => {
-                let value = match auth {
-                    Auth::Basic { user, password } => format!("Basic {user} {password}"),
-                    Auth::Digest { user, password } => format!("Digest {user} {password}"),
-                    Auth::Bearer { token } => format!("Bearer {token}"),
-                    Auth::OAuth2 { id } => format!("Bearer {{{{$auth.token(\"{id}\")}}}}"),
-                    _ => String::new(),
-                };
-                headers.retain(|h| !h.name.eq_ignore_ascii_case("authorization"));
-                headers.insert(0, Field::on("Authorization", &value));
-            }
-        }
+        self.write_auth(&mut out, (&mut headers, &mut params));
         // A multipart body unchanged: its own text, its own boundary.
         let kept_multipart = match (&self.body, &self.kept.multipart) {
             (Body::Multipart(parts), Some((was, text, kind))) if parts == was => Some((text, kind)),
@@ -325,49 +301,7 @@ impl Draft {
         for header in headers.iter().filter(|h| h.enabled && !h.name.trim().is_empty()) {
             out.push_str(&format!("{}: {}\n", one_line(&header.name), one_line(&header.value)));
         }
-        let body = match &self.body {
-            Body::None => None,
-            Body::Json(t) | Body::Xml(t) | Body::Yaml(t) | Body::Text(t) | Body::Other(t) => {
-                Some(t.trim_end().to_owned())
-            }
-            Body::UrlEncoded(fields) => Some(
-                fields
-                    .iter()
-                    .filter(|f| f.enabled && !f.name.is_empty())
-                    .map(|f| format!("{}={}", f.name, f.value))
-                    .collect::<Vec<_>>()
-                    .join("&"),
-            ),
-            Body::Multipart(_) if kept_multipart.is_some() => {
-                kept_multipart.map(|(text, _)| text.trim_end().to_owned())
-            }
-            Body::Multipart(parts) => {
-                let mut text = String::new();
-                for part in parts {
-                    text.push_str("--WebAppBoundary\n");
-                    if part.file {
-                        let file = part.value.rsplit(['/', '\\']).next().unwrap_or(&part.value);
-                        text.push_str(&format!(
-                            "Content-Disposition: form-data; name=\"{}\"; filename=\"{file}\"\n\n< {}\n",
-                            part.name, part.value
-                        ));
-                    } else {
-                        text.push_str(&format!(
-                            "Content-Disposition: form-data; name=\"{}\"\n\n{}\n",
-                            part.name, part.value
-                        ));
-                    }
-                }
-                text.push_str("--WebAppBoundary--");
-                Some(text)
-            }
-            Body::GraphQl { query, variables } => Some(if variables.trim().is_empty() {
-                query.trim_end().to_owned()
-            } else {
-                format!("{}\n\n{}", query.trim_end(), variables.trim())
-            }),
-            Body::File(path) => Some(format!("< {path}")),
-        };
+        let body = self.body_text(kept_multipart);
         if let Some(body) = body.filter(|b| !b.is_empty()) {
             out.push('\n');
             out.push_str(&body);
@@ -384,6 +318,66 @@ impl Draft {
         }
         out.push('\n');
         out
+    }
+
+    /// Its authentication written: an API key as a header (or a query parameter, `@auth
+    /// api-key-query`), anything else as its `Authorization` header (an OAuth 2 token asked by
+    /// its id), taking the place of those already there.
+    fn write_auth(&self, out: &mut String, (headers, params): (&mut Vec<Field>, &mut Vec<Field>)) {
+        match &self.auth {
+            Auth::None => {}
+            Auth::ApiKey { name, value, in_query } => {
+                if *in_query {
+                    out.push_str(&format!("# @auth api-key-query {name}\n"));
+                    params.retain(|p| p.name != *name);
+                    params.push(Field::on(name, value));
+                } else {
+                    out.push_str(&format!("# @auth api-key {name}\n"));
+                    headers.retain(|h| !h.name.eq_ignore_ascii_case(name));
+                    headers.push(Field::on(name, value));
+                }
+            }
+            auth => {
+                let value = match auth {
+                    Auth::Basic { user, password } => format!("Basic {user} {password}"),
+                    Auth::Digest { user, password } => format!("Digest {user} {password}"),
+                    Auth::Bearer { token } => format!("Bearer {token}"),
+                    Auth::OAuth2 { id } => format!("Bearer {{{{$auth.token(\"{id}\")}}}}"),
+                    _ => String::new(),
+                };
+                headers.retain(|h| !h.name.eq_ignore_ascii_case("authorization"));
+                headers.insert(0, Field::on("Authorization", &value));
+            }
+        }
+    }
+
+    /// Its body's text: as written, its form's fields joined, a multipart's own text when it's
+    /// unchanged (`kept_multipart`) or made anew, GraphQL's query and variables, a file.
+    fn body_text(&self, kept_multipart: Option<(&String, &String)>) -> Option<String> {
+        match &self.body {
+            Body::None => None,
+            Body::Json(t) | Body::Xml(t) | Body::Yaml(t) | Body::Text(t) | Body::Other(t) => {
+                Some(t.trim_end().to_owned())
+            }
+            Body::UrlEncoded(fields) => Some(
+                fields
+                    .iter()
+                    .filter(|f| f.enabled && !f.name.is_empty())
+                    .map(|f| format!("{}={}", f.name, f.value))
+                    .collect::<Vec<_>>()
+                    .join("&"),
+            ),
+            Body::Multipart(_) if kept_multipart.is_some() => {
+                kept_multipart.map(|(text, _)| text.trim_end().to_owned())
+            }
+            Body::Multipart(parts) => Some(multipart_text(parts)),
+            Body::GraphQl { query, variables } => Some(if variables.trim().is_empty() {
+                query.trim_end().to_owned()
+            } else {
+                format!("{}\n\n{}", query.trim_end(), variables.trim())
+            }),
+            Body::File(path) => Some(format!("< {path}")),
+        }
     }
 
     /// The method it's sent with (GraphQL: its own).
@@ -696,3 +690,25 @@ fn multipart(request: &Request) -> Vec<Part> {
 #[cfg(test)]
 #[path = "../tests/unit/draft.rs"]
 mod tests;
+
+/// A multipart body made anew: each part (a file by its path, `< path`), its boundary.
+fn multipart_text(parts: &[Part]) -> String {
+    let mut text = String::new();
+    for part in parts {
+        text.push_str("--WebAppBoundary\n");
+        if part.file {
+            let file = part.value.rsplit(['/', '\\']).next().unwrap_or(&part.value);
+            text.push_str(&format!(
+                "Content-Disposition: form-data; name=\"{}\"; filename=\"{file}\"\n\n< {}\n",
+                part.name, part.value
+            ));
+        } else {
+            text.push_str(&format!(
+                "Content-Disposition: form-data; name=\"{}\"\n\n{}\n",
+                part.name, part.value
+            ));
+        }
+    }
+    text.push_str("--WebAppBoundary--");
+    text
+}

@@ -2,6 +2,7 @@
 //! once a frame), and its label (cut short to fit — a file's name in its middle —, what a
 //! filter matched in the accent, its flag, the icon after it) with its detail.
 
+use crate::ds::type_scale;
 use kernel::Rect;
 use text_layout::{Font, TextSystem};
 use ui_kit::draw_text;
@@ -280,16 +281,7 @@ pub(super) fn label(
 ) -> Labelled {
     let ctx = pen.ds;
     let p = ctx.palette;
-    let color = match (row.color, row.current, row.muted) {
-        (Some(color), ..) => color,
-        (None, true, _) => p.accent,
-        (None, false, true) => p.text_muted,
-        (None, false, false) => p.text,
-    };
-    let color = match row.quiet {
-        Some(alpha) if !chosen => color.with_alpha(color.a * alpha),
-        _ => color,
-    };
+    let color = label_color(row, p, chosen);
     let font = label_font(ctx, row);
     let line = Line::of((row, ctx), (top, row_h));
     let at = (x, line.baseline.unwrap_or_else(|| ds::optical_baseline(top, row_h, &font)));
@@ -298,40 +290,24 @@ pub(super) fn label(
     // Its tags before its detail: the label leaves them their room.
     let tags = if row.tags_first { tags_width(pen, &row.tags) } else { 0.0 };
     let fits = (room - flag - after - tags).max(0.0);
-    let (width, cut) = if row.cut != LabelCut::End
-        && pen.text.shape_line(row.label, &font).width > fits
-    {
-        // Cut where its kind says (made only when it's cut).
-        let fitted = match row.cut {
-            LabelCut::Path => ds::ellipsize_path(pen.text, (row.label, &font), fits),
-            LabelCut::Start => ds::ellipsize_start(pen.text, (row.label, &font), fits),
-            _ => ds::ellipsize_file(pen.text, (row.label, &font), fits),
+    let (width, cut) =
+        if row.cut != LabelCut::End && pen.text.shape_line(row.label, &font).width > fits {
+            // Cut where its kind says (made only when it's cut).
+            let fitted = match row.cut {
+                LabelCut::Path => ds::ellipsize_path(pen.text, (row.label, &font), fits),
+                LabelCut::Start => ds::ellipsize_start(pen.text, (row.label, &font), fits),
+                _ => ds::ellipsize_file(pen.text, (row.label, &font), fits),
+            };
+            let plain = ds::Marks { at: &[], color, from: 0 };
+            let (width, _) = ds::draw_ellipsized_marked(
+                (pen.layer, pen.text),
+                (&fitted, &font, (color, plain)),
+                (at, fits),
+            );
+            (width, true)
+        } else {
+            draw_marked(pen, (row, &font, color, marked), (at, fits))
         };
-        let plain = ds::Marks { at: &[], color, from: 0 };
-        let (width, _) = ds::draw_ellipsized_marked(
-            (pen.layer, pen.text),
-            (&fitted, &font, (color, plain)),
-            (at, fits),
-        );
-        (width, true)
-    } else {
-        // What a search found, else what a filter matched, in the accent.
-        let mut starts = [0; MOST_MARKED];
-        let count = match row.found {
-            [] => matched(row.label, marked).map_or(0, |m| char_starts(row.label, m, &mut starts)),
-            found => {
-                let n = found.len().min(MOST_MARKED);
-                starts[..n].copy_from_slice(&found[..n]);
-                n
-            }
-        };
-        let marks = ds::Marks { at: &starts[..count], color: p.accent, from: 0 };
-        ds::draw_ellipsized_marked(
-            (pen.layer, pen.text),
-            (row.label, &font, (color, marks)),
-            (at, fits),
-        )
-    };
     if row.struck {
         // Struck through, in its own color.
         let y = (top + row_h / 2.0).round();
@@ -351,16 +327,7 @@ pub(super) fn label(
         None => width,
     };
     // The icon after it.
-    let after = row.after.map(|(id, tint)| {
-        let size = ctx.px(AFTER_ICON);
-        let at = Rect::new(
-            ((x + width + ctx.px(AFTER_GAP)).round(), (top + (row_h - size) / 2.0).round()),
-            (size, size),
-        );
-        ui_kit::draw_icon((pen.layer, pen.icons), (id, at, tint));
-        let room = ctx.px(AFTER_HOVER);
-        Rect::new((at.min_x() - room, top), (size + 2.0 * room, row_h))
-    });
+    let after = after_icon(pen, row, (x + width, top, row_h));
     let width = width + if after.is_some() { ctx.px(AFTER_GAP + AFTER_ICON) } else { 0.0 };
     // Its tags before its detail: their room kept after the label.
     let tags_from = row.tags_first.then_some(x + width);
@@ -390,6 +357,59 @@ pub(super) fn label(
     Labelled { end: at.0 + drawn, ..labelled }
 }
 
+/// A label's color: its own, the current item's accent, muted, or the text's — quieter while
+/// its row isn't chosen, when it says so.
+fn label_color(row: &Row<'_>, p: &crate::Palette, chosen: bool) -> kernel::Rgba {
+    let color = match (row.color, row.current, row.muted) {
+        (Some(color), ..) => color,
+        (None, true, _) => p.accent,
+        (None, false, true) => p.text_muted,
+        (None, false, false) => p.text,
+    };
+    match row.quiet {
+        Some(alpha) if !chosen => color.with_alpha(color.a * alpha),
+        _ => color,
+    }
+}
+
+/// A label drawn whole with what a search found, else what a filter matched, in the accent.
+/// Gives its width and whether it was cut.
+fn draw_marked(
+    pen: &mut Pen<'_, '_>,
+    (row, font, color, marked): (&Row<'_>, &Font, kernel::Rgba, &str),
+    (at, fits): ((f32, f32), f32),
+) -> (f32, bool) {
+    let mut starts = [0; MOST_MARKED];
+    let count = match row.found {
+        [] => matched(row.label, marked).map_or(0, |m| char_starts(row.label, m, &mut starts)),
+        found => {
+            let n = found.len().min(MOST_MARKED);
+            starts[..n].copy_from_slice(&found[..n]);
+            n
+        }
+    };
+    let marks = ds::Marks { at: &starts[..count], color: pen.ds.palette.accent, from: 0 };
+    ds::draw_ellipsized_marked((pen.layer, pen.text), (row.label, font, (color, marks)), (at, fits))
+}
+
+/// The icon after a label (from `x`, the label's end), and the room its tooltip answers in.
+fn after_icon(
+    pen: &mut Pen<'_, '_>,
+    row: &Row<'_>,
+    (x, top, row_h): (f32, f32, f32),
+) -> Option<Rect> {
+    let ctx = pen.ds;
+    let (id, tint) = row.after?;
+    let size = ctx.px(AFTER_ICON);
+    let at = Rect::new(
+        ((x + ctx.px(AFTER_GAP)).round(), (top + (row_h - size) / 2.0).round()),
+        (size, size),
+    );
+    ui_kit::draw_icon((pen.layer, pen.icons), (id, at, tint));
+    let room = ctx.px(AFTER_HOVER);
+    Some(Rect::new((at.min_x() - room, top), (size + 2.0 * room, row_h)))
+}
+
 /// The icon after a label (`Row::after`): its size, the room before it, the room around it
 /// its tooltip answers in (logical pixels).
 const AFTER_ICON: f32 = 12.0;
@@ -402,7 +422,7 @@ const DECORATION_BAND: f32 = 14.0;
 /// A row's label's font: the UI's, or the code font (`Row::code`) a little smaller, as code
 /// reads beside the UI's text; bold when it's strong.
 pub(super) fn label_font(ctx: &ds::Ctx<'_>, row: &Row<'_>) -> Font {
-    let font = if row.code { ctx.code_font(CODE_FONT) } else { ctx.ui_font(0.0) };
+    let font = if row.code { ctx.code_font(CODE_FONT) } else { ctx.ui_font(type_scale::BODY) };
     if row.strong { font.with_weight(Font::SEMIBOLD) } else { font }
 }
 

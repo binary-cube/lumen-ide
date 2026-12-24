@@ -25,20 +25,7 @@ impl SettingsView {
             return action;
         }
         // A dropdown's field (in the content): its list opens.
-        if self.modal.hit(p) == Some(ModalHit::Content)
-            && let Some(dropdown) = self.dropdowns.iter().find(|d| d.field.contains(p)).cloned()
-        {
-            let items = dropdown
-                .choices
-                .iter()
-                .map(|(_, name)| ui_components::picker::PickerItem {
-                    label: name.clone(),
-                    ..Default::default()
-                })
-                .collect();
-            let chosen = dropdown.choices.iter().position(|(v, _)| *v == dropdown.current);
-            self.picker.open(items, chosen);
-            self.picker_for = Some(dropdown);
+        if self.modal.hit(p) == Some(ModalHit::Content) && self.open_dropdown_at(p) {
             return None;
         }
         // The frame first: the content's rows scrolled under the header keep their rects
@@ -54,21 +41,8 @@ impl SettingsView {
         }
         // A block's text field: a click on it starts writing it; while one is written, a
         // click elsewhere saves it (and does nothing else).
-        let field = self.text_fields.iter().find(|(r, ..)| in_content && r.contains(p)).cloned();
-        if let Some(editing) = &self.editing {
-            if field.as_ref().is_some_and(|(_, b, k, _)| *b == editing.block && *k == editing.key) {
-                return None;
-            }
-            return self.commit_text();
-        }
-        if let Some((_, block, key, value)) = field {
-            // A secret is written from empty, as dots (what's stored is never shown).
-            let secret = self.secret_fields.contains(&(block, key));
-            let mut input = ui_kit::TextInput::new(if secret { "" } else { &value });
-            input.set_masked(secret);
-            input.select_all();
-            self.editing = Some(Editing { block, key, input });
-            return None;
+        if let Some(answer) = self.field_click(p, in_content) {
+            return answer;
         }
         if let Some(i) = self.filter_rects.iter().position(|r| in_content && r.contains(p)) {
             self.theme_filter = ThemeFilter::ALL[i];
@@ -87,24 +61,66 @@ impl SettingsView {
                 self.scroll = 0.0;
                 None
             }
-            ModalHit::Content => {
-                let action = self.content_hit(p);
-                if let Some(SettingsAction::ToggleAdvanced(page)) = action {
-                    self.toggle_advanced(page);
-                    return None;
-                }
-                // On a slider: the following moves drag it.
-                self.slider_held = match &action {
-                    Some(SettingsAction::Choose { value, .. }) => self
-                        .sliders
-                        .iter()
-                        .position(|(a, ..)| a.rect.contains(p))
-                        .map(|i| (i, *value)),
-                    _ => None,
-                };
-                action
-            }
+            ModalHit::Content => self.content_click(p),
         }
+    }
+
+    /// A dropdown's field under `p` (in the content): its list opened. `false`: none there.
+    fn open_dropdown_at(&mut self, p: Point) -> bool {
+        let Some(dropdown) = self.dropdowns.iter().find(|d| d.field.contains(p)).cloned() else {
+            return false;
+        };
+        let items = dropdown
+            .choices
+            .iter()
+            .map(|(_, name)| ui_components::picker::PickerItem {
+                label: name.clone(),
+                ..Default::default()
+            })
+            .collect();
+        let chosen = dropdown.choices.iter().position(|(v, _)| *v == dropdown.current);
+        self.picker.open(items, chosen);
+        self.picker_for = Some(dropdown);
+        true
+    }
+
+    /// A block's text field: a click on it starts writing it; while one is written, a click
+    /// elsewhere saves it (and does nothing else). `None`: the click goes on.
+    fn field_click(&mut self, p: Point, in_content: bool) -> Option<Option<SettingsAction>> {
+        let field = self.text_fields.iter().find(|(r, ..)| in_content && r.contains(p)).cloned();
+        if let Some(editing) = &self.editing {
+            if field.as_ref().is_some_and(|(_, b, k, _)| *b == editing.block && *k == editing.key) {
+                return Some(None);
+            }
+            return Some(self.commit_text());
+        }
+        if let Some((_, block, key, value)) = field {
+            // A secret is written from empty, as dots (what's stored is never shown).
+            let secret = self.secret_fields.contains(&(block, key));
+            let mut input = ui_kit::TextInput::new(if secret { "" } else { &value });
+            input.set_masked(secret);
+            input.select_all();
+            self.editing = Some(Editing { block, key, input });
+            return Some(None);
+        }
+        None
+    }
+
+    /// A click in the content: what's under it (the advanced part folded or opened in
+    /// place); on a slider, the following moves drag it.
+    fn content_click(&mut self, p: Point) -> Option<SettingsAction> {
+        let action = self.content_hit(p);
+        if let Some(SettingsAction::ToggleAdvanced(page)) = action {
+            self.toggle_advanced(page);
+            return None;
+        }
+        self.slider_held = match &action {
+            Some(SettingsAction::Choose { value, .. }) => {
+                self.sliders.iter().position(|(a, ..)| a.rect.contains(p)).map(|i| (i, *value))
+            }
+            _ => None,
+        };
+        action
     }
 
     /// A point on the band over the Modules page: `Some(ApplyModules)` on its button,

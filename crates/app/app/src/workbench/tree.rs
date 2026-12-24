@@ -69,7 +69,7 @@ impl Workbench {
 
     /// The project's watcher heard: the tree, the entries' followers and the tabs told.
     fn poll_project_fs(&mut self) -> bool {
-        let (Some(watcher), Some(tree)) = (&self.tree_watcher, &mut self.project) else {
+        let (Some(watcher), Some(tree)) = (&self.watchers.tree, &mut self.project) else {
             return false;
         };
         let mut changed = false;
@@ -169,14 +169,12 @@ impl Workbench {
         let read = move |asked: Vec<Asked>| -> Vec<Reloaded> {
             asked.into_iter().filter_map(|asked| read_again(asked, &*disk)).collect()
         };
-        let Some(waker) = self.waker.as_ref().map(|w| Arc::clone(&w.0)) else {
+        let Some(waker) = self.from_app.waker.as_ref().map(|w| Arc::clone(&w.0)) else {
             return self.apply_reloaded(read(asked));
         };
-        let tx = self.reloads.0.clone();
+        let back = self.inboxes.reloads.to(waker);
         kernel::work::run(RELOAD_THREAD, move || {
-            if tx.send(read(asked)).is_ok() {
-                waker();
-            }
+            back.send(read(asked));
         });
         false
     }
@@ -198,11 +196,13 @@ impl Workbench {
             }
             known.push((path.to_path_buf(), tab.disk_stamp, held_large(tab)));
         }
-        if known.is_empty() || self.files_checking.swap(true, std::sync::atomic::Ordering::AcqRel) {
+        if known.is_empty()
+            || self.file_exchange.checking.swap(true, std::sync::atomic::Ordering::AcqRel)
+        {
             return false;
         }
         let disk = Arc::clone(&self.ports.disk);
-        let checking = Arc::clone(&self.files_checking);
+        let checking = Arc::clone(&self.file_exchange.checking);
         let check = move || -> Vec<Reloaded> {
             let read = known
                 .into_iter()
@@ -218,14 +218,14 @@ impl Workbench {
             checking.store(false, std::sync::atomic::Ordering::Release);
             read
         };
-        let Some(waker) = self.waker.as_ref().map(|w| Arc::clone(&w.0)) else {
+        let Some(waker) = self.from_app.waker.as_ref().map(|w| Arc::clone(&w.0)) else {
             return self.apply_reloaded(check());
         };
-        let tx = self.reloads.0.clone();
+        let back = self.inboxes.reloads.to(waker);
         kernel::work::run(RELOAD_THREAD, move || {
             let read = check();
-            if !read.is_empty() && tx.send(read).is_ok() {
-                waker();
+            if !read.is_empty() {
+                back.send(read);
             }
         });
         false
@@ -233,7 +233,7 @@ impl Workbench {
 
     /// The files read again on the worker, applied to their tabs. `true`: a redraw.
     pub(super) fn poll_reloads(&mut self) -> bool {
-        let done: Vec<Reloaded> = self.reloads.1.try_iter().flatten().collect();
+        let done: Vec<Reloaded> = self.inboxes.reloads.drain().into_iter().flatten().collect();
         !done.is_empty() && self.apply_reloaded(done)
     }
 

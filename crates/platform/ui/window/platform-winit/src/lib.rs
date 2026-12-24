@@ -293,7 +293,10 @@ impl Handler {
         }
     }
 
-    fn open_window(&mut self, event_loop: &ActiveEventLoop) {
+    /// The window's attributes: its title, its sizes, and the system's title bar as the
+    /// app's bar replaces it (macOS: transparent; Windows: gone, its shadow kept unless the
+    /// window is transparent).
+    fn window_attributes(&self) -> winit::window::WindowAttributes {
         #[cfg_attr(not(any(target_os = "macos", target_os = "windows")), allow(unused_mut))]
         let mut attributes = winit::window::Window::default_attributes()
             .with_title(self.options.title.clone())
@@ -323,65 +326,15 @@ impl Handler {
                 .with_undecorated_shadow(!transparent)
                 .with_no_redirection_bitmap(transparent);
         }
+        attributes
+    }
+
+    fn open_window(&mut self, event_loop: &ActiveEventLoop) {
+        let attributes = self.window_attributes();
         // Shown once its accessibility adapter is made (it must be made before).
         let attributes = app_icon::with_icon(attributes, self.options.icon).with_visible(false);
         match event_loop.create_window(attributes) {
-            Ok(window) => {
-                let access = access_bridge::Access {
-                    adapter: accesskit_winit::Adapter::with_event_loop_proxy(
-                        event_loop,
-                        &window,
-                        self.proxy.clone(),
-                    ),
-                    asks: access_bridge::Asks::default(),
-                };
-                let access_asked = Arc::clone(&access.asks.asked);
-                let id = window.id();
-                // Without IME, dead keys (e.g. composed diacritics) don't work on macOS.
-                window.set_ime_allowed(true);
-                let window = Arc::new(window);
-                self.layout_titlebar(&window);
-                self.focused = Some(window.id());
-                let ime = ime_caret::ImeCaret::shared();
-                self.windows.push(WinState {
-                    window: Arc::clone(&window),
-                    modifiers: Modifiers::default(),
-                    cursor: Point::default(),
-                    drag: file_drag::FileDrag::default(),
-                    ime: Arc::clone(&ime),
-                    access,
-                    #[cfg(target_os = "macos")]
-                    _buttons: self.options.unified_titlebar.and_then(|height| {
-                        titlebar::watch_buttons(&window, f64::from(height), TRAFFIC_LIGHTS_LEFT)
-                    }),
-                });
-                let native_menu = self.native_menu.is_some();
-                #[cfg(target_os = "windows")]
-                let caption =
-                    self.options.unified_titlebar.and_then(|_| caption_windows::install(&window));
-                #[cfg(target_os = "macos")]
-                dock::list_window(&window);
-                #[cfg(target_os = "windows")]
-                system_sign_windows::window_opened(&window);
-                self.app.window_opened(Arc::new(WinitWindow {
-                    window,
-                    timers: Arc::clone(&self.timers),
-                    proxy: Mutex::new(self.proxy.clone()),
-                    wake_pending: Arc::default(),
-                    native_menu,
-                    clipboard: Mutex::new(None),
-                    titlebar_inset: self.titlebar_inset(),
-                    access_asked,
-                    #[cfg(target_os = "windows")]
-                    caption,
-                    ime,
-                }));
-                // Shown once all of it is set (its bar, its caption, what the app restored):
-                // it was made hidden for its accessibility adapter.
-                if let Some(state) = self.windows.iter().find(|w| w.window.id() == id) {
-                    state.window.set_visible(true);
-                }
-            }
+            Ok(window) => self.window_made(event_loop, window),
             Err(e) => {
                 tracing::error!(error = %e, "can't create the window");
                 if self.windows.is_empty() {
@@ -389,6 +342,64 @@ impl Handler {
                     event_loop.exit();
                 }
             }
+        }
+    }
+
+    /// A window made: its accessibility adapter, its state, the app told, then shown (it was
+    /// made hidden for its accessibility adapter).
+    fn window_made(&mut self, event_loop: &ActiveEventLoop, window: winit::window::Window) {
+        let access = access_bridge::Access {
+            adapter: accesskit_winit::Adapter::with_event_loop_proxy(
+                event_loop,
+                &window,
+                self.proxy.clone(),
+            ),
+            asks: access_bridge::Asks::default(),
+        };
+        let access_asked = Arc::clone(&access.asks.asked);
+        let id = window.id();
+        // Without IME, dead keys (e.g. composed diacritics) don't work on macOS.
+        window.set_ime_allowed(true);
+        let window = Arc::new(window);
+        self.layout_titlebar(&window);
+        self.focused = Some(window.id());
+        let ime = ime_caret::ImeCaret::shared();
+        self.windows.push(WinState {
+            window: Arc::clone(&window),
+            modifiers: Modifiers::default(),
+            cursor: Point::default(),
+            drag: file_drag::FileDrag::default(),
+            ime: Arc::clone(&ime),
+            access,
+            #[cfg(target_os = "macos")]
+            _buttons: self.options.unified_titlebar.and_then(|height| {
+                titlebar::watch_buttons(&window, f64::from(height), TRAFFIC_LIGHTS_LEFT)
+            }),
+        });
+        let native_menu = self.native_menu.is_some();
+        #[cfg(target_os = "windows")]
+        let caption = self.options.unified_titlebar.and_then(|_| caption_windows::install(&window));
+        #[cfg(target_os = "macos")]
+        dock::list_window(&window);
+        #[cfg(target_os = "windows")]
+        system_sign_windows::window_opened(&window);
+        self.app.window_opened(Arc::new(WinitWindow {
+            window,
+            timers: Arc::clone(&self.timers),
+            proxy: Mutex::new(self.proxy.clone()),
+            wake_pending: Arc::default(),
+            native_menu,
+            clipboard: Mutex::new(None),
+            titlebar_inset: self.titlebar_inset(),
+            access_asked,
+            #[cfg(target_os = "windows")]
+            caption,
+            ime,
+        }));
+        // Shown once all of it is set (its bar, its caption, what the app restored):
+        // it was made hidden for its accessibility adapter.
+        if let Some(state) = self.windows.iter().find(|w| w.window.id() == id) {
+            state.window.set_visible(true);
         }
     }
 

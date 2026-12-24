@@ -139,51 +139,9 @@ pub(crate) fn code_lines(
     let wrap = crate::settings::wrap_code();
     let per_row =
         if wrap { ((room / metrics.advance.max(1.0)).floor() as usize).max(8) } else { usize::MAX };
-    let mut rows: Vec<Vec<(String, Rgba)>> = Vec::new();
-    // Whether each row starts a line of the code (not a wrapped one's rest).
-    let mut starts: Vec<bool> = Vec::new();
-    for line in lines {
-        starts.push(true);
-        let mut row: Vec<(String, Rgba)> = Vec::new();
-        let mut count = 0;
-        for (text, color) in line {
-            let mut piece = String::new();
-            for c in text.chars() {
-                if count == per_row {
-                    if !piece.is_empty() {
-                        row.push((std::mem::take(&mut piece), *color));
-                    }
-                    rows.push(std::mem::take(&mut row));
-                    starts.push(false);
-                    count = 0;
-                }
-                piece.push(c);
-                count += 1;
-            }
-            if !piece.is_empty() {
-                row.push((piece, *color));
-            }
-        }
-        rows.push(row);
-    }
+    let (rows, starts) = wrap_rows(lines, per_row);
     let height = rows.len() as f32 * line_h + 2.0 * pad;
-    let rect = Rect::new((x0, b.y), (b.right - x0, height));
-    let radius = b.px(8.0);
-    b.items.push(Item::Rect { rect, color: b.palette.text.with_alpha(0.05), radius });
-    let width = b.px(1.0).max(1.0);
-    b.items.push(Item::Border { rect, color: b.palette.border, width, radius });
-    let label = (!lang.is_empty()).then(|| {
-        let small = Font::new(b.palette.ui_font.clone(), b.px(b.palette.ui_font_size - 2.0));
-        let w = b.text.shape_line(lang, &small).width;
-        let baseline = b.y + b.px(18.0);
-        Item::Text {
-            x: rect.max_x() - w - b.px(12.0),
-            baseline,
-            text: lang.to_owned(),
-            font: small,
-            color: b.palette.text_muted,
-        }
-    });
+    let (rect, label) = code_frame(b, (x0, height), lang);
     let first =
         b.y + pad + ((line_h - (metrics.ascent + metrics.descent)) / 2.0 + metrics.ascent).round();
     let mut texts = Vec::new();
@@ -231,29 +189,8 @@ pub(crate) fn code_lines(
         widest = widest.max(x - x0 - pad);
     }
     if widest > room + 0.5 {
-        // Wider than the block: its text scrolls across, clipped inside the frame.
-        let view =
-            Rect::new((x0 + pad * 0.5, rect.min_y() + 1.0), (rect.size.width - pad, height - 2.0));
-        let block = b.scrolls;
-        b.scrolls += 1;
-        for run in &mut b.runs[first_run..] {
-            run.scroll = Some(block);
-        }
-        b.items.push(Item::Scroll {
-            view,
-            block,
-            content: widest + pad,
-            room: room + pad,
-            items: texts,
-        });
-        // The language over the scrolled text, on the block's color.
-        if let Some(Item::Text { x, baseline, text, font, color }) = label {
-            let w = b.text.shape_line(&text, &font).width;
-            let pill = Rect::new((x - b.px(6.0), b.y + b.px(4.0)), (w + b.px(12.0), b.px(20.0)));
-            let bg = b.palette.editor_background.mix(b.palette.text, 0.05);
-            let text = Box::new(Item::Text { x, baseline, text, font, color });
-            b.items.push(Item::Badge { pill, bg, text });
-        }
+        let scroll = (first_run, widest + pad, room + pad);
+        scrolled_code(b, ((rect, height, pad), scroll), (texts, label));
     } else {
         b.items.extend(texts);
         b.items.extend(label);
@@ -271,34 +208,7 @@ pub(crate) fn table(b: &mut Builder<'_>, table: &TableState, x0: f32) {
     }
     let pad = b.px(10.0);
     let available = b.right - x0;
-    let mut natural = vec![0.0f32; cols];
-    let mut least = vec![0.0f32; cols];
-    for (head, row) in &table.rows {
-        let weight = if *head { Font::BOLD } else { Font::NORMAL };
-        for (c, cell) in row.iter().enumerate() {
-            let (w, widest) = b.measure(cell, b.body, weight);
-            natural[c] = natural[c].max(w + 2.0 * pad + b.px(2.0));
-            least[c] = least[c].max(widest + 2.0 * pad + b.px(2.0));
-        }
-    }
-    let total: f32 = natural.iter().sum();
-    let widths: Vec<f32> = if total <= available {
-        natural.clone()
-    } else {
-        let floor: f32 = least.iter().sum();
-        if floor >= available {
-            least.iter().map(|w| w * available / floor).collect()
-        } else {
-            let spare = available - floor;
-            let wants: f32 = natural.iter().zip(&least).map(|(n, l)| n - l).sum();
-            natural
-                .iter()
-                .zip(&least)
-                .map(|(n, l)| l + if wants > 0.0 { (n - l) * spare / wants } else { 0.0 })
-                .collect()
-        }
-    };
-    let widths: Vec<f32> = widths.iter().map(|w| w.round()).collect();
+    let widths = table_widths(b, table, (cols, pad, available));
     let width: f32 = widths.iter().sum();
     let starts: Vec<f32> = widths
         .iter()
@@ -366,6 +276,144 @@ pub(crate) fn table(b: &mut Builder<'_>, table: &TableState, x0: f32) {
         b.y = bottom;
     }
     let rect = Rect::new((x0, top), (width, b.y - top));
+    table_lines(b, (x0, top, width), (&row_tops, &starts, (rect.size.height, line)));
+    let radius = line * 4.0;
+    b.items.push(Item::Border { rect, color: b.palette.border, width: line, radius });
+}
+
+/// A code block's frame (its ground, its border) from `x0`, `height` tall, and its language's
+/// label in its corner (placed later: over the text, or over the scrolled text).
+fn code_frame(b: &mut Builder<'_>, (x0, height): (f32, f32), lang: &str) -> (Rect, Option<Item>) {
+    let rect = Rect::new((x0, b.y), (b.right - x0, height));
+    let radius = b.px(8.0);
+    b.items.push(Item::Rect { rect, color: b.palette.text.with_alpha(0.05), radius });
+    let width = b.px(1.0).max(1.0);
+    b.items.push(Item::Border { rect, color: b.palette.border, width, radius });
+    let label = (!lang.is_empty()).then(|| {
+        let small = Font::new(b.palette.ui_font.clone(), b.px(b.palette.ui_font_size - 2.0));
+        let w = b.text.shape_line(lang, &small).width;
+        let baseline = b.y + b.px(18.0);
+        Item::Text {
+            x: rect.max_x() - w - b.px(12.0),
+            baseline,
+            text: lang.to_owned(),
+            font: small,
+            color: b.palette.text_muted,
+        }
+    });
+    (rect, label)
+}
+
+/// The code's lines cut into rows of at most `per_row` characters (a monospace font), each
+/// piece keeping its color; and whether each row starts a line of the code (not a wrapped
+/// one's rest).
+fn wrap_rows(
+    lines: &[Vec<(String, Rgba)>],
+    per_row: usize,
+) -> (Vec<Vec<(String, Rgba)>>, Vec<bool>) {
+    let mut rows: Vec<Vec<(String, Rgba)>> = Vec::new();
+    // Whether each row starts a line of the code (not a wrapped one's rest).
+    let mut starts: Vec<bool> = Vec::new();
+    for line in lines {
+        starts.push(true);
+        let mut row: Vec<(String, Rgba)> = Vec::new();
+        let mut count = 0;
+        for (text, color) in line {
+            let mut piece = String::new();
+            for c in text.chars() {
+                if count == per_row {
+                    if !piece.is_empty() {
+                        row.push((std::mem::take(&mut piece), *color));
+                    }
+                    rows.push(std::mem::take(&mut row));
+                    starts.push(false);
+                    count = 0;
+                }
+                piece.push(c);
+                count += 1;
+            }
+            if !piece.is_empty() {
+                row.push((piece, *color));
+            }
+        }
+        rows.push(row);
+    }
+    (rows, starts)
+}
+
+/// A code block wider than its frame: its text scrolls across, clipped inside the frame (its
+/// runs told which block scrolls them), the language over the scrolled text on the block's
+/// color.
+fn scrolled_code(
+    b: &mut Builder<'_>,
+    ((rect, height, pad), (first_run, content, room)): ((Rect, f32, f32), (usize, f32, f32)),
+    (texts, label): (Vec<Item>, Option<Item>),
+) {
+    let view = Rect::new(
+        (rect.min_x() + pad * 0.5, rect.min_y() + 1.0),
+        (rect.size.width - pad, height - 2.0),
+    );
+    let block = b.scrolls;
+    b.scrolls += 1;
+    for run in &mut b.runs[first_run..] {
+        run.scroll = Some(block);
+    }
+    b.items.push(Item::Scroll { view, block, content, room, items: texts });
+    // The language over the scrolled text, on the block's color.
+    if let Some(Item::Text { x, baseline, text, font, color }) = label {
+        let w = b.text.shape_line(&text, &font).width;
+        let pill = Rect::new((x - b.px(6.0), b.y + b.px(4.0)), (w + b.px(12.0), b.px(20.0)));
+        let bg = b.palette.editor_background.mix(b.palette.text, 0.05);
+        let text = Box::new(Item::Text { x, baseline, text, font, color });
+        b.items.push(Item::Badge { pill, bg, text });
+    }
+}
+
+/// A table's columns' widths: as wide as their content, narrowed to fit (each in proportion
+/// to what it wants beyond its widest word), never below their widest word unless even that
+/// doesn't fit; whole pixels.
+fn table_widths(
+    b: &mut Builder<'_>,
+    table: &TableState,
+    (cols, pad, available): (usize, f32, f32),
+) -> Vec<f32> {
+    let mut natural = vec![0.0f32; cols];
+    let mut least = vec![0.0f32; cols];
+    for (head, row) in &table.rows {
+        let weight = if *head { Font::BOLD } else { Font::NORMAL };
+        for (c, cell) in row.iter().enumerate() {
+            let (w, widest) = b.measure(cell, b.body, weight);
+            natural[c] = natural[c].max(w + 2.0 * pad + b.px(2.0));
+            least[c] = least[c].max(widest + 2.0 * pad + b.px(2.0));
+        }
+    }
+    let total: f32 = natural.iter().sum();
+    let widths: Vec<f32> = if total <= available {
+        natural.clone()
+    } else {
+        let floor: f32 = least.iter().sum();
+        if floor >= available {
+            least.iter().map(|w| w * available / floor).collect()
+        } else {
+            let spare = available - floor;
+            let wants: f32 = natural.iter().zip(&least).map(|(n, l)| n - l).sum();
+            natural
+                .iter()
+                .zip(&least)
+                .map(|(n, l)| l + if wants > 0.0 { (n - l) * spare / wants } else { 0.0 })
+                .collect()
+        }
+    };
+    let widths: Vec<f32> = widths.iter().map(|w| w.round()).collect();
+    widths
+}
+
+/// A table's lines between its rows and its columns.
+fn table_lines(
+    b: &mut Builder<'_>,
+    (x0, top, width): (f32, f32, f32),
+    (row_tops, starts, (height, line)): (&[f32], &[f32], (f32, f32)),
+) {
     for row_top in row_tops.iter().skip(1) {
         b.items.push(Item::Rect {
             rect: Rect::new((x0, *row_top), (width, line)),
@@ -375,13 +423,11 @@ pub(crate) fn table(b: &mut Builder<'_>, table: &TableState, x0: f32) {
     }
     for x in starts.iter().skip(1) {
         b.items.push(Item::Rect {
-            rect: Rect::new((x.round(), top), (line, rect.size.height)),
+            rect: Rect::new((x.round(), top), (line, height)),
             color: b.palette.border,
             radius: 0.0,
         });
     }
-    let radius = line * 4.0;
-    b.items.push(Item::Border { rect, color: b.palette.border, width: line, radius });
 }
 
 /// The front matter (`---` YAML / `+++` TOML at the top) as a table of its top-level keys

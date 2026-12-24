@@ -9,6 +9,7 @@ publish.workspace = true
 doctest = false
 
 [dependencies]
+markdown-files.workspace = true
 kernel.workspace = true
 ureq = "3"
 

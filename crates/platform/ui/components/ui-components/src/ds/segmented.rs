@@ -2,6 +2,7 @@
 //! it sits.
 
 use super::*;
+use crate::ds::type_scale;
 
 /// What [`segmented`] draws, and where.
 #[derive(Debug, Clone, Copy)]
@@ -34,9 +35,8 @@ impl<'a> SegmentedSpec<'a> {
 /// ending at `right`, centered on `mid`; the `selected` segment is a raised card. Returns
 /// each segment's area (for clicks).
 pub fn segmented(pen: &mut Pen<'_, '_>, spec: SegmentedSpec<'_>) -> Vec<Rect> {
-    let Pen { layer, text, icons, ds: ctx } = pen.lend();
     let mut out = Vec::with_capacity(spec.labels.len());
-    segmented_with(&mut Pen { layer, text, icons, ds: ctx }, spec, |_, r| out.push(r));
+    segmented_with(pen, spec, |_, r| out.push(r));
     out
 }
 
@@ -47,8 +47,8 @@ pub fn segmented_with(
     spec: SegmentedSpec<'_>,
     each: impl FnMut(usize, Rect),
 ) {
-    let Pen { layer, text, ds: ctx, .. } = pen.lend();
-    paint_segmented((layer, text, None, ctx), (spec, SegmentedLook::default()), each);
+    let ctx = pen.ds;
+    paint_segmented((pen.layer, pen.text, None, ctx), (spec, SegmentedLook::default()), each);
 }
 
 /// The default height of a [`segmented`] control (logical pixels).
@@ -120,7 +120,7 @@ fn paint_segmented(
 ) {
     let SegmentedSpec { right, mid, labels, selected, hovered } = spec;
     let p = ctx.palette;
-    let font = ctx.ui_font(-0.5);
+    let font = ctx.ui_font(type_scale::FIELD);
     let (h, inset, pad) = (ctx.px(look.height), ctx.px(SEGMENT_INSET), ctx.px(SEGMENT_PAD));
     let icon_of = |i: usize| {
         let name = look.icons.get(i).copied().filter(|n| !n.is_empty())?;
@@ -146,14 +146,7 @@ fn paint_segmented(
             (Rect::new((x.round(), (mid - h / 2.0).round()), (total, h)), None)
         }
     };
-    if let Some(ground) = look.ground {
-        layer.quad(Quad::filled(track, ctx.fade(ground)).rounded(ctx.px(radius::MD)));
-    }
-    layer.quad(
-        Quad::filled(track, ctx.fade(p.text.with_alpha(0.05)))
-            .rounded(ctx.px(radius::MD))
-            .bordered(ctx.line(), ctx.fade(p.border)),
-    );
+    paint_track((layer, ctx), track, look.ground);
     let mut x = track.min_x() + inset;
     for (i, label) in labels.iter().enumerate() {
         let w = match fill_w {
@@ -163,31 +156,15 @@ fn paint_segmented(
         let seg = Rect::new((x, track.min_y() + inset), (w, h - 2.0 * inset));
         let on = i == selected;
         let off = look.disabled.contains(&i);
-        if on {
-            layer.quad(
-                Quad::filled(seg, ctx.fade(p.popup_background))
-                    .rounded(ctx.px(radius::MD) - inset)
-                    .bordered(ctx.line(), ctx.fade(p.card_border)),
-            );
-        } else if hovered == Some(i) && !off {
-            layer.quad(
-                Quad::filled(seg, ctx.fade(p.text.with_alpha(0.04)))
-                    .rounded(ctx.px(radius::MD) - inset),
-            );
-        }
-        let color = match (off, on) {
-            (true, _) => p.text_muted.with_alpha(0.5),
-            (false, true) => p.text,
-            (false, false) => p.text_muted,
+        let ground = match (on, hovered == Some(i) && !off) {
+            (true, _) => SegmentGround::Chosen,
+            (false, true) => SegmentGround::Lit,
+            (false, false) => SegmentGround::Rest,
         };
+        paint_segment_ground((layer, ctx), (seg, inset), ground);
+        let color = segment_color(p, ground, off);
         let room = (w - 2.0 * pad - icon_w(i)).max(0.0);
-        let shaped = match fill_w {
-            Some(_) if text.shape_line(label, &font).width > room => {
-                let cut = ellipsize(text, (label, &font), room);
-                text.shape_line(&cut, &font)
-            }
-            _ => text.shape_line(label, &font),
-        };
+        let shaped = segment_label(text, (label, &font), (room, fill_w.is_some()));
         let content = icon_w(i) + shaped.width;
         let mut cx = (seg.min_x() + (w - content) / 2.0).round();
         // One of a few to a screen reader: named by its label, chosen when it's the one.
@@ -221,7 +198,76 @@ fn paint_segmented(
 
 /// How wide [`segmented`] draws these labels (to place it from its left edge).
 pub fn segmented_width(text: &mut TextSystem, ctx: &Ctx<'_>, labels: &[&str]) -> f32 {
-    let font = ctx.ui_font(-0.5);
+    let font = ctx.ui_font(type_scale::FIELD);
     labels.iter().map(|l| (text.shape_line(l, &font).width + ctx.px(28.0)).round()).sum::<f32>()
         + ctx.px(6.0)
+}
+
+/// The segments' track: the caller's ground under it, if any, then its faint fill and border.
+fn paint_track((layer, ctx): (&mut Layer, &Ctx<'_>), track: Rect, ground: Option<Rgba>) {
+    let p = ctx.palette;
+    if let Some(ground) = ground {
+        layer.quad(Quad::filled(track, ctx.fade(ground)).rounded(ctx.px(radius::MD)));
+    }
+    layer.quad(
+        Quad::filled(track, ctx.fade(p.text.with_alpha(0.05)))
+            .rounded(ctx.px(radius::MD))
+            .bordered(ctx.line(), ctx.fade(p.border)),
+    );
+}
+
+/// How a segment's ground is drawn.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SegmentGround {
+    /// The one chosen: raised as a card.
+    Chosen,
+    /// Under the mouse: a faint fill.
+    Lit,
+    /// Nothing under its label.
+    Rest,
+}
+
+/// A segment's ground, as its state says.
+fn paint_segment_ground(
+    (layer, ctx): (&mut Layer, &Ctx<'_>),
+    (seg, inset): (Rect, f32),
+    ground: SegmentGround,
+) {
+    let p = ctx.palette;
+    if ground == SegmentGround::Chosen {
+        layer.quad(
+            Quad::filled(seg, ctx.fade(p.popup_background))
+                .rounded(ctx.px(radius::MD) - inset)
+                .bordered(ctx.line(), ctx.fade(p.card_border)),
+        );
+    } else if ground == SegmentGround::Lit {
+        layer.quad(
+            Quad::filled(seg, ctx.fade(p.text.with_alpha(0.04)))
+                .rounded(ctx.px(radius::MD) - inset),
+        );
+    }
+}
+
+/// A segment's label color: faded when disabled, full when chosen, muted otherwise.
+fn segment_color(p: &Palette, ground: SegmentGround, off: bool) -> Rgba {
+    match (off, ground == SegmentGround::Chosen) {
+        (true, _) => p.text_muted.with_alpha(0.5),
+        (false, true) => p.text,
+        (false, false) => p.text_muted,
+    }
+}
+
+/// A segment's label shaped: cut to its `room` when the segments share a width (`fill`),
+/// whole otherwise.
+fn segment_label(
+    text: &mut TextSystem,
+    (label, font): (&str, &Font),
+    (room, fill): (f32, bool),
+) -> std::sync::Arc<text_layout::ShapedLine> {
+    let whole = text.shape_line(label, font);
+    if !fill || whole.width <= room {
+        return whole;
+    }
+    let cut = ellipsize(text, (label, font), room);
+    text.shape_line(&cut, font)
 }

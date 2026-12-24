@@ -106,7 +106,7 @@ impl Workbench {
         path: &Path,
         language: Option<&str>,
     ) -> Option<TabToolbar> {
-        let wake: Arc<dyn Fn() + Send + Sync> = match &self.waker {
+        let wake: Arc<dyn Fn() + Send + Sync> = match &self.from_app.waker {
             Some(w) => Arc::clone(&w.0),
             None => Arc::new(|| {}),
         };
@@ -157,7 +157,7 @@ impl Workbench {
     /// The active tab's bar, with its color's strip along its top.
     pub(in crate::workbench) fn paint_toolbar(&mut self, text: &mut TextSystem, scene: &mut Scene) {
         let scale = self.scale;
-        let (palette, icons) = (&self.palette, &self.icons);
+        let (palette, icons) = (&self.palette, &self.look.icons);
         let Some(toolbar) = self.tabs.get_mut(self.active).and_then(|t| t.toolbar.as_mut()) else {
             return;
         };
@@ -240,9 +240,9 @@ impl Workbench {
             ToolbarAction::List { anchor, rows, chosen } => {
                 self.close_hovers_for_menu();
                 let (ids, items): (Vec<String>, Vec<_>) = rows.into_iter().unzip();
-                self.dropdown_list.open(items, chosen);
-                self.dropdown_anchor = anchor;
-                self.dropdown_ids = ids;
+                self.dropdown.list.open(items, chosen);
+                self.dropdown.anchor = anchor;
+                self.dropdown.ids = ids;
                 MouseResult::Redraw
             }
         }
@@ -261,7 +261,7 @@ impl Workbench {
     /// A paste into the active tab's text while files (or an image) are on the clipboard:
     /// its bar's when it takes them (a note's attachments). `false`: the text goes in.
     pub fn paste_files_to_bar(&mut self, text: &mut TextSystem) -> bool {
-        let into_text = self.focus == Focus::Editor
+        let into_text = self.focus.owner == Focus::Editor
             && self.input_owner().is_none()
             && self.active_overlay().is_none()
             && self.tabs.get(self.active).is_some_and(|t| t.editor_visible());
@@ -276,7 +276,7 @@ impl Workbench {
         let Some(action) = action else { return false };
         match self.toolbar_action(text, action) {
             MouseResult::None | MouseResult::Redraw => {}
-            result => self.request = Some(result),
+            result => self.actions.request = Some(result),
         }
         true
     }
@@ -291,7 +291,7 @@ impl Workbench {
         let Some(action) = action else { return };
         match self.toolbar_action(text, action) {
             MouseResult::None | MouseResult::Redraw => {}
-            result => self.request = Some(result),
+            result => self.actions.request = Some(result),
         }
     }
 

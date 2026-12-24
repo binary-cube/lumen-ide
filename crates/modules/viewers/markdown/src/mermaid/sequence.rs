@@ -16,6 +16,38 @@ const ACTIVATION_W: f32 = 10.0;
 pub fn layout(seq: &Sequence, look: &Look, measure: &mut dyn Measure) -> Scene {
     let size = look.size;
     let n = seq.participants.len().max(1);
+    let (widths, xs, head_h) = columns(seq, look, measure);
+    let mut run = Run {
+        seq,
+        look,
+        measure,
+        size,
+        n,
+        max_x: xs[n - 1] + widths.last().copied().unwrap_or(MIN_BOX_W) / 2.0,
+        xs,
+        widths,
+        back: Scene::default(),
+        front: Scene::default(),
+        y: head_h + 24.0,
+        active: vec![Vec::new(); n],
+        bars: Vec::new(),
+        open: Vec::new(),
+        spans: block_spans(seq),
+        block_index: 0,
+        number: 0,
+        min_x: 0.0,
+    };
+    for item in &seq.items {
+        run.item(item);
+    }
+    run.finish(head_h)
+}
+
+/// Each participant's box width, its column's center (as far apart as the messages and notes
+/// between neighbors need), and the heads' height (an actor's figure is taller).
+fn columns(seq: &Sequence, look: &Look, measure: &mut dyn Measure) -> (Vec<f32>, Vec<f32>, f32) {
+    let size = look.size;
+    let n = seq.participants.len().max(1);
     let widths: Vec<f32> = seq
         .participants
         .iter()
@@ -63,28 +95,47 @@ pub fn layout(seq: &Sequence, look: &Look, measure: &mut dyn Measure) -> Scene {
     for p in 1..n {
         xs[p] = xs[p - 1] + gaps[p - 1];
     }
+    (widths, xs, head_h)
+}
 
-    let mut back = Scene::default();
-    let mut front = Scene::default();
-    let mut y = head_h + 24.0;
-    // Activations: per participant, the rows where each open one began.
-    let mut active: Vec<Vec<f32>> = vec![Vec::new(); n];
-    let mut bars: Vec<(usize, usize, f32, f32)> = Vec::new();
-    // Blocks open: kind, label, top, which participants they span, their parts' lines.
-    struct Open {
-        kind: BlockKind,
-        label: String,
-        color: Option<Rgba>,
-        top: f32,
-        span: Option<(usize, usize)>,
-        parts: Vec<(f32, String)>,
-    }
-    let mut open: Vec<Open> = Vec::new();
-    let spans = block_spans(seq);
-    let mut block_index = 0;
-    let mut number = 0;
-    let offset = |active: &Vec<Vec<f32>>, p: usize, right: bool| -> f32 {
-        let depth = active[p].len() as f32;
+/// A block open: its kind, label, top, the participants it spans, its parts' lines.
+struct Open {
+    kind: BlockKind,
+    label: String,
+    color: Option<Rgba>,
+    top: f32,
+    span: Option<(usize, usize)>,
+    parts: Vec<(f32, String)>,
+}
+
+/// The layout under way: the columns, the scenes behind and in front, the row it's at, the
+/// activations open (per participant, the rows where each began) and those closed, the
+/// blocks open, the messages' number, how far it reaches across.
+struct Run<'a> {
+    seq: &'a Sequence,
+    look: &'a Look,
+    measure: &'a mut dyn Measure,
+    size: f32,
+    n: usize,
+    xs: Vec<f32>,
+    widths: Vec<f32>,
+    back: Scene,
+    front: Scene,
+    y: f32,
+    active: Vec<Vec<f32>>,
+    bars: Vec<(usize, usize, f32, f32)>,
+    open: Vec<Open>,
+    spans: Vec<Option<(usize, usize)>>,
+    block_index: usize,
+    number: usize,
+    min_x: f32,
+    max_x: f32,
+}
+
+impl Run<'_> {
+    /// How far from its lifeline a message meets participant `p` (on its activation's side).
+    fn offset(&self, p: usize, right: bool) -> f32 {
+        let depth = self.active[p].len() as f32;
         if depth == 0.0 {
             0.0
         } else if right {
@@ -92,317 +143,347 @@ pub fn layout(seq: &Sequence, look: &Look, measure: &mut dyn Measure) -> Scene {
         } else {
             -ACTIVATION_W / 2.0
         }
-    };
-    let mut min_x = 0.0f32;
-    let mut max_x = xs[n - 1] + widths.last().copied().unwrap_or(MIN_BOX_W) / 2.0;
-    for item in &seq.items {
+    }
+
+    /// One item, in its row.
+    fn item(&mut self, item: &Item) {
+        let size = self.size;
         match item {
             Item::Message { from, to, text, dotted, tip, both, activate, .. } => {
                 let (from, to) = (*from, *to);
                 let lines = text.lines().count().max(usize::from(!text.is_empty())) as f32;
                 let text_h = lines * size * 1.25;
-                let color = look.line;
+                let color = self.look.line;
                 let line = if *dotted {
                     Line { color, width: 1.4, dash: Some((4.0, 3.0)) }
                 } else {
                     Line::solid(color, 1.4)
                 };
-                if *activate == Some(true) {
-                    // The target's bar starts with the message.
-                }
                 if from == to {
-                    let x = xs[from] + offset(&active, from, true);
-                    let top = y + text_h;
-                    let w = 34.0;
-                    let pts = [
-                        Point::new(x, top),
-                        Point::new(x + w, top),
-                        Point::new(x + w, top + 18.0),
-                        Point::new(x, top + 18.0),
-                    ];
-                    front.polyline(&pts, line);
-                    head_at(
-                        &mut front,
-                        (*tip, Point::new(x + w, top + 18.0), Point::new(x, top + 18.0)),
-                        (color, look),
-                    );
-                    if !text.is_empty() {
-                        text_lines(
-                            &mut front,
-                            (text, Point::new(x + 6.0, y + text_h / 2.0)),
-                            (size * 0.95, look.text, Anchor::Start),
-                        );
-                        let tw = text_size(measure, text, (size * 0.95, false)).0;
-                        max_x = max_x.max(x + tw + 12.0);
-                    }
-                    max_x = max_x.max(x + w + 8.0);
-                    y += text_h + 18.0 + 22.0;
+                    self.message_to_self((from, text, *tip), (line, text_h));
                 } else {
-                    let right = to > from;
-                    let x0 = xs[from] + offset(&active, from, right);
-                    let target_offset = if *activate == Some(true) {
-                        if right { -ACTIVATION_W / 2.0 } else { ACTIVATION_W / 2.0 }
-                    } else {
-                        offset(&active, to, !right)
-                    };
-                    let x1 = xs[to] + target_offset;
-                    let ay = y + text_h + 6.0;
-                    let size_head = 9.0;
-                    let dir = if right { 1.0 } else { -1.0 };
-                    let end = if *tip == Tip::None { x1 } else { x1 - dir * size_head * 0.7 };
-                    let start =
-                        if *both && *tip != Tip::None { x0 + dir * size_head * 0.7 } else { x0 };
-                    front.polyline(&[Point::new(start, ay), Point::new(end, ay)], line);
-                    head_at(
-                        &mut front,
-                        (*tip, Point::new(x0, ay), Point::new(x1, ay)),
-                        (color, look),
-                    );
-                    if *both {
-                        head_at(
-                            &mut front,
-                            (*tip, Point::new(x1, ay), Point::new(x0, ay)),
-                            (color, look),
-                        );
-                    }
-                    if seq.autonumber {
-                        number += 1;
-                        let r = 9.0;
-                        let c = Point::new(x0, ay);
-                        front.path(
-                            scene::ellipse(Rect::new((c.x - r, c.y - r), (2.0 * r, 2.0 * r))),
-                            Some(look.accent),
-                            None,
-                        );
-                        front.text(Text {
-                            at: c,
-                            text: number.to_string(),
-                            size: size * 0.7,
-                            bold: true,
-                            italic: false,
-                            mono: false,
-                            math: false,
-                            color: look.background,
-                            anchor: Anchor::Middle,
-                        });
-                    }
-                    if !text.is_empty() {
-                        let mid = (x0 + x1) / 2.0;
-                        text_lines(
-                            &mut front,
-                            (text, Point::new(mid, y + text_h / 2.0)),
-                            (size * 0.95, look.text, Anchor::Middle),
-                        );
-                    }
-                    y = ay + 22.0;
+                    self.message((from, to, text), (*tip, *both, *activate), (line, text_h));
                 }
                 match activate {
-                    Some(true) => active[to].push(y - 22.0),
+                    Some(true) => self.active[to].push(self.y - 22.0),
                     Some(false) => {
-                        if let Some(top) = active[from].pop() {
-                            bars.push((from, active[from].len(), top, y - 22.0));
+                        if let Some(top) = self.active[from].pop() {
+                            self.bars.push((from, self.active[from].len(), top, self.y - 22.0));
                         }
                     }
                     None => {}
                 }
-                if let Some(b) = open.last_mut() {
-                    let _ = b;
-                }
             }
-            Item::Note { at, text } => {
-                let (tw, th) = text_size(measure, text, (size * 0.92, false));
-                let (w, h) = (tw + 20.0, th + 14.0);
-                let (x0, x1) = match *at {
-                    Placement::RightOf(p) => (xs[p] + 14.0, xs[p] + 14.0 + w),
-                    Placement::LeftOf(p) => (xs[p] - 14.0 - w, xs[p] - 14.0),
-                    Placement::Over(a, b) => {
-                        let (a, b) = (a.min(b), a.max(b));
-                        let (l, r) =
-                            (xs[a] - widths[a] / 2.0 + 10.0, xs[b] + widths[b] / 2.0 - 10.0);
-                        if r - l >= w {
-                            (l, r)
-                        } else {
-                            let c = (xs[a] + xs[b]) / 2.0;
-                            (c - w / 2.0, c + w / 2.0)
-                        }
-                    }
-                };
-                let r = Rect::new((x0, y), (x1 - x0, h));
-                front.rect((r, 3.0), (Some(look.note), Some(Line::solid(look.note_stroke, 1.0))));
-                label_texts(&mut front, (text, r.center()), (size * 0.92, look.text, false));
-                min_x = min_x.min(x0 - 4.0);
-                max_x = max_x.max(x1 + 4.0);
-                y += h + 14.0;
-            }
-            Item::Activate(p) => active[*p].push(y - 10.0),
+            Item::Note { at, text } => self.note(*at, text),
+            Item::Activate(p) => self.active[*p].push(self.y - 10.0),
             Item::Deactivate(p) => {
-                if let Some(top) = active[*p].pop() {
-                    bars.push((*p, active[*p].len(), top, y - 10.0));
+                if let Some(top) = self.active[*p].pop() {
+                    self.bars.push((*p, self.active[*p].len(), top, self.y - 10.0));
                 }
             }
             Item::Start { kind, label, color } => {
-                let span = spans.get(block_index).copied().flatten();
-                block_index += 1;
-                open.push(Open {
+                let span = self.spans.get(self.block_index).copied().flatten();
+                self.block_index += 1;
+                self.open.push(Open {
                     kind: *kind,
                     label: label.clone(),
                     color: *color,
-                    top: y,
+                    top: self.y,
                     span,
                     parts: Vec::new(),
                 });
-                y += if *kind == BlockKind::Rect { 10.0 } else { size * 1.5 + 14.0 };
+                self.y += if *kind == BlockKind::Rect { 10.0 } else { size * 1.5 + 14.0 };
             }
             Item::Part { label } => {
-                y += 4.0;
-                if let Some(b) = open.last_mut() {
+                self.y += 4.0;
+                let y = self.y;
+                if let Some(b) = self.open.last_mut() {
                     b.parts.push((y, label.clone()));
                 }
-                y += size * 1.5 + 8.0;
+                self.y += size * 1.5 + 8.0;
             }
-            Item::End => {
-                let Some(b) = open.pop() else { continue };
-                y += 6.0;
-                let depth = open.len() as f32;
-                let (a, z) = b.span.unwrap_or((0, n - 1));
-                let x0 = xs[a] - widths[a] / 2.0 - 10.0 + depth * 8.0 - 8.0;
-                let x1 = xs[z] + widths[z] / 2.0 + 10.0 - depth * 8.0 + 8.0;
-                min_x = min_x.min(x0 - 4.0);
-                max_x = max_x.max(x1 + 4.0);
-                let r = Rect::new((x0, b.top), (x1 - x0, y - b.top));
-                if b.kind == BlockKind::Rect {
-                    let fill = b
-                        .color
-                        .map_or(look.group, |c| if c.a >= 1.0 { c.with_alpha(0.35) } else { c });
-                    back.rect((r, 4.0), (Some(fill), None));
+            Item::End => self.end_block(),
+        }
+    }
+
+    /// A message to its own participant: a loop out of its lifeline, its text beside it.
+    fn message_to_self(
+        &mut self,
+        (from, text, tip): (usize, &str, Tip),
+        (line, text_h): (Line, f32),
+    ) {
+        let (size, look) = (self.size, self.look);
+        let color = look.line;
+        let x = self.xs[from] + self.offset(from, true);
+        let top = self.y + text_h;
+        let w = 34.0;
+        let pts = [
+            Point::new(x, top),
+            Point::new(x + w, top),
+            Point::new(x + w, top + 18.0),
+            Point::new(x, top + 18.0),
+        ];
+        self.front.polyline(&pts, line);
+        head_at(
+            &mut self.front,
+            (tip, Point::new(x + w, top + 18.0), Point::new(x, top + 18.0)),
+            (color, look),
+        );
+        if !text.is_empty() {
+            text_lines(
+                &mut self.front,
+                (text, Point::new(x + 6.0, self.y + text_h / 2.0)),
+                (size * 0.95, look.text, Anchor::Start),
+            );
+            let tw = text_size(self.measure, text, (size * 0.95, false)).0;
+            self.max_x = self.max_x.max(x + tw + 12.0);
+        }
+        self.max_x = self.max_x.max(x + w + 8.0);
+        self.y += text_h + 18.0 + 22.0;
+    }
+
+    /// A message between two participants: its arrow (heads at its end, or both), its number
+    /// in a disc where it starts when the diagram numbers them, its text over it.
+    fn message(
+        &mut self,
+        (from, to, text): (usize, usize, &str),
+        (tip, both, activate): (Tip, bool, Option<bool>),
+        (line, text_h): (Line, f32),
+    ) {
+        let (size, look) = (self.size, self.look);
+        let color = look.line;
+        let right = to > from;
+        let x0 = self.xs[from] + self.offset(from, right);
+        let target_offset = if activate == Some(true) {
+            if right { -ACTIVATION_W / 2.0 } else { ACTIVATION_W / 2.0 }
+        } else {
+            self.offset(to, !right)
+        };
+        let x1 = self.xs[to] + target_offset;
+        let ay = self.y + text_h + 6.0;
+        let size_head = 9.0;
+        let dir = if right { 1.0 } else { -1.0 };
+        let end = if tip == Tip::None { x1 } else { x1 - dir * size_head * 0.7 };
+        let start = if both && tip != Tip::None { x0 + dir * size_head * 0.7 } else { x0 };
+        self.front.polyline(&[Point::new(start, ay), Point::new(end, ay)], line);
+        head_at(&mut self.front, (tip, Point::new(x0, ay), Point::new(x1, ay)), (color, look));
+        if both {
+            head_at(&mut self.front, (tip, Point::new(x1, ay), Point::new(x0, ay)), (color, look));
+        }
+        if self.seq.autonumber {
+            self.number += 1;
+            let r = 9.0;
+            let c = Point::new(x0, ay);
+            self.front.path(
+                scene::ellipse(Rect::new((c.x - r, c.y - r), (2.0 * r, 2.0 * r))),
+                Some(look.accent),
+                None,
+            );
+            self.front.text(Text {
+                at: c,
+                text: self.number.to_string(),
+                size: size * 0.7,
+                bold: true,
+                italic: false,
+                mono: false,
+                math: false,
+                color: look.background,
+                anchor: Anchor::Middle,
+            });
+        }
+        if !text.is_empty() {
+            let mid = (x0 + x1) / 2.0;
+            text_lines(
+                &mut self.front,
+                (text, Point::new(mid, self.y + text_h / 2.0)),
+                (size * 0.95, look.text, Anchor::Middle),
+            );
+        }
+        self.y = ay + 22.0;
+    }
+
+    /// A note: right or left of a participant, or over several (its own width centered when
+    /// theirs is too narrow).
+    fn note(&mut self, at: Placement, text: &str) {
+        let (size, look) = (self.size, self.look);
+        let (tw, th) = text_size(self.measure, text, (size * 0.92, false));
+        let (w, h) = (tw + 20.0, th + 14.0);
+        let (x0, x1) = match at {
+            Placement::RightOf(p) => (self.xs[p] + 14.0, self.xs[p] + 14.0 + w),
+            Placement::LeftOf(p) => (self.xs[p] - 14.0 - w, self.xs[p] - 14.0),
+            Placement::Over(a, b) => {
+                let (a, b) = (a.min(b), a.max(b));
+                let (l, r) = (
+                    self.xs[a] - self.widths[a] / 2.0 + 10.0,
+                    self.xs[b] + self.widths[b] / 2.0 - 10.0,
+                );
+                if r - l >= w {
+                    (l, r)
                 } else {
-                    let stroke = look.group_stroke;
-                    back.rect(
-                        (r, 4.0),
-                        (Some(look.group.with_alpha(0.02)), Some(Line::solid(stroke, 1.2))),
+                    let c = (self.xs[a] + self.xs[b]) / 2.0;
+                    (c - w / 2.0, c + w / 2.0)
+                }
+            }
+        };
+        let r = Rect::new((x0, self.y), (x1 - x0, h));
+        self.front.rect((r, 3.0), (Some(look.note), Some(Line::solid(look.note_stroke, 1.0))));
+        label_texts(&mut self.front, (text, r.center()), (size * 0.92, look.text, false));
+        self.min_x = self.min_x.min(x0 - 4.0);
+        self.max_x = self.max_x.max(x1 + 4.0);
+        self.y += h + 14.0;
+    }
+
+    /// A block closed: its frame behind the rows (a colored one for `rect`), its kind's tab
+    /// and its label, its parts' dashed lines with their labels.
+    fn end_block(&mut self) {
+        let (size, look, n) = (self.size, self.look, self.n);
+        let Some(b) = self.open.pop() else { return };
+        self.y += 6.0;
+        let depth = self.open.len() as f32;
+        let (a, z) = b.span.unwrap_or((0, n - 1));
+        let x0 = self.xs[a] - self.widths[a] / 2.0 - 10.0 + depth * 8.0 - 8.0;
+        let x1 = self.xs[z] + self.widths[z] / 2.0 + 10.0 - depth * 8.0 + 8.0;
+        self.min_x = self.min_x.min(x0 - 4.0);
+        self.max_x = self.max_x.max(x1 + 4.0);
+        let r = Rect::new((x0, b.top), (x1 - x0, self.y - b.top));
+        if b.kind == BlockKind::Rect {
+            let fill =
+                b.color.map_or(look.group, |c| if c.a >= 1.0 { c.with_alpha(0.35) } else { c });
+            self.back.rect((r, 4.0), (Some(fill), None));
+        } else {
+            let stroke = look.group_stroke;
+            self.back.rect(
+                (r, 4.0),
+                (Some(look.group.with_alpha(0.02)), Some(Line::solid(stroke, 1.2))),
+            );
+            // The tab with the block's kind, then its label.
+            let name = match b.kind {
+                BlockKind::Loop => "loop",
+                BlockKind::Alt => "alt",
+                BlockKind::Opt => "opt",
+                BlockKind::Par => "par",
+                BlockKind::Critical => "critical",
+                BlockKind::Break => "break",
+                BlockKind::Rect => "",
+            };
+            let tw = text_size(self.measure, name, (size * 0.85, true)).0;
+            let tab_h = size * 1.5;
+            let p = Point::new;
+            let tab = vec![
+                Seg::Move(p(x0, b.top)),
+                Seg::Line(p(x0 + tw + 18.0, b.top)),
+                Seg::Line(p(x0 + tw + 18.0, b.top + tab_h - 6.0)),
+                Seg::Line(p(x0 + tw + 12.0, b.top + tab_h)),
+                Seg::Line(p(x0, b.top + tab_h)),
+                Seg::Close,
+            ];
+            self.front.path(tab, Some(stroke.with_alpha(0.35)), Some(Line::solid(stroke, 1.0)));
+            let at = Point::new(x0 + 8.0, b.top + tab_h / 2.0);
+            text_lines(&mut self.front, (name, at), (size * 0.85, look.text, Anchor::Start));
+            if !b.label.is_empty() {
+                let at = Point::new(x0 + tw + 26.0, b.top + tab_h / 2.0);
+                text_lines(
+                    &mut self.front,
+                    (&format!("[{}]", b.label), at),
+                    (size * 0.88, look.muted, Anchor::Start),
+                );
+            }
+            for (py, label) in &b.parts {
+                self.back.path(
+                    vec![Seg::Move(p(x0, *py)), Seg::Line(p(x1, *py))],
+                    None,
+                    Some(Line::dashed(stroke, 1.0)),
+                );
+                if !label.is_empty() {
+                    let at = Point::new((x0 + x1) / 2.0, py + size * 0.75 + 2.0);
+                    text_lines(
+                        &mut self.front,
+                        (&format!("[{label}]"), at),
+                        (size * 0.88, look.muted, Anchor::Middle),
                     );
-                    // The tab with the block's kind, then its label.
-                    let name = match b.kind {
-                        BlockKind::Loop => "loop",
-                        BlockKind::Alt => "alt",
-                        BlockKind::Opt => "opt",
-                        BlockKind::Par => "par",
-                        BlockKind::Critical => "critical",
-                        BlockKind::Break => "break",
-                        BlockKind::Rect => "",
-                    };
-                    let tw = text_size(measure, name, (size * 0.85, true)).0;
-                    let tab_h = size * 1.5;
-                    let p = Point::new;
-                    let tab = vec![
-                        Seg::Move(p(x0, b.top)),
-                        Seg::Line(p(x0 + tw + 18.0, b.top)),
-                        Seg::Line(p(x0 + tw + 18.0, b.top + tab_h - 6.0)),
-                        Seg::Line(p(x0 + tw + 12.0, b.top + tab_h)),
-                        Seg::Line(p(x0, b.top + tab_h)),
-                        Seg::Close,
-                    ];
-                    front.path(tab, Some(stroke.with_alpha(0.35)), Some(Line::solid(stroke, 1.0)));
-                    let at = Point::new(x0 + 8.0, b.top + tab_h / 2.0);
-                    text_lines(&mut front, (name, at), (size * 0.85, look.text, Anchor::Start));
-                    if !b.label.is_empty() {
-                        let at = Point::new(x0 + tw + 26.0, b.top + tab_h / 2.0);
-                        text_lines(
-                            &mut front,
-                            (&format!("[{}]", b.label), at),
-                            (size * 0.88, look.muted, Anchor::Start),
-                        );
-                    }
-                    for (py, label) in &b.parts {
-                        back.path(
-                            vec![Seg::Move(p(x0, *py)), Seg::Line(p(x1, *py))],
-                            None,
-                            Some(Line::dashed(stroke, 1.0)),
-                        );
-                        if !label.is_empty() {
-                            let at = Point::new((x0 + x1) / 2.0, py + size * 0.75 + 2.0);
-                            text_lines(
-                                &mut front,
-                                (&format!("[{label}]"), at),
-                                (size * 0.88, look.muted, Anchor::Middle),
-                            );
-                        }
-                    }
                 }
             }
         }
     }
-    // Activations still open run to the end.
-    for (p, stack) in active.iter().enumerate() {
-        for (depth, top) in stack.iter().enumerate() {
-            bars.push((p, depth, *top, y));
-        }
-    }
-    let bottom_top = y + 10.0;
-    let total_h = bottom_top + head_h;
 
-    let mut out = Scene::default();
-    // Boxes around participants, behind everything.
-    for group in &seq.boxes {
-        let (Some(&a), Some(&z)) = (group.members.iter().min(), group.members.iter().max()) else {
-            continue;
+    /// The scene put together: the activations still open run to the end; boxes around
+    /// participants behind everything, then the blocks, the lifelines, the activations, the
+    /// rows, the heads at the top and the bottom; its size and origin.
+    fn finish(mut self, head_h: f32) -> Scene {
+        let (seq, look, size) = (self.seq, self.look, self.size);
+        // Activations still self.open run to the end.
+        for (p, stack) in self.active.iter().enumerate() {
+            for (depth, top) in stack.iter().enumerate() {
+                self.bars.push((p, depth, *top, self.y));
+            }
+        }
+        let bottom_top = self.y + 10.0;
+        let total_h = bottom_top + head_h;
+
+        let mut out = Scene::default();
+        // Boxes around participants, behind everything.
+        for group in &seq.boxes {
+            let (Some(&a), Some(&z)) = (group.members.iter().min(), group.members.iter().max())
+            else {
+                continue;
+            };
+            let x0 = self.xs[a] - self.widths[a] / 2.0 - 12.0;
+            let x1 = self.xs[z] + self.widths[z] / 2.0 + 12.0;
+            let title_h = if group.title.is_empty() { 0.0 } else { size * 1.6 };
+            let r = Rect::new((x0, -title_h - 8.0), (x1 - x0, total_h + title_h + 16.0));
+            let fill = group.color.map_or(look.group, |c| c.with_alpha(0.22));
+            out.rect((r, 6.0), (Some(fill), Some(Line::solid(look.group_stroke, 1.0))));
+            if !group.title.is_empty() {
+                text_lines(
+                    &mut out,
+                    (&group.title, Point::new(r.center().x, r.min_y() + title_h / 2.0 + 4.0)),
+                    (size, look.text, Anchor::Middle),
+                );
+            }
+            self.min_x = self.min_x.min(x0);
+            self.max_x = self.max_x.max(x1);
+        }
+        out.prims.append(&mut self.back.prims);
+        // Lifelines.
+        for (p, x) in self.xs.iter().enumerate().take(seq.participants.len()) {
+            let _ = p;
+            out.path(
+                vec![Seg::Move(Point::new(*x, head_h)), Seg::Line(Point::new(*x, bottom_top))],
+                None,
+                Some(Line { color: look.group_stroke, width: 1.0, dash: Some((4.0, 4.0)) }),
+            );
+        }
+        for (p, depth, top, bottom) in self.bars {
+            let x = self.xs[p] - ACTIVATION_W / 2.0 + depth as f32 * 4.0;
+            out.rect(
+                (Rect::new((x, top), (ACTIVATION_W, (bottom - top).max(8.0))), 1.0),
+                (Some(look.fill), Some(Line::solid(look.stroke, 1.0))),
+            );
+        }
+        out.prims.append(&mut self.front.prims);
+        for (p, participant) in seq.participants.iter().enumerate() {
+            for top in [0.0, bottom_top] {
+                participant_box(
+                    &mut out,
+                    (participant.actor, &participant.label, look),
+                    ((self.xs[p], top), (self.widths[p], head_h)),
+                );
+            }
+        }
+        let has_box_titles = seq.boxes.iter().any(|b| !b.title.is_empty());
+        let min_y = if seq.boxes.is_empty() {
+            0.0
+        } else if has_box_titles {
+            -size * 1.6 - 8.0
+        } else {
+            -8.0
         };
-        let x0 = xs[a] - widths[a] / 2.0 - 12.0;
-        let x1 = xs[z] + widths[z] / 2.0 + 12.0;
-        let title_h = if group.title.is_empty() { 0.0 } else { size * 1.6 };
-        let r = Rect::new((x0, -title_h - 8.0), (x1 - x0, total_h + title_h + 16.0));
-        let fill = group.color.map_or(look.group, |c| c.with_alpha(0.22));
-        out.rect((r, 6.0), (Some(fill), Some(Line::solid(look.group_stroke, 1.0))));
-        if !group.title.is_empty() {
-            text_lines(
-                &mut out,
-                (&group.title, Point::new(r.center().x, r.min_y() + title_h / 2.0 + 4.0)),
-                (size, look.text, Anchor::Middle),
-            );
-        }
-        min_x = min_x.min(x0);
-        max_x = max_x.max(x1);
+        let max_y = if seq.boxes.is_empty() { total_h } else { total_h + 8.0 };
+        out.width = self.max_x - self.min_x;
+        out.height = max_y - min_y;
+        out.shift(-self.min_x, -min_y);
+        out
     }
-    out.prims.append(&mut back.prims);
-    // Lifelines.
-    for (p, x) in xs.iter().enumerate().take(seq.participants.len()) {
-        let _ = p;
-        out.path(
-            vec![Seg::Move(Point::new(*x, head_h)), Seg::Line(Point::new(*x, bottom_top))],
-            None,
-            Some(Line { color: look.group_stroke, width: 1.0, dash: Some((4.0, 4.0)) }),
-        );
-    }
-    for (p, depth, top, bottom) in bars {
-        let x = xs[p] - ACTIVATION_W / 2.0 + depth as f32 * 4.0;
-        out.rect(
-            (Rect::new((x, top), (ACTIVATION_W, (bottom - top).max(8.0))), 1.0),
-            (Some(look.fill), Some(Line::solid(look.stroke, 1.0))),
-        );
-    }
-    out.prims.append(&mut front.prims);
-    for (p, participant) in seq.participants.iter().enumerate() {
-        for top in [0.0, bottom_top] {
-            participant_box(
-                &mut out,
-                (participant.actor, &participant.label, look),
-                ((xs[p], top), (widths[p], head_h)),
-            );
-        }
-    }
-    let has_box_titles = seq.boxes.iter().any(|b| !b.title.is_empty());
-    let min_y = if seq.boxes.is_empty() {
-        0.0
-    } else if has_box_titles {
-        -size * 1.6 - 8.0
-    } else {
-        -8.0
-    };
-    let max_y = if seq.boxes.is_empty() { total_h } else { total_h + 8.0 };
-    out.width = max_x - min_x;
-    out.height = max_y - min_y;
-    out.shift(-min_x, -min_y);
-    out
 }
 
 /// A participant's box (or an actor's figure) with its name.

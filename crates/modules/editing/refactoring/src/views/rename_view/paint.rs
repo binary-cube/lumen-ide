@@ -3,6 +3,8 @@
 use super::*;
 use ui_components::ds::Pen;
 use ui_components::ds::ScenePen;
+use ui_components::ds::space;
+use ui_components::ds::type_scale;
 
 impl RenameView {
     /// Draws the view (its [`Viewer::paint`]).
@@ -25,92 +27,10 @@ impl RenameView {
         // The page above the keys, scrolled when the group is short.
         let (page_area, mut y) = self.page.begin(b, footer_h, px(28.0));
         let layer = ctx.scene.push_layer(Some(page_area));
-        let title_font = ds.ui_font(4.0).with_weight(Font::SEMIBOLD);
-        let small = ds.ui_font(-1.0);
-        let font = ds.ui_font(0.0);
-
-        // Header: the title and the old name.
-        let title = ctx.text.shape_line(&t("refactor.rename_title"), &title_font);
-        draw_text(layer, (&title, (x0, y + title_font.size), p.text));
-        let old = self.old_name().to_owned();
-        ds::badge(
-            &mut Pen { layer, text: ctx.text, icons: ctx.icons, ds: &ds },
-            ds::BadgeSpec {
-                label: &old,
-                x: x0 + title.width + px(space::MD),
-                mid: y + px(14.0),
-                align_right: false,
-                tone: Tone::Accent,
-            },
-        );
-        // `esc` closes it (clickable too).
-        let hovered = self.hover == Some(Hit::Close);
-        let cap = ds::keycap(
-            &mut Pen { layer, text: ctx.text, icons: ctx.icons, ds: &ds },
-            ("esc", hovered),
-            (x0 + width, y + px(14.0)),
-        );
-        self.hits.push((cap, Hit::Close));
-        y += px(48.0);
-
-        // The new name and the button.
-        let (apply, anyway) = (t("refactor.apply"), t("refactor.apply_anyway"));
-        let button_w = ds::primary_width(ctx.text, &ds, &[&apply, &anyway]);
-        let field = Rect::new((x0, y), (width - button_w - px(space::MD), px(ds::BUTTON_H)));
-        let style = TextInputStyle {
-            font,
-            background: p.input_background,
-            border: p.input_border,
-            border_focused: if self.name_ok() || self.name.text().is_empty() {
-                p.accent
-            } else {
-                p.danger
-            },
-            text: p.text,
-            placeholder: p.text_muted,
-            selection: p.selection,
-            caret: p.caret,
-            radius: px(radius::MD),
-            border_width: ds.line(),
-            padding: px(12.0),
-            caret_width: px(1.5).max(1.0),
-            lead: 0.0,
-            trail: 0.0,
-        };
-        self.name.paint((layer, ctx.text), (field, true), (&t("refactor.new_name"), &style));
-        self.name_area = Some(field);
-        let button = Rect::new((field.max_x() + px(space::MD), y), (button_w, px(ds::BUTTON_H)));
-        let hovered = self.hover == Some(Hit::Apply);
-        ds::primary_button(
-            &mut Pen { layer, text: ctx.text, icons: ctx.icons, ds: &ds },
-            (button, if self.conflicts.is_empty() { &apply } else { &anyway }),
-            (self.can_apply(), hovered),
-        );
-        self.hits.push((button, Hit::Apply));
-        y += px(46.0);
-        let note = if !self.name.text().is_empty() && !self.name_ok() && self.new_name() != old {
-            (t("refactor.invalid_name"), p.danger)
-        } else {
-            (PlanList::summary(self.shown.model().plan.get().as_ref()), p.text_muted)
-        };
-        let shaped = ctx.text.shape_line(&note.0, &small);
-        draw_text(layer, (&shaped, (x0, ds::optical_baseline(y, px(20.0), &small)), note.1));
-        y += px(24.0);
-        // The clashes: what already has the name, where.
-        for conflict in &self.conflicts {
-            let place = tr!(
-                "refactor.conflict",
-                name = self.new_name().as_str(),
-                code = conflict.line_text.as_str(),
-                file = kernel::paths::file_name(&conflict.path).as_str(),
-                line = conflict.line + 1
-            );
-            let place = ds::ellipsize(ctx.text, (&format!("⚠ {place}"), &small), width);
-            let shaped = ctx.text.shape_line(&place, &small);
-            draw_text(layer, (&shaped, (x0, ds::optical_baseline(y, px(20.0), &small)), p.danger));
-            y += px(22.0);
-        }
-        y += px(4.0);
+        let pen = &mut Pen { layer, text: ctx.text, icons: ctx.icons, ds: &ds };
+        y = self.paint_head(pen, (x0, width, y));
+        y = self.paint_name_row(pen, (x0, width, y));
+        y = self.paint_notes(pen, (x0, width, y));
 
         // The keys, at the bottom; the places above them.
         let foot = Rect::new((b.min_x(), b.max_y() - footer_h), (b.size.width, footer_h));
@@ -121,7 +41,7 @@ impl RenameView {
             (foot, radius::CARD),
             hints,
         );
-        let bottom = foot.min_y() - px(8.0);
+        let bottom = foot.min_y() - px(space::SM);
         let area = self.page.list_area((x0, width), (y, bottom), px(MIN_LIST));
         self.page.paint_bar(ctx.scene, p, ctx.scale);
         let Some(plan) = self.shown.model().plan.get() else { return };
@@ -131,5 +51,100 @@ impl RenameView {
             (plan, root),
             area,
         );
+    }
+
+    /// The header from `y`: the title, the old name, `esc` closing it (clickable too). Where
+    /// what follows starts.
+    fn paint_head(&mut self, pen: &mut Pen<'_, '_>, (x0, width, mut y): (f32, f32, f32)) -> f32 {
+        let ds = pen.ds;
+        let (p, px) = (ds.palette, |v: f32| ds.px(v));
+        let title_font = ds.ui_font(type_scale::DISPLAY_SM).with_weight(Font::SEMIBOLD);
+        let title = pen.text.shape_line(&t("refactor.rename_title"), &title_font);
+        draw_text(pen.layer, (&title, (x0, y + title_font.size), p.text));
+        let old = self.old_name().to_owned();
+        ds::Badge::new(&old).tone(Tone::Accent).paint(
+            &mut pen.lend(),
+            x0 + title.width + px(space::MD),
+            y + px(14.0),
+        );
+        // `esc` closes it (clickable too).
+        let hovered = self.hover == Some(Hit::Close);
+        let cap = ds::keycap(&mut pen.lend(), ("esc", hovered), (x0 + width, y + px(14.0)));
+        self.hits.push((cap, Hit::Close));
+        y += px(48.0);
+
+        y
+    }
+
+    /// The new name's field (red when it isn't a name) and Apply (anyway, with clashes).
+    fn paint_name_row(
+        &mut self,
+        pen: &mut Pen<'_, '_>,
+        (x0, width, mut y): (f32, f32, f32),
+    ) -> f32 {
+        let ds = pen.ds;
+        let px = |v: f32| ds.px(v);
+        let font = ds.ui_font(type_scale::BODY);
+        let (apply, anyway) = (t("refactor.apply"), t("refactor.apply_anyway"));
+        let button_w = ds::primary_width(pen.text, ds, &[&apply, &anyway]);
+        let field = Rect::new((x0, y), (width - button_w - px(space::MD), px(ds::BUTTON_H)));
+        let style = crate::views::name_field::field_style(
+            ds,
+            font,
+            self.name_ok() || self.name.text().is_empty(),
+        );
+        self.name.paint(
+            (&mut *pen.layer, &mut *pen.text),
+            (field, true),
+            (&t("refactor.new_name"), &style),
+        );
+        self.name_area = Some(field);
+        let button = Rect::new((field.max_x() + px(space::MD), y), (button_w, px(ds::BUTTON_H)));
+        let hovered = self.hover == Some(Hit::Apply);
+        ds::primary_button(
+            &mut pen.lend(),
+            (button, if self.conflicts.is_empty() { &apply } else { &anyway }),
+            (self.can_apply(), hovered),
+        );
+        self.hits.push((button, Hit::Apply));
+        y += px(46.0);
+        y
+    }
+
+    /// Under it: why the name won't do, or what renaming changes; then the clashes (what
+    /// already has the name, where).
+    fn paint_notes(&mut self, pen: &mut Pen<'_, '_>, (x0, width, mut y): (f32, f32, f32)) -> f32 {
+        let ds = pen.ds;
+        let (p, px) = (ds.palette, |v: f32| ds.px(v));
+        let small = ds.ui_font(type_scale::SECONDARY);
+        let old = self.old_name().to_owned();
+        let note = if !self.name.text().is_empty() && !self.name_ok() && self.new_name() != old {
+            (t("refactor.invalid_name"), p.danger)
+        } else {
+            (PlanList::summary(self.shown.model().plan.get().as_ref()), p.text_muted)
+        };
+        let shaped = pen.text.shape_line(&note.0, &small);
+        draw_text(pen.layer, (&shaped, (x0, ds::optical_baseline(y, px(20.0), &small)), note.1));
+        y += px(24.0);
+        // The clashes: what already has the name, where.
+        for conflict in &self.conflicts {
+            let place = tr!(
+                "refactor.conflict",
+                name = self.new_name().as_str(),
+                code = conflict.line_text.as_str(),
+                file = kernel::paths::file_name(&conflict.path).as_str(),
+                line = conflict.line + 1
+            );
+            let place = ds::ellipsize(pen.text, (&format!("⚠ {place}"), &small), width);
+            let shaped = pen.text.shape_line(&place, &small);
+            draw_text(
+                pen.layer,
+                (&shaped, (x0, ds::optical_baseline(y, px(20.0), &small)), p.danger),
+            );
+            y += px(22.0);
+        }
+        y += px(4.0);
+
+        y
     }
 }

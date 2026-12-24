@@ -248,15 +248,22 @@ pub const HOST_JS: &str = r#""use strict";
 
 /// The page's address (relative to the folder): its query says the interface's language
 /// (`ro`, else `en`) and draw.io's look (`ui`, `dark`).
-pub fn entry(locale: &str, look: (&str, &str)) -> String {
+pub fn entry(locale: &str, Look { ui, dark }: Look) -> String {
     let lang = if locale.to_ascii_lowercase().starts_with("ro") { "ro" } else { "en" };
-    format!("{HOST_PAGE}?lang={lang}&ui={}&dark={}", look.0, look.1)
+    format!("{HOST_PAGE}?lang={lang}&ui={ui}&dark={dark}")
+}
+
+/// draw.io's look, as the page's address says it: its interface and whether it's dark.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Look {
+    pub ui: &'static str,
+    pub dark: &'static str,
 }
 
 /// Our page and script written into the install's folder `dir` (on a worker).
-pub fn write(dir: &Path) -> std::io::Result<()> {
-    diagram_web_infra::write(&dir.join(HOST_PAGE), HOST_HTML)?;
-    diagram_web_infra::write(&dir.join(HOST_SCRIPT), HOST_JS)
+pub fn write(dir: &Path) -> Result<(), kernel::Failure> {
+    crate::OUTSIDE.write(&dir.join(HOST_PAGE), HOST_HTML.as_bytes())?;
+    crate::OUTSIDE.write(&dir.join(HOST_SCRIPT), HOST_JS.as_bytes())
 }
 
 #[cfg(test)]

@@ -67,14 +67,24 @@ pub(super) fn parse(lines: &[Line<'_>], meta: &mut Meta) -> Result<Gantt, Error>
             _ => {}
         }
         let (name, data) = t.split_once(':').ok_or_else(|| Error::unexpected(line))?;
-        let task = task(&g, (name.trim(), data), (&format, weekends))
+        let task = task(&g, TaskLine { name: name.trim(), data }, (&format, weekends))
             .ok_or_else(|| Error::unexpected(line))?;
         g.tasks.push(task);
     }
     Ok(g)
 }
 
-fn task(g: &Gantt, (name, data): (&str, &str), (format, weekends): (&str, bool)) -> Option<Task> {
+/// A task's line: its name, and what follows the `:` (its id, its dates, its length).
+struct TaskLine<'a> {
+    name: &'a str,
+    data: &'a str,
+}
+
+fn task(
+    g: &Gantt,
+    TaskLine { name, data }: TaskLine<'_>,
+    (format, weekends): (&str, bool),
+) -> Option<Task> {
     let mut parts: Vec<&str> = data.split(',').map(str::trim).filter(|p| !p.is_empty()).collect();
     let mut t =
         Task { name: name.to_owned(), section: g.sections.len().checked_sub(1), ..Task::default() };

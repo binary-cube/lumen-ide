@@ -6,9 +6,12 @@ use crate::editable::{EditableText, Edited};
 
 use kernel::{Rect, Rgba};
 use render_api::{Layer, Quad};
-use text_layout::{Font, TextSystem};
+use text_layout::{Font, ShapedLine, TextSystem};
 
 use crate::{centered_baseline, draw_text_within};
+
+/// What a secret field shows for each character.
+const SECRET_DOT: char = '•';
 
 #[derive(Debug, Default)]
 pub struct TextInput {
@@ -439,14 +442,15 @@ impl TextInput {
         }
 
         // A secret: a dot per character (the offsets follow).
-        const DOT: char = '•';
         let shown: std::borrow::Cow<'_, str> = if self.masked {
-            std::borrow::Cow::Owned(std::iter::repeat_n(DOT, self.text.chars().count()).collect())
+            std::borrow::Cow::Owned(
+                std::iter::repeat_n(SECRET_DOT, self.text.chars().count()).collect(),
+            )
         } else {
             std::borrow::Cow::Borrowed(&self.text)
         };
         let at = |i: usize| {
-            if self.masked { self.text[..i].chars().count() * DOT.len_utf8() } else { i }
+            if self.masked { self.text[..i].chars().count() * SECRET_DOT.len_utf8() } else { i }
         };
         let shaped = text.shape_line(&shown, &s.font);
         let caret_x = shaped.x_at(at(self.cursor));
@@ -467,44 +471,60 @@ impl TextInput {
             }
         }
         draw_text_within(layer, (&shaped, (x0, baseline)), (s.text, inside));
-        {
-            let mut painted = self.painted.borrow_mut();
-            painted.bounds = bounds;
-            painted.stops.clear();
-            let offsets = self.text.char_indices().map(|(i, _)| i).chain([self.text.len()]);
-            if shaped.glyphs.is_sorted_by_key(|g| g.start) {
-                // In one pass, the glyphs walked with the characters (their starts in order):
-                // not a search of every glyph for each character (a long cell: tens of ms).
-                let mut g = 0;
-                for (n, i) in offsets.enumerate() {
-                    let shown = if self.masked { n * DOT.len_utf8() } else { i };
-                    while shaped.glyphs.get(g).is_some_and(|gl| gl.start < shown) {
-                        g += 1;
-                    }
-                    let x = shaped.glyphs.get(g).map_or(shaped.width, |gl| gl.x);
-                    painted.stops.push((i, x0 + x));
-                }
-            } else {
-                painted.stops.extend(offsets.map(|i| (i, x0 + shaped.x_at(at(i)))));
-            }
-        }
+        self.remember_stops(bounds, (&shaped, x0));
         if focused {
             // A field's caret is a bar (blinking, glowing, gliding as the look says).
-            let top = baseline - metrics.ascent - 1.0;
-            let height = metrics.ascent + metrics.descent + 2.0;
-            crate::caret::paint(
-                layer,
-                crate::caret::CaretPaint {
-                    id: std::ptr::from_ref(self) as u64,
-                    cell: Rect::new(((x0 + caret_x).round(), top), (s.caret_width, height)),
-                    color: s.caret,
-                    scale: 1.0,
-                    shape: Some(theming::caret::CaretShape::Bar),
-                    thickness: Some(s.caret_width),
-                    steady: false,
-                },
-            );
+            self.paint_caret(layer, s, (x0 + caret_x, baseline, &metrics));
         }
+    }
+
+    /// Where each character is now, for the clicks to come: in one pass, the glyphs walked
+    /// with the characters (their starts in order), not a search of every glyph for each
+    /// character (a long cell: tens of ms).
+    fn remember_stops(&self, bounds: Rect, (shaped, x0): (&ShapedLine, f32)) {
+        let at = |i: usize| {
+            if self.masked { self.text[..i].chars().count() * SECRET_DOT.len_utf8() } else { i }
+        };
+        let mut painted = self.painted.borrow_mut();
+        painted.bounds = bounds;
+        painted.stops.clear();
+        let offsets = self.text.char_indices().map(|(i, _)| i).chain([self.text.len()]);
+        if shaped.glyphs.is_sorted_by_key(|g| g.start) {
+            let mut g = 0;
+            for (n, i) in offsets.enumerate() {
+                let shown = if self.masked { n * SECRET_DOT.len_utf8() } else { i };
+                while shaped.glyphs.get(g).is_some_and(|gl| gl.start < shown) {
+                    g += 1;
+                }
+                let x = shaped.glyphs.get(g).map_or(shaped.width, |gl| gl.x);
+                painted.stops.push((i, x0 + x));
+            }
+        } else {
+            painted.stops.extend(offsets.map(|i| (i, x0 + shaped.x_at(at(i)))));
+        }
+    }
+
+    /// The field's caret, a bar at `x` on the line at `baseline`.
+    fn paint_caret(
+        &self,
+        layer: &mut Layer,
+        s: &TextInputStyle,
+        (x, baseline, metrics): (f32, f32, &text_layout::FontMetrics),
+    ) {
+        let top = baseline - metrics.ascent - 1.0;
+        let height = metrics.ascent + metrics.descent + 2.0;
+        crate::caret::paint(
+            layer,
+            crate::caret::CaretPaint {
+                id: std::ptr::from_ref(self) as u64,
+                cell: Rect::new((x.round(), top), (s.caret_width, height)),
+                color: s.caret,
+                scale: 1.0,
+                shape: Some(theming::caret::CaretShape::Bar),
+                thickness: Some(s.caret_width),
+                steady: false,
+            },
+        );
     }
 }
 

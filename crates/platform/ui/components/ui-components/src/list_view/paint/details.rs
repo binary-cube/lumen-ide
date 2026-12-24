@@ -3,6 +3,7 @@
 //! never moves while the list scrolls; made again only when the rows, the fonts or the scale
 //! change.
 
+use crate::ds::type_scale;
 use std::hash::Hash;
 
 use text_layout::{Font, TextSystem};
@@ -95,7 +96,7 @@ impl<K: Clone + Eq + Hash> ListView<K> {
         }
         let made_for = MadeFor {
             rows: (shape.stamp(), shape.len()),
-            fonts: (pen.ds.ui_font(0.0), pen.ds.code_font(parts::CODE_FONT)),
+            fonts: (pen.ds.ui_font(type_scale::BODY), pen.ds.code_font(parts::CODE_FONT)),
             scale: pen.ds.scale,
         };
         if self.details.made_for.as_ref() == Some(&made_for) {

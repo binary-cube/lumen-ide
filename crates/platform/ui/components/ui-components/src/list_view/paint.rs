@@ -149,15 +149,7 @@ impl<K: Clone + Eq + Hash> ListView<K> {
         self.scale = ctx.scale;
         let row_h = self.row_h();
         self.measure((source, shape));
-        // The rows pinned at the top (as many as fit), the rest scrolling below them.
-        let wanted = source.pinned().min(shape.len());
-        self.pinned =
-            (0..=wanted).rev().find(|&p| self.top_of(p) <= bounds.size.height).unwrap_or(0);
-        let pinned_h = self.top_of(self.pinned);
-        self.scrolled = Rect::new(
-            (bounds.min_x(), bounds.min_y() + pinned_h),
-            (bounds.size.width, (bounds.size.height - pinned_h).max(0.0)),
-        );
+        let pinned_h = self.pin_rows(source.pinned().min(shape.len()), bounds);
         let slot = self.new_slot((source, shape));
         let extra = usize::from(slot.is_some());
         self.content_h = self.top_of(shape.len()) - pinned_h + extra as f32 * row_h;
@@ -171,6 +163,94 @@ impl<K: Clone + Eq + Hash> ListView<K> {
         // A drag held near an edge scrolls the rows under it.
         self.edge_step(now);
         self.scroll = self.scroll.clamp(0.0, self.most());
+        self.forget_drawn();
+        // A folder sliding: the rows it moves past the bottom are drawn too.
+        self.unfold = self.unfold.filter(|u| u.animating(now));
+        if self.unfold.is_none() && !self.ghosts.is_empty() {
+            self.ghosts = Vec::new();
+        }
+        let more = self.unfold.map_or(0, |u| u.rows());
+        let (shown, origin) = self.rows_in_view(shape.len(), pinned_h, (extra, more));
+        let passes = self.passes((bounds, pinned_h), (shown.clone(), origin));
+        self.align_details(pen, (source, shape));
+        let frame = Frame {
+            layout: self.layout(ctx, (shape, &shown)),
+            columns: columns(pen, (source, shape), [&passes[2].shown, &shown]),
+            active: self.active_guide((source, shape)),
+            unfold: self.unfold.map(|u| (u, now)),
+            slot,
+        };
+        self.layout = Some(frame.layout);
+        for pass in passes {
+            if pass.shown.is_empty() {
+                continue;
+            }
+            let icons = pen.icons;
+            let layer = pen.scene.push_layer(Some(pass.clip));
+            self.paint_rows(
+                Pen { layer, text: pen.text, icons, ds: ctx },
+                (source, shape),
+                (&frame, pass),
+            );
+        }
+        self.paint_gone(pen, (&frame, origin));
+        if let Some((at, depth)) = slot {
+            let icons = pen.icons;
+            let layer = pen.scene.push_layer(Some(self.scrolled));
+            let top = (origin + self.top_of(at)).round();
+            self.paint_new(
+                &mut Pen { layer, text: pen.text, icons, ds: ctx },
+                &frame.layout,
+                (top, depth),
+            );
+        }
+        if let Some(line) = self.dragging.as_ref().and_then(|d| d.line) {
+            let layer = pen.scene.push_layer(Some(bounds));
+            layer.quad(Quad::filled(line, ctx.palette.accent).rounded(line.size.height / 2.0));
+        }
+        self.paint_bar(pen);
+        self.paint_dragged(pen, source);
+        self.paint_refusal(pen);
+        self.fade(pen.scene, mark);
+        // Moving (a fold, a drag at an edge) or due later: it asks for its own frames while
+        // it's drawn, whoever holds it.
+        if let Some(at) = self.own_frame() {
+            pen.scene.want_frame(at, "list");
+        }
+    }
+
+    /// The rows pinned at the top (as many of the `wanted` as fit), the rest scrolling below
+    /// them. Gives the pinned rows' height.
+    fn pin_rows(&mut self, wanted: usize, bounds: Rect) -> f32 {
+        self.pinned =
+            (0..=wanted).rev().find(|&p| self.top_of(p) <= bounds.size.height).unwrap_or(0);
+        let pinned_h = self.top_of(self.pinned);
+        self.scrolled = Rect::new(
+            (bounds.min_x(), bounds.min_y() + pinned_h),
+            (bounds.size.width, (bounds.size.height - pinned_h).max(0.0)),
+        );
+        pinned_h
+    }
+
+    /// The rows in view among `len`, and where the first row's top would be (`extra`: a new
+    /// row's, the row above the first in view drawn there; `more`: the rows a sliding folder
+    /// moves past the bottom).
+    fn rows_in_view(
+        &self,
+        len: usize,
+        pinned_h: f32,
+        (extra, more): (usize, usize),
+    ) -> (std::ops::Range<usize>, f32) {
+        let first = self.row_at(pinned_h + self.scroll).max(self.pinned);
+        let first = first.saturating_sub(extra).max(self.pinned);
+        let last = self.row_at(pinned_h + self.scroll + self.scrolled.size.height) + 1;
+        let origin = self.scrolled.min_y() - pinned_h - self.scroll;
+        (first.min(len)..(last + more).min(len), origin)
+    }
+
+    /// What was drawn last time forgotten (rows, icons, decorations, cut labels, icons after,
+    /// checks, the row edited, a drag's line), drawn anew now.
+    fn forget_drawn(&mut self) {
         self.drawn.clear();
         self.icons_drawn.clear();
         self.decorations_drawn.clear();
@@ -181,24 +261,21 @@ impl<K: Clone + Eq + Hash> ListView<K> {
         if let Some(drag) = self.dragging.as_mut() {
             drag.line = None;
         }
-        // A folder sliding: the rows it moves past the bottom are drawn too.
-        self.unfold = self.unfold.filter(|u| u.animating(now));
-        if self.unfold.is_none() && !self.ghosts.is_empty() {
-            self.ghosts = Vec::new();
-        }
-        let more = self.unfold.map_or(0, |u| u.rows());
-        let first = self.row_at(pinned_h + self.scroll).max(self.pinned);
-        // Under a new row, the row above the first in view is drawn there.
-        let first = first.saturating_sub(extra).max(self.pinned);
-        let last = self.row_at(pinned_h + self.scroll + self.scrolled.size.height) + 1;
-        let origin = self.scrolled.min_y() - pinned_h - self.scroll;
-        let shown = first.min(shape.len())..(last + more).min(shape.len());
-        // The rows coming out from under their folder: shown only below where they start.
+    }
+
+    /// The passes drawing the rows: those scrolling (the rows coming out from under their
+    /// folder skipped: drawn by the next, shown only below where they start), then the rows
+    /// pinned on top.
+    fn passes(
+        &self,
+        (bounds, pinned_h): (Rect, f32),
+        (shown, origin): (std::ops::Range<usize>, f32),
+    ) -> [Pass; 3] {
         let emerging = self.unfold.and_then(|u| u.emerging()).unwrap_or(0..0);
         let from = (origin + self.top_of(emerging.start)).max(self.scrolled.min_y());
         let block =
             Rect::new((bounds.min_x(), from), (bounds.size.width, self.scrolled.max_y() - from));
-        let passes = [
+        [
             Pass {
                 shown: shown.clone(),
                 skip: emerging.clone(),
@@ -220,50 +297,19 @@ impl<K: Clone + Eq + Hash> ListView<K> {
                 slides: false,
                 clip: Rect::new((bounds.min_x(), bounds.min_y()), (bounds.size.width, pinned_h)),
             },
-        ];
-        self.align_details(pen, (source, shape));
-        let frame = Frame {
-            layout: self.layout(ctx, (shape, &shown)),
-            columns: columns(pen, (source, shape), [&passes[2].shown, &shown]),
-            active: self.active_guide((source, shape)),
-            unfold: self.unfold.map(|u| (u, now)),
-            slot,
-        };
-        self.layout = Some(frame.layout);
-        for pass in passes {
-            if pass.shown.is_empty() {
-                continue;
-            }
-            let ScenePen { scene, text, icons, .. } = pen.lend();
-            let layer = scene.push_layer(Some(pass.clip));
-            self.paint_rows(Pen { layer, text, icons, ds: ctx }, (source, shape), (&frame, pass));
-        }
-        self.paint_gone(pen, (&frame, origin));
-        if let Some((at, depth)) = slot {
-            let ScenePen { scene, text, icons, .. } = pen.lend();
-            let layer = scene.push_layer(Some(self.scrolled));
-            let top = (origin + self.top_of(at)).round();
-            self.paint_new(&mut Pen { layer, text, icons, ds: ctx }, &frame.layout, (top, depth));
-        }
-        if let Some(line) = self.dragging.as_ref().and_then(|d| d.line) {
-            let layer = pen.scene.push_layer(Some(bounds));
-            layer.quad(Quad::filled(line, ctx.palette.accent).rounded(line.size.height / 2.0));
-        }
-        // Its scrollbar along the scrolling part's right edge, over the rows or beside them.
+        ]
+    }
+
+    /// Its scrollbar along the scrolling part's right edge, over the rows or beside them (a
+    /// lane of its own); none when its owner scrolls it.
+    fn paint_bar(&mut self, pen: &mut ScenePen<'_, '_>) {
+        let ctx = pen.ds;
         let (content, scroll, rows) = (self.content_h, self.scroll, self.scrolled);
         let lane = self.look.bar_beside.map_or(0.0, |w| ctx.px(w));
         let area =
             Rect::new((rows.min_x(), rows.min_y()), (rows.size.width + lane, rows.size.height));
         if !self.look.bar_by_owner {
             self.bar.paint(pen.scene, (ctx.palette, ctx.scale), (area, content, scroll));
-        }
-        self.paint_dragged(pen, source);
-        self.paint_refusal(pen);
-        self.fade(pen.scene, mark);
-        // Moving (a fold, a drag at an edge) or due later: it asks for its own frames while
-        // it's drawn, whoever holds it.
-        if let Some(at) = self.own_frame() {
-            pen.scene.want_frame(at, "list");
         }
     }
 
@@ -291,9 +337,13 @@ impl<K: Clone + Eq + Hash> ListView<K> {
                 drag_card::Lead::Nothing
             }
         };
-        let ScenePen { scene, text, icons, ds: ctx } = pen.lend();
-        let layer = scene.push_layer(Some(self.bounds));
-        drag_card::paint(&mut Pen { layer, text, icons, ds: ctx }, (lead, row.label), drag.at);
+        let (icons, ctx) = (pen.icons, pen.ds);
+        let layer = pen.scene.push_layer(Some(self.bounds));
+        drag_card::paint(
+            &mut Pen { layer, text: pen.text, icons, ds: ctx },
+            (lead, row.label),
+            drag.at,
+        );
     }
 
     /// The tree's places for this frame: its indentation narrowed when the deepest row in view
@@ -403,6 +453,103 @@ impl<K: Clone + Eq + Hash> ListView<K> {
         self.ghosts = ghosts;
     }
 
+    /// A row's ground: its card at rest, its highlight (chosen, tinted, lit), the drop
+    /// target's or the hover's over it.
+    fn paint_row_ground(
+        &self,
+        pen: &mut Pen<'_, '_>,
+        (which, row, n): (&Which<'_, K>, &Row<'_>, Option<usize>),
+        ((pill, radius), chosen): ((Rect, f32), Option<ds::RowHighlight>),
+    ) {
+        let ctx = pen.ds;
+        if let Some(rest) = self.look.rest_fill.filter(|_| chosen.is_none()) {
+            let card = ds::RowHighlight::new(false, true).hover(ds::HoverFill::Faint(rest));
+            card.radius(radius).paint(pen.layer, ctx, pill);
+        }
+        if let Some(lit) = chosen {
+            let keyed = self.edged(which.is);
+            lit.radius(radius).keyed(keyed).paint(pen.layer, ctx, pill);
+        } else if let Some(tint) = row.tint {
+            let tinted = ds::RowHighlight::new(true, false).selected_fill(tint);
+            tinted.radius(radius).paint(pen.layer, ctx, pill);
+        } else if row.lit {
+            let lit = ds::RowHighlight::new(true, false).selected_alpha(LIT_ALPHA);
+            lit.radius(radius).paint(pen.layer, ctx, pill);
+        }
+        if self.drop_target.as_ref().is_some_and(which.is) {
+            target(ctx).radius(radius).paint(pen.layer, ctx, pill);
+        } else if n.is_some() && self.hovered == n && self.drop_target.is_none() {
+            ds::RowHighlight::new(false, true)
+                .radius(radius)
+                .hover(ds::HoverFill::Tree)
+                .paint(pen.layer, ctx, pill);
+        }
+    }
+
+    /// A row's checkbox at `x` (its hit a little room around it, the row's height). Gives
+    /// where what follows starts: past it on a folder, at its place on a leaf (in the
+    /// chevron's).
+    fn paint_check(
+        &mut self,
+        pen: &mut Pen<'_, '_>,
+        (row, n, folder): (&Row<'_>, Option<usize>, Option<bool>),
+        (x, top, row_h): (f32, f32, f32),
+    ) -> f32 {
+        let ctx = pen.ds;
+        match row.check {
+            Some(on) => {
+                let state = if on { ds::Check::On } else { ds::Check::Off };
+                let mid = top + row_h / 2.0;
+                let boxed =
+                    ds::Checkbox::new(state).enabled(!row.check_locked).paint(pen, (x, mid));
+                if let Some(n) = n {
+                    // A little room around it, the row's height.
+                    let (from, gap) = (x - ctx.px(CHECK_GAP), ctx.px(CHECK_GAP));
+                    let hit = Rect::new((from, top), (boxed.max_x() + gap - from, row_h));
+                    self.checks_drawn.push((hit, n));
+                }
+                let past = if folder.is_some() { boxed.max_x() - x } else { 0.0 };
+                x + past + ctx.px(CHECK_GAP)
+            }
+            None => x,
+        }
+    }
+
+    /// A row's decorations, right to left: a column empty on every row takes no room; the
+    /// label reaches up to its own last decoration (a row with none, to the end). One that
+    /// would leave the label less than its least room isn't shown, nor those after it. Gives
+    /// where the label must end.
+    fn paint_decorations(
+        &mut self,
+        pen: &mut Pen<'_, '_>,
+        (row, n, frame): (&Row<'_>, Option<usize>, &Frame),
+        (label_x, top, row_h): (f32, f32, f32),
+    ) -> f32 {
+        let ctx = pen.ds;
+        let bounds = self.bounds;
+        let least = self.look.label_room.map(|r| ctx.px(r));
+        let mut right = bounds.max_x() - ctx.px(RIGHT_PAD);
+        let mut end = right;
+        for (k, d) in row.decorations.iter().enumerate() {
+            let column = frame.columns[k];
+            if least
+                .is_some_and(|least| *d != Decoration::Empty && right - column - label_x < least)
+            {
+                break;
+            }
+            let drawn = decorate(pen, d, (right, top + row_h / 2.0));
+            if let Some(n) = n.filter(|_| drawn.size.width > 0.0) {
+                let span = Rect::new((drawn.min_x(), top), (drawn.size.width, row_h));
+                self.decorations_drawn.push((span, n, k));
+            }
+            right -= if column > 0.0 { column + ctx.px(GAP) } else { 0.0 };
+            if *d != Decoration::Empty {
+                end = right;
+            }
+        }
+        end
+    }
+
     /// Row `n` (`which`, showing `row`) drawn at `top`.
     fn paint_row(
         &mut self,
@@ -431,28 +578,7 @@ impl<K: Clone + Eq + Hash> ListView<K> {
         });
         let pill = layout.pill(bounds, top);
         let radius = layout.pill_radius() / ctx.scale;
-        if let Some(rest) = self.look.rest_fill.filter(|_| chosen.is_none()) {
-            let card = ds::RowHighlight::new(false, true).hover(ds::HoverFill::Faint(rest));
-            card.radius(radius).paint(pen.layer, ctx, pill);
-        }
-        if let Some(lit) = chosen {
-            let keyed = self.edged(which.is);
-            lit.radius(radius).keyed(keyed).paint(pen.layer, ctx, pill);
-        } else if let Some(tint) = row.tint {
-            let tinted = ds::RowHighlight::new(true, false).selected_fill(tint);
-            tinted.radius(radius).paint(pen.layer, ctx, pill);
-        } else if row.lit {
-            let lit = ds::RowHighlight::new(true, false).selected_alpha(LIT_ALPHA);
-            lit.radius(radius).paint(pen.layer, ctx, pill);
-        }
-        if self.drop_target.as_ref().is_some_and(which.is) {
-            target(ctx).radius(radius).paint(pen.layer, ctx, pill);
-        } else if n.is_some() && self.hovered == n && self.drop_target.is_none() {
-            ds::RowHighlight::new(false, true)
-                .radius(radius)
-                .hover(ds::HoverFill::Tree)
-                .paint(pen.layer, ctx, pill);
-        }
+        self.paint_row_ground(pen, (&which, row, n), ((pill, radius), chosen));
         layout.guides(pen.layer, (bounds.min_x(), depth), (top, p.indent_guide));
         // The chosen row's folder's guide, stronger over the rows it holds.
         if let Some(active) =
@@ -471,83 +597,19 @@ impl<K: Clone + Eq + Hash> ListView<K> {
             ds::side_mark((&mut *pen.layer, ctx), at, (mark, MARK));
         }
         // Its checkbox first: in the chevron's place on a leaf, before it on a folder.
-        let x = match row.check {
-            Some(on) => {
-                let state = if on { ds::Check::On } else { ds::Check::Off };
-                let mid = top + row_h / 2.0;
-                let boxed =
-                    ds::Checkbox::new(state).enabled(!row.check_locked).paint(pen, (x, mid));
-                if let Some(n) = n {
-                    // A little room around it, the row's height.
-                    let (from, gap) = (x - ctx.px(CHECK_GAP), ctx.px(CHECK_GAP));
-                    let hit = Rect::new((from, top), (boxed.max_x() + gap - from, row_h));
-                    self.checks_drawn.push((hit, n));
-                }
-                let past = if folder.is_some() { boxed.max_x() - x } else { 0.0 };
-                x + past + ctx.px(CHECK_GAP)
-            }
-            None => x,
-        };
+        let x = self.paint_check(pen, (row, n, folder), (x, top, row_h));
         self.line_at(which.is, (x, top, row_h));
         let icon = draw_icon(pen, (layout, (x, top)), ((row.icon, row.dimmed), folder));
         if let Some(n) = n.filter(|_| icon.size.width > 0.0) {
             self.icons_drawn.push((icon, n));
         }
-        match row.lead {
-            Some(Lead::Dot(dot)) => {
-                let center =
-                    kernel::Point::new(icon.min_x() - ctx.px(LEAD_DOT_BEFORE), top + row_h / 2.0);
-                ds::dot((&mut *pen.layer, ctx), (center, LEAD_DOT), dot);
-            }
-            Some(Lead::Swatch(color)) => {
-                let side = ctx.px(LEAD_SWATCH);
-                let x = icon.min_x() - ctx.px(LEAD_SWATCH_BEFORE) - side / 2.0;
-                let at = Rect::new((x.round(), (top + (row_h - side) / 2.0).round()), (side, side));
-                let swatch =
-                    render_api::Quad::filled(at, color).rounded(ctx.px(LEAD_SWATCH_RADIUS));
-                pen.layer.quad(swatch);
-            }
-            None => {}
-        }
+        paint_lead(pen, row.lead, (icon, top, row_h));
         if let Some(dot) = row.icon_dot {
-            // Ringed in what's under it: the list's ground, the row's fill.
-            let fill = match chosen {
-                Some(lit) => lit.fill(p),
-                None => (n.is_some() && self.hovered == n).then_some(p.tree_hover),
-            };
-            let behind = [p.sidebar_background, fill.unwrap_or(kernel::Rgba::TRANSPARENT)];
-            let half = ctx.px(ICON_DOT) / 2.0;
-            let center = kernel::Point::new(
-                icon.max_x() - half + ctx.px(1.0),
-                icon.max_y() - half + ctx.px(1.0),
-            );
-            ds::ringed_dot((&mut *pen.layer, ctx), (center, (ICON_DOT, ICON_RING)), (dot, &behind));
+            let lit = n.is_some() && self.hovered == n;
+            paint_icon_dot(pen, (dot, icon), (chosen, lit));
         }
         let label_x = self.label_start(layout, (x, icon));
-        // The decorations, right to left; the label and its detail before them.
-        // A column empty on every row takes no room; the label reaches up to its own last
-        // decoration (a row with none, to the end). One that would leave the label less than
-        // its least room isn't shown, nor those after it.
-        let least = self.look.label_room.map(|r| ctx.px(r));
-        let mut right = bounds.max_x() - ctx.px(RIGHT_PAD);
-        let mut end = right;
-        for (k, d) in row.decorations.iter().enumerate() {
-            let column = frame.columns[k];
-            if least
-                .is_some_and(|least| *d != Decoration::Empty && right - column - label_x < least)
-            {
-                break;
-            }
-            let drawn = decorate(pen, d, (right, top + row_h / 2.0));
-            if let Some(n) = n.filter(|_| drawn.size.width > 0.0) {
-                let span = Rect::new((drawn.min_x(), top), (drawn.size.width, row_h));
-                self.decorations_drawn.push((span, n, k));
-            }
-            right -= if column > 0.0 { column + ctx.px(GAP) } else { 0.0 };
-            if *d != Decoration::Empty {
-                end = right;
-            }
-        }
+        let end = self.paint_decorations(pen, (row, n, frame), (label_x, top, row_h));
         let room = (end - label_x).max(0.0);
         if self.renaming(which.is) {
             let font = parts::label_font(pen.ds, row);
@@ -666,4 +728,45 @@ fn draw_icon(
             Rect::new((r.min_x(), r.min_y()), (0.0, r.size.height))
         }
     }
+}
+
+/// The mark before a row's icon: a dot, or a chart's swatch.
+fn paint_lead(pen: &mut Pen<'_, '_>, lead: Option<Lead>, (icon, top, row_h): (Rect, f32, f32)) {
+    let ctx = pen.ds;
+    match lead {
+        Some(Lead::Dot(dot)) => {
+            let center =
+                kernel::Point::new(icon.min_x() - ctx.px(LEAD_DOT_BEFORE), top + row_h / 2.0);
+            ds::dot((&mut *pen.layer, ctx), (center, LEAD_DOT), dot);
+        }
+        Some(Lead::Swatch(color)) => {
+            let side = ctx.px(LEAD_SWATCH);
+            let x = icon.min_x() - ctx.px(LEAD_SWATCH_BEFORE) - side / 2.0;
+            let at = Rect::new((x.round(), (top + (row_h - side) / 2.0).round()), (side, side));
+            let swatch = render_api::Quad::filled(at, color).rounded(ctx.px(LEAD_SWATCH_RADIUS));
+            pen.layer.quad(swatch);
+        }
+        None => {}
+    }
+}
+
+/// A dot on a row's icon, ringed in what's under it: the list's ground, the row's fill
+/// (`chosen`'s, or the hover's when `lit`).
+fn paint_icon_dot(
+    pen: &mut Pen<'_, '_>,
+    (dot, icon): (kernel::Rgba, Rect),
+    (chosen, lit): (Option<ds::RowHighlight>, bool),
+) {
+    let ctx = pen.ds;
+    let p = ctx.palette;
+    // Ringed in what's under it: the list's ground, the row's fill.
+    let fill = match chosen {
+        Some(lit) => lit.fill(p),
+        None => lit.then_some(p.tree_hover),
+    };
+    let behind = [p.sidebar_background, fill.unwrap_or(kernel::Rgba::TRANSPARENT)];
+    let half = ctx.px(ICON_DOT) / 2.0;
+    let center =
+        kernel::Point::new(icon.max_x() - half + ctx.px(1.0), icon.max_y() - half + ctx.px(1.0));
+    ds::ringed_dot((&mut *pen.layer, ctx), (center, (ICON_DOT, ICON_RING)), (dot, &behind));
 }

@@ -96,32 +96,14 @@ pub fn layout(sizes: &[(f32, f32)], edges: &[EdgeSpec], options: Options) -> Lay
     let across = options.direction.across();
     // A node with an edge to itself keeps room on its right for the loop and its label (else
     // its neighbor stands under them).
-    let mut room = vec![0.0f32; n];
-    for e in edges.iter().filter(|e| e.from == e.to && e.from < n) {
-        let label = e.label.map_or(0.0, |(w, _)| w + LOOP_LABEL_GAP);
-        room[e.from] = room[e.from].max(LOOP_OUT + label + LOOP_MARGIN);
-    }
-    // Sizes in "down" coordinates: across the level, along it (the room on the screen's
-    // right: across when the levels go down, along when they go sideways).
-    let dims: Vec<(f32, f32)> = sizes
-        .iter()
-        .zip(&room)
-        .map(|(&(w, h), &extra)| if across { (h, w + extra) } else { (w + extra, h) })
-        .collect();
+    let room = loop_room(n, edges);
+    let dims = down_sizes(sizes, &room, across);
     let labeled = edges.iter().any(|e| e.label.is_some());
     // With labels, every edge spans twice the levels: its label sits on the level between.
     let factor = if labeled { 2 } else { 1 };
 
     // 1. Cycles broken: an edge back to a node on the walk's path is turned around.
-    let mut forward: Vec<Forward> = Vec::new();
-    let reversed = back_edges(n, edges);
-    for (i, e) in edges.iter().enumerate() {
-        if e.from == e.to {
-            continue;
-        }
-        let (a, b) = if reversed[i] { (e.to, e.from) } else { (e.from, e.to) };
-        forward.push((a, b, e.min_len.max(1) * factor, e.label, reversed[i]));
-    }
+    let forward = forward_edges(n, edges, factor);
 
     // 2. Levels: the longest path from the sources, then sources pulled down.
     let ranks = rank(n, &forward);
@@ -130,70 +112,21 @@ pub fn layout(sizes: &[(f32, f32)], edges: &[EdgeSpec], options: Options) -> Lay
     let mut vertices: Vec<Vertex> = (0..n)
         .map(|i| Vertex { w: dims[i].0, h: dims[i].1, rank: ranks[i], node: Some(i) })
         .collect();
-    // Each edge (in `edges`' order) as its chain of vertices, and where its label is.
-    let mut chains: Vec<Chain> = vec![None; edges.len()];
-    let mut links: Vec<(usize, usize)> = Vec::new();
-    let mut f = 0;
-    for (i, e) in edges.iter().enumerate() {
-        if e.from == e.to {
-            continue;
-        }
-        let (a, b, _, label, rev) = forward[f];
-        f += 1;
-        let (ra, rb) = (ranks[a], ranks[b]);
-        let mut chain = vec![a];
-        let mut label_vertex = None;
-        let middle = ra + (rb - ra) / 2;
-        for r in ra + 1..rb {
-            let (w, h) = match label {
-                Some((lw, lh)) if r == middle => {
-                    label_vertex = Some(vertices.len());
-                    if across { (lh, lw) } else { (lw, lh) }
-                }
-                _ => (0.0, 0.0),
-            };
-            chain.push(vertices.len());
-            vertices.push(Vertex { w, h, rank: r, node: None });
-        }
-        chain.push(b);
-        for pair in chain.windows(2) {
-            links.push((pair[0], pair[1]));
-        }
-        chains[i] = Some((chain, label_vertex, rev));
-    }
+    let (chains, links) = hidden_chains(edges, (&forward, &ranks), (&mut vertices, across));
 
     // 4. The order within each level.
     let levels = order(&vertices, &links);
 
     // 5. Positions: along (level by level), then across.
-    let rank_count = levels.len();
-    let mut tops = vec![0.0f32; rank_count];
-    let mut heights = vec![0.0f32; rank_count];
-    for (r, level) in levels.iter().enumerate() {
-        heights[r] = level.iter().map(|&v| vertices[v].h).fold(0.0, f32::max);
-    }
-    let mut y = 0.0;
-    for r in 0..rank_count {
-        tops[r] = y;
-        // An empty level (labels' between) takes less room.
-        let gap = if labeled { options.rank_gap * 0.5 } else { options.rank_gap };
-        y += heights[r] + gap;
-    }
-    let total_along =
-        (y - if labeled { options.rank_gap * 0.5 } else { options.rank_gap }).max(0.0);
+    let gap = if labeled { options.rank_gap * 0.5 } else { options.rank_gap };
+    let (tops, heights, total_along) = level_bands(&levels, &vertices, gap);
     let xs = across_positions((&vertices, &levels, &links), options.node_gap);
 
     let center = |v: usize| -> Point {
         let r = vertices[v].rank;
         Point::new(xs[v], tops[r] + heights[r] / 2.0)
     };
-    let min_x =
-        (0..vertices.len()).map(|v| xs[v] - vertices[v].w / 2.0).fold(f32::INFINITY, f32::min);
-    let max_x =
-        (0..vertices.len()).map(|v| xs[v] + vertices[v].w / 2.0).fold(f32::NEG_INFINITY, f32::max);
-    let (min_x, max_x) = if min_x.is_finite() { (min_x, max_x) } else { (0.0, 0.0) };
-    let shift = -min_x;
-    let width_down = max_x - min_x;
+    let (shift, width_down) = across_extent(&vertices, &xs);
 
     // In "down" space, then turned.
     let turn = |p: Point| -> Point {
@@ -235,6 +168,111 @@ pub fn layout(sizes: &[(f32, f32)], edges: &[EdgeSpec], options: Options) -> Lay
     let (width, height) =
         if across { (total_along, width_down) } else { (width_down, total_along) };
     Layered { nodes, edges: placed_edges, width, height, ranks }
+}
+
+/// Sizes in "down" coordinates: across the level, along it (the room on the screen's right:
+/// across when the levels go down, along when they go sideways).
+fn down_sizes(sizes: &[(f32, f32)], room: &[f32], across: bool) -> Vec<(f32, f32)> {
+    sizes
+        .iter()
+        .zip(room)
+        .map(|(&(w, h), &extra)| if across { (h, w + extra) } else { (w + extra, h) })
+        .collect()
+}
+
+/// The edges as they go down the levels (`factor`: the levels each spans, twice with labels):
+/// an edge back to a node on the walk's path turned around (said), loops left out.
+fn forward_edges(n: usize, edges: &[EdgeSpec], factor: usize) -> Vec<Forward> {
+    let reversed = back_edges(n, edges);
+    let mut forward: Vec<Forward> = Vec::new();
+    for (i, e) in edges.iter().enumerate() {
+        if e.from == e.to {
+            continue;
+        }
+        let (a, b) = if reversed[i] { (e.to, e.from) } else { (e.from, e.to) };
+        forward.push((a, b, e.min_len.max(1) * factor, e.label, reversed[i]));
+    }
+    forward
+}
+
+/// How far the vertices reach across: the shift putting the leftmost at 0, and the width.
+fn across_extent(vertices: &[Vertex], xs: &[f32]) -> (f32, f32) {
+    let min_x =
+        (0..vertices.len()).map(|v| xs[v] - vertices[v].w / 2.0).fold(f32::INFINITY, f32::min);
+    let max_x =
+        (0..vertices.len()).map(|v| xs[v] + vertices[v].w / 2.0).fold(f32::NEG_INFINITY, f32::max);
+    let (min_x, max_x) = if min_x.is_finite() { (min_x, max_x) } else { (0.0, 0.0) };
+    (-min_x, max_x - min_x)
+}
+
+/// The room each node keeps on its right for its loop to itself and its label (else its
+/// neighbor stands under them).
+fn loop_room(n: usize, edges: &[EdgeSpec]) -> Vec<f32> {
+    let mut room = vec![0.0f32; n];
+    for e in edges.iter().filter(|e| e.from == e.to && e.from < n) {
+        let label = e.label.map_or(0.0, |(w, _)| w + LOOP_LABEL_GAP);
+        room[e.from] = room[e.from].max(LOOP_OUT + label + LOOP_MARGIN);
+    }
+    room
+}
+
+/// The hidden vertices on the long edges (one per level crossed; the label's on the middle
+/// one): each edge (in `edges`' order) as its chain of vertices, where its label is, whether
+/// it was turned around; and the links between the chains' vertices.
+fn hidden_chains(
+    edges: &[EdgeSpec],
+    (forward, ranks): (&[Forward], &[usize]),
+    (vertices, across): (&mut Vec<Vertex>, bool),
+) -> (Vec<Chain>, Vec<(usize, usize)>) {
+    let mut chains: Vec<Chain> = vec![None; edges.len()];
+    let mut links: Vec<(usize, usize)> = Vec::new();
+    let mut f = 0;
+    for (i, e) in edges.iter().enumerate() {
+        if e.from == e.to {
+            continue;
+        }
+        let (a, b, _, label, rev) = forward[f];
+        f += 1;
+        let (ra, rb) = (ranks[a], ranks[b]);
+        let mut chain = vec![a];
+        let mut label_vertex = None;
+        let middle = ra + (rb - ra) / 2;
+        for r in ra + 1..rb {
+            let (w, h) = match label {
+                Some((lw, lh)) if r == middle => {
+                    label_vertex = Some(vertices.len());
+                    if across { (lh, lw) } else { (lw, lh) }
+                }
+                _ => (0.0, 0.0),
+            };
+            chain.push(vertices.len());
+            vertices.push(Vertex { w, h, rank: r, node: None });
+        }
+        chain.push(b);
+        for pair in chain.windows(2) {
+            links.push((pair[0], pair[1]));
+        }
+        chains[i] = Some((chain, label_vertex, rev));
+    }
+    (chains, links)
+}
+
+/// Each level's top and height along the levels' axis (as tall as its tallest vertex, `gap`
+/// between two: an empty level, the labels' between, takes less room), and the whole length.
+fn level_bands(levels: &[Vec<usize>], vertices: &[Vertex], gap: f32) -> (Vec<f32>, Vec<f32>, f32) {
+    let rank_count = levels.len();
+    let mut tops = vec![0.0f32; rank_count];
+    let mut heights = vec![0.0f32; rank_count];
+    for (r, level) in levels.iter().enumerate() {
+        heights[r] = level.iter().map(|&v| vertices[v].h).fold(0.0, f32::max);
+    }
+    let mut y = 0.0;
+    for r in 0..rank_count {
+        tops[r] = y;
+        y += heights[r] + gap;
+    }
+    let total_along = (y - gap).max(0.0);
+    (tops, heights, total_along)
 }
 
 /// How far a node's loop to itself goes out of its right side, the gap before its label,

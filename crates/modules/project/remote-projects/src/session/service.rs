@@ -31,7 +31,7 @@ impl ProjectService for RemoteService {
     fn listed(&self, dir: &Path) -> Option<Vec<workspace::DirEntry>> {
         let (state, relative) = within(dir)?;
         // Mirrored, everything is on disk: only the marks of what's there.
-        if !state.on_demand() && !dir.is_dir() {
+        if !state.on_demand() && !crate::DISK_FOLDERS.is_dir(dir) {
             return None;
         }
         Some(state.known(&relative, dir))
@@ -315,14 +315,60 @@ pub(super) struct Place {
 
 /// The session itself: its state, its thread, its queues, its subscriptions to the
 /// project's events (returned: the session lives as long as they do).
-// Its own thread: the session's jobs, one after another, for the session's lifetime.
-#[allow(clippy::disallowed_methods)]
 pub(super) fn run(
     project: &Place,
     saved: Saved,
     connector: Arc<dyn Connector>,
 ) -> Vec<Subscription> {
-    // Every connection of the project from one pool: kept, shared, limited.
+    let state = session_state(project, saved, connector);
+    // In a git repository, the project's data (the manifest, the encrypted secrets) must
+    // stay out of commits.
+    if !data_ignored(&project.root) {
+        state.tell(Notice::Message(workbench_model::Notification::warning(i18n::tr!(
+            "remote.not_ignored",
+            dir = kernel::brand::PROJECT_DIR
+        ))));
+    }
+    if let Ok(mut sessions) = SESSIONS.lock() {
+        sessions.retain(|(.., s)| s.strong_count() > 0);
+        sessions.push((project.id, project.root.clone(), Arc::downgrade(&state)));
+    }
+    let (tx, spawned) = start_jobs(&state);
+    if let Err(e) = crate::transfers::start(&state) {
+        tracing::error!(error = %e, "the remote transfers didn't start");
+        return Vec::new();
+    }
+    if let Err(e) = spawned {
+        tracing::error!(error = %e, "the remote session didn't start");
+        return Vec::new();
+    }
+    drop(tx);
+    let saved = follow_saves(project, &state);
+    let (moved, deleted) = follow_moves(project, &state);
+    // Many entries changing at once (a paste): the uploads wait for its end, then go as one.
+    let (started, ended) = (state.uploads.clone(), state.uploads.clone());
+    crate::outgoing::refresh(&state);
+    vec![
+        saved,
+        moved,
+        deleted,
+        recount::<remote::events::TransfersChanged>(&state, &project.events),
+        recount::<document::events::FileSaved>(&state, &project.events),
+        recount::<workspace::events::FilesWritten>(&state, &project.events),
+        recount::<workspace::events::EntriesChanged>(&state, &project.events),
+        recount::<workspace::events::EntriesDeleted>(&state, &project.events),
+        recount::<workspace::events::FileRenamed>(&state, &project.events),
+        recount::<workspace::events::BulkChangeEnded>(&state, &project.events),
+        project
+            .events
+            .subscribe(move |e: &workspace::events::BulkChangeStarted| started.hold(e.id)),
+        project.events.subscribe(move |e: &workspace::events::BulkChangeEnded| ended.release(e.id)),
+    ]
+}
+
+/// The session's state: every connection of the project from one pool (kept, shared,
+/// limited), files written taking the owner and group asked for (a refusal said once).
+fn session_state(project: &Place, saved: Saved, connector: Arc<dyn Connector>) -> Arc<State> {
     let limits = saved.connection.limits(crate::settings::defaults().limits);
     let pool = pool_for(&saved, connector, limits.uploads + limits.downloads);
     let pooled: Arc<dyn Connector> = Arc::new(crate::pool::Pooled(Arc::clone(&pool)));
@@ -353,18 +399,17 @@ pub(super) fn run(
         (Some(pool), Arc::clone(&project.wake)),
     ));
     let _ = told.set(Arc::downgrade(&state));
-    // In a git repository, the project's data (the manifest, the encrypted secrets) must
-    // stay out of commits.
-    if !data_ignored(&project.root) {
-        state.tell(Notice::Message(workbench_model::Notification::warning(i18n::tr!(
-            "remote.not_ignored",
-            dir = kernel::brand::PROJECT_DIR
-        ))));
-    }
-    if let Ok(mut sessions) = SESSIONS.lock() {
-        sessions.retain(|(.., s)| s.strong_count() > 0);
-        sessions.push((project.id, project.root.clone(), Arc::downgrade(&state)));
-    }
+    state
+}
+
+/// The session's jobs (decide, compare, discard), done in order on its own thread and its
+/// own connection while it lives: its queue's sender (let go once the rest started), and
+/// whether the thread started.
+// Its own thread: the session's jobs, one after another, for the session's lifetime.
+#[allow(clippy::disallowed_methods)]
+fn start_jobs(
+    state: &Arc<State>,
+) -> (std::sync::mpsc::Sender<Job>, std::io::Result<std::thread::JoinHandle<()>>) {
     // a stream: the session's jobs (decide, compare, discard), done in order.
     let (tx, rx) = std::sync::mpsc::channel::<Job>();
     if let Ok(mut jobs) = state.jobs.lock() {
@@ -372,7 +417,7 @@ pub(super) fn run(
     }
     // Held weakly: the state goes with the project (its subscriptions, its views), its
     // senders with it — and the channel ending, the thread ends.
-    let weak = Arc::downgrade(&state);
+    let weak = Arc::downgrade(state);
     // own thread: does the session's jobs in order on its own connection, while it lives.
     let spawned = std::thread::Builder::new().name("remote-sync".into()).spawn(move || {
         let mut session = None;
@@ -396,20 +441,17 @@ pub(super) fn run(
             session = None;
         }
     });
-    if let Err(e) = crate::transfers::start(&state) {
-        tracing::error!(error = %e, "the remote transfers didn't start");
-        return Vec::new();
-    }
-    if let Err(e) = spawned {
-        tracing::error!(error = %e, "the remote session didn't start");
-        return Vec::new();
-    }
-    drop(tx);
+    (tx, spawned)
+}
+
+/// A save: to upload (saved again before it went: once) — or, uploads waiting for the user,
+/// listed (the list reads it again).
+fn follow_saves(project: &Place, state: &Arc<State>) -> Subscription {
     let root = project.root.clone();
-    let held = Arc::clone(&state);
+    let held = Arc::clone(state);
     // A save: to upload (saved again before it went: once) — or, uploads waiting for the
     // user, listed (the list reads it again).
-    let saved = project.events.subscribe(move |e: &document::events::FileSaved| {
+    project.events.subscribe(move |e: &document::events::FileSaved| {
         let Some(relative) = version_relative(&root, &e.path) else { return };
         if held.saved.connection.is_excluded(&relative)
             || relative.starts_with(kernel::brand::PROJECT_DIR)
@@ -421,10 +463,15 @@ pub(super) fn run(
         if held.auto_upload() {
             held.uploads.push(relative);
         }
-    });
+    })
+}
+
+/// Moves and deletions made here (when they follow): what the server got of them; uploads
+/// waiting for the user keep them in the outbox, sent when the user says.
+fn follow_moves(project: &Place, state: &Arc<State>) -> (Subscription, Subscription) {
     // Moves and deletions made here (when they follow): what the server got of them.
     let (root_moved, root_deleted) = (project.root.clone(), project.root.clone());
-    let (on_moved, on_deleted) = (Arc::clone(&state), Arc::clone(&state));
+    let (on_moved, on_deleted) = (Arc::clone(state), Arc::clone(state));
     // Uploads waiting for the user: kept in the outbox, sent when the user says (whatever
     // the moves' option: nothing goes by itself).
     let moved = project.events.subscribe(move |e: &workspace::events::FileRenamed| {
@@ -473,25 +520,7 @@ pub(super) fn run(
             state.tell(Notice::ConfirmRemove(there));
         }
     });
-    // Many entries changing at once (a paste): the uploads wait for its end, then go as one.
-    let (started, ended) = (state.uploads.clone(), state.uploads.clone());
-    crate::outgoing::refresh(&state);
-    vec![
-        saved,
-        moved,
-        deleted,
-        recount::<remote::events::TransfersChanged>(&state, &project.events),
-        recount::<document::events::FileSaved>(&state, &project.events),
-        recount::<workspace::events::FilesWritten>(&state, &project.events),
-        recount::<workspace::events::EntriesChanged>(&state, &project.events),
-        recount::<workspace::events::EntriesDeleted>(&state, &project.events),
-        recount::<workspace::events::FileRenamed>(&state, &project.events),
-        recount::<workspace::events::BulkChangeEnded>(&state, &project.events),
-        project
-            .events
-            .subscribe(move |e: &workspace::events::BulkChangeStarted| started.hold(e.id)),
-        project.events.subscribe(move |e: &workspace::events::BulkChangeEnded| ended.release(e.id)),
-    ]
+    (moved, deleted)
 }
 
 /// What's to upload read again when `E` happens (what runs and waits, a save, the disk).

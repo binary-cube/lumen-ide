@@ -2,10 +2,41 @@
 
 use super::*;
 use ui_components::ds::Pen;
+use ui_components::ds::space;
+use ui_components::ds::type_scale;
+
+/// The content's widest (points): wider tabs keep it in their middle.
+const CONTENT_MOST: f32 = 980.0;
+/// The room kept beside the content in a narrow tab, both sides together (points).
+const SIDES: f32 = 48.0;
+/// The content's top, from the view's (points).
+const TOP: f32 = 28.0;
+/// The title's row and the room under it (points).
+const TITLE_ROW: f32 = 46.0;
+/// The line saying what was measured (points); with the room under it: [`LINE_ROW`].
+const LINE_H: f32 = 20.0;
+const LINE_ROW: f32 = 34.0;
+/// The path's crumbs: the room around a folder's name, a chevron's room between two, the gap
+/// after a name, how far above the row they start, their height (points).
+const CRUMB_PAD: f32 = 4.0;
+const CRUMB_CHEVRON: f32 = 18.0;
+const CRUMB_GAP: f32 = 6.0;
+const CRUMB_LIFT: f32 = 2.0;
+const CRUMB_H: f32 = 24.0;
+/// A chevron between two crumbs (points).
+const CHEVRON: f32 = 12.0;
+/// The path's row and the room under it (points).
+const TRAIL_ROW: f32 = 40.0;
+/// In the ring's middle: the size's baseline and the files' below its center (points).
+const SIZE_BELOW_MID: f32 = 2.0;
+const FILES_BELOW_MID: f32 = 22.0;
+/// Between the ring and the list (points).
+const RING_GAP: f32 = 32.0;
 
 impl SizesView {
-    /// Draws the view (its [`Viewer::paint`]).
-    pub(super) fn paint_view(&mut self, ctx: ViewerPaint<'_>) {
+    /// Draws the view (its [`Viewer::paint`]): the title and what was measured, the path
+    /// gone down, the ring of the folder's entries, the list of them.
+    pub(super) fn paint_view(&mut self, mut ctx: ViewerPaint<'_>) {
         if ctx.waker.is_some() {
             self.sizes.set_waker(&ctx.waker);
         }
@@ -13,17 +44,31 @@ impl SizesView {
         self.hits.clear();
         self.ring_at = Rect::default();
         let ds = Ctx::new(ctx.palette, ctx.scale);
-        let p = ctx.palette;
         let px = |v: f32| ds.px(v);
         let b = ctx.bounds;
         let layer = ctx.scene.push_layer(Some(b));
-        layer.quad(Quad::filled(b, p.editor_background).rounded(px(radius::CARD)));
-        let width = px(980.0).min(b.size.width - px(48.0));
-        let x0 = (b.min_x() + (b.size.width - width) / 2.0).round();
-        let mut y = b.min_y() + px(28.0);
+        layer.quad(Quad::filled(b, ctx.palette.editor_background).rounded(px(radius::CARD)));
+        let width = px(CONTENT_MOST).min(b.size.width - px(SIDES));
+        let page = Page { x0: (b.min_x() + (b.size.width - width) / 2.0).round(), width };
+        let Some(y) = self.paint_head(ctx.lend(), page) else { return };
+        let y = self.paint_trail(ctx.lend(), (page, y));
+        let Some(node) = self.node().cloned() else { return };
+        let ring = self.paint_ring(ctx.lend(), (page, y, &node));
+        self.paint_entries(ctx, (page, ring, &node));
+    }
 
+    /// The title with Refresh on its right, and what was measured (or how far the measure
+    /// has come). Where the path starts; `None`: nothing measured to show.
+    fn paint_head(&mut self, ctx: ViewerPaint<'_>, page: Page) -> Option<f32> {
+        let ds = Ctx::new(ctx.palette, ctx.scale);
+        let p = ctx.palette;
+        let px = |v: f32| ds.px(v);
+        let b = ctx.bounds;
+        let Page { x0, width } = page;
+        let layer = ctx.scene.push_layer(Some(b));
+        let mut y = b.min_y() + px(TOP);
         // The title, and Refresh on its right.
-        let title_font = ds.ui_font(4.0).with_weight(Font::SEMIBOLD);
+        let title_font = ds.ui_font(type_scale::DISPLAY_SM).with_weight(Font::SEMIBOLD);
         let title = ctx.text.shape_line(&t("sizes.title"), &title_font);
         draw_text(layer, (&title, (x0, y + title_font.size), p.text));
         let label = t("sizes.refresh");
@@ -39,11 +84,47 @@ impl SizesView {
         if !measuring {
             self.hits.push((button, Hit::Refresh));
         }
-        y += px(46.0);
+        y += px(TITLE_ROW);
 
         // What it holds, when it was measured; or how far the measure has come.
-        let small = ds.ui_font(-1.0);
-        let line = if let Some(progress) = self.sizes.model().progress.get() {
+        let small = ds.ui_font(type_scale::SECONDARY);
+        let line = self.measured_line();
+        // Cut to the content's width (a narrow tab).
+        let line = ds::ellipsize(ctx.text, (&line, &small), width);
+        if measuring {
+            ds::loader(
+                &mut Pen { layer, text: ctx.text, icons: ctx.icons, ds: &ds },
+                (x0, y + px(LINE_H / 2.0)),
+                &ds::Loader::with_text(&line),
+            );
+        } else {
+            let shaped = ctx.text.shape_line(&line, &small);
+            draw_text(
+                layer,
+                (&shaped, (x0, ds::optical_baseline(y, px(LINE_H), &small)), p.text_muted),
+            );
+        }
+        y += px(LINE_ROW);
+
+        if self.report().is_none() {
+            let area = Rect::new((x0, y), (width, (b.max_y() - y - px(space::LG)).max(0.0)));
+            if *self.sizes.model().failed.get() {
+                ds::empty_state(
+                    &mut Pen { layer, text: ctx.text, icons: ctx.icons, ds: &ds },
+                    area,
+                    (&t("sizes.failed"), None),
+                );
+            }
+            return None;
+        }
+
+        Some(y)
+    }
+
+    /// What was measured (its size, its files, when; partial, unreadable), or how far the
+    /// measure has come; empty when nothing was.
+    fn measured_line(&self) -> String {
+        if let Some(progress) = self.sizes.model().progress.get() {
             tr!(
                 "sizes.measuring",
                 files = progress.files.load(Ordering::Relaxed),
@@ -66,43 +147,21 @@ impl SizesView {
             line
         } else {
             String::new()
-        };
-        // Cut to the content's width (a narrow tab).
-        let line = ds::ellipsize(ctx.text, (&line, &small), width);
-        if measuring {
-            ds::loader(
-                &mut Pen { layer, text: ctx.text, icons: ctx.icons, ds: &ds },
-                (x0, y + px(10.0)),
-                &ds::Loader::with_text(&line),
-            );
-        } else {
-            let shaped = ctx.text.shape_line(&line, &small);
-            draw_text(
-                layer,
-                (&shaped, (x0, ds::optical_baseline(y, px(20.0), &small)), p.text_muted),
-            );
         }
-        y += px(34.0);
+    }
 
-        if self.report().is_none() {
-            let area = Rect::new((x0, y), (width, (b.max_y() - y - px(16.0)).max(0.0)));
-            if *self.sizes.model().failed.get() {
-                ds::empty_state(
-                    &mut Pen { layer, text: ctx.text, icons: ctx.icons, ds: &ds },
-                    area,
-                    (&t("sizes.failed"), None),
-                );
-            }
-            return;
-        }
-
-        // The path gone down: each folder on it goes back there. Wider than the content's
-        // room, it scrolls sideways (the shared row: no bar, its edges faded), its last
-        // folder shown first.
+    /// The path gone down: each folder on it goes back there. Wider than the content's room,
+    /// it scrolls sideways (the shared row: no bar, its edges faded), its last folder shown
+    /// first. Where the ring starts.
+    fn paint_trail(&mut self, ctx: ViewerPaint<'_>, (page, y): (Page, f32)) -> f32 {
+        let ds = Ctx::new(ctx.palette, ctx.scale);
+        let p = ctx.palette;
+        let px = |v: f32| ds.px(v);
+        let Page { x0, width } = page;
         let names = self.crumb_names();
-        let crumb_font = ds.ui_font(-0.5);
+        let crumb_font = ds.ui_font(type_scale::FIELD);
         let shaped: Vec<_> = names.iter().map(|n| ctx.text.shape_line(n, &crumb_font)).collect();
-        let (pad, chevron, gap) = (px(4.0), px(18.0), px(6.0));
+        let (pad, chevron, gap) = (px(CRUMB_PAD), px(CRUMB_CHEVRON), px(CRUMB_GAP));
         let content = shaped.iter().map(|s| s.width + gap).sum::<f32>()
             + chevron * names.len().saturating_sub(1) as f32
             + 2.0 * pad
@@ -113,16 +172,17 @@ impl SizesView {
             self.path_for = Some(path_for);
             self.path.to_end();
         }
-        let room = Rect::new((x0 - pad, y - px(2.0)), (width + pad, px(24.0)));
+        let room = Rect::new((x0 - pad, y - px(CRUMB_LIFT)), (width + pad, px(CRUMB_H)));
         let mut cx = self.path.lay(room, content) + pad;
         let layer = ctx.scene.push_layer(Some(room));
         for (depth, (name, shaped)) in names.iter().zip(&shaped).enumerate() {
             if depth > 0 {
-                let at = Rect::new((cx, y + px(4.0)), (px(12.0), px(12.0)));
+                let at = Rect::new((cx, y + px(space::XS)), (px(CHEVRON), px(CHEVRON)));
                 ui_components::tree::chevron((layer, ctx.icons), at, (false, p.text_muted));
                 cx += chevron;
             }
-            let r = Rect::new((cx - pad, y - px(2.0)), (shaped.width + 2.0 * pad, px(24.0)));
+            let r =
+                Rect::new((cx - pad, y - px(CRUMB_LIFT)), (shaped.width + 2.0 * pad, px(CRUMB_H)));
             if depth + 1 < names.len() {
                 // A folder gone through: a link back to it.
                 let spec = ButtonSpec::new(ButtonKind::Ghost)
@@ -138,7 +198,7 @@ impl SizesView {
                     layer,
                     (
                         shaped,
-                        (cx, ds::optical_baseline(y - px(2.0), px(24.0), &crumb_font)),
+                        (cx, ds::optical_baseline(y - px(CRUMB_LIFT), px(CRUMB_H), &crumb_font)),
                         p.text,
                     ),
                 );
@@ -146,12 +206,19 @@ impl SizesView {
             cx += shaped.width + gap;
         }
         self.path.hints(ctx.scene, (ctx.icons, &ds), p.editor_background);
+        y + px(TRAIL_ROW)
+    }
+
+    /// The ring (the shared chart), its center saying the folder's size. Its room.
+    fn paint_ring(&mut self, ctx: ViewerPaint<'_>, (page, y, node): (Page, f32, &Node)) -> Rect {
+        let ds = Ctx::new(ctx.palette, ctx.scale);
+        let p = ctx.palette;
+        let px = |v: f32| ds.px(v);
+        let b = ctx.bounds;
+        let Page { x0, width } = page;
         let layer = ctx.scene.push_layer(Some(b));
-        y += px(40.0);
-
-        let Some(node) = self.node().cloned() else { return };
+        let small = ds.ui_font(type_scale::SECONDARY);
         let look = ring_look(&ds, p.editor_background);
-
         // The ring (the shared chart), its center saying the folder's size.
         let ring_size = px(RING).min(width * 0.4);
         let ring = Rect::new((x0, y), (ring_size, ring_size));
@@ -175,14 +242,17 @@ impl SizesView {
             &look,
             ring,
         );
-        let big = ds.ui_font(3.0).with_weight(Font::SEMIBOLD);
+        let big = ds.ui_font(type_scale::HEADING_XL).with_weight(Font::SEMIBOLD);
         let size_line = ctx.text.shape_line(&i18n::bytes(node.size), &big);
         let mid = ring.min_y() + ring.size.height / 2.0;
         draw_text(
             layer,
             (
                 &size_line,
-                (ring.min_x() + (ring.size.width - size_line.width) / 2.0, mid + px(2.0)),
+                (
+                    ring.min_x() + (ring.size.width - size_line.width) / 2.0,
+                    mid + px(SIZE_BELOW_MID),
+                ),
                 p.text,
             ),
         );
@@ -191,15 +261,27 @@ impl SizesView {
             layer,
             (
                 &files,
-                (ring.min_x() + (ring.size.width - files.width) / 2.0, mid + px(22.0)),
+                (ring.min_x() + (ring.size.width - files.width) / 2.0, mid + px(FILES_BELOW_MID)),
                 p.text_muted,
             ),
         );
 
+        ring
+    }
+
+    /// The list: every entry, biggest first (the shared list), right of the ring.
+    fn paint_entries(&mut self, ctx: ViewerPaint<'_>, (page, ring, node): (Page, Rect, &Node)) {
+        let ds = Ctx::new(ctx.palette, ctx.scale);
+        let p = ctx.palette;
+        let px = |v: f32| ds.px(v);
+        let b = ctx.bounds;
+        let Page { x0, width } = page;
+        let layer = ctx.scene.push_layer(Some(b));
+        let y = ring.min_y();
         // The list: every entry, biggest first (the shared list).
-        let lx = ring.max_x() + px(32.0);
+        let lx = ring.max_x() + px(RING_GAP);
         let lw = (x0 + width - lx).max(0.0);
-        self.list_at = Rect::new((lx, y), (lw, (b.max_y() - y - px(16.0)).max(0.0)));
+        self.list_at = Rect::new((lx, y), (lw, (b.max_y() - y - px(space::LG)).max(0.0)));
         if node.children.is_empty() {
             ds::empty_state(
                 &mut Pen { layer, text: ctx.text, icons: ctx.icons, ds: &ds },
@@ -224,4 +306,11 @@ impl SizesView {
         };
         self.list.0.paint(&mut pen, (self.list_at, &source));
     }
+}
+
+/// The content's column: its left and its width.
+#[derive(Debug, Clone, Copy)]
+struct Page {
+    x0: f32,
+    width: f32,
 }

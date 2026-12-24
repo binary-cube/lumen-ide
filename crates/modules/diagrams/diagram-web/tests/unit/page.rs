@@ -2,9 +2,18 @@ use super::*;
 
 #[test]
 fn the_entry_says_the_language_and_the_look() {
-    assert_eq!(entry("ro", ("kennedy", "1")), "host.html?lang=ro&ui=kennedy&dark=1");
-    assert_eq!(entry("en-US", ("kennedy", "0")), "host.html?lang=en&ui=kennedy&dark=0");
-    assert_eq!(entry("de", ("kennedy", "0")), "host.html?lang=en&ui=kennedy&dark=0");
+    assert_eq!(
+        entry("ro", Look { ui: "kennedy", dark: "1" }),
+        "host.html?lang=ro&ui=kennedy&dark=1"
+    );
+    assert_eq!(
+        entry("en-US", Look { ui: "kennedy", dark: "0" }),
+        "host.html?lang=en&ui=kennedy&dark=0"
+    );
+    assert_eq!(
+        entry("de", Look { ui: "kennedy", dark: "0" }),
+        "host.html?lang=en&ui=kennedy&dark=0"
+    );
 }
 
 #[test]

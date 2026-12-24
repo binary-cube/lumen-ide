@@ -2,6 +2,8 @@
 //! groups) and what a drag shows.
 
 use super::*;
+use crate::ds::space;
+use ui_components::ds::type_scale;
 
 /// How far the rows reach left of the filter's edge, so their text lines up with the field's
 /// (logical pixels).
@@ -79,13 +81,13 @@ impl ProjectsPicker {
         let card = Rect::new(
             (
                 (area.min_x() + (area.size.width - w) / 2.0).round(),
-                (area.min_y() + (area.size.height - h) / 2.0 - px(12.0)).round(),
+                (area.min_y() + (area.size.height - h) / 2.0 - px(space::MD)).round(),
             ),
             (w, h),
         );
         let layer = scene.push_layer(Some(area));
         // The title, above the list.
-        let title_font = ctx.ui_font(6.0).with_weight(Font::SEMIBOLD);
+        let title_font = ctx.ui_font(type_scale::DISPLAY_LG).with_weight(Font::SEMIBOLD);
         let (title, subtitle) = match content {
             HomeContent::Projects => (i18n::t("home.welcome"), i18n::t("home.subtitle")),
             HomeContent::Project { name, .. } => {
@@ -95,15 +97,15 @@ impl ProjectsPicker {
         let shaped = text.shape_line(&title, &title_font);
         draw_text(
             layer,
-            (&shaped, (card.min_x() + px(4.0), card.min_y() + title_font.size), palette.text),
+            (&shaped, (card.min_x() + px(space::XS), card.min_y() + title_font.size), palette.text),
         );
-        let sub = ctx.ui_font(-0.5);
+        let sub = ctx.ui_font(type_scale::FIELD);
         let shaped = text.shape_line(&subtitle, &sub);
         draw_text(
             layer,
             (
                 &shaped,
-                (card.min_x() + px(4.0), card.min_y() + title_font.size + px(24.0)),
+                (card.min_x() + px(space::XS), card.min_y() + title_font.size + px(space::XL)),
                 palette.text_muted,
             ),
         );
@@ -128,7 +130,7 @@ impl ProjectsPicker {
         }
         hints.push((&["esc"], &close));
         let row = Rect::new(
-            (card.min_x() + px(4.0), card.max_y() - footer_h + px(6.0)),
+            (card.min_x() + px(space::XS), card.max_y() - footer_h + px(6.0)),
             (card.size.width, footer_h - px(6.0)),
         );
         ui_kit::paint_key_hints((layer, text), (&hints, row, &palette.key_hints(scale)));
@@ -152,7 +154,7 @@ impl ProjectsPicker {
         self.keep_choice();
         if self.items.is_empty() {
             let layer = scene.push_layer(Some(self.list));
-            let small = ctx.ui_font(-1.5);
+            let small = ctx.ui_font(type_scale::LABEL);
             let shaped = text.shape_line(&i18n::t("home.nothing"), &small);
             let at = (self.list.min_x() + px(NOTHING_AT.0), self.list.min_y() + px(NOTHING_AT.1));
             draw_text(layer, (&shaped, at, ctx.fade(p.text_muted)));

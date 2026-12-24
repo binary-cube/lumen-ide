@@ -167,28 +167,7 @@ impl QualitySettings {
         if current == NONE {
             // A tool the project has (its `node_modules`' ESLint, Prettier…): offered, run
             // only once the user says so.
-            let key = format!("{}\0{language}\0{kind:?}", runs.root().display());
-            let looking = Arc::clone(runs);
-            let found = FOUND.get(key, wake, move || {
-                tools_for(looking.tools(), kind, language)
-                    .find_map(|t| in_project(looking.root(), t.as_ref()))
-            });
-            if let Some(found) = found.flatten() {
-                let tool = match &found.version {
-                    Some(v) => format!("{} {v}", found.name),
-                    None => found.name.to_owned(),
-                };
-                let path = found.place.as_str();
-                let text = if path.starts_with("node_modules/") {
-                    tr!("settings.quality_found_node", tool = tool.as_str(), path = path)
-                } else {
-                    tr!("settings.quality_found", tool = tool.as_str(), path = path)
-                };
-                rows.push(SettingsRow::Status {
-                    text,
-                    button: Some((use_action(kind), t("settings.quality_use"))),
-                });
-            }
+            rows.extend(found_row(runs, (language, kind), wake));
             return rows;
         }
         if current == BINARY || current == COMMAND {
@@ -228,21 +207,7 @@ impl QualitySettings {
         }
         // What the project's settings choose runs once the user allowed it (they may have
         // come with the project).
-        let chosen = chosen(project, language, kind);
-        let row = if runs.allows(&chosen) {
-            let key = format!("{}\0{language}\0{kind:?}\0{saved:?}", runs.root().display());
-            let looking = Arc::clone(runs);
-            let text = STATUS
-                .get(key, wake, move || status(&looking, &saved, (kind, language)))
-                .unwrap_or_else(|| t("settings.quality_looking"));
-            SettingsRow::Status { text, button: None }
-        } else {
-            SettingsRow::Status {
-                text: tr!("settings.quality_not_allowed", what = runs.shown(&chosen)),
-                button: Some((allow_action(kind), t("settings.quality_allow"))),
-            }
-        };
-        rows.push(row);
+        rows.push(status_row((runs, project), (language, kind), (saved, wake)));
         rows.push(SettingsRow::Toggle {
             key: k.on_save,
             label: t(on_save),
@@ -281,7 +246,7 @@ pub(crate) fn in_project(root: &Path, tool: &dyn QualityTool) -> Option<Found> {
         .iter()
         .chain(tool.candidates())
         .filter(|c| c.contains('/'))
-        .find(|c| root.join(c).is_file())?;
+        .find(|c| crate::runner::outside().is_file(&root.join(c)))?;
     // A package's folder (`node_modules/<name>`) and its version.
     let parts: Vec<&str> = place.split('/').collect();
     let package = match parts.as_slice() {
@@ -290,7 +255,7 @@ pub(crate) fn in_project(root: &Path, tool: &dyn QualityTool) -> Option<Found> {
         _ => None,
     };
     let version = package.as_ref().and_then(|p| {
-        let text = quality_infra::read_text(&root.join(p).join("package.json"))?;
+        let text = crate::runner::outside().read_text(&root.join(p).join("package.json"))?;
         let at = text.find("\"version\"")?;
         let rest = text[at + 9..].trim_start().strip_prefix(':')?.trim_start().strip_prefix('"')?;
         Some(rest[..rest.find('"')?].to_owned())
@@ -329,6 +294,56 @@ fn allow_action(kind: Kind) -> &'static str {
     }
 }
 
+/// A `kind` tool the project has for `language` (its `node_modules`' ESLint, Prettier…),
+/// looked for on a worker: offered, run only once the user says so.
+fn found_row(
+    runs: &Arc<ProjectRuns>,
+    (language, kind): (&'static str, Kind),
+    wake: Option<&Arc<dyn Fn() + Send + Sync>>,
+) -> Option<SettingsRow> {
+    let key = format!("{}\0{language}\0{kind:?}", runs.root().display());
+    let looking = Arc::clone(runs);
+    let found = FOUND.get(key, wake, move || {
+        tools_for(looking.tools(), kind, language)
+            .find_map(|t| in_project(looking.root(), t.as_ref()))
+    });
+    let found = found.flatten()?;
+    let tool = match &found.version {
+        Some(v) => format!("{} {v}", found.name),
+        None => found.name.to_owned(),
+    };
+    let path = found.place.as_str();
+    let text = if path.starts_with("node_modules/") {
+        tr!("settings.quality_found_node", tool = tool.as_str(), path = path)
+    } else {
+        tr!("settings.quality_found", tool = tool.as_str(), path = path)
+    };
+    Some(SettingsRow::Status { text, button: Some((use_action(kind), t("settings.quality_use"))) })
+}
+
+/// What the project's settings choose, and how it stands: it runs once the user allowed it
+/// (they may have come with the project), its state looked at on a worker.
+fn status_row(
+    (runs, project): (&Arc<ProjectRuns>, &SettingsService),
+    (language, kind): (&'static str, Kind),
+    (saved, wake): (Saved, Option<&Arc<dyn Fn() + Send + Sync>>),
+) -> SettingsRow {
+    let chosen = chosen(project, language, kind);
+    if runs.allows(&chosen) {
+        let key = format!("{}\0{language}\0{kind:?}\0{saved:?}", runs.root().display());
+        let looking = Arc::clone(runs);
+        let text = STATUS
+            .get(key, wake, move || status(&looking, &saved, (kind, language)))
+            .unwrap_or_else(|| t("settings.quality_looking"));
+        SettingsRow::Status { text, button: None }
+    } else {
+        SettingsRow::Status {
+            text: tr!("settings.quality_not_allowed", what = runs.shown(&chosen)),
+            button: Some((allow_action(kind), t("settings.quality_allow"))),
+        }
+    }
+}
+
 /// What a run would start, or why nothing can.
 fn status(runs: &ProjectRuns, saved: &Saved, (kind, language): (Kind, &str)) -> String {
     if saved.what == "command" {
@@ -340,7 +355,7 @@ fn status(runs: &ProjectRuns, saved: &Saved, (kind, language): (Kind, &str)) -> 
     }
     match runs.preview(kind, language) {
         Ok(invocation) => match &invocation.program {
-            Program::Exec(path) if !path.is_file() => {
+            Program::Exec(path) if !crate::runner::outside().is_file(path) => {
                 tr!("settings.quality_missing", path = shown(runs.root(), path))
             }
             _ => tr!("settings.quality_runs_file", line = command_line(runs.root(), &invocation)),

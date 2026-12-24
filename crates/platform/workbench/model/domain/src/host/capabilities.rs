@@ -259,25 +259,25 @@ pub trait RefactoringHost {
     /// What a rename at the cursor would rename, with the project's sources and the
     /// language's resolver (usable on a background thread). `Err`: why nothing can be
     /// renamed there (a message for the user).
-    fn rename_at_cursor(&mut self) -> Result<refactor::application::RenameContext, String> {
+    fn rename_at_cursor(&mut self) -> Result<refactor_model::application::RenameContext, String> {
         Err(String::new())
     }
     /// What Find Usages at the cursor looks for: the symbol a rename there would rename, but
     /// its places found as Find Usages finds them (a language server's references, where
     /// one answers them, beside the built-in engine's). By default the rename's.
-    fn usages_at_cursor(&mut self) -> Result<refactor::application::RenameContext, String> {
+    fn usages_at_cursor(&mut self) -> Result<refactor_model::application::RenameContext, String> {
         self.rename_at_cursor()
     }
     /// What a Change Signature at the cursor changes (a function, a method, a class's
     /// constructor), with the ports to find its calls. `Err`: why not, for the user.
     fn change_signature_at_cursor(
         &mut self,
-    ) -> Result<refactor::signature::SignatureContext, String> {
+    ) -> Result<refactor_model::signature::SignatureContext, String> {
         Err(String::new())
     }
     /// What moving the menu's target (else the active file) changes: the file / folder and,
     /// following it, its classes' namespaces (PSR-4). `Err`: why not, for the user.
-    fn move_context(&mut self) -> Result<refactor::moving::MoveContext, String> {
+    fn move_context(&mut self) -> Result<refactor_model::moving::MoveContext, String> {
         Err(String::new())
     }
     /// What moving `from` into folder `into` changes (the tree's drop). `Err`: why not.
@@ -285,19 +285,22 @@ pub trait RefactoringHost {
         &mut self,
         from: &Path,
         into: &Path,
-    ) -> Result<refactor::moving::MoveContext, String> {
+    ) -> Result<refactor_model::moving::MoveContext, String> {
         let _ = (from, into);
         Err(String::new())
     }
     /// What renaming the type declared in file `path` and named after it renames (its
     /// language keeps one type per file, PSR-4): `None` if the file holds no such type.
-    fn rename_type_of_file(&mut self, path: &Path) -> Option<refactor::application::RenameContext> {
+    fn rename_type_of_file(
+        &mut self,
+        path: &Path,
+    ) -> Option<refactor_model::application::RenameContext> {
         let _ = path;
         None
     }
     /// Applies a refactoring's chosen changes: open files are edited (unsaved, one undo step
     /// each), closed ones written; files are renamed. Returns how many places changed.
-    fn apply_refactoring(&mut self, plan: &refactor::Plan) -> Result<usize, String> {
+    fn apply_refactoring(&mut self, plan: &refactor_model::Plan) -> Result<usize, String> {
         let _ = plan;
         Err(String::new())
     }

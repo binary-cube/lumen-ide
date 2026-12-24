@@ -195,67 +195,15 @@ pub(super) fn c4(lines: &[Line<'_>], meta: &mut Meta) -> Result<BoxGraph, Error>
                 if args.len() < 2 {
                     return Err(Error::unexpected(line));
                 }
-                let a = g.node(&mut ids, &args[0], None);
-                let b = g.node(&mut ids, &args[1], None);
-                let back = c == "Rel_Back";
-                let (from, to) = if back { (b, a) } else { (a, b) };
-                g.edges.push(BoxEdge {
-                    from,
-                    to,
-                    label: args.get(2).cloned().filter(|l| !l.is_empty()),
-                    detail: args
-                        .get(3)
-                        .cloned()
-                        .filter(|l| !l.is_empty())
-                        .map(|d| format!("[{d}]")),
-                    head: true,
-                    tail: c == "BiRel",
-                    dashed: true,
-                });
+                c4_relation(&mut g, &mut ids, (c, &args));
             }
             c if c.starts_with("Update")
                 || c.starts_with("Lay_")
                 || c == "AddElementTag"
                 || c == "AddRelTag" => {}
-            c if [
-                "Person",
-                "Person_Ext",
-                "System",
-                "System_Ext",
-                "SystemDb",
-                "SystemDb_Ext",
-                "SystemQueue",
-                "SystemQueue_Ext",
-                "Container",
-                "Container_Ext",
-                "ContainerDb",
-                "ContainerDb_Ext",
-                "ContainerQueue",
-                "ContainerQueue_Ext",
-                "Component",
-                "Component_Ext",
-                "ComponentDb",
-                "ComponentDb_Ext",
-                "ComponentQueue",
-                "ComponentQueue_Ext",
-            ]
-            .contains(&c) =>
-            {
+            c if C4_ELEMENTS.contains(&c) => {
                 let id = args.first().cloned().ok_or_else(|| Error::unexpected(line))?;
-                let n = g.node(&mut ids, &id, group);
-                let node = &mut g.nodes[n];
-                node.kind = c.to_owned();
-                node.group = group;
-                node.title = args.get(1).cloned().unwrap_or(id);
-                // Containers and components: a technology, then a description.
-                let has_tech = c.starts_with("Container") || c.starts_with("Component");
-                if has_tech && let Some(tech) = args.get(2).filter(|s| !s.is_empty()) {
-                    node.lines.push(format!("[{tech}]"));
-                }
-                let descr = if has_tech { args.get(3) } else { args.get(2) };
-                if let Some(d) = descr.filter(|s| !s.is_empty()) {
-                    node.lines.push(d.clone());
-                }
+                c4_element((&mut g, &mut ids), (c, id, &args), group);
             }
             _ => return Err(Error::unexpected(line)),
         }
@@ -264,6 +212,72 @@ pub(super) fn c4(lines: &[Line<'_>], meta: &mut Meta) -> Result<BoxGraph, Error>
         return Err(Error::new(number, ErrorKind::Unclosed("}")));
     }
     Ok(g)
+}
+
+/// C4's elements: people, systems, containers, components, each also external, a database or
+/// a queue.
+const C4_ELEMENTS: [&str; 20] = [
+    "Person",
+    "Person_Ext",
+    "System",
+    "System_Ext",
+    "SystemDb",
+    "SystemDb_Ext",
+    "SystemQueue",
+    "SystemQueue_Ext",
+    "Container",
+    "Container_Ext",
+    "ContainerDb",
+    "ContainerDb_Ext",
+    "ContainerQueue",
+    "ContainerQueue_Ext",
+    "Component",
+    "Component_Ext",
+    "ComponentDb",
+    "ComponentDb_Ext",
+    "ComponentQueue",
+    "ComponentQueue_Ext",
+];
+
+/// A C4 relation (`Rel`, `BiRel`, `Rel_Back` the other way): its label and its technology
+/// in brackets, dashed, an arrow at its end (both for `BiRel`).
+fn c4_relation(g: &mut BoxGraph, ids: &mut HashMap<String, usize>, (c, args): (&str, &[String])) {
+    let a = g.node(ids, &args[0], None);
+    let b = g.node(ids, &args[1], None);
+    let back = c == "Rel_Back";
+    let (from, to) = if back { (b, a) } else { (a, b) };
+    g.edges.push(BoxEdge {
+        from,
+        to,
+        label: args.get(2).cloned().filter(|l| !l.is_empty()),
+        detail: args.get(3).cloned().filter(|l| !l.is_empty()).map(|d| format!("[{d}]")),
+        head: true,
+        tail: c == "BiRel",
+        dashed: true,
+    });
+}
+
+/// A C4 element (`id`: its first argument) in its `group`: its kind, its title, its
+/// technology (containers and components) in brackets, then its description.
+fn c4_element(
+    (g, ids): (&mut BoxGraph, &mut HashMap<String, usize>),
+    (c, id, args): (&str, String, &[String]),
+    group: Option<usize>,
+) {
+    let n = g.node(ids, &id, group);
+    let node = &mut g.nodes[n];
+    node.kind = c.to_owned();
+    node.group = group;
+    node.title = args.get(1).cloned().unwrap_or(id);
+    // Containers and components: a technology, then a description.
+    let has_tech = c.starts_with("Container") || c.starts_with("Component");
+    if has_tech && let Some(tech) = args.get(2).filter(|s| !s.is_empty()) {
+        node.lines.push(format!("[{tech}]"));
+    }
+    let descr = if has_tech { args.get(3) } else { args.get(2) };
+    if let Some(d) = descr.filter(|s| !s.is_empty()) {
+        node.lines.push(d.clone());
+    }
 }
 
 /// `architecture-beta`.

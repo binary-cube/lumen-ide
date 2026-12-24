@@ -124,45 +124,12 @@ impl<S: GridSource> DataGrid<S> {
             return self.press_record(p);
         }
         if self.in_gutter(p) {
-            let Some(cell) = self.row_place(p.y).map(|row| CellPos::new(row, 0)) else {
-                return false;
-            };
-            let ncols = self.layout.visible().len();
-            if mods.shift
-                && let Some(cursor) = self.selection.cursor()
-            {
-                let (a, b) = (cursor.row.min(cell.row), cursor.row.max(cell.row));
-                self.selection.rows((a, b), ncols, false);
-            } else {
-                self.selection.rows((cell.row, cell.row), ncols, mods.primary);
-            }
-            self.drag = Some(Drag::Rows);
-            self.aggregates = None;
-            return true;
+            return self.press_gutter(p, mods);
         }
         if !self.in_body(p) {
             return false;
         }
-        let Some(cell) = self.cell_at(p, false) else {
-            self.selection.clear();
-            self.aggregates = None;
-            return true;
-        };
-        if mods.shift {
-            self.selection.extend(cell);
-        } else if mods.primary {
-            self.selection.toggle(cell);
-        } else {
-            self.selection.set(cell);
-        }
-        self.drag = Some(Drag::Select);
-        self.aggregates = None;
-        // A double click edits it.
-        if clicks == 2 && !mods.shift && !mods.primary {
-            self.drag = None;
-            self.start_edit(None);
-        }
-        true
+        self.press_cell(p, clicks, mods)
     }
 
     pub(super) fn press_hit(&mut self, hit: Hit, p: Point) -> bool {
@@ -199,42 +166,12 @@ impl<S: GridSource> DataGrid<S> {
                     self.open_find();
                 }
             }
-            Hit::Where | Hit::Order | Hit::Find => {
-                let field = match hit {
-                    Hit::Where => Field::Where,
-                    Hit::Order => Field::Order,
-                    _ => Field::Find,
-                };
-                if let Some(old) = self.field.filter(|f| *f != field && *f != Field::Find) {
-                    self.apply_field(old);
-                }
-                let (clicks, shift) = (self.press_clicks, self.press_shift);
-                let same = self.field == Some(field);
-                self.field = Some(field);
-                let input = self.input_mut(field);
-                // ⇧: the selection stretched; two clicks: a word; three: everything.
-                if shift && same {
-                    input.extend_to(p.x);
-                } else {
-                    input.press(p.x, clicks);
-                }
-                self.drag = Some(Drag::Field(field));
-            }
-            Hit::ClearWhere => {
-                self.where_input.set_text("");
-                self.apply_field(Field::Where);
-            }
-            Hit::ClearOrder => {
-                self.order_input.set_text("");
-                self.apply_field(Field::Order);
-            }
-            // The find's ×: emptied, its keys kept (the matches looked for again).
-            Hit::ClearFind => {
-                self.find.search.set_text("");
-                self.find.stale = true;
-                self.find.current = 0;
-                self.field = Some(Field::Find);
-            }
+            Hit::Where => self.press_field(Field::Where, p.x),
+            Hit::Order => self.press_field(Field::Order, p.x),
+            Hit::Find => self.press_field(Field::Find, p.x),
+            Hit::ClearWhere => self.clear_field(Field::Where),
+            Hit::ClearOrder => self.clear_field(Field::Order),
+            Hit::ClearFind => self.clear_field(Field::Find),
             Hit::FindPrev => self.find_step(false),
             Hit::FindNext => self.find_step(true),
             Hit::FindClose => self.close_find(),
@@ -264,6 +201,90 @@ impl<S: GridSource> DataGrid<S> {
             Hit::BigArea => {}
         }
         true
+    }
+
+    /// A press in the rows' gutter: the row chosen (⇧ from the cursor's, ⌘ added), a drag
+    /// over rows begun.
+    fn press_gutter(&mut self, p: Point, mods: PressMods) -> bool {
+        let Some(cell) = self.row_place(p.y).map(|row| CellPos::new(row, 0)) else {
+            return false;
+        };
+        let ncols = self.layout.visible().len();
+        if mods.shift
+            && let Some(cursor) = self.selection.cursor()
+        {
+            let (a, b) = (cursor.row.min(cell.row), cursor.row.max(cell.row));
+            self.selection.rows((a, b), ncols, false);
+        } else {
+            self.selection.rows((cell.row, cell.row), ncols, mods.primary);
+        }
+        self.drag = Some(Drag::Rows);
+        self.aggregates = None;
+        true
+    }
+
+    /// A press on a cell: chosen (⇧ extended, ⌘ toggled), a drag begun; a double click edits
+    /// it.
+    fn press_cell(&mut self, p: Point, clicks: u32, mods: PressMods) -> bool {
+        let Some(cell) = self.cell_at(p, false) else {
+            self.selection.clear();
+            self.aggregates = None;
+            return true;
+        };
+        if mods.shift {
+            self.selection.extend(cell);
+        } else if mods.primary {
+            self.selection.toggle(cell);
+        } else {
+            self.selection.set(cell);
+        }
+        self.drag = Some(Drag::Select);
+        self.aggregates = None;
+        // A double click edits it.
+        if clicks == 2 && !mods.shift && !mods.primary {
+            self.drag = None;
+            self.start_edit(None);
+        }
+        true
+    }
+
+    /// A press in a field of the bar (where, order, find): the one left applied, the caret
+    /// placed at `x` (⇧: the selection stretched; two clicks: a word; three: everything).
+    fn press_field(&mut self, field: Field, x: f32) {
+        if let Some(old) = self.field.filter(|f| *f != field && *f != Field::Find) {
+            self.apply_field(old);
+        }
+        let (clicks, shift) = (self.press_clicks, self.press_shift);
+        let same = self.field == Some(field);
+        self.field = Some(field);
+        let input = self.input_mut(field);
+        if shift && same {
+            input.extend_to(x);
+        } else {
+            input.press(x, clicks);
+        }
+        self.drag = Some(Drag::Field(field));
+    }
+
+    /// A field's ×: the where or the order emptied and applied; the find's emptied, its keys
+    /// kept (the matches looked for again).
+    fn clear_field(&mut self, field: Field) {
+        match field {
+            Field::Where => {
+                self.where_input.set_text("");
+                self.apply_field(Field::Where);
+            }
+            Field::Order => {
+                self.order_input.set_text("");
+                self.apply_field(Field::Order);
+            }
+            Field::Find => {
+                self.find.search.set_text("");
+                self.find.stale = true;
+                self.find.current = 0;
+                self.field = Some(Field::Find);
+            }
+        }
     }
 
     /// Moves the page (`step` given the paging and the total).

@@ -104,8 +104,8 @@ pub(in crate::workbench) fn worth(mut found: Vec<Range<usize>>) -> Vec<Range<usi
 
 /// Where a tab's whole search is sent (the workbench's channel and waker).
 pub(in crate::workbench) struct WordSink {
-    tx: std::sync::mpsc::Sender<FoundWords>,
-    waker: Option<Arc<dyn Fn() + Send + Sync>>,
+    /// The way back to the window (none without a window to wake: done at once).
+    back: Option<kernel::work::ReturnTo<FoundWords>>,
 }
 
 /// A whole search handed to the worker: its document, its key and what to search.
@@ -122,24 +122,21 @@ impl WordSink {
     /// Whether whole searches go to a worker (a window to wake); without one (tests,
     /// snapshots) they're done at once.
     pub fn on_worker(&self) -> bool {
-        self.waker.is_some()
+        self.back.is_some()
     }
 
     /// Searches the whole document on the worker, unless a newer search replaced this one
     /// before it started.
     pub fn start(&self, search: WordSearch) {
-        let Some(waker) = self.waker.clone() else { return };
+        let Some(back) = self.back.clone() else { return };
         let ticket = search.latest.fetch_add(1, Ordering::Relaxed) + 1;
-        let tx = self.tx.clone();
         kernel::work::run(THREAD, move || {
             if search.latest.load(Ordering::Relaxed) != ticket {
                 return;
             }
             let WordSearch { id, key, buffer, chars, .. } = search;
             let found = places(&buffer, (&key.1, chars), 0..buffer.len());
-            if tx.send((id, key, worth(found))).is_ok() {
-                waker();
-            }
+            back.send((id, key, worth(found)));
         });
     }
 }
@@ -182,13 +179,15 @@ impl Tab {
 
 impl Workbench {
     pub(in crate::workbench) fn word_sink(&self) -> WordSink {
-        WordSink { tx: self.words.0.clone(), waker: self.waker.as_ref().map(|w| Arc::clone(&w.0)) }
+        WordSink {
+            back: self.from_app.waker.as_ref().map(|w| self.inboxes.words.to(Arc::clone(&w.0))),
+        }
     }
 
     /// The whole searches answered: the occurrences of the tabs still showing that word.
     /// `true`: a redraw.
     pub fn poll_occurrences(&mut self) -> bool {
-        let done: Vec<FoundWords> = self.words.1.try_iter().collect();
+        let done: Vec<FoundWords> = self.inboxes.words.drain();
         let mut changed = false;
         for (id, key, found) in done {
             for tab in all_tabs_mut(&mut self.tabs, &mut self.editors.groups) {

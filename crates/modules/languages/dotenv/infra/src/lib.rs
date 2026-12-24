@@ -3,17 +3,16 @@
 //! folder's `.env` files read.
 
 use std::path::{Path, PathBuf};
-use std::time::SystemTime;
 
 use workspace::marks::PathMarks;
 
 /// `path`'s text (`None`: it can't be read).
-pub fn read_text(path: &Path) -> Option<String> {
+pub(crate) fn read_text(path: &Path) -> Option<String> {
     std::fs::read_to_string(path).ok()
 }
 
 /// The files in `folder` (not its folders) no bigger than `most` bytes, and their texts.
-pub fn files_in(folder: &Path, most: u64) -> Vec<(PathBuf, String)> {
+pub(crate) fn files_in(folder: &Path, most: u64) -> Vec<(PathBuf, String)> {
     std::fs::read_dir(folder)
         .into_iter()
         .flatten()
@@ -28,12 +27,11 @@ pub fn files_in(folder: &Path, most: u64) -> Vec<(PathBuf, String)> {
         .collect()
 }
 
-/// A file's stamp: its length and when it was changed.
-pub type Stamp = (u64, Option<SystemTime>);
+pub use lang_dotenv_domain::Stamp;
 
 /// The project's files under `root` (with their stamps): not in folders never listed, not the
 /// libraries', none too big to be code; at most the search's limit.
-pub fn project_files(root: &Path, marks: &PathMarks) -> Vec<(PathBuf, Stamp)> {
+pub(crate) fn project_files(root: &Path, marks: &PathMarks) -> Vec<(PathBuf, Stamp)> {
     let mut walk = Walk { root, marks, found: Vec::new() };
     walk.folder(root);
     walk.found
@@ -71,5 +69,27 @@ impl Walk<'_> {
                 self.found.push((path, (meta.len(), meta.modified().ok())));
             }
         }
+    }
+}
+
+/// The local system, as the module's domain asks it ([`lang_dotenv_domain::Outside`]).
+#[derive(Debug, Default, Clone, Copy)]
+pub struct Local;
+
+impl lang_dotenv_domain::Outside for Local {
+    fn read_text(&self, path: &Path) -> Option<String> {
+        read_text(path)
+    }
+
+    fn files_in(&self, folder: &Path, most: u64) -> Vec<(PathBuf, String)> {
+        files_in(folder, most)
+    }
+
+    fn project_files(&self, root: &Path, marks: &PathMarks) -> Vec<(PathBuf, Stamp)> {
+        project_files(root, marks)
+    }
+
+    fn exists(&self, path: &Path) -> bool {
+        path.exists()
     }
 }

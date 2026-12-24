@@ -301,7 +301,7 @@ impl Workbench {
     /// A press on the active tab's Split separator: dragged (or, double-clicked, half each
     /// again). `None`: not on it.
     pub(super) fn press_preview_split(&mut self, p: Point, clicks: u32) -> Option<MouseResult> {
-        let (area, scale) = (self.editor_area, self.scale);
+        let (area, scale) = (self.editor_frame.area, self.scale);
         let v = self.preview_split_mut()?;
         let width = v.bounds.size.width;
         if !v.split.begin_drag(p, width) {
@@ -319,7 +319,7 @@ impl Workbench {
 
     /// The mouse dragged: the active tab's Split separator follows. `None`: it isn't dragged.
     pub(super) fn drag_preview_split(&mut self, p: Point) -> Option<bool> {
-        let (area, scale) = (self.editor_area, self.scale);
+        let (area, scale) = (self.editor_frame.area, self.scale);
         let tab = self.tabs.get_mut(self.active)?;
         let v = tab.viewer.as_mut().filter(|v| v.split.is_dragging())?;
         if !v.split.drag(p, scale) {

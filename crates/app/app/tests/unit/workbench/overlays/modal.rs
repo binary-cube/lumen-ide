@@ -136,7 +136,7 @@ fn a_modal_s_field_takes_copy_cut_and_undo() {
     wb.open_file(&dir.join("a.txt")).unwrap();
     let mut text = TextSystem::new();
     wb.select_all(&mut text);
-    wb.modal_view = Some(ModalView {
+    wb.over_editor.modal = Some(ModalView {
         viewer: Box::new(Field(ui_kit::TextInput::new("postgresql://admin@host/db"))),
         frame: None,
         popover: false,
@@ -151,7 +151,7 @@ fn a_modal_s_field_takes_copy_cut_and_undo() {
         "the field's, not the document's"
     );
     assert_eq!(wb.cut(&mut text).as_deref(), Some("postgresql://admin@host/db"));
-    assert_eq!(wb.modal_view.as_ref().unwrap().viewer.selected_text().as_deref(), Some(""));
+    assert_eq!(wb.over_editor.modal.as_ref().unwrap().viewer.selected_text().as_deref(), Some(""));
     assert_eq!(wb.viewer_undo(false), Some(true), "⌘Z in the field");
     assert_eq!(
         wb.copy().as_deref(),
@@ -215,7 +215,7 @@ fn a_modal_view_that_zooms_gets_the_zoom_and_its_presses() {
     wb.open_file(&dir.join("a.txt")).unwrap();
     let editor_zoom = wb.zoom_level();
     let seen = Arc::new(Mutex::new(Seen { zoom: 1.0, presses: Vec::new() }));
-    wb.modal_view = Some(ModalView {
+    wb.over_editor.modal = Some(ModalView {
         viewer: Box::new(Zooming(Arc::clone(&seen))),
         frame: Some((Default::default(), "Diagram".into())),
         popover: false,
@@ -223,7 +223,7 @@ fn a_modal_view_that_zooms_gets_the_zoom_and_its_presses() {
         extension: "view-test-zoom".into(),
         text_told: 0,
     });
-    if let Some((frame, _)) = wb.modal_view.as_mut().and_then(|m| m.frame.as_mut()) {
+    if let Some((frame, _)) = wb.over_editor.modal.as_mut().and_then(|m| m.frame.as_mut()) {
         frame.open();
     }
     let mut text = TextSystem::new();
@@ -259,7 +259,7 @@ fn a_modal_view_without_a_field_gets_its_keys() {
     let mut wb = Workbench::new(Arc::new(support), Ports::local());
     wb.resize(PhysicalSize::new(1200, 800), 1.0);
     let keys = Arc::new(Mutex::new(Vec::new()));
-    wb.modal_view = Some(ModalView {
+    wb.over_editor.modal = Some(ModalView {
         viewer: Box::new(Keys(Arc::clone(&keys))),
         frame: None,
         popover: false,
@@ -322,10 +322,10 @@ fn a_popover_done_without_an_action_is_closed() {
         extension: "view-test-popover".into(),
         text_told: 0,
     };
-    wb.modal_view = Some(popover());
+    wb.over_editor.modal = Some(popover());
     wb.edit_key(&mut text, EditKey::Escape);
     assert!(!wb.has_modal_view(), "Esc: done, closed");
-    wb.modal_view = Some(popover());
+    wb.over_editor.modal = Some(popover());
     wb.click_modal_view(&mut text, Point::new(5.0, 5.0), 1);
     assert!(!wb.has_modal_view(), "a click outside: done, closed");
 }
@@ -359,7 +359,7 @@ fn a_window_s_view_asked_menu_opens_and_comes_back_to_it() {
     wb.resize(PhysicalSize::new(1200, 800), 1.0);
     let mut text = TextSystem::new();
     let chosen = Arc::default();
-    wb.modal_view = Some(ModalView {
+    wb.over_editor.modal = Some(ModalView {
         viewer: Box::new(Asking { asked: None, chosen: Arc::clone(&chosen) }),
         frame: None,
         popover: true,
@@ -368,9 +368,9 @@ fn a_window_s_view_asked_menu_opens_and_comes_back_to_it() {
         text_told: 0,
     });
     wb.click_modal_view(&mut text, Point::new(50.0, 50.0), 1);
-    assert!(wb.context_menu.is_open(), "the app's menu, over the window");
+    assert!(wb.menus.context.is_open(), "the app's menu, over the window");
     assert!(wb.has_modal_view());
-    wb.context_menu.close();
+    wb.menus.context.close();
     assert!(wb.run_view_menu(&mut text, "export"));
     assert_eq!(*chosen.lock().unwrap(), ["export"]);
 }

@@ -8,6 +8,10 @@ pub mod jump;
 pub trait ConsoleFiles: Send + Sync + std::fmt::Debug {
     /// The first [`jump::TEXT_MAX`] bytes of `file` as text (nothing when it can't be read).
     fn head(&self, file: &std::path::Path) -> String;
+    /// Something is at `path`.
+    fn exists(&self, path: &std::path::Path) -> bool;
+    /// `path` is a file.
+    fn is_file(&self, path: &std::path::Path) -> bool;
 }
 
 /// No disk (a model before the module wired it): every text empty.
@@ -17,6 +21,14 @@ pub struct Unwired;
 impl ConsoleFiles for Unwired {
     fn head(&self, _: &std::path::Path) -> String {
         String::new()
+    }
+
+    fn exists(&self, _: &std::path::Path) -> bool {
+        false
+    }
+
+    fn is_file(&self, _: &std::path::Path) -> bool {
+        false
     }
 }
 

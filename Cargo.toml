@@ -22,7 +22,8 @@ members = [
     "crates/platform/ai/mcp/domain",
     "crates/platform/vcs/version-control/domain",
     "crates/platform/http/environments/domain",
-    "crates/platform/code/refactor/domain",
+    "crates/platform/code/refactor/domain/refactor",
+    "crates/platform/code/refactor/domain/refactor-model",
     "crates/platform/workbench/model/domain",
     "crates/platform/workbench/contracts/domain",
     "crates/platform/system/sleep/domain",
@@ -200,6 +201,8 @@ members = [
     "crates/modules/appearance/decorations",
     "crates/modules/viewers/markdown",
     "crates/modules/viewers/markdown/domain/diagram-text",
+    "crates/modules/viewers/markdown/domain/markdown-text",
+    "crates/modules/viewers/markdown/domain/markdown-files",
     "crates/platform/viewers/charts/domain",
     "crates/modules/viewers/charts/domain",
     "crates/modules/viewers/markdown/domain/tex",
@@ -403,6 +406,8 @@ diagram-model = { path = "crates/modules/diagrams/shared/diagram-model" }
 power-system = { path = "crates/modules/system/keep-awake/infra" }
 browsers-system = { path = "crates/modules/system/web-browsers/infra" }
 diagram-text = { path = "crates/modules/viewers/markdown/domain/diagram-text" }
+markdown-text = { path = "crates/modules/viewers/markdown/domain/markdown-text" }
+markdown-files = { path = "crates/modules/viewers/markdown/domain/markdown-files" }
 charts-model = { path = "crates/platform/viewers/charts/domain" }
 data-tables = { path = "crates/modules/viewers/charts/domain" }
 tex = { path = "crates/modules/viewers/markdown/domain/tex" }
@@ -533,7 +538,8 @@ agent-files = { path = "crates/modules/ai/shared/agent-files" }
 mcp-transport = { path = "crates/modules/ai/mcp-server/infra" }
 diff = { path = "crates/platform/code/diff/domain" }
 version-control = { path = "crates/platform/vcs/version-control/domain" }
-refactor = { path = "crates/platform/code/refactor/domain" }
+refactor = { path = "crates/platform/code/refactor/domain/refactor" }
+refactor-model = { path = "crates/platform/code/refactor/domain/refactor-model" }
 editor-services = { path = "crates/app/app/editor-services" }
 left-behind = { path = "crates/app/app/left-behind" }
 git = { path = "crates/modules/vcs/git/infra" }

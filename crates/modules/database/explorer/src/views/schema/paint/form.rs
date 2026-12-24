@@ -1,6 +1,8 @@
 //! A form drawn: its fields, labels, groups, ticks, dropdowns, buttons and titles.
 
 use super::*;
+use ui_components::ds::space;
+use ui_components::ds::type_scale;
 
 impl SchemaView {
     pub(super) fn paint_form(
@@ -12,7 +14,7 @@ impl SchemaView {
         let Some(kind) = self.form.as_ref().map(|f| f.kind.clone()) else { return };
         let ds = pen.ds;
         let px = |v: f32| ds.px(v);
-        let half = ((width - px(16.0)) / 2.0).floor();
+        let half = ((width - px(space::LG)) / 2.0).floor();
         match &kind {
             Kind::CreateTable => self.paint_create(pen, (x0, width), y),
             Kind::RenameTable => {
@@ -57,27 +59,8 @@ impl SchemaView {
             }
             k => {
                 // Something dropped: said in a sentence (what it loses is listed below).
-                let what = match k {
-                    Kind::DropTable => tr!(
-                        "schema.drop_table_text",
-                        table = self
-                            .form
-                            .as_ref()
-                            .and_then(|f| f.table())
-                            .map(|t| t.to_string())
-                            .unwrap_or_default()
-                    ),
-                    Kind::DropColumn(c) => tr!("schema.drop_column_text", column = c.as_str()),
-                    Kind::DropIndex(n) => tr!("schema.drop_index_text", name = n.as_str()),
-                    Kind::DropForeignKey(key) => tr!(
-                        "schema.drop_key_text",
-                        columns = key.columns.join(", "),
-                        table = key.table.to_string(),
-                        references = key.references.join(", ")
-                    ),
-                    _ => String::new(),
-                };
-                let font = ds.ui_font(0.0);
+                let what = self.drop_text(k);
+                let font = ds.ui_font(type_scale::BODY);
                 let shown = ds::ellipsize(pen.text, (&what, &font), width);
                 let shaped = pen.text.shape_line(&shown, &font);
                 draw_text(
@@ -93,9 +76,33 @@ impl SchemaView {
         }
     }
 
+    /// What dropping says it does, in a sentence (what it loses is listed below).
+    fn drop_text(&self, k: &Kind) -> String {
+        match k {
+            Kind::DropTable => tr!(
+                "schema.drop_table_text",
+                table = self
+                    .form
+                    .as_ref()
+                    .and_then(|f| f.table())
+                    .map(|t| t.to_string())
+                    .unwrap_or_default()
+            ),
+            Kind::DropColumn(c) => tr!("schema.drop_column_text", column = c.as_str()),
+            Kind::DropIndex(n) => tr!("schema.drop_index_text", name = n.as_str()),
+            Kind::DropForeignKey(key) => tr!(
+                "schema.drop_key_text",
+                columns = key.columns.join(", "),
+                table = key.table.to_string(),
+                references = key.references.join(", ")
+            ),
+            _ => String::new(),
+        }
+    }
+
     /// A field's label over it.
     pub(super) fn label(&self, pen: &mut Pen<'_, '_>, (x, y): (f32, f32), label: &str) {
-        let font = pen.ds.ui_font(-1.0);
+        let font = pen.ds.ui_font(type_scale::SECONDARY);
         let shaped = pen.text.shape_line(label, &font);
         draw_text(
             pen.layer,
@@ -151,9 +158,9 @@ impl SchemaView {
         );
         let mut right = r.max_x();
         if !label.is_empty() {
-            let font = ds.ui_font(-0.5);
+            let font = ds.ui_font(type_scale::FIELD);
             let shaped = pen.text.shape_line(label, &font);
-            let lx = r.max_x() + ds.px(8.0);
+            let lx = r.max_x() + ds.px(space::SM);
             draw_text(
                 pen.layer,
                 (
@@ -164,8 +171,10 @@ impl SchemaView {
             );
             right = lx + shaped.width;
         }
-        let hit =
-            Rect::new((x - ds.px(4.0), mid - ds.px(12.0)), (right - x + ds.px(8.0), ds.px(24.0)));
+        let hit = Rect::new(
+            (x - ds.px(space::XS), mid - ds.px(space::MD)),
+            (right - x + ds.px(space::SM), ds.px(24.0)),
+        );
         self.hits.push((hit, Hit::Tick(tick)));
         right
     }
@@ -214,12 +223,12 @@ impl SchemaView {
         (title, detail): (&str, Option<&str>),
     ) {
         let ds = pen.ds;
-        let font = ds.ui_font(0.0).with_weight(Font::SEMIBOLD);
+        let font = ds.ui_font(type_scale::BODY).with_weight(Font::SEMIBOLD);
         let shaped = pen.text.shape_line(title, &font);
         let base = ds::optical_baseline(y, ds.px(22.0), &font);
         draw_text(pen.layer, (&shaped, (x, base), ds.palette.text));
         if let Some(detail) = detail {
-            let small = ds.ui_font(-1.0);
+            let small = ds.ui_font(type_scale::SECONDARY);
             let d = pen.text.shape_line(detail, &small);
             draw_text(
                 pen.layer,

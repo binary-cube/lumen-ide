@@ -84,7 +84,7 @@ impl Workbench {
         path: &Path,
         then: Option<Place>,
     ) -> io::Result<()> {
-        let Some(waker) = self.waker.as_ref().map(|w| Arc::clone(&w.0)) else {
+        let Some(waker) = self.from_app.waker.as_ref().map(|w| Arc::clone(&w.0)) else {
             return self.open_file(path);
         };
         if self.tools.bottom_size == crate::workbench::tools::windows::BottomSize::Full {
@@ -103,7 +103,7 @@ impl Workbench {
                 return Ok(());
             }
         }
-        if let Some(reading) = self.opening.iter_mut().find(|o| o.path == path) {
+        if let Some(reading) = self.file_work.opening.iter_mut().find(|o| o.path == path) {
             reading.then = then.or(reading.then);
             // Asked again: no longer a browsed read that the next file browsed overtakes
             // (a browse marks it again right after).
@@ -118,7 +118,7 @@ impl Workbench {
             return Ok(());
         }
         self.read_in_background(path, (waker, false));
-        if let Some(reading) = self.opening.last_mut() {
+        if let Some(reading) = self.file_work.opening.last_mut() {
             reading.then = then;
         }
         Ok(())
@@ -128,7 +128,7 @@ impl Workbench {
     /// its start shown at once, its whole read on a worker (as [`Self::show_file`] reads it),
     /// so a session never waits for gigabytes to be counted or converted.
     pub(in crate::workbench) fn reopen_file(&mut self, path: &Path) -> io::Result<()> {
-        let Some(waker) = self.waker.as_ref().map(|w| Arc::clone(&w.0)) else {
+        let Some(waker) = self.from_app.waker.as_ref().map(|w| Arc::clone(&w.0)) else {
             return self.open_file(path);
         };
         let large = matches!(probe_text(path, &*self.ports.disk), Ok(TextCheck::Large));
@@ -162,7 +162,7 @@ impl Workbench {
         path: &Path,
         restoring: crate::workbench::Restoring,
     ) -> io::Result<()> {
-        let Some(waker) = self.waker.as_ref().map(|w| Arc::clone(&w.0)) else {
+        let Some(waker) = self.from_app.waker.as_ref().map(|w| Arc::clone(&w.0)) else {
             self.reopen_file(path)?;
             self.restore_tab(restoring);
             return Ok(());
@@ -176,7 +176,7 @@ impl Workbench {
         let mut doc = Document::new("");
         doc.mark_saved(path.clone());
         doc.set_read_only(true);
-        let font = self.code_font.clone();
+        let font = self.look.code_font.clone();
         let mut tab =
             crate::workbench::Tab::new((doc, kernel::LanguageId::PLAIN_TEXT), (font, None));
         tab.partial = true;
@@ -184,7 +184,7 @@ impl Workbench {
         self.push_tab(tab);
         self.read_in_background(path, (waker, false));
         // Its tab is made: closed meanwhile, the file makes none of its own.
-        if let Some(reading) = self.opening.last_mut() {
+        if let Some(reading) = self.file_work.opening.last_mut() {
             reading.started = true;
         }
         Ok(())
@@ -218,7 +218,7 @@ impl Workbench {
             });
         });
         let (browsed, overtaken) = (false, false);
-        self.opening.push(Opening {
+        self.file_work.opening.push(Opening {
             path,
             read,
             started,
@@ -231,11 +231,11 @@ impl Workbench {
 
     /// The files read meanwhile shown. `true`: a redraw.
     pub(in crate::workbench) fn poll_opening(&mut self) -> bool {
-        if self.opening.is_empty() {
+        if self.file_work.opening.is_empty() {
             return false;
         }
         let mut arrived = Vec::new();
-        for opening in &mut self.opening {
+        for opening in &mut self.file_work.opening {
             loop {
                 match opening.read.try_recv() {
                     Ok(opened) => arrived.push((opening.path.clone(), opened)),
@@ -252,19 +252,19 @@ impl Workbench {
         for (path, opened) in arrived {
             self.opened(path, opened);
         }
-        self.opening.retain(|o| !o.done);
+        self.file_work.opening.retain(|o| !o.done);
         changed
     }
 
     /// The files being read now.
     pub(in crate::workbench) fn opening_paths(&self) -> impl Iterator<Item = &Path> {
-        self.opening.iter().map(|o| o.path.as_path())
+        self.file_work.opening.iter().map(|o| o.path.as_path())
     }
 
     /// `path` browsed: its reading (if it's being read) is the browsed one; the others
     /// browsed before it are overtaken.
     pub(in crate::workbench) fn browse_reads(&mut self, path: &Path) {
-        for reading in &mut self.opening {
+        for reading in &mut self.file_work.opening {
             if reading.path == path {
                 (reading.browsed, reading.overtaken) = (true, false);
             } else if reading.browsed {
@@ -276,7 +276,7 @@ impl Workbench {
     /// `path` asked for itself: its reading (if it's being read) makes its tab whatever is
     /// browsed next.
     pub(in crate::workbench) fn keep_reads(&mut self, path: &Path) {
-        for reading in self.opening.iter_mut().filter(|o| o.path == path) {
+        for reading in self.file_work.opening.iter_mut().filter(|o| o.path == path) {
             (reading.browsed, reading.overtaken) = (false, false);
         }
     }
@@ -285,22 +285,22 @@ impl Workbench {
     fn opened(&mut self, path: PathBuf, opened: Opened) {
         // A file browsed, overtaken by another since: nothing made (a place it holds, its
         // start's tab, is filled as usual).
-        let overtaken = self.opening.iter().any(|o| o.path == path && o.overtaken);
+        let overtaken = self.file_work.opening.iter().any(|o| o.path == path && o.overtaken);
         if overtaken && !self.has_partial(&path) {
             return;
         }
         let shown = self.tabs.iter().position(|t| t.doc.path() == Some(path.as_path()));
-        let started = self.opening.iter().any(|o| o.path == path && o.started);
+        let started = self.file_work.opening.iter().any(|o| o.path == path && o.started);
         let whole = matches!(opened, Opened::Whole(Ok((Some(_), _))));
         // A browsed read: the tab it makes is the provisional one (said only meanwhile).
-        let browsed = self.opening.iter().any(|o| o.path == path && o.browsed);
-        self.browsing = browsed.then(|| path.clone());
+        let browsed = self.file_work.opening.iter().any(|o| o.path == path && o.browsed);
+        self.file_work.browsing = browsed.then(|| path.clone());
         match opened {
             Opened::Start(doc) if self.has_partial(&path) => self.show_start(&path, doc),
             Opened::Start(doc) => {
                 if shown.is_none()
                     && self.finish_open(path.clone(), (Some(doc), None), true).is_ok()
-                    && let Some(o) = self.opening.iter_mut().find(|o| o.path == path)
+                    && let Some(o) = self.file_work.opening.iter_mut().find(|o| o.path == path)
                 {
                     o.started = true;
                 }
@@ -338,12 +338,13 @@ impl Workbench {
                 }
             }
         }
-        self.browsing = None;
+        self.file_work.browsing = None;
         // Its whole text is in a tab now: the place asked for is gone to before the next frame.
-        let then = self.opening.iter_mut().find(|o| o.path == path).and_then(|o| o.then.take());
+        let then =
+            self.file_work.opening.iter_mut().find(|o| o.path == path).and_then(|o| o.then.take());
         let shown = self.tabs.iter().any(|t| t.doc.path() == Some(path.as_path()) && !t.partial);
         if let Some(place) = then.filter(|_| whole && shown) {
-            self.pending_place = Some((path, place));
+            self.going_to.place = Some((path, place));
         }
     }
 

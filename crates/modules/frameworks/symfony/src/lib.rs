@@ -155,3 +155,6 @@ mod support;
 #[path = "../tests/unit/lib.rs"]
 mod tests;
 pub use support::*;
+
+/// What the module asks of the world outside it: the local system (the one place it's chosen).
+pub(crate) const OUTSIDE: &dyn fw_symfony_domain::Outside = &fw_symfony_infra::Local;

@@ -9,7 +9,8 @@ mod application;
 mod favorites;
 mod folders;
 mod follow;
-mod panel;
+mod views;
+use views::panel;
 
 use kernel::sync::Locked;
 use std::collections::HashMap;
@@ -289,3 +290,6 @@ i18n::module_texts!();
 #[cfg(test)]
 #[path = "../tests/unit/lib.rs"]
 mod tests;
+
+/// What the module asks of the world outside it: the local system (the one place it's chosen).
+pub(crate) const OUTSIDE: &dyn agent_sessions_domain::Outside = &agent_sessions_infra::Local;

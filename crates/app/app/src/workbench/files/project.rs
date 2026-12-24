@@ -11,7 +11,7 @@ impl Workbench {
             &listing::ListedFs::new(&*self.ports.disk, &self.support.project_services),
         )?;
         tracing::info!(root = %tree.root_path().display(), "project opened");
-        if self.remember_projects {
+        if self.keeping.remember_projects {
             slow("recent", || {
                 crate::recent::add(tree.root_path());
                 self.home.recent = self.recent_projects();
@@ -30,7 +30,7 @@ impl Workbench {
         self.data.subscriptions.extend(reads);
         slow("symbol index", || self.start_symbol_index(tree.root_path().to_path_buf()));
         slow("repository", || self.open_repository(tree.root_path()));
-        let waker: Arc<dyn Fn() + Send + Sync> = match &self.waker {
+        let waker: Arc<dyn Fn() + Send + Sync> = match &self.from_app.waker {
             Some(w) => Arc::clone(&w.0),
             None => Arc::new(|| {}),
         };
@@ -38,7 +38,7 @@ impl Workbench {
             vcs: self.support.vcs.iter().filter_map(|v| v.metadata_dir()).collect(),
             own: self.support.project_services.iter().flat_map(|s| s.own_dirs()).copied().collect(),
         };
-        self.tree_watcher =
+        self.watchers.tree =
             slow("watcher", || self.ports.watching.watch(tree.root_path(), dirs, waker));
         self.data.described = Some(slow("described", || crate::recent::describe(tree.root_path())));
         self.project = Some(tree);
@@ -58,7 +58,7 @@ impl Workbench {
         self.data.recent_files = self
             .project
             .as_ref()
-            .map(|p| self.recent_writes.load(p.root_path()))
+            .map(|p| self.keeping.recent_writes.load(p.root_path()))
             .unwrap_or_default();
         // The project panel (the tree's module) shows the new project.
         self.show_side_panel(PROJECT_TOOL);
@@ -79,12 +79,12 @@ impl Workbench {
     /// its panels kept of themselves (its session has it).
     pub(super) fn drop_project_data(&mut self) {
         self.data = ProjectData::new();
-        self.entry_changes = entry_events::EntryChanges::listen(&self.data.events);
+        self.following.entry_changes = entry_events::EntryChanges::listen(&self.data.events);
         self.set_bottom(None);
         self.tools.windows.clear();
         self.tools.mementos.clear();
-        self.session.reset();
-        self.project_theme = None;
+        self.keeping.keeper.reset();
+        self.theming.project = None;
     }
 
     /// File › Close Project, once its tabs are closed (their changes asked about) and its
@@ -96,26 +96,25 @@ impl Workbench {
         let root = tree.root_path().to_path_buf();
         drop(tree);
         tracing::info!(root = %root.display(), "project closed");
-        if self.remember_projects {
+        if self.keeping.remember_projects {
             crate::recent::add(&root);
         }
-        self.tree_watcher = None;
+        self.watchers.tree = None;
         self.drop_project_data();
         // Its panels (the tree, the structure…) were made for it: made again when shown.
         self.tools.sides.clear();
         self.tools.parked.clear();
         self.move_focus(Focus::Editor);
         // What pointed into it.
-        self.back.clear();
-        self.forward.clear();
-        self.fetching.clear();
-        self.opening.clear();
-        self.pending_goto = None;
-        self.pending_place = None;
-        self.beside_compare = None;
-        self.menu_context = None;
-        self.progress.clear();
-        self.index_memory.set(None);
+        self.history = super::super::parts::History::default();
+        self.file_work.fetching.clear();
+        self.file_work.opening.clear();
+        self.going_to.line = None;
+        self.going_to.place = None;
+        self.file_work.beside_compare = None;
+        self.menu_asked.context = None;
+        self.status_area.progress.clear();
+        self.memos.index_memory.set(None);
         // The start screen: the recent projects, its filter empty.
         self.home.recent = self.recent_projects();
         self.home.files = None;
@@ -130,7 +129,7 @@ impl Workbench {
     pub(super) fn attach_project_services(&mut self, root: &Path) {
         let Some(storage) = crate::config::project_data_dir(root) else { return };
         let support = Arc::clone(&self.support);
-        let wake: Arc<dyn Fn() + Send + Sync> = match &self.waker {
+        let wake: Arc<dyn Fn() + Send + Sync> = match &self.from_app.waker {
             Some(w) => Arc::clone(&w.0),
             None => Arc::new(|| {}),
         };

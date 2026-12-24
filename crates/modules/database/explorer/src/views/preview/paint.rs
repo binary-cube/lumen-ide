@@ -2,6 +2,8 @@
 
 use super::*;
 use ui_components::ds::Pen;
+use ui_components::ds::space;
+use ui_components::ds::type_scale;
 
 impl PreviewView {
     /// Draws the view (its [`Viewer::paint`]).
@@ -19,15 +21,15 @@ impl PreviewView {
         let layer = scene.push_layer(Some(b));
         // What runs, in a code card that scrolls.
         let card = Rect::new(
-            (b.min_x() + pad, b.min_y() + px(8.0)),
-            (b.size.width - 2.0 * pad, b.size.height - px(8.0) - footer_h - warn_h),
+            (b.min_x() + pad, b.min_y() + px(space::SM)),
+            (b.size.width - 2.0 * pad, b.size.height - px(space::SM) - footer_h - warn_h),
         );
         layer.quad(
             Quad::filled(card, p.editor_background)
                 .rounded(px(radius::MD))
                 .bordered(ds.line(), p.border),
         );
-        let font = if request.sql { ds.code_font(-1.0) } else { ds.ui_font(-0.5) };
+        let font = if request.sql { ds.code_font(-1.0) } else { ds.ui_font(type_scale::FIELD) };
         let line_h = px(22.0);
         let inner = Rect::new(
             (card.min_x() + px(14.0), card.min_y() + px(10.0)),
@@ -73,26 +75,34 @@ impl PreviewView {
         // Rows deleted: said, and ticked first when the setting asks.
         if warn {
             let r = Rect::new((card.min_x(), card.max_y() + px(10.0)), (card.size.width, px(36.0)));
-            ds::danger_band((layer, &ds), r, radius::MD);
-            let label = i18n::tr!("database.preview_deletes", count = request.deletes);
-            let small = ds.ui_font(-0.5);
-            let mid = r.min_y() + r.size.height / 2.0;
-            let mut x = r.min_x() + px(12.0);
-            if request.confirm {
-                let state = if self.confirmed { ds::Check::On } else { ds::Check::Off };
-                let check = ds::checkbox(
-                    &mut Pen { layer, text, icons: ctx.icons, ds: &ds },
-                    (x, mid),
-                    (state, true),
-                );
-                self.hits.push((r, Hit::Confirm));
-                x = check.max_x() + px(10.0);
-            }
-            let shaped = text.shape_line(&label, &small);
-            draw_text(
-                layer,
-                (&shaped, (x, ds::optical_baseline(r.min_y(), r.size.height, &small)), p.danger),
-            );
+            self.paint_deletes((layer, text, ctx.icons), &ds, (r, &request));
         }
+    }
+
+    /// Rows deleted: said in a danger band `r`, ticked first when the setting asks.
+    fn paint_deletes(
+        &mut self,
+        (layer, text, icons): (&mut render_api::Layer, &mut text_layout::TextSystem, &icons::Icons),
+        ds: &Ctx<'_>,
+        (r, request): (Rect, &PreviewRequest),
+    ) {
+        let p = ds.palette;
+        let px = |v: f32| ds.px(v);
+        ds::danger_band((layer, ds), r, radius::MD);
+        let label = i18n::tr!("database.preview_deletes", count = request.deletes);
+        let small = ds.ui_font(type_scale::FIELD);
+        let mid = r.min_y() + r.size.height / 2.0;
+        let mut x = r.min_x() + px(space::MD);
+        if request.confirm {
+            let state = if self.confirmed { ds::Check::On } else { ds::Check::Off };
+            let check = ds::checkbox(&mut Pen { layer, text, icons, ds }, (x, mid), (state, true));
+            self.hits.push((r, Hit::Confirm));
+            x = check.max_x() + px(10.0);
+        }
+        let shaped = text.shape_line(&label, &small);
+        draw_text(
+            layer,
+            (&shaped, (x, ds::optical_baseline(r.min_y(), r.size.height, &small)), p.danger),
+        );
     }
 }

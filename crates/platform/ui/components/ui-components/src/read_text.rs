@@ -9,6 +9,7 @@
 //! or the blocks change; the mouse uses the last layout.
 
 use crate::ds::ScenePen;
+use crate::ds::type_scale;
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -202,7 +203,10 @@ impl ReadText {
     // ─── The layout ───
 
     fn fonts(ctx: &Ctx<'_>) -> (Font, Font) {
-        (ctx.ui_font(0.0), ctx.ui_font(1.0).with_weight(Font::SEMIBOLD))
+        (
+            ctx.ui_font(type_scale::BODY),
+            ctx.ui_font(type_scale::HEADING_SM).with_weight(Font::SEMIBOLD),
+        )
     }
 
     /// The blocks wrapped to `width` (physical), at `ctx`'s scale.
@@ -246,20 +250,20 @@ impl ReadText {
 
     /// Drawn in `area`: the rows in view, the selection under them, the scrollbar.
     pub fn paint(&mut self, pen: &mut ScenePen<'_, '_>, area: Rect) {
-        let ScenePen { scene, text, ds: ctx, .. } = pen.lend();
+        let ctx = pen.ds;
         let px = |v: f32| ctx.px(v);
         self.area = area;
         let width = (area.size.width - px(BAR_ROOM)).max(px(40.0));
         let stale = self.laid.as_ref().is_none_or(|l| l.width != width || l.scale != ctx.scale);
         if stale {
-            self.laid = Some(self.layout(text, ctx, width));
+            self.laid = Some(self.layout(pen.text, ctx, width));
         }
         self.scroll = self.scroll.clamp(0.0, self.max_scroll());
         let Some(laid) = self.laid.take() else { return };
         let p = ctx.palette;
         let (body, heading) = Self::fonts(ctx);
         let selection = self.selection();
-        let layer = scene.push_layer(Some(area));
+        let layer = pen.scene.push_layer(Some(area));
         let top = area.min_y() - self.scroll;
         for row in &laid.rows {
             let y = top + row.y;
@@ -284,14 +288,14 @@ impl ReadText {
             let font = if row.heading { &heading } else { &body };
             let base = ds::optical_baseline(y, row.height, font);
             if row.bullet {
-                let dot = text.shape_line("•", font);
+                let dot = pen.text.shape_line("•", font);
                 draw_text(layer, (&dot, (x - px(BULLET_BACK), base), ctx.fade(p.accent)));
             }
             draw_text(layer, (&row.shaped, (x, base), ctx.fade(p.text)));
         }
         let content = laid.height;
         self.laid = Some(laid);
-        self.bar.paint(scene, (p, ctx.scale), (area, content, self.scroll));
+        self.bar.paint(pen.scene, (p, ctx.scale), (area, content, self.scroll));
     }
 
     /// When the scrollbar next needs a frame (fading in or out).

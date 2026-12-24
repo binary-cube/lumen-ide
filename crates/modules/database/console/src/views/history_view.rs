@@ -19,6 +19,7 @@ mod typing;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use ui_components::ds::Pen;
+use ui_components::ds::type_scale;
 
 use database::DataSourceId;
 use database::console::ConsoleId;
@@ -404,36 +405,31 @@ impl HistoryView {
     /// The footer asking whether to clear the history: what's lost on the left, "Cancel"
     /// and "Clear History" (in the danger color) on the right, the keys' button ringed.
     fn paint_clear_question(&mut self, pen: &mut Pen<'_, '_>, row: Rect, on_yes: bool) {
-        let Pen { layer, text, icons, ds } = pen.lend();
+        let ds = pen.ds;
         let p = ds.palette;
         let px = |v: f32| ds.px(v);
         let cancel = t("dialog.cancel");
         let yes = t("console.history_clear_yes");
-        let bw = ds::primary_width(text, ds, &[&cancel, &yes]);
+        let bw = ds::primary_width(pen.text, ds, &[&cancel, &yes]);
         let y = Rect::new((row.max_x() - bw, row.min_y()), (bw, row.size.height));
         let n = Rect::new((y.min_x() - px(10.0) - bw, row.min_y()), (bw, row.size.height));
-        ds::secondary_button(
-            &mut Pen { layer, text, icons, ds },
-            (n, &cancel),
-            (true, self.hover == Some(Hit::ClearNo)),
-        );
-        ds::danger_button(
-            &mut Pen { layer, text, icons, ds },
-            (y, &yes),
-            (true, self.hover == Some(Hit::ClearYes)),
-        );
+        ds::secondary_button(pen, (n, &cancel), (true, self.hover == Some(Hit::ClearNo)));
+        ds::danger_button(pen, (y, &yes), (true, self.hover == Some(Hit::ClearYes)));
         self.hits.push((n, Hit::ClearNo));
         self.hits.push((y, Hit::ClearYes));
-        ds::focus_ring((layer, ds), if on_yes { y } else { n }, px(radius::MD));
+        ds::focus_ring((pen.layer, ds), if on_yes { y } else { n }, px(radius::MD));
         let count = self.entries.as_ref().map_or(0, Vec::len);
         let source = self.request.as_ref().map_or("", |r| r.source_name.as_str());
         let message = i18n::tr!("console.history_clear_ask", count = count, source = source);
-        let font = ds.ui_font(-0.5);
-        let shown =
-            ds::ellipsize(text, (&message, &font), (n.min_x() - px(14.0) - row.min_x()).max(0.0));
-        let shaped = text.shape_line(&shown, &font);
+        let font = ds.ui_font(type_scale::FIELD);
+        let shown = ds::ellipsize(
+            pen.text,
+            (&message, &font),
+            (n.min_x() - px(14.0) - row.min_x()).max(0.0),
+        );
+        let shaped = pen.text.shape_line(&shown, &font);
         draw_text(
-            layer,
+            pen.layer,
             (
                 &shaped,
                 (row.min_x().round(), ds::optical_baseline(row.min_y(), row.size.height, &font)),

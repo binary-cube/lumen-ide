@@ -1,6 +1,8 @@
 //! The "Jump to file or function" field (top right) and its results, painted.
 
 use crate::*;
+use ui_components::ds::space;
+use ui_components::ds::type_scale;
 use ui_components::search_field::{SearchExtras, SearchField};
 
 /// A result row's corners (logical pixels) and its hover's alpha.
@@ -18,7 +20,7 @@ impl Canvas {
         let px = |v: f32| ds.px(v);
         let b = self.bounds;
         let w = px(340.0).min(b.size.width - px(32.0));
-        let field = Rect::new((b.max_x() - w - px(18.0), b.min_y() + px(16.0)), (w, px(40.0)));
+        let field = Rect::new((b.max_x() - w - px(18.0), b.min_y() + px(space::LG)), (w, px(40.0)));
         let layer = scene.push_layer(Some(b));
         self.paint_search_field(Pen { layer, text, icons, ds }, field);
         if self.search.as_ref().is_some_and(|s| !s.query().trim().is_empty()) {
@@ -62,12 +64,12 @@ impl Canvas {
         let p = ds.palette;
         let px = |v: f32| ds.px(v);
         let Some(search) = &self.search else { return };
-        let font = ds.ui_font(-0.5);
+        let font = ds.ui_font(type_scale::FIELD);
         let row_h = px(44.0);
         let rows = search.results.len().max(1);
         let list = Rect::new(
-            (field.min_x(), field.max_y() + px(8.0)),
-            (field.size.width, rows as f32 * row_h + px(12.0)),
+            (field.min_x(), field.max_y() + px(space::SM)),
+            (field.size.width, rows as f32 * row_h + px(space::MD)),
         );
         ds::surface((layer, ds), list, (ds::Elevation::Medium, 12.0));
         if search.results.is_empty() {
@@ -77,7 +79,7 @@ impl Canvas {
                 (
                     &shaped,
                     (
-                        list.min_x() + px(16.0),
+                        list.min_x() + px(space::LG),
                         ds::optical_baseline(list.min_y() + px(6.0), row_h, &font),
                     ),
                     p.text_muted,
@@ -85,14 +87,14 @@ impl Canvas {
             );
             return;
         }
-        let small = ds.ui_font(-2.0);
+        let small = ds.ui_font(type_scale::SMALL);
         // The list first: its rows, pushed after, win.
         self.hits.push((list, Hit::SearchField));
         for (i, &entry) in search.results.iter().enumerate() {
             let e = &graph.catalog[entry];
             let r = Rect::new(
                 (list.min_x() + px(6.0), list.min_y() + px(6.0) + i as f32 * row_h),
-                (list.size.width - px(12.0), row_h),
+                (list.size.width - px(space::MD), row_h),
             );
             let hovered = self.hover == Some(Hit::SearchResult(i));
             ds::RowHighlight::new(i == search.selected, hovered)
@@ -110,7 +112,7 @@ impl Canvas {
                 (
                     &g,
                     (
-                        r.min_x() + px(12.0),
+                        r.min_x() + px(space::MD),
                         ds::optical_baseline(r.min_y(), row_h, &ds.code_font(-1.0)),
                     ),
                     p.accent,

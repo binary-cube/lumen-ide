@@ -192,7 +192,7 @@ impl Catalog {
                     Ok(list) => Listed::Ready(list),
                     Err(why) => {
                         tracing::warn!(?scope, error = %why, "the data sources can't be read");
-                        Listed::Unreadable(why)
+                        Listed::Unreadable(why.to_string())
                     }
                 };
                 {
@@ -497,7 +497,7 @@ fn write(
         let (said, done) = {
             let mut state = shared.locked();
             let slot = state.slot(scope);
-            let failed = outcome.err();
+            let failed = outcome.err().map(|why| why.to_string());
             let said = slot.failed != failed;
             slot.failed = failed;
             let done = slot.version == version;

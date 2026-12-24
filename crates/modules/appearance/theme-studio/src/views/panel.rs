@@ -10,6 +10,8 @@ use crate::views::rows::{BackdropRow, FloatingRow};
 use crate::*;
 use model::{CARET, INTERFACE, SYNTAX, TokenGroup, keys_of};
 use ui_components::ds::Pen;
+use ui_components::ds::space;
+use ui_components::ds::type_scale;
 use ui_components::ds::{ButtonKind, ButtonSpec, button_size};
 use ui_components::form::{self, RowSpec};
 
@@ -133,10 +135,10 @@ impl Studio {
         let ds = &col.ds;
         let p = ds.palette;
         let px = |v: f32| ds.px(v);
-        let font = ds.ui_font(4.0).with_weight(Font::SEMIBOLD);
+        let font = ds.ui_font(type_scale::DISPLAY_SM).with_weight(Font::SEMIBOLD);
         let title = pen.text.shape_line(&c.label(), &font);
         draw_text(pen.layer, (&title, (col.x0, ds::optical_baseline(y, px(28.0), &font)), p.text));
-        let small = ds.ui_font(-1.0);
+        let small = ds.ui_font(type_scale::SECONDARY);
         let mut y = y + px(32.0);
         for line in ds::wrap(pen.text, (&c.detail(), &small), (col.w, 2)) {
             let shaped = pen.text.shape_line(&line, &small);
@@ -146,7 +148,7 @@ impl Studio {
             );
             y += px(20.0);
         }
-        y + px(24.0)
+        y + px(space::XL)
     }
 
     /// A section's header (see `ds::section_header`): the space above it (and below the
@@ -236,7 +238,7 @@ pub(crate) fn paint_thumb((layer, ds): (&mut Layer, &Ctx<'_>), r: Rect, d: &Them
     layer.quad(Quad::filled(side, c("panel")).rounded(px(3.0)));
     for k in 0..3 {
         let bar = Rect::new(
-            (side.min_x() + px(4.0), side.min_y() + px(6.0) + k as f32 * px(8.0)),
+            (side.min_x() + px(space::XS), side.min_y() + px(6.0) + k as f32 * px(8.0)),
             (side.size.width * if k == 1 { 0.5 } else { 0.7 }, px(3.0)),
         );
         layer.quad(Quad::filled(bar, c("muted").with_alpha(0.6)).rounded(px(1.5)));
@@ -252,7 +254,7 @@ pub(crate) fn paint_thumb((layer, ds): (&mut Layer, &Ctx<'_>), r: Rect, d: &Them
         ("syntax.variable", 0.3, "syntax.number", 0.12),
     ];
     for (k, (a, aw, b, bw)) in lines.iter().enumerate() {
-        let y = card.min_y() + px(8.0) + k as f32 * px(9.0);
+        let y = card.min_y() + px(space::SM) + k as f32 * px(9.0);
         let x = card.min_x() + px(7.0) + if k == 2 { px(8.0) } else { 0.0 };
         let w = card.size.width - px(14.0);
         layer.quad(
@@ -260,12 +262,13 @@ pub(crate) fn paint_thumb((layer, ds): (&mut Layer, &Ctx<'_>), r: Rect, d: &Them
         );
         layer.quad(
             Quad::filled(
-                Rect::new((x + (w * aw).round() + px(4.0), y), ((w * bw).round(), px(3.5))),
+                Rect::new((x + (w * aw).round() + px(space::XS), y), ((w * bw).round(), px(3.5))),
                 c(b),
             )
             .rounded(px(1.75)),
         );
     }
-    let accent = Rect::new((card.max_x() - px(26.0), card.max_y() - px(12.0)), (px(20.0), px(6.0)));
+    let accent =
+        Rect::new((card.max_x() - px(26.0), card.max_y() - px(space::MD)), (px(20.0), px(6.0)));
     layer.quad(Quad::filled(accent, c("accent")).rounded(px(3.0)));
 }

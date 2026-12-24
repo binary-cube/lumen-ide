@@ -1,6 +1,7 @@
 //! Drawing the view: what it shows, laid out from its state.
 
 use super::*;
+use ui_components::ds::type_scale;
 
 impl Canvas {
     /// Draws the view (its [`Viewer::paint`]).
@@ -23,7 +24,7 @@ impl Canvas {
             Point::new(self.bounds.min_x() - self.pan.x * k, self.bounds.min_y() - self.pan.y * k);
         ui_components::diagram::dot_grid((layer, palette), (b, origin, self.scale));
         let Some(graph) = self.graph.clone() else {
-            let font = ds.ui_font(0.0);
+            let font = ds.ui_font(type_scale::BODY);
             let shaped = ctx.text.shape_line(&t("canvas.loading"), &font);
             let mid = self.center();
             draw_text(

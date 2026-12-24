@@ -108,15 +108,15 @@ impl Workbench {
     /// a group not shown, moves unseen and asks for nothing). Cheap when none moves.
     pub(crate) fn tints_moving_in_sight(&self) -> bool {
         let now = kernel::time::now();
-        if !self.tab_tints.animating(now) {
+        if !self.tab_strip.tints.animating(now) {
             return false;
         }
         let moving = |tabs: &[Tab], bar: &ui_workbench::TabBar| {
             tabs.iter().enumerate().any(|(i, t)| {
-                self.tab_tints.animating_of(t.id, now) && bar.visible_tab_rect(i).is_some()
+                self.tab_strip.tints.animating_of(t.id, now) && bar.visible_tab_rect(i).is_some()
             })
         };
-        moving(&self.tabs, &self.tab_bar)
+        moving(&self.tabs, &self.tab_strip.bar)
             || self.editors.groups.iter().any(|g| moving(&g.tabs, &g.tab_bar))
     }
 
@@ -132,7 +132,7 @@ impl Workbench {
         if tone.is_some() && !self.tab_open(id) {
             return false;
         }
-        self.tab_tints.set(id, tone, kernel::time::now())
+        self.tab_strip.tints.set(id, tone, kernel::time::now())
     }
 }
 

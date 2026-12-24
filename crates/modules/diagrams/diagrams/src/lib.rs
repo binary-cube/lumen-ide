@@ -35,8 +35,7 @@ use crate::layout::Layout;
 use application::class_build::{ClassBuild, ClassMessage};
 use reactive::{Seen, Store};
 
-mod paint;
-mod view;
+mod views;
 
 static MANIFEST: ModuleManifest = ModuleManifest {
     id: ModuleId::new_static("view.diagrams"),

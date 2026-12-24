@@ -1,6 +1,7 @@
 //! Drawing the view: what it shows, laid out from its state.
 
 use super::*;
+use ui_components::ds::type_scale;
 
 impl StashDialog {
     /// Draws the view (its [`Viewer::paint`]).
@@ -22,7 +23,7 @@ impl StashDialog {
         match &asked {
             StashAsked::Push { branch, staged, .. } => {
                 let field = Rect::new((x, y), (width, px(36.0)));
-                let style = ds::field_style(&ds, ds.ui_font(-0.5), false);
+                let style = ds::field_style(&ds, ds.ui_font(type_scale::FIELD), false);
                 let placeholder = tr!("git.stash_message_placeholder", name = branch.as_str());
                 self.message.paint((layer, text), (field, true), (&placeholder, &style));
                 self.hits.push((field, Hit::Message));
@@ -61,7 +62,7 @@ impl StashDialog {
             }
         }
         // What git answered, or what happens.
-        let small = ds.ui_font(-1.0);
+        let small = ds.ui_font(type_scale::SECONDARY);
         let (note, color) = match self.write.model().failed() {
             Some(failed) => (failed.to_owned(), p.danger),
             None if self.pushing() => (t("git.stash_note"), p.text_muted),

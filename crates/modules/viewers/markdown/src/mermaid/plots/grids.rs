@@ -9,28 +9,8 @@ pub fn xychart(c: &XyChart, look: &Look, measure: &mut dyn Measure) -> Scene {
         Series::Bar(v) | Series::Line(v) => v.len(),
     });
     let count = count.max().unwrap_or(0).max(c.categories.len()).max(1);
-    // The categories: named, or numbers over the x range.
-    let categories: Vec<String> = if !c.categories.is_empty() {
-        c.categories.clone()
-    } else if let Some((a, b)) = c.x_range {
-        (0..count).map(|i| number(a + (b - a) * i as f64 / (count.max(2) - 1) as f64)).collect()
-    } else {
-        (1..=count).map(|i| i.to_string()).collect()
-    };
-    let values = c.series.iter().flat_map(|s| match s {
-        Series::Bar(v) | Series::Line(v) => v.iter().copied(),
-    });
-    let (min, max) =
-        values.fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), v| (a.min(v), b.max(v)));
-    let (lo, hi) = c.y_range.unwrap_or_else(|| {
-        if !min.is_finite() {
-            (0.0, 1.0)
-        } else {
-            let lo = min.min(0.0);
-            let hi = if max > lo { max + (max - lo) * 0.08 } else { lo + 1.0 };
-            (lo, hi)
-        }
-    });
+    let categories = xy_categories(c, count);
+    let (lo, hi) = value_range(c);
     let ticks = charts_model::scale::ticks_within(lo, hi, 6);
     let tick_w =
         ticks.iter().map(|t| text_size(measure, &number(*t), (size, false)).0).fold(0.0, f32::max);
@@ -46,36 +26,8 @@ pub fn xychart(c: &XyChart, look: &Look, measure: &mut dyn Measure) -> Scene {
     let left = if c.horizontal { cat_w } else { tick_w } + 12.0;
     let plot = Rect::new((left, top), (plot_w, plot_h));
     let band = if c.horizontal { plot_h } else { plot_w } / count as f32;
-    let span = (hi - lo).max(f64::EPSILON);
-    // A place on the chart: along the categories (pixels from their axis' start), at a value.
-    let at = |along: f32, v: f64| {
-        let share = ((v - lo) / span) as f32;
-        if c.horizontal {
-            Point::new(plot.min_x() + share * plot_w, plot.min_y() + along)
-        } else {
-            Point::new(plot.min_x() + along, plot.max_y() - share * plot_h)
-        }
-    };
-    // The grid and the value axis' ticks.
-    let grid = Line::solid(look.line.with_alpha(0.25), 1.0);
-    for t in &ticks {
-        let (a, b) = (at(0.0, *t), at(count as f32 * band, *t));
-        scene.polyline(&[a, b], grid);
-        let label = number(*t);
-        if c.horizontal {
-            scene.text(text(
-                (Point::new(a.x, plot.max_y() + line_h * 0.8), &label),
-                (size, look.muted, false),
-                Anchor::Middle,
-            ));
-        } else {
-            scene.text(text(
-                (Point::new(a.x - 6.0, a.y), &label),
-                (size, look.muted, false),
-                Anchor::End,
-            ));
-        }
-    }
+    let xp = XyPlot { plot, lo, span: (hi - lo).max(f64::EPSILON), horizontal: c.horizontal };
+    paint_value_grid(&mut scene, (&xp, &ticks, count as f32 * band), (look, size, line_h));
     let axis = Line::solid(look.line, 1.3);
     scene.polyline(
         &[
@@ -85,55 +37,8 @@ pub fn xychart(c: &XyChart, look: &Look, measure: &mut dyn Measure) -> Scene {
         ],
         axis,
     );
-    // The categories' labels.
-    for (i, name) in categories.iter().enumerate() {
-        let mid = band * (i as f32 + 0.5);
-        if c.horizontal {
-            scene.text(text(
-                (Point::new(plot.min_x() - 6.0, plot.min_y() + mid), name),
-                (size, look.text, false),
-                Anchor::End,
-            ));
-        } else {
-            scene.text(text(
-                (Point::new(plot.min_x() + mid, plot.max_y() + line_h * 0.8), name),
-                (size, look.text, false),
-                Anchor::Middle,
-            ));
-        }
-    }
-    // Bars side by side in each band, lines over them.
-    let bars: Vec<&Vec<f64>> = c
-        .series
-        .iter()
-        .filter_map(|s| if let Series::Bar(v) = s { Some(v) } else { None })
-        .collect();
-    let base = lo.max(0.0).min(hi);
-    let group = band * 0.72;
-    let bar = group / bars.len().max(1) as f32;
-    for (b, values) in bars.iter().enumerate() {
-        let color = series(look, b);
-        for (i, v) in values.iter().enumerate() {
-            let start = band * i as f32 + (band - group) / 2.0 + bar * b as f32;
-            let r = between(at(start + 1.0, base), at(start + bar - 1.0, v.clamp(lo, hi)));
-            scene.rect((r, 2.0), (Some(color.mix(look.background, 0.15)), None));
-        }
-    }
-    let mut line_i = bars.len();
-    for s in &c.series {
-        let Series::Line(values) = s else { continue };
-        let color = series(look, line_i);
-        line_i += 1;
-        let points: Vec<Point> = values
-            .iter()
-            .enumerate()
-            .map(|(i, v)| at(band * (i as f32 + 0.5), v.clamp(lo, hi)))
-            .collect();
-        scene.polyline(&points, Line::solid(color, 2.2));
-        for p in &points {
-            circle(&mut scene, (*p, 3.5), (Some(color), None));
-        }
-    }
+    paint_categories(&mut scene, (&xp, &categories, band), (look, size, line_h));
+    paint_xy_series(&mut scene, (c, look), (&xp, band, (lo, hi)));
     let mut bottom = plot.max_y() + line_h * 1.6;
     // The axes' titles: the categories' under (or over) their axis, the values' over theirs.
     let (cat_title, value_title) = (c.x_title.as_deref(), c.y_title.as_deref());
@@ -157,6 +62,145 @@ pub fn xychart(c: &XyChart, look: &Look, measure: &mut dyn Measure) -> Scene {
     scene.width = plot.max_x() + 12.0;
     scene.height = bottom;
     scene
+}
+
+/// The plot's area and its value axis: where a place is, along the categories (pixels from
+/// their axis' start) at a value.
+struct XyPlot {
+    plot: Rect,
+    lo: f64,
+    span: f64,
+    horizontal: bool,
+}
+
+impl XyPlot {
+    fn at(&self, along: f32, v: f64) -> Point {
+        let share = ((v - self.lo) / self.span) as f32;
+        if self.horizontal {
+            Point::new(self.plot.min_x() + share * self.plot.size.width, self.plot.min_y() + along)
+        } else {
+            Point::new(self.plot.min_x() + along, self.plot.max_y() - share * self.plot.size.height)
+        }
+    }
+}
+
+/// The categories: named, or numbers over the x range, else counted.
+fn xy_categories(c: &XyChart, count: usize) -> Vec<String> {
+    if !c.categories.is_empty() {
+        c.categories.clone()
+    } else if let Some((a, b)) = c.x_range {
+        (0..count).map(|i| number(a + (b - a) * i as f64 / (count.max(2) - 1) as f64)).collect()
+    } else {
+        (1..=count).map(|i| i.to_string()).collect()
+    }
+}
+
+/// The values' range: the chart's own, else from zero (or below) to a little over the most.
+fn value_range(c: &XyChart) -> (f64, f64) {
+    let values = c.series.iter().flat_map(|s| match s {
+        Series::Bar(v) | Series::Line(v) => v.iter().copied(),
+    });
+    let (min, max) =
+        values.fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), v| (a.min(v), b.max(v)));
+    c.y_range.unwrap_or_else(|| {
+        if !min.is_finite() {
+            (0.0, 1.0)
+        } else {
+            let lo = min.min(0.0);
+            let hi = if max > lo { max + (max - lo) * 0.08 } else { lo + 1.0 };
+            (lo, hi)
+        }
+    })
+}
+
+/// The grid and the value axis' ticks (`across`: the categories' whole length).
+fn paint_value_grid(
+    scene: &mut Scene,
+    (xp, ticks, across): (&XyPlot, &[f64], f32),
+    (look, size, line_h): (&Look, f32, f32),
+) {
+    let grid = Line::solid(look.line.with_alpha(0.25), 1.0);
+    for t in ticks {
+        let (a, b) = (xp.at(0.0, *t), xp.at(across, *t));
+        scene.polyline(&[a, b], grid);
+        let label = number(*t);
+        if xp.horizontal {
+            scene.text(text(
+                (Point::new(a.x, xp.plot.max_y() + line_h * 0.8), &label),
+                (size, look.muted, false),
+                Anchor::Middle,
+            ));
+        } else {
+            scene.text(text(
+                (Point::new(a.x - 6.0, a.y), &label),
+                (size, look.muted, false),
+                Anchor::End,
+            ));
+        }
+    }
+}
+
+/// The categories' labels, each in the middle of its band.
+fn paint_categories(
+    scene: &mut Scene,
+    (xp, categories, band): (&XyPlot, &[String], f32),
+    (look, size, line_h): (&Look, f32, f32),
+) {
+    for (i, name) in categories.iter().enumerate() {
+        let mid = band * (i as f32 + 0.5);
+        if xp.horizontal {
+            scene.text(text(
+                (Point::new(xp.plot.min_x() - 6.0, xp.plot.min_y() + mid), name),
+                (size, look.text, false),
+                Anchor::End,
+            ));
+        } else {
+            scene.text(text(
+                (Point::new(xp.plot.min_x() + mid, xp.plot.max_y() + line_h * 0.8), name),
+                (size, look.text, false),
+                Anchor::Middle,
+            ));
+        }
+    }
+}
+
+/// Bars side by side in each band, lines over them (dotted at their values).
+fn paint_xy_series(
+    scene: &mut Scene,
+    (c, look): (&XyChart, &Look),
+    (xp, band, (lo, hi)): (&XyPlot, f32, (f64, f64)),
+) {
+    let bars: Vec<&Vec<f64>> = c
+        .series
+        .iter()
+        .filter_map(|s| if let Series::Bar(v) = s { Some(v) } else { None })
+        .collect();
+    let base = lo.max(0.0).min(hi);
+    let group = band * 0.72;
+    let bar = group / bars.len().max(1) as f32;
+    for (b, values) in bars.iter().enumerate() {
+        let color = series(look, b);
+        for (i, v) in values.iter().enumerate() {
+            let start = band * i as f32 + (band - group) / 2.0 + bar * b as f32;
+            let r = between(xp.at(start + 1.0, base), xp.at(start + bar - 1.0, v.clamp(lo, hi)));
+            scene.rect((r, 2.0), (Some(color.mix(look.background, 0.15)), None));
+        }
+    }
+    let mut line_i = bars.len();
+    for s in &c.series {
+        let Series::Line(values) = s else { continue };
+        let color = series(look, line_i);
+        line_i += 1;
+        let points: Vec<Point> = values
+            .iter()
+            .enumerate()
+            .map(|(i, v)| xp.at(band * (i as f32 + 0.5), v.clamp(lo, hi)))
+            .collect();
+        scene.polyline(&points, Line::solid(color, 2.2));
+        for p in &points {
+            circle(scene, (*p, 3.5), (Some(color), None));
+        }
+    }
 }
 
 // ---- quadrant chart ----

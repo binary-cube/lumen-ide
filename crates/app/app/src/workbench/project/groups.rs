@@ -184,13 +184,13 @@ impl Workbench {
     #[cfg(feature = "snapshot")]
     /// Toggles the open dialog's checkbox (snapshots).
     pub fn toggle_dialog_check(&mut self) -> bool {
-        self.dialogs.dialog.toggle_check()
+        self.over_editor.dialogs.dialog.toggle_check()
     }
 
     #[cfg(feature = "snapshot")]
     /// Scrolls the open dialog's list `rows` rows (snapshots).
     pub fn scroll_dialog_list(&mut self, rows: f32) -> bool {
-        self.dialogs.dialog.scroll_rows(rows)
+        self.over_editor.dialogs.dialog.scroll_rows(rows)
     }
 
     /// A projects list holds a press (a click or a drag, known on release).
@@ -219,7 +219,7 @@ impl Workbench {
         }
         if let Some(action) = picker.release() {
             let result = self.picker_action(action, modal);
-            self.request = Some(result);
+            self.actions.request = Some(result);
         }
         Some(true)
     }
@@ -228,49 +228,13 @@ impl Workbench {
     /// screen's); its commands come back through [`Self::recent_menu`].
     pub fn projects_menu_at(&mut self, p: Point) -> Option<Vec<MenuEntry>> {
         let target = self.shown_picker()?.target_at(p)?;
-        let item = |id: &str, key: &str, icon: &'static str| MenuEntry::Item {
-            id: format!("{RECENT_MENU}{id}"),
-            label: i18n::t(key),
-            shortcut: None,
-            icon: Some(icon),
-            on: None,
-            look: Default::default(),
-        };
         let model = &self.home.recent.model;
         let entries = match &target {
             ProjectsTarget::Project { path, current } => {
-                let here = model.group_of(path);
-                let shown = |name: &str| {
-                    if name.is_empty() { i18n::t("home.recent_group") } else { name.to_owned() }
-                };
-                let mut groups: Vec<(String, GroupId)> = model
-                    .groups
-                    .iter()
-                    .filter(|g| g.id != here)
-                    .map(|g| {
-                        let names: Vec<String> =
-                            model.path_of(g.id).into_iter().map(shown).collect();
-                        (names.join(" / "), g.id)
-                    })
-                    .collect();
-                // The recent group first, then the user's by name.
-                groups.sort_by_key(|(name, id)| (*id != RECENT, name.clone()));
-                let mut into = Vec::new();
-                into.extend(groups.into_iter().map(|(label, id)| MenuEntry::Item {
-                    id: group_command(id),
-                    label,
-                    shortcut: None,
-                    icon: Some("folder"),
-                    on: None,
-                    look: Default::default(),
-                }));
-                if !into.is_empty() {
-                    into.push(MenuEntry::Separator);
-                }
-                into.push(item("move:new", "projects.new_group_with", "plus"));
+                let into = self.move_to_rows(path);
                 let mut entries = Vec::new();
                 if !current {
-                    entries.push(item("open", "projects.open", "folder-open"));
+                    entries.push(recent_item("open", "projects.open", "folder-open"));
                 }
                 // What its kind lets the user change (a remote project's connection).
                 let kind = self.home.recent.projects.iter().find(|p| p.path == *path);
@@ -291,30 +255,65 @@ impl Workbench {
                     entries: into,
                 });
                 entries.push(MenuEntry::Separator);
-                entries.push(item("forget", "projects.forget", "x"));
-                entries.push(item("delete", "projects.delete", "trash"));
+                entries.push(recent_item("forget", "projects.forget", "x"));
+                entries.push(recent_item("delete", "projects.delete", "trash"));
                 entries
             }
             // The recent group: moved and collapsed only.
             ProjectsTarget::Group(id) if *id == RECENT => {
-                vec![item("new_group", "home.new_group", "plus")]
+                vec![recent_item("new_group", "home.new_group", "plus")]
             }
             ProjectsTarget::Group(id) => {
                 let mut entries = vec![
-                    item("rename_group", "projects.rename_group", "file-pen"),
-                    item("new_group", "projects.new_subgroup", "plus"),
+                    recent_item("rename_group", "projects.rename_group", "file-pen"),
+                    recent_item("new_group", "projects.new_subgroup", "plus"),
                 ];
                 if model.group(*id).is_some_and(|g| g.order == Order::Manual) {
-                    entries.push(item("sort_opening", "projects.sort_opening", "clock"));
+                    entries.push(recent_item("sort_opening", "projects.sort_opening", "clock"));
                 }
                 entries.push(MenuEntry::Separator);
-                entries.push(item("delete_group", "projects.delete_group", "trash"));
+                entries.push(recent_item("delete_group", "projects.delete_group", "trash"));
                 entries
             }
-            ProjectsTarget::History => vec![item("new_group", "home.new_group", "plus")],
+            ProjectsTarget::History => vec![recent_item("new_group", "home.new_group", "plus")],
         };
         self.home.recent_target = Some(target);
         Some(entries)
+    }
+
+    /// Move to ›: the other groups (the recent one first, then the user's by name, each by its
+    /// path of names), then a new group made with it.
+    fn move_to_rows(&self, path: &Path) -> Vec<MenuEntry> {
+        let model = &self.home.recent.model;
+        let here = model.group_of(path);
+        let shown = |name: &str| {
+            if name.is_empty() { i18n::t("home.recent_group") } else { name.to_owned() }
+        };
+        let mut groups: Vec<(String, GroupId)> = model
+            .groups
+            .iter()
+            .filter(|g| g.id != here)
+            .map(|g| {
+                let names: Vec<String> = model.path_of(g.id).into_iter().map(shown).collect();
+                (names.join(" / "), g.id)
+            })
+            .collect();
+        // The recent group first, then the user's by name.
+        groups.sort_by_key(|(name, id)| (*id != RECENT, name.clone()));
+        let mut into = Vec::new();
+        into.extend(groups.into_iter().map(|(label, id)| MenuEntry::Item {
+            id: group_command(id),
+            label,
+            shortcut: None,
+            icon: Some("folder"),
+            on: None,
+            look: Default::default(),
+        }));
+        if !into.is_empty() {
+            into.push(MenuEntry::Separator);
+        }
+        into.push(recent_item("move:new", "projects.new_group_with", "plus"));
+        into
     }
 
     /// The project the list's menu acts on (the app asks before deleting it).
@@ -337,7 +336,7 @@ impl Workbench {
             match action {
                 "open" => {
                     self.home.projects_menu.close();
-                    self.request = Some(MouseResult::OpenProject(path));
+                    self.actions.request = Some(MouseResult::OpenProject(path));
                 }
                 "forget" => self.change_recent(|list| list.forget(&path)),
                 "edit" => {
@@ -404,7 +403,7 @@ impl Workbench {
 
     /// The group name's answer.
     pub(in crate::workbench) fn answer_recent(&mut self, ask: RecentAsk, answer: &str) {
-        let name = self.dialogs.value.take().unwrap_or_default();
+        let name = self.over_editor.dialogs.value.take().unwrap_or_default();
         if answer != "ok" || name.trim().is_empty() {
             return;
         }
@@ -428,3 +427,16 @@ impl Workbench {
 #[cfg(test)]
 #[path = "../../../tests/unit/workbench/project/groups.rs"]
 mod tests;
+
+/// A row of the projects list's menu: its command (under the list's prefix), its label, its
+/// icon.
+fn recent_item(id: &str, key: &str, icon: &'static str) -> MenuEntry {
+    MenuEntry::Item {
+        id: format!("{RECENT_MENU}{id}"),
+        label: i18n::t(key),
+        shortcut: None,
+        icon: Some(icon),
+        on: None,
+        look: Default::default(),
+    }
+}

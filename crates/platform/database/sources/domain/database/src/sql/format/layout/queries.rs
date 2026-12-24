@@ -7,6 +7,10 @@ use crate::sql::TokenKind;
 
 use super::{Clause, Doc, Kind, Layout, ListStyle, MAX_DEPTH, NONE, Note, Sep, notes_after};
 
+/// The words before a `JOIN` that say its kind.
+const JOIN_WORDS: [&str; 9] =
+    ["INNER", "LEFT", "RIGHT", "FULL", "CROSS", "NATURAL", "OUTER", "SEMI", "ANTI"];
+
 impl<'a, 'o> Layout<'a, 'o> {
     /// Whether the `(` at `i` holds a query.
     pub(super) fn paren_is_query(&self, i: usize) -> bool {
@@ -85,15 +89,7 @@ impl<'a, 'o> Layout<'a, 'o> {
         let after = |words: &[&str]| prev.is_some_and(|p| words.contains(&p));
         let clause = match word {
             "SELECT" => (Kind::List, self.select_head(j)),
-            "FROM" => {
-                // `a IS [NOT] DISTINCT FROM b` is a comparison.
-                let distinct = prev == Some("DISTINCT")
-                    && matches!(self.prev_upper(j - 1), Some("IS" | "NOT"));
-                if distinct || after(&["DELETE"]) {
-                    return None;
-                }
-                (Kind::List, j + 1)
-            }
+            "FROM" => return self.clause_from(j, prev),
             "WHERE" | "HAVING" | "QUALIFY" => (Kind::Cond, j + 1),
             "GROUP" | "ORDER" if next == Some("BY") => (Kind::List, j + 2),
             "WINDOW" => (Kind::List, j + 1),
@@ -108,14 +104,7 @@ impl<'a, 'o> Layout<'a, 'o> {
             "INSERT"
                 if !after(&["THEN", "DO", "ON", "OR", "FOR", "INSTEAD", "BEFORE", "AFTER"]) =>
             {
-                let mut end = j + 1;
-                if next == Some("OR") {
-                    end += 2;
-                }
-                if self.name_free(end) == Some("INTO") {
-                    end += 1;
-                }
-                (Kind::Plain, end)
+                (Kind::Plain, self.insert_head(j, next))
             }
             "REPLACE" if next == Some("INTO") && !after(&["THEN", "OR"]) => (Kind::Plain, j + 2),
             "MERGE" => (Kind::Plain, j + 1 + usize::from(next == Some("INTO"))),
@@ -142,37 +131,45 @@ impl<'a, 'o> Layout<'a, 'o> {
             },
             "WITH" if j == start => (Kind::With, j + 1 + usize::from(next == Some("RECURSIVE"))),
             "JOIN" | "STRAIGHT_JOIN" => (Kind::Plain, j + 1),
-            "INNER" | "LEFT" | "RIGHT" | "FULL" | "CROSS" | "NATURAL" | "OUTER" | "SEMI"
-            | "ANTI"
-                if !next_paren =>
-            {
-                let mut k = j;
-                while k < j + 5
-                    && matches!(
-                        self.name_free(k),
-                        Some(
-                            "INNER"
-                                | "LEFT"
-                                | "RIGHT"
-                                | "FULL"
-                                | "CROSS"
-                                | "NATURAL"
-                                | "OUTER"
-                                | "SEMI"
-                                | "ANTI"
-                        )
-                    )
-                {
-                    k += 1;
-                }
-                if self.name_free(k) != Some("JOIN") {
-                    return None;
-                }
-                (Kind::Plain, k + 1)
+            word if JOIN_WORDS.contains(&word) && !next_paren => {
+                return self.join_head(j).map(|end| (Kind::Plain, end));
             }
             _ => return None,
         };
         Some(clause)
+    }
+
+    /// `FROM` at `j` (`prev`: the word before it) as a clause, unless it's a comparison's
+    /// (`a IS [NOT] DISTINCT FROM b`) or a `DELETE`'s.
+    fn clause_from(&self, j: usize, prev: Option<&str>) -> Option<(Kind, usize)> {
+        let distinct =
+            prev == Some("DISTINCT") && matches!(self.prev_upper(j - 1), Some("IS" | "NOT"));
+        if distinct || prev == Some("DELETE") {
+            return None;
+        }
+        Some((Kind::List, j + 1))
+    }
+
+    /// `INSERT [OR …] [INTO]` at `j` (`next`: the word after it): where its head ends.
+    fn insert_head(&self, j: usize, next: Option<&str>) -> usize {
+        let mut end = j + 1;
+        if next == Some("OR") {
+            end += 2;
+        }
+        if self.name_free(end) == Some("INTO") {
+            end += 1;
+        }
+        end
+    }
+
+    /// A join's words at `j` (`LEFT OUTER JOIN`, at most five before `JOIN`): where its head
+    /// ends (none: no `JOIN` after them).
+    fn join_head(&self, j: usize) -> Option<usize> {
+        let mut k = j;
+        while k < j + 5 && self.name_free(k).is_some_and(|w| JOIN_WORDS.contains(&w)) {
+            k += 1;
+        }
+        (self.name_free(k) == Some("JOIN")).then_some(k + 1)
     }
 
     /// `SELECT [ALL | DISTINCT [ON (…)]]`: where the head ends.

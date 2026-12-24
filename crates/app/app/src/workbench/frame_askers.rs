@@ -29,7 +29,7 @@ impl Workbench {
         mut visit: impl FnMut(Asker) -> std::ops::ControlFlow<()>,
     ) -> std::ops::ControlFlow<()> {
         let now = kernel::time::now();
-        for wished in self.painted_wish.told() {
+        for wished in self.painted.wish.told() {
             // A redraw only (a blink, a clock) never moves, even overdue.
             let moving = !wished.redraw && wished.at <= now;
             visit(Asker { name: wished.by, moving, due: Some(wished.at) })?;

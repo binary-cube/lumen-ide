@@ -10,8 +10,7 @@ mod budget;
 mod build;
 mod building;
 mod diagrams;
-mod html;
-mod inline;
+use markdown_text::{html, inline};
 mod jobs;
 mod layout;
 mod math;
@@ -21,8 +20,8 @@ mod select;
 mod settings;
 mod sync;
 mod tiles;
-mod view;
-mod viewer;
+mod views;
+use views::view;
 mod walk;
 mod web;
 
@@ -43,6 +42,9 @@ use crate::select::Selection;
 
 /// The images read from the disk (the Task Manager's disk column).
 pub(crate) static DISK: workbench_model::DiskIo = workbench_model::DiskIo::new();
+
+/// The local files a document reads and writes through: its port, answered by the local system.
+pub(crate) const OUTSIDE: &dyn markdown_files::Outside = &web_fetch::local::Local;
 
 static MANIFEST: ModuleManifest = ModuleManifest {
     id: ModuleId::new_static("viewer.markdown"),

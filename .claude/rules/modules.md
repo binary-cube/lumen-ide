@@ -18,6 +18,13 @@ for the shared capabilities, plan 105):
 - `infra/` — the adapters implementing those ports (fs, git, http, ssh…);
 - `locales/`, `tests/` (a model tested with a fake port on `Manual`).
 
+**The anatomy is the same even where a part is empty** (plan 123r): a module's `domain/` and
+`infra/` crates exist from its first day (`cargo xtask new-module` makes them), empty while it
+has no pure rule or port. The first pure rule goes in `domain/`, the first disk, network or
+process behind a port in `infra/` — never into the module's crate because the empty one was
+"not worth it" (`check-deps` counts the module crate's disk questions and drawing outside
+`src/views/`, lists that only shrink).
+
 `check-deps` refuses a use case (`src/application/`) that names `crate::views`, `std::fs` or
 `std::process` (`xtask/src/anatomy.rs`): what a model and a view share lives beside the model,
 the disk and the processes behind a port.

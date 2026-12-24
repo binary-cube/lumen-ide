@@ -158,24 +158,13 @@ pub fn rewrite(
     (path, layout): (&Path, &Layout),
     (index, edits): (&OffsetIndex, &mut dyn Edits),
 ) -> Result<Rewritten, DbError> {
-    let changed = || DbError::Conflict("the file changed on disk since it was read".to_owned());
     let stamp = Stamp::of(path).map_err(|e| io_error(&e, "reading the file"))?;
     if stamp != index.stamp {
         return Err(changed());
     }
-    let dir = path.parent().unwrap_or(Path::new("."));
-    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    let temp_path =
-        dir.join(format!(".{name}.{}.tmp", kernel::id::uuid_text(kernel::id::new_uuid())));
     let write_error = |e: std::io::Error| io_error(&e, "writing the file's copy");
     let read_error = |e: std::io::Error| io_error(&e, "reading the file");
-    let file = OpenOptions::new().write(true).create_new(true).open(&temp_path).map_err(|e| {
-        if e.kind() == std::io::ErrorKind::PermissionDenied {
-            DbError::ReadOnly(format!("its folder can't be written: {e}"))
-        } else {
-            write_error(e)
-        }
-    })?;
+    let (file, temp_path) = open_copy(path)?;
     let mut temp = Temp(Some(temp_path.clone()));
     let mut writer = Writer {
         out: BufWriter::with_capacity(256 << 10, file),
@@ -184,66 +173,8 @@ pub fn rewrite(
         ending: layout.style.line_ending.bytes(),
     };
 
-    let rewritten = {
-        let mut original = File::open(path).map_err(read_error)?;
-        // The byte order mark, as it was.
-        let start = layout.start();
-        let mut bom = vec![0; start as usize];
-        original.read_exact(&mut bom).map_err(read_error)?;
-        writer.out.write_all(&bom).map_err(write_error)?;
-        let (scanned, expected) = index.scanned();
-        let mut checked = scanned <= start;
-        let mut running = HASH_START;
-        let dialect = &layout.dialect;
-        let mut reader =
-            RecordReader::at(original, (start, dialect.delimiter, dialect.quote, 256 << 10))
-                .map_err(read_error)?;
-        let mut unit = Vec::new();
-        let mut header = dialect.header;
-        let (mut seen, mut written) = (0u64, 0u64);
-        let mut final_newline = true;
-        while reader.next_into(&mut unit).map_err(read_error)?.is_some() {
-            if !checked {
-                running = hash(running, &unit);
-                match reader.offset() {
-                    at if at == scanned && running == expected => checked = true,
-                    at if at >= scanned => return Err(changed()),
-                    _ => {}
-                }
-            }
-            let content = database::csv::trim_line_ending(&unit);
-            let ending = &unit[content.len()..];
-            final_newline = !ending.is_empty();
-            if is_blank(&unit) {
-                writer.emit(b"", ending).map_err(write_error)?;
-                continue;
-            }
-            let met = if std::mem::take(&mut header) {
-                Unit::Header(content)
-            } else {
-                seen += 1;
-                Unit::Data { line: seen - 1, record: content }
-            };
-            let is_data = matches!(met, Unit::Data { .. });
-            match edits.record(layout, met)? {
-                Out::Keep => writer.emit(content, ending).map_err(write_error)?,
-                Out::Drop => continue,
-                Out::Replace(bytes) => writer.emit(&bytes, ending).map_err(write_error)?,
-            }
-            written += u64::from(is_data);
-        }
-        if !checked {
-            // Shorter than what was read.
-            return Err(changed());
-        }
-        for record in edits.appended() {
-            writer.emit(record, layout.style.line_ending.bytes()).map_err(write_error)?;
-        }
-        writer.finish(final_newline).map_err(write_error)?;
-        edits.check(seen)?;
-        Rewritten { seen, written }
-        // The original closed here: Windows renames nothing over an open file.
-    };
+    // The original closed when it's copied: Windows renames nothing over an open file.
+    let rewritten = copy_records((path, layout), (index, edits), &mut writer)?;
     let file = writer.out.into_inner().map_err(|e| write_error(e.into_error()))?;
     file.sync_all().map_err(write_error)?;
     drop(file);
@@ -257,6 +188,96 @@ pub fn rewrite(
     replace(&temp_path, path).map_err(|e| io_error(&e, "replacing the file"))?;
     temp.0 = None;
     Ok(rewritten)
+}
+
+/// The file's change found on disk since it was read.
+fn changed() -> DbError {
+    DbError::Conflict("the file changed on disk since it was read".to_owned())
+}
+
+/// A new temporary file beside `path` (a name of its own), and its path.
+fn open_copy(path: &Path) -> Result<(File, PathBuf), DbError> {
+    let write_error = |e: std::io::Error| io_error(&e, "writing the file's copy");
+    let dir = path.parent().unwrap_or(Path::new("."));
+    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let temp_path =
+        dir.join(format!(".{name}.{}.tmp", kernel::id::uuid_text(kernel::id::new_uuid())));
+    let file = OpenOptions::new().write(true).create_new(true).open(&temp_path).map_err(|e| {
+        if e.kind() == std::io::ErrorKind::PermissionDenied {
+            DbError::ReadOnly(format!("its folder can't be written: {e}"))
+        } else {
+            write_error(e)
+        }
+    })?;
+    Ok((file, temp_path))
+}
+
+/// The records of `path` copied into `writer`, `edits` deciding each one's fate, the added
+/// ones after them — while what's read is still what `index` scanned (its hash).
+fn copy_records(
+    (path, layout): (&Path, &Layout),
+    (index, edits): (&OffsetIndex, &mut dyn Edits),
+    writer: &mut Writer<BufWriter<File>>,
+) -> Result<Rewritten, DbError> {
+    let write_error = |e: std::io::Error| io_error(&e, "writing the file's copy");
+    let read_error = |e: std::io::Error| io_error(&e, "reading the file");
+    let mut original = File::open(path).map_err(read_error)?;
+    // The byte order mark, as it was.
+    let start = layout.start();
+    let mut bom = vec![0; start as usize];
+    original.read_exact(&mut bom).map_err(read_error)?;
+    writer.out.write_all(&bom).map_err(write_error)?;
+    let (scanned, expected) = index.scanned();
+    let mut checked = scanned <= start;
+    let mut running = HASH_START;
+    let dialect = &layout.dialect;
+    let mut reader =
+        RecordReader::at(original, (start, dialect.delimiter, dialect.quote, 256 << 10))
+            .map_err(read_error)?;
+    let mut unit = Vec::new();
+    let mut header = dialect.header;
+    let (mut seen, mut written) = (0u64, 0u64);
+    let mut final_newline = true;
+    while reader.next_into(&mut unit).map_err(read_error)?.is_some() {
+        if !checked {
+            running = hash(running, &unit);
+            match reader.offset() {
+                at if at == scanned && running == expected => checked = true,
+                at if at >= scanned => return Err(changed()),
+                _ => {}
+            }
+        }
+        let content = database::csv::trim_line_ending(&unit);
+        let ending = &unit[content.len()..];
+        final_newline = !ending.is_empty();
+        if is_blank(&unit) {
+            writer.emit(b"", ending).map_err(write_error)?;
+            continue;
+        }
+        let met = if std::mem::take(&mut header) {
+            Unit::Header(content)
+        } else {
+            seen += 1;
+            Unit::Data { line: seen - 1, record: content }
+        };
+        let is_data = matches!(met, Unit::Data { .. });
+        match edits.record(layout, met)? {
+            Out::Keep => writer.emit(content, ending).map_err(write_error)?,
+            Out::Drop => continue,
+            Out::Replace(bytes) => writer.emit(&bytes, ending).map_err(write_error)?,
+        }
+        written += u64::from(is_data);
+    }
+    if !checked {
+        // Shorter than what was read.
+        return Err(changed());
+    }
+    for record in edits.appended() {
+        writer.emit(record, layout.style.line_ending.bytes()).map_err(write_error)?;
+    }
+    writer.finish(final_newline).map_err(write_error)?;
+    edits.check(seen)?;
+    Ok(Rewritten { seen, written })
 }
 
 /// A record's fields as written, `edit` changing them, joined again (a record left empty
@@ -447,88 +468,8 @@ impl ColumnPlan {
                 renamed: false,
             })
             .collect();
-        let find = |columns: &[PlannedColumn], name: &str| {
-            columns
-                .iter()
-                .position(|c| c.name == name)
-                .ok_or_else(|| DbError::Query(format!("no column named `{name}`")))
-        };
-        let free = |columns: &[PlannedColumn], name: &str| {
-            if columns.iter().any(|c| c.name == name) {
-                Err(DbError::Query(format!("there is already a column named `{name}`")))
-            } else {
-                Ok(())
-            }
-        };
-        let rename = |columns: &mut Vec<PlannedColumn>, from: &str, to: &str| {
-            if !layout.dialect.header {
-                return Err(DbError::Unsupported(
-                    "renaming a column of a CSV file without a header".to_owned(),
-                ));
-            }
-            let at = find(columns, from)?;
-            free(columns, to)?;
-            columns[at].name = to.to_owned();
-            columns[at].renamed = true;
-            Ok(())
-        };
         for change in changes {
-            match change {
-                SchemaChange::AddColumn { column, .. } => {
-                    free(&columns, &column.name)?;
-                    let text = match &column.default {
-                        Some(DefaultValue::Value(value)) => text_of(value, &column.name)?,
-                        _ => String::new(),
-                    };
-                    let class = match column.declared_type.trim() {
-                        "" => TypeClass::Text,
-                        declared => TypeClass::of(declared),
-                    };
-                    columns.push(PlannedColumn {
-                        origin: Origin::New(text),
-                        name: column.name.clone(),
-                        class,
-                        renamed: true,
-                    });
-                }
-                SchemaChange::DropColumn { column, .. } => {
-                    let at = find(&columns, column)?;
-                    columns.remove(at);
-                }
-                SchemaChange::RenameColumn { from, to, .. } => rename(&mut columns, from, to)?,
-                SchemaChange::AlterColumn { column, to, .. } => {
-                    let at = find(&columns, column)?;
-                    let same_type = to.declared_type.trim().is_empty()
-                        || TypeClass::of(&to.declared_type) == columns[at].class;
-                    if !same_type || to.default.is_some() || !to.nullable {
-                        return Err(DbError::Unsupported(
-                            "changing a CSV column's type, default or nullability".to_owned(),
-                        ));
-                    }
-                    if to.name != *column {
-                        rename(&mut columns, column, &to.name)?;
-                    }
-                }
-                SchemaChange::MoveColumn { column, to, .. } => {
-                    let at = find(&columns, column)?;
-                    let moved = columns.remove(at);
-                    let to = (*to).min(columns.len());
-                    columns.insert(to, moved);
-                }
-                other => {
-                    return Err(DbError::Unsupported(format!(
-                        "{} on a CSV file",
-                        match other {
-                            SchemaChange::CreateTable { .. } => "creating a table",
-                            SchemaChange::RenameTable { .. } => "renaming the table",
-                            SchemaChange::DropTable { .. } => "dropping the table",
-                            SchemaChange::AddForeignKey { .. }
-                            | SchemaChange::DropForeignKey { .. } => "foreign keys",
-                            _ => "indexes",
-                        }
-                    )));
-                }
-            }
+            planned(&mut columns, (layout, change))?;
         }
         if columns.is_empty() {
             return Err(DbError::Query("a CSV file keeps at least one column".to_owned()));
@@ -577,6 +518,110 @@ impl Edits for ColumnPlan {
             fields.extend(extra);
         })))
     }
+}
+
+/// The column named `name`'s place.
+fn column_at(columns: &[PlannedColumn], name: &str) -> Result<usize, DbError> {
+    columns
+        .iter()
+        .position(|c| c.name == name)
+        .ok_or_else(|| DbError::Query(format!("no column named `{name}`")))
+}
+
+/// That no column is named `name` yet.
+fn name_free(columns: &[PlannedColumn], name: &str) -> Result<(), DbError> {
+    if columns.iter().any(|c| c.name == name) {
+        Err(DbError::Query(format!("there is already a column named `{name}`")))
+    } else {
+        Ok(())
+    }
+}
+
+/// The column `from` renamed `to` (only a file with a header names its columns).
+fn rename(
+    columns: &mut [PlannedColumn],
+    layout: &Layout,
+    (from, to): (&str, &str),
+) -> Result<(), DbError> {
+    if !layout.dialect.header {
+        return Err(DbError::Unsupported(
+            "renaming a column of a CSV file without a header".to_owned(),
+        ));
+    }
+    let at = column_at(columns, from)?;
+    name_free(columns, to)?;
+    columns[at].name = to.to_owned();
+    columns[at].renamed = true;
+    Ok(())
+}
+
+/// A column added: its default as each record's field, its class from its declared type.
+fn added(
+    columns: &[PlannedColumn],
+    column: &database::ColumnDef,
+) -> Result<PlannedColumn, DbError> {
+    name_free(columns, &column.name)?;
+    let text = match &column.default {
+        Some(DefaultValue::Value(value)) => text_of(value, &column.name)?,
+        _ => String::new(),
+    };
+    let class = match column.declared_type.trim() {
+        "" => TypeClass::Text,
+        declared => TypeClass::of(declared),
+    };
+    Ok(PlannedColumn { origin: Origin::New(text), name: column.name.clone(), class, renamed: true })
+}
+
+/// One change made to the planned columns (what a CSV file can't do refused).
+fn planned(
+    columns: &mut Vec<PlannedColumn>,
+    (layout, change): (&Layout, &SchemaChange),
+) -> Result<(), DbError> {
+    match change {
+        SchemaChange::AddColumn { column, .. } => {
+            let column = added(columns, column)?;
+            columns.push(column);
+        }
+        SchemaChange::DropColumn { column, .. } => {
+            let at = column_at(columns, column)?;
+            columns.remove(at);
+        }
+        SchemaChange::RenameColumn { from, to, .. } => rename(columns, layout, (from, to))?,
+        SchemaChange::AlterColumn { column, to, .. } => {
+            let at = column_at(columns, column)?;
+            let same_type = to.declared_type.trim().is_empty()
+                || TypeClass::of(&to.declared_type) == columns[at].class;
+            if !same_type || to.default.is_some() || !to.nullable {
+                return Err(DbError::Unsupported(
+                    "changing a CSV column's type, default or nullability".to_owned(),
+                ));
+            }
+            if to.name != *column {
+                rename(columns, layout, (column, &to.name))?;
+            }
+        }
+        SchemaChange::MoveColumn { column, to, .. } => {
+            let at = column_at(columns, column)?;
+            let moved = columns.remove(at);
+            let to = (*to).min(columns.len());
+            columns.insert(to, moved);
+        }
+        other => {
+            return Err(DbError::Unsupported(format!(
+                "{} on a CSV file",
+                match other {
+                    SchemaChange::CreateTable { .. } => "creating a table",
+                    SchemaChange::RenameTable { .. } => "renaming the table",
+                    SchemaChange::DropTable { .. } => "dropping the table",
+                    SchemaChange::AddForeignKey { .. } | SchemaChange::DropForeignKey { .. } => {
+                        "foreign keys"
+                    }
+                    _ => "indexes",
+                }
+            )));
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]

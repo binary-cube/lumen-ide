@@ -102,7 +102,7 @@ pub fn licence_file() -> Option<PathBuf> {
             vec![dir.join("licence.txt"), dir.join("license.txt")]
         }
     };
-    files.into_iter().find(|f| f.is_file())
+    files.into_iter().find(|f| crate::OUTSIDE.is_file(f))
 }
 
 fn dirs_home() -> Option<PathBuf> {
@@ -114,7 +114,7 @@ fn dirs_home() -> Option<PathBuf> {
 /// The key in licence file `file` saved as secret `id` (the file only read).
 pub fn import(id: &str, file: &std::path::Path) -> Result<(), String> {
     let mut text =
-        language_servers_infra::read_text(file).map_err(|e| format!("{}: {e}", file.display()))?;
+        crate::OUTSIDE.read_text(file).map_err(|e| format!("{}: {e}", file.display()))?;
     let key = text.lines().next().unwrap_or_default().trim().to_owned();
     kernel::secret::wipe(&mut text);
     if key.is_empty() {

@@ -10,7 +10,9 @@
 //! mouse on its own area reaches it. The rows are given at each paint (made from what the
 //! app already holds: nothing read for them).
 
+use crate::ds::space;
 use ui_components::ds::Pen;
+use ui_components::ds::type_scale;
 
 use icons::Icons;
 use kernel::{Point, Rect, Rgba};
@@ -280,7 +282,7 @@ impl StatusPopover {
         }
         let ctx = Ctx { opacity: self.appear.value(), ..Ctx::new(palette, scale) };
         let px = |v: f32| (v * scale).round();
-        let font = ctx.ui_font(-1.0);
+        let font = ctx.ui_font(type_scale::SECONDARY);
         let mono =
             text_layout::Font::new(palette.code_font.clone(), px(palette.ui_font_size - 1.5));
         let h = px(24.0);
@@ -339,7 +341,7 @@ impl StatusPopover {
             if let Some(more) = &pill.more {
                 let bar = Rect::new(
                     ((cx + split).round(), top + px(6.0)),
-                    (px(1.0).max(1.0), h - px(12.0)),
+                    (px(1.0).max(1.0), h - px(space::MD)),
                 );
                 layer.quad(Quad::filled(bar, ctx.fade(palette.text_muted.with_alpha(0.4))));
                 cx += split * 2.0;
@@ -392,7 +394,7 @@ impl StatusPopover {
         }
         let ctx = Ctx { opacity: self.appear.value(), ..Ctx::new(palette, scale) };
         let px = |v: f32| (v * scale).round();
-        let font = ctx.ui_font(-0.5);
+        let font = ctx.ui_font(type_scale::FIELD);
         let mono =
             text_layout::Font::new(palette.code_font.clone(), px(palette.ui_font_size - 1.0));
         // A window of graphs: every value in the code font (digits as wide: they don't
@@ -418,11 +420,11 @@ impl StatusPopover {
         value_w = value_w.max(self.value_room);
         self.value_room = value_w;
         let inner = if series {
-            label_w + px(16.0) + px(GRAPH_W) + px(16.0) + value_w
+            label_w + px(space::LG) + px(GRAPH_W) + px(space::LG) + value_w
         } else {
             label_w + px(32.0) + value_w
         };
-        let width = (inner + px(PAD) * 2.0 + px(16.0)).max(px(WIDTH_MIN));
+        let width = (inner + px(PAD) * 2.0 + px(space::LG)).max(px(WIDTH_MIN));
         let header = if title.is_some() || pinnable { px(HEADER_H) } else { 0.0 };
         let rows_h: f32 = rows
             .iter()
@@ -433,9 +435,9 @@ impl StatusPopover {
             .sum();
         let height = header + rows_h + px(PAD) * 2.0;
         let x = (anchor.max_x() - width)
-            .min(viewport.max_x() - width - px(8.0))
-            .max(viewport.min_x() + px(8.0));
-        let y = (bar_top - px(ds::POPOVER_GAP) - height).max(viewport.min_y() + px(8.0));
+            .min(viewport.max_x() - width - px(space::SM))
+            .max(viewport.min_x() + px(space::SM));
+        let y = (bar_top - px(ds::POPOVER_GAP) - height).max(viewport.min_y() + px(space::SM));
         let panel = Rect::new((x.round(), y.round()), (width.round(), height.round()));
         self.panel = panel;
         self.shapes.push((panel, px(radius::MD)));
@@ -447,12 +449,12 @@ impl StatusPopover {
             ((Elevation::Medium, radius::MD), palette.popup_background),
         );
         let layer = scene.push_layer(Some(panel));
-        let left = panel.min_x() + px(PAD) + px(8.0);
-        let right = panel.max_x() - px(PAD) - px(8.0);
+        let left = panel.min_x() + px(PAD) + px(space::SM);
+        let right = panel.max_x() - px(PAD) - px(space::SM);
         let mut top = panel.min_y() + px(PAD);
         if header > 0.0 {
             if let Some(title) = title {
-                let bold = ctx.ui_font(-0.5).with_weight(text_layout::Font::SEMIBOLD);
+                let bold = ctx.ui_font(type_scale::FIELD).with_weight(text_layout::Font::SEMIBOLD);
                 let shaped = text.shape_line(title, &bold);
                 let baseline = ds::optical_baseline(top, header, &bold);
                 draw_text(layer, (&shaped, (left, baseline), ctx.fade(palette.text)));
@@ -528,8 +530,11 @@ impl StatusPopover {
                         ),
                     );
                     let graph = Rect::new(
-                        (left + label_w + px(16.0), top + px(8.0)),
-                        ((right - value_w - px(16.0)) - (left + label_w + px(16.0)), h - px(16.0)),
+                        (left + label_w + px(space::LG), top + px(space::SM)),
+                        (
+                            (right - value_w - px(space::LG)) - (left + label_w + px(space::LG)),
+                            h - px(space::LG),
+                        ),
                     );
                     spark::sparkline(
                         (layer, &ctx),

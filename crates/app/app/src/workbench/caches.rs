@@ -20,26 +20,26 @@ impl Purge for Workbench {
                 bar.bar.purge();
             }
         }
-        self.swatches.purge();
-        self.crumbs.purge();
+        self.memos.swatches.purge();
+        self.crumbs.laid.purge();
         self.data.disk_reads.purge();
         self.chrome.decorations.purge();
         for group in &mut self.editors.groups {
             group.swatches.purge();
             group.crumbs.purge();
         }
-        self.file_icons.purge();
+        self.look.file_icons.purge();
         // The settings window's wrapped descriptions.
-        self.settings.purge();
+        self.settings_ui.view.purge();
         for window in &mut self.tools.windows {
             window.purge();
         }
         for side in self.tools.sides.iter_mut().chain(&mut self.tools.parked) {
             side.panel.purge();
         }
-        self.scope_colors = HashMap::new();
-        self.spans = Vec::new();
-        self.colors = Vec::new();
+        self.highlighting.scope_colors = HashMap::new();
+        self.highlighting.spans = Vec::new();
+        self.highlighting.colors = Vec::new();
         if let Some(root) = self.project.as_ref().map(|p| p.root_path().to_path_buf()) {
             self.load_frameworks(&root);
         }

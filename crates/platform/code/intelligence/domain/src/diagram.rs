@@ -147,20 +147,7 @@ pub fn class_diagram(
     }
 
     // Down: the types that extend / implement / use it directly.
-    let mut children: Vec<&Symbol> = index
-        .top_level()
-        .map(|(_, s)| s)
-        .filter(|s| s.kind.is_type() && s.parents.iter().any(|p| p.eq_ignore_ascii_case(fqn)))
-        .collect();
-    children.sort_by(|a, b| a.fqn.cmp(&b.fqn));
-    children.dedup_by(|a, b| a.fqn.eq_ignore_ascii_case(&b.fqn));
-    for child in children.into_iter().take(MAX_PER_ROLE) {
-        if diagram.find(&child.fqn).is_some() {
-            continue;
-        }
-        let at = diagram.add(node(&child.fqn, DiagramRole::Child));
-        diagram.link(at, 0, relation(child.kind, focus.kind));
-    }
+    add_children(&mut diagram, (index, fqn, focus.kind), &node);
 
     // Right: what its constructor takes.
     if let Some(file) = index.file(path) {
@@ -191,6 +178,29 @@ pub fn class_diagram(
         }
     }
     Some(diagram)
+}
+
+/// The types that extend / implement / use `fqn` directly (at most [`MAX_PER_ROLE`], by name),
+/// linked to the focus (node 0) by how they relate to it (`kind`: the focus's).
+fn add_children(
+    diagram: &mut ClassDiagram,
+    (index, fqn, kind): (&SymbolIndex, &str, SymbolKind),
+    node: &dyn Fn(&str, DiagramRole) -> DiagramNode,
+) {
+    let mut children: Vec<&Symbol> = index
+        .top_level()
+        .map(|(_, s)| s)
+        .filter(|s| s.kind.is_type() && s.parents.iter().any(|p| p.eq_ignore_ascii_case(fqn)))
+        .collect();
+    children.sort_by(|a, b| a.fqn.cmp(&b.fqn));
+    children.dedup_by(|a, b| a.fqn.eq_ignore_ascii_case(&b.fqn));
+    for child in children.into_iter().take(MAX_PER_ROLE) {
+        if diagram.find(&child.fqn).is_some() {
+            continue;
+        }
+        let at = diagram.add(node(&child.fqn, DiagramRole::Child));
+        diagram.link(at, 0, relation(child.kind, kind));
+    }
 }
 
 /// `child` → `parent`: a class extends a class, implements an interface, uses a trait; an

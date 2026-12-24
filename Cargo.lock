@@ -131,6 +131,7 @@ name = "acp"
 version = "0.0.0"
 dependencies = [
  "agents",
+ "kernel",
  "serde_json",
 ]
 
@@ -231,12 +232,16 @@ dependencies = [
 [[package]]
 name = "agent-claude-domain"
 version = "0.0.0"
+dependencies = [
+ "kernel",
+]
 
 [[package]]
 name = "agent-claude-infra"
 version = "0.0.0"
 dependencies = [
  "agent-claude-domain",
+ "kernel",
 ]
 
 [[package]]
@@ -1119,6 +1124,9 @@ dependencies = [
 [[package]]
 name = "browsers"
 version = "0.0.0"
+dependencies = [
+ "kernel",
+]
 
 [[package]]
 name = "browsers-system"
@@ -1472,6 +1480,7 @@ name = "code-templates-domain"
 version = "0.0.0"
 dependencies = [
  "code-intelligence",
+ "kernel",
  "snippet-syntax",
 ]
 
@@ -2506,6 +2515,9 @@ dependencies = [
 [[package]]
 name = "diagram-web-domain"
 version = "0.0.0"
+dependencies = [
+ "kernel",
+]
 
 [[package]]
 name = "diagram-web-infra"
@@ -3506,12 +3518,16 @@ dependencies = [
 [[package]]
 name = "fw-symfony-domain"
 version = "0.0.0"
+dependencies = [
+ "kernel",
+]
 
 [[package]]
 name = "fw-symfony-infra"
 version = "0.0.0"
 dependencies = [
  "fw-symfony-domain",
+ "kernel",
  "process",
 ]
 
@@ -5846,6 +5862,9 @@ dependencies = [
 [[package]]
 name = "lang-dotenv-domain"
 version = "0.0.0"
+dependencies = [
+ "workspace",
+]
 
 [[package]]
 name = "lang-dotenv-infra"
@@ -6048,6 +6067,10 @@ dependencies = [
 [[package]]
 name = "lang-php-domain"
 version = "0.0.0"
+dependencies = [
+ "code-intelligence",
+ "kernel",
+]
 
 [[package]]
 name = "lang-php-infra"
@@ -6638,6 +6661,17 @@ name = "markdown-edit"
 version = "0.0.0"
 
 [[package]]
+name = "markdown-files"
+version = "0.0.0"
+dependencies = [
+ "kernel",
+]
+
+[[package]]
+name = "markdown-text"
+version = "0.0.0"
+
+[[package]]
 name = "markup"
 version = "0.0.0"
 
@@ -6691,12 +6725,19 @@ dependencies = [
 [[package]]
 name = "mcp-server-domain"
 version = "0.0.0"
+dependencies = [
+ "agents",
+ "kernel",
+ "serde_json",
+]
 
 [[package]]
 name = "mcp-transport"
 version = "0.0.0"
 dependencies = [
  "agents",
+ "kernel",
+ "mcp-server-domain",
  "process",
  "serde_json",
 ]
@@ -7751,6 +7792,9 @@ dependencies = [
 [[package]]
 name = "path-marks-domain"
 version = "0.0.0"
+dependencies = [
+ "kernel",
+]
 
 [[package]]
 name = "path-marks-infra"
@@ -8354,6 +8398,7 @@ dependencies = [
 name = "profiling"
 version = "0.0.0"
 dependencies = [
+ "kernel",
  "serde",
  "serde_json",
 ]
@@ -8521,6 +8566,10 @@ dependencies = [
 [[package]]
 name = "quality-domain"
 version = "0.0.0"
+dependencies = [
+ "code-quality",
+ "kernel",
+]
 
 [[package]]
 name = "quality-infra"
@@ -8528,6 +8577,7 @@ version = "0.0.0"
 dependencies = [
  "code-quality",
  "files",
+ "kernel",
  "process",
  "quality-domain",
 ]
@@ -8707,6 +8757,14 @@ name = "refactor"
 version = "0.0.0"
 dependencies = [
  "code-intelligence",
+ "kernel",
+ "refactor-model",
+]
+
+[[package]]
+name = "refactor-model"
+version = "0.0.0"
+dependencies = [
  "kernel",
 ]
 
@@ -11256,7 +11314,7 @@ dependencies = [
  "icons",
  "kernel",
  "proptest",
- "refactor",
+ "refactor-model",
  "render-api",
  "render-software",
  "settings-model",
@@ -11700,6 +11758,8 @@ dependencies = [
  "image-decode",
  "kernel",
  "lzma-rust2",
+ "markdown-files",
+ "markdown-text",
  "pulldown-cmark",
  "reactive",
  "render-api",
@@ -12049,6 +12109,7 @@ name = "web-fetch"
 version = "0.0.0"
 dependencies = [
  "kernel",
+ "markdown-files",
  "ureq",
 ]
 
@@ -12861,6 +12922,7 @@ dependencies = [
  "extensions",
  "kernel",
  "refactor",
+ "refactor-model",
  "settings-model",
  "text-search",
  "theming",

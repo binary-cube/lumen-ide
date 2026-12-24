@@ -5,6 +5,8 @@ use code_intelligence::Places;
 use kernel::Rect;
 use render_api::Quad;
 use ui_components::button_row::Item;
+use ui_components::ds::space;
+use ui_components::ds::type_scale;
 use ui_components::ds::{self, ButtonKind, ButtonSpec, Ctx, Pen, ScenePen, SegmentedSpec, Tone};
 use ui_components::template_preview::{self, Shown};
 use ui_components::{MultilineSpec, ViewerPaint};
@@ -13,6 +15,10 @@ use ui_components::list_view::ListSource;
 
 use super::*;
 use crate::application::editing::{Problem, Saving};
+
+/// The saving status's band: its height, and its text's room inside it when tinted (points).
+const STATUS_H: f32 = 24.0;
+const STATUS_INSET: f32 = 8.0;
 
 /// The room around and between parts (logical pixels).
 const PAD: f32 = 16.0;
@@ -251,8 +257,8 @@ impl ManagerView {
         let (x, width) = (area.min_x() + px(PAD), area.size.width - 2.0 * px(PAD));
         let mut y = area.min_y() + px(PAD);
         let focus = self.controls.focused().filter(|_| focused);
-        let style = ds::field_style(ds, ds.ui_font(0.0), false);
-        let invalid = ds::field_style(ds, ds.ui_font(0.0), true);
+        let style = ds::field_style(ds, ds.ui_font(type_scale::BODY), false);
+        let invalid = ds::field_style(ds, ds.ui_font(type_scale::BODY), true);
         let taken = matches!(draft.problem, Some(Problem::Taken(_)));
         // The abbreviations and the languages, side by side; the description under them.
         let half = ((width - px(GAP)) / 2.0).floor();
@@ -291,7 +297,7 @@ impl ManagerView {
             if editable {
                 self.bar.paint(
                     &mut layer,
-                    (x - px(4.0), mid, x + width),
+                    (x - px(space::XS), mid, x + width),
                     (&self.bar_items, &|_| false),
                 );
             }
@@ -402,28 +408,28 @@ impl ManagerView {
                 Some(Tone::Danger),
             ),
             (Some(Problem::Template(problem)), _) => (problem_text(problem), Some(Tone::Danger)),
-            (None, Saving::Failed(why)) => {
-                (i18n::tr!("code_templates.not_saved", why = why.as_str()), Some(Tone::Danger))
-            }
+            (None, Saving::Failed(why)) => (
+                i18n::tr!("code_templates.not_saved", why = failure_text(why).as_str()),
+                Some(Tone::Danger),
+            ),
             (None, Saving::Waiting | Saving::Writing) => (i18n::t("code_templates.saving"), None),
             (None, Saving::Saved) => (i18n::t("code_templates.saved"), None),
         };
-        let mut layer = pen.layer(None);
-        let h = px(24.0);
+        let band_pen = pen.layer(None);
+        let h = px(STATUS_H);
         let band = Rect::new((x, y), (width, h));
         if let Some(tone) = tone {
-            ds::tone_band((layer.layer, ds), band, (tone, 4.0));
+            ds::tone_band((band_pen.layer, ds), band, (tone, 4.0));
         }
         let color = match tone {
             Some(tone) => tone.color(ds.palette),
             None => ds.palette.text_muted,
         };
-        let font = ds.ui_font(-1.0);
+        let font = ds.ui_font(type_scale::SECONDARY);
         let baseline = ds::optical_baseline(y, h, &font);
-        let inset = if tone.is_some() { px(8.0) } else { 0.0 };
-        let Pen { layer: l, text, .. } = layer.lend();
+        let inset = if tone.is_some() { px(STATUS_INSET) } else { 0.0 };
         ds::draw_ellipsized(
-            (l, text),
+            (band_pen.layer, band_pen.text),
             (&said, &font, color),
             ((x + inset, baseline), width - 2.0 * inset),
         );
@@ -517,8 +523,8 @@ fn label(
     (x, y): (f32, f32),
     said: &str,
 ) {
-    let font = ds.ui_font(-1.0);
-    let baseline = ds::optical_baseline(y, ds.px(LABEL_H) - ds.px(4.0), &font);
+    let font = ds.ui_font(type_scale::SECONDARY);
+    let baseline = ds::optical_baseline(y, ds.px(LABEL_H) - ds.px(space::XS), &font);
     let color = ds.palette.text_muted;
     ds::draw_ellipsized((layer, text), (said, &font, color), ((x, baseline), f32::INFINITY));
 }

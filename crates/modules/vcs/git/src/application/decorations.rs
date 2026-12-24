@@ -294,6 +294,58 @@ impl Decorated {
     }
 }
 
+impl Decorated {
+    /// What the repository's head is now: on a change (a commit, a checkout, a reset) the
+    /// branches as they are and the head's move told; the files waiting for a head synced.
+    fn looked_now(&mut self, write: &mut Write, looked: Looked) {
+        let was = &self.looked;
+        let changed = !self.known
+            || looked.head != was.head
+            || looked.branch != was.branch
+            || looked.detached != was.detached
+            || looked.operation != was.operation;
+        if changed && self.known {
+            // A commit, a checkout, a reset: the branches as they are now.
+            crate::refs_store::moved(self.repo.root());
+            let event = HeadChanged {
+                root: self.repo.root().to_path_buf(),
+                head: looked.head.clone(),
+                branch: looked.branch.clone(),
+            };
+            self.announce.set(write, Some(Handoff::new(event)));
+        }
+        self.known = true;
+        self.looked = looked;
+        if changed {
+            self.news.update(write, |n| *n += 1);
+        }
+        if self.looked.head.is_some() {
+            for shown in std::mem::take(&mut self.unsynced) {
+                self.sync(shown, write);
+            }
+        }
+    }
+
+    /// Files' changes computed: kept only for the version last asked for (a newer one is
+    /// already requested).
+    fn diffed(&mut self, write: &mut Write, diffed: Diffed) {
+        let mut any = false;
+        for (id, version, changes) in diffed {
+            // Only for the version last asked for (a newer one is already requested).
+            let Some(doc) = self.docs.get_mut(&id).filter(|d| d.requested == Some(version)) else {
+                continue;
+            };
+            doc.marks = Arc::new(changes.iter().map(self.looks.mark).collect());
+            doc.changes = changes;
+            doc.version = Some(version);
+            any = true;
+        }
+        if any {
+            self.news.update(write, |n| *n += 1);
+        }
+    }
+}
+
 impl Model for Decorated {
     type Message = DecoMessage;
     const NAME: &'static str = "git-decorations";
@@ -314,32 +366,7 @@ impl Model for Decorated {
                 }
                 self.looking = false;
                 if let Some(looked) = looked {
-                    let was = &self.looked;
-                    let changed = !self.known
-                        || looked.head != was.head
-                        || looked.branch != was.branch
-                        || looked.detached != was.detached
-                        || looked.operation != was.operation;
-                    if changed && self.known {
-                        // A commit, a checkout, a reset: the branches as they are now.
-                        crate::refs_store::moved(self.repo.root());
-                        let event = HeadChanged {
-                            root: self.repo.root().to_path_buf(),
-                            head: looked.head.clone(),
-                            branch: looked.branch.clone(),
-                        };
-                        self.announce.set(write, Some(Handoff::new(event)));
-                    }
-                    self.known = true;
-                    self.looked = looked;
-                    if changed {
-                        self.news.update(write, |n| *n += 1);
-                    }
-                    if self.looked.head.is_some() {
-                        for shown in std::mem::take(&mut self.unsynced) {
-                            self.sync(shown, write);
-                        }
-                    }
+                    self.looked_now(write, looked);
                 }
                 if std::mem::take(&mut self.look_again) {
                     self.look_asked = true;
@@ -370,23 +397,7 @@ impl Model for Decorated {
                 self.news.update(write, |n| *n += 1);
                 self.work(write);
             }
-            DecoMessage::Diffed(diffed) => {
-                let mut any = false;
-                for (id, version, changes) in diffed {
-                    // Only for the version last asked for (a newer one is already requested).
-                    let Some(doc) = self.docs.get_mut(&id).filter(|d| d.requested == Some(version))
-                    else {
-                        continue;
-                    };
-                    doc.marks = Arc::new(changes.iter().map(self.looks.mark).collect());
-                    doc.changes = changes;
-                    doc.version = Some(version);
-                    any = true;
-                }
-                if any {
-                    self.news.update(write, |n| *n += 1);
-                }
-            }
+            DecoMessage::Diffed(diffed) => self.diffed(write, diffed),
             DecoMessage::Keep(open) => {
                 self.docs.retain(|id, _| open.contains(id));
                 self.unsynced.retain(|s| open.contains(&s.id));

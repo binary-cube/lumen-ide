@@ -47,7 +47,7 @@ impl Origin {
 }
 
 /// The templates of folder `dir` (sorted by their file's name; none if it isn't there).
-pub fn read_dir(dir: &Path, origin: Origin) -> Vec<TemplateExtractor> {
+pub fn in_folder(dir: &Path, origin: Origin) -> Vec<TemplateExtractor> {
     use data_extractors_infra::Read;
     let asked = (EXTENSION, MAX_FILES, extractors::template::MAX_LEN);
     data_extractors_infra::files_of(dir, asked)
@@ -117,10 +117,10 @@ impl Templates {
     /// Reads them now (on the calling thread: a pool's), handing them to the catalog and
     /// saying the project's errors.
     pub fn read_now(&self) {
-        let mut all = read_dir(&self.own, Origin::Project);
+        let mut all = in_folder(&self.own, Origin::Project);
         let own_count = all.len();
         if let Some(user) = &self.user {
-            all.extend(read_dir(user, Origin::User));
+            all.extend(in_folder(user, Origin::User));
         }
         self.report(&all[..own_count]);
         let list: Vec<Arc<dyn extractors::Extractor>> =

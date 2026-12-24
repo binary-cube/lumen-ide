@@ -107,57 +107,13 @@ impl Module for JavaScriptModule {
         ctx.contribute::<std::sync::Arc<dyn refactor::signature::SignatureSyntax + Send + Sync>>(
             std::sync::Arc::new(signature::JsParams),
         );
-        ctx.contribute(
-            LanguageDescriptor::new("javascript", "JavaScript")
-                .icon_sample(1, "app.js")
-                .word_chars("$")
-                .quotes(&['"', '\'', '`'])
-                .extensions(&["js", "mjs", "cjs", "jsx"])
-                // JSX.
-                .closing_tags(markup::unclosed_tag)
-                .shebangs(&["node", "deno", "bun"])
-                .line_comment("//")
-                .block_comment("/*", "*/"),
-        );
-        ctx.contribute(
-            LanguageDescriptor::new("typescript", "TypeScript")
-                .word_chars("$")
-                .quotes(&['"', '\'', '`'])
-                .extensions(&["ts", "mts", "cts"])
-                .shebangs(&["ts-node", "tsx", "deno", "bun"])
-                .line_comment("//")
-                .block_comment("/*", "*/"),
-        );
-        ctx.contribute(
-            LanguageDescriptor::new("tsx", "TSX")
-                .word_chars("$")
-                .quotes(&['"', '\'', '`'])
-                .extensions(&["tsx"])
-                .closing_tags(markup::unclosed_tag)
-                .line_comment("//")
-                .block_comment("/*", "*/"),
-        );
+        for descriptor in descriptors() {
+            ctx.contribute(descriptor);
+        }
         ctx.contribute(grammar());
         ctx.contribute(typescript_grammar());
         ctx.contribute(tsx_grammar());
-        for dialect in [Dialect::JavaScript, Dialect::TypeScript, Dialect::Tsx] {
-            let intelligence = intelligence::JsIntelligence::new(dialect);
-            // How its code is drawn where there's no parser (a hover, a comparison).
-            if let Some(style) = code_intelligence::LanguageIntelligence::code_style(&intelligence)
-            {
-                code_intelligence::code_style::register_by(MANIFEST.id.as_str(), style);
-            }
-            ctx.contribute::<Arc<dyn code_intelligence::LanguageIntelligence>>(Arc::new(
-                intelligence,
-            ));
-        }
-        ctx.contribute::<Arc<dyn InjectionProvider>>(Arc::new(JsonParseArgument::default()));
-        // JSDoc's / TSDoc's tags, types and names colored as code.
-        for language in [LANGUAGE, TYPESCRIPT, TSX] {
-            ctx.contribute::<Arc<dyn syntax_ts::DocComments>>(Arc::new(comment_places::DocParts(
-                language,
-            )));
-        }
+        contribute_intelligence(ctx);
         // Its language server, as data (started, if chosen, by the language servers' module).
         ctx.contribute(SERVERS);
         // Its built-in code templates and its languages' places for them, as data (applied,
@@ -167,6 +123,61 @@ impl Module for JavaScriptModule {
             ctx.contribute(language);
         }
         Ok(())
+    }
+}
+
+/// Its languages: JavaScript, TypeScript, TSX (their names, files, comments, quotes).
+fn descriptors() -> [LanguageDescriptor; 3] {
+    [
+        LanguageDescriptor::new("javascript", "JavaScript")
+            .aliases(&["js"])
+            .import_extensions(3, &["js", "jsx", "mjs", "cjs"])
+            .icon_sample(1, "app.js")
+            .word_chars("$")
+            .quotes(&['"', '\'', '`'])
+            .extensions(&["js", "mjs", "cjs", "jsx"])
+            // JSX.
+            .closing_tags(markup::unclosed_tag)
+            .shebangs(&["node", "deno", "bun"])
+            .line_comment("//")
+            .block_comment("/*", "*/"),
+        LanguageDescriptor::new("typescript", "TypeScript")
+            .aliases(&["ts"])
+            .import_extensions(1, &["ts"])
+            .word_chars("$")
+            .quotes(&['"', '\'', '`'])
+            .extensions(&["ts", "mts", "cts"])
+            .shebangs(&["ts-node", "tsx", "deno", "bun"])
+            .line_comment("//")
+            .block_comment("/*", "*/"),
+        LanguageDescriptor::new("tsx", "TSX")
+            .import_extensions(2, &["tsx"])
+            .word_chars("$")
+            .quotes(&['"', '\'', '`'])
+            .extensions(&["tsx"])
+            .closing_tags(markup::unclosed_tag)
+            .line_comment("//")
+            .block_comment("/*", "*/"),
+    ]
+}
+
+/// Each dialect's intelligence (its code's style registered, for where there's no parser),
+/// JSON parsed from a string, JSDoc's / TSDoc's tags, types and names colored as code.
+fn contribute_intelligence(ctx: &mut ModuleContext<'_>) {
+    for dialect in [Dialect::JavaScript, Dialect::TypeScript, Dialect::Tsx] {
+        let intelligence = intelligence::JsIntelligence::new(dialect);
+        // How its code is drawn where there's no parser (a hover, a comparison).
+        if let Some(style) = code_intelligence::LanguageIntelligence::code_style(&intelligence) {
+            code_intelligence::code_style::register_by(MANIFEST.id.as_str(), style);
+        }
+        ctx.contribute::<Arc<dyn code_intelligence::LanguageIntelligence>>(Arc::new(intelligence));
+    }
+    ctx.contribute::<Arc<dyn InjectionProvider>>(Arc::new(JsonParseArgument::default()));
+    // JSDoc's / TSDoc's tags, types and names colored as code.
+    for language in [LANGUAGE, TYPESCRIPT, TSX] {
+        ctx.contribute::<Arc<dyn syntax_ts::DocComments>>(Arc::new(comment_places::DocParts(
+            language,
+        )));
     }
 }
 

@@ -4,12 +4,12 @@
 use std::path::Path;
 
 /// `file`'s text (empty: not there, or not readable).
-pub fn read_text(file: &Path) -> String {
+pub(crate) fn read_text(file: &Path) -> String {
     std::fs::read_to_string(file).unwrap_or_default()
 }
 
 /// `text` written to `file` through a temporary file beside it, renamed over it.
-pub fn write_whole(file: &Path, text: &str) -> std::io::Result<()> {
+pub(crate) fn write_whole(file: &Path, text: &str) -> std::io::Result<()> {
     if let Some(dir) = file.parent() {
         std::fs::create_dir_all(dir)?;
     }
@@ -19,4 +19,18 @@ pub fn write_whole(file: &Path, text: &str) -> std::io::Result<()> {
     std::fs::rename(&temp, file).inspect_err(|_| {
         let _ = std::fs::remove_file(&temp);
     })
+}
+
+/// The local system, as the module's domain asks it ([`agent_sessions_domain::Outside`]).
+#[derive(Debug, Default, Clone, Copy)]
+pub struct Local;
+
+impl agent_sessions_domain::Outside for Local {
+    fn read_text(&self, file: &Path) -> String {
+        read_text(file)
+    }
+
+    fn write_whole(&self, file: &Path, text: &str) -> std::io::Result<()> {
+        write_whole(file, text)
+    }
 }

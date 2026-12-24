@@ -18,23 +18,7 @@ pub fn layout(d: &ErDiagram, look: &Look, measure: &mut dyn Measure) -> Scene {
     let small = size * 0.9;
     let row = small * 1.5;
     let header = size * 1.4 + 12.0;
-    // Each entity's columns' widths.
-    let columns: Vec<[f32; 4]> = d
-        .entities
-        .iter()
-        .map(|e| {
-            let mut w = [0.0f32; 4];
-            for a in &e.attributes {
-                w[0] = w[0].max(text_size(measure, &a.kind, (small, false)).0);
-                w[1] = w[1].max(text_size(measure, &a.name, (small, false)).0);
-                w[2] = w[2].max(text_size(measure, &a.keys.join(", "), (small, false)).0);
-                if let Some(c) = &a.comment {
-                    w[3] = w[3].max(text_size(measure, c, (small, false)).0);
-                }
-            }
-            w
-        })
-        .collect();
+    let columns = column_widths(d, small, measure);
     let nodes = d
         .entities
         .iter()
@@ -48,8 +32,38 @@ pub fn layout(d: &ErDiagram, look: &Look, measure: &mut dyn Measure) -> Scene {
             graph::Node { size: (w.max(90.0), h), outline: Outline::Rect, group: None }
         })
         .collect();
-    let edges = d
-        .relations
+    let edges = relation_edges(d, look);
+    let g = Graph { direction: d.direction, nodes, edges, groups: Vec::new() };
+    let mut scene = Scene::default();
+    graph::draw((&g, look), (measure, &mut scene), |scene, n, r| {
+        draw_entity(scene, (&d.entities[n], columns[n]), (r, look));
+    });
+    scene
+}
+
+/// Each entity's columns' widths: its attributes' types, names, keys, comments.
+fn column_widths(d: &ErDiagram, small: f32, measure: &mut dyn Measure) -> Vec<[f32; 4]> {
+    d.entities
+        .iter()
+        .map(|e| {
+            let mut w = [0.0f32; 4];
+            for a in &e.attributes {
+                w[0] = w[0].max(text_size(measure, &a.kind, (small, false)).0);
+                w[1] = w[1].max(text_size(measure, &a.name, (small, false)).0);
+                w[2] = w[2].max(text_size(measure, &a.keys.join(", "), (small, false)).0);
+                if let Some(c) = &a.comment {
+                    w[3] = w[3].max(text_size(measure, c, (small, false)).0);
+                }
+            }
+            w
+        })
+        .collect()
+}
+
+/// The relationships as the graph's edges: solid when identifying, dashed otherwise, crow's
+/// feet at both ends (their cardinality), labeled.
+fn relation_edges(d: &ErDiagram, look: &Look) -> Vec<graph::Edge> {
+    d.relations
         .iter()
         .map(|r| graph::Edge {
             from: End::Node(r.from),
@@ -67,65 +81,64 @@ pub fn layout(d: &ErDiagram, look: &Look, measure: &mut dyn Measure) -> Scene {
             length: 1,
             label_color: None,
         })
-        .collect();
-    let g = Graph { direction: d.direction, nodes, edges, groups: Vec::new() };
-    let mut scene = Scene::default();
-    graph::draw((&g, look), (measure, &mut scene), |scene, n, r| {
-        let e = &d.entities[n];
-        let h = if e.attributes.is_empty() { r.size.height } else { header };
-        card_frame(scene, (r, h), (look.fill, look.stroke));
-        let text = |at: Point, s: &str, size: f32, bold: bool, color, anchor| Text {
-            at,
-            text: s.to_owned(),
-            size,
-            bold,
-            italic: false,
-            mono: false,
-            math: false,
-            color,
-            anchor,
-        };
-        scene.text(text(
-            Point::new(r.center().x, r.min_y() + h / 2.0),
-            &e.label,
-            size,
-            true,
-            look.text,
-            Anchor::Middle,
-        ));
-        let cols = columns[n];
-        for (i, a) in e.attributes.iter().enumerate() {
-            let y = r.min_y() + header + 4.0 + row * (i as f32 + 0.5);
-            let mut x = r.min_x() + PAD;
-            let cells = [(&a.kind, look.muted), (&a.name, look.text)];
-            for (c, (value, color)) in cells.into_iter().enumerate() {
-                scene.text(text(Point::new(x, y), value, small, false, color, Anchor::Start));
-                x += cols[c] + GAP;
-            }
-            if cols[2] > 0.0 {
-                scene.text(text(
-                    Point::new(x, y),
-                    &a.keys.join(", "),
-                    small,
-                    true,
-                    look.accent,
-                    Anchor::Start,
-                ));
-                x += cols[2] + GAP;
-            }
-            if let Some(comment) = &a.comment {
-                scene.text(text(
-                    Point::new(x, y),
-                    comment,
-                    small,
-                    false,
-                    look.muted,
-                    Anchor::Start,
-                ));
-            }
+        .collect()
+}
+
+/// An entity's card in `r`: its name in the header, then its attributes in their columns
+/// (`cols`: type, name, keys in the accent, comment).
+fn draw_entity(
+    scene: &mut Scene,
+    (e, cols): (&diagram_text::mermaid::er::Entity, [f32; 4]),
+    (r, look): (kernel::Rect, &Look),
+) {
+    let size = look.size;
+    let small = size * 0.9;
+    let row = small * 1.5;
+    let header = size * 1.4 + 12.0;
+    let h = if e.attributes.is_empty() { r.size.height } else { header };
+    card_frame(scene, (r, h), (look.fill, look.stroke));
+    let text = |at: Point, s: &str, size: f32, bold: bool, color, anchor| Text {
+        at,
+        text: s.to_owned(),
+        size,
+        bold,
+        italic: false,
+        mono: false,
+        math: false,
+        color,
+        anchor,
+    };
+    scene.text(text(
+        Point::new(r.center().x, r.min_y() + h / 2.0),
+        &e.label,
+        size,
+        true,
+        look.text,
+        Anchor::Middle,
+    ));
+    for (i, a) in e.attributes.iter().enumerate() {
+        let y = r.min_y() + header + 4.0 + row * (i as f32 + 0.5);
+        let mut x = r.min_x() + PAD;
+        let cells = [(&a.kind, look.muted), (&a.name, look.text)];
+        for (c, (value, color)) in cells.into_iter().enumerate() {
+            scene.text(text(Point::new(x, y), value, small, false, color, Anchor::Start));
+            x += cols[c] + GAP;
         }
-    });
-    scene
+        if cols[2] > 0.0 {
+            scene.text(text(
+                Point::new(x, y),
+                &a.keys.join(", "),
+                small,
+                true,
+                look.accent,
+                Anchor::Start,
+            ));
+            x += cols[2] + GAP;
+        }
+        if let Some(comment) = &a.comment {
+            scene.text(text(Point::new(x, y), comment, small, false, look.muted, Anchor::Start));
+        }
+    }
 }
 
 fn foot(c: Cardinality) -> HeadKind {

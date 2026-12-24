@@ -3,10 +3,14 @@
 //! hover, a click or →; ← closes one), with keyboard navigation (↑ ↓, ↵, esc). A click
 //! outside closes it.
 
+use crate::ds::space;
 use ui_components::Painter;
+use ui_components::ds::type_scale;
 
+use icons::Icons;
 use kernel::{Point, Rect};
-use render_api::Quad;
+use render_api::{Layer, Quad};
+use text_layout::{Font, TextSystem};
 use ui_kit::{draw_icon, draw_text};
 
 use crate::RowLook;
@@ -348,66 +352,9 @@ impl ContextMenu {
         }
         let shown = self.appear.value();
         let ctx = Ctx::new(palette, self.scale).with_opacity(shown);
-        let px = |v: f32| ctx.px(v);
-        let font = ctx.ui_font(-0.5);
-        let key_font = ctx.ui_font(-1.0);
-        let row_h = px(30.0);
-        let separator_h = px(9.0);
-        let pad = px(5.0);
-        let icon_w = px(30.0);
-        let max_label = px(MAX_LABEL_W);
-
-        // Width: the widest label and shortcut (a submenu's row has its chevron there).
-        let mut label_w: f32 = 0.0;
-        let mut key_w: f32 = 0.0;
-        let mut height = pad * 2.0;
-        for entry in &self.entries {
-            match entry {
-                MenuEntry::Item { label, shortcut, on, look, .. } => {
-                    label_w = label_w.max(text.shape_line(label, &font).width.min(max_label));
-                    if on.is_some() {
-                        key_w = key_w.max(px(ds::SMALL_SWITCH_W));
-                    } else if let Some(key) = shortcut {
-                        key_w = key_w.max(text.shape_line(key, &key_font).width);
-                    }
-                    if look.checked {
-                        key_w = key_w.max(px(14.0));
-                    }
-                    height += row_h;
-                }
-                MenuEntry::Submenu { label, .. } => {
-                    label_w = label_w.max(text.shape_line(label, &font).width.min(max_label));
-                    key_w = key_w.max(px(12.0));
-                    height += row_h;
-                }
-                MenuEntry::Separator => height += separator_h,
-            }
-        }
-        let gap = if key_w > 0.0 { px(28.0) } else { 0.0 };
-        let width = (icon_w + label_w + gap + key_w + px(14.0) + pad * 2.0)
-            .clamp(px(180.0), self.viewport.size.width - px(16.0));
-        let v = self.viewport;
-        let mut x = if self.left_of.is_some() { self.at.x - width } else { self.at.x };
-        // A submenu that doesn't fit on its parent's right opens on its left.
-        if let Some(left) = self.flip_at
-            && x + width > v.max_x() - px(8.0)
-        {
-            x = left - width;
-        }
-        let x = x.min(v.max_x() - width - px(8.0)).max(v.min_x() + px(8.0));
-        // Above the pointer when it doesn't fit below.
-        let y = if self.at.y + height > v.max_y() - px(8.0) {
-            if let Some(button) = self.left_of {
-                (button.max_y() - height).max(v.min_y() + px(8.0))
-            } else if self.flip_at.is_some() {
-                (v.max_y() - px(8.0) - height).max(v.min_y() + px(8.0))
-            } else {
-                (self.at.y - height).max(v.min_y() + px(8.0))
-            }
-        } else {
-            self.at.y
-        };
-        self.panel = Rect::new((x.round(), y.round()), (width.round(), height.round()));
+        let look = MenuLook::of(&ctx);
+        let (width, height) = self.measure(text, (&ctx, &look));
+        self.panel = self.place((width, height), &ctx);
         let p = self.panel;
 
         let layer = scene.push_layer(None);
@@ -417,7 +364,7 @@ impl ContextMenu {
             ((Elevation::Medium, radius::MD), palette.popup_background),
         );
         let layer = scene.push_layer(Some(p));
-        let mut top = p.min_y() + pad;
+        let mut top = p.min_y() + look.pad;
         let open_child = self.child.as_ref().map(|(i, _)| *i);
         // To a screen reader: a menu of its rows (its separators aren't any).
         let total = self.entries.iter().filter(|e| !matches!(e, MenuEntry::Separator)).count();
@@ -426,11 +373,15 @@ impl ContextMenu {
         ui_kit::access::group(menu, || {
             let mut index = 0;
             for (i, entry) in self.entries.iter().enumerate() {
-                let (label, shortcut, icon, submenu, on, look) = match entry {
+                let (label, shortcut, icon, submenu, on, row_look) = match entry {
                     MenuEntry::Separator => {
-                        let y = (top + separator_h / 2.0).round();
-                        ds::divider((layer, &ctx), (p.min_x() + px(10.0), p.max_x() - px(10.0)), y);
-                        top += separator_h;
+                        let y = (top + look.separator_h / 2.0).round();
+                        ds::Divider::across(
+                            (p.min_x() + ctx.px(10.0), p.max_x() - ctx.px(10.0)),
+                            y,
+                        )
+                        .paint((layer, &ctx));
+                        top += look.separator_h;
                         continue;
                     }
                     MenuEntry::Item { label, shortcut, icon, on, look, .. } => {
@@ -440,128 +391,277 @@ impl ContextMenu {
                         (label, None, icon, true, None, RowLook::default())
                     }
                 };
-                let row = Rect::new((p.min_x() + pad, top), (p.size.width - pad * 2.0, row_h));
-                let selected =
-                    (self.selected == Some(i) || open_child == Some(i)) && !look.disabled;
-                // A menu's row to a screen reader: its whole label, its keys, greyed out,
-                // checked or on, a submenu's open or not (its texts drawn in it are its own).
-                ui_kit::access::node(|| {
-                    use ui_kit::access::{Described, Role};
-                    let mut node = Described::new(Role::MenuItem, label.as_str(), row)
-                        .index(index)
-                        .disabled(look.disabled)
-                        .focused(selected);
-                    node.state.checked = on.or(look.checked.then_some(true));
-                    // Its keys said with it, not read after it as a text of their own.
-                    node.shortcut = shortcut.map(std::sync::Arc::from);
-                    if submenu {
-                        node.state.expanded = Some(open_child == Some(i));
-                    }
-                    node
-                });
-                // A greyed-out row: its icon, label and keys faded.
-                let dim =
-                    |c: kernel::Rgba| if look.disabled { c.with_alpha(c.a * 0.45) } else { c };
-                let (label_ink, icon_ink) = row_ink(look, selected, palette);
-                ds::RowHighlight::new(selected, false)
-                    .selected_alpha(ROW_LIT)
-                    .radius(radius::SM)
-                    .paint(layer, &ctx, row);
-                if let Some(rgb) = look.swatch {
-                    // A label's color: a dot in the icon's place.
-                    let size = px(12.0);
-                    let dot = Rect::new(
-                        (row.min_x() + px(10.5), (top + (row_h - size) / 2.0).round()),
-                        (size, size),
-                    );
-                    layer.quad(
-                        Quad::filled(dot, ctx.fade(dim(kernel::Rgba::rgb(rgb)))).rounded(size),
-                    );
-                } else if let Some(id) = icon.and_then(|name| icons.id(name)) {
-                    let size = px(15.0);
-                    draw_icon(
-                        (layer, icons),
-                        (
-                            id,
-                            Rect::new(
-                                (row.min_x() + px(9.0), (top + (row_h - size) / 2.0).round()),
-                                (size, size),
-                            ),
-                            ctx.fade(dim(icon_ink)),
-                        ),
-                    );
-                }
-                // A file's long name keeps its start, its end and its extension.
-                let fitted = ds::ellipsize_file(text, (label, &font), max_label);
-                let shaped = text.shape_line(&fitted, &font);
-                draw_text(
-                    layer,
-                    (
-                        &shaped,
-                        (row.min_x() + icon_w, ds::optical_baseline(top, row_h, &font)),
-                        ctx.fade(dim(label_ink)),
-                    ),
+                let row = Rect::new(
+                    (p.min_x() + look.pad, top),
+                    (p.size.width - look.pad * 2.0, look.row_h),
                 );
-                if let Some(on) = on {
-                    let x = (row.max_x() - px(10.0) - px(ds::SMALL_SWITCH_W)).round();
-                    ds::small_switch((layer, &ctx), (x, top + row_h / 2.0), on);
-                } else if let Some(key) = shortcut {
-                    let shaped = text.shape_line(key, &key_font);
-                    draw_text(
-                        layer,
-                        (
-                            &shaped,
-                            (
-                                (row.max_x() - px(10.0) - shaped.width).round(),
-                                ds::optical_baseline(top, row_h, &key_font),
-                            ),
-                            ctx.fade(dim(palette.text_muted)),
-                        ),
-                    );
-                } else if look.checked
-                    && let Some(id) = icons.id("check")
-                {
-                    // The choice made: a ✓ at the row's end.
-                    let size = px(14.0);
-                    draw_icon(
-                        (layer, icons),
-                        (
-                            id,
-                            Rect::new(
-                                (
-                                    (row.max_x() - px(9.0) - size).round(),
-                                    (top + (row_h - size) / 2.0).round(),
-                                ),
-                                (size, size),
-                            ),
-                            ctx.fade(dim(palette.text)),
-                        ),
-                    );
-                }
-                if submenu && let Some(id) = icons.id("chevron-right") {
-                    let size = px(13.0);
-                    draw_icon(
-                        (layer, icons),
-                        (
-                            id,
-                            Rect::new(
-                                (
-                                    (row.max_x() - px(8.0) - size).round(),
-                                    (top + (row_h - size) / 2.0).round(),
-                                ),
-                                (size, size),
-                            ),
-                            ctx.fade(if selected { palette.text } else { palette.text_muted }),
-                        ),
-                    );
-                }
+                let selected =
+                    (self.selected == Some(i) || open_child == Some(i)) && !row_look.disabled;
+                let shown = ShownRow {
+                    label,
+                    shortcut,
+                    icon: *icon,
+                    submenu,
+                    on,
+                    look: row_look,
+                    selected,
+                    open: open_child == Some(i),
+                };
+                shown.describe(row, index);
+                shown.paint((layer, text, icons), (&ctx, &look, palette), row);
                 self.rows.push((row, i));
-                top += row_h;
+                top += look.row_h;
                 index += 1;
             }
         });
         if let Some((_, child)) = &mut self.child {
             child.paint(Painter { text, scene, palette, icons });
+        }
+    }
+
+    /// The menu's width and height: the widest label and shortcut (a submenu's row has its
+    /// chevron there), each row's and separator's height.
+    fn measure(&self, text: &mut TextSystem, (ctx, look): (&Ctx, &MenuLook)) -> (f32, f32) {
+        let px = |v: f32| ctx.px(v);
+        let (font, key_font) = (&look.font, &look.key_font);
+        let mut label_w: f32 = 0.0;
+        let mut key_w: f32 = 0.0;
+        let mut height = look.pad * 2.0;
+        for entry in &self.entries {
+            match entry {
+                MenuEntry::Item { label, shortcut, on, look: row, .. } => {
+                    label_w = label_w.max(text.shape_line(label, font).width.min(look.max_label));
+                    if on.is_some() {
+                        key_w = key_w.max(px(ds::SMALL_SWITCH_W));
+                    } else if let Some(key) = shortcut {
+                        key_w = key_w.max(text.shape_line(key, key_font).width);
+                    }
+                    if row.checked {
+                        key_w = key_w.max(px(14.0));
+                    }
+                    height += look.row_h;
+                }
+                MenuEntry::Submenu { label, .. } => {
+                    label_w = label_w.max(text.shape_line(label, font).width.min(look.max_label));
+                    key_w = key_w.max(px(12.0));
+                    height += look.row_h;
+                }
+                MenuEntry::Separator => height += look.separator_h,
+            }
+        }
+        let gap = if key_w > 0.0 { px(28.0) } else { 0.0 };
+        let width = (look.icon_w + label_w + gap + key_w + px(14.0) + look.pad * 2.0)
+            .clamp(px(180.0), self.viewport.size.width - px(space::LG));
+        (width, height)
+    }
+
+    /// Where the menu stands: at the pointer (or left of its button), kept in the window; a
+    /// submenu without room on its parent's right on its left, above the pointer when it
+    /// doesn't fit below.
+    fn place(&self, (width, height): (f32, f32), ctx: &Ctx) -> Rect {
+        let px = |v: f32| ctx.px(v);
+        let v = self.viewport;
+        let mut x = if self.left_of.is_some() { self.at.x - width } else { self.at.x };
+        if let Some(left) = self.flip_at
+            && x + width > v.max_x() - px(space::SM)
+        {
+            x = left - width;
+        }
+        let x = x.min(v.max_x() - width - px(space::SM)).max(v.min_x() + px(space::SM));
+        let y = if self.at.y + height > v.max_y() - px(space::SM) {
+            if let Some(button) = self.left_of {
+                (button.max_y() - height).max(v.min_y() + px(space::SM))
+            } else if self.flip_at.is_some() {
+                (v.max_y() - px(space::SM) - height).max(v.min_y() + px(space::SM))
+            } else {
+                (self.at.y - height).max(v.min_y() + px(space::SM))
+            }
+        } else {
+            self.at.y
+        };
+        Rect::new((x.round(), y.round()), (width.round(), height.round()))
+    }
+}
+
+/// The menu's fonts and sizes at its scale.
+struct MenuLook {
+    font: Font,
+    key_font: Font,
+    row_h: f32,
+    separator_h: f32,
+    pad: f32,
+    icon_w: f32,
+    max_label: f32,
+}
+
+impl MenuLook {
+    fn of(ctx: &Ctx) -> Self {
+        let px = |v: f32| ctx.px(v);
+        Self {
+            font: ctx.ui_font(type_scale::FIELD),
+            key_font: ctx.ui_font(type_scale::SECONDARY),
+            row_h: px(30.0),
+            separator_h: px(9.0),
+            pad: px(5.0),
+            icon_w: px(30.0),
+            max_label: px(MAX_LABEL_W),
+        }
+    }
+}
+
+/// A row as it's drawn: its texts, its icon, what it ends with, how it stands.
+struct ShownRow<'a> {
+    label: &'a str,
+    shortcut: Option<&'a str>,
+    icon: Option<&'static str>,
+    submenu: bool,
+    on: Option<bool>,
+    look: RowLook,
+    selected: bool,
+    /// A submenu's row whose submenu is open.
+    open: bool,
+}
+
+impl ShownRow<'_> {
+    /// A menu's row to a screen reader: its whole label, its keys, greyed out, checked or
+    /// on, a submenu's open or not (its texts drawn in it are its own).
+    fn describe(&self, row: Rect, index: usize) {
+        ui_kit::access::node(|| {
+            use ui_kit::access::{Described, Role};
+            let mut node = Described::new(Role::MenuItem, self.label, row)
+                .index(index)
+                .disabled(self.look.disabled)
+                .focused(self.selected);
+            node.state.checked = self.on.or(self.look.checked.then_some(true));
+            // Its keys said with it, not read after it as a text of their own.
+            node.shortcut = self.shortcut.map(std::sync::Arc::from);
+            if self.submenu {
+                node.state.expanded = Some(self.open);
+            }
+            node
+        });
+    }
+
+    /// The row: its highlight, its color dot or icon, its label, then its switch, keys or ✓,
+    /// a submenu's chevron.
+    fn paint(
+        &self,
+        (layer, text, icons): (&mut Layer, &mut TextSystem, &Icons),
+        (ctx, look, palette): (&Ctx, &MenuLook, &Palette),
+        row: Rect,
+    ) {
+        let px = |v: f32| ctx.px(v);
+        let (top, row_h) = (row.min_y(), look.row_h);
+        let selected = self.selected;
+        let row_look = self.look;
+        // A greyed-out row: its icon, label and keys faded.
+        let dim = |c: kernel::Rgba| if row_look.disabled { c.with_alpha(c.a * 0.45) } else { c };
+        let (label_ink, icon_ink) = row_ink(row_look, selected, palette);
+        ds::RowHighlight::new(selected, false)
+            .selected_alpha(ROW_LIT)
+            .radius(radius::SM)
+            .paint(layer, ctx, row);
+        if let Some(rgb) = row_look.swatch {
+            // A label's color: a dot in the icon's place.
+            let size = px(12.0);
+            let dot = Rect::new(
+                (row.min_x() + px(10.5), (top + (row_h - size) / 2.0).round()),
+                (size, size),
+            );
+            layer.quad(Quad::filled(dot, ctx.fade(dim(kernel::Rgba::rgb(rgb)))).rounded(size));
+        } else if let Some(id) = self.icon.and_then(|name| icons.id(name)) {
+            let size = px(15.0);
+            draw_icon(
+                (layer, icons),
+                (
+                    id,
+                    Rect::new(
+                        (row.min_x() + px(9.0), (top + (row_h - size) / 2.0).round()),
+                        (size, size),
+                    ),
+                    ctx.fade(dim(icon_ink)),
+                ),
+            );
+        }
+        // A file's long name keeps its start, its end and its extension.
+        let fitted = ds::ellipsize_file(text, (self.label, &look.font), look.max_label);
+        let shaped = text.shape_line(&fitted, &look.font);
+        draw_text(
+            layer,
+            (
+                &shaped,
+                (row.min_x() + look.icon_w, ds::optical_baseline(top, row_h, &look.font)),
+                ctx.fade(dim(label_ink)),
+            ),
+        );
+        self.paint_end((layer, text, icons), (ctx, look, palette), row);
+    }
+
+    /// What the row ends with: a setting's switch, its keys or a ✓ for the choice made, and
+    /// a submenu's chevron.
+    fn paint_end(
+        &self,
+        (layer, text, icons): (&mut Layer, &mut TextSystem, &Icons),
+        (ctx, look, palette): (&Ctx, &MenuLook, &Palette),
+        row: Rect,
+    ) {
+        let px = |v: f32| ctx.px(v);
+        let (top, row_h) = (row.min_y(), look.row_h);
+        let dim = |c: kernel::Rgba| if self.look.disabled { c.with_alpha(c.a * 0.45) } else { c };
+        if let Some(on) = self.on {
+            let x = (row.max_x() - px(10.0) - px(ds::SMALL_SWITCH_W)).round();
+            ds::small_switch((layer, ctx), (x, top + row_h / 2.0), on);
+        } else if let Some(key) = self.shortcut {
+            let shaped = text.shape_line(key, &look.key_font);
+            draw_text(
+                layer,
+                (
+                    &shaped,
+                    (
+                        (row.max_x() - px(10.0) - shaped.width).round(),
+                        ds::optical_baseline(top, row_h, &look.key_font),
+                    ),
+                    ctx.fade(dim(palette.text_muted)),
+                ),
+            );
+        } else if self.look.checked
+            && let Some(id) = icons.id("check")
+        {
+            // The choice made: a ✓ at the row's end.
+            let size = px(14.0);
+            draw_icon(
+                (layer, icons),
+                (
+                    id,
+                    Rect::new(
+                        (
+                            (row.max_x() - px(9.0) - size).round(),
+                            (top + (row_h - size) / 2.0).round(),
+                        ),
+                        (size, size),
+                    ),
+                    ctx.fade(dim(palette.text)),
+                ),
+            );
+        }
+        if self.submenu
+            && let Some(id) = icons.id("chevron-right")
+        {
+            let size = px(13.0);
+            draw_icon(
+                (layer, icons),
+                (
+                    id,
+                    Rect::new(
+                        (
+                            (row.max_x() - px(space::SM) - size).round(),
+                            (top + (row_h - size) / 2.0).round(),
+                        ),
+                        (size, size),
+                    ),
+                    ctx.fade(if self.selected { palette.text } else { palette.text_muted }),
+                ),
+            );
         }
     }
 }

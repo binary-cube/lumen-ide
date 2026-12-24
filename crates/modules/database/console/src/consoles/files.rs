@@ -156,14 +156,8 @@ impl Consoles {
                     retired.push((spec.id, Some((spec, new))));
                 }
             }
-            // One of the same file joined before (put there by hand, attached anew): the one
-            // followed stays.
-            let followed = |kept: &[ConsoleSpec]| -> Vec<PathBuf> {
-                kept.iter().filter(|s| renamed.contains(&s.id)).map(|s| s.file.clone()).collect()
-            };
-            let (followed_consoles, followed_files) = (followed(&kept), followed(&kept_files));
-            kept.retain(|s| renamed.contains(&s.id) || !followed_consoles.contains(&s.file));
-            kept_files.retain(|s| renamed.contains(&s.id) || !followed_files.contains(&s.file));
+            keep_followed(&mut kept, &renamed);
+            keep_followed(&mut kept_files, &renamed);
             *list = kept;
             *files = kept_files;
             (
@@ -171,6 +165,42 @@ impl Consoles {
                 (*files != files_before).then(|| files.clone()),
             )
         };
+        self.tell_moved(retired, detached, kept_attached);
+        for id in &renamed {
+            if let Some(runner) = self.runner_of(*id) {
+                runner.renamed(self.context_of(*id));
+            }
+        }
+        self.persist_moved((all, files), !renamed.is_empty());
+    }
+
+    /// The lists changed by a move written (`renamed`: some console followed it): the
+    /// attachments told again when the files' list or a name changed.
+    fn persist_moved(
+        &self,
+        (all, files): (Option<Vec<ConsoleSpec>>, Option<Vec<ConsoleSpec>>),
+        renamed: bool,
+    ) {
+        if let Some(all) = all {
+            self.persist(all);
+        }
+        let files_changed = files.is_some();
+        if let Some(files) = files {
+            self.persist_files(files);
+        }
+        if files_changed || renamed {
+            self.bump_attachments();
+        }
+    }
+
+    /// What the move did that the user is told: a console that left its folder (now a plain
+    /// file), a file detached (out of the project), a console kept attached in the project.
+    fn tell_moved(
+        &self,
+        retired: Vec<(ConsoleId, Option<(ConsoleSpec, PathBuf)>)>,
+        detached: Vec<(ConsoleId, String)>,
+        kept_attached: Vec<(String, PathBuf, DataSourceId)>,
+    ) {
         let source_name = |source: DataSourceId| {
             self.access().and_then(|a| a.source(source)).map(|b| b.name).unwrap_or_default()
         };
@@ -202,21 +232,6 @@ impl Consoles {
                 file = file.join("/"),
                 source = source_name(source)
             )));
-        }
-        for id in &renamed {
-            if let Some(runner) = self.runner_of(*id) {
-                runner.renamed(self.context_of(*id));
-            }
-        }
-        if let Some(all) = all {
-            self.persist(all);
-        }
-        let files_changed = files.is_some();
-        if let Some(files) = files {
-            self.persist_files(files);
-        }
-        if files_changed || !renamed.is_empty() {
-            self.bump_attachments();
         }
     }
 
@@ -284,7 +299,7 @@ impl Consoles {
         };
         let gone: Vec<PathBuf> = known
             .iter()
-            .filter(|k| paths.iter().any(|p| k.starts_with(p)) && !k.exists())
+            .filter(|k| paths.iter().any(|p| k.starts_with(p)) && !crate::FILES.exists(k))
             .cloned()
             .collect();
         if gone.is_empty() {
@@ -295,7 +310,7 @@ impl Consoles {
         };
         let mut new: Vec<PathBuf> = paths
             .iter()
-            .filter(|p| console_sql(p) && !known.contains(p) && p.is_file())
+            .filter(|p| console_sql(p) && !known.contains(p) && crate::FILES.is_file(p))
             .cloned()
             .collect();
         let mut pairs = Vec::new();
@@ -334,13 +349,13 @@ impl Consoles {
         }
         let gone: Vec<&PathBuf> = known
             .iter()
-            .filter(|k| paths.iter().any(|p| k.starts_with(p)) && !k.exists())
+            .filter(|k| paths.iter().any(|p| k.starts_with(p)) && !crate::FILES.exists(k))
             .collect();
         for old in &gone {
             let here = |p: &&PathBuf| p.parent() == old.parent();
             let new_here: Vec<&PathBuf> = paths
                 .iter()
-                .filter(|p| sql(p) && !known.contains(p) && p.is_file())
+                .filter(|p| sql(p) && !known.contains(p) && crate::FILES.is_file(p))
                 .filter(here)
                 .collect();
             let gone_here = gone.iter().filter(|p| p.parent() == old.parent()).count();
@@ -370,4 +385,12 @@ impl Consoles {
             runner.disconnect();
         }
     }
+}
+
+/// One of the same file joined before (put there by hand, attached anew): the one followed
+/// (`renamed`) stays.
+fn keep_followed(kept: &mut Vec<ConsoleSpec>, renamed: &[ConsoleId]) {
+    let followed: Vec<PathBuf> =
+        kept.iter().filter(|s| renamed.contains(&s.id)).map(|s| s.file.clone()).collect();
+    kept.retain(|s| renamed.contains(&s.id) || !followed.contains(&s.file));
 }

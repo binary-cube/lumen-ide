@@ -18,7 +18,7 @@ impl Workbench {
         }
         // The empty screen: a click there gives it the keyboard (its search field), taking it
         // from the project panel's file search.
-        if self.home_visible() && self.editor_area.contains(p) {
+        if self.home_visible() && self.editor_frame.area.contains(p) {
             self.move_focus(Focus::Editor);
             if let Some(action) = self.home.picker.hit(p) {
                 return Some(self.picker_action(action, false));
@@ -32,7 +32,7 @@ impl Workbench {
         if let Some(result) = self.click_top_bar(p, clicks) {
             return Some(result);
         }
-        if let Some(action) = self.status.hit(p) {
+        if let Some(action) = self.status_area.bar.hit(p) {
             // The `…`: what didn't fit, as rows doing what they do in the bar.
             // The resources: pinned (their pills in the editor's corner) or unpinned, as
             // their window's pin does.
@@ -73,8 +73,13 @@ impl Workbench {
         if self.open_color_picker_at(p) {
             return Some(MouseResult::Redraw);
         }
-        if let Some(i) = self.breadcrumbs.hit(p) {
-            match self.crumbs.value().and_then(|(_, targets)| targets.get(i).copied().flatten()) {
+        if let Some(i) = self.crumbs.bar.hit(p) {
+            match self
+                .crumbs
+                .laid
+                .value()
+                .and_then(|(_, targets)| targets.get(i).copied().flatten())
+            {
                 Some(offset) => {
                     self.reveal_offset(text, offset);
                 }
@@ -84,81 +89,8 @@ impl Workbench {
             }
             return Some(MouseResult::Redraw);
         }
-        if let Some(side) = self.tools.side_at(p) {
-            // Its header's buttons (when the app draws its header).
-            if side.header.contains(p) {
-                let hit = side.header.hit_rect(p);
-                let tool = side.id;
-                // A bottom panel's size and hide buttons (the app's own).
-                use super::tools::windows::BottomSize;
-                match hit.map(|(_, id)| id) {
-                    Some(super::window::menu::WINDOW_MORE) => {
-                        if let Some((at, _)) = hit {
-                            self.open_window_menu(tool, at);
-                        }
-                        return Some(MouseResult::Redraw);
-                    }
-                    Some(tools::side_panel::BOTTOM_HIDE) => {
-                        self.close_side_panel(tool);
-                        self.layout();
-                        return Some(MouseResult::Redraw);
-                    }
-                    Some(tools::side_panel::BOTTOM_HALF) => {
-                        self.toggle_bottom_size(BottomSize::Half);
-                        return Some(MouseResult::Redraw);
-                    }
-                    Some(tools::side_panel::BOTTOM_FULL) => {
-                        self.toggle_bottom_size(BottomSize::Full);
-                        return Some(MouseResult::Redraw);
-                    }
-                    _ => {}
-                }
-                let before = side.panel.wants_text();
-                let action = hit.and_then(|(_, id)| side.panel.header_action(id));
-                // A button that started a name to type (a new item named in its row): the
-                // keyboard goes to the panel, never left with the editor. A panel already
-                // waiting for text before the click (a search left open) keeps it where it is.
-                let (naming, dock) = (!before && side.panel.wants_text(), side.dock);
-                if naming {
-                    self.move_focus(Focus::Side(dock));
-                }
-                match action {
-                    // Its own menu, under the button.
-                    Some(ui_workbench::ToolPanelAction::Menu(entries)) => {
-                        if let Some((rect, _)) = hit {
-                            self.open_panel_menu(
-                                tool,
-                                entries,
-                                crate::workbench::viewers::menu_under(rect, self.scale),
-                            );
-                        }
-                    }
-                    Some(action) => self.side_action(text, action),
-                    None => {}
-                }
-                return Some(MouseResult::Redraw);
-            }
-            side.dragging = true;
-            // A left one (in the project panel's place) or one that takes text gets the keyboard.
-            let dock = side.dock;
-            if dock == ui_workbench::Dock::Left
-                || side.panel.wants_text()
-                || side.panel.takes_keys()
-            {
-                self.move_focus(Focus::Side(dock));
-            }
-            if let Some(action) =
-                self.tools.side_at(p).and_then(|s| s.panel.press_with(p, clicks, mods))
-            {
-                let focus = self.focus;
-                self.side_action(text, action);
-                // A file opened from its rows: the keyboard stays with it (as it was).
-                let keeps = self.tools.side_at(p).is_some_and(|s| s.panel.keeps_keyboard());
-                if keeps && focus == Focus::Side(dock) {
-                    self.move_focus(focus);
-                }
-            }
-            return Some(MouseResult::Redraw);
+        if self.tools.side_at(p).is_some() {
+            return Some(self.click_side(text, (p, clicks, mods)));
         }
         // A dock's separator: dragged, or back to its default size (a double click).
         if let Some(result) = self.press_divider(p, clicks) {
@@ -173,7 +105,7 @@ impl Workbench {
             }
             if let Some(command) = self.tool_command(&id) {
                 self.run_tool_command(command);
-                return Some(match self.request.take() {
+                return Some(match self.actions.request.take() {
                     Some(request) => request,
                     None => MouseResult::Redraw,
                 });
@@ -183,43 +115,138 @@ impl Workbench {
             return Some(self.tool_button(id));
         }
 
-        if let Some(hit) = self.tab_bar.hit(p) {
-            return Some(match hit {
-                TabHit::Activate(i) => {
-                    self.activate(i);
-                    // A double click on a provisional tab keeps it (plan 117).
-                    if clicks >= 2 {
-                        self.keep_tab(i);
-                    }
-                    // The tab can be dragged (into another group or to another position).
-                    self.editors.tab_press = Some((i, p));
-                    MouseResult::StartDrag
-                }
-                TabHit::Close(i) => MouseResult::CloseTab(i),
-                TabHit::Maximize => {
-                    self.toggle_editor_full(true, true);
-                    MouseResult::Redraw
-                }
-                TabHit::MoreLeft | TabHit::MoreRight => {
-                    self.tab_bar.page(hit == TabHit::MoreRight);
-                    MouseResult::Redraw
-                }
-                TabHit::Back | TabHit::Forward => {
-                    let target = if hit == TabHit::Forward {
-                        self.active + 1
-                    } else {
-                        self.active.wrapping_sub(1)
-                    };
-                    if target < self.tabs.len() {
-                        self.activate(target);
-                        MouseResult::Redraw
-                    } else {
-                        MouseResult::None
-                    }
-                }
-            });
+        if let Some(hit) = self.tab_strip.bar.hit(p) {
+            return Some(self.click_tab(hit, (p, clicks)));
         }
         None
+    }
+
+    /// A press on a side panel at `p`: its header's buttons (when the app draws its header);
+    /// else the panel's own (a left one, in the project panel's place, or one that takes text
+    /// gets the keyboard; a file opened from its rows keeps it).
+    fn click_side(
+        &mut self,
+        text: &mut TextSystem,
+        (p, clicks, mods): (Point, u32, ui_workbench::PressMods),
+    ) -> MouseResult {
+        let Some(side) = self.tools.side_at(p) else { return MouseResult::None };
+        if side.header.contains(p) {
+            return self.click_side_header(text, p);
+        }
+        side.dragging = true;
+        // A left one (in the project panel's place) or one that takes text gets the keyboard.
+        let dock = side.dock;
+        if dock == ui_workbench::Dock::Left || side.panel.wants_text() || side.panel.takes_keys() {
+            self.move_focus(Focus::Side(dock));
+        }
+        if let Some(action) =
+            self.tools.side_at(p).and_then(|s| s.panel.press_with(p, clicks, mods))
+        {
+            let focus = self.focus.owner;
+            self.side_action(text, action);
+            // A file opened from its rows: the keyboard stays with it (as it was).
+            let keeps = self.tools.side_at(p).is_some_and(|s| s.panel.keeps_keyboard());
+            if keeps && focus == Focus::Side(dock) {
+                self.move_focus(focus);
+            }
+        }
+        MouseResult::Redraw
+    }
+
+    /// A side panel's header button at `p`: a bottom panel's options, hide and sizes (the
+    /// app's own), or the panel's (its menu under the button; a button that started a name to
+    /// type gives the panel the keyboard, never left with the editor).
+    fn click_side_header(&mut self, text: &mut TextSystem, p: Point) -> MouseResult {
+        let Some(side) = self.tools.side_at(p) else { return MouseResult::None };
+        let hit = side.header.hit_rect(p);
+        let tool = side.id;
+        // A bottom panel's size and hide buttons (the app's own).
+        use super::tools::windows::BottomSize;
+        match hit.map(|(_, id)| id) {
+            Some(super::window::menu::WINDOW_MORE) => {
+                if let Some((at, _)) = hit {
+                    self.open_window_menu(tool, at);
+                }
+                return MouseResult::Redraw;
+            }
+            Some(tools::side_panel::BOTTOM_HIDE) => {
+                self.close_side_panel(tool);
+                self.layout();
+                return MouseResult::Redraw;
+            }
+            Some(tools::side_panel::BOTTOM_HALF) => {
+                self.toggle_bottom_size(BottomSize::Half);
+                return MouseResult::Redraw;
+            }
+            Some(tools::side_panel::BOTTOM_FULL) => {
+                self.toggle_bottom_size(BottomSize::Full);
+                return MouseResult::Redraw;
+            }
+            _ => {}
+        }
+        let before = side.panel.wants_text();
+        let action = hit.and_then(|(_, id)| side.panel.header_action(id));
+        // A button that started a name to type (a new item named in its row): the
+        // keyboard goes to the panel, never left with the editor. A panel already
+        // waiting for text before the click (a search left open) keeps it where it is.
+        let (naming, dock) = (!before && side.panel.wants_text(), side.dock);
+        if naming {
+            self.move_focus(Focus::Side(dock));
+        }
+        match action {
+            // Its own menu, under the button.
+            Some(ui_workbench::ToolPanelAction::Menu(entries)) => {
+                if let Some((rect, _)) = hit {
+                    self.open_panel_menu(
+                        tool,
+                        entries,
+                        crate::workbench::viewers::menu_under(rect, self.scale),
+                    );
+                }
+            }
+            Some(action) => self.side_action(text, action),
+            None => {}
+        }
+        MouseResult::Redraw
+    }
+
+    /// A press on the tabs' strip: a tab made active (kept, double-clicked while provisional;
+    /// ready to be dragged), closed, the editor's size, the strip paged, back / forward.
+    fn click_tab(&mut self, hit: TabHit, (p, clicks): (Point, u32)) -> MouseResult {
+        match hit {
+            TabHit::Activate(i) => {
+                self.activate(i);
+                // A double click on a provisional tab keeps it (plan 117).
+                if clicks >= 2 {
+                    self.keep_tab(i);
+                }
+                // The tab can be dragged (into another group or to another position).
+                self.editors.tab_press = Some((i, p));
+                MouseResult::StartDrag
+            }
+            TabHit::Close(i) => MouseResult::CloseTab(i),
+            TabHit::Maximize => {
+                self.toggle_editor_full(true, true);
+                MouseResult::Redraw
+            }
+            TabHit::MoreLeft | TabHit::MoreRight => {
+                self.tab_strip.bar.page(hit == TabHit::MoreRight);
+                MouseResult::Redraw
+            }
+            TabHit::Back | TabHit::Forward => {
+                let target = if hit == TabHit::Forward {
+                    self.active + 1
+                } else {
+                    self.active.wrapping_sub(1)
+                };
+                if target < self.tabs.len() {
+                    self.activate(target);
+                    MouseResult::Redraw
+                } else {
+                    MouseResult::None
+                }
+            }
+        }
     }
 
     /// A click in the active tab: its viewer, its find bar, the editor (selection, folds,
@@ -238,22 +265,41 @@ impl Workbench {
         if let Some(result) = self.press_preview_split(p, clicks) {
             return result;
         }
-        // A module's corner button for the file: its row run (a browser), its menu under it
-        // (its list prepared first: what its rows show asked of the host), or its command.
+        let mods = ui_workbench::PressMods { shift, primary, alt };
+        self.click_corner(p)
+            .or_else(|| self.click_viewer(text, (p, clicks), mods))
+            .or_else(|| self.click_find_bar(text, (p, clicks)))
+            .or_else(|| self.click_gutter(text, p))
+            .or_else(|| self.click_text(text, (p, clicks), mods))
+            .unwrap_or(MouseResult::None)
+    }
+
+    /// A module's corner button for the file: its row run (a browser), its menu under it
+    /// (its list prepared first: what its rows show asked of the host), or its command.
+    fn click_corner(&mut self, p: Point) -> Option<MouseResult> {
         if let Some(hit) = self.corner_at(p) {
             if let (Some(row), Some(list)) = (&hit.row, &hit.corner.rows) {
                 list.run(self, &row.argument);
-                return MouseResult::Redraw;
+                return Some(MouseResult::Redraw);
             }
             let Some(list) = hit.corner.menu.clone() else {
-                return MouseResult::Command(hit.corner.command.0);
+                return Some(MouseResult::Command(hit.corner.command.0));
             };
             list.prepare(self);
             self.open_corner_menu(&hit.corner, hit.rect);
-            return MouseResult::Redraw;
+            return Some(MouseResult::Redraw);
         }
-        let Some(tab) = self.tabs.get_mut(self.active) else { return MouseResult::None };
-        // The viewer: the Editor / Split / Preview switcher, then its clicks (links).
+        None
+    }
+
+    /// The viewer: the Editor / Split / Preview switcher, then its clicks (links).
+    fn click_viewer(
+        &mut self,
+        text: &mut TextSystem,
+        (p, clicks): (Point, u32),
+        mods: ui_workbench::PressMods,
+    ) -> Option<MouseResult> {
+        let tab = self.tabs.get_mut(self.active)?;
         if let Some(v) = &mut tab.viewer {
             // One of the view's own corner buttons: its command first (a view may ask the host
             // for what its menu lists), what it asks done; then, for one with a menu, its rows
@@ -273,48 +319,64 @@ impl Workbench {
                     let at = super::super::viewers::menu_under(rect, self.scale);
                     self.open_context_menu(entries, at);
                 }
-                return MouseResult::Redraw;
+                return Some(MouseResult::Redraw);
             }
             if let Some(&(_, mode)) = v.toggles.iter().find(|(r, _)| r.contains(p)) {
                 v.mode = mode;
-                tab.sync_bounds(self.editor_area, self.scale);
-                return MouseResult::Redraw;
+                tab.sync_bounds(self.editor_frame.area, self.scale);
+                return Some(MouseResult::Redraw);
             }
             // Split: the half clicked has the keys.
             v.keys = v.viewer_visible() && v.bounds.contains(p);
             if v.viewer_visible() && v.bounds.contains(p) {
-                Self::focus_to(&mut self.focus, &mut self.focus_moves, Focus::Editor);
-                let mods = ui_workbench::PressMods { shift, primary, alt };
+                Self::focus_to(&mut self.focus.owner, &mut self.focus.moves, Focus::Editor);
                 let action = v.viewer.pointer_down(p, clicks, mods);
                 // A menu of a button of its own: opened under it, nothing else done but
                 // the press's release, which the view still gets.
                 if self.open_asked_view_menu() {
-                    self.viewer_drag = true;
-                    return MouseResult::Redraw;
+                    self.editor_input.viewer_drag = true;
+                    return Some(MouseResult::Redraw);
                 }
-                return match action {
+                return Some(match action {
                     Some(action) => self.viewer_action(text, action),
                     // No action: a drag may start (e.g. panning the canvas).
                     None => {
-                        self.viewer_drag = true;
+                        self.editor_input.viewer_drag = true;
                         MouseResult::StartDrag
                     }
-                };
+                });
             }
         }
+        None
+    }
+
+    /// The find bar's fields and buttons.
+    fn click_find_bar(
+        &mut self,
+        text: &mut TextSystem,
+        (p, clicks): (Point, u32),
+    ) -> Option<MouseResult> {
+        let tab = self.tabs.get_mut(self.active)?;
         if tab.find_open && tab.find_bar.contains(p) {
             if let Some(hit) = tab.find_bar.press(p, clicks) {
                 self.find_hit(text, hit);
             }
             // A field pressed holds the pointer: a drag selects in it.
             let held = self.tabs.get(self.active).is_some_and(|t| t.find_bar.held());
-            return if held { MouseResult::StartDrag } else { MouseResult::Redraw };
+            return Some(if held { MouseResult::StartDrag } else { MouseResult::Redraw });
         }
+        None
+    }
+
+    /// The editor's margins and lanes: the scrollbar, the marks, lenses, the bulb, folds, a
+    /// statement's run, an annotation, a change bar.
+    fn click_gutter(&mut self, text: &mut TextSystem, p: Point) -> Option<MouseResult> {
+        let tab = self.tabs.get_mut(self.active)?;
         // On the right lane's thumb: held, a mark under it taken on letting go (unmoved).
         if tab.view.on_lane_thumb(p, &tab.doc, &tab.folds)
             && tab.view.scrollbar_press(p, &tab.doc, &tab.folds)
         {
-            return MouseResult::StartDrag;
+            return Some(MouseResult::StartDrag);
         }
         // Click on an error marker (the strip on the right): the cursor goes to the error.
         if let Some(offset) = tab.view.error_mark_at(p) {
@@ -322,27 +384,27 @@ impl Workbench {
             commands::click(&mut tab.doc, (offset, false, false));
             tab.view.reveal_cursor((&tab.doc, &tab.folds), (text, &self.palette));
             self.move_focus(Focus::Editor);
-            return MouseResult::Redraw;
+            return Some(MouseResult::Redraw);
         }
         if tab.view.scrollbar_press(p, &tab.doc, &tab.folds) {
-            return MouseResult::StartDrag;
+            return Some(MouseResult::StartDrag);
         }
         // A lens: its usages, its implementations.
         if let Some((lens, part)) = tab.view.lens_at(p) {
             self.lens_clicked(text, lens, part);
-            return MouseResult::Redraw;
+            return Some(MouseResult::Redraw);
         }
         // The bulb: the actions at the cursor.
         if tab.view.bulb_at(p) {
             self.move_focus(Focus::Editor);
             self.show_context_actions(text);
-            return MouseResult::Redraw;
+            return Some(MouseResult::Redraw);
         }
         if let Some(line) =
             tab.view.fold_marker_at(p, &tab.doc, &tab.folds).or_else(|| tab.view.fold_pill_at(p))
         {
             tab.toggle_fold(line);
-            return MouseResult::Redraw;
+            return Some(MouseResult::Redraw);
         }
         // A module's statement mark (a `.http` file's ▶): its bar decides (run the request).
         if let Some(line) = tab.view.statement_mark_at(p) {
@@ -350,7 +412,7 @@ impl Workbench {
             let used = tab.toolbar.as_mut().is_some_and(|t| t.bar.mark_clicked(at));
             if used {
                 self.take_toolbar_action(text);
-                return MouseResult::Redraw;
+                return Some(MouseResult::Redraw);
             }
         }
         // An annotation (blame): its line, then what a module runs on it (git: the commit in
@@ -363,7 +425,7 @@ impl Workbench {
                 .iter()
                 .filter(|a| a.mark == workbench_model::GutterMark::Annotation)
                 .any(|a| self.run_command(a.command) == Some(true));
-            return MouseResult::Redraw;
+            return Some(MouseResult::Redraw);
         }
         // A change bar: what a module runs on it (git: its actions, revert, compare);
         // without one, what its decorator says (git: the file compared with its last commit).
@@ -381,17 +443,31 @@ impl Workbench {
             if !ran && let Some(line) = line {
                 self.mark_clicked(line);
             }
-            return MouseResult::Redraw;
+            return Some(MouseResult::Redraw);
         }
+        None
+    }
+
+    /// The text: ⌘+click to the declaration (or a link), a word, a line, a cursor added, a
+    /// caret placed.
+    fn click_text(
+        &mut self,
+        text: &mut TextSystem,
+        (p, clicks): (Point, u32),
+        mods: ui_workbench::PressMods,
+    ) -> Option<MouseResult> {
+        let ui_workbench::PressMods { shift, primary, alt } = mods;
+        let tab = self.tabs.get_mut(self.active)?;
         if tab.view.bounds().contains(p) {
-            Self::focus_to(&mut self.focus, &mut self.focus_moves, Focus::Editor);
+            Self::focus_to(&mut self.focus.owner, &mut self.focus.moves, Focus::Editor);
             let offset = tab.view.offset_at(p, (&tab.doc, &tab.folds), (text, &self.palette));
             // ⌘+click (Ctrl+click): to the declaration under the mouse.
             if primary {
                 commands::click(&mut tab.doc, (offset, false, false));
                 // A document link under the mouse (a URL, a file in quotes): followed.
                 let link = self
-                    .link
+                    .links
+                    .shown
                     .as_ref()
                     .filter(|l| {
                         l.tab == self.active && l.range.start <= offset && offset <= l.range.end
@@ -399,15 +475,15 @@ impl Workbench {
                     .and_then(|l| l.target.clone());
                 if let Some(target) = link {
                     self.follow_link(text, target);
-                    return self.take_request().unwrap_or(MouseResult::Redraw);
+                    return Some(self.take_request().unwrap_or(MouseResult::Redraw));
                 }
                 if !self.goto_definition(text)
                     && let Some(link) = self.document_link_at(offset)
                 {
                     self.follow_link(text, link.target);
-                    return self.take_request().unwrap_or(MouseResult::Redraw);
+                    return Some(self.take_request().unwrap_or(MouseResult::Redraw));
                 }
-                return MouseResult::Redraw;
+                return Some(MouseResult::Redraw);
             }
             match clicks {
                 2 => {
@@ -419,25 +495,25 @@ impl Workbench {
                         self.support.languages.get(&language).map_or("", |l| l.word_chars);
                     let origin = commands::word_range(&tab.doc, offset, word_chars);
                     commands::select_word_at(&mut tab.doc, offset, word_chars);
-                    self.drag_unit = Some(DragUnit::Word { origin, word_chars });
+                    self.editor_input.drag_unit = Some(DragUnit::Word { origin, word_chars });
                 }
                 n if n >= 3 => {
                     let origin = commands::line_range(&tab.doc, offset);
                     commands::select_line_at(&mut tab.doc, offset);
-                    self.drag_unit = Some(DragUnit::Line { origin });
+                    self.editor_input.drag_unit = Some(DragUnit::Line { origin });
                 }
                 // ⌥ + click: adds / removes a cursor; dragged further: column selection.
                 _ if alt && !shift => {
                     let anchor =
                         tab.view.column_at(p, (&tab.doc, &tab.folds), (text, &self.palette));
                     commands::toggle_cursor(&mut tab.doc, offset);
-                    self.drag_unit = Some(DragUnit::Column { anchor });
+                    self.editor_input.drag_unit = Some(DragUnit::Column { anchor });
                 }
                 _ => commands::click(&mut tab.doc, (offset, shift, alt)),
             }
-            return MouseResult::StartDrag;
+            return Some(MouseResult::StartDrag);
         }
-        MouseResult::None
+        None
     }
 
     /// A click on the top bar. Full screen, its middle window button leaves full screen

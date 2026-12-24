@@ -120,8 +120,8 @@ impl Workbench {
     /// A list shown from an assist whose data changed since (the columns it asked for
     /// came): it's due again (made at the next frame, [`Self::refresh_assisted_completion`]).
     pub fn poll_assists(&mut self) -> bool {
-        self.completion.is_open()
-            && self.completion_assist.is_some_and(|shown| shown != self.assists_generation())
+        self.completion.popup.is_open()
+            && self.completion.assist.is_some_and(|shown| shown != self.assists_generation())
     }
 
     /// The list of an assist, made again when its data changed.

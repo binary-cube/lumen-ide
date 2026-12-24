@@ -84,14 +84,14 @@ impl Workbench {
         let under = |at: Option<(DocumentId, usize)>| {
             at.filter(|(d, _)| *d == doc).and_then(|(_, o)| tab.concealed.under(o))
         };
-        let before = under(self.pointer_text);
-        self.pointer_text = offset.map(|o| (doc, o));
-        before != under(self.pointer_text)
+        let before = under(self.tips.over);
+        self.tips.over = offset.map(|o| (doc, o));
+        before != under(self.tips.over)
     }
 
     /// The active document's byte under the pointer, if it's on its text.
     pub(in crate::workbench) fn pointer_offset(&self) -> Option<usize> {
         let doc = self.tabs.get(self.active)?.doc.id();
-        self.pointer_text.filter(|(d, _)| *d == doc).map(|(_, o)| o)
+        self.tips.over.filter(|(d, _)| *d == doc).map(|(_, o)| o)
     }
 }

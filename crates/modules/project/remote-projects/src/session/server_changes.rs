@@ -10,7 +10,9 @@ pub(super) fn gone_folders<'a>(
     root: &Path,
     deleted: impl Iterator<Item = &'a Transfer>,
 ) -> Vec<String> {
-    let here = |dir: &str| dir.split('/').fold(root.to_path_buf(), |p, part| p.join(part)).exists();
+    let here = |dir: &str| {
+        crate::DISK_FOLDERS.exists(&dir.split('/').fold(root.to_path_buf(), |p, part| p.join(part)))
+    };
     let mut folders = std::collections::BTreeSet::new();
     for transfer in deleted {
         let mut dir = parent(&transfer.path);

@@ -6,6 +6,8 @@
 use i18n::{t, tr};
 use text_layout::TextSystem;
 use ui_components::charts::spark::scale_for;
+use ui_components::ds::space;
+use ui_components::ds::type_scale;
 use ui_components::ds::{self, Ctx};
 
 use super::{Card, TaskManager};
@@ -279,7 +281,8 @@ impl TaskManager {
         self.measure(text, ds, model);
     }
 
-    fn write_summary(&mut self, frame: &Frame) {
+    /// The status line, the pills (the interval, the sort), the matches' count.
+    fn write_status(&mut self, frame: &Frame) {
         let preferences = super::preferences();
         let every = tr!("tasks.every", count = preferences.interval);
         let reach = tr!("tasks.reach", count = (preferences.history / 60).max(1));
@@ -290,9 +293,6 @@ impl TaskManager {
             interval = preferences.interval,
             history = (preferences.history / 60).max(1)
         );
-        let memory = i18n::bytes(frame.memory);
-        self.texts.line =
-            tr!("tasks.summary_line", cpu = percent(frame.cpu), memory = memory.clone());
         let sorted = super::column_of(self.state().sort.0);
         self.texts.sort_pill =
             tr!("tasks.sort_pill", column = self.texts.labels.column(sorted).to_owned());
@@ -301,6 +301,13 @@ impl TaskManager {
         } else {
             self.last_model().shown.len().to_string()
         };
+    }
+
+    fn write_summary(&mut self, frame: &Frame) {
+        self.write_status(frame);
+        let memory = i18n::bytes(frame.memory);
+        self.texts.line =
+            tr!("tasks.summary_line", cpu = percent(frame.cpu), memory = memory.clone());
         let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
         let unattributed = frame
             .lines
@@ -482,9 +489,10 @@ impl TaskManager {
             }
         }
         // The headers too (with the sorting arrow).
-        let head = ds.ui_font(-1.5).with_weight(text_layout::Font::SEMIBOLD);
+        let head = ds.ui_font(type_scale::LABEL).with_weight(text_layout::Font::SEMIBOLD);
         for column in COLUMNS.into_iter().filter(|c| c.numeric()) {
-            let w = text.shape_line(self.texts.labels.column(column), &head).width + ds.px(12.0);
+            let w =
+                text.shape_line(self.texts.labels.column(column), &head).width + ds.px(space::MD);
             widths[column.index()] = widths[column.index()].max(w.ceil());
         }
         self.texts.widths = widths;
@@ -492,7 +500,7 @@ impl TaskManager {
         let scope: [&str; 2] = [&labels.scope[0], &labels.scope[1]];
         let grouping: Vec<&str> = self.grouping_labels();
         let pill = |text: &mut TextSystem, label: &str| {
-            (text.shape_line(label, &ds.ui_font(-1.0)).width + ds.px(30.0)).round()
+            (text.shape_line(label, &ds.ui_font(type_scale::SECONDARY)).width + ds.px(30.0)).round()
         };
         self.texts.tools = ToolWidths {
             scope: ds::segmented_width(text, ds, &scope),

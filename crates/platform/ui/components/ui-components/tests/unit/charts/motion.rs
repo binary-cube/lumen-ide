@@ -65,11 +65,11 @@ fn a_mark_finds_its_earlier_self_among_many() {
     // In reverse, two series mixed.
     let earlier: Vec<Mark> = (0..50_000).rev().map(|i| point(i % 2, i / 2, i as f32)).collect();
     m.data(false, &earlier, None);
-    let started = Instant::now();
+    let started = kernel::cpu::Spent::now();
     for i in 0..50_000 {
         let found = m.earlier(&point(i % 2, i / 2, 0.0)).map(|b| b.shape);
         assert_eq!(found, Some(point(0, 0, i as f32).shape));
     }
-    assert!(started.elapsed() < Duration::from_millis(500), "{:?}", started.elapsed());
+    assert!(started.took() < Duration::from_millis(500), "{:?}", started.took());
     assert!(m.earlier(&point(3, 0, 0.0)).is_none(), "a new series: none");
 }

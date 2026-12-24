@@ -6,10 +6,11 @@
 
 mod application;
 mod away;
-pub mod file_search;
+pub use views::file_search;
 pub mod operations;
-pub mod panel;
+mod views;
 use application::path_search;
+pub use views::panel;
 pub mod tree_view;
 
 use std::sync::Arc;

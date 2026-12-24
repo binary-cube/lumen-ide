@@ -24,20 +24,7 @@ impl Form {
     pub(super) fn draft(&self) -> Result<Vec<SchemaChange>, String> {
         Ok(match &self.kind {
             Kind::CreateTable => vec![SchemaChange::CreateTable(self.table_def()?)],
-            Kind::RenameTable => {
-                let table = self.acted_on()?;
-                let to = self.table_name.text().trim().to_owned();
-                if to.is_empty() {
-                    return Err(t("schema.invalid_table_name"));
-                }
-                if to == table.name {
-                    return Err(t("schema.invalid_unchanged"));
-                }
-                if self.table_taken(&to) {
-                    return Err(tr!("schema.invalid_table_taken", name = to.as_str()));
-                }
-                vec![SchemaChange::RenameTable { table, to }]
-            }
+            Kind::RenameTable => vec![self.rename_table()?],
             Kind::DropTable => vec![SchemaChange::DropTable { table: self.acted_on()? }],
             Kind::AddColumn => {
                 let table = self.acted_on()?;
@@ -48,27 +35,7 @@ impl Form {
                 }
                 vec![SchemaChange::AddColumn { table, column }]
             }
-            Kind::AlterColumn(old) => {
-                let table = self.acted_on()?;
-                let row = self.columns.first().ok_or_else(|| t("schema.invalid_column_name"))?;
-                let to = row.definition()?;
-                if to.name != *old && self.column_taken(&to.name, Some(old)) {
-                    return Err(tr!("schema.invalid_column_taken", name = to.name.as_str()));
-                }
-                let same = row.original.as_ref().is_some_and(|o| ColumnDef::from_info(o) == to);
-                if same {
-                    return Err(t("schema.invalid_unchanged"));
-                }
-                // Only its name, where that's all the source changes.
-                if !self.ctx.can.alter_columns || !self.ctx.sql() {
-                    return Ok(vec![SchemaChange::RenameColumn {
-                        table,
-                        from: old.clone(),
-                        to: to.name,
-                    }]);
-                }
-                vec![SchemaChange::AlterColumn { table, column: old.clone(), to }]
-            }
+            Kind::AlterColumn(old) => vec![self.alter_column(old)?],
             Kind::DropColumn(column) => {
                 if self.ctx.columns().len() <= 1 {
                     return Err(t("schema.invalid_last_column"));
@@ -86,37 +53,7 @@ impl Form {
                     to: self.position,
                 }]
             }
-            Kind::CreateIndex => {
-                let table = self.acted_on()?;
-                let name = self.index_name.text().trim().to_owned();
-                if name.is_empty() {
-                    return Err(t("schema.invalid_index_name"));
-                }
-                let taken =
-                    self.ctx.structure.as_ref().is_some_and(|s| {
-                        s.indexes.iter().any(|i| i.name.eq_ignore_ascii_case(&name))
-                    });
-                if taken {
-                    return Err(tr!("schema.invalid_index_taken", name = name.as_str()));
-                }
-                if self.index_columns.is_empty() {
-                    return Err(t("schema.invalid_index_columns"));
-                }
-                let predicate = self.predicate.text().trim();
-                if !predicate.is_empty() && check_expression(predicate).is_err() {
-                    return Err(t("schema.invalid_where"));
-                }
-                let descending: Vec<bool> = self.index_columns.iter().map(|(_, d)| *d).collect();
-                let index = IndexInfo {
-                    name,
-                    columns: self.index_columns.iter().map(|(c, _)| c.clone()).collect(),
-                    unique: self.unique,
-                    implicit: false,
-                    descending: if descending.contains(&true) { descending } else { Vec::new() },
-                    predicate: (!predicate.is_empty()).then(|| predicate.to_owned()),
-                };
-                vec![SchemaChange::CreateIndex { table, index }]
-            }
+            Kind::CreateIndex => vec![self.create_index()?],
             Kind::DropIndex(name) => {
                 vec![SchemaChange::DropIndex { table: self.acted_on()?, name: name.clone() }]
             }
@@ -133,6 +70,76 @@ impl Form {
                 Vec::new()
             }
         })
+    }
+
+    /// A table renamed: to a name not empty, not its own, not another's.
+    fn rename_table(&self) -> Result<SchemaChange, String> {
+        let table = self.acted_on()?;
+        let to = self.table_name.text().trim().to_owned();
+        if to.is_empty() {
+            return Err(t("schema.invalid_table_name"));
+        }
+        if to == table.name {
+            return Err(t("schema.invalid_unchanged"));
+        }
+        if self.table_taken(&to) {
+            return Err(tr!("schema.invalid_table_taken", name = to.as_str()));
+        }
+        Ok(SchemaChange::RenameTable { table, to })
+    }
+
+    /// A column changed: to a name no other has, something changed; only its name where
+    /// that's all the source changes.
+    fn alter_column(&self, old: &str) -> Result<SchemaChange, String> {
+        let table = self.acted_on()?;
+        let row = self.columns.first().ok_or_else(|| t("schema.invalid_column_name"))?;
+        let to = row.definition()?;
+        if to.name != *old && self.column_taken(&to.name, Some(old)) {
+            return Err(tr!("schema.invalid_column_taken", name = to.name.as_str()));
+        }
+        let same = row.original.as_ref().is_some_and(|o| ColumnDef::from_info(o) == to);
+        if same {
+            return Err(t("schema.invalid_unchanged"));
+        }
+        // Only its name, where that's all the source changes.
+        if !self.ctx.can.alter_columns || !self.ctx.sql() {
+            return Ok(SchemaChange::RenameColumn { table, from: old.to_owned(), to: to.name });
+        }
+        Ok(SchemaChange::AlterColumn { table, column: old.to_owned(), to })
+    }
+
+    /// A new index: a name not taken, its columns (each its order), its condition checked.
+    fn create_index(&self) -> Result<SchemaChange, String> {
+        let table = self.acted_on()?;
+        let name = self.index_name.text().trim().to_owned();
+        if name.is_empty() {
+            return Err(t("schema.invalid_index_name"));
+        }
+        let taken = self
+            .ctx
+            .structure
+            .as_ref()
+            .is_some_and(|s| s.indexes.iter().any(|i| i.name.eq_ignore_ascii_case(&name)));
+        if taken {
+            return Err(tr!("schema.invalid_index_taken", name = name.as_str()));
+        }
+        if self.index_columns.is_empty() {
+            return Err(t("schema.invalid_index_columns"));
+        }
+        let predicate = self.predicate.text().trim();
+        if !predicate.is_empty() && check_expression(predicate).is_err() {
+            return Err(t("schema.invalid_where"));
+        }
+        let descending: Vec<bool> = self.index_columns.iter().map(|(_, d)| *d).collect();
+        let index = IndexInfo {
+            name,
+            columns: self.index_columns.iter().map(|(c, _)| c.clone()).collect(),
+            unique: self.unique,
+            implicit: false,
+            descending: if descending.contains(&true) { descending } else { Vec::new() },
+            predicate: (!predicate.is_empty()).then(|| predicate.to_owned()),
+        };
+        Ok(SchemaChange::CreateIndex { table, index })
     }
 
     /// A new table, as typed (its blank rows left out).

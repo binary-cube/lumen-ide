@@ -4,7 +4,9 @@
 //! the right (under them when narrow), "↺" while it differs from its default —, the notes
 //! that end a block under its card, small.
 
+use crate::ds::space;
 use ui_components::ds::Pen;
+use ui_components::ds::type_scale;
 use ui_components::form;
 
 use super::*;
@@ -84,7 +86,7 @@ impl SettingsView {
         let area = self.setting_row(&mut rows, &row, (width, control_h));
         let start = area.control.min_x();
         let end = x0 + width - px(form::ROW_PAD);
-        let (mut x, mut mid) = (start, area.control.min_y() + px(16.0));
+        let (mut x, mut mid) = (start, area.control.min_y() + px(space::LG));
         for ((id, name), w) in model.code_languages.iter().zip(&widths) {
             if x > start && x + w > end + 0.5 {
                 x = start;
@@ -339,7 +341,7 @@ impl SettingsView {
         let control_h = 32.0 * lines as f32 + 8.0 * lines.saturating_sub(1) as f32;
         let area = self.setting_row(rows, &row, (control_w, control_h));
         let start = area.control.min_x();
-        let (mut x, mut mid) = (start, area.control.min_y() + px(16.0));
+        let (mut x, mut mid) = (start, area.control.min_y() + px(space::LG));
         for ((value, name), w) in choices.iter().zip(&widths) {
             if x > start && x + w > start + control_w + 0.5 {
                 x = start;
@@ -446,7 +448,7 @@ impl SettingsView {
         ds::switch((rows.layer, ctx), (area.control.min_x(), mid), (on, hovered));
         let hit = Rect::new(
             (area.rect.min_x(), area.rect.min_y()),
-            (area.control.max_x() + ctx.px(4.0) - area.rect.min_x(), area.rect.size.height),
+            (area.control.max_x() + ctx.px(space::XS) - area.rect.min_x(), area.rect.size.height),
         );
         self.block_hits.push((hit, action));
     }
@@ -461,8 +463,10 @@ impl SettingsView {
     ) {
         let ctx = rows.ctx;
         let px = |v: f32| ctx.px(v);
-        let badge_w = (rows.text.shape_line(status, &ctx.ui_font(-1.5)).width + px(14.0)).round();
-        let control_w = badge_w + px(12.0) + px(36.0);
+        let badge_w = (rows.text.shape_line(status, &ctx.ui_font(type_scale::LABEL)).width
+            + px(14.0))
+        .round();
+        let control_w = badge_w + px(space::MD) + px(36.0);
         let action =
             SettingsAction::Choose { block: rows.block, key: row.key, value: i64::from(!on) };
         let area = self.setting_row(rows, &row, (control_w, 20.0));
@@ -472,9 +476,10 @@ impl SettingsView {
             workbench_model::StatusTone::Accent => ds::Tone::Accent,
             workbench_model::StatusTone::Danger => ds::Tone::Danger,
         };
-        ds::badge(
+        ds::Badge::new(status).tone(tone).paint(
             &mut Pen { layer: rows.layer, text: rows.text, icons: rows.icons, ds: ctx },
-            ds::BadgeSpec { label: status, x: area.control.min_x(), mid, align_right: false, tone },
+            area.control.min_x(),
+            mid,
         );
         let hovered = self.hover == Some(action.clone());
         ds::switch((rows.layer, ctx), (area.control.max_x() - px(36.0), mid), (on, hovered));
@@ -483,7 +488,7 @@ impl SettingsView {
         }
         let hit = Rect::new(
             (area.rect.min_x(), area.rect.min_y()),
-            (area.control.max_x() + px(4.0) - area.rect.min_x(), area.rect.size.height),
+            (area.control.max_x() + px(space::XS) - area.rect.min_x(), area.rect.size.height),
         );
         self.block_hits.push((hit, action));
     }
@@ -503,13 +508,13 @@ impl SettingsView {
         let widths: Vec<f32> = buttons
             .iter()
             .map(|(_, label, _)| {
-                (rows.text.shape_line(label, &label_font).width + px(24.0)).round()
+                (rows.text.shape_line(label, &label_font).width + px(space::XL)).round()
             })
             .collect();
-        let buttons_w: f32 = widths.iter().map(|w| w + px(8.0)).sum();
+        let buttons_w: f32 = widths.iter().map(|w| w + px(space::SM)).sum();
         let pad = px(form::ROW_PAD);
-        let font = ctx.ui_font(-0.5);
-        let room = (rows.width - 2.0 * pad - buttons_w - px(8.0)).max(px(80.0));
+        let font = ctx.ui_font(type_scale::FIELD);
+        let room = (rows.width - 2.0 * pad - buttons_w - px(space::SM)).max(px(80.0));
         let lines = ds::wrap(rows.text, (status, &font), (room, 3));
         let line_h = px(19.0);
         let h = (line_h * lines.len() as f32 + px(22.0)).max(px(form::ROW_H)).round();
@@ -531,7 +536,7 @@ impl SettingsView {
         let mut right = rows.x0 + rows.width - pad;
         for ((action, label, danger), w) in buttons.iter().zip(&widths).rev() {
             let button = Rect::new(((right - w).round(), (mid - px(15.0)).round()), (*w, px(30.0)));
-            right = button.min_x() - px(8.0);
+            right = button.min_x() - px(space::SM);
             let action = SettingsAction::Press { block: rows.block, action };
             let tone = if *danger { ds::Tone::Danger } else { ds::Tone::Accent };
             let spec = ds::ButtonSpec::new(ds::ButtonKind::Ghost)
@@ -567,7 +572,7 @@ impl SettingsView {
         let field = area.control;
         let (block, key) = (rows.block, row.key);
         let editing = self.editing.as_mut().filter(|e| e.block == block && e.key == key);
-        let font = ctx.ui_font(-0.5);
+        let font = ctx.ui_font(type_scale::FIELD);
         let style = ui_kit::TextInputStyle {
             font,
             background: ctx.fade(palette.input_background),
@@ -587,7 +592,7 @@ impl SettingsView {
         let (layer, text) = (&mut *rows.layer, &mut *rows.text);
         // A long hint cut to the field: never drawn past its edge.
         let placeholder =
-            ds::ellipsize(text, (placeholder, &style.font), field.size.width - px(24.0));
+            ds::ellipsize(text, (placeholder, &style.font), field.size.width - px(space::XL));
         let placeholder = placeholder.as_str();
         match editing {
             Some(editing) => {
@@ -595,7 +600,8 @@ impl SettingsView {
             }
             // Not written: its saved value, as the field shows it.
             None => {
-                let shown = ds::ellipsize(text, (value, &style.font), field.size.width - px(24.0));
+                let shown =
+                    ds::ellipsize(text, (value, &style.font), field.size.width - px(space::XL));
                 ui_kit::TextInput::new(&shown).paint(
                     (layer, text),
                     (field, false),
@@ -680,7 +686,7 @@ impl BlockRows<'_, '_> {
     fn notes(&mut self, lines: &[String]) {
         let ctx = self.ctx;
         let pad = ctx.px(form::ROW_PAD);
-        let font = ctx.ui_font(-1.5);
+        let font = ctx.ui_font(type_scale::LABEL);
         let line_h = (font.size * 1.55).round();
         let mut y = self.y + ctx.px(11.0);
         for line in lines {
@@ -703,12 +709,12 @@ impl BlockRows<'_, '_> {
     /// The notes ending a block, under its card: small, muted, wrapped.
     fn footnotes(&mut self, lines: &[String]) {
         let ctx = self.ctx;
-        let font = ctx.ui_font(-1.5);
+        let font = ctx.ui_font(type_scale::LABEL);
         let line_h = (font.size * 1.55).round();
-        let x = self.x0 + ctx.px(4.0);
-        let mut y = self.y + ctx.px(8.0);
+        let x = self.x0 + ctx.px(space::XS);
+        let mut y = self.y + ctx.px(space::SM);
         for line in lines {
-            for part in ds::wrap(self.text, (line, &font), (self.width - ctx.px(8.0), 3)) {
+            for part in ds::wrap(self.text, (line, &font), (self.width - ctx.px(space::SM), 3)) {
                 let shaped = self.text.shape_line(&part, &font);
                 draw_text(
                     self.layer,

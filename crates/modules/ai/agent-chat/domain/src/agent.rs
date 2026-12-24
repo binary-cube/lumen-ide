@@ -60,7 +60,7 @@ impl std::fmt::Debug for Start<'_> {
 /// Starting an agent's process.
 pub trait AgentStarter: Send + Sync {
     /// The agent started as `start` says, or why not.
-    fn start(&self, start: Start<'_>) -> Result<Box<dyn AgentLink>, String>;
+    fn start(&self, start: Start<'_>) -> Result<Box<dyn AgentLink>, kernel::Failure>;
 }
 
 /// No processes (a view before the module wired it): no agent starts.
@@ -68,7 +68,8 @@ pub trait AgentStarter: Send + Sync {
 pub struct Unwired;
 
 impl AgentStarter for Unwired {
-    fn start(&self, _: Start<'_>) -> Result<Box<dyn AgentLink>, String> {
-        Err("no agent can be started here".to_owned())
+    fn start(&self, _: Start<'_>) -> Result<Box<dyn AgentLink>, kernel::Failure> {
+        Err(kernel::Failure::new(kernel::FailureKind::Missing)
+            .detail("no agent can be started here"))
     }
 }

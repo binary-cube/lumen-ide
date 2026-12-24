@@ -230,7 +230,7 @@ pub(crate) fn load(project: kernel::ProjectId) {
     .flatten() else {
         return;
     };
-    let read = agent_sessions_infra::read_text;
+    let read = |file: &std::path::Path| crate::OUTSIDE.read_text(file);
     let list = parse(&read(&file));
     let marks = parse_marks(&read(&marks_file));
     let folders = crate::folders::parse(&read(&folders_file));
@@ -348,13 +348,13 @@ pub(crate) fn save(project: kernel::ProjectId) {
             }) else {
                 return;
             };
-            if let Err(e) = agent_sessions_infra::write_whole(&file, &text) {
+            if let Err(e) = crate::OUTSIDE.write_whole(&file, &text) {
                 tracing::warn!(error = %e, "the favorite sessions weren't saved");
             }
-            if let Err(e) = agent_sessions_infra::write_whole(&marks.0, &marks.1) {
+            if let Err(e) = crate::OUTSIDE.write_whole(&marks.0, &marks.1) {
                 tracing::warn!(error = %e, "the sessions' marks weren't saved");
             }
-            if let Err(e) = agent_sessions_infra::write_whole(&folders.0, &folders.1) {
+            if let Err(e) = crate::OUTSIDE.write_whole(&folders.0, &folders.1) {
                 tracing::warn!(error = %e, "the sessions' folders weren't saved");
             }
         }

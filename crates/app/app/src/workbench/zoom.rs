@@ -10,7 +10,7 @@ impl Workbench {
             .get(self.active)
             .and_then(|t| t.viewer.as_ref().filter(|v| !v.editor_visible()))
             .and_then(|v| v.viewer.zoom_level())
-            .unwrap_or(self.editor_zoom)
+            .unwrap_or(self.editor_frame.zoom)
     }
 
     /// Zooms by `factor` around point `at` (pinch gesture, ⌘ + scroll, ±): on the viewer
@@ -27,7 +27,7 @@ impl Workbench {
         {
             return v.viewer.zoom(factor, at);
         }
-        self.set_editor_zoom(self.editor_zoom * factor)
+        self.set_editor_zoom(self.editor_frame.zoom * factor)
     }
 
     /// A zoom step (`+` / `−` from the status bar or the menu).
@@ -37,8 +37,8 @@ impl Workbench {
             return self.zoom_modal_view(factor, Point::new(f32::MIN, f32::MIN)).unwrap_or(false);
         }
         let at = Point::new(
-            self.editor_area.min_x() + self.editor_area.size.width / 2.0,
-            self.editor_area.min_y() + self.editor_area.size.height / 2.0,
+            self.editor_frame.area.min_x() + self.editor_frame.area.size.width / 2.0,
+            self.editor_frame.area.min_y() + self.editor_frame.area.size.height / 2.0,
         );
         let viewer = self
             .tabs
@@ -50,7 +50,7 @@ impl Workbench {
         }
         // The editor: 10% steps, rounded.
         let step = if zoom_in { 0.1 } else { -0.1 };
-        self.set_editor_zoom(((self.editor_zoom + step) * 10.0).round() / 10.0)
+        self.set_editor_zoom(((self.editor_frame.zoom + step) * 10.0).round() / 10.0)
     }
 
     /// Back to 100%.
@@ -69,10 +69,10 @@ impl Workbench {
 
     pub(super) fn set_editor_zoom(&mut self, zoom: f32) -> bool {
         let zoom = zoom.clamp(0.5, 3.0);
-        if (zoom - self.editor_zoom).abs() < 0.001 {
+        if (zoom - self.editor_frame.zoom).abs() < 0.001 {
             return false;
         }
-        self.editor_zoom = zoom;
+        self.editor_frame.zoom = zoom;
         for tab in all_tabs_mut(&mut self.tabs, &mut self.editors.groups) {
             tab.view.set_zoom(zoom);
         }
@@ -81,6 +81,6 @@ impl Workbench {
 
     /// The modifiers changed: ⌘⌥ (Ctrl+Alt) makes the wheel zoom.
     pub fn set_wheel_zoom(&mut self, on: bool) {
-        self.wheel_zoom = on;
+        self.editor_input.wheel_zoom = on;
     }
 }

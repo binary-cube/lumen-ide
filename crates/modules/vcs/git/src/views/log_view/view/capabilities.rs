@@ -26,35 +26,8 @@ impl ui_components::Pointing for LogView {
             }
             pressed
         });
-        match pressed {
-            // The open list's thumb: its search keeps the keys.
-            Some((LIST_BAR, _)) => return None,
-            Some((DATE, _)) => {
-                self.take_date_answer(p);
-                return None;
-            }
-            Some((SPLIT, _)) => {
-                if std::mem::take(&mut self.split_reset) {
-                    self.reset_files_split();
-                }
-                return None;
-            }
-            Some((TREE, _)) => {
-                self.bar.focus = None;
-                if self.tree.flat != flat
-                    && let Some(sizes) = &self.sizes
-                {
-                    let mode = if self.tree.flat { 1.0 } else { 0.0 };
-                    sizes.set(crate::views::files_tree::LIST_MODE, mode);
-                }
-                return self.take_opened();
-            }
-            Some(_) => {
-                self.bar.focus = None;
-                self.unfocus_files();
-                return None;
-            }
-            None => {}
+        if let Some((part, _)) = pressed {
+            return self.part_pressed((part, p), flat);
         }
         // Outside the open list: it closes (and the press does nothing else).
         if self.bar.popup.is_some()
@@ -86,45 +59,7 @@ impl ui_components::Pointing for LogView {
             return None;
         }
         self.unfocus_files();
-        let hit = hit?;
-        match hit {
-            // A folder opens / closes; a branch is chosen, its log shown; a double click
-            // switches to it.
-            Hit::Branch(i) => {
-                self.branch_selected = Some(i);
-                // The keys move on from it, through the branches.
-                self.focus_branches(i);
-                if clicks >= 2 {
-                    let menu = self.menu_ref(i);
-                    let wanted = menu
-                        .filter(|on| !on.current)
-                        .and_then(|on| crate::switch::Wanted::of(&on.name, on.kind?));
-                    return wanted.map(crate::ref_menu::switch_action);
-                }
-                self.choose_branch(i);
-                None
-            }
-            Hit::BranchSync(_) => None,
-            Hit::AllFiles => {
-                self.all_files = !self.all_files;
-                self.refresh_files();
-                None
-            }
-            Hit::Row(i) => {
-                self.select_with(i, mods);
-                None
-            }
-            Hit::Command(id) => Some(ViewerAction::RunCommand(id.to_owned())),
-            Hit::Refresh => {
-                self.reload();
-                None
-            }
-            Hit::CloseDetails => {
-                self.clear_selection_state();
-                None
-            }
-            _ => None,
-        }
+        self.press_hit(hit?, clicks, mods)
     }
 
     /// A branch's commits to push and to pull, over its arrows; the files' buttons.
@@ -249,5 +184,90 @@ impl LogView {
     fn loading(&self) -> bool {
         // The loader turns while something is read.
         self.reading() || self.details_loading.is_busy() || self.bar.lists_loading.is_busy()
+    }
+}
+
+impl LogView {
+    /// One of its parts took the press (`part`, at `p`): the open list's thumb (its search
+    /// keeps the keys), the Date picker's answer, the files' separator (a double click puts
+    /// it back), the files' tree (Tree / List kept; a double click: the change beside).
+    fn part_pressed(&mut self, (part, p): (usize, Point), flat: bool) -> Option<ViewerAction> {
+        match part {
+            // The open list's thumb: its search keeps the keys.
+            LIST_BAR => None,
+            DATE => {
+                self.take_date_answer(p);
+                None
+            }
+            SPLIT => {
+                if std::mem::take(&mut self.split_reset) {
+                    self.reset_files_split();
+                }
+                None
+            }
+            TREE => {
+                self.bar.focus = None;
+                if self.tree.flat != flat
+                    && let Some(sizes) = &self.sizes
+                {
+                    let mode = if self.tree.flat { 1.0 } else { 0.0 };
+                    sizes.set(crate::views::files_tree::LIST_MODE, mode);
+                }
+                self.take_opened()
+            }
+            _ => {
+                self.bar.focus = None;
+                self.unfocus_files();
+                None
+            }
+        }
+    }
+
+    /// What's under a press does: a branch chosen (a double click switches to it), every
+    /// file shown, a row chosen, a command, the log read again, the details closed.
+    fn press_hit(
+        &mut self,
+        hit: Hit,
+        clicks: u32,
+        mods: ui_components::PressMods,
+    ) -> Option<ViewerAction> {
+        match hit {
+            // A folder opens / closes; a branch is chosen, its log shown; a double click
+            // switches to it.
+            Hit::Branch(i) => {
+                self.branch_selected = Some(i);
+                // The keys move on from it, through the branches.
+                self.focus_branches(i);
+                if clicks >= 2 {
+                    let menu = self.menu_ref(i);
+                    let wanted = menu
+                        .filter(|on| !on.current)
+                        .and_then(|on| crate::switch::Wanted::of(&on.name, on.kind?));
+                    return wanted.map(crate::ref_menu::switch_action);
+                }
+                self.choose_branch(i);
+                None
+            }
+            Hit::BranchSync(_) => None,
+            Hit::AllFiles => {
+                self.all_files = !self.all_files;
+                self.refresh_files();
+                None
+            }
+            Hit::Row(i) => {
+                self.select_with(i, mods);
+                None
+            }
+            Hit::Command(id) => Some(ViewerAction::RunCommand(id.to_owned())),
+            Hit::Refresh => {
+                self.reload();
+                None
+            }
+            Hit::CloseDetails => {
+                self.clear_selection_state();
+                None
+            }
+            _ => None,
+        }
     }
 }

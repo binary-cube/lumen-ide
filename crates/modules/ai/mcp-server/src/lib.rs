@@ -21,6 +21,10 @@ use std::sync::{Arc, Mutex};
 use extensions::{Module, ModuleContext, ModuleError, ModuleId, ModuleManifest};
 use workbench_model::{Notification, Notifier, ProjectContext, ProjectService, WorkbenchHost};
 
+/// The world outside the module (the loopback's server, the agents' set-up): its port,
+/// answered by the local system.
+pub(crate) const OUTSIDE: &dyn mcp_server_domain::Outside = &mcp_transport::Local;
+
 static MANIFEST: ModuleManifest = ModuleManifest {
     id: ModuleId::new_static("agents.mcp"),
     name: "MCP Server",
@@ -208,7 +212,7 @@ pub(crate) fn configure(url: &str, agents: Vec<Arc<dyn agents::AgentProvider>>) 
         // The last step is the one that matters (the first removes an old entry).
         let mut ok = false;
         for launch in &steps {
-            ok = mcp_transport::run_step(launch);
+            ok = crate::OUTSIDE.run_step(launch);
         }
         if ok { done.push(agent.name()) } else { failed.push(agent.name()) }
     }

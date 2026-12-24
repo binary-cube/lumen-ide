@@ -87,97 +87,8 @@ impl SettingsContribution for DownloadedParts {
         let platform = downloads::platform();
         let mut missing = Vec::new();
         for c in &manifest.components {
-            let name = c.label();
-            let version = c.version.as_str();
-            if let Some(v) = bundled(c) {
-                rows_status(
-                    &mut block.rows,
-                    tr!("settings.lsp_part_bundled", name = name.as_str(), version = v.as_str()),
-                    None,
-                );
-                continue;
-            }
-            if !c.available(platform) {
-                rows_status(
-                    &mut block.rows,
-                    tr!("settings.lsp_part_unavailable", name = name.as_str(), version = version),
-                    None,
-                );
-                continue;
-            }
-            match downloads::status(&c.name) {
-                Status::Downloading(p) => rows_status(
-                    &mut block.rows,
-                    if p.waiting {
-                        tr!("settings.lsp_part_waiting", name = name.as_str(), version = version)
-                    } else {
-                        tr!(
-                            "settings.lsp_part_downloading",
-                            name = name.as_str(),
-                            version = version,
-                            received = i18n::bytes(p.received),
-                            total = i18n::bytes(p.total)
-                        )
-                    },
-                    Some((action("stop", &c.name), t("settings.lsp_part_stop"))),
-                ),
-                Status::Removing => rows_status(
-                    &mut block.rows,
-                    tr!("settings.lsp_part_removing", name = name.as_str()),
-                    None,
-                ),
-                Status::Installed(found) => {
-                    let text = if found.current {
-                        tr!(
-                            "settings.lsp_part_installed",
-                            name = name.as_str(),
-                            version = found.version.as_str(),
-                            size = i18n::bytes(found.size)
-                        )
-                    } else {
-                        tr!(
-                            "settings.lsp_part_outdated",
-                            name = name.as_str(),
-                            version = found.version.as_str(),
-                            pinned = version,
-                            size = i18n::bytes(found.size)
-                        )
-                    };
-                    rows_status(
-                        &mut block.rows,
-                        text,
-                        Some((action("remove", &c.name), t("settings.lsp_part_remove"))),
-                    );
-                }
-                Status::Missing { size } => {
-                    missing.push(c.name.clone());
-                    let text = match downloads::failure(&c.name) {
-                        Some(f) if f.offline => tr!(
-                            "settings.lsp_part_offline",
-                            name = name.as_str(),
-                            version = version
-                        ),
-                        Some(f) => tr!(
-                            "settings.lsp_part_failed",
-                            name = name.as_str(),
-                            version = version,
-                            reason = f.reason.as_str()
-                        ),
-                        None => tr!(
-                            "settings.lsp_part_missing",
-                            name = name.as_str(),
-                            version = version,
-                            size = i18n::bytes(size)
-                        ),
-                    };
-                    block.rows.push(SettingsRow::Actions {
-                        text,
-                        buttons: vec![(
-                            action("download", &c.name),
-                            t("settings.lsp_part_download"),
-                        )],
-                    });
-                }
+            if let Some(name) = component_row(&mut block.rows, c, platform) {
+                missing.push(name);
             }
         }
         let used = tr!(
@@ -275,6 +186,113 @@ impl SettingsContribution for DownloadedParts {
             }
             _ => None,
         }
+    }
+}
+
+/// Component `c`'s row: bundled with the app, not made for this `platform`, downloading
+/// (stop), being removed, installed (remove; outdated when not the version pinned), or
+/// missing (download; why it failed, offline). Its name when it's missing.
+fn component_row(
+    rows: &mut Vec<SettingsRow>,
+    c: &lsp_client::downloads::Component,
+    platform: &str,
+) -> Option<String> {
+    let name = c.label();
+    let version = c.version.as_str();
+    if let Some(v) = bundled(c) {
+        rows_status(
+            rows,
+            tr!("settings.lsp_part_bundled", name = name.as_str(), version = v.as_str()),
+            None,
+        );
+        return None;
+    }
+    if !c.available(platform) {
+        rows_status(
+            rows,
+            tr!("settings.lsp_part_unavailable", name = name.as_str(), version = version),
+            None,
+        );
+        return None;
+    }
+    match downloads::status(&c.name) {
+        Status::Downloading(p) => rows_status(
+            rows,
+            if p.waiting {
+                tr!("settings.lsp_part_waiting", name = name.as_str(), version = version)
+            } else {
+                tr!(
+                    "settings.lsp_part_downloading",
+                    name = name.as_str(),
+                    version = version,
+                    received = i18n::bytes(p.received),
+                    total = i18n::bytes(p.total)
+                )
+            },
+            Some((action("stop", &c.name), t("settings.lsp_part_stop"))),
+        ),
+        Status::Removing => {
+            rows_status(rows, tr!("settings.lsp_part_removing", name = name.as_str()), None)
+        }
+        Status::Installed(found) => {
+            let text = installed_text(&name, (version, &found));
+            rows_status(
+                rows,
+                text,
+                Some((action("remove", &c.name), t("settings.lsp_part_remove"))),
+            );
+        }
+        Status::Missing { size } => {
+            let text = missing_text(&c.name, &name, (version, size));
+            rows.push(SettingsRow::Actions {
+                text,
+                buttons: vec![(action("download", &c.name), t("settings.lsp_part_download"))],
+            });
+            return Some(c.name.clone());
+        }
+    }
+    None
+}
+
+/// An installed component's line: its version and size (outdated: the version pinned too).
+fn installed_text(name: &str, (version, found): (&str, &lsp_client::store::Found)) -> String {
+    if found.current {
+        tr!(
+            "settings.lsp_part_installed",
+            name = name,
+            version = found.version.as_str(),
+            size = i18n::bytes(found.size)
+        )
+    } else {
+        tr!(
+            "settings.lsp_part_outdated",
+            name = name,
+            version = found.version.as_str(),
+            pinned = version,
+            size = i18n::bytes(found.size)
+        )
+    }
+}
+
+/// A missing component's line (`id`: its name in the manifest): why its download failed
+/// (offline), or its size.
+fn missing_text(id: &str, name: &str, (version, size): (&str, u64)) -> String {
+    match downloads::failure(id) {
+        Some(f) if f.offline => {
+            tr!("settings.lsp_part_offline", name = name, version = version)
+        }
+        Some(f) => tr!(
+            "settings.lsp_part_failed",
+            name = name,
+            version = version,
+            reason = f.reason.as_str()
+        ),
+        None => tr!(
+            "settings.lsp_part_missing",
+            name = name,
+            version = version,
+            size = i18n::bytes(size)
+        ),
     }
 }
 

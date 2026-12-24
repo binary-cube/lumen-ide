@@ -11,6 +11,7 @@
 //! change of the rows or of what's open ([`kernel::Memo`]); a frame draws only the rows in
 //! view ([`TreeList`]).
 
+use crate::ds::type_scale;
 use icons::Icons;
 use kernel::{Memo, Point, Rect, Rgba};
 use render_api::{Quad, Scene};
@@ -365,10 +366,10 @@ impl TreeTable {
             return w;
         }
         let ds = Ctx::new(palette, 1.0);
-        let font = ds.ui_font(-0.5);
+        let font = ds.ui_font(type_scale::FIELD);
         let strong = font.clone().with_weight(Font::SEMIBOLD);
         let code = ds.code_font(-1.0);
-        let small = ds.ui_font(-2.0).with_weight(Font::SEMIBOLD);
+        let small = ds.ui_font(type_scale::SMALL).with_weight(Font::SEMIBOLD);
         let shown: Vec<usize> = self.shown_rows().iter().take(2_000).copied().collect();
         let mut widest: f32 = 0.0;
         for row in shown {

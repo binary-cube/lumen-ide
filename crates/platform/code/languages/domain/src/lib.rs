@@ -85,6 +85,14 @@ pub struct LanguageDescriptor {
     /// A file of it shown in the file icons' preview (in the settings): its place among
     /// them and its name (`index.php`). `None`: not shown there.
     pub icon_sample: Option<(u8, &'static str)>,
+    /// The other names it's called by where code names its language: a code block's short
+    /// name (```` ```sh ````), a heredoc's label (`<<<PGSQL`), a `language=…` marker. Its id
+    /// is always one; these are compared without case.
+    pub aliases: &'static [&'static str],
+    /// The extensions tried, in order, for an import written without one
+    /// (`import x from './x'`) that may mean a file of it, and where they come among every
+    /// language's (lower first: `ts` before `js`).
+    pub import_extensions: (u8, &'static [&'static str]),
 }
 
 impl LanguageDescriptor {
@@ -102,7 +110,30 @@ impl LanguageDescriptor {
             closing_tags: None,
             fragment_opening: None,
             icon_sample: None,
+            aliases: &[],
+            import_extensions: (0, &[]),
         }
+    }
+
+    /// The other names code calls it by (a code block's, a heredoc's): `js` for JavaScript.
+    pub fn aliases(mut self, names: &'static [&'static str]) -> Self {
+        self.aliases = names;
+        self
+    }
+
+    /// An import without an extension may mean a file of it: `extensions` are tried, at
+    /// place `order` among every language's.
+    pub fn import_extensions(mut self, order: u8, extensions: &'static [&'static str]) -> Self {
+        self.import_extensions = (order, extensions);
+        self
+    }
+
+    /// The extensions its files are matched by (`php`, `phtml`), in its matchers' order.
+    pub fn extension_list(&self) -> impl Iterator<Item = &'static str> + '_ {
+        self.matchers.iter().filter_map(|m| match m {
+            FileMatcher::Extension(e) => Some(*e),
+            _ => None,
+        })
     }
 
     /// A file named `name` shown in the file icons' preview, at place `order`.
@@ -282,6 +313,8 @@ pub struct LanguageRegistry {
     sniffers: Vec<Arc<dyn ContentSniffer>>,
     icon_rules: Vec<FileIconRule>,
     folder_rules: Vec<FolderColorRule>,
+    /// Every language's import extensions, in their order (made again at each register).
+    imports: Vec<&'static str>,
 }
 
 impl std::fmt::Debug for LanguageRegistry {
@@ -301,6 +334,20 @@ impl LanguageRegistry {
             Some(existing) => *existing = language,
             None => self.languages.push(language),
         }
+        let mut ordered: Vec<_> = self
+            .languages
+            .iter()
+            .map(|l| l.import_extensions)
+            .filter(|(_, e)| !e.is_empty())
+            .collect();
+        ordered.sort_by_key(|(order, _)| *order);
+        self.imports = ordered.into_iter().flat_map(|(_, e)| e.iter().copied()).collect();
+    }
+
+    /// The extensions tried for an import written without one, in order: what each
+    /// language said (`LanguageDescriptor::import_extensions`).
+    pub fn import_extensions(&self) -> &[&'static str] {
+        &self.imports
     }
 
     pub fn register_sniffer(&mut self, sniffer: Arc<dyn ContentSniffer>) {

@@ -2,6 +2,7 @@
 
 use super::*;
 use ui_components::ds::Pen;
+use ui_components::ds::space;
 
 impl Studio {
     /// A setting's row and its control; returns the y below it.
@@ -14,7 +15,7 @@ impl Studio {
         let col = at.col;
         let ds = &col.ds;
         let px = |v: f32| ds.px(v);
-        let inner_w = col.w - 2.0 * px(form::ROW_PAD) - px(form::RESET_W) - px(8.0);
+        let inner_w = col.w - 2.0 * px(form::ROW_PAD) - px(form::RESET_W) - px(space::SM);
         let (control_w, control_h) =
             self.control_size((pen.text, ds), (draft, &at.control), (inner_w, col.w));
         let highlight = match (&self.highlight, &at.id) {
@@ -117,52 +118,12 @@ impl Studio {
         let mid = r.min_y() + r.size.height / 2.0;
         match control {
             Control::Segmented(row) if r.size.height <= px(32.0) + 1.0 => {
-                let labels = row.choices(draft);
-                let refs: Vec<&str> = labels.iter().map(String::as_str).collect();
-                let hovered = match &self.hover {
-                    Some(Hit::Choice(h, i)) if h == row => Some(*i),
-                    _ => None,
-                };
-                let current = row.current(draft);
-                let mut segs = Vec::with_capacity(refs.len());
-                ds::segmented_with(
-                    &mut Pen { layer: pen.layer, text: pen.text, icons: pen.icons, ds },
-                    ds::SegmentedSpec {
-                        right: r.max_x(),
-                        mid,
-                        labels: &refs,
-                        selected: current,
-                        hovered,
-                    },
-                    |i, seg| segs.push((seg, Hit::Choice(*row, i))),
-                );
-                for (seg, hit) in segs {
-                    self.push_list_hit(seg, hit);
-                }
+                self.paint_segments(pen, (ds, draft), (*row, r));
             }
             Control::Segmented(row) | Control::Pills(row) => {
                 self.paint_pills(pen, (ds, draft), (*row, r));
             }
-            Control::Icons(row) => {
-                let current = row.current(draft);
-                let side = px(PILL_H);
-                let mut x = r.min_x();
-                for (i, name) in row.choices(draft).iter().enumerate() {
-                    let cell = Rect::new((x, r.min_y()), (side, side));
-                    let hovered = self.hover == Some(Hit::Choice(*row, i));
-                    let spec = ButtonSpec::new(ButtonKind::Ghost)
-                        .icon(name)
-                        .on(i == current)
-                        .hovered(hovered);
-                    ds::button(
-                        &mut Pen { layer: pen.layer, text: pen.text, icons: pen.icons, ds },
-                        cell,
-                        spec,
-                    );
-                    self.push_list_hit(cell, Hit::Choice(*row, i));
-                    x += side + px(PILL_GAP);
-                }
-            }
+            Control::Icons(row) => self.paint_icons(pen, (ds, draft), (*row, r)),
             Control::Slider(row) => {
                 let lit = self.slider_held == Some(*row) || self.slider_focused == Some(*row);
                 let area = form::value_slider(
@@ -197,39 +158,98 @@ impl Studio {
                 self.push_list_hit(r, Hit::Token(key.clone()));
             }
             Control::Swatches(i, key) => self.paint_swatches(pen, (ds, draft), (*i, key, r)),
-            Control::Global(g) => {
-                let (choices, current) = self.global_choices(*g);
-                if *g == model::Global::ReduceMotion {
-                    let on = current == 1;
-                    let hit = Hit::Global(*g, i64::from(!on));
-                    let sw = ds::switch(
-                        (pen.layer, ds),
-                        (r.min_x(), mid),
-                        (on, self.hover == Some(hit.clone())),
-                    );
-                    self.push_list_hit(sw, hit);
-                    return;
-                }
-                let refs: Vec<&str> = choices.iter().map(|(_, l)| l.as_str()).collect();
-                let selected = choices.iter().position(|(v, _)| *v == current).unwrap_or(0);
-                let hovered =
-                    choices.iter().position(|(v, _)| self.hover == Some(Hit::Global(*g, *v)));
-                let mut segs = Vec::with_capacity(refs.len());
-                ds::segmented_with(
-                    &mut Pen { layer: pen.layer, text: pen.text, icons: pen.icons, ds },
-                    ds::SegmentedSpec { right: r.max_x(), mid, labels: &refs, selected, hovered },
-                    |i, seg| segs.push((seg, Hit::Global(*g, choices[i].0))),
-                );
-                for (seg, hit) in segs {
-                    self.push_list_hit(seg, hit);
-                }
-            }
+            Control::Global(g) => self.paint_global(pen, ds, (*g, r)),
             Control::Name => {
                 // The field itself is drawn with the name (its frame the shared field's).
                 let field = r;
                 self.push_list_hit(field, Hit::Name);
                 self.name_field = Some(field);
             }
+        }
+    }
+
+    /// A few short choices side by side, in segments.
+    fn paint_segments(
+        &mut self,
+        pen: &mut Pen<'_, '_>,
+        (ds, draft): (&Ctx<'_>, &ThemeDraft),
+        (row, r): (Row, Rect),
+    ) {
+        let row = &row;
+        let mid = r.min_y() + r.size.height / 2.0;
+        let labels = row.choices(draft);
+        let refs: Vec<&str> = labels.iter().map(String::as_str).collect();
+        let hovered = match &self.hover {
+            Some(Hit::Choice(h, i)) if h == row => Some(*i),
+            _ => None,
+        };
+        let current = row.current(draft);
+        let mut segs = Vec::with_capacity(refs.len());
+        ds::segmented_with(
+            &mut Pen { layer: pen.layer, text: pen.text, icons: pen.icons, ds },
+            ds::SegmentedSpec { right: r.max_x(), mid, labels: &refs, selected: current, hovered },
+            |i, seg| segs.push((seg, Hit::Choice(*row, i))),
+        );
+        for (seg, hit) in segs {
+            self.push_list_hit(seg, hit);
+        }
+    }
+
+    /// A corner's icons, one button each, the chosen one on.
+    fn paint_icons(
+        &mut self,
+        pen: &mut Pen<'_, '_>,
+        (ds, draft): (&Ctx<'_>, &ThemeDraft),
+        (row, r): (Row, Rect),
+    ) {
+        let row = &row;
+        let px = |v: f32| ds.px(v);
+        let current = row.current(draft);
+        let side = px(PILL_H);
+        let mut x = r.min_x();
+        for (i, name) in row.choices(draft).iter().enumerate() {
+            let cell = Rect::new((x, r.min_y()), (side, side));
+            let hovered = self.hover == Some(Hit::Choice(*row, i));
+            let spec =
+                ButtonSpec::new(ButtonKind::Ghost).icon(name).on(i == current).hovered(hovered);
+            ds::button(
+                &mut Pen { layer: pen.layer, text: pen.text, icons: pen.icons, ds },
+                cell,
+                spec,
+            );
+            self.push_list_hit(cell, Hit::Choice(*row, i));
+            x += side + px(PILL_GAP);
+        }
+    }
+
+    /// A setting of the decorations' own (`g`): reducing motion a switch, the others in
+    /// segments.
+    fn paint_global(&mut self, pen: &mut Pen<'_, '_>, ds: &Ctx<'_>, (g, r): (model::Global, Rect)) {
+        let g = &g;
+        let mid = r.min_y() + r.size.height / 2.0;
+        let (choices, current) = self.global_choices(*g);
+        if *g == model::Global::ReduceMotion {
+            let on = current == 1;
+            let hit = Hit::Global(*g, i64::from(!on));
+            let sw = ds::switch(
+                (pen.layer, ds),
+                (r.min_x(), mid),
+                (on, self.hover == Some(hit.clone())),
+            );
+            self.push_list_hit(sw, hit);
+            return;
+        }
+        let refs: Vec<&str> = choices.iter().map(|(_, l)| l.as_str()).collect();
+        let selected = choices.iter().position(|(v, _)| *v == current).unwrap_or(0);
+        let hovered = choices.iter().position(|(v, _)| self.hover == Some(Hit::Global(*g, *v)));
+        let mut segs = Vec::with_capacity(refs.len());
+        ds::segmented_with(
+            &mut Pen { layer: pen.layer, text: pen.text, icons: pen.icons, ds },
+            ds::SegmentedSpec { right: r.max_x(), mid, labels: &refs, selected, hovered },
+            |i, seg| segs.push((seg, Hit::Global(*g, choices[i].0))),
+        );
+        for (seg, hit) in segs {
+            self.push_list_hit(seg, hit);
         }
     }
 

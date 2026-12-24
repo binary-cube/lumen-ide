@@ -121,7 +121,7 @@ pub(crate) fn attach(context: &ProjectContext<'_>) -> Vec<kernel::Subscription> 
 
 /// The marks as `file` has them now, if that's not what's held (written by hand): told.
 pub(crate) fn follow_file(file: &Path, marks: &ProjectMarks, events: &kernel::EventBus) -> bool {
-    let Some(text) = path_marks_infra::read_text(file) else { return false };
+    let Some(text) = crate::DISK.read_text(file) else { return false };
     let written = PathMarks::parse(&text);
     if written == *marks.get() {
         return false;
@@ -135,7 +135,7 @@ pub(crate) fn follow_file(file: &Path, marks: &ProjectMarks, events: &kernel::Ev
 pub(crate) fn count(root: &Path, marks: &PathMarks, until: Instant) -> HashMap<String, Held> {
     let mut held: HashMap<String, Held> = HashMap::new();
     let marked: Vec<&str> = marks.iter().map(|(path, _)| path).collect();
-    for (relative, size) in path_marks_infra::files_under(root, until) {
+    for (relative, size) in crate::DISK.files_under(root, until) {
         let mut add = |key: &str| {
             let at = held.entry(key.to_owned()).or_default();
             at.files += 1;

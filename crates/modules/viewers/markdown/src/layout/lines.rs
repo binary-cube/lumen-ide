@@ -44,6 +44,16 @@ struct Placed {
     trimmed: f32,
 }
 
+/// A line placed: its shift (its alignment), its baseline, its top, its height and the text's
+/// own line height.
+struct PlacedLine {
+    shift: f32,
+    baseline: f32,
+    top: f32,
+    height: f32,
+    line_h: f32,
+}
+
 impl Builder<'_> {
     pub fn px(&self, v: f32) -> f32 {
         (v * self.s).round()
@@ -106,23 +116,7 @@ impl Builder<'_> {
             if n > 0 && hard[n] && sep == Sep::None {
                 sep = Sep::Line;
             }
-            let tallest = placed
-                .iter()
-                .filter_map(|p| match atoms[p.atom] {
-                    Atom::Image { height, .. } => Some(height),
-                    _ => None,
-                })
-                .fold(0.0, f32::max);
-            let image_h = if tallest > 0.0 { line_h.max(tallest + self.px(6.0)) } else { line_h };
-            // Formulas sit on the baseline: the line grows above and below for them.
-            let mut above = image_h - line_h + baseline_in_line;
-            let mut below = line_h - baseline_in_line;
-            for p in placed {
-                if let Atom::Math { ascent, descent, .. } = atoms[p.atom] {
-                    above = above.max(ascent + self.px(2.0));
-                    below = below.max(descent + self.px(2.0));
-                }
-            }
+            let (above, below) = self.line_room((&atoms, placed), (line_h, baseline_in_line));
             let height = (above + below).round();
             let end = placed.last().map_or(x0, |p| p.x + p.trimmed);
             let shift = match align {
@@ -131,42 +125,9 @@ impl Builder<'_> {
                 Align::Right => (x1 - end).max(0.0).round(),
             };
             let baseline = (top + above).round();
+            let line = PlacedLine { shift, baseline, top, height, line_h };
             for p in placed {
-                let x = p.x + shift;
-                match &atoms[p.atom] {
-                    Atom::Word { font, span, .. } => {
-                        let text = p.text.clone().unwrap_or_default();
-                        self.word(
-                            (&spans[*span], p),
-                            (&text, font, color),
-                            (x, baseline, top, line_h),
-                        );
-                        let shaped = self.text.shape_line(&text, font);
-                        let rect = Rect::new((x, top), (p.width, height));
-                        self.run(rect, (text, Some(shaped), String::new()), sep);
-                        sep = Sep::None;
-                    }
-                    Atom::Image { width, height, span } => {
-                        let span = &spans[*span];
-                        let Some(image) = &span.image else { continue };
-                        let y = (baseline + metrics.descent - height).max(top + self.px(3.0));
-                        let rect = Rect::new((x, y.round()), (*width, *height));
-                        let (path, stamp, decode) = (image.path.clone(), image.stamp, image.decode);
-                        self.items.push(Item::Picture { rect, path, stamp, decode });
-                        if let Some(url) = &span.link {
-                            self.hits.push((rect, Hit::Link(url.clone())));
-                        }
-                    }
-                    Atom::Math { ascent, span, .. } => {
-                        let span = &spans[*span];
-                        let Some(formula) = &span.math else { continue };
-                        self.formula(formula, Point::new(x, baseline - ascent));
-                        let rect = Rect::new((x, top), (p.width, height));
-                        self.run(rect, (String::new(), None, span.text.clone()), sep);
-                        sep = Sep::None;
-                    }
-                    Atom::Break => {}
-                }
+                self.place_atom((spans, &atoms, p), (&line, color, metrics.descent), &mut sep);
             }
             top += height;
         }
@@ -181,6 +142,76 @@ impl Builder<'_> {
             self.run(rect, (String::new(), Some(empty), String::new()), sep);
         }
         self.y = top;
+    }
+
+    /// The room a line takes above and below its baseline: a picture's height, formulas
+    /// sitting on the baseline growing it above and below.
+    fn line_room(
+        &self,
+        (atoms, placed): (&[Atom], &[Placed]),
+        (line_h, baseline_in_line): (f32, f32),
+    ) -> (f32, f32) {
+        let tallest = placed
+            .iter()
+            .filter_map(|p| match atoms[p.atom] {
+                Atom::Image { height, .. } => Some(height),
+                _ => None,
+            })
+            .fold(0.0, f32::max);
+        let image_h = if tallest > 0.0 { line_h.max(tallest + self.px(6.0)) } else { line_h };
+        let mut above = image_h - line_h + baseline_in_line;
+        let mut below = line_h - baseline_in_line;
+        for p in placed {
+            if let Atom::Math { ascent, descent, .. } = atoms[p.atom] {
+                above = above.max(ascent + self.px(2.0));
+                below = below.max(descent + self.px(2.0));
+            }
+        }
+        (above, below)
+    }
+
+    /// One placed word, picture or formula of a `line`, its selectable run after `sep`.
+    fn place_atom(
+        &mut self,
+        (spans, atoms, p): (&[Span], &[Atom], &Placed),
+        (line, color, descent): (&PlacedLine, Rgba, f32),
+        sep: &mut Sep,
+    ) {
+        let x = p.x + line.shift;
+        match &atoms[p.atom] {
+            Atom::Word { font, span, .. } => {
+                let text = p.text.clone().unwrap_or_default();
+                self.word(
+                    (&spans[*span], p),
+                    (&text, font, color),
+                    (x, line.baseline, line.top, line.line_h),
+                );
+                let shaped = self.text.shape_line(&text, font);
+                let rect = Rect::new((x, line.top), (p.width, line.height));
+                self.run(rect, (text, Some(shaped), String::new()), *sep);
+                *sep = Sep::None;
+            }
+            Atom::Image { width, height, span } => {
+                let span = &spans[*span];
+                let Some(image) = &span.image else { return };
+                let y = (line.baseline + descent - height).max(line.top + self.px(3.0));
+                let rect = Rect::new((x, y.round()), (*width, *height));
+                let (path, stamp, decode) = (image.path.clone(), image.stamp, image.decode);
+                self.items.push(Item::Picture { rect, path, stamp, decode });
+                if let Some(url) = &span.link {
+                    self.hits.push((rect, Hit::Link(url.clone())));
+                }
+            }
+            Atom::Math { ascent, span, .. } => {
+                let span = &spans[*span];
+                let Some(formula) = &span.math else { return };
+                self.formula(formula, Point::new(x, line.baseline - ascent));
+                let rect = Rect::new((x, line.top), (p.width, line.height));
+                self.run(rect, (String::new(), None, span.text.clone()), *sep);
+                *sep = Sep::None;
+            }
+            Atom::Break => {}
+        }
     }
 
     /// One word's text and decorations, at `x` on the line (`baseline`, `top`, `line_h`).

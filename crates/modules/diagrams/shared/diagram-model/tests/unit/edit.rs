@@ -12,13 +12,13 @@ fn redo_goes_with_a_new_edit_and_dirty_follows_saves() {
     let mut d = Diagram::new(doc());
     assert!(!d.is_dirty());
     assert!(!d.edit(Transaction::default(), None), "nothing to do");
-    let tx = ops::set_value((&d.doc, 0), ("start", "A"));
+    let tx = ops::set_value((&d.doc, 0), ops::CellText { id: "start", value: "A" });
     d.edit(tx, None);
     assert!(d.is_dirty());
     d.mark_saved();
     assert!(!d.is_dirty());
     assert!(d.undo() && d.history.can_redo());
-    let tx = ops::set_value((&d.doc, 0), ("start", "B"));
+    let tx = ops::set_value((&d.doc, 0), ops::CellText { id: "start", value: "B" });
     d.edit(tx, None);
     assert!(!d.history.can_redo());
     assert!(!d.redo());
@@ -29,7 +29,7 @@ fn redo_goes_with_a_new_edit_and_dirty_follows_saves() {
 fn the_history_keeps_its_last_steps() {
     let mut d = Diagram::new(doc());
     for i in 0..HISTORY_STEPS + 20 {
-        let tx = ops::set_value((&d.doc, 0), ("start", &i.to_string()));
+        let tx = ops::set_value((&d.doc, 0), ops::CellText { id: "start", value: &i.to_string() });
         d.edit(tx, None);
     }
     let mut undone = 0;

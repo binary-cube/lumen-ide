@@ -19,7 +19,7 @@ pub(in crate::workbench) struct SelectionSteps {
 impl Workbench {
     /// Grows (`grow`) or shrinks the active editor's selections. `true` if they changed.
     pub fn extend_selection(&mut self, text: &mut TextSystem, grow: bool) -> bool {
-        let in_editor = self.focus == Focus::Editor
+        let in_editor = self.focus.owner == Focus::Editor
             && !self.keyboard_in_overlay()
             && self.tabs.get(self.active).is_some_and(|t| t.editor_visible());
         if !in_editor {

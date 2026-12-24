@@ -265,13 +265,12 @@ impl Workbench {
             })
             .collect();
         let subject = self.tabs.get(self.active).map_or_else(String::new, |t| t.title());
-        self.code_hover.hide();
-        self.completion.close();
+        self.tips.code.hide();
+        self.completion.popup.close();
         let (title, action) = (i18n::t("actions.title"), i18n::t("actions.apply"));
-        self.choice_menu.open((&title, &subject, "lightbulb", &action), choices, anchor);
-        self.choice_purpose =
-            ChoicePurpose::Actions(listed.into_iter().map(|l| l.action).collect());
-        self.choice_menu.is_open()
+        self.menus.choice.open((&title, &subject, "lightbulb", &action), choices, anchor);
+        self.menus.purpose = ChoicePurpose::Actions(listed.into_iter().map(|l| l.action).collect());
+        self.menus.choice.is_open()
     }
 
     /// A chosen row done (at the next frame: it may edit the text).

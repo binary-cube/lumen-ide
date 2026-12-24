@@ -5,25 +5,26 @@ use super::super::*;
 impl Workbench {
     /// Background parsing (created once the window exists, for the waker).
     pub fn set_worker(&mut self, worker: SyntaxWorker) {
-        self.worker = Some(worker);
+        self.syntax_work.worker = Some(worker);
     }
 
     /// How this window's carets look: the user's own, else its theme's (one without
     /// `[caret]`: as always).
     pub fn caret_look(&self) -> theming::caret::CaretLook {
-        crate::caret::own()
-            .unwrap_or_else(|| self.theme.as_ref().map(ResolvedTheme::caret).unwrap_or_default())
+        crate::caret::own().unwrap_or_else(|| {
+            self.theming.resolved.as_ref().map(ResolvedTheme::caret).unwrap_or_default()
+        })
     }
 
     pub fn set_theme(&mut self, theme: ResolvedTheme) {
-        self.theme = Some(theme);
-        self.scope_colors.clear();
-        self.theme_generation += 1;
+        self.theming.resolved = Some(theme);
+        self.highlighting.scope_colors.clear();
+        self.theming.generation += 1;
     }
 
     /// Takes the background parse results. `true` if a redraw is needed.
     pub fn poll_syntax(&mut self) -> bool {
-        let Some(worker) = &self.worker else { return false };
+        let Some(worker) = &self.syntax_work.worker else { return false };
         let mut changed = false;
         while let Some(result) = worker.try_recv() {
             // The tab can be in any editor group.
@@ -48,7 +49,7 @@ impl Workbench {
         if !self.support.syntax.grammars().contains(tab.syntax.language()) {
             return;
         }
-        match &self.worker {
+        match &self.syntax_work.worker {
             Some(worker) => tab.syntax.sync(&tab.doc, worker),
             None if tab.syntax.snapshot().is_none_or(|s| s.version() != tab.doc.version()) => {
                 let text = tab.doc.buffer().snapshot();
@@ -86,11 +87,10 @@ impl Workbench {
     /// Frees the syntax trees and text copies of tabs not on screen for a few minutes (they come back,
     /// parsed again, when the tab is shown). Checked at most every 30 s.
     pub(in crate::workbench) fn release_unseen_syntax(&mut self) {
-        if kernel::time::since(self.syntax_swept) < std::time::Duration::from_secs(30) {
+        if !self.syntax_work.sweep_due() {
             return;
         }
-        self.syntax_swept = kernel::time::now();
-        let worker = self.worker.as_ref();
+        let worker = self.syntax_work.worker.as_ref();
         for tab in all_tabs_mut(&mut self.tabs, &mut self.editors.groups) {
             if kernel::time::since(tab.seen) <= Self::UNSEEN {
                 continue;

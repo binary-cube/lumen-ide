@@ -9,6 +9,7 @@
 //! the active section ([`Modal::step_section`]).
 
 mod paint;
+use crate::ds::space;
 pub use paint::ModalShown;
 use ui_components::ds::{Pen, ScenePen};
 
@@ -144,21 +145,21 @@ fn status_line(
     at: StatusLine<'_>,
     (what, font): (&str, &Font),
 ) -> Option<(Rect, String)> {
-    let Pen { layer, text, icons, ds: ctx } = pen.lend();
+    let (icons, ctx) = (pen.icons, pen.ds);
     let StatusLine { area, mid, icon, color } = at;
     let mut x = area.min_x();
     if let Some(id) = icon.and_then(|name| icons.id(name)) {
         let s = ctx.px(15.0);
         draw_icon(
-            (layer, icons),
+            (pen.layer, icons),
             (id, Rect::new((x, (mid - s / 2.0).round()), (s, s)), ctx.fade(color)),
         );
-        x += s + ctx.px(8.0);
+        x += s + ctx.px(space::SM);
     }
-    let shown = ds::ellipsize(text, (what, font), (area.max_x() - x).max(0.0));
-    let shaped = text.shape_line(&shown, font);
+    let shown = ds::ellipsize(pen.text, (what, font), (area.max_x() - x).max(0.0));
+    let shaped = pen.text.shape_line(&shown, font);
     let base = ds::optical_baseline(area.min_y(), area.size.height, font);
-    draw_text(layer, (&shaped, (x, base), ctx.fade(color)));
+    draw_text(pen.layer, (&shaped, (x, base), ctx.fade(color)));
     (shown != what).then(|| (area, what.to_owned()))
 }
 
@@ -391,10 +392,10 @@ pub(crate) fn paint_key_footer(
     (footer, width): (KeyFooter, f32),
     hints: &[KeyHint<'_>],
 ) {
-    let ScenePen { scene, text, ds: ctx, .. } = pen.lend();
+    let ctx = pen.ds;
     let (p, footer_h) = (footer.panel, footer.height);
     let foot = Rect::new((p.min_x(), p.max_y() - footer_h), (p.size.width, footer_h));
-    let fl = scene.push_layer(Some(foot));
+    let fl = pen.scene.push_layer(Some(foot));
     let inset = ctx.line();
     let shape = Rect::new(
         (p.min_x() + inset, p.min_y()),
@@ -404,13 +405,13 @@ pub(crate) fn paint_key_footer(
         Quad::filled(shape, ctx.fade(ctx.palette.text.with_alpha(ds::BAND_TINT)))
             .rounded((ctx.px(footer.radius) - inset).max(0.0)),
     );
-    let fl = scene.push_layer(Some(p));
-    ds::divider((fl, ctx), (foot.min_x(), foot.max_x()), foot.min_y());
+    let fl = pen.scene.push_layer(Some(p));
+    ds::Divider::across((foot.min_x(), foot.max_x()), foot.min_y()).paint((fl, ctx));
     let row = Rect::new(
         (foot.min_x() + footer.pad, foot.min_y() + ctx.line()),
         (width, footer_h - ctx.line()),
     );
-    ui_kit::paint_key_hints((fl, text), (hints, row, &ctx.palette.key_hints(ctx.scale)));
+    ui_kit::paint_key_hints((fl, pen.text), (hints, row, &ctx.palette.key_hints(ctx.scale)));
 }
 
 /// The panel's geometry, shared by the pieces of [`Modal::paint`].

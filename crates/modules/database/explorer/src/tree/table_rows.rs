@@ -73,18 +73,11 @@ impl SourceTree {
                     if filtering && rows.is_empty() && !filter.matches(label) {
                         continue;
                     }
-                    children.push(Row {
-                        key,
-                        depth,
-                        kind: RowKind::Group(group),
-                        label: label.clone(),
-                        detail: String::new(),
-                        count: Some(listed.len()),
-                        expandable: true,
-                        expanded: group_open,
-                        color: None,
-                        marks: RowMarks::default(),
-                    });
+                    children.push(Row::folder(
+                        (key, depth),
+                        RowKind::Group(group),
+                        (label.clone(), Some(listed.len()), group_open),
+                    ));
                     children.extend(rows);
                 }
             }
@@ -93,18 +86,11 @@ impl SourceTree {
                     if filtering && children.is_empty() && !filter.matches(&name) {
                         continue;
                     }
-                    out.push(Row {
-                        key: NodeKey::Schema(id, name.clone()),
-                        depth: 1,
-                        kind: RowKind::Schema,
-                        label: name,
-                        detail: String::new(),
-                        count: Some(mine.len()),
-                        expandable: true,
-                        expanded: open,
-                        color: None,
-                        marks: RowMarks::default(),
-                    });
+                    out.push(Row::folder(
+                        (NodeKey::Schema(id, name.clone()), 1),
+                        RowKind::Schema,
+                        (name, Some(mine.len()), open),
+                    ));
                     out.extend(children);
                 }
                 None => out.extend(children),
@@ -180,21 +166,11 @@ impl SourceTree {
                 if !c.nullable && !c.in_key {
                     push_word(&mut detail, "NOT NULL");
                 }
-                Row {
-                    key: NodeKey::Column(id, table.clone(), c.name.clone()),
-                    depth: depth + 1,
-                    kind: RowKind::Column {
-                        key: c.in_key,
-                        foreign: foreign.contains(c.name.as_str()),
-                    },
-                    label: c.name.clone(),
-                    detail,
-                    count: None,
-                    expandable: false,
-                    expanded: false,
-                    color: None,
-                    marks: RowMarks::default(),
-                }
+                Row::leaf(
+                    (NodeKey::Column(id, table.clone(), c.name.clone()), depth + 1),
+                    RowKind::Column { key: c.in_key, foreign: foreign.contains(c.name.as_str()) },
+                    (c.name.clone(), detail),
+                )
             })
             .collect();
         let indexes: Vec<Row> = s
@@ -205,35 +181,26 @@ impl SourceTree {
                 if i.unique {
                     push_word(&mut detail, &words.unique);
                 }
-                Row {
-                    key: NodeKey::Index(id, table.clone(), i.name.clone()),
-                    depth: depth + 1,
-                    kind: RowKind::Index { unique: i.unique },
-                    label: i.name.clone(),
-                    detail,
-                    count: None,
-                    expandable: false,
-                    expanded: false,
-                    color: None,
-                    marks: RowMarks::default(),
-                }
+                Row::leaf(
+                    (NodeKey::Index(id, table.clone(), i.name.clone()), depth + 1),
+                    RowKind::Index { unique: i.unique },
+                    (i.name.clone(), detail),
+                )
             })
             .collect();
         let keys: Vec<Row> = s
             .foreign_keys
             .iter()
             .enumerate()
-            .map(|(n, k)| Row {
-                key: NodeKey::Key(id, table.clone(), n),
-                depth: depth + 1,
-                kind: RowKind::Key,
-                label: k.name.clone().unwrap_or_else(|| k.columns.join(", ")),
-                detail: format!("→ {} ({})", k.table.name, k.references.join(", ")),
-                count: None,
-                expandable: false,
-                expanded: false,
-                color: None,
-                marks: RowMarks::default(),
+            .map(|(n, k)| {
+                Row::leaf(
+                    (NodeKey::Key(id, table.clone(), n), depth + 1),
+                    RowKind::Key,
+                    (
+                        k.name.clone().unwrap_or_else(|| k.columns.join(", ")),
+                        format!("→ {} ({})", k.table.name, k.references.join(", ")),
+                    ),
+                )
             })
             .collect();
         for (part, label, rows) in [
@@ -255,21 +222,57 @@ impl SourceTree {
                 continue;
             }
             let open = filtering || self.expanded.contains(&key);
-            out.push(Row {
-                key,
-                depth,
-                kind: RowKind::Part(part),
-                label: label.clone(),
-                detail: String::new(),
-                count: Some(total),
-                expandable: true,
-                expanded: open,
-                color: None,
-                marks: RowMarks::default(),
-            });
+            out.push(Row::folder(
+                (key, depth),
+                RowKind::Part(part),
+                (label.clone(), Some(total), open),
+            ));
             if open {
                 out.extend(shown);
             }
+        }
+    }
+}
+
+impl Row {
+    /// A row with nothing under it: its key and depth, its kind, its label and detail.
+    fn leaf(
+        (key, depth): (NodeKey, u16),
+        kind: RowKind,
+        (label, detail): (String, String),
+    ) -> Self {
+        Row {
+            key,
+            depth,
+            kind,
+            label,
+            detail,
+            count: None,
+            expandable: false,
+            expanded: false,
+            color: None,
+            marks: RowMarks::default(),
+        }
+    }
+
+    /// A row that folds: its key and depth, its kind, its label, how many it holds, open or
+    /// not.
+    fn folder(
+        (key, depth): (NodeKey, u16),
+        kind: RowKind,
+        (label, count, expanded): (String, Option<usize>, bool),
+    ) -> Self {
+        Row {
+            key,
+            depth,
+            kind,
+            label,
+            detail: String::new(),
+            count,
+            expandable: true,
+            expanded,
+            color: None,
+            marks: RowMarks::default(),
         }
     }
 }

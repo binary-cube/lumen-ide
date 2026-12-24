@@ -7,6 +7,7 @@
 //! that must look the same in all of them.
 
 use crate::ds::Pen;
+use crate::ds::type_scale;
 use kernel::{Rect, Rgba};
 use render_api::{Layer, Quad};
 use text_layout::Font;
@@ -30,12 +31,12 @@ const HEADER_HOVER: f32 = 0.05;
 
 /// A header's name's font (and what measures it).
 pub fn name_font(ctx: &Ctx<'_>) -> Font {
-    ctx.ui_font(-0.5).with_weight(Font::SEMIBOLD)
+    ctx.ui_font(type_scale::FIELD).with_weight(Font::SEMIBOLD)
 }
 
 /// A header's subtitle's font.
 pub fn subtitle_font(ctx: &Ctx<'_>) -> Font {
-    ctx.ui_font(-2.0)
+    ctx.ui_font(type_scale::SMALL)
 }
 
 /// The header's band behind the names.
@@ -66,7 +67,8 @@ pub fn header_band_rounded(
 
 /// The line under the header, across the table.
 pub fn header_rule(layer: &mut Layer, ctx: &Ctx<'_>, header: Rect) {
-    ds::divider((layer, ctx), (header.min_x(), header.max_x()), header.max_y() - ctx.line());
+    ds::Divider::across((header.min_x(), header.max_x()), header.max_y() - ctx.line())
+        .paint((layer, ctx));
 }
 
 /// A column's header, as drawn.
@@ -140,13 +142,13 @@ impl<'a> HeaderCell<'a> {
 /// cut with `…` to the column. The room on its left a caller drew in (a key's icon) is left
 /// out with `start`.
 pub fn header_cell(pen: &mut Pen<'_, '_>, cell: &HeaderCell<'_>, start: f32) {
-    let Pen { layer, text, ds: ctx, .. } = pen.lend();
+    let ctx = pen.ds;
     let p = ctx.palette;
     let r = cell.rect;
     // To a screen reader: a column's header named by its name (its texts drawn in it).
     let _told = column_header(cell.name, r, None);
     if cell.hovered {
-        header_hover(layer, ctx, r);
+        header_hover(pen.layer, ctx, r);
     }
     let pad = cell.pad;
     let left = r.min_x() + pad + start;
@@ -155,29 +157,33 @@ pub fn header_cell(pen: &mut Pen<'_, '_>, cell: &HeaderCell<'_>, start: f32) {
     let base = name_baseline(ctx, r.min_y());
     let color = ctx.fade(if cell.strong { p.text } else { p.text_muted });
     let arrow = cell.sorted.map(|descending| if descending { "↓" } else { "↑" });
-    let arrow_w = arrow.map_or(0.0, |a| text.shape_line(a, &name_font).width + ctx.px(3.0));
+    let arrow_w = arrow.map_or(0.0, |a| pen.text.shape_line(a, &name_font).width + ctx.px(3.0));
     let name_room = (room - arrow_w).max(0.0);
-    let name_w = text.shape_line(cell.name, &name_font).width.min(name_room);
+    let name_w = pen.text.shape_line(cell.name, &name_font).width.min(name_room);
     let name_x = if cell.right { left + room - arrow_w - name_w } else { left };
     let (drawn, _) = ds::draw_ellipsized(
-        (layer, text),
+        (pen.layer, pen.text),
         (cell.name, &name_font, color),
         ((name_x, base), name_room),
     );
     if let Some(arrow) = arrow {
-        let shaped = text.shape_line(arrow, &name_font);
+        let shaped = pen.text.shape_line(arrow, &name_font);
         ui_kit::draw_text(
-            layer,
+            pen.layer,
             (&shaped, (name_x + drawn + ctx.px(3.0), base), ctx.fade(p.accent)),
         );
     }
     if !cell.subtitle.is_empty() {
         let font = subtitle_font(ctx);
         let base = subtitle_baseline(ctx, r.min_y());
-        let w = text.shape_line(cell.subtitle, &font).width.min(room);
+        let w = pen.text.shape_line(cell.subtitle, &font).width.min(room);
         let x = if cell.right { left + room - w } else { left };
         let muted = ctx.fade(p.text_muted);
-        ds::draw_ellipsized((layer, text), (cell.subtitle, &font, muted), ((x, base), room));
+        ds::draw_ellipsized(
+            (pen.layer, pen.text),
+            (cell.subtitle, &font, muted),
+            ((x, base), room),
+        );
     }
 }
 

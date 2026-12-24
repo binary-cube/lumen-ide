@@ -2,6 +2,8 @@
 
 use std::sync::Arc;
 use ui_components::ds::Pen;
+use ui_components::ds::space;
+use ui_components::ds::type_scale;
 
 use i18n::{t, tr};
 use kernel::{Point, Rect};
@@ -188,18 +190,16 @@ impl PushDialog {
         self.confirming = false;
     }
 
-    fn paint_body(&mut self, pen: &mut Pen<'_, '_>, b: Rect, focused: bool) {
-        let Pen { layer, text, icons, ds } = pen.lend();
-        let p = ds.palette;
-        let px = |v: f32| ds.px(v);
-        let pad = px(20.0);
-        let (left, right) = (b.min_x() + pad, b.max_x() - pad);
-        self.row_h = px(ROW_H);
-        self.hits.clear();
-        let Some(mut form) = self.form.take() else { return };
-        // The remote and where it leads.
-        let (font, small) = (ds.ui_font(-0.5), ds.ui_font(-1.0));
-        let mut y = b.min_y() + px(10.0);
+    /// The remote's row from `y`: its label, its list, where it leads. Where the table starts.
+    fn paint_remote_row(
+        &mut self,
+        pen: &mut Pen<'_, '_>,
+        form: &PushForm,
+        ((left, right), y): ((f32, f32), f32),
+    ) -> f32 {
+        let ds = pen.ds;
+        let (p, px) = (ds.palette, |v: f32| ds.px(v));
+        let (font, small) = (ds.ui_font(type_scale::FIELD), ds.ui_font(type_scale::SECONDARY));
         let label = |layer: &mut Layer,
                      text: &mut TextSystem,
                      value: &str,
@@ -210,7 +210,15 @@ impl PushDialog {
             let shaped = text.shape_line(value, &font);
             draw_text(layer, (&shaped, (x, ds::optical_baseline(y, h, &font)), color));
         };
-        label(layer, text, &t("git.push_to_repository"), left, y, px(32.0), p.text);
+        label(
+            &mut *pen.layer,
+            &mut *pen.text,
+            &t("git.push_to_repository"),
+            left,
+            y,
+            px(32.0),
+            p.text,
+        );
         let field = Rect::new((left + px(130.0), y), (px(150.0), px(32.0)));
         let spec = ds::DropdownSpec {
             value: form.remote_name(),
@@ -220,25 +228,35 @@ impl PushDialog {
             note: None,
             placeholder: None,
         };
-        ds::dropdown(&mut Pen { layer, text, icons, ds }, field, spec);
+        ds::dropdown(pen, field, spec);
         self.remote_field = field;
         self.hits.push((field, Hit::Remote));
         let url = form.remotes.get(form.remote).map_or("", |r| r.url.as_str());
-        let url_x = field.max_x() + px(12.0);
-        let shown = ds::ellipsize(text, (url, &small), (right - url_x).max(0.0));
-        let shaped = text.shape_line(&shown, &small);
+        let url_x = field.max_x() + px(space::MD);
+        let shown = ds::ellipsize(pen.text, (url, &small), (right - url_x).max(0.0));
+        let shaped = pen.text.shape_line(&shown, &small);
         draw_text(
-            layer,
+            pen.layer,
             (&shaped, (url_x, ds::optical_baseline(y, px(32.0), &small)), p.text_muted),
         );
-        y += px(44.0);
-        // The table: a tick, the local branch, its name there, a tick.
+        y + px(44.0)
+    }
+
+    /// The branches' table from `y`: its heads, a line, then the rows in view (a tick, the
+    /// local branch, its name there — red when Git would refuse it —, a tick). Its rows'
+    /// rectangle.
+    fn paint_branch_table(
+        &mut self,
+        pen: &mut Pen<'_, '_>,
+        form: &mut PushForm,
+        (cols, mut y, focused): (PushColumns, f32, bool),
+    ) -> f32 {
+        let ds = pen.ds;
+        let (p, px) = (ds.palette, |v: f32| ds.px(v));
+        let font = ds.ui_font(type_scale::FIELD);
+        let small = ds.ui_font(type_scale::SECONDARY);
+        let PushColumns { left, right, push_w, track_w, name_w, local_x, name_x, track_x } = cols;
         let width = right - left;
-        let (push_w, track_w) = (px(52.0), px(52.0));
-        let name_w = ((width - push_w - track_w) / 2.0 - px(8.0)).floor();
-        let local_x = left + push_w;
-        let name_x = local_x + name_w + px(8.0);
-        let track_x = right - track_w;
         let heads = [
             (t("git.push_col_push"), left),
             (t("git.push_col_local"), local_x),
@@ -246,14 +264,14 @@ impl PushDialog {
             (t("git.push_col_track"), track_x),
         ];
         for (head, x) in &heads {
-            let shaped = text.shape_line(head, &small);
+            let shaped = pen.text.shape_line(head, &small);
             draw_text(
-                layer,
+                pen.layer,
                 (&shaped, (*x, ds::optical_baseline(y, px(24.0), &small)), p.text_muted),
             );
         }
         y += px(24.0);
-        ds::divider((layer, ds), (left, left + width), y);
+        ds::Divider::across((left, left + width), y).paint((&mut *pen.layer, ds));
         // The rows a little below the line (a field never touches it).
         y += px(TABLE_TOP);
         let table = Rect::new((left, y), (width, self.row_h * ROWS_SHOWN as f32));
@@ -267,16 +285,12 @@ impl PushDialog {
             let row_y = y + self.row_h * (i - first) as f32;
             let mid = row_y + self.row_h / 2.0;
             let state = |on: bool| if on { Check::On } else { Check::Off };
-            ds::checkbox(
-                &mut Pen { layer, text, icons, ds },
-                (left + px(4.0), mid),
-                (state(line.push), true),
-            );
+            ds::checkbox(&mut pen.lend(), (left + px(space::XS), mid), (state(line.push), true));
             self.hits.push((Rect::new((left, row_y), (push_w, self.row_h)), Hit::Push(i)));
-            let shown = ds::ellipsize(text, (&line.local, &font), name_w - px(6.0));
-            let shaped = text.shape_line(&shown, &font);
+            let shown = ds::ellipsize(pen.text, (&line.local, &font), name_w - px(6.0));
+            let shaped = pen.text.shape_line(&shown, &font);
             draw_text(
-                layer,
+                pen.layer,
                 (&shaped, (local_x, ds::optical_baseline(row_y, self.row_h, &font)), p.text),
             );
             let field = Rect::new((name_x, row_y + px(3.0)), (name_w, self.row_h - px(6.0)));
@@ -284,14 +298,14 @@ impl PushDialog {
                 && version_control::check_ref_name(line.remote_name.text().trim()).is_err();
             let active = focused && self.typing == Some(i);
             line.remote_name.paint(
-                (layer, text),
+                (&mut *pen.layer, &mut *pen.text),
                 (field, active),
                 ("", if invalid { &bad } else { &style }),
             );
             self.hits.push((field, Hit::Name(i)));
             ds::checkbox(
-                &mut Pen { layer, text, icons, ds },
-                (track_x + px(4.0), mid),
+                &mut pen.lend(),
+                (track_x + px(space::XS), mid),
                 (state(line.track), true),
             );
             self.hits.push((Rect::new((track_x, row_y), (track_w, self.row_h)), Hit::Track(i)));
@@ -300,12 +314,17 @@ impl PushDialog {
         // right of the table (painted over everything, after).
         self.bar_area = (count > ROWS_SHOWN).then(|| {
             let lane =
-                Rect::new((left, table.min_y()), (right + px(16.0) - left, table.size.height));
+                Rect::new((left, table.min_y()), (right + px(space::LG) - left, table.size.height));
             (lane, count)
         });
-        y = table.max_y() + px(8.0);
-        // The boxes under the table.
-        let force_warning = form.force;
+        table.max_y()
+    }
+
+    /// The boxes under the table at `y`: every branch, every tag, force.
+    fn paint_boxes(&mut self, pen: &mut Pen<'_, '_>, form: &PushForm, (left, y): (f32, f32)) {
+        let ds = pen.ds;
+        let (p, px) = (ds.palette, |v: f32| ds.px(v));
+        let font = ds.ui_font(type_scale::FIELD);
         let mut x = left;
         let boxes = [
             (t("git.push_select_all"), form.all_state(), Hit::All),
@@ -313,17 +332,43 @@ impl PushDialog {
             (t("git.push_force"), if form.force { Check::On } else { Check::Off }, Hit::Force),
         ];
         for (name, state, hit) in boxes {
-            let r =
-                ds::checkbox(&mut Pen { layer, text, icons, ds }, (x, y + px(14.0)), (state, true));
-            let shaped = text.shape_line(&name, &font);
+            let r = ds::checkbox(&mut pen.lend(), (x, y + px(14.0)), (state, true));
+            let shaped = pen.text.shape_line(&name, &font);
             let end = r.max_x() + px(6.0) + shaped.width;
             draw_text(
-                layer,
+                pen.layer,
                 (&shaped, (r.max_x() + px(6.0), ds::optical_baseline(y, px(28.0), &font)), p.text),
             );
             self.hits.push((Rect::new((x, y), (end - x, px(28.0))), hit));
-            x = end + px(24.0);
+            x = end + px(space::XL);
         }
+    }
+
+    fn paint_body(&mut self, pen: &mut Pen<'_, '_>, b: Rect, focused: bool) {
+        let Pen { layer, text, icons, ds } = pen.lend();
+        let p = ds.palette;
+        let px = |v: f32| ds.px(v);
+        let pad = px(20.0);
+        let (left, right) = (b.min_x() + pad, b.max_x() - pad);
+        self.row_h = px(ROW_H);
+        self.hits.clear();
+        let Some(mut form) = self.form.take() else { return };
+        // The remote and where it leads.
+        let small = ds.ui_font(type_scale::SECONDARY);
+        let mut y = b.min_y() + px(10.0);
+        y = self.paint_remote_row(&mut Pen { layer, text, icons, ds }, &form, ((left, right), y));
+        // The table: a tick, the local branch, its name there, a tick.
+        let width = right - left;
+        let cols = PushColumns::new(ds, (left, right));
+        y = self.paint_branch_table(
+            &mut Pen { layer, text, icons, ds },
+            &mut form,
+            (cols, y, focused),
+        );
+        y += px(space::SM);
+        // The boxes under the table.
+        let force_warning = form.force;
+        self.paint_boxes(&mut Pen { layer, text, icons, ds }, &form, (left, y));
         y += px(30.0);
         // What stands in the way, or what a force push means.
         let problem = form.problem();
@@ -495,3 +540,29 @@ mod paint;
 #[cfg(test)]
 #[path = "../../../tests/unit/views/push_dialog/view.rs"]
 mod tests;
+
+/// The branches' table's columns between `left` and `right`: a tick, the local branch, its
+/// name there, a tick.
+#[derive(Clone, Copy)]
+struct PushColumns {
+    left: f32,
+    right: f32,
+    push_w: f32,
+    track_w: f32,
+    name_w: f32,
+    local_x: f32,
+    name_x: f32,
+    track_x: f32,
+}
+
+impl PushColumns {
+    /// The columns fitted to the width.
+    fn new(ds: &Ctx<'_>, (left, right): (f32, f32)) -> Self {
+        let px = |v: f32| ds.px(v);
+        let (push_w, track_w) = (px(52.0), px(52.0));
+        let name_w = ((right - left - push_w - track_w) / 2.0 - px(space::SM)).floor();
+        let local_x = left + push_w;
+        let name_x = local_x + name_w + px(space::SM);
+        Self { left, right, push_w, track_w, name_w, local_x, name_x, track_x: right - track_w }
+    }
+}

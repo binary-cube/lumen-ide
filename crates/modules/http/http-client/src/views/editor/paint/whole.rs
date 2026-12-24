@@ -4,6 +4,8 @@
 
 use super::*;
 use ui_components::ds::ScenePen;
+use ui_components::ds::space;
+use ui_components::ds::type_scale;
 
 mod tabs;
 
@@ -58,7 +60,6 @@ impl RequestEditor {
     fn paint_top_row(&mut self, pen: &mut Pen<'_, '_>, left: Rect, focused: bool) -> Rect {
         let Pen { scene, text, icons, ds, hits, tips } = pen;
         let (ds, icons) = (*ds, *icons);
-        let p = ds.palette;
         let px = |v: f32| ds.px(v);
         let running = self.running().is_some();
         let code = ds.code_font(-0.5);
@@ -85,23 +86,10 @@ impl RequestEditor {
         let hover = self.hover;
         let url_focused = focused && self.focus == Some(Focus::Url);
         let Some(form) = self.form.as_mut() else { return method_r };
-        // The method: the shared dropdown, its value in the method's color.
-        let look = ds::DropdownLook {
-            value_color: Some(crate::format::method_color(&form.method, p)),
-            ..ds::DropdownLook::default()
-        };
-        let spec = DropdownSpec {
-            value: &form.method,
-            open: picking_method,
-            hovered: hover == Some(Hit::Method),
-            enabled: true,
-            note: None,
-            placeholder: None,
-        };
-        ds::dropdown_styled(
+        paint_method(
             &mut ui_components::ds::Pen { layer, text, icons, ds },
-            method_r,
-            (spec, look),
+            (&form.method, method_r),
+            (picking_method, hover == Some(Hit::Method)),
         );
         hits.push((method_r, Hit::Method));
         // Send, or Cancel while its run goes: by its icon alone when the row is narrow.
@@ -132,7 +120,8 @@ impl RequestEditor {
         hits.push((url_r, Hit::Field(Focus::Url)));
         if clearing {
             let hovered = hover == Some(Hit::Clear(Focus::Url));
-            let r = ds::clear_button((layer, icons, ds), (url_r.max_x() - px(16.0), mid), hovered);
+            let r =
+                ds::clear_button((layer, icons, ds), (url_r.max_x() - px(space::LG), mid), hovered);
             hits.push((r, Hit::Clear(Focus::Url)));
         }
         method_r
@@ -143,12 +132,12 @@ impl RequestEditor {
         let Pen { scene, text, ds, hits, icons, .. } = pen;
         let ds = *ds;
         let px = |v: f32| ds.px(v);
-        let font = ds.ui_font(0.0);
+        let font = ds.ui_font(type_scale::BODY);
         let current = self.tab();
         let layer = scene.top_layer();
         let tabs = Rect::new((left.min_x(), left.min_y() + px(TOP)), (left.size.width, px(TABS)));
-        ds::divider((layer, ds), (tabs.min_x(), tabs.max_x()), tabs.min_y());
-        ds::divider((layer, ds), (tabs.min_x(), tabs.max_x()), tabs.max_y());
+        ds::Divider::across((tabs.min_x(), tabs.max_x()), tabs.min_y()).paint((layer, ds));
+        ds::Divider::across((tabs.min_x(), tabs.max_x()), tabs.max_y()).paint((layer, ds));
         let Some(form) = self.form.as_ref() else { return tabs };
         let labels: Vec<String> = Tab::ALL
             .iter()
@@ -182,7 +171,7 @@ impl RequestEditor {
             } else if width_of(text, &font, 2.0 * px(TAB_PAD_CLOSE), 0.0) <= room {
                 (font, TAB_PAD_CLOSE, 0.0)
             } else {
-                (ds.ui_font(-1.5), TAB_PAD_SMALL, 0.0)
+                (ds.ui_font(type_scale::LABEL), TAB_PAD_SMALL, 0.0)
             };
         let mut x = tabs.min_x() + px(PAD);
         for (tab, label) in Tab::ALL.into_iter().zip(&labels) {
@@ -233,7 +222,7 @@ impl RequestEditor {
             content,
             focus,
             focused,
-            font: ds.ui_font(0.0),
+            font: ds.ui_font(type_scale::BODY),
             code: ds.code_font(-0.5),
         };
         match self.tab() {
@@ -246,7 +235,7 @@ impl RequestEditor {
             Tab::Docs => self.paint_docs(tab_pen),
         }
         if let Some(why) = self.file.model().error.get().clone().as_ref() {
-            let shaped = text.shape_line(why, &ds.ui_font(-1.0));
+            let shaped = text.shape_line(why, &ds.ui_font(type_scale::SECONDARY));
             let layer = scene.top_layer();
             let at = (left.min_x() + px(PAD), left.max_y() - px(10.0));
             draw_text(layer, (&shaped, (at.0, at.1), ds.palette.danger));
@@ -265,10 +254,10 @@ impl RequestEditor {
         let Pen { scene, text, icons, ds, hits, .. } = pen;
         let (ds, icons) = (*ds, *icons);
         let px = |v: f32| ds.px(v);
-        let font = ds.ui_font(0.0);
+        let font = ds.ui_font(type_scale::BODY);
         let part_shown = self.part();
         let layer = scene.top_layer();
-        ds::divider_vertical((layer, ds), right.min_x(), (right.min_y(), right.max_y()));
+        ds::Divider::down(right.min_x(), (right.min_y(), right.max_y())).paint((layer, ds));
         let head = Rect::new((right.min_x(), right.min_y()), (right.size.width, px(TOP)));
         let parts: Vec<Part> = self.shown_parts();
         let mut x = head.min_x() + px(PAD);
@@ -284,7 +273,7 @@ impl RequestEditor {
             hits.push((r, Hit::Part(*part)));
             x = r.max_x();
         }
-        ds::divider((layer, ds), (head.min_x(), head.max_x()), head.max_y());
+        ds::Divider::across((head.min_x(), head.max_x()), head.max_y()).paint((layer, ds));
         let response_r = Rect::new(
             (right.min_x() + ds.line(), head.max_y()),
             ((right.size.width - ds.line()).max(0.0), (right.max_y() - head.max_y()).max(0.0)),
@@ -401,4 +390,19 @@ struct TabPen<'a, 'p> {
     focused: bool,
     font: Font,
     code: Font,
+}
+
+/// The request's method: the shared dropdown at `r`, its value in the method's color.
+fn paint_method(
+    pen: &mut ui_components::ds::Pen<'_, '_>,
+    (method, r): (&str, Rect),
+    (open, hovered): (bool, bool),
+) {
+    let look = ds::DropdownLook {
+        value_color: Some(crate::format::method_color(method, pen.ds.palette)),
+        ..ds::DropdownLook::default()
+    };
+    let spec =
+        DropdownSpec { value: method, open, hovered, enabled: true, note: None, placeholder: None };
+    ds::dropdown_styled(pen, r, (spec, look));
 }

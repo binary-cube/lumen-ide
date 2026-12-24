@@ -8,21 +8,22 @@ impl Workbench {
     pub(in crate::workbench) fn hover_status_popover(&mut self, p: Point) -> bool {
         // The resources pinned: their pills say it already, no window over the meter (pinned
         // just now, before a frame opened them, too).
-        let pills = self.resource_pills.is_open() || self.resources_pinned();
+        let pills = self.resources.pills.is_open() || self.resources_pinned();
         let over = self
-            .status
+            .status_area
+            .bar
             .hit(p)
             .filter(|a| POPOVER_ITEMS.contains(a))
             .filter(|a| !(pills && *a == RESOURCES));
         if let Some(owner) = over
-            && let Some(anchor) = self.status.action_rect(owner)
+            && let Some(anchor) = self.status_area.bar.action_rect(owner)
         {
-            let changed = self.status_popover.owner() != Some(owner);
-            self.status_popover.open(owner, anchor);
+            let changed = self.status_area.popover.owner() != Some(owner);
+            self.status_area.popover.open(owner, anchor);
             return changed;
         }
-        if self.status_popover.is_open() && !self.status_popover.keeps(p) {
-            self.status_popover.close();
+        if self.status_area.popover.is_open() && !self.status_area.popover.keeps(p) {
+            self.status_area.popover.close();
             return true;
         }
         false
@@ -31,12 +32,12 @@ impl Workbench {
     /// A click on an item with a window: it opens (or closes, when it's open for it and not
     /// pinned).
     pub(in crate::workbench) fn click_status_popover(&mut self, owner: &'static str) {
-        if self.status_popover.owner() == Some(owner) && !self.status_popover.pinned() {
-            self.status_popover.close();
+        if self.status_area.popover.owner() == Some(owner) && !self.status_area.popover.pinned() {
+            self.status_area.popover.close();
             return;
         }
-        if let Some(anchor) = self.status.action_rect(owner) {
-            self.status_popover.open(owner, anchor);
+        if let Some(anchor) = self.status_area.bar.action_rect(owner) {
+            self.status_area.popover.open(owner, anchor);
         }
     }
 
@@ -50,7 +51,7 @@ impl Workbench {
             return None;
         }
         if let Some(anchor) = self.status_popover_anchor(owner) {
-            self.status_popover.open(owner, anchor);
+            self.status_area.popover.open(owner, anchor);
         }
         None
     }
@@ -58,12 +59,13 @@ impl Workbench {
     /// Where an item's window stands: over the item, or over the `…` while the item is in
     /// its list.
     pub(super) fn status_popover_anchor(&self, owner: &str) -> Option<kernel::Rect> {
-        self.status.action_rect(owner).or_else(|| {
-            self.status
+        self.status_area.bar.action_rect(owner).or_else(|| {
+            self.status_area
+                .bar
                 .hidden()
                 .iter()
                 .any(|i| i.action == Some(owner))
-                .then(|| self.status.action_rect(ui_workbench::STATUS_MORE))
+                .then(|| self.status_area.bar.action_rect(ui_workbench::STATUS_MORE))
                 .flatten()
         })
     }
@@ -78,14 +80,14 @@ impl Workbench {
         };
         if which == "resources-pinned" {
             // For this run only (the setting isn't written).
-            self.resources_pinned = Some(true);
+            self.resources.pinned = Some(true);
             return;
         }
         self.click_status_popover(owner);
     }
 
     pub(super) fn paint_status_popover(&mut self, text: &mut TextSystem, scene: &mut Scene) {
-        let Some(owner) = self.status_popover.owner() else { return };
+        let Some(owner) = self.status_area.popover.owner() else { return };
         let rows = match owner {
             FILE_DETAILS => self.file_detail_rows(),
             RESOURCES => self.resource_rows(),
@@ -93,21 +95,21 @@ impl Workbench {
         };
         // Its item gone (another tab, a wider window's bar without it): it goes too.
         let Some(anchor) = self.status_popover_anchor(owner).filter(|_| !rows.is_empty()) else {
-            self.status_popover.close();
+            self.status_area.popover.close();
             return;
         };
-        self.status_popover.open(owner, anchor);
+        self.status_area.popover.open(owner, anchor);
         // Over its item, its right edge on the item's, kept within the cards' corner (as far
         // from their right edge as from their bottom): over whatever is there, never moved
         // by the panels' sizes.
         // (The window keeps 8 px inside what it's given.)
         let width = (self.cards_corner().x + (8.0 * self.scale).round()).max(0.0);
         let viewport = Rect::new((0.0, 0.0), (width, self.size.height as f32));
-        let bar_top = self.status.bounds().min_y();
-        self.status_popover.paint(
+        let bar_top = self.status_area.bar.bounds().min_y();
+        self.status_area.popover.paint(
             (scene, text),
             ui_workbench::PopoverLook {
-                icons: &self.icons,
+                icons: &self.look.icons,
                 palette: &self.palette,
                 scale: self.scale,
             },
@@ -125,14 +127,17 @@ impl Workbench {
     /// click in the bar runs (one that runs nothing only tells: chosen, the list closes).
     pub fn open_status_more(&mut self) {
         let entries = self.status_more_entries();
-        let Some(anchor) = self.status.action_rect(ui_workbench::STATUS_MORE) else { return };
+        let Some(anchor) = self.status_area.bar.action_rect(ui_workbench::STATUS_MORE) else {
+            return;
+        };
         // Opened at the `…`'s top: it doesn't fit below, so it stands above it.
         self.open_context_menu(entries, kernel::Point::new(anchor.min_x(), anchor.min_y()));
     }
 
     /// The `…` list's rows: the items that didn't fit.
     pub(super) fn status_more_entries(&self) -> Vec<ui_workbench::MenuEntry> {
-        self.status
+        self.status_area
+            .bar
             .hidden()
             .iter()
             .map(|item| {

@@ -5,6 +5,7 @@
 //! for visible rows; long lines are truncated at the right edge. Displayed rows
 //! differ from document lines when there are collapsed regions ([`Folds`]).
 
+use crate::ds::space;
 use crate::ds::{Pen, ScenePen};
 use std::fmt::Write as _;
 use std::ops::Range;
@@ -515,11 +516,11 @@ impl EditorView {
         let width = ui_kit::key_hints_width(text, &[(&[key], label)], &style);
         let (w, h) = (width + px(20.0), px(26.0));
         let b = self.bounds;
-        let x = link.min_x().min(b.max_x() - w - px(6.0)).max(b.min_x() + px(4.0));
+        let x = link.min_x().min(b.max_x() - w - px(6.0)).max(b.min_x() + px(space::XS));
         // Above the word; if it doesn't fit (first line), below.
-        let mut y = link.min_y() - h - px(4.0);
+        let mut y = link.min_y() - h - px(space::XS);
         if y < b.min_y() {
-            y = link.max_y() + px(4.0);
+            y = link.max_y() + px(space::XS);
         }
         let badge = Rect::new((x.round(), y.round()), (w.round(), h));
         let layer = scene.push_layer(None);

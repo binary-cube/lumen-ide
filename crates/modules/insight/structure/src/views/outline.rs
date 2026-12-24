@@ -98,11 +98,11 @@ impl StructurePanel {
         (s, top): (&Sheet<'_>, f32),
         mut y: f32,
     ) -> (f32, Option<Rect>) {
-        let ScenePen { scene, text, icons, ds: ctx } = pen.lend();
+        let (icons, ctx) = (pen.icons, pen.ds);
         let (b, px) = (self.bounds, |v: f32| ctx.px(v));
         y += px(18.0);
-        let layer = scene.push_layer(Some(b));
-        let mut title = ds::Pen { layer, text, icons, ds: ctx };
+        let layer = pen.scene.push_layer(Some(b));
+        let mut title = ds::Pen { layer, text: pen.text, icons, ds: ctx };
         y = section(&mut title, (s.x0, y), &s.titles[3]);
         self.outline_at = y - top;
         if self.nodes.is_empty() {
@@ -121,7 +121,7 @@ impl StructurePanel {
         let colors = (ctx.palette.accent, ctx.palette.text_muted);
         let Self { outline, nodes, outline_generation, outline_area, .. } = self;
         let source = OutlineRows { nodes, generation: *outline_generation, colors };
-        outline.0.paint(&mut ScenePen { scene, text, icons, ds: ctx }, (*outline_area, &source));
+        outline.0.paint(pen, (*outline_area, &source));
         let pitch = (ROW_H * ctx.scale).round();
         let lit = lit.and_then(|i| outline.0.place(&i, &source));
         let lit = lit.map(|n| {

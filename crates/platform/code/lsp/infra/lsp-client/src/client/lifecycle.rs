@@ -154,70 +154,9 @@ impl Driver {
                 return;
             }
         };
-        let provides =
-            |key: &str| caps.get(key).is_some_and(|v| !v.is_null() && v != &Value::Bool(false));
-        let chars = |v: Option<&Value>| -> String {
-            v.and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).collect()
-        };
-        let completion = caps.get("completionProvider");
-        let rename = caps.get("renameProvider");
-        let action = caps.get("codeActionProvider");
-        self.capabilities = Capabilities {
-            completion: provides("completionProvider"),
-            resolve: completion
-                .and_then(|c| c.get("resolveProvider"))
-                .and_then(Value::as_bool)
-                .unwrap_or(false),
-            hover: provides("hoverProvider"),
-            pull_diagnostics: provides("diagnosticProvider"),
-            signature_help: provides("signatureHelpProvider"),
-            definition: provides("definitionProvider"),
-            references: provides("referencesProvider"),
-            rename: provides("renameProvider"),
-            prepare_rename: rename
-                .and_then(|r| r.get("prepareProvider"))
-                .and_then(Value::as_bool)
-                .unwrap_or(false),
-            highlights: provides("documentHighlightProvider"),
-            symbols: provides("documentSymbolProvider"),
-            formatting: provides("documentFormattingProvider"),
-            range_formatting: provides("documentRangeFormattingProvider"),
-            code_actions: provides("codeActionProvider"),
-            code_action_resolve: action
-                .and_then(|a| a.get("resolveProvider"))
-                .and_then(Value::as_bool)
-                .unwrap_or(false),
-            implementation: provides("implementationProvider"),
-            type_definition: provides("typeDefinitionProvider"),
-            type_hierarchy: provides("typeHierarchyProvider"),
-            inlay_hints: provides("inlayHintProvider"),
-            code_lens: provides("codeLensProvider"),
-            code_lens_resolve: caps
-                .get("codeLensProvider")
-                .and_then(|c| c.get("resolveProvider"))
-                .and_then(Value::as_bool)
-                .unwrap_or(false),
-            document_links: provides("documentLinkProvider"),
-            completion_triggers: chars(completion.and_then(|c| c.get("triggerCharacters"))),
-            signature_triggers: chars(
-                caps.get("signatureHelpProvider").and_then(|s| s.get("triggerCharacters")),
-            ),
-        };
+        self.capabilities = capabilities_of(&caps);
         self.encoding = Encoding::from_name(caps.get("positionEncoding").and_then(Value::as_str));
-        let sync = caps.get("textDocumentSync");
-        let kind = match sync {
-            Some(Value::Number(n)) => n.as_u64(),
-            Some(Value::Object(o)) => o.get("change").and_then(Value::as_u64),
-            _ => Some(1),
-        };
-        self.sync = match kind {
-            Some(0) => SyncKind::None,
-            Some(2) => SyncKind::Incremental,
-            _ => SyncKind::Full,
-        };
-        self.save = sync
-            .and_then(|s| s.get("save"))
-            .is_some_and(|s| !s.is_null() && s != &Value::Bool(false));
+        (self.sync, self.save) = sync_of(&caps);
         self.status.set_capabilities(self.capabilities.clone());
         if let Some(instance) = &mut self.instance {
             instance.initializing = None;
@@ -363,4 +302,76 @@ impl Driver {
         self.status.set_state(State::Stopped { crashed: false });
         self.status.log("stopped");
     }
+}
+
+/// What a server says it can do (its `initialize` answer's `capabilities`).
+fn capabilities_of(caps: &Value) -> Capabilities {
+    let provides =
+        |key: &str| caps.get(key).is_some_and(|v| !v.is_null() && v != &Value::Bool(false));
+    let chars = |v: Option<&Value>| -> String {
+        v.and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).collect()
+    };
+    let completion = caps.get("completionProvider");
+    let rename = caps.get("renameProvider");
+    let action = caps.get("codeActionProvider");
+    Capabilities {
+        completion: provides("completionProvider"),
+        resolve: completion
+            .and_then(|c| c.get("resolveProvider"))
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
+        hover: provides("hoverProvider"),
+        pull_diagnostics: provides("diagnosticProvider"),
+        signature_help: provides("signatureHelpProvider"),
+        definition: provides("definitionProvider"),
+        references: provides("referencesProvider"),
+        rename: provides("renameProvider"),
+        prepare_rename: rename
+            .and_then(|r| r.get("prepareProvider"))
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
+        highlights: provides("documentHighlightProvider"),
+        symbols: provides("documentSymbolProvider"),
+        formatting: provides("documentFormattingProvider"),
+        range_formatting: provides("documentRangeFormattingProvider"),
+        code_actions: provides("codeActionProvider"),
+        code_action_resolve: action
+            .and_then(|a| a.get("resolveProvider"))
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
+        implementation: provides("implementationProvider"),
+        type_definition: provides("typeDefinitionProvider"),
+        type_hierarchy: provides("typeHierarchyProvider"),
+        inlay_hints: provides("inlayHintProvider"),
+        code_lens: provides("codeLensProvider"),
+        code_lens_resolve: caps
+            .get("codeLensProvider")
+            .and_then(|c| c.get("resolveProvider"))
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
+        document_links: provides("documentLinkProvider"),
+        completion_triggers: chars(completion.and_then(|c| c.get("triggerCharacters"))),
+        signature_triggers: chars(
+            caps.get("signatureHelpProvider").and_then(|s| s.get("triggerCharacters")),
+        ),
+    }
+}
+
+/// How a server wants its documents kept in step (none, whole, by changes; full by default)
+/// and whether it's told of saves.
+fn sync_of(caps: &Value) -> (SyncKind, bool) {
+    let sync = caps.get("textDocumentSync");
+    let kind = match sync {
+        Some(Value::Number(n)) => n.as_u64(),
+        Some(Value::Object(o)) => o.get("change").and_then(Value::as_u64),
+        _ => Some(1),
+    };
+    let sync_kind = match kind {
+        Some(0) => SyncKind::None,
+        Some(2) => SyncKind::Incremental,
+        _ => SyncKind::Full,
+    };
+    let save =
+        sync.and_then(|s| s.get("save")).is_some_and(|s| !s.is_null() && s != &Value::Bool(false));
+    (sync_kind, save)
 }

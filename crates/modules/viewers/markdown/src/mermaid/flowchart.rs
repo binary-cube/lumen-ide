@@ -133,8 +133,12 @@ pub fn draw_node(scene: &mut Scene, (shape, r): (Shape, Rect), (style, look): (&
     let line =
         Some(if style.dashed { Line::dashed(stroke, width) } else { Line::solid(stroke, width) });
     let (x0, y0, x1, y1) = (r.min_x(), r.min_y(), r.max_x(), r.max_y());
-    let (w, h) = (r.size.width, r.size.height);
+    let h = r.size.height;
     let p = Point::new;
+    if let Some(points) = polygon_of(shape, r) {
+        scene.path(scene::polygon(&points), fill, line);
+        return;
+    }
     match shape {
         Shape::Rect => scene.rect((r, 3.0), (fill, line)),
         Shape::Round => scene.rect((r, 12.0), (fill, line)),
@@ -145,105 +149,63 @@ pub fn draw_node(scene: &mut Scene, (shape, r): (Shape, Rect), (style, look): (&
             scene.polyline(&[p(x0 + 8.0, y0), p(x0 + 8.0, y1)], l);
             scene.polyline(&[p(x1 - 8.0, y0), p(x1 - 8.0, y1)], l);
         }
-        Shape::Cylinder => {
-            let ry = 8.0f32.min(h / 4.0);
-            let k = 0.552_284_8;
-            let cx = r.center().x;
-            let rx = w / 2.0;
-            let body = vec![
-                Seg::Move(p(x0, y0 + ry)),
-                Seg::Line(p(x0, y1 - ry)),
-                Seg::Cubic(p(x0, y1 - ry + ry * k), p(cx - rx * k, y1), p(cx, y1)),
-                Seg::Cubic(p(cx + rx * k, y1), p(x1, y1 - ry + ry * k), p(x1, y1 - ry)),
-                Seg::Line(p(x1, y0 + ry)),
-                Seg::Cubic(p(x1, y0 + ry - ry * k), p(cx + rx * k, y0), p(cx, y0)),
-                Seg::Cubic(p(cx - rx * k, y0), p(x0, y0 + ry - ry * k), p(x0, y0 + ry)),
-                Seg::Close,
-            ];
-            scene.path(body, fill, line);
-            // The rim's near half.
-            let rim = vec![
-                Seg::Move(p(x0, y0 + ry)),
-                Seg::Cubic(
-                    p(x0, y0 + ry + ry * k),
-                    p(cx - rx * k, y0 + 2.0 * ry),
-                    p(cx, y0 + 2.0 * ry),
-                ),
-                Seg::Cubic(p(cx + rx * k, y0 + 2.0 * ry), p(x1, y0 + ry + ry * k), p(x1, y0 + ry)),
-            ];
-            scene.path(rim, None, line);
-        }
+        Shape::Cylinder => cylinder(scene, r, (fill, line)),
         Shape::Circle => scene.path(scene::ellipse(r), fill, line),
         Shape::DoubleCircle => {
             scene.path(scene::ellipse(r), fill, line);
             scene.path(scene::ellipse(super::grow(r, -5.0)), None, line);
         }
-        Shape::Diamond => {
-            let c = r.center();
-            scene.path(
-                scene::polygon(&[p(c.x, y0), p(x1, c.y), p(c.x, y1), p(x0, c.y)]),
-                fill,
-                line,
-            );
-        }
-        Shape::Hexagon => {
-            let s = h * 0.3;
-            let c = r.center();
-            scene.path(
-                scene::polygon(&[
-                    p(x0 + s, y0),
-                    p(x1 - s, y0),
-                    p(x1, c.y),
-                    p(x1 - s, y1),
-                    p(x0 + s, y1),
-                    p(x0, c.y),
-                ]),
-                fill,
-                line,
-            );
-        }
-        Shape::Parallelogram => {
-            let s = h * 0.3;
-            scene.path(
-                scene::polygon(&[p(x0 + s, y0), p(x1, y0), p(x1 - s, y1), p(x0, y1)]),
-                fill,
-                line,
-            );
-        }
-        Shape::ParallelogramAlt => {
-            let s = h * 0.3;
-            scene.path(
-                scene::polygon(&[p(x0, y0), p(x1 - s, y0), p(x1, y1), p(x0 + s, y1)]),
-                fill,
-                line,
-            );
-        }
-        Shape::Trapezoid => {
-            let s = h * 0.3;
-            scene.path(
-                scene::polygon(&[p(x0 + s, y0), p(x1 - s, y0), p(x1, y1), p(x0, y1)]),
-                fill,
-                line,
-            );
-        }
-        Shape::TrapezoidAlt => {
-            let s = h * 0.3;
-            scene.path(
-                scene::polygon(&[p(x0, y0), p(x1, y0), p(x1 - s, y1), p(x0 + s, y1)]),
-                fill,
-                line,
-            );
-        }
-        Shape::Asymmetric => {
-            let s = h * 0.3;
-            let c = r.center();
-            scene.path(
-                scene::polygon(&[p(x0, y0), p(x1, y0), p(x1, y1), p(x0, y1), p(x0 + s, c.y)]),
-                fill,
-                line,
-            );
-        }
+        // Drawn as polygons above.
+        _ => {}
     }
+}
+
+/// The corners of a shape drawn as a polygon at `r` (a diamond, a hexagon, the
+/// parallelograms, the trapezoids, the asymmetric flag); `None` for the others.
+fn polygon_of(shape: Shape, r: Rect) -> Option<Vec<Point>> {
+    let (x0, y0, x1, y1) = (r.min_x(), r.min_y(), r.max_x(), r.max_y());
+    let (s, c) = (r.size.height * 0.3, r.center());
+    let p = Point::new;
+    Some(match shape {
+        Shape::Diamond => vec![p(c.x, y0), p(x1, c.y), p(c.x, y1), p(x0, c.y)],
+        Shape::Hexagon => {
+            vec![p(x0 + s, y0), p(x1 - s, y0), p(x1, c.y), p(x1 - s, y1), p(x0 + s, y1), p(x0, c.y)]
+        }
+        Shape::Parallelogram => vec![p(x0 + s, y0), p(x1, y0), p(x1 - s, y1), p(x0, y1)],
+        Shape::ParallelogramAlt => vec![p(x0, y0), p(x1 - s, y0), p(x1, y1), p(x0 + s, y1)],
+        Shape::Trapezoid => vec![p(x0 + s, y0), p(x1 - s, y0), p(x1, y1), p(x0, y1)],
+        Shape::TrapezoidAlt => vec![p(x0, y0), p(x1, y0), p(x1 - s, y1), p(x0 + s, y1)],
+        Shape::Asymmetric => vec![p(x0, y0), p(x1, y0), p(x1, y1), p(x0, y1), p(x0 + s, c.y)],
+        _ => return None,
+    })
+}
+
+/// A cylinder at `r`: its body, then its rim's near half.
+fn cylinder(scene: &mut Scene, r: Rect, (fill, line): (Option<kernel::Rgba>, Option<Line>)) {
+    let (x0, y0, x1, y1) = (r.min_x(), r.min_y(), r.max_x(), r.max_y());
+    let (w, h) = (r.size.width, r.size.height);
+    let p = Point::new;
+    let ry = 8.0f32.min(h / 4.0);
+    let k = 0.552_284_8;
+    let cx = r.center().x;
+    let rx = w / 2.0;
+    let body = vec![
+        Seg::Move(p(x0, y0 + ry)),
+        Seg::Line(p(x0, y1 - ry)),
+        Seg::Cubic(p(x0, y1 - ry + ry * k), p(cx - rx * k, y1), p(cx, y1)),
+        Seg::Cubic(p(cx + rx * k, y1), p(x1, y1 - ry + ry * k), p(x1, y1 - ry)),
+        Seg::Line(p(x1, y0 + ry)),
+        Seg::Cubic(p(x1, y0 + ry - ry * k), p(cx + rx * k, y0), p(cx, y0)),
+        Seg::Cubic(p(cx - rx * k, y0), p(x0, y0 + ry - ry * k), p(x0, y0 + ry)),
+        Seg::Close,
+    ];
+    scene.path(body, fill, line);
+    let rim = vec![
+        Seg::Move(p(x0, y0 + ry)),
+        Seg::Cubic(p(x0, y0 + ry + ry * k), p(cx - rx * k, y0 + 2.0 * ry), p(cx, y0 + 2.0 * ry)),
+        Seg::Cubic(p(cx + rx * k, y0 + 2.0 * ry), p(x1, y0 + ry + ry * k), p(x1, y0 + ry)),
+    ];
+    scene.path(rim, None, line);
 }
 
 #[cfg(test)]

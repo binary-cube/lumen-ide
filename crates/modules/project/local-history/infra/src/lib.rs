@@ -130,6 +130,38 @@ impl history::WorkingFiles for LocalFiles {
         self.disk.read(bytes.len() as u64);
         Some(bytes)
     }
+
+    fn read_kept(&self, file: &std::path::Path) -> Option<Vec<u8>> {
+        std::fs::read(file).ok()
+    }
+
+    fn stamp(&self, file: &std::path::Path) -> Option<history::FileStamp> {
+        std::fs::metadata(file).ok().and_then(|m| stamp_of(&m))
+    }
+
+    fn open(&self, file: &std::path::Path) -> Option<Box<dyn history::OpenedFile>> {
+        Some(Box::new(Opened(std::fs::File::open(file).ok()?)))
+    }
+}
+
+/// A working file held open.
+#[derive(Debug)]
+struct Opened(std::fs::File);
+
+impl history::OpenedFile for Opened {
+    fn read_all(&mut self) -> Option<Vec<u8>> {
+        let mut bytes = Vec::new();
+        self.0.read_to_end(&mut bytes).ok()?;
+        Some(bytes)
+    }
+
+    fn stamp(&self) -> Option<history::FileStamp> {
+        self.0.metadata().ok().and_then(|m| stamp_of(&m))
+    }
+}
+
+fn stamp_of(meta: &std::fs::Metadata) -> Option<history::FileStamp> {
+    Some((meta.len(), meta.modified().ok()?))
 }
 
 /// What a project's local history holds (its folder `dir`): bytes and versions kept.

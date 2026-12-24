@@ -119,29 +119,11 @@ pub(super) fn parse(lines: &[Line<'_>]) -> Result<BlockDiagram, Error> {
             let tok = &toks[i];
             // An arrow: `-->`, `---`, with an optional `|label|`.
             if tok.starts_with("--") || tok.starts_with("==") || tok.starts_with("-.") {
-                let mut text = None;
-                let mut j = i + 1;
-                if toks.get(j).is_some_and(|t| t.starts_with('|')) {
-                    text = Some(toks[j].trim_matches('|').to_owned());
-                    j += 1;
-                } else if toks.get(j).is_some_and(|t| t.starts_with('"'))
-                    && toks.get(j + 1).is_some_and(|t| t.starts_with("--"))
-                {
-                    // `a -- "label" --> b`.
-                    text = Some(label(&toks[j]));
-                    j += 2;
-                }
-                let (Some(from), Some(target)) = (last, toks.get(j)) else {
-                    return Err(Error::unexpected(line));
-                };
-                let (id, ..) = shaped(target.split(':').next().unwrap_or(target));
-                let to = match find(&d, &id) {
-                    Some(b) => b,
-                    None => add(&mut d, &open, target),
-                };
-                d.edges.push((from, to, text));
+                let from = last.ok_or_else(|| Error::unexpected(line))?;
+                let (to, next) = arrow((&mut d, &open), (&toks, i), from)
+                    .ok_or_else(|| Error::unexpected(line))?;
                 last = Some(to);
-                i = j + 1;
+                i = next;
                 continue;
             }
             if let Some(rest) =
@@ -168,6 +150,35 @@ pub(super) fn parse(lines: &[Line<'_>]) -> Result<BlockDiagram, Error> {
         return Err(Error::new(number, ErrorKind::Unclosed("end")));
     }
     Ok(d)
+}
+
+/// An arrow at `toks[i]` (`-->`, `---`, with an optional `|label|`, or `a -- "label" --> b`)
+/// from `from` to the block after it (added where blocks are open when it's new). Gives the
+/// target and where the tokens go on; `None` when no target follows.
+fn arrow(
+    (d, open): (&mut BlockDiagram, &[(usize, usize)]),
+    (toks, i): (&[String], usize),
+    from: usize,
+) -> Option<(usize, usize)> {
+    let mut text = None;
+    let mut j = i + 1;
+    if toks.get(j).is_some_and(|t| t.starts_with('|')) {
+        text = Some(toks[j].trim_matches('|').to_owned());
+        j += 1;
+    } else if toks.get(j).is_some_and(|t| t.starts_with('"'))
+        && toks.get(j + 1).is_some_and(|t| t.starts_with("--"))
+    {
+        text = Some(label(&toks[j]));
+        j += 2;
+    }
+    let target = toks.get(j)?;
+    let (id, ..) = shaped(target.split(':').next().unwrap_or(target));
+    let to = match d.blocks.iter().position(|b| b.id == id && !b.space) {
+        Some(b) => b,
+        None => add(d, open, target),
+    };
+    d.edges.push((from, to, text));
+    Some((to, j + 1))
 }
 
 /// A block written `tok` (`id[label]:span`, `space:2`) added where blocks are open.

@@ -294,8 +294,8 @@ fn probe_ask(
         "completion" => {
             wb.update_completion(text);
             let labels: Vec<String> =
-                wb.completion.items().iter().map(|i| i.label.clone()).collect();
-            wb.completion.close();
+                wb.completion.popup.items().iter().map(|i| i.label.clone()).collect();
+            wb.completion.popup.close();
             json!(labels)
         }
         "definition" => wb

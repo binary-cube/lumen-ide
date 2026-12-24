@@ -36,6 +36,101 @@ const CHUNK: usize = 16 * 1024;
 const CONNECTION_HEADERS: &[&str] =
     &["connection", "keep-alive", "proxy-connection", "transfer-encoding", "upgrade", "host"];
 
+/// A TCP connection to `host`, in at most `connect_timeout` when one is set.
+async fn connect_tcp(
+    (host, port): (&str, u16),
+    connect_timeout: Option<std::time::Duration>,
+) -> Result<tokio::net::TcpStream, TransportError> {
+    let stream = tokio::net::TcpStream::connect((host, port));
+    let stream = match connect_timeout {
+        Some(t) => tokio::time::timeout(t, stream).await.map_err(|_| TransportError::Timeout)?,
+        None => stream.await,
+    };
+    stream.map_err(|e| TransportError::Connect(e.to_string()))
+}
+
+/// The HTTP/2 session over `tcp`: through TLS when there's a config (HTTP/2 offered, `None`
+/// when the server didn't take it — HTTP/1.1 then, by the other transport — unless it was
+/// to be spoken without asking), or plain.
+async fn session(
+    tcp: tokio::net::TcpStream,
+    (tls, host, prior): (Option<Arc<rustls::ClientConfig>>, &str, bool),
+    deadline: Option<tokio::time::Instant>,
+) -> Result<Option<(h2::client::SendRequest<bytes::Bytes>, Running)>, TransportError> {
+    let Some(config) = tls else {
+        let (send, connection) = h2::client::handshake(tcp).await.map_err(h2_error)?;
+        return Ok(Some((send, Box::pin(connection) as Running)));
+    };
+    let name = rustls::pki_types::ServerName::try_from(host.to_owned())
+        .map_err(|e| TransportError::Url(e.to_string()))?;
+    let connector = tokio_rustls::TlsConnector::from(config);
+    let stream = within(deadline, async {
+        connector.connect(name, tcp).await.map_err(|e| TransportError::Tls(e.to_string()))
+    })
+    .await?;
+    if stream.get_ref().1.alpn_protocol() != Some(b"h2") {
+        if prior {
+            return Err(TransportError::Connect("the server doesn't speak HTTP/2".into()));
+        }
+        return Ok(None);
+    }
+    let (send, connection) = h2::client::handshake(stream).await.map_err(h2_error)?;
+    Ok(Some((send, Box::pin(connection) as Running)))
+}
+
+/// The request's body sent: the stream open first (until the server's settings come it
+/// waits, and room asked for meanwhile is never given), then as the server's window lets it
+/// (a large file never held whole).
+async fn send_body(
+    (send, stream): (h2::client::SendRequest<bytes::Bytes>, &mut h2::SendStream<bytes::Bytes>),
+    mut reader: Box<dyn Read + Send>,
+    deadline: Option<tokio::time::Instant>,
+) -> Result<(), TransportError> {
+    within(deadline, async { send.ready().await.map(drop).map_err(h2_error) }).await?;
+    let mut chunk = vec![0u8; CHUNK];
+    loop {
+        let n = reader.read(&mut chunk).map_err(|e| TransportError::Io(e.to_string()))?;
+        if n == 0 {
+            stream.send_data(bytes::Bytes::new(), true).map_err(h2_error)?;
+            return Ok(());
+        }
+        let mut sent = 0;
+        while sent < n {
+            stream.reserve_capacity(n - sent);
+            // Room already given (at once, by the reservation itself) is used;
+            // `poll_capacity` only tells of room given after it's asked.
+            let room = match stream.capacity() {
+                0 => {
+                    within(deadline, async {
+                        std::future::poll_fn(|cx| stream.poll_capacity(cx))
+                            .await
+                            .ok_or_else(|| TransportError::Io("the stream closed".into()))?
+                            .map_err(h2_error)
+                    })
+                    .await?
+                }
+                room => room,
+            };
+            let take = room.min(n - sent);
+            stream
+                .send_data(bytes::Bytes::copy_from_slice(&chunk[sent..sent + take]), false)
+                .map_err(h2_error)?;
+            sent += take;
+        }
+    }
+}
+
+/// A response's headers as the transport gives them (values read lossily).
+fn answer_headers(headers: &http::HeaderMap) -> Vec<Header> {
+    headers
+        .iter()
+        .map(|(name, value)| Header {
+            name: name.as_str().to_owned(),
+            value: String::from_utf8_lossy(value.as_bytes()).into_owned(),
+        })
+        .collect()
+}
+
 /// `exchange` sent over HTTP/2 when its options ask for it; `None`: as HTTP/1.1 (not asked,
 /// not taken by the server, plain `http://` without prior knowledge, a proxy in the way).
 pub(crate) fn exchange(
@@ -67,46 +162,10 @@ pub(crate) fn exchange(
     let deadline = options.timeout.map(|t| tokio::time::Instant::from_std(started + t));
     let body = exchange.body.filter(|parts| !parts.is_empty());
     let answer = runtime.block_on(async {
-        let connect = async {
-            let stream = tokio::net::TcpStream::connect((host.as_str(), port));
-            let stream = match options.connect_timeout {
-                Some(t) => {
-                    tokio::time::timeout(t, stream).await.map_err(|_| TransportError::Timeout)?
-                }
-                None => stream.await,
-            };
-            stream.map_err(|e| TransportError::Connect(e.to_string()))
-        };
-        let tcp = within(deadline, connect).await?;
+        let tcp = within(deadline, connect_tcp((&host, port), options.connect_timeout)).await?;
         let _ = tcp.set_nodelay(true);
-        let (send, connection) = match tls {
-            Some(config) => {
-                let name = rustls::pki_types::ServerName::try_from(host.clone())
-                    .map_err(|e| TransportError::Url(e.to_string()))?;
-                let connector = tokio_rustls::TlsConnector::from(config);
-                let stream = within(deadline, async {
-                    connector
-                        .connect(name, tcp)
-                        .await
-                        .map_err(|e| TransportError::Tls(e.to_string()))
-                })
-                .await?;
-                // Offered, not taken: HTTP/1.1, by the other transport.
-                if stream.get_ref().1.alpn_protocol() != Some(b"h2") {
-                    if prior {
-                        return Err(TransportError::Connect(
-                            "the server doesn't speak HTTP/2".into(),
-                        ));
-                    }
-                    return Ok(None);
-                }
-                let (send, connection) = h2::client::handshake(stream).await.map_err(h2_error)?;
-                (send, Box::pin(connection) as Running)
-            }
-            None => {
-                let (send, connection) = h2::client::handshake(tcp).await.map_err(h2_error)?;
-                (send, Box::pin(connection) as Running)
-            }
+        let Some((send, connection)) = session(tcp, (tls, &host, prior), deadline).await? else {
+            return Ok(None);
         };
         // The connection runs beside the exchange (while the runtime is driven: by the
         // body's reads too).
@@ -119,56 +178,15 @@ pub(crate) fn exchange(
         let request = request(exchange, (&uri, headers), length)?;
         let (response, mut stream) =
             send.send_request(request, reader.is_none()).map_err(h2_error)?;
-        if let Some((mut reader, _)) = reader {
-            // The stream open first (until the server's settings come it waits, and room
-            // asked for meanwhile is never given): then its body as its window lets it.
-            within(deadline, async { send.ready().await.map(drop).map_err(h2_error) }).await?;
-            let mut chunk = vec![0u8; CHUNK];
-            loop {
-                let n = reader.read(&mut chunk).map_err(|e| TransportError::Io(e.to_string()))?;
-                if n == 0 {
-                    stream.send_data(bytes::Bytes::new(), true).map_err(h2_error)?;
-                    break;
-                }
-                // Sent as the server's window lets it (a large file never held whole).
-                let mut sent = 0;
-                while sent < n {
-                    stream.reserve_capacity(n - sent);
-                    // Room already given (at once, by the reservation itself) is used;
-                    // `poll_capacity` only tells of room given after it's asked.
-                    let room = match stream.capacity() {
-                        0 => {
-                            within(deadline, async {
-                                std::future::poll_fn(|cx| stream.poll_capacity(cx))
-                                    .await
-                                    .ok_or_else(|| TransportError::Io("the stream closed".into()))?
-                                    .map_err(h2_error)
-                            })
-                            .await?
-                        }
-                        room => room,
-                    };
-                    let take = room.min(n - sent);
-                    stream
-                        .send_data(bytes::Bytes::copy_from_slice(&chunk[sent..sent + take]), false)
-                        .map_err(h2_error)?;
-                    sent += take;
-                }
-            }
+        if let Some((reader, _)) = reader {
+            send_body((send, &mut stream), reader, deadline).await?;
         }
         let response = within(deadline, async { response.await.map_err(h2_error) }).await?;
         Ok(Some(response))
     })?;
     let Some(response) = answer else { return Ok(None) };
     let (parts, body) = response.into_parts();
-    let headers = parts
-        .headers
-        .iter()
-        .map(|(name, value)| Header {
-            name: name.as_str().to_owned(),
-            value: String::from_utf8_lossy(value.as_bytes()).into_owned(),
-        })
-        .collect();
+    let headers = answer_headers(&parts.headers);
     Ok(Some(Answer {
         status: parts.status.as_u16(),
         reason: parts.status.canonical_reason().unwrap_or_default().to_owned(),

@@ -96,9 +96,60 @@ pub fn derive(profile: impl Into<Arc<Profile>>) -> ProfileReport {
         derived[id.index()].depth = depth as u32;
     }
 
-    // Under a `Gather`: per-loop times are averages over its workers and leader.
-    let mut gather_divisor = vec![None::<f64>; n];
-    for &id in &order {
+    let gather_divisor = gather_divisors(p, &order);
+
+    let measured = p.depth.runs() && p.nodes.iter().any(|x| x.actuals.total_ms.is_some());
+    node_times(p, (&order, &gather_divisor), &mut derived);
+
+    let first_reader = cte_readers(p, &order);
+    let cte_plan_ids: Vec<NodeId> = first_reader.iter().map(|(_, plan)| *plan).collect();
+
+    own_shares(p, (&order, &first_reader, &cte_plan_ids), &mut derived);
+
+    let roots_time: Option<f64> = {
+        let times: Vec<f64> =
+            p.roots.iter().filter_map(|r| derived[r.index()].inclusive_ms).collect();
+        (!times.is_empty()).then(|| times.iter().sum())
+    };
+    let time_ms = p.statement.execution_ms.or(roots_time);
+    let roots_cost: Option<f64> = {
+        let costs: Vec<f64> =
+            p.roots.iter().filter_map(|r| p.node(*r).estimates.total_cost).collect();
+        (!costs.is_empty()).then(|| costs.iter().sum())
+    };
+    let measure = if measured && time_ms.is_some() {
+        Some(Measure::Time)
+    } else if roots_cost.is_some() {
+        Some(Measure::Cost)
+    } else {
+        None
+    };
+
+    shares_of_totals(p, (&order, measure, (time_ms, roots_cost)), &mut derived);
+
+    let hot_path = hot_path(p, measure, &derived);
+
+    let worst_misestimate = derived
+        .iter()
+        .filter_map(|d| d.misestimate)
+        .map(|f| if f < 1.0 { 1.0 / f } else { f })
+        .fold(None, |best: Option<f64>, f| Some(best.map_or(f, |b| b.max(f))));
+    let totals = Totals {
+        time_ms,
+        cost: roots_cost,
+        nodes: n,
+        measure,
+        io: p.statement.io_total,
+        worst_misestimate,
+    };
+    ProfileReport { profile, derived, hot_path, order, totals, findings: Vec::new() }
+}
+
+/// Under a `Gather`: per-loop times are averages over its workers and leader. Each node's
+/// divisor (its nearest `Gather`'s workers and leader), in `order`.
+fn gather_divisors(p: &Profile, order: &[NodeId]) -> Vec<Option<f64>> {
+    let mut gather_divisor = vec![None::<f64>; p.nodes.len()];
+    for &id in order {
         let node = p.node(id);
         let inherited = node.parent.and_then(|parent| {
             let pn = p.node(parent);
@@ -111,9 +162,17 @@ pub fn derive(profile: impl Into<Arc<Profile>>) -> ProfileReport {
         });
         gather_divisor[id.index()] = inherited;
     }
+    gather_divisor
+}
 
-    let measured = p.depth.runs() && p.nodes.iter().any(|x| x.actuals.total_ms.is_some());
-    for &id in &order {
+/// Each node's rows, inclusive time (its loops', a `Gather`'s averaged back) and how far
+/// its estimate was off.
+fn node_times(
+    p: &Profile,
+    (order, gather_divisor): (&[NodeId], &[Option<f64>]),
+    derived: &mut [Derived],
+) {
+    for &id in order {
         let node = p.node(id);
         let d = &mut derived[id.index()];
         d.total_rows = node.total_rows();
@@ -139,11 +198,14 @@ pub fn derive(profile: impl Into<Arc<Profile>>) -> ProfileReport {
             d.misestimate = Some(real.max(1.0) / est.max(1.0));
         }
     }
+}
 
-    // The CTEs materialized once (their plan an InitPlan named `CTE x`), and their first
-    // reader in depth-first order: it pays for them, their parent doesn't twice.
+/// The CTEs materialized once (their plan an InitPlan named `CTE x`), and their first
+/// reader in depth-first order: it pays for them, their parent doesn't twice. Each reader
+/// with its plan.
+fn cte_readers(p: &Profile, order: &[NodeId]) -> Vec<(NodeId, NodeId)> {
     let mut cte_plans: Vec<(String, NodeId)> = Vec::new();
-    for &id in &order {
+    for &id in order {
         let node = p.node(id);
         if matches!(node.role, Some(ChildRole::InitPlan | ChildRole::Cte))
             && let Some(name) = node.subplan_name.as_deref().and_then(|s| s.strip_prefix("CTE "))
@@ -165,9 +227,17 @@ pub fn derive(profile: impl Into<Arc<Profile>>) -> ProfileReport {
             first_reader.push((reader, *plan));
         }
     }
-    let cte_plan_ids: Vec<NodeId> = first_reader.iter().map(|(_, plan)| *plan).collect();
+    first_reader
+}
 
-    for &id in &order {
+/// Each node's own time (its children's taken off, a CTE's paid by its first reader) and
+/// its own cost.
+fn own_shares(
+    p: &Profile,
+    (order, first_reader, cte_plan_ids): (&[NodeId], &[(NodeId, NodeId)], &[NodeId]),
+    derived: &mut [Derived],
+) {
+    for &id in order {
         let node = p.node(id);
         // Time.
         if let Some(inclusive) = derived[id.index()].inclusive_ms {
@@ -178,7 +248,7 @@ pub fn derive(profile: impl Into<Arc<Profile>>) -> ProfileReport {
                 }
                 children += derived[child.index()].inclusive_ms.unwrap_or(0.0);
             }
-            for (reader, plan) in &first_reader {
+            for (reader, plan) in first_reader {
                 if *reader == id {
                     children += derived[plan.index()].inclusive_ms.unwrap_or(0.0);
                 }
@@ -197,27 +267,15 @@ pub fn derive(profile: impl Into<Arc<Profile>>) -> ProfileReport {
             derived[id.index()].self_cost = Some((total - children).max(0.0));
         }
     }
+}
 
-    let roots_time: Option<f64> = {
-        let times: Vec<f64> =
-            p.roots.iter().filter_map(|r| derived[r.index()].inclusive_ms).collect();
-        (!times.is_empty()).then(|| times.iter().sum())
-    };
-    let time_ms = p.statement.execution_ms.or(roots_time);
-    let roots_cost: Option<f64> = {
-        let costs: Vec<f64> =
-            p.roots.iter().filter_map(|r| p.node(*r).estimates.total_cost).collect();
-        (!costs.is_empty()).then(|| costs.iter().sum())
-    };
-    let measure = if measured && time_ms.is_some() {
-        Some(Measure::Time)
-    } else if roots_cost.is_some() {
-        Some(Measure::Cost)
-    } else {
-        None
-    };
-
-    for &id in &order {
+/// Each node's share of its parent, and of the statement's time and cost.
+fn shares_of_totals(
+    p: &Profile,
+    (order, measure, (time_ms, roots_cost)): (&[NodeId], Option<Measure>, Totaled),
+    derived: &mut [Derived],
+) {
+    for &id in order {
         let node = p.node(id);
         let weight_of = |at: NodeId, d: &[Derived]| match measure {
             Some(Measure::Time) => d[at.index()].inclusive_ms,
@@ -225,7 +283,7 @@ pub fn derive(profile: impl Into<Arc<Profile>>) -> ProfileReport {
             None => None,
         };
         let share = node.parent.and_then(|parent| {
-            let (w, pw) = (weight_of(id, &derived)?, weight_of(parent, &derived)?);
+            let (w, pw) = (weight_of(id, derived)?, weight_of(parent, derived)?);
             (pw > 0.0).then(|| (w / pw).min(1.0))
         });
         let d = &mut derived[id.index()];
@@ -241,7 +299,11 @@ pub fn derive(profile: impl Into<Arc<Profile>>) -> ProfileReport {
             d.cost_pct = Some((own / total).min(1.0));
         }
     }
+}
 
+/// The costliest branch: from the heaviest root down its heaviest children.
+fn hot_path(p: &Profile, measure: Option<Measure>, derived: &[Derived]) -> Vec<NodeId> {
+    let n = p.nodes.len();
     // The costliest branch.
     let mut hot_path = Vec::new();
     if let Some(measure) = measure {
@@ -274,22 +336,11 @@ pub fn derive(profile: impl Into<Arc<Profile>>) -> ProfileReport {
             at = heaviest(&p.node(id).children);
         }
     }
-
-    let worst_misestimate = derived
-        .iter()
-        .filter_map(|d| d.misestimate)
-        .map(|f| if f < 1.0 { 1.0 / f } else { f })
-        .fold(None, |best: Option<f64>, f| Some(best.map_or(f, |b| b.max(f))));
-    let totals = Totals {
-        time_ms,
-        cost: roots_cost,
-        nodes: n,
-        measure,
-        io: p.statement.io_total,
-        worst_misestimate,
-    };
-    ProfileReport { profile, derived, hot_path, order, totals, findings: Vec::new() }
+    hot_path
 }
+
+/// The statement's time and its roots' cost, when known.
+type Totaled = (Option<f64>, Option<f64>);
 
 #[cfg(test)]
 #[path = "../../tests/unit/profile/derive.rs"]

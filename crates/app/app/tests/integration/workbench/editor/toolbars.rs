@@ -28,7 +28,7 @@ fn the_bar_sits_above_the_text_never_over_it() {
     // The find strip opens under the bar.
     let path = c.path.clone();
     c.wb.open_file(&path).unwrap();
-    let find = c.wb.tabs[c.wb.active].find_area(c.wb.editor_area, 1.0);
+    let find = c.wb.tabs[c.wb.active].find_area(c.wb.editor_frame.area, 1.0);
     assert_eq!(find.min_y(), bar.max_y());
 }
 
@@ -305,7 +305,7 @@ fn the_history_and_the_consoles_popover_are_the_module_s_views() {
     c.wb.run_command(database_console::HISTORY);
     assert!(c.wb.has_modal_view(), "the history window");
     assert!(c.wb.modal_view_has_input(), "its search has the keys");
-    c.wb.modal_view = None;
+    c.wb.over_editor.modal = None;
     // The popover of the source's consoles (it has one: listed, not made).
     let id = workbench_model::WorkbenchHost::project_id(&c.wb).unwrap();
     let consoles = database_console::consoles::consoles(id).unwrap();
@@ -318,7 +318,7 @@ fn the_history_and_the_consoles_popover_are_the_module_s_views() {
     });
     assert!(c.wb.has_modal_view(), "the consoles' popover");
     assert!(c.wb.modal_view_has_input());
-    c.wb.modal_view = None;
+    c.wb.over_editor.modal = None;
     // Renamed as the popover's pencil does: the same console, the tab following its file.
     let renamed = consoles.rename(spec.id, "daily").unwrap();
     assert_eq!(renamed.id, spec.id);
@@ -359,7 +359,7 @@ fn a_console_completes_from_its_source_s_schema() {
     workbench_model::EditorHost::select_active(&mut c.wb, sql.len()..sql.len());
     assert!(c.wb.update_completion(&mut text));
     let labels = |wb: &Workbench| -> Vec<String> {
-        wb.completion.items().iter().map(|i| i.label.clone()).collect()
+        wb.completion.popup.items().iter().map(|i| i.label.clone()).collect()
     };
     // Read in the background; meanwhile said (or, read quickly, already there).
     kernel::eventually::until(std::time::Duration::from_secs(20), || {
@@ -369,7 +369,7 @@ fn a_console_completes_from_its_source_s_schema() {
         labels(&c.wb) == ["id", "kind", "at"]
     });
     assert_eq!(labels(&c.wb), ["id", "kind", "at"]);
-    assert_eq!(c.wb.completion.items()[0].kind, code_intelligence::CompletionKind::Column);
+    assert_eq!(c.wb.completion.popup.items()[0].kind, code_intelligence::CompletionKind::Column);
     // Accepted: inserted after the dot.
     assert!(c.wb.accept_completion(&mut text));
     assert_eq!(c.wb.tabs[c.wb.active].text().as_ref(), "select * from events e where e.id");
@@ -379,7 +379,7 @@ fn a_console_completes_from_its_source_s_schema() {
     workbench_model::EditorHost::edit_active(&mut c.wb, 0..len, sql);
     workbench_model::EditorHost::select_active(&mut c.wb, sql.len()..sql.len());
     assert!(c.wb.update_completion(&mut text));
-    let first = &c.wb.completion.items()[0];
+    let first = &c.wb.completion.popup.items()[0];
     assert_eq!((first.label.as_str(), first.detail.as_deref()), ("events", Some("main · shop")));
     // A plain `.sql` file of the project: the language's own words.
     c.wb.open_file(&c.dir.join("plain.sql")).unwrap();
@@ -388,7 +388,7 @@ fn a_console_completes_from_its_source_s_schema() {
     workbench_model::EditorHost::edit_active(&mut c.wb, 0..len, sql);
     workbench_model::EditorHost::select_active(&mut c.wb, sql.len()..sql.len());
     c.wb.update_completion(&mut text);
-    assert!(c.wb.completion_assist.is_none(), "no module's list");
+    assert!(c.wb.completion.assist.is_none(), "no module's list");
 }
 
 /// Runs `ddl` from the active console and waits for it (its schema made stale).
@@ -544,9 +544,9 @@ fn a_project_s_sql_file_is_attached_from_its_bar_and_runs() {
     c.wb.select_active(sql.len()..sql.len());
     until(&mut c, |wb| {
         wb.update_completion(&mut text);
-        wb.completion.items().iter().any(|i| i.label == "kind")
+        wb.completion.popup.items().iter().any(|i| i.label == "kind")
     });
-    assert!(c.wb.completion.items().iter().any(|i| i.label == "kind"));
+    assert!(c.wb.completion.popup.items().iter().any(|i| i.label == "kind"));
     // Laid out by its source's dialect (SQLite's `[a  b]` a name).
     let len = c.wb.tabs[c.wb.active].doc.buffer().len();
     c.wb.edit_active(0..len, "select [a  b] from t");
@@ -558,7 +558,7 @@ fn a_project_s_sql_file_is_attached_from_its_bar_and_runs() {
     c.wb.poll_toolbars();
     assert!(!c.wb.tabs[i].toolbar.as_ref().unwrap().bar.follows_editor());
     c.wb.update_completion(&mut text);
-    assert!(c.wb.completion_assist.is_none(), "no module's list");
+    assert!(c.wb.completion.assist.is_none(), "no module's list");
 }
 
 /// A function's parameter help in a console (48c): its signature from the console's source
@@ -575,20 +575,20 @@ fn a_console_s_function_calls_show_their_parameters() {
     assert!(workbench_model::EditorHost::edit_active(&mut c.wb, 0..len, sql));
     workbench_model::EditorHost::select_active(&mut c.wb, sql.len()..sql.len());
     c.wb.type_text(&mut text, "(");
-    let card = c.wb.param_hint.card().cloned().expect("its parameters");
+    let card = c.wb.cards.param_hint.card().cloned().expect("its parameters");
     assert_eq!(card.code, "substr(text, start, length) → text");
     assert_eq!(card.active, Some(0));
     c.wb.type_text(&mut text, "name,");
-    assert_eq!(c.wb.param_hint.card().and_then(|c| c.active), Some(1));
+    assert_eq!(c.wb.cards.param_hint.card().and_then(|c| c.active), Some(1));
     c.wb.type_text(&mut text, " 2)");
-    assert!(c.wb.param_hint.card().is_none(), "out of the call: hidden");
+    assert!(c.wb.cards.param_hint.card().is_none(), "out of the call: hidden");
     // A plain SQL file: the same functions, by the language.
     c.wb.open_file(&c.dir.join("plain.sql")).unwrap();
     let len = c.wb.tabs[c.wb.active].doc.buffer().len();
     assert!(workbench_model::EditorHost::edit_active(&mut c.wb, 0..len, "SELECT coalesce"));
     workbench_model::EditorHost::select_active(&mut c.wb, 15..15);
     c.wb.type_text(&mut text, "(");
-    assert_eq!(c.wb.param_hint.card().map(|c| c.code.as_str()), Some("coalesce(value, …)"));
+    assert_eq!(c.wb.cards.param_hint.card().map(|c| c.code.as_str()), Some("coalesce(value, …)"));
 }
 
 /// A note's page opened gets the notes' bar (its formats, its title on the tab).
@@ -612,12 +612,12 @@ fn a_note_s_page_has_the_notes_bar() {
         .saying(|| "the page's tab".to_owned())
         .surely(|| {
             wb.poll_opening();
-            !wb.tabs.is_empty() && wb.opening.is_empty()
+            !wb.tabs.is_empty() && wb.file_work.opening.is_empty()
         });
     let bar = wb.toolbar_bounds().expect("a note's page has its bar");
     // Its preview's buttons (Editor · Split · Preview) float under the bar, never over it,
     // the preview shown alone.
-    let (area, scale) = (wb.editor_area, wb.scale);
+    let (area, scale) = (wb.editor_frame.area, wb.scale);
     let tab = &mut wb.tabs[wb.active];
     tab.viewer.as_mut().expect("its preview").mode = crate::workbench::ViewMode::Preview;
     tab.sync_bounds(area, scale);
@@ -632,7 +632,7 @@ fn a_note_s_page_has_the_notes_bar() {
         .saying(|| "the browsed page's tab".to_owned())
         .surely(|| {
             wb.poll_opening();
-            wb.tabs.len() == 2 && wb.opening.is_empty()
+            wb.tabs.len() == 2 && wb.file_work.opening.is_empty()
         });
     assert!(wb.toolbar_bounds().is_some(), "a browsed page has its bar");
 }
@@ -660,7 +660,7 @@ fn a_new_note_s_title_takes_the_keys() {
     wb.mouse_down(&mut text, (p, 1), (false, false, false));
     wb.mouse_up(&mut text);
     wb.paint(&mut text, &mut Scene::default());
-    assert!(matches!(wb.focus, Focus::Side(_)), "the keys went to the notes' window");
+    assert!(matches!(wb.focus.owner, Focus::Side(_)), "the keys went to the notes' window");
     wb.type_text(&mut text, "Plan");
     assert_eq!(wb.tabs[wb.active].doc.buffer().to_string(), "text\n", "nothing typed in the file");
 }
@@ -906,11 +906,11 @@ fn a_panel_s_file_dropped_on_the_text_goes_to_its_bar() {
     );
     wb.mouse_drag(&mut text, Point::new(b.min_x() + 400.0, b.min_y() + 8.0));
     // Shown while it moves: where it would go, its caret there.
-    let shown = wb.side_drop.clone().expect("where it would go, shown");
+    let shown = wb.side.drop.clone().expect("where it would go, shown");
     assert_eq!(shown.offset, start);
     assert!(b.contains(shown.caret.center()), "its caret in the text");
     assert!(wb.mouse_up(&mut text));
-    assert!(wb.side_drop.is_none());
+    assert!(wb.side.drop.is_none());
     let (files, at) = kept.lock().unwrap().clone().expect("the bar got them");
     assert_eq!(files, vec![dir.join("a.zip")]);
     assert_eq!(at, start);
@@ -963,7 +963,7 @@ fn a_note_dragged_from_its_panel_over_a_page_shows_where_it_would_go() {
         if wb.drag_pending() {
             wb.mouse_drag(&mut text, Point::new(at.x + 30.0, at.y + 10.0));
             wb.mouse_drag(&mut text, over);
-            shown = wb.side_drop.clone();
+            shown = wb.side.drop.clone();
         }
         wb.mouse_up(&mut text);
         y += 6.0;

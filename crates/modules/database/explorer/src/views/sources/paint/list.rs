@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::views::sources::rows::{RowKey, SourceRows};
+use ui_components::ds::space;
 
 impl SourcesView {
     /// The filter and the toolbar; the rows' area between them.
@@ -30,7 +31,7 @@ impl SourcesView {
         );
         self.list_area = list;
         // The toolbar: add, remove, duplicate, move to the other list.
-        ds::divider_card((pen.layer, ds), (r.min_x(), r.max_x()), toolbar.min_y());
+        ds::Divider::across((r.min_x(), r.max_x()), toolbar.min_y()).card().paint((pen.layer, ds));
         let has = editor.current().is_some();
         let folder = editor.current_folder().is_some();
         let move_label = match editor.scope() {
@@ -70,7 +71,7 @@ impl SourcesView {
             if tool == Tool::Add {
                 self.anchors.insert(Choice::AddDriver, button);
             }
-            x += size + px(4.0);
+            x += size + px(space::XS);
         }
         list
     }

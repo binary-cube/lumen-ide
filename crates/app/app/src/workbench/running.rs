@@ -126,18 +126,18 @@ impl Workbench {
     /// A module's question before restarting its work, once (asked by the app after the
     /// current input).
     pub fn take_running_request(&mut self) -> Option<RunningRequest> {
-        self.running_request.take()
+        self.actions.running.take()
     }
 
     /// The question is open.
     pub fn running_prompt_open(&self) -> bool {
-        self.modal_view.as_ref().is_some_and(|m| m.extension == running::PROMPT_VIEW)
+        self.over_editor.modal.as_ref().is_some_and(|m| m.extension == running::PROMPT_VIEW)
     }
 
     /// The question shows `prompt` now (the work as it goes, while waiting).
     pub fn update_running_prompt(&mut self, prompt: &RunningPrompt) {
         if self.running_prompt_open()
-            && let Some(modal) = &mut self.modal_view
+            && let Some(modal) = &mut self.over_editor.modal
         {
             modal.viewer.set_data(prompt);
         }
@@ -146,7 +146,7 @@ impl Workbench {
     /// The question closed (its work ended while waiting, or answered from elsewhere).
     pub fn close_running_prompt(&mut self) {
         if self.running_prompt_open() {
-            self.modal_view = None;
+            self.over_editor.modal = None;
         }
     }
 }

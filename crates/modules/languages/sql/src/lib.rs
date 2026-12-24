@@ -126,6 +126,8 @@ pub fn comment_item() -> workbench_model::ContextMenuItem {
 
 pub fn descriptor() -> LanguageDescriptor {
     LanguageDescriptor::new("sql", "SQL")
+        // A heredoc named after its database (`<<<PGSQL`, `<<<MYSQL`): one SQL language.
+        .aliases(&["pgsql", "psql", "postgres", "postgresql", "plpgsql", "mysql", "sqlite"])
         // PostgreSQL's names may hold `$` (`a$b`); `$1` is a parameter.
         .word_chars("$")
         // `x.sqlite.sql` is a `.sql` file (its dialect is told by `Dialect::of_path`).

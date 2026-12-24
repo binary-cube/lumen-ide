@@ -5,6 +5,7 @@
 //! readers as a group with its button.
 
 use crate::ds::Pen;
+use crate::ds::type_scale;
 use kernel::geometry::Rect;
 use render_api::{Layer, Quad};
 use text_layout::TextSystem;
@@ -92,12 +93,12 @@ pub fn paint_card(
             ui_kit::draw_icon((layer, icons), (id, at, palette.accent));
         }
         y += px(MOON) + px(MOON_GAP);
-        let title_font = ctx.ui_font(2.0).with_weight(600);
+        let title_font = ctx.ui_font(type_scale::HEADING_LG).with_weight(600);
         let shaped = text.shape_line(&card.title, &title_font);
         let base = ds::optical_baseline(y, px(TITLE_LINE), &title_font);
         ui_kit::draw_text(layer, (&shaped, (center(shaped.width), base), palette.text));
         y += px(TITLE_LINE);
-        let small = ctx.ui_font(0.0);
+        let small = ctx.ui_font(type_scale::BODY);
         let room = bounds.size.width - 2.0 * px(CARD_PAD);
         let said = |(layer, text): (&mut Layer, &mut TextSystem), line: &str, y: f32| {
             let line = ds::ellipsize(text, (line, &small), room);

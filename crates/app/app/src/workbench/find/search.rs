@@ -18,8 +18,8 @@ pub(in crate::workbench) type Found = (DocumentId, u64, u64, Vec<std::ops::Range
 
 /// Where a tab's whole search is sent (the workbench's channel and waker).
 pub(in crate::workbench) struct FindSink {
-    tx: std::sync::mpsc::Sender<Found>,
-    waker: Option<Arc<dyn Fn() + Send + Sync>>,
+    /// The way back to the window (none without a window to wake: done at once).
+    back: Option<kernel::work::ReturnTo<Found>>,
 }
 
 impl FindSink {
@@ -28,24 +28,23 @@ impl FindSink {
     pub(in crate::workbench) fn start(&self, tab: &mut Tab) {
         let Some(search) = tab.find.whole_search(&tab.doc, ON_WORKER) else { return };
         let id = tab.doc.id();
-        let Some(waker) = self.waker.clone() else {
+        let Some(back) = self.back.clone() else {
             let WholeSearch { generation, version, .. } = search;
             tab.find.found(generation, version, search.run());
             return;
         };
-        let tx = self.tx.clone();
         kernel::work::run(FIND_THREAD, move || {
             let matches = search.run();
-            if tx.send((id, search.generation, search.version, matches)).is_ok() {
-                waker();
-            }
+            back.send((id, search.generation, search.version, matches));
         });
     }
 }
 
 impl Workbench {
     pub(in crate::workbench) fn find_sink(&self) -> FindSink {
-        FindSink { tx: self.found.0.clone(), waker: self.waker.as_ref().map(|w| Arc::clone(&w.0)) }
+        FindSink {
+            back: self.from_app.waker.as_ref().map(|w| self.inboxes.found.to(Arc::clone(&w.0))),
+        }
     }
 
     /// The active tab's whole search, when it needs one (before its matches are drawn).
@@ -61,7 +60,7 @@ impl Workbench {
     /// The whole searches answered: their tabs' matches, the match after the cursor selected
     /// (and shown) where the bar asked for it meanwhile. `true`: a redraw.
     pub fn poll_find(&mut self, text: &mut TextSystem) -> bool {
-        let done: Vec<Found> = self.found.1.try_iter().collect();
+        let done: Vec<Found> = self.inboxes.found.drain();
         let mut changed = false;
         for (id, generation, version, matches) in done {
             let palette = &self.palette;

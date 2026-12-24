@@ -224,11 +224,7 @@ impl ResourceSource for AppResources {
 impl Workbench {
     /// The app's parts, as they are now (for the Task Manager).
     pub(super) fn app_parts(&self) -> Vec<ResourceUse> {
-        let part = |key: &str, threads: Vec<&'static str>| {
-            let mut part = ResourceUse::new(i18n::t(key), "app");
-            part.threads = threads;
-            part
-        };
+        let part = app_part;
         let mut parts = Vec::new();
         // The interface: the window's thread (unnamed or `main`) and its helpers.
         parts.push(part(
@@ -248,28 +244,14 @@ impl Workbench {
                 crate::config::RELOAD_THREAD,
             ],
         ));
-        // Open files: their text and undo history.
-        let (mut files, mut text, mut undo) = (0, 0, 0);
-        for tab in all_tabs(&self.tabs, &self.editors.groups).filter(|t| t.holds_text()) {
-            let (t, u) = tab.doc.memory();
-            files += 1;
-            text += t;
-            undo += u;
-        }
-        let mut open = part("tasks.files", Vec::new());
-        open.memory = Some((text + undo) as u64);
-        // Its saves: the project's.
-        if self.project.is_some() {
-            open.project = Some(self.data.id);
-            self.data.disk.report(&mut open);
-        }
-        open.detail =
-            i18n::tr!("tasks.files_detail", count = files, undo = i18n::bytes(undo as u64));
-        parts.push(open);
+        parts.push(self.files_part());
         // Rendering: what the GPU holds (glyphs, images, the window's surfaces).
         let mut render = part("tasks.render", Vec::new());
-        render.gpu =
-            self.resources.as_ref().and_then(|(_, gpu)| gpu.map(render_api::GpuMemory::total));
+        render.gpu = self
+            .resources
+            .sample
+            .as_ref()
+            .and_then(|(_, gpu)| gpu.map(render_api::GpuMemory::total));
         render.detail = i18n::t("tasks.render_detail");
         parts.push(render);
         let mut index = part(
@@ -288,25 +270,61 @@ impl Workbench {
         // (Git's reads for the editor's decorations are the git module's part.)
         // Every module's `host.spawn` (pastes, deletions, git's sync): shared, the app's.
         parts.push(part("tasks.file_ops", vec!["module-job"]));
-        // The project's frameworks: their models made in the background, their answers on
-        // the UI thread over budget counted.
-        let frameworks = self.data.frameworks.active();
-        if !frameworks.is_empty() {
-            let mut row =
-                part("tasks.frameworks", vec![editor_services::frameworks::FRAMEWORKS_THREAD]);
-            row.project = self.project.as_ref().map(|_| self.data.id);
-            row.detail = frameworks
-                .iter()
-                .map(|f| {
-                    let named = self.support.frameworks.iter().find(|n| n.id() == f.id);
-                    let name = named.map_or(f.id, |n| n.name());
-                    i18n::tr!("tasks.frameworks_slow", name = name, count = f.slow())
-                })
-                .collect::<Vec<_>>()
-                .join(" · ");
-            parts.push(row);
+        parts.extend(self.frameworks_part());
+        let views = self.views_memory();
+        // The modules: whether they run and whether their data is in memory; the threads
+        // they name (their CPU), what their data and their views hold.
+        for module in &self.support.modules {
+            parts.push(self.module_part(module, &views));
         }
-        // The views open (tabs, the bottom's windows): what each module's hold.
+        parts
+    }
+
+    /// The open files: their text and undo history; their saves, the project's.
+    fn files_part(&self) -> ResourceUse {
+        let (mut files, mut text, mut undo) = (0, 0, 0);
+        for tab in all_tabs(&self.tabs, &self.editors.groups).filter(|t| t.holds_text()) {
+            let (t, u) = tab.doc.memory();
+            files += 1;
+            text += t;
+            undo += u;
+        }
+        let mut open = app_part("tasks.files", Vec::new());
+        open.memory = Some((text + undo) as u64);
+        // Its saves: the project's.
+        if self.project.is_some() {
+            open.project = Some(self.data.id);
+            self.data.disk.report(&mut open);
+        }
+        open.detail =
+            i18n::tr!("tasks.files_detail", count = files, undo = i18n::bytes(undo as u64));
+        open
+    }
+
+    /// The project's frameworks: their models made in the background, their answers on the
+    /// UI thread over budget counted. `None`: none active.
+    fn frameworks_part(&self) -> Option<ResourceUse> {
+        let frameworks = self.data.frameworks.active();
+        if frameworks.is_empty() {
+            return None;
+        }
+        let mut row =
+            app_part("tasks.frameworks", vec![editor_services::frameworks::FRAMEWORKS_THREAD]);
+        row.project = self.project.as_ref().map(|_| self.data.id);
+        row.detail = frameworks
+            .iter()
+            .map(|f| {
+                let named = self.support.frameworks.iter().find(|n| n.id() == f.id);
+                let name = named.map_or(f.id, |n| n.name());
+                i18n::tr!("tasks.frameworks_slow", name = name, count = f.slow())
+            })
+            .collect::<Vec<_>>()
+            .join(" · ");
+        Some(row)
+    }
+
+    /// What each module's views hold (the tabs', the bottom's windows'), by module.
+    fn views_memory(&self) -> std::collections::HashMap<&str, ui_workbench::ViewMemory> {
         let mut views: std::collections::HashMap<&str, ui_workbench::ViewMemory> =
             std::collections::HashMap::new();
         let tab_views = all_tabs(&self.tabs, &self.editors.groups)
@@ -322,76 +340,83 @@ impl Workbench {
             total.ram += memory.ram;
             total.gpu += memory.gpu;
         }
-        // The modules: whether they run and whether their data is in memory; the threads
-        // they name (their CPU), what their data and their views hold.
-        for module in &self.support.modules {
-            let id = module.id.as_str();
-            let state = match &module.state {
-                extensions::ModuleState::Active if self.support.manager.loaded(id) => {
-                    i18n::t("tasks.module_loaded")
-                }
-                extensions::ModuleState::Active => i18n::t("tasks.module_idle"),
-                extensions::ModuleState::Disabled => i18n::t("tasks.module_off"),
-                extensions::ModuleState::Failed(_) => i18n::t("tasks.module_failed"),
-            };
-            let mut row =
-                ResourceUse::new(super::code::frameworks::localized(id, "_name", module.name), id);
-            row.detail = state;
-            // Its data in memory: released from here (read again when needed; not asked).
-            if matches!(module.state, extensions::ModuleState::Active)
-                && self.support.manager.loaded(id)
-            {
-                row.actions.push(workbench_model::PartAction::new(
-                    RELEASE,
-                    workbench_model::ActionKind::Release,
-                    ActionTarget::Part,
-                ));
+        views
+    }
+
+    /// A module's row: whether it runs and whether its data is in memory (released from
+    /// here: read again when needed), the threads it names (their CPU), what its data and its
+    /// views hold (the theme's decorations this window draws, if they're its), its disk and
+    /// network.
+    fn module_part(
+        &self,
+        module: &extensions::ModuleReport,
+        views: &std::collections::HashMap<&str, ui_workbench::ViewMemory>,
+    ) -> ResourceUse {
+        let id = module.id.as_str();
+        let state = match &module.state {
+            extensions::ModuleState::Active if self.support.manager.loaded(id) => {
+                i18n::t("tasks.module_loaded")
             }
-            row.group = workbench_model::resources::MODULES;
-            row.threads = self
-                .support
-                .module_threads
-                .iter()
-                .filter(|(m, _)| m == id)
-                .flat_map(|(_, threads)| threads.iter().copied())
-                .collect();
-            let mut view = views.get(id).copied().unwrap_or_default();
-            // The theme's decorations this window draws, if they're this module's.
-            if self.support.decorations_modules.first().is_some_and(|m| m == id) {
-                let (ram, gpu) = self.decorations_memory();
-                view.ram += ram as u64;
-                view.gpu += gpu;
-            }
-            let data = self.support.manager.memory(id);
-            if data.is_some() || view.ram > 0 {
-                row.memory = Some(data.unwrap_or(0) + view.ram);
-            }
-            row.gpu = (view.gpu > 0).then_some(view.gpu);
-            for (_, counters) in self.support.module_counters.iter().filter(|(m, _)| m == id) {
-                if let Some(disk) = counters.disk {
-                    disk.report(&mut row);
-                }
-                if let Some(traffic) = counters.traffic {
-                    traffic.report(&mut row);
-                }
-            }
-            parts.push(row);
+            extensions::ModuleState::Active => i18n::t("tasks.module_idle"),
+            extensions::ModuleState::Disabled => i18n::t("tasks.module_off"),
+            extensions::ModuleState::Failed(_) => i18n::t("tasks.module_failed"),
+        };
+        let mut row =
+            ResourceUse::new(super::code::frameworks::localized(id, "_name", module.name), id);
+        row.detail = state;
+        // Its data in memory: released from here (read again when needed; not asked).
+        if matches!(module.state, extensions::ModuleState::Active)
+            && self.support.manager.loaded(id)
+        {
+            row.actions.push(workbench_model::PartAction::new(
+                RELEASE,
+                workbench_model::ActionKind::Release,
+                ActionTarget::Part,
+            ));
         }
-        parts
+        row.group = workbench_model::resources::MODULES;
+        row.threads = self
+            .support
+            .module_threads
+            .iter()
+            .filter(|(m, _)| m == id)
+            .flat_map(|(_, threads)| threads.iter().copied())
+            .collect();
+        let mut view = views.get(id).copied().unwrap_or_default();
+        // The theme's decorations this window draws, if they're this module's.
+        if self.support.decorations_modules.first().is_some_and(|m| m == id) {
+            let (ram, gpu) = self.decorations_memory();
+            view.ram += ram as u64;
+            view.gpu += gpu;
+        }
+        let data = self.support.manager.memory(id);
+        if data.is_some() || view.ram > 0 {
+            row.memory = Some(data.unwrap_or(0) + view.ram);
+        }
+        row.gpu = (view.gpu > 0).then_some(view.gpu);
+        for (_, counters) in self.support.module_counters.iter().filter(|(m, _)| m == id) {
+            if let Some(disk) = counters.disk {
+                disk.report(&mut row);
+            }
+            if let Some(traffic) = counters.traffic {
+                traffic.report(&mut row);
+            }
+        }
+        row
     }
 
     /// The index's memory: measured again every few seconds (walking it isn't free), never
     /// waiting for the indexer (the last figure meanwhile).
     fn index_memory(&self) -> Option<u64> {
         const EVERY: std::time::Duration = std::time::Duration::from_secs(5);
-        let last = self.index_memory.get();
+        let last = self.memos.index_memory.get();
         if last.is_some_and(|(at, _)| at.elapsed() < EVERY) {
             return last.map(|(_, bytes)| bytes);
         }
         match self.data.symbols.try_read() {
             Ok(symbols) => {
                 let bytes = symbols.memory();
-                self.index_memory.set(Some((std::time::Instant::now(), bytes)));
+                self.memos.index_memory.set(Some((std::time::Instant::now(), bytes)));
                 Some(bytes)
             }
             Err(_) => last.map(|(_, bytes)| bytes),
@@ -401,14 +426,15 @@ impl Workbench {
     /// While the Task Manager is open: its picture refreshed, at most once a second (its
     /// collector wakes the app as often).
     pub(crate) fn refresh_task_data_if_watched(&mut self) {
-        if !self.task_data.watched() {
+        if !self.task.data.watched() {
             return;
         }
         let due = self
-            .task_refreshed
+            .task
+            .refreshed
             .is_none_or(|at| at.elapsed() >= std::time::Duration::from_millis(900));
         if due {
-            self.task_refreshed = Some(std::time::Instant::now());
+            self.task.refreshed = Some(std::time::Instant::now());
             self.refresh_task_data();
         }
     }
@@ -416,10 +442,13 @@ impl Workbench {
     /// The Task Manager's picture, refreshed (only while it's open).
     pub(super) fn refresh_task_data(&self) {
         // The process's memory and GPU from the status bar's sample (none yet: unknown).
-        let (memory, gpu) =
-            self.resources.as_ref().map_or((0, None), |(sample, gpu)| (sample.ram_bytes, *gpu));
+        let (memory, gpu) = self
+            .resources
+            .sample
+            .as_ref()
+            .map_or((0, None), |(sample, gpu)| (sample.ram_bytes, *gpu));
         let (gpu, gpu_shared) = (gpu.map(render_api::GpuMemory::total), gpu.map(|g| g.shared));
-        let parts = if self.task_data.watched() { self.app_parts() } else { Vec::new() };
+        let parts = if self.task.data.watched() { self.app_parts() } else { Vec::new() };
         // This window's project (by its identity; its name and root only shown).
         let projects = self
             .project
@@ -434,14 +463,14 @@ impl Workbench {
             })
             .into_iter()
             .collect();
-        self.task_data.set(ResourceSnapshot {
+        self.task.data.set(ResourceSnapshot {
             memory,
             gpu,
             gpu_shared,
             heap: kernel::memory::live_heap().map(|bytes| bytes as u64),
             parts,
             projects,
-            renderer: self.renderer.clone(),
+            renderer: self.window_state.renderer.clone(),
             scale_percent: Some((self.scale * 100.0).round() as u32),
             ..ResourceSnapshot::default()
         });
@@ -451,3 +480,10 @@ impl Workbench {
 #[cfg(test)]
 #[path = "../../tests/unit/workbench/task_data.rs"]
 mod tests;
+
+/// One of the app's own parts in the Task Manager: its name (`key`), the threads it holds.
+fn app_part(key: &str, threads: Vec<&'static str>) -> ResourceUse {
+    let mut part = ResourceUse::new(i18n::t(key), "app");
+    part.threads = threads;
+    part
+}

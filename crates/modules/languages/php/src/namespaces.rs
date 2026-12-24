@@ -127,17 +127,9 @@ fn lex(text: &str) -> (Vec<Token>, Vec<Range<usize>>) {
     while i < bytes.len() {
         if !code {
             // HTML until `<?php` / `<?=` / `<?`.
-            let Some(at) = find_ci(bytes, i, b"<?") else { break };
-            let len = if bytes[at..].len() >= 5 && bytes[at..at + 5].eq_ignore_ascii_case(b"<?php")
-            {
-                5
-            } else if bytes.get(at + 2) == Some(&b'=') {
-                3
-            } else {
-                2
-            };
-            tokens.push(Token { kind: Kind::Tag, range: at..at + len });
-            i = at + len;
+            let Some(tag) = open_tag(bytes, i) else { break };
+            i = tag.end;
+            tokens.push(Token { kind: Kind::Tag, range: tag });
             code = true;
             continue;
         }
@@ -156,13 +148,7 @@ fn lex(text: &str) -> (Vec<Token>, Vec<Range<usize>>) {
             }
             b'#' => i = line_comment_end(bytes, i),
             b'/' if next == b'/' => i = line_comment_end(bytes, i),
-            b'/' if next == b'*' => {
-                let end = find_ci(bytes, i + 2, b"*/").map_or(bytes.len(), |e| e + 2);
-                if bytes.get(i + 2) == Some(&b'*') {
-                    doc_names(text, i..end, &mut tokens);
-                }
-                i = end;
-            }
+            b'/' if next == b'*' => i = block_comment(text, i, &mut tokens),
             b'\'' | b'"' | b'`' => {
                 let end = string_end(bytes, i + 1, b);
                 if b != b'`' {
@@ -192,11 +178,7 @@ fn lex(text: &str) -> (Vec<Token>, Vec<Range<usize>>) {
                 tokens.push(Token { kind: Kind::Name, range: i..end });
                 i = end;
             }
-            _ if b.is_ascii_digit() => {
-                while i < bytes.len() && (is_name_char(bytes[i]) || bytes[i] == b'.') {
-                    i += 1;
-                }
-            }
+            _ if b.is_ascii_digit() => i = number_end(bytes, i),
             b'-' if next == b'>' => {
                 tokens.push(Token { kind: Kind::Arrow, range: i..i + 2 });
                 i += 2;
@@ -216,6 +198,38 @@ fn lex(text: &str) -> (Vec<Token>, Vec<Range<usize>>) {
         }
     }
     (tokens, strings)
+}
+
+/// The next opening tag from `from` (`<?php`, `<?=` or `<?`): where it is.
+fn open_tag(bytes: &[u8], from: usize) -> Option<Range<usize>> {
+    let at = find_ci(bytes, from, b"<?")?;
+    let len = if bytes[at..].len() >= 5 && bytes[at..at + 5].eq_ignore_ascii_case(b"<?php") {
+        5
+    } else if bytes.get(at + 2) == Some(&b'=') {
+        3
+    } else {
+        2
+    };
+    Some(at..at + len)
+}
+
+/// The end of a `/* … */` comment starting at `i`; a doc comment's names (its types) kept
+/// as tokens.
+fn block_comment(text: &str, i: usize, tokens: &mut Vec<Token>) -> usize {
+    let bytes = text.as_bytes();
+    let end = find_ci(bytes, i + 2, b"*/").map_or(bytes.len(), |e| e + 2);
+    if bytes.get(i + 2) == Some(&b'*') {
+        doc_names(text, i..end, tokens);
+    }
+    end
+}
+
+/// The end of a number starting at `i` (its digits, letters, dots).
+fn number_end(bytes: &[u8], mut i: usize) -> usize {
+    while i < bytes.len() && (is_name_char(bytes[i]) || bytes[i] == b'.') {
+        i += 1;
+    }
+    i
 }
 
 /// The end of a `//` / `#` comment: the line's end, or a `?>` before it.

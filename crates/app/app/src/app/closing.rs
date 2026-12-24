@@ -150,35 +150,7 @@ impl EditorApp {
     pub(super) fn on_dialog(&mut self, answer: &'static str) {
         tracing::debug!(answer, asking = ?self.pending.asking, "dialog answer");
         match self.pending.asking.take() {
-            Some(Ask::Save(id)) => {
-                let index = self.workbench.tab_index(id);
-                match (answer, index) {
-                    ("save", Some(i)) => {
-                        if !self.save(i, false) {
-                            self.pending.closing = None;
-                            self.forget_restart();
-                            return;
-                        }
-                        self.workbench.close_tab(i);
-                    }
-                    ("discard", Some(i)) => self.workbench.close_tab(i),
-                    _ => {
-                        // Cancelled: the whole closing stops (the window / the quit / the
-                        // project remain), its session followed again; an update waiting on it,
-                        // not now.
-                        self.pending.closing = None;
-                        self.forget_restart();
-                        self.workbench.thaw_session();
-                        self.relayout();
-                        return;
-                    }
-                }
-                if let Some(closing) = &mut self.pending.closing {
-                    closing.resolved();
-                }
-                self.continue_closing();
-                self.relayout();
-            }
+            Some(Ask::Save(id)) => self.on_save_answer(id, answer),
             Some(Ask::Rename(id)) => {
                 let value = self.workbench.take_dialog_value();
                 // A class's file: the class is renamed with it (a module's refactoring, with
@@ -222,24 +194,7 @@ impl EditorApp {
                 }
                 _ => {}
             },
-            Some(Ask::OpenTarget(path)) => match answer {
-                "new" => self.open_window(Some(&path)),
-                "this" => {
-                    // Another project here: this one closes (its work still running asked
-                    // about first).
-                    if let Some(id) = self.workbench.project_identity().map(|(id, _)| id)
-                        && self.ask_running(
-                            workbench_model::CloseScope::project(id),
-                            workbench_model::running::Closing::Project,
-                            Final::OpenProject(path.clone()),
-                        )
-                    {
-                        return;
-                    }
-                    self.close_all_tabs(Final::OpenProject(path));
-                }
-                _ => {}
-            },
+            Some(Ask::OpenTarget(path)) => self.on_open_target(path, answer),
             Some(Ask::Running) => {
                 let answer = match answer {
                     "stop" => workbench_model::CloseAnswer::StopAndClose,
@@ -250,6 +205,62 @@ impl EditorApp {
             }
             Some(Ask::LeftBehind) => self.on_left_behind(answer),
             None => {}
+        }
+    }
+
+    /// The answer about a file not saved (a tab closing): saved (a failed save stops the
+    /// closing), discarded, or the whole closing cancelled (the window / the quit / the project
+    /// remain, its session followed again; an update waiting on it, not now).
+    fn on_save_answer(&mut self, id: kernel::DocumentId, answer: &str) {
+        let index = self.workbench.tab_index(id);
+        match (answer, index) {
+            ("save", Some(i)) => {
+                if !self.save(i, false) {
+                    self.pending.closing = None;
+                    self.forget_restart();
+                    return;
+                }
+                self.workbench.close_tab(i);
+            }
+            ("discard", Some(i)) => self.workbench.close_tab(i),
+            _ => {
+                // Cancelled: the whole closing stops (the window / the quit / the
+                // project remain), its session followed again; an update waiting on it,
+                // not now.
+                self.pending.closing = None;
+                self.forget_restart();
+                self.workbench.thaw_session();
+                self.relayout();
+                return;
+            }
+        }
+        if let Some(closing) = &mut self.pending.closing {
+            closing.resolved();
+        }
+        self.continue_closing();
+        self.relayout();
+    }
+
+    /// Where a project is opened: a new window, or this one (its project closes, its work
+    /// still running asked about first).
+    fn on_open_target(&mut self, path: PathBuf, answer: &str) {
+        match answer {
+            "new" => self.open_window(Some(&path)),
+            "this" => {
+                // Another project here: this one closes (its work still running asked
+                // about first).
+                if let Some(id) = self.workbench.project_identity().map(|(id, _)| id)
+                    && self.ask_running(
+                        workbench_model::CloseScope::project(id),
+                        workbench_model::running::Closing::Project,
+                        Final::OpenProject(path.clone()),
+                    )
+                {
+                    return;
+                }
+                self.close_all_tabs(Final::OpenProject(path));
+            }
+            _ => {}
         }
     }
 

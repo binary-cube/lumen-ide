@@ -36,8 +36,6 @@ impl SvgLook {
 
 /// `g` (laid out from `p`) as an SVG document as big as its area.
 pub fn svg(p: &Prepared, g: &Geometry, look: &SvgLook) -> String {
-    let o = g.area.origin;
-    let at = |q: Point| (q.x - o.x, q.y - o.y);
     let (w, h) = (g.area.size.width.max(1.0), g.area.size.height.max(1.0));
     let mut s = String::with_capacity(16 * 1024);
     let _ = write!(
@@ -47,6 +45,17 @@ pub fn svg(p: &Prepared, g: &Geometry, look: &SvgLook) -> String {
         look.font_size
     );
     let _ = write!(s, r#"<rect width="100%" height="100%" fill="{}"/>"#, color(look.background));
+    write_axes(&mut s, g, look);
+    write_lines(&mut s, (p, g), look);
+    write_marks(&mut s, (p, g), look);
+    write_legend(&mut s, g, look);
+    s.push_str("</svg>");
+    s
+}
+
+/// The axes: the value lines and their labels, the zero line, the categories' labels.
+fn write_axes(s: &mut String, g: &Geometry, look: &SvgLook) {
+    let o = g.area.origin;
     for t in &g.y_ticks {
         let y = t.at - o.y;
         let (x0, x1) = (g.plot.min_x() - o.x, g.plot.max_x() - o.x);
@@ -82,6 +91,12 @@ pub fn svg(p: &Prepared, g: &Geometry, look: &SvgLook) -> String {
             escape(&t.label)
         );
     }
+}
+
+/// The lines (an area under each, stacked or not), run by run.
+fn write_lines(s: &mut String, (p, g): (&Prepared, &Geometry), look: &SvgLook) {
+    let o = g.area.origin;
+    let at = |q: Point| (q.x - o.x, q.y - o.y);
     let stacked = p.kind.stacked();
     for line in &g.lines {
         let c = look.series(line.series);
@@ -110,6 +125,12 @@ pub fn svg(p: &Prepared, g: &Geometry, look: &SvgLook) -> String {
             );
         }
     }
+}
+
+/// The marks: bars, points, a pie's slices.
+fn write_marks(s: &mut String, (p, g): (&Prepared, &Geometry), look: &SvgLook) {
+    let o = g.area.origin;
+    let at = |q: Point| (q.x - o.x, q.y - o.y);
     for m in &g.marks {
         let c = if p.kind == ChartKind::Pie { look.series(m.index) } else { look.series(m.series) };
         match m.shape {
@@ -133,46 +154,57 @@ pub fn svg(p: &Prepared, g: &Geometry, look: &SvgLook) -> String {
                 );
             }
             MarkShape::Slice { center, radius, inner, start, end } => {
-                let (cx, cy) = at(center);
-                let point = |r: f32, a: f32| (cx + r * a.sin(), cy - r * a.cos());
-                let large = u8::from(end - start > std::f32::consts::PI);
-                let (fill, edge) = (color(c), color(look.background));
-                let width = look.line_width;
-                let whole = end - start >= std::f32::consts::TAU - 1e-4;
-                match (whole, inner > 0.0) {
-                    (true, false) => {
-                        let _ = write!(
-                            s,
-                            r#"<circle cx="{cx:.1}" cy="{cy:.1}" r="{radius:.1}" fill="{fill}"/>"#
-                        );
-                    }
-                    (true, true) => {
-                        // A whole ring: a circle's line as wide as the ring.
-                        let (r, w) = ((radius + inner) / 2.0, radius - inner);
-                        let _ = write!(
-                            s,
-                            r#"<circle cx="{cx:.1}" cy="{cy:.1}" r="{r:.1}" fill="none" stroke="{fill}" stroke-width="{w:.1}"/>"#
-                        );
-                    }
-                    (false, false) => {
-                        let ((ax, ay), (bx, by)) = (point(radius, start), point(radius, end));
-                        let _ = write!(
-                            s,
-                            r#"<path d="M{cx:.1},{cy:.1} L{ax:.1},{ay:.1} A{radius:.1},{radius:.1} 0 {large} 1 {bx:.1},{by:.1} Z" fill="{fill}" stroke="{edge}" stroke-width="{width:.2}"/>"#
-                        );
-                    }
-                    (false, true) => {
-                        let ((ax, ay), (bx, by)) = (point(radius, start), point(radius, end));
-                        let ((ix, iy), (jx, jy)) = (point(inner, end), point(inner, start));
-                        let _ = write!(
-                            s,
-                            r#"<path d="M{ax:.1},{ay:.1} A{radius:.1},{radius:.1} 0 {large} 1 {bx:.1},{by:.1} L{ix:.1},{iy:.1} A{inner:.1},{inner:.1} 0 {large} 0 {jx:.1},{jy:.1} Z" fill="{fill}" stroke="{edge}" stroke-width="{width:.2}"/>"#
-                        );
-                    }
-                }
+                write_slice(s, (at(center), radius, inner, (start, end)), (color(c), look));
             }
         }
     }
+}
+
+/// A slice of a pie at `(cx, cy)`, from `start` to `end`: whole or not, a ring or not.
+fn write_slice(
+    s: &mut String,
+    ((cx, cy), radius, inner, (start, end)): ((f32, f32), f32, f32, (f32, f32)),
+    (fill, look): (String, &SvgLook),
+) {
+    let point = |r: f32, a: f32| (cx + r * a.sin(), cy - r * a.cos());
+    let large = u8::from(end - start > std::f32::consts::PI);
+    let edge = color(look.background);
+    let width = look.line_width;
+    let whole = end - start >= std::f32::consts::TAU - 1e-4;
+    match (whole, inner > 0.0) {
+        (true, false) => {
+            let _ =
+                write!(s, r#"<circle cx="{cx:.1}" cy="{cy:.1}" r="{radius:.1}" fill="{fill}"/>"#);
+        }
+        (true, true) => {
+            // A whole ring: a circle's line as wide as the ring.
+            let (r, w) = ((radius + inner) / 2.0, radius - inner);
+            let _ = write!(
+                s,
+                r#"<circle cx="{cx:.1}" cy="{cy:.1}" r="{r:.1}" fill="none" stroke="{fill}" stroke-width="{w:.1}"/>"#
+            );
+        }
+        (false, false) => {
+            let ((ax, ay), (bx, by)) = (point(radius, start), point(radius, end));
+            let _ = write!(
+                s,
+                r#"<path d="M{cx:.1},{cy:.1} L{ax:.1},{ay:.1} A{radius:.1},{radius:.1} 0 {large} 1 {bx:.1},{by:.1} Z" fill="{fill}" stroke="{edge}" stroke-width="{width:.2}"/>"#
+            );
+        }
+        (false, true) => {
+            let ((ax, ay), (bx, by)) = (point(radius, start), point(radius, end));
+            let ((ix, iy), (jx, jy)) = (point(inner, end), point(inner, start));
+            let _ = write!(
+                s,
+                r#"<path d="M{ax:.1},{ay:.1} A{radius:.1},{radius:.1} 0 {large} 1 {bx:.1},{by:.1} L{ix:.1},{iy:.1} A{inner:.1},{inner:.1} 0 {large} 0 {jx:.1},{jy:.1} Z" fill="{fill}" stroke="{edge}" stroke-width="{width:.2}"/>"#
+            );
+        }
+    }
+}
+
+/// The legend: each series' swatch (empty while hidden) and its name.
+fn write_legend(s: &mut String, g: &Geometry, look: &SvgLook) {
+    let o = g.area.origin;
     for item in &g.legend {
         let c = look.series(item.index);
         let r = item.swatch;
@@ -194,8 +226,6 @@ pub fn svg(p: &Prepared, g: &Geometry, look: &SvgLook) -> String {
             escape(&item.name)
         );
     }
-    s.push_str("</svg>");
-    s
 }
 
 fn list(points: &[(f32, f32)]) -> String {

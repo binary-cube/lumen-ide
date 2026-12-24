@@ -24,14 +24,14 @@ fn a_folder_s_templates_are_read_sorted_with_their_errors() {
     std::fs::write(dir.join("a.extractor"), "---\nname: Mine\n---\n{{#rows}}").unwrap();
     std::fs::write(dir.join("notes.txt"), "{{x}}").unwrap();
     std::fs::create_dir_all(dir.join("sub.extractor")).unwrap();
-    let read = read_dir(&dir, Origin::Project);
+    let read = in_folder(&dir, Origin::Project);
     let ids: Vec<&str> = read.iter().map(|t| t.id()).collect();
     assert_eq!(ids, ["template:project:a.extractor", "template:project:b.extractor"]);
     assert!(read[0].problem().is_some(), "an unclosed section");
     assert_eq!(read[0].name(), "a", "its header is wrong: its file's name");
     assert!(read[1].problem().is_none());
-    assert_eq!(read_dir(&dir.join("none"), Origin::User).len(), 0);
-    assert_eq!(read_dir(&dir, Origin::User)[0].id(), "template:user:a.extractor");
+    assert_eq!(in_folder(&dir.join("none"), Origin::User).len(), 0);
+    assert_eq!(in_folder(&dir, Origin::User)[0].id(), "template:user:a.extractor");
     kernel::scratch::remove_all(&dir);
 }
 
@@ -41,7 +41,7 @@ fn a_huge_or_binary_file_is_an_error_not_a_crash() {
     std::fs::write(dir.join("big.extractor"), "x".repeat(extractors::template::MAX_LEN + 10))
         .unwrap();
     std::fs::write(dir.join("bin.extractor"), [0xff, 0xfe, 0x00]).unwrap();
-    let read = read_dir(&dir, Origin::Project);
+    let read = in_folder(&dir, Origin::Project);
     assert!(read.iter().all(|t| t.problem().is_some()), "{read:?}");
     kernel::scratch::remove_all(&dir);
 }

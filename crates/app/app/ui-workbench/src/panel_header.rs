@@ -3,6 +3,7 @@
 //! bottom windows' header instead ([`PanelHeader::set_bottom`]): lower, its icon in the
 //! accent, a line under it — as the terminal's.
 
+use crate::ds::space;
 use icons::IconId;
 use kernel::{Point, Rect};
 use text_layout::Font;
@@ -140,7 +141,7 @@ impl PanelHeader {
                 x -= px(5.0);
                 let h = px(16.0);
                 let y = (b.min_y() + (b.size.height - h) / 2.0).round();
-                ds::divider_vertical((layer, &ctx), x, (y, y + h));
+                ds::Divider::down(x, (y, y + h)).paint((layer, &ctx));
                 x -= px(5.0);
             }
         }
@@ -157,9 +158,9 @@ impl PanelHeader {
             let r =
                 Rect::new((x, (b.min_y() + (b.size.height - size) / 2.0).round()), (size, size));
             draw_icon((layer, icons), (id, r, color));
-            x += size + px(8.0);
+            x += size + px(space::SM);
         }
-        let room = (buttons_left - px(4.0) - x).max(0.0);
+        let room = (buttons_left - px(space::XS) - x).max(0.0);
         let shown = crate::ds::ellipsize(text, (title, &font), room);
         let shaped = text.shape_line(&shown, &font);
         // Not even its `…`: nothing (never under the buttons).
@@ -171,9 +172,11 @@ impl PanelHeader {
         let icon_w = x - b.min_x();
         let buttons_w = b.max_x() - buttons_left;
         let title_w = text.shape_line(title, &font).width.min(px(TITLE_MIN));
-        self.needs = ((icon_w + title_w + px(4.0) + buttons_w) / self.scale.max(0.1)).ceil();
+        self.needs = ((icon_w + title_w + px(space::XS) + buttons_w) / self.scale.max(0.1)).ceil();
         if self.bottom {
-            ds::divider_card((layer, &ctx), (b.min_x(), b.max_x()), b.max_y() - line);
+            ds::Divider::across((b.min_x(), b.max_x()), b.max_y() - line)
+                .card()
+                .paint((layer, &ctx));
         }
     }
 }

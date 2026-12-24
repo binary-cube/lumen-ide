@@ -3,52 +3,52 @@
 use super::*;
 use ui_components::ds::Pen;
 use ui_components::ds::ScenePen;
+use ui_components::ds::space;
+use ui_components::ds::type_scale;
 
 impl CommitView {
     /// The header at `y`: the title, the branch, the refresh link.
     pub(super) fn paint_header(&mut self, pen: &mut Pen<'_, '_>, page: &Page, y: f32) {
-        let Pen { layer, text, icons, ds } = pen.lend();
+        let (icons, ds) = (pen.icons, pen.ds);
         let p = ds.palette;
         let px = |v: f32| ds.px(v);
         let Page { x0, width, ref small, .. } = *page;
-        let title_font = ds.ui_font(4.0).with_weight(Font::SEMIBOLD);
-        let title = text.shape_line(&t("git.commit_title"), &title_font);
-        draw_text(layer, (&title, (x0, y + title_font.size), p.text));
+        let title_font = ds.ui_font(type_scale::DISPLAY_SM).with_weight(Font::SEMIBOLD);
+        let title = pen.text.shape_line(&t("git.commit_title"), &title_font);
+        draw_text(pen.layer, (&title, (x0, y + title_font.size), p.text));
         if let Some(branch) = &self.branch() {
-            ds::badge(
-                &mut Pen { layer, text, icons, ds },
-                ds::BadgeSpec {
-                    label: branch,
-                    x: x0 + title.width + px(space::MD),
-                    mid: y + px(14.0),
-                    align_right: false,
-                    tone: Tone::Accent,
-                },
+            ds::Badge::new(branch).tone(Tone::Accent).paint(
+                pen,
+                x0 + title.width + px(space::MD),
+                y + px(14.0),
             );
         }
-        let refresh = text.shape_line(&t("git.refresh"), small);
+        let refresh = pen.text.shape_line(&t("git.refresh"), small);
         let rx = x0 + width - refresh.width;
         let size = px(14.0);
         if let Some(id) = icons.id("refresh") {
             let at = Rect::new((rx - px(6.0) - size, y + (px(28.0) - size) / 2.0), (size, size));
-            ui_kit::draw_icon((layer, icons), (id, at, p.accent));
+            ui_kit::draw_icon((pen.layer, icons), (id, at, p.accent));
         }
         let room = refresh.width + px(18.0) + size;
-        let refresh_rect = Rect::new((rx - px(12.0) - size, y), (room, px(28.0)));
-        draw_text(layer, (&refresh, (rx, ds::optical_baseline(y, px(28.0), small)), p.accent));
+        let refresh_rect = Rect::new((rx - px(space::MD) - size, y), (room, px(28.0)));
+        draw_text(pen.layer, (&refresh, (rx, ds::optical_baseline(y, px(28.0), small)), p.accent));
         self.hits.push((refresh_rect, Hit::Refresh));
         // Stash…, before it (while there's something to put aside).
         if !self.files().is_empty() {
-            let stash = text.shape_line(&t("git.stash_link"), small);
+            let stash = pen.text.shape_line(&t("git.stash_link"), small);
             let sx = refresh_rect.min_x() - px(14.0) - stash.width;
             if let Some(id) = icons.id("archive-down") {
                 let at =
                     Rect::new((sx - px(6.0) - size, y + (px(28.0) - size) / 2.0), (size, size));
-                ui_kit::draw_icon((layer, icons), (id, at, p.accent));
+                ui_kit::draw_icon((pen.layer, icons), (id, at, p.accent));
             }
             let room = stash.width + px(18.0) + size;
-            let stash_rect = Rect::new((sx - px(12.0) - size, y), (room, px(28.0)));
-            draw_text(layer, (&stash, (sx, ds::optical_baseline(y, px(28.0), small)), p.accent));
+            let stash_rect = Rect::new((sx - px(space::MD) - size, y), (room, px(28.0)));
+            draw_text(
+                pen.layer,
+                (&stash, (sx, ds::optical_baseline(y, px(28.0), small)), p.accent),
+            );
             self.hits.push((stash_rect, Hit::Stash));
         }
     }
@@ -59,15 +59,16 @@ impl CommitView {
         pen: &mut ScenePen<'_, '_>,
         (card, staged): (Rect, bool),
     ) {
-        let ScenePen { scene, text, icons, ds } = pen.lend();
+        let (icons, ds) = (pen.icons, pen.ds);
         let px = |v: f32| ds.px(v);
         let which = if staged { STAGED } else { UNSTAGED };
         // Its rows as laid out for the lists (made again only when the files are read).
         self.lay_lists();
         let count = self.file_lists.rows[which].len();
-        let layer = scene.push_layer(Some(card));
+        let layer = pen.scene.push_layer(Some(card));
         let name = if staged { t("git.staged_files") } else { t("git.unstaged_files") };
-        let body = paint_card(&mut Pen { layer, text, icons, ds }, card, (&name, px(36.0)));
+        let body =
+            paint_card(&mut Pen { layer, text: pen.text, icons, ds }, card, (&name, px(36.0)));
         // Its keys at its bottom, when there's room for rows above them.
         let foot_h = px(LIST_KEYS_H);
         let foot = (body.size.height >= foot_h * 3.0)
@@ -83,29 +84,26 @@ impl CommitView {
         let head = Rect::new((card.min_x(), card.min_y()), (card.size.width, px(CARD_HEAD)));
         let x = body.min_x() + px(ui_components::tree::ROW_PADDING);
         let on = (staged && count > 0, count > 0);
-        let head = checkbox(&mut Pen { layer, text, icons, ds }, (x, head), on);
-        ds::badge(
-            &mut Pen { layer, text, icons, ds },
-            ds::BadgeSpec {
-                label: &count.to_string(),
-                x: card.max_x() - px(10.0),
-                mid: card.min_y() + px(CARD_HEAD) / 2.0,
-                align_right: true,
-                tone: if count == 0 { Tone::Neutral } else { Tone::Accent },
-            },
-        );
+        let head = checkbox(&mut Pen { layer, text: pen.text, icons, ds }, (x, head), on);
+        ds::Badge::new(&count.to_string())
+            .tone(if count == 0 { Tone::Neutral } else { Tone::Accent })
+            .paint_right(
+                &mut Pen { layer, text: pen.text, icons, ds },
+                card.max_x() - px(10.0),
+                card.min_y() + px(CARD_HEAD) / 2.0,
+            );
         if count > 0 {
             self.hits.push((head, Hit::All(staged)));
         }
         self.panes[which] = body;
         if count == 0 {
             let empty = if staged { t("git.nothing_staged") } else { t("git.nothing_unstaged") };
-            ds::empty_state(&mut Pen { layer, text, icons, ds }, body, (&empty, None));
+            ds::empty_state(&mut Pen { layer, text: pen.text, icons, ds }, body, (&empty, None));
         } else {
-            self.paint_files(&mut ScenePen { scene, text, icons, ds }, (body, staged));
+            self.paint_files(pen, (body, staged));
         }
         if let Some(foot) = foot {
-            self.paint_list_keys(&mut ScenePen { scene, text, icons, ds }, (foot, staged));
+            self.paint_list_keys(pen, (foot, staged));
         }
     }
 
@@ -158,17 +156,15 @@ impl CommitView {
         }
     }
 
-    /// The message and the button at `fy`; the outcome under them.
     /// The message (three lines at least, ten at most, then it scrolls), the Commit button
-    /// beside its top, what happened under it. Returns its height.
+    /// beside its top (in a column, under it), Amend, what happened under them.
     pub(super) fn paint_message(&mut self, pen: &mut ScenePen<'_, '_>, footer: Rect) {
-        let ScenePen { scene, text, icons, ds } = pen.lend();
+        let (icons, ds) = (pen.icons, pen.ds);
         let p = ds.palette;
         let px = |v: f32| ds.px(v);
-        let (x0, fy, small) = (footer.min_x(), footer.min_y(), ds.ui_font(-1.0));
-        let small = &small;
+        let (x0, fy) = (footer.min_x(), footer.min_y());
         let (commit, committing) = (t("git.commit"), t("git.committing"));
-        let button_w = ds::primary_width(text, ds, &[&commit, &committing]);
+        let button_w = ds::primary_width(pen.text, ds, &[&commit, &committing]);
         // In a column (a short screen): the button under the message, beside Amend.
         let column = footer.size.width < px(MESSAGE_COLUMN + 1.0);
         let below = if column { px(ds::BUTTON_H) + px(space::SM) } else { 0.0 };
@@ -186,9 +182,9 @@ impl CommitView {
             subject_limit: Some(72),
             marks: &[],
         };
-        self.message.paint(&mut ScenePen { scene, text, icons, ds }, field, spec);
+        self.message.paint(pen, field, spec);
         self.hits.push((field, Hit::Message));
-        let layer = scene.push_layer(Some(footer));
+        let layer = pen.scene.push_layer(Some(footer));
         let button = if column {
             let y = field.max_y() + px(space::SM);
             Rect::new((field.max_x() - button_w, y), (button_w, px(ds::BUTTON_H)))
@@ -198,21 +194,25 @@ impl CommitView {
         let label = if self.staging.model().committing() { committing } else { commit };
         let hovered = self.hover == Some(Hit::Commit);
         ds::primary_button(
-            &mut Pen { layer, text, icons, ds },
+            &mut Pen { layer, text: pen.text, icons, ds },
             (button, &label),
             (self.can_commit(), hovered),
         );
         self.hits.push((button, Hit::Commit));
         // Its keys under it (in a column, the footer says them).
         if !column {
-            let hint = text.shape_line(&t("git.commit_keys"), &ds.ui_font(-2.0));
+            let hint = pen.text.shape_line(&t("git.commit_keys"), &ds.ui_font(type_scale::SMALL));
             draw_text(
                 layer,
                 (
                     &hint,
                     (
                         button.min_x(),
-                        ds::optical_baseline(button.max_y() + px(4.0), px(18.0), &ds.ui_font(-2.0)),
+                        ds::optical_baseline(
+                            button.max_y() + px(space::XS),
+                            px(18.0),
+                            &ds.ui_font(type_scale::SMALL),
+                        ),
                     ),
                     p.text_muted,
                 ),
@@ -224,21 +224,26 @@ impl CommitView {
             let w = (button.min_x() - x0 - px(space::SM)).max(0.0);
             Rect::new((x0, button.min_y() + (button.size.height - px(28.0)) / 2.0), (w, px(28.0)))
         } else {
-            Rect::new((x0, field.max_y() + px(8.0)), (field.size.width, px(28.0)))
+            Rect::new((x0, field.max_y() + px(space::SM)), (field.size.width, px(28.0)))
         };
+        self.paint_amend(&mut Pen { layer, text: pen.text, icons, ds }, (row, x0));
+    }
+
+    /// Amend last commit in `row` (its message brought in) and a warning when it was pushed;
+    /// what happened under it, from `x0`.
+    fn paint_amend(&mut self, pen: &mut Pen<'_, '_>, (row, x0): (Rect, f32)) {
+        let ds = pen.ds;
+        let (p, px) = (ds.palette, |v: f32| ds.px(v));
+        let small = &ds.ui_font(type_scale::SECONDARY);
         let mid = row.min_y() + row.size.height / 2.0;
         let amend = self.staging.model().amend.get().clone();
         let state = if amend.on { ds::Check::On } else { ds::Check::Off };
-        let check = ds::checkbox(
-            &mut Pen { layer, text, icons, ds },
-            (row.min_x() + px(2.0), mid),
-            (state, true),
-        );
-        let font = ds.ui_font(-0.5);
-        let label = text.shape_line(&t("git.amend"), &font);
-        let lx = check.max_x() + px(8.0);
+        let check = ds::checkbox(&mut pen.lend(), (row.min_x() + px(2.0), mid), (state, true));
+        let font = ds.ui_font(type_scale::FIELD);
+        let label = pen.text.shape_line(&t("git.amend"), &font);
+        let lx = check.max_x() + px(space::SM);
         draw_text(
-            layer,
+            pen.layer,
             (&label, (lx, ds::optical_baseline(row.min_y(), row.size.height, &font)), p.text),
         );
         self.hits.push((
@@ -249,20 +254,20 @@ impl CommitView {
             Hit::Amend,
         ));
         if amend.on && amend.pushed {
-            let warn = text.shape_line(&t("git.amend_pushed"), small);
-            let wx = lx + label.width + px(16.0);
+            let warn = pen.text.shape_line(&t("git.amend_pushed"), small);
+            let wx = lx + label.width + px(space::LG);
             draw_text(
-                layer,
+                pen.layer,
                 (&warn, (wx, ds::optical_baseline(row.min_y(), row.size.height, small)), p.warning),
             );
         }
         if let Some((outcome, error)) = &self.outcome() {
-            let shaped = text.shape_line(outcome, small);
+            let shaped = pen.text.shape_line(outcome, small);
             draw_text(
-                layer,
+                pen.layer,
                 (
                     &shaped,
-                    (x0, ds::optical_baseline(row.max_y() + px(4.0), px(24.0), small)),
+                    (x0, ds::optical_baseline(row.max_y() + px(space::XS), px(24.0), small)),
                     if *error { p.danger } else { p.vcs_added },
                 ),
             );
@@ -274,7 +279,6 @@ impl CommitView {
     /// A list's keys at its card's bottom: moving through it, staging (or unstaging) the
     /// file shown, opening it, going to the message.
     pub(super) fn paint_list_keys(&self, pen: &mut ScenePen<'_, '_>, (foot, staged): (Rect, bool)) {
-        let ScenePen { scene, text, icons, ds } = pen.lend();
         let move_label = if staged { t("git.keys_unstage") } else { t("git.keys_stage") };
         let (choose, open, message) = (t("keys.choose"), t("keys.open"), t("git.keys_message"));
         let hints: &[ui_kit::KeyHint<'_>] = &[
@@ -283,7 +287,7 @@ impl CommitView {
             (&["↵"], &open),
             (&["⇥"], &message),
         ];
-        ds::footer_in_card(&mut ScenePen { scene, text, icons, ds }, (foot, radius::MD), hints);
+        ds::footer_in_card(pen, (foot, radius::MD), hints);
     }
 }
 
@@ -298,12 +302,12 @@ impl CommitView {
         let layer = scene.push_layer(Some(area));
         layer.quad(Quad::filled(area, p.text.with_alpha(0.025)).rounded(px(radius::MD)));
         let field = Rect::new(
-            (area.min_x() + px(8.0), area.min_y() + px(8.0)),
-            ((area.size.width - px(16.0)).max(0.0), px(PLACES_FILTER_H)),
+            (area.min_x() + px(space::SM), area.min_y() + px(space::SM)),
+            ((area.size.width - px(space::LG)).max(0.0), px(PLACES_FILTER_H)),
         );
         self.paint_places_filter(&mut Pen { layer, text, icons, ds }, field);
         // The rows under the field, clipped to what's left.
-        let top = field.max_y() + px(4.0);
+        let top = field.max_y() + px(space::XS);
         let area = Rect::new((area.min_x(), top), (area.size.width, (area.max_y() - top).max(0.0)));
         self.places_area = area;
         let layer = scene.push_layer(Some(area));
@@ -323,7 +327,7 @@ impl CommitView {
         };
         let rows = Rect::new(
             (area.min_x() + px(6.0), area.min_y()),
-            ((area.size.width - px(12.0)).max(0.0), area.size.height),
+            ((area.size.width - px(space::MD)).max(0.0), area.size.height),
         );
         let mut pen = ScenePen { scene, text, icons, ds };
         self.place_tree.paint(&mut pen, (rows, &nodes));
@@ -355,25 +359,27 @@ pub(super) struct Page {
 
 /// A card in `rect` with `title` at `title_x` in its head: its body.
 pub(super) fn paint_card(pen: &mut Pen<'_, '_>, rect: Rect, (title, title_x): (&str, f32)) -> Rect {
-    let Pen { layer, text, ds, .. } = pen.lend();
+    let ds = pen.ds;
     let p = ds.palette;
     let px = |v: f32| ds.px(v);
     let (r, edge) = (px(radius::MD), ds.line());
     // The card: a light tint in its outline; its head a shade deeper (opaque, so its rounded
     // top and square bottom meet without a seam), a line under it.
     let body = p.editor_background.mix(p.text, 0.015);
-    layer.quad(Quad::filled(rect, body).rounded(r).bordered(edge, p.card_border));
+    pen.layer.quad(Quad::filled(rect, body).rounded(r).bordered(edge, p.card_border));
     let head = px(CARD_HEAD);
     let shade = p.editor_background.mix(p.text, 0.04);
     let inner =
         |y: f32, h: f32| Rect::new((rect.min_x() + edge, y), (rect.size.width - 2.0 * edge, h));
-    layer.quad(Quad::filled(inner(rect.min_y() + edge, head - edge), shade).rounded(r - edge));
-    layer.quad(Quad::filled(inner(rect.min_y() + head / 2.0, head / 2.0), shade));
-    ds::divider_card((layer, ds), (rect.min_x(), rect.max_x()), rect.min_y() + head - edge);
-    let font = ds.ui_font(-0.5).with_weight(Font::SEMIBOLD);
-    let shaped = text.shape_line(title, &font);
+    pen.layer.quad(Quad::filled(inner(rect.min_y() + edge, head - edge), shade).rounded(r - edge));
+    pen.layer.quad(Quad::filled(inner(rect.min_y() + head / 2.0, head / 2.0), shade));
+    ds::Divider::across((rect.min_x(), rect.max_x()), rect.min_y() + head - edge)
+        .card()
+        .paint((pen.layer, ds));
+    let font = ds.ui_font(type_scale::FIELD).with_weight(Font::SEMIBOLD);
+    let shaped = pen.text.shape_line(title, &font);
     let baseline = ds::optical_baseline(rect.min_y(), head, &font);
-    draw_text(layer, (&shaped, (rect.min_x() + title_x, baseline), p.text));
+    draw_text(pen.layer, (&shaped, (rect.min_x() + title_x, baseline), p.text));
     Rect::new((rect.min_x(), rect.min_y() + head), (rect.size.width, rect.size.height - head))
 }
 
@@ -384,10 +390,10 @@ pub(super) fn checkbox(
     (x, head): (f32, Rect),
     (on, enabled): (bool, bool),
 ) -> Rect {
-    let Pen { layer, text, icons, ds } = pen.lend();
+    let ds = pen.ds;
     let state = if on { ds::Check::On } else { ds::Check::Off };
     let mid = head.min_y() + head.size.height / 2.0;
-    let boxed = ds::checkbox(&mut Pen { layer, text, icons, ds }, (x, mid), (state, enabled));
+    let boxed = ds::checkbox(pen, (x, mid), (state, enabled));
     let room = ds.px(CHECK_ROOM);
     Rect::new(
         (boxed.min_x() - room, head.min_y()),

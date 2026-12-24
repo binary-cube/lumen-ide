@@ -11,12 +11,21 @@ const FILES: &[&str] = &[
     "/p/notes/n/attachments/build 1.0 (arm).zip",
 ];
 
+/// What the languages' modules say an import without an extension may mean, in order.
+const IMPLIED: &[&str] =
+    &["ts", "tsx", "js", "jsx", "mjs", "cjs", "vue", "svelte", "scss", "css", "php", "json"];
+
 fn exists(path: &Path) -> bool {
     FILES.iter().any(|f| Path::new(f) == path)
 }
 
 fn links(file: &str, line: &str) -> Vec<(String, LinkTarget)> {
-    let base = LinkBase { file: Path::new(file), root: Some(Path::new("/p")), exists: &exists };
+    let base = LinkBase {
+        file: Path::new(file),
+        root: Some(Path::new("/p")),
+        exists: &exists,
+        implied: IMPLIED,
+    };
     line_links(line, 0, &base).into_iter().map(|l| (line[l.range].to_owned(), l.target)).collect()
 }
 
@@ -89,6 +98,7 @@ fn the_link_at_an_offset() {
         file: Path::new("/p/src/main.php"),
         root: Some(Path::new("/p")),
         exists: &exists,
+        implied: IMPLIED,
     };
     let at = text.find("db").unwrap();
     let link = link_at(text, at, &base).unwrap();

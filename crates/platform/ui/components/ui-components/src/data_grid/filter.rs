@@ -136,102 +136,96 @@ fn tokens(text: &str) -> Result<Vec<Token>, ParseError> {
     let mut i = 0;
     while i < chars.len() {
         let c = chars[i];
-        match c {
-            c if c.is_whitespace() => i += 1,
-            '(' => {
-                out.push(Token::Open);
-                i += 1;
-            }
-            ')' => {
-                out.push(Token::Close);
-                i += 1;
-            }
-            ',' => {
-                out.push(Token::Comma);
-                i += 1;
-            }
-            '=' => {
-                out.push(Token::Op(Compare::Eq));
-                i += if chars.get(i + 1) == Some(&'=') { 2 } else { 1 };
-            }
-            '!' if chars.get(i + 1) == Some(&'=') => {
-                out.push(Token::Op(Compare::NotEq));
-                i += 2;
-            }
-            '<' => match chars.get(i + 1) {
-                Some('=') => {
-                    out.push(Token::Op(Compare::LessEq));
-                    i += 2;
-                }
-                Some('>') => {
-                    out.push(Token::Op(Compare::NotEq));
-                    i += 2;
-                }
-                _ => {
-                    out.push(Token::Op(Compare::Less));
-                    i += 1;
-                }
-            },
-            '>' => {
-                if chars.get(i + 1) == Some(&'=') {
-                    out.push(Token::Op(Compare::GreaterEq));
-                    i += 2;
-                } else {
-                    out.push(Token::Op(Compare::Greater));
-                    i += 1;
-                }
-            }
-            '\'' | '"' | '`' | '[' => {
-                let close = if c == '[' { ']' } else { c };
-                let mut value = String::new();
-                i += 1;
-                loop {
-                    match chars.get(i) {
-                        None => return Err(ParseError::Unterminated),
-                        // Doubled: the quote itself.
-                        Some(&q) if q == close && chars.get(i + 1) == Some(&close) && c != '[' => {
-                            value.push(q);
-                            i += 2;
-                        }
-                        Some(&q) if q == close => {
-                            i += 1;
-                            break;
-                        }
-                        Some(&ch) => {
-                            value.push(ch);
-                            i += 1;
-                        }
-                    }
-                }
-                out.push(if c == '\'' { Token::Text(value) } else { Token::Name(value, true) });
-            }
-            c if c.is_ascii_digit()
-                || ((c == '-' || c == '.')
-                    && chars.get(i + 1).is_some_and(|n| n.is_ascii_digit() || *n == '.')) =>
-            {
-                let start = i;
-                i += 1;
-                while let Some(&n) = chars.get(i) {
-                    let exponent_sign = (n == '-' || n == '+') && matches!(chars[i - 1], 'e' | 'E');
-                    if n.is_ascii_digit() || n == '.' || n == 'e' || n == 'E' || exponent_sign {
-                        i += 1;
-                    } else {
-                        break;
-                    }
-                }
-                out.push(Token::Number(chars[start..i].iter().collect()));
-            }
-            c if c.is_alphanumeric() || c == '_' || c == '$' => {
-                let start = i;
-                while chars.get(i).is_some_and(|n| n.is_alphanumeric() || *n == '_' || *n == '$') {
-                    i += 1;
-                }
-                out.push(Token::Name(chars[start..i].iter().collect(), false));
-            }
-            other => return Err(ParseError::Unexpected { found: Some(other.to_string()) }),
+        if c.is_whitespace() {
+            i += 1;
+            continue;
         }
+        let (token, next) = if let Some(found) = symbol(&chars, i) {
+            found
+        } else if matches!(c, '\'' | '"' | '`' | '[') {
+            quoted(&chars, i)?
+        } else if c.is_ascii_digit()
+            || ((c == '-' || c == '.')
+                && chars.get(i + 1).is_some_and(|n| n.is_ascii_digit() || *n == '.'))
+        {
+            let end = number_end(&chars, i);
+            (Token::Number(chars[i..end].iter().collect()), end)
+        } else if c.is_alphanumeric() || c == '_' || c == '$' {
+            let mut end = i;
+            while chars.get(end).is_some_and(|n| n.is_alphanumeric() || *n == '_' || *n == '$') {
+                end += 1;
+            }
+            (Token::Name(chars[i..end].iter().collect(), false), end)
+        } else {
+            return Err(ParseError::Unexpected { found: Some(c.to_string()) });
+        };
+        out.push(token);
+        i = next;
     }
     Ok(out)
+}
+
+/// A bracket, a comma or a comparison at `i` (`=` and `==`, `!=` and `<>`, `<`, `<=`, `>`,
+/// `>=`), and where what follows starts.
+fn symbol(chars: &[char], i: usize) -> Option<(Token, usize)> {
+    let next = chars.get(i + 1).copied();
+    let found = match (chars[i], next) {
+        ('(', _) => (Token::Open, 1),
+        (')', _) => (Token::Close, 1),
+        (',', _) => (Token::Comma, 1),
+        ('=', Some('=')) => (Token::Op(Compare::Eq), 2),
+        ('=', _) => (Token::Op(Compare::Eq), 1),
+        ('!', Some('=')) => (Token::Op(Compare::NotEq), 2),
+        ('<', Some('=')) => (Token::Op(Compare::LessEq), 2),
+        ('<', Some('>')) => (Token::Op(Compare::NotEq), 2),
+        ('<', _) => (Token::Op(Compare::Less), 1),
+        ('>', Some('=')) => (Token::Op(Compare::GreaterEq), 2),
+        ('>', _) => (Token::Op(Compare::Greater), 1),
+        _ => return None,
+    };
+    Some((found.0, i + found.1))
+}
+
+/// A quoted text (`'…'`) or name (`"…"`, `` `…` ``, `[…]`) from `i`: a doubled quote is the
+/// quote itself (not in brackets). Where what follows starts; an error when it never closes.
+fn quoted(chars: &[char], mut i: usize) -> Result<(Token, usize), ParseError> {
+    let c = chars[i];
+    let close = if c == '[' { ']' } else { c };
+    let mut value = String::new();
+    i += 1;
+    loop {
+        match chars.get(i) {
+            None => return Err(ParseError::Unterminated),
+            Some(&q) if q == close && chars.get(i + 1) == Some(&close) && c != '[' => {
+                value.push(q);
+                i += 2;
+            }
+            Some(&q) if q == close => {
+                i += 1;
+                break;
+            }
+            Some(&ch) => {
+                value.push(ch);
+                i += 1;
+            }
+        }
+    }
+    let token = if c == '\'' { Token::Text(value) } else { Token::Name(value, true) };
+    Ok((token, i))
+}
+
+/// Where a number starting at `i` ends (digits, a point, an exponent and its sign).
+fn number_end(chars: &[char], start: usize) -> usize {
+    let mut i = start + 1;
+    while let Some(&n) = chars.get(i) {
+        let exponent_sign = (n == '-' || n == '+') && matches!(chars[i - 1], 'e' | 'E');
+        if n.is_ascii_digit() || n == '.' || n == 'e' || n == 'E' || exponent_sign {
+            i += 1;
+        } else {
+            break;
+        }
+    }
+    i
 }
 
 struct Parser<'a> {

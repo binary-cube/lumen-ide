@@ -7,7 +7,7 @@ use reactive::Store;
 struct Disk;
 
 impl data_tables::files::ChartFiles for Disk {
-    fn save(&self, path: &std::path::Path, _: &str) -> Result<String, String> {
+    fn save(&self, path: &std::path::Path, _: &str) -> Result<String, kernel::Failure> {
         Ok(path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default())
     }
 }

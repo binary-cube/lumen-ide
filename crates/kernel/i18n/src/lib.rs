@@ -84,19 +84,25 @@ struct Registry {
 }
 
 /// A catalog's message: its text (the catalog's own, borrowed, unless it had escapes), parsed
-/// when first asked for.
+/// when first asked for, and said without arguments when first asked so ([`text`]).
 struct Entry {
     text: Cow<'static, str>,
     parsed: OnceLock<Arc<Message>>,
+    plain: OnceLock<Arc<str>>,
 }
 
 impl Entry {
     fn new(text: Cow<'static, str>) -> Self {
-        Self { text, parsed: OnceLock::new() }
+        Self { text, parsed: OnceLock::new(), plain: OnceLock::new() }
     }
 
     fn message(&self) -> Arc<Message> {
         Arc::clone(self.parsed.get_or_init(|| Arc::new(Message::parse(&self.text))))
+    }
+
+    /// The message said without arguments in `locale` (its catalog's), made once.
+    fn plain(&self, locale: Locale) -> Arc<str> {
+        Arc::clone(self.plain.get_or_init(|| self.message().format(locale, &[]).into()))
     }
 }
 
@@ -215,6 +221,19 @@ pub fn has(locale: &str, key: &str) -> bool {
 /// The message `key` in the current language (without arguments).
 pub fn t(key: &str) -> String {
     tf(key, &[])
+}
+
+/// The message `key` in the current language, without arguments, shared: made once per
+/// language and borrowed after (a paint drawing the same label every frame allocates
+/// nothing). [`t`] when a `String` is needed.
+pub fn text(key: &str) -> Arc<str> {
+    let found = REGISTRY.read().ok().and_then(|registry| {
+        [registry.locale.as_str(), FALLBACK].into_iter().find_map(|locale| {
+            let entry = registry.catalogs.get(locale)?.get(key)?;
+            Some(entry.plain(Locale::from_tag(locale)))
+        })
+    });
+    found.unwrap_or_else(|| key.into())
 }
 
 /// The message `key` in every language, one after another (the words a search finds

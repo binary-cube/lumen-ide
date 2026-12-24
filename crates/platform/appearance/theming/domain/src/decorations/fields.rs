@@ -131,12 +131,7 @@ pub fn number_text(v: f32) -> String {
 
 /// A color as a theme writes it (`#rrggbb`, `#rrggbbaa` when translucent).
 pub fn hex(c: Rgba) -> String {
-    let [r, g, b, a] = c.to_rgba8();
-    if a == 255 {
-        format!("#{r:02x}{g:02x}{b:02x}")
-    } else {
-        format!("#{r:02x}{g:02x}{b:02x}{a:02x}")
-    }
+    c.to_hex_translucent()
 }
 
 pub(super) fn amount(value: &FieldValue, max: f32) -> Result<f32, FieldError> {

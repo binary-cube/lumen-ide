@@ -10,6 +10,8 @@ use std::path::{Path, PathBuf};
 use ui_components::Pointing;
 use ui_components::ds::Pen;
 use ui_components::ds::ScenePen;
+use ui_components::ds::space;
+use ui_components::ds::type_scale;
 
 use i18n::{t, tr};
 use kernel::{Point, Rect};
@@ -22,6 +24,9 @@ use ui_components::{PressMods, Viewer, ViewerAction, ViewerCursor, ViewerKey, Vi
 use ui_kit::draw_text;
 
 use crate::source::LogSource;
+
+/// Between the title and the live / paused dot after it (points).
+const STATE_GAP: f32 = 14.0;
 
 mod parts;
 
@@ -187,15 +192,15 @@ impl LogFileView {
         {
             let layer = ctx.scene.push_layer(Some(area));
             layer.quad(Quad::filled(area, p.editor_background));
-            ds::divider((layer, &ds), (area.min_x(), area.max_x()), area.min_y());
-            let font = ds.ui_font(-1.0).with_weight(text_layout::Font::SEMIBOLD);
+            ds::Divider::across((area.min_x(), area.max_x()), area.min_y()).paint((layer, &ds));
+            let font = ds.ui_font(type_scale::SECONDARY).with_weight(text_layout::Font::SEMIBOLD);
             let title = ctx.text.shape_line(&t("log_viewer.details"), &font);
             draw_text(
                 layer,
                 (
                     &title,
                     (
-                        area.min_x() + px(16.0),
+                        area.min_x() + px(space::LG),
                         ds::optical_baseline(head.min_y(), head.size.height, &font),
                     ),
                     p.text_muted,
@@ -219,8 +224,8 @@ impl LogFileView {
             );
         }
         let body = Rect::new(
-            (area.min_x() + px(8.0), head.max_y()),
-            (area.size.width - px(16.0), (area.max_y() - head.max_y()).max(0.0)),
+            (area.min_x() + px(space::SM), head.max_y()),
+            (area.size.width - px(space::LG), (area.max_y() - head.max_y()).max(0.0)),
         );
         read.paint(
             &mut ScenePen { scene: ctx.scene, text: ctx.text, icons: ctx.icons, ds: &ds },
@@ -248,12 +253,59 @@ impl LogFileView {
     }
 
     /// The bar: the file's name and what's shown, then the buttons on the right.
+    /// The bar's left: the file's name, then a dot (live or paused) and how many lines.
+    fn paint_bar_status(
+        &self,
+        pen: &mut Pen<'_, '_>,
+        (bar, mid, right): (Rect, f32, f32),
+        Lines { paused, shown, latest }: Lines,
+    ) {
+        let ds = pen.ds;
+        let px = |v: f32| ds.px(v);
+        let p = ds.palette;
+        // The file, then how many lines (and how many came while paused).
+        let left = bar.min_x() + px(space::LG);
+        let name =
+            self.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let font = ds.ui_font(type_scale::BODY).with_weight(text_layout::Font::SEMIBOLD);
+        let shaped = pen.text.shape_line(&name, &font);
+        draw_text(
+            pen.layer,
+            (&shaped, (left, ds::optical_baseline(bar.min_y(), bar.size.height, &font)), p.text),
+        );
+        let status = if paused && latest > shown {
+            tr!("log_viewer.paused_count", shown = shown, new = latest - shown)
+        } else if paused {
+            tr!("log_viewer.paused_lines", count = shown)
+        } else {
+            tr!("log_viewer.live_lines", count = shown)
+        };
+        let small = ds.ui_font(type_scale::SECONDARY);
+        let x = left + shaped.width + px(STATE_GAP);
+        // A dot: live (green) or paused (the warning color).
+        let dot = px(STATE_DOT);
+        let color = if paused { p.warning } else { ds::Tone::Success.color(p) };
+        ds::dot((pen.layer, ds), (Point::new(x + dot / 2.0, mid), STATE_DOT), color);
+        let room = (right - x - dot - px(space::SM)).max(0.0);
+        ds::draw_ellipsized(
+            (pen.layer, pen.text),
+            (&status, &small, p.text_muted),
+            (
+                (
+                    x + dot + px(space::SM),
+                    ds::optical_baseline(bar.min_y(), bar.size.height, &small),
+                ),
+                room,
+            ),
+        );
+    }
+
     fn paint_bar(&mut self, ctx: &mut ViewerPaint<'_>, bar: Rect) {
         let ds = Ctx::new(ctx.palette, ctx.scale);
         let px = |v: f32| ds.px(v);
-        let p = ctx.palette;
         let layer = ctx.scene.push_layer(Some(bar));
-        ds::divider((layer, &ds), (bar.min_x(), bar.max_x()), bar.max_y() - ds.line());
+        ds::Divider::across((bar.min_x(), bar.max_x()), bar.max_y() - ds.line())
+            .paint((layer, &ds));
         let (paused, shown, latest, older, newer) = match &self.grid {
             Some(grid) => {
                 let source = grid.source();
@@ -265,7 +317,7 @@ impl LogFileView {
         };
         // The buttons, right to left.
         self.buttons.clear();
-        let mut right = bar.max_x() - px(12.0);
+        let mut right = bar.max_x() - px(space::MD);
         let mid = bar.min_y() + bar.size.height / 2.0;
         let h = px(ds::TOOLBAR_BUTTON_H);
         let pause_label = t(if paused { "log_viewer.resume" } else { "log_viewer.pause" });
@@ -292,38 +344,20 @@ impl LogFileView {
                 look,
             );
             self.buttons.push((rect, button));
-            right = rect.min_x() - px(8.0);
+            right = rect.min_x() - px(space::SM);
         }
         // The file, then how many lines (and how many came while paused).
-        let left = bar.min_x() + px(16.0);
-        let name =
-            self.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        let font = ds.ui_font(0.0).with_weight(text_layout::Font::SEMIBOLD);
-        let shaped = ctx.text.shape_line(&name, &font);
-        draw_text(
-            layer,
-            (&shaped, (left, ds::optical_baseline(bar.min_y(), bar.size.height, &font)), p.text),
-        );
-        let status = if paused && latest > shown {
-            tr!("log_viewer.paused_count", shown = shown, new = latest - shown)
-        } else if paused {
-            tr!("log_viewer.paused_lines", count = shown)
-        } else {
-            tr!("log_viewer.live_lines", count = shown)
-        };
-        let small = ds.ui_font(-1.0);
-        let x = left + shaped.width + px(14.0);
-        // A dot: live (green) or paused (the warning color).
-        let dot = px(STATE_DOT);
-        let color = if paused { p.warning } else { ds::Tone::Success.color(p) };
-        ds::dot((layer, &ds), (Point::new(x + dot / 2.0, mid), STATE_DOT), color);
-        let room = (right - x - dot - px(8.0)).max(0.0);
-        ds::draw_ellipsized(
-            (layer, ctx.text),
-            (&status, &small, p.text_muted),
-            ((x + dot + px(8.0), ds::optical_baseline(bar.min_y(), bar.size.height, &small)), room),
-        );
+        let pen = &mut Pen { layer, text: ctx.text, icons: ctx.icons, ds: &ds };
+        self.paint_bar_status(pen, (bar, mid, right), Lines { paused, shown, latest });
     }
+}
+
+/// What the bar says of the lines: paused or live, how many shown, how many there are.
+#[derive(Debug, Clone, Copy)]
+struct Lines {
+    paused: bool,
+    shown: u64,
+    latest: u64,
 }
 
 impl Viewer for LogFileView {

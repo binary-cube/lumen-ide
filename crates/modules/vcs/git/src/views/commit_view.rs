@@ -13,7 +13,7 @@ use i18n::{t, tr};
 use kernel::{Point, Rect, Rgba};
 use render_api::Quad;
 use text_layout::Font;
-use ui_components::ds::{self, Ctx, Tone, radius, space};
+use ui_components::ds::{self, Ctx, Tone, radius};
 use ui_components::{
     AppRequest, MultilineField, MultilineSpec, Orientation, SplitterStyle, ViewMenuEntry,
     ViewerCursor, WithHost,

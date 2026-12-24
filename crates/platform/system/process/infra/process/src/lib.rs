@@ -222,30 +222,7 @@ impl std::error::Error for RunError {}
 
 /// Runs it to its end (or its timeout, or until stopped). Blocks: call it off the UI thread.
 pub fn run(spec: &Run) -> Result<Output, RunError> {
-    let mut command = Command::new(&spec.program);
-    command
-        .args(&spec.args)
-        .stdin(if spec.stdin.is_some() { Stdio::piped() } else { Stdio::null() })
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    if let Some(dir) = &spec.dir {
-        command.current_dir(dir);
-    }
-    for (key, value) in &spec.env {
-        command.env(key, value);
-    }
-    // Windows: no console window flashing up.
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        command.creation_flags(CREATE_NO_WINDOW);
-    }
-    // Unix: a process group of its own, stopped whole (`sh -c` and what it started).
-    #[cfg(unix)]
-    {
-        use std::os::unix::process::CommandExt;
-        command.process_group(0);
-    }
+    let mut command = command_of(spec);
     let mut child = match command.spawn() {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             return Err(RunError::NotFound(spec.program.to_string_lossy().into_owned()));
@@ -268,19 +245,7 @@ pub fn run(spec: &Run) -> Result<Output, RunError> {
     });
     // Both outputs read while it runs (a full pipe would block it).
     let output = format!("{}-output", spec.owner);
-    let drain = |pipe: Option<Box<dyn std::io::Read + Send>>| {
-        // own thread: drains a started program's output, for as long as it runs.
-        #[allow(clippy::disallowed_methods)]
-        std::thread::Builder::new().name(output.clone()).spawn(move || {
-            let mut text = Vec::new();
-            if let Some(mut pipe) = pipe {
-                let _ = (&mut pipe).take(MAX_OUTPUT as u64).read_to_end(&mut text);
-                // The rest read and dropped (the program never blocks on a full pipe).
-                let _ = std::io::copy(&mut pipe, &mut std::io::sink());
-            }
-            String::from_utf8_lossy(&text).into_owned()
-        })
-    };
+    let drain = |pipe: Option<Box<dyn std::io::Read + Send>>| drained(output.clone(), pipe);
     let stdout = drain(child.stdout.take().map(|p| Box::new(p) as Box<dyn std::io::Read + Send>));
     let stderr = drain(child.stderr.take().map(|p| Box::new(p) as Box<dyn std::io::Read + Send>));
     let started = Instant::now();
@@ -318,6 +283,56 @@ pub fn run(spec: &Run) -> Result<Output, RunError> {
         code: status.code(),
         stdout: stdout.ok().and_then(|t| t.join().ok()).unwrap_or_default(),
         stderr: stderr.ok().and_then(|t| t.join().ok()).unwrap_or_default(),
+    })
+}
+
+/// The command `spec` runs: its arguments, input, folder and environment; no console
+/// window on Windows, a process group of its own on Unix (stopped whole: `sh -c` and what
+/// it started).
+fn command_of(spec: &Run) -> Command {
+    let mut command = Command::new(&spec.program);
+    command
+        .args(&spec.args)
+        .stdin(if spec.stdin.is_some() { Stdio::piped() } else { Stdio::null() })
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    if let Some(dir) = &spec.dir {
+        command.current_dir(dir);
+    }
+    for (key, value) in &spec.env {
+        command.env(key, value);
+    }
+    // Windows: no console window flashing up.
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    // Unix: a process group of its own, stopped whole (`sh -c` and what it started).
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        command.process_group(0);
+    }
+    command
+}
+
+/// A pipe of a started program's output read on a thread named `name` (a full pipe would
+/// block it): at most `MAX_OUTPUT` bytes kept, the rest read and dropped.
+fn drained(
+    name: String,
+    pipe: Option<Box<dyn std::io::Read + Send>>,
+) -> std::io::Result<std::thread::JoinHandle<String>> {
+    // own thread: drains a started program's output, for as long as it runs.
+    #[allow(clippy::disallowed_methods)]
+    std::thread::Builder::new().name(name).spawn(move || {
+        let mut text = Vec::new();
+        if let Some(mut pipe) = pipe {
+            let _ = (&mut pipe).take(MAX_OUTPUT as u64).read_to_end(&mut text);
+            // The rest read and dropped (the program never blocks on a full pipe).
+            let _ = std::io::copy(&mut pipe, &mut std::io::sink());
+        }
+        String::from_utf8_lossy(&text).into_owned()
     })
 }
 

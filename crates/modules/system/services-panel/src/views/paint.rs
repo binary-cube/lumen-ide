@@ -31,42 +31,18 @@ impl ServicesPanel {
         base.quad(Quad::filled(b, p.editor_background));
         if self.rows.is_empty() && self.filter.text().trim().is_empty() {
             // Nothing contributed yet: what shows here, said in the middle.
-            self.tree_area = Rect::default();
-            self.field = Rect::default();
-            self.list = Rect::default();
-            self.tabs_bar = Rect::default();
-            self.view_area = Rect::default();
-            self.tab_hits.clear();
-            self.splitter.set_bounds(Rect::default(), ctx.scale);
+            self.place_nothing(ctx.scale);
             paint_empty_hero(
                 &mut Pen { layer: base, text: ctx.text, icons: ctx.icons, ds: &ds },
                 b,
             );
             return;
         }
-        let tree_w = self.tree_px(b.size.width);
-        self.tree_area = Rect::new((b.min_x(), b.min_y()), (tree_w, b.size.height));
-        let gap = px(GAP);
-        self.splitter.set_style(SplitterStyle::from_palette(p));
-        self.splitter.set_bounds(
-            Rect::new((self.tree_area.max_x(), b.min_y()), (gap, b.size.height)),
-            ctx.scale,
-        );
-        let right_x = self.tree_area.max_x() + gap;
-        let right =
-            Rect::new((right_x, b.min_y()), ((b.max_x() - right_x).max(0.0), b.size.height));
-        // The tree: the filter, its rows.
-        let inset = px(PADDING);
-        self.field = Rect::new(
-            (b.min_x() + inset, b.min_y() + px(FIELD_TOP)),
-            ((tree_w - 2.0 * inset).max(0.0), px(FIELD_HEIGHT)),
-        );
+        let right = self.place_tree(&ds, b);
         self.paint_field(
             &mut Pen { layer: base, text: ctx.text, icons: ctx.icons, ds: &ds },
             ctx.focused && !self.in_view_focus(),
         );
-        let top = b.min_y() + px(LIST_TOP);
-        self.list = Rect::new((b.min_x(), top), (tree_w, (b.max_y() - top).max(0.0)));
         if self.rows.is_empty() {
             let area = Rect::new(
                 (self.list.min_x(), self.list.min_y()),
@@ -96,22 +72,9 @@ impl ServicesPanel {
         self.paint_tabs(&mut Pen { layer, text: ctx.text, icons: ctx.icons, ds: &ds });
         if self.tabs.is_empty() {
             self.view_area = Rect::default();
-            let name = self
-                .selected
-                .and_then(|k| self.rows.iter().find(|r| r.key == k))
-                .map(|r| r.label.clone());
-            let (title, detail) = match name {
-                Some(name) => (i18n::tr!("services.no_tabs", name = name.as_str()), None),
-                None => (i18n::t("services.choose"), Some(i18n::t("services.choose_hint"))),
-            };
-            let area = Rect::new(
-                (right.min_x(), right.min_y()),
-                (right.size.width, (right.size.height * 0.85).max(0.0)),
-            );
-            ds::empty_state(
+            self.paint_no_tabs(
                 &mut Pen { layer, text: ctx.text, icons: ctx.icons, ds: &ds },
-                area,
-                (&title, detail.as_deref()),
+                right,
             );
             // Over both panes: its handle reaches into each.
             self.splitter.paint(ctx.scene);
@@ -137,17 +100,67 @@ impl ServicesPanel {
         self.splitter.paint(scene);
     }
 
+    /// Nothing contributed yet: no part placed.
+    fn place_nothing(&mut self, scale: f32) {
+        self.tree_area = Rect::default();
+        self.field = Rect::default();
+        self.list = Rect::default();
+        self.tabs_bar = Rect::default();
+        self.view_area = Rect::default();
+        self.tab_hits.clear();
+        self.splitter.set_bounds(Rect::default(), scale);
+    }
+
+    /// The tree on the left of `b` (its filter, its list), the splitter after it. Where the
+    /// node's tabs and view go: the rest, on the right.
+    fn place_tree(&mut self, ds: &Ctx<'_>, b: Rect) -> Rect {
+        let px = |v: f32| ds.px(v);
+        let tree_w = self.tree_px(b.size.width);
+        self.tree_area = Rect::new((b.min_x(), b.min_y()), (tree_w, b.size.height));
+        let gap = px(GAP);
+        self.splitter.set_style(SplitterStyle::from_palette(ds.palette));
+        self.splitter.set_bounds(
+            Rect::new((self.tree_area.max_x(), b.min_y()), (gap, b.size.height)),
+            ds.scale,
+        );
+        let right_x = self.tree_area.max_x() + gap;
+        let inset = px(PADDING);
+        self.field = Rect::new(
+            (b.min_x() + inset, b.min_y() + px(FIELD_TOP)),
+            ((tree_w - 2.0 * inset).max(0.0), px(FIELD_HEIGHT)),
+        );
+        let top = b.min_y() + px(LIST_TOP);
+        self.list = Rect::new((b.min_x(), top), (tree_w, (b.max_y() - top).max(0.0)));
+        Rect::new((right_x, b.min_y()), ((b.max_x() - right_x).max(0.0), b.size.height))
+    }
+
+    /// No tab for the node chosen (or none chosen): what to do, said in `right`.
+    fn paint_no_tabs(&self, pen: &mut Pen<'_, '_>, right: Rect) {
+        let name = self
+            .selected
+            .and_then(|k| self.rows.iter().find(|r| r.key == k))
+            .map(|r| r.label.clone());
+        let (title, detail) = match name {
+            Some(name) => (i18n::tr!("services.no_tabs", name = name.as_str()), None),
+            None => (i18n::t("services.choose"), Some(i18n::t("services.choose_hint"))),
+        };
+        let area = Rect::new(
+            (right.min_x(), right.min_y()),
+            (right.size.width, (right.size.height * 0.85).max(0.0)),
+        );
+        ds::empty_state(pen, area, (&title, detail.as_deref()));
+    }
+
     /// The filter: the app's search field (the magnifier, its text or placeholder, × with
     /// text, the caret while it has the keys).
     fn paint_field(&mut self, pen: &mut Pen<'_, '_>, focused: bool) {
-        let Pen { layer, text, icons, ds } = pen.lend();
         let f = self.field;
         if f.size.width <= 0.0 {
             return;
         }
         let typing = self.typing && focused;
         let placeholder = i18n::t("services.filter");
-        self.filter.paint(&mut Pen { layer, text, icons, ds }, (f, typing), &placeholder);
+        self.filter.paint(pen, (f, typing), &placeholder);
     }
 
     /// The rows in view, as the shared tree draws them (the row chosen, its keys' state, the
@@ -172,12 +185,12 @@ impl ServicesPanel {
     /// The node's tabs as pills (the active one in the accent; × on it and under the mouse,
     /// a pin on the pinned ones), and the line under them.
     fn paint_tabs(&mut self, pen: &mut Pen<'_, '_>) {
-        let Pen { layer, text, icons, ds } = pen.lend();
+        let ds = pen.ds;
         let px = |v: f32| ds.px(v);
         let bar = self.tabs_bar;
         let mid = bar.min_y() + bar.size.height / 2.0;
         self.tab_hits.clear();
-        tab_strip::strip_border((layer, ds), (bar.min_x(), bar.max_x()), bar.max_y());
+        tab_strip::strip_border((pen.layer, ds), (bar.min_x(), bar.max_x()), bar.max_y());
         let active = self.active_tab();
         let mut x = bar.min_x() + px(STRIP_INSET);
         for (i, tab) in self.tabs.iter().enumerate() {
@@ -197,7 +210,7 @@ impl ServicesPanel {
             };
             let pill =
                 PillTab::new(&tab.title).icon(tab.icon).slot(slot).on(on, true).hovered(hovered);
-            let drawn = tab_strip::pill_tab(&mut Pen { layer, text, icons, ds }, (x, mid), &pill);
+            let drawn = tab_strip::pill_tab(pen, (x, mid), &pill);
             self.tab_hits.push((drawn.pill, TabHit::Tab(i)));
             if let Some(close) = drawn.close {
                 self.tab_hits.push((close, TabHit::Close(i)));
@@ -227,7 +240,7 @@ impl ServicesPanel {
 
 /// Nothing contributed: the window's icon, what shows here and where it comes from.
 fn paint_empty_hero(pen: &mut Pen<'_, '_>, b: Rect) {
-    let Pen { layer, text, icons, ds } = pen.lend();
+    let (icons, ds) = (pen.icons, pen.ds);
     let p = ds.palette;
     let px = |v: f32| ds.px(v);
     let size = px(40.0);
@@ -240,7 +253,7 @@ fn paint_empty_hero(pen: &mut Pen<'_, '_>, b: Rect) {
         ),
         (circle, circle),
     );
-    layer.quad(Quad::filled(ring, p.accent.with_alpha(0.1)).rounded(circle / 2.0));
+    pen.layer.quad(Quad::filled(ring, p.accent.with_alpha(0.1)).rounded(circle / 2.0));
     if let Some(id) = icons.id("services") {
         let r = Rect::new(
             (
@@ -249,12 +262,8 @@ fn paint_empty_hero(pen: &mut Pen<'_, '_>, b: Rect) {
             ),
             (size, size),
         );
-        draw_icon((layer, icons), (id, r, p.accent));
+        draw_icon((pen.layer, icons), (id, r, p.accent));
     }
     let area = Rect::new((b.min_x(), ring.max_y() + px(10.0)), (b.size.width, px(60.0)));
-    ds::empty_state(
-        &mut Pen { layer, text, icons, ds },
-        area,
-        (&i18n::t("services.empty"), Some(&i18n::t("services.empty_hint"))),
-    );
+    ds::empty_state(pen, area, (&i18n::t("services.empty"), Some(&i18n::t("services.empty_hint"))));
 }

@@ -2,11 +2,12 @@
 //! method, property…), the name with matched letters highlighted, and the detail on the right.
 //! A longer list scrolls (the wheel, the keys) with a scrollbar hidden at rest.
 
+use crate::ds::space;
 use ui_components::ds::Pen;
 
 use code_intelligence::{CompletionItem, CompletionKind, Visibility};
 use kernel::{Point, Rect, Rgba};
-use text_layout::Font;
+use text_layout::{Font, TextSystem};
 use ui_components::EdgeScrollbar;
 use ui_kit::{KeyHint, centered_baseline, draw_text, paint_key_hints};
 
@@ -212,45 +213,13 @@ impl CompletionPopup {
         if self.appear.animating() {
             scene.want_frame(kernel::time::now(), "completion");
         }
-
         let s = self.scale;
         let px = |v: f32| (v * s).round();
-        let line = s.round().max(1.0);
-        let font = Font::new(palette.code_font.clone(), px(palette.code_font_size));
-        let small = Font::new(palette.ui_font.clone(), px(palette.ui_font_size - 1.0));
-        let badge_font = Font::new(palette.ui_font.clone(), px(10.0)).with_weight(Font::BOLD);
-        let metrics = text.metrics(&font);
-        let small_metrics = text.metrics(&small);
+        let look = ListLook::new(text, (palette, s));
         self.row_h = px(26.0);
-        let pad = px(4.0);
         let rows = self.items.len().min(VISIBLE);
-
-        // Width: the longest label + the detail, between 280 and 560 logical pixels.
-        let widest = self.items.iter().take(40).map(|i| {
-            let label = text.shape_line(&i.label, &font).width;
-            let detail = i
-                .detail
-                .as_deref()
-                .map_or(0.0, |d| text.shape_line(d, &small).width.min(px(220.0)));
-            label + detail
-        });
-        let content = widest.fold(0.0_f32, f32::max);
-        let width = (content + px(70.0))
-            .clamp(px(280.0), px(560.0))
-            .min(self.viewport.size.width - px(16.0));
-        // The footer with the navigation keys.
         let footer_h = px(28.0);
-        let height = rows as f32 * self.row_h + 2.0 * pad + footer_h;
-        let mut x = self.anchor.x - px(30.0);
-        x = x.min(self.viewport.max_x() - width - px(8.0)).max(self.viewport.min_x() + px(4.0));
-        // Below the cursor; if it doesn't fit, above.
-        let below = self.anchor.y + px(2.0);
-        let y = if below + height > self.viewport.max_y() {
-            self.anchor.y - self.caret_height - height - px(2.0)
-        } else {
-            below
-        };
-        self.rect = Rect::new((x.round(), y.round()), (width.round(), height));
+        self.rect = self.place(text, &look, (rows, footer_h));
         let r = self.rect;
 
         let layer = scene.push_layer(None);
@@ -258,81 +227,17 @@ impl CompletionPopup {
         crate::ds::surface((layer, &ctx), r, (crate::ds::Elevation::Medium, 8.0));
 
         let layer = scene.push_layer(Some(r));
-        let foot = Rect::new((r.min_x(), r.max_y() - footer_h), (r.size.width, footer_h));
-        crate::ds::divider((layer, &ctx), (foot.min_x(), foot.max_x()), foot.min_y());
-        let (choose, insert, close) =
-            (i18n::t("keys.choose"), i18n::t("keys.insert"), i18n::t("keys.close"));
-        let hints: &[KeyHint<'_>] =
-            &[(&["↑", "↓"], &choose), (&["↵"], &insert), (&["esc"], &close)];
-        let row = Rect::new(
-            (foot.min_x() + px(10.0), foot.min_y() + line),
-            (foot.size.width - px(20.0), footer_h - line),
-        );
-        paint_key_hints((layer, text), (hints, row, &palette.key_hints(s)));
+        paint_footer((layer, text), (r, footer_h), &ctx);
         for (row, item) in self.items.iter().enumerate().skip(self.first).take(VISIBLE) {
-            let top = r.min_y() + pad + (row - self.first) as f32 * self.row_h;
+            let top = r.min_y() + look.pad + (row - self.first) as f32 * self.row_h;
             let row_rect =
-                Rect::new((r.min_x() + pad, top), (r.size.width - 2.0 * pad, self.row_h));
-            ds::RowHighlight::new(row == self.selected, false)
-                .selected_fill(palette.selection)
-                .radius(ROW_RADIUS)
-                .paint(layer, &ctx, row_rect);
-            // The kind badge: its letter on a square in its color.
-            let (letter, color) = badge(item.kind, palette);
-            let badge_rect = ds::Badge::new(letter)
-                .color(color)
-                .fill_alpha(KIND_FILL)
-                .size(ds::BadgeSize::Custom(KIND_SIZE))
-                .min_width(KIND_SIZE)
-                .pad(0.0)
-                .radius(KIND_RADIUS)
-                .centered()
-                .font(&badge_font)
-                .baseline(ds::BadgeBaseline::Metrics)
-                .paint(
-                    &mut Pen { layer, text, icons, ds: &ctx },
-                    row_rect.min_x() + px(6.0),
-                    top + self.row_h / 2.0,
-                );
-
-            // Member visibility: a small dot over the badge corner (green public,
-            // yellow protected, red private).
-            if let Some(visibility) = item.visibility {
-                let color = match visibility {
-                    Visibility::Public => palette.terminal_ansi[10],
-                    Visibility::Protected => palette.terminal_ansi[11],
-                    Visibility::Private => palette.terminal_ansi[9],
-                };
-                // Its center a tenth of it inside the badge's corner.
-                let inset = px(VISIBILITY_DOT) * 0.1;
-                let center = Point::new(badge_rect.max_x() - inset, badge_rect.max_y() - inset);
-                let size = (VISIBILITY_DOT - 2.0 * VISIBILITY_RING, VISIBILITY_RING);
-                ds::ringed_dot((layer, &ctx), (center, size), (color, &[palette.popup_background]));
-            }
-            // The label, with the matched letters accented.
-            let baseline = centered_baseline(top, self.row_h, &metrics);
-            let mut x = badge_rect.max_x() + px(8.0);
-            let matched = matched_chars(&self.query, &item.label);
-            for (i, ch) in item.label.char_indices() {
-                let glyph = &item.label[i..i + ch.len_utf8()];
-                let shaped = text.shape_line(glyph, &font);
-                let color = if matched.contains(&i) { palette.accent } else { palette.text };
-                draw_text(layer, (&shaped, (x.round(), baseline), color));
-                x += shaped.width;
-            }
-            // The detail, right-aligned inside the row: cut with "…" where it doesn't fit.
-            let room = row_rect.max_x() - px(8.0) - (x + px(16.0));
-            if let Some(detail) = item.detail.as_deref().filter(|_| room > px(24.0)) {
-                let detail = crate::ds::ellipsize(text, (detail, &small), room);
-                let shaped = text.shape_line(&detail, &small);
-                let dx = row_rect.max_x() - px(8.0) - shaped.width;
-                let sb = centered_baseline(top, self.row_h, &small_metrics);
-                draw_text(layer, (&shaped, (dx.round(), sb), palette.text_muted));
-            }
+                Rect::new((r.min_x() + look.pad, top), (r.size.width - 2.0 * look.pad, self.row_h));
+            let shown = ShownItem { item, selected: row == self.selected, query: &self.query };
+            shown.paint((layer, text, icons), (&ctx, &look), row_rect);
         }
         // The scrollbar along the rows' right edge (nothing when they all fit).
         let list =
-            Rect::new((r.min_x(), r.min_y() + pad), (r.size.width, rows as f32 * self.row_h));
+            Rect::new((r.min_x(), r.min_y() + look.pad), (r.size.width, rows as f32 * self.row_h));
         let content = self.items.len() as f32 * self.row_h;
         let offset = self.first as f32 * self.row_h;
         self.bar.paint(scene, (palette, s), (list, content, offset));
@@ -349,6 +254,161 @@ impl CompletionPopup {
                 opacity: self.appear.value(),
             };
             crate::completion_preview::paint((scene, text), palette, at);
+        }
+    }
+
+    /// Where the list stands: as wide as its longest label and detail (between 280 and 560
+    /// logical pixels), below the cursor, above it when it doesn't fit.
+    fn place(
+        &self,
+        text: &mut TextSystem,
+        look: &ListLook,
+        (rows, footer_h): (usize, f32),
+    ) -> Rect {
+        let s = self.scale;
+        let px = |v: f32| (v * s).round();
+        let (font, small) = (&look.font, &look.small);
+        let widest = self.items.iter().take(40).map(|i| {
+            let label = text.shape_line(&i.label, font).width;
+            let detail =
+                i.detail.as_deref().map_or(0.0, |d| text.shape_line(d, small).width.min(px(220.0)));
+            label + detail
+        });
+        let content = widest.fold(0.0_f32, f32::max);
+        let width = (content + px(70.0))
+            .clamp(px(280.0), px(560.0))
+            .min(self.viewport.size.width - px(space::LG));
+        let height = rows as f32 * self.row_h + 2.0 * look.pad + footer_h;
+        let mut x = self.anchor.x - px(30.0);
+        x = x
+            .min(self.viewport.max_x() - width - px(space::SM))
+            .max(self.viewport.min_x() + px(space::XS));
+        let below = self.anchor.y + px(2.0);
+        let y = if below + height > self.viewport.max_y() {
+            self.anchor.y - self.caret_height - height - px(2.0)
+        } else {
+            below
+        };
+        Rect::new((x.round(), y.round()), (width.round(), height))
+    }
+}
+
+/// The list's fonts, their metrics and its padding, at its scale.
+struct ListLook {
+    font: Font,
+    small: Font,
+    badge_font: Font,
+    metrics: text_layout::FontMetrics,
+    small_metrics: text_layout::FontMetrics,
+    pad: f32,
+}
+
+impl ListLook {
+    fn new(text: &mut TextSystem, (palette, s): (&Palette, f32)) -> Self {
+        let px = |v: f32| (v * s).round();
+        let font = Font::new(palette.code_font.clone(), px(palette.code_font_size));
+        let small = Font::new(palette.ui_font.clone(), px(palette.ui_font_size - 1.0));
+        let badge_font = Font::new(palette.ui_font.clone(), px(10.0)).with_weight(Font::BOLD);
+        let metrics = text.metrics(&font);
+        let small_metrics = text.metrics(&small);
+        Self { font, small, badge_font, metrics, small_metrics, pad: px(4.0) }
+    }
+}
+
+/// The footer with the navigation keys, across the list's bottom.
+fn paint_footer(
+    (layer, text): (&mut render_api::Layer, &mut TextSystem),
+    (r, footer_h): (Rect, f32),
+    ctx: &crate::ds::Ctx<'_>,
+) {
+    let (palette, s) = (ctx.palette, ctx.scale);
+    let px = |v: f32| (v * s).round();
+    let line = s.round().max(1.0);
+    let foot = Rect::new((r.min_x(), r.max_y() - footer_h), (r.size.width, footer_h));
+    crate::ds::Divider::across((foot.min_x(), foot.max_x()), foot.min_y()).paint((layer, ctx));
+    let (choose, insert, close) =
+        (i18n::t("keys.choose"), i18n::t("keys.insert"), i18n::t("keys.close"));
+    let hints: &[KeyHint<'_>] = &[(&["↑", "↓"], &choose), (&["↵"], &insert), (&["esc"], &close)];
+    let row = Rect::new(
+        (foot.min_x() + px(10.0), foot.min_y() + line),
+        (foot.size.width - px(20.0), footer_h - line),
+    );
+    paint_key_hints((layer, text), (hints, row, &palette.key_hints(s)));
+}
+
+/// A suggestion as it's drawn: chosen or not, its matched letters by the query.
+struct ShownItem<'a> {
+    item: &'a CompletionItem,
+    selected: bool,
+    query: &'a str,
+}
+
+impl ShownItem<'_> {
+    /// Its row: the highlight, its kind's badge (a dot for its visibility), its label with
+    /// the matched letters accented, its detail on the right.
+    fn paint(
+        &self,
+        (layer, text, icons): (&mut render_api::Layer, &mut TextSystem, &icons::Icons),
+        (ctx, look): (&crate::ds::Ctx<'_>, &ListLook),
+        row_rect: Rect,
+    ) {
+        let (palette, s) = (ctx.palette, ctx.scale);
+        let px = |v: f32| (v * s).round();
+        let (item, top, row_h) = (self.item, row_rect.min_y(), row_rect.size.height);
+        ds::RowHighlight::new(self.selected, false)
+            .selected_fill(palette.selection)
+            .radius(ROW_RADIUS)
+            .paint(layer, ctx, row_rect);
+        // The kind badge: its letter on a square in its color.
+        let (letter, color) = badge(item.kind, palette);
+        let badge_rect = ds::Badge::new(letter)
+            .color(color)
+            .fill_alpha(KIND_FILL)
+            .size(ds::BadgeSize::Custom(KIND_SIZE))
+            .min_width(KIND_SIZE)
+            .pad(0.0)
+            .radius(KIND_RADIUS)
+            .centered()
+            .font(&look.badge_font)
+            .baseline(ds::BadgeBaseline::Metrics)
+            .paint(
+                &mut Pen { layer, text, icons, ds: ctx },
+                row_rect.min_x() + px(6.0),
+                top + row_h / 2.0,
+            );
+        // Member visibility: a small dot over the badge corner (green public, yellow
+        // protected, red private).
+        if let Some(visibility) = item.visibility {
+            let color = match visibility {
+                Visibility::Public => palette.terminal_ansi[10],
+                Visibility::Protected => palette.terminal_ansi[11],
+                Visibility::Private => palette.terminal_ansi[9],
+            };
+            // Its center a tenth of it inside the badge's corner.
+            let inset = px(VISIBILITY_DOT) * 0.1;
+            let center = Point::new(badge_rect.max_x() - inset, badge_rect.max_y() - inset);
+            let size = (VISIBILITY_DOT - 2.0 * VISIBILITY_RING, VISIBILITY_RING);
+            ds::ringed_dot((layer, ctx), (center, size), (color, &[palette.popup_background]));
+        }
+        // The label, with the matched letters accented.
+        let baseline = centered_baseline(top, row_h, &look.metrics);
+        let mut x = badge_rect.max_x() + px(space::SM);
+        let matched = matched_chars(self.query, &item.label);
+        for (i, ch) in item.label.char_indices() {
+            let glyph = &item.label[i..i + ch.len_utf8()];
+            let shaped = text.shape_line(glyph, &look.font);
+            let color = if matched.contains(&i) { palette.accent } else { palette.text };
+            draw_text(layer, (&shaped, (x.round(), baseline), color));
+            x += shaped.width;
+        }
+        // The detail, right-aligned inside the row: cut with "…" where it doesn't fit.
+        let room = row_rect.max_x() - px(space::SM) - (x + px(space::LG));
+        if let Some(detail) = item.detail.as_deref().filter(|_| room > px(24.0)) {
+            let detail = crate::ds::ellipsize(text, (detail, &look.small), room);
+            let shaped = text.shape_line(&detail, &look.small);
+            let dx = row_rect.max_x() - px(space::SM) - shaped.width;
+            let sb = centered_baseline(top, row_h, &look.small_metrics);
+            draw_text(layer, (&shaped, (dx.round(), sb), palette.text_muted));
         }
     }
 }

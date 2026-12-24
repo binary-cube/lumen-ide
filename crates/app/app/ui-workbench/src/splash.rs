@@ -6,6 +6,7 @@
 //! a dark gradient background. The app decides how long it is shown and gives it the
 //! animation phase and the opacity.
 
+use crate::ds::space;
 use kernel::{Rect, Rgba};
 use render_api::{ImageData, ImageInstance, Quad};
 use text_layout::Font;
@@ -153,7 +154,7 @@ impl Splash {
         let chip = crate::ds::version_pill(
             (layer, text),
             (&palette.ui_font, version),
-            ((card.min_x() + pad, baseline + px(16.0)), (scale, opacity)),
+            ((card.min_x() + pad, baseline + px(space::LG)), (scale, opacity)),
         );
 
         (card, chip)

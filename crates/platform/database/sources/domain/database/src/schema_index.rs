@@ -134,6 +134,25 @@ pub struct SchemaIndex {
     notes: RelationNotes,
 }
 
+/// The routines as the index keeps them, sorted by name (any case), the source's own before
+/// the built-in ones, then by arity.
+fn index_routines(routines: Vec<Routine>) -> Vec<IndexRoutine> {
+    let mut routines: Vec<IndexRoutine> = routines
+        .into_iter()
+        .map(|r| IndexRoutine {
+            schema: r.schema,
+            name: r.name,
+            arguments: r.arguments,
+            result: r.result,
+            kind: r.kind,
+            arity: r.arity,
+            builtin: r.builtin,
+        })
+        .collect();
+    routines.sort_by_cached_key(|r| (r.name.to_lowercase(), r.builtin, r.arity));
+    routines
+}
+
 impl SchemaIndex {
     /// The index of `parts` (see [`IndexParts`]).
     pub fn build(parts: IndexParts) -> Self {
@@ -171,20 +190,7 @@ impl SchemaIndex {
                 columns: Some(compact(read, &mut types)),
             });
         }
-        let mut routines: Vec<IndexRoutine> = parts
-            .routines
-            .into_iter()
-            .map(|r| IndexRoutine {
-                schema: r.schema,
-                name: r.name,
-                arguments: r.arguments,
-                result: r.result,
-                kind: r.kind,
-                arity: r.arity,
-                builtin: r.builtin,
-            })
-            .collect();
-        routines.sort_by_cached_key(|r| (r.name.to_lowercase(), r.builtin, r.arity));
+        let routines = index_routines(parts.routines);
         let routine_lower = routines.iter().map(|r| r.name.to_lowercase().into()).collect();
         let mut schemas = parts.schemas;
         for t in &tables {
@@ -456,45 +462,47 @@ impl SchemaIndex {
         prefix_range(names, prefix)
     }
 
+    /// Table `i` as the schema's graph takes it: its columns, and its keys with their target's
+    /// schema filled in where the engine left it out.
+    fn graph_table(&self, i: usize) -> (TableInfo, Structure) {
+        let t = &self.tables[i];
+        let table = self.qualified(i);
+        let columns = t
+            .columns
+            .iter()
+            .flat_map(|c| c.iter())
+            .map(|c| {
+                let mut info = ColumnInfo::new(c.name.to_string(), c.type_name.to_string());
+                info.nullable = c.nullable;
+                info.key_position = c.key_position;
+                info.in_key = c.key_position.is_some();
+                info
+            })
+            .collect();
+        let foreign_keys = t
+            .foreign_keys
+            .iter()
+            .map(|k| {
+                let mut k = k.clone();
+                if k.table.schema.is_none() {
+                    k.table.schema.clone_from(&table.schema);
+                }
+                k
+            })
+            .collect();
+        (
+            TableInfo { table: table.clone(), kind: t.kind, rows: t.rows },
+            Structure { table, columns, foreign_keys, ..Structure::default() },
+        )
+    }
+
     /// The relations of the tables whose columns were read: their keys, those accepted,
     /// those found from names (neither accepted nor set aside).
     fn relate(&mut self) {
         let read: Vec<usize> =
             (0..self.tables.len()).filter(|&i| self.tables[i].columns.is_some()).collect();
-        let graph_tables: Vec<(TableInfo, Structure)> = read
-            .iter()
-            .map(|&i| {
-                let t = &self.tables[i];
-                let table = self.qualified(i);
-                let columns = t
-                    .columns
-                    .iter()
-                    .flat_map(|c| c.iter())
-                    .map(|c| {
-                        let mut info = ColumnInfo::new(c.name.to_string(), c.type_name.to_string());
-                        info.nullable = c.nullable;
-                        info.key_position = c.key_position;
-                        info.in_key = c.key_position.is_some();
-                        info
-                    })
-                    .collect();
-                let foreign_keys = t
-                    .foreign_keys
-                    .iter()
-                    .map(|k| {
-                        let mut k = k.clone();
-                        if k.table.schema.is_none() {
-                            k.table.schema.clone_from(&table.schema);
-                        }
-                        k
-                    })
-                    .collect();
-                (
-                    TableInfo { table: table.clone(), kind: t.kind, rows: t.rows },
-                    Structure { table, columns, foreign_keys, ..Structure::default() },
-                )
-            })
-            .collect();
+        let graph_tables: Vec<(TableInfo, Structure)> =
+            read.iter().map(|&i| self.graph_table(i)).collect();
         let graph = SchemaGraph::new(graph_tables);
         let found = crate::relations::infer(&graph);
         let graph = graph.with_notes(&found, &self.notes);

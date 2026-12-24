@@ -337,6 +337,68 @@ fn overlaps(r: &Rect, rects: &[Rect]) -> bool {
     rects.iter().any(|k| r.intersect(k).is_some())
 }
 
+/// What a garland's parts are lit with: the scale, the lights' and the ornaments' colors,
+/// whether it holds items at all.
+#[derive(Clone, Copy)]
+struct Lit {
+    scale: f32,
+    colors: u8,
+    ornament_colors: u8,
+    items: bool,
+}
+
+/// A garland's sides: whole tiles down from the top corners (on the left, below the top bar
+/// when the system's buttons take the corner), an ornament at the end of each run; their
+/// lights numbered on from `index`.
+fn garland_sides(
+    (garland, g): (&GarlandSpec, &Geometry<'_>),
+    Lit { scale: s, colors, ornament_colors, items }: Lit,
+    (out, index): (&mut GarlandLayout, &mut u32),
+) {
+    let w = g.window;
+    let side = SideShape {
+        width: (SIDE_WIDTH * s).ceil(),
+        length: (SIDE_TILE * s).round(),
+        scale: s,
+        hang: hang(garland.items),
+    };
+    let reach = w.size.height * garland.drop;
+    let tiles = (reach / side.length).floor() as usize;
+    for right in [false, true] {
+        // On the left, the system's buttons take the corner: the run hangs from
+        // below the top bar.
+        let top = if !right && g.top_inset > 0.0 { g.top_bar } else { 0.0 };
+        let x = if right { w.max_x() - side.width } else { w.min_x() };
+        let fits = ((reach - top) / side.length).floor().max(0.0) as usize;
+        for t in 0..tiles.min(fits) {
+            let origin = Point::new(x, w.min_y() + top + side.length * t as f32);
+            out.sides.push(SideTile { origin, right });
+            if items {
+                for k in 0..SIDE_LIGHTS {
+                    let mut p = side.light(k);
+                    if right {
+                        p.x = side.width - p.x;
+                    }
+                    out.lights.push(light((origin, p), (*index, colors)));
+                    *index += 1;
+                }
+            }
+        }
+        // An ornament at the end of each run.
+        let n = tiles.min(fits);
+        if n > 0 && ornament_colors > 0 {
+            let end = w.min_y() + top + side.length * n as f32;
+            let sx = side.strand_x(side.length);
+            let hx = if right { x + side.width - sx } else { x + sx };
+            out.ornaments.push(Ornament {
+                hook: Point::new(hx, end),
+                color: (n as u8 + u8::from(right)) % ornament_colors,
+            });
+        }
+    }
+    out.side = Some(side);
+}
+
 /// Where a garland goes (see the module's notes).
 pub fn garland_layout(garland: &GarlandSpec, g: &Geometry<'_>) -> GarlandLayout {
     let s = g.scale.max(0.5);
@@ -385,47 +447,8 @@ pub fn garland_layout(garland: &GarlandSpec, g: &Geometry<'_>) -> GarlandLayout 
     out.swag = Some(shape);
     // The sides: whole tiles down from the top corners.
     if garland.edges == GarlandEdges::TopSides {
-        let side = SideShape {
-            width: (SIDE_WIDTH * s).ceil(),
-            length: (SIDE_TILE * s).round(),
-            scale: s,
-            hang: hang(garland.items),
-        };
-        let reach = w.size.height * garland.drop;
-        let tiles = (reach / side.length).floor() as usize;
-        for right in [false, true] {
-            // On the left, the system's buttons take the corner: the run hangs from
-            // below the top bar.
-            let top = if !right && g.top_inset > 0.0 { g.top_bar } else { 0.0 };
-            let x = if right { w.max_x() - side.width } else { w.min_x() };
-            let fits = ((reach - top) / side.length).floor().max(0.0) as usize;
-            for t in 0..tiles.min(fits) {
-                let origin = Point::new(x, w.min_y() + top + side.length * t as f32);
-                out.sides.push(SideTile { origin, right });
-                if items {
-                    for k in 0..SIDE_LIGHTS {
-                        let mut p = side.light(k);
-                        if right {
-                            p.x = side.width - p.x;
-                        }
-                        out.lights.push(light((origin, p), (index, colors)));
-                        index += 1;
-                    }
-                }
-            }
-            // An ornament at the end of each run.
-            let n = tiles.min(fits);
-            if n > 0 && ornament_colors > 0 {
-                let end = w.min_y() + top + side.length * n as f32;
-                let sx = side.strand_x(side.length);
-                let hx = if right { x + side.width - sx } else { x + sx };
-                out.ornaments.push(Ornament {
-                    hook: Point::new(hx, end),
-                    color: (n as u8 + u8::from(right)) % ornament_colors,
-                });
-            }
-        }
-        out.side = Some(side);
+        let lit = Lit { scale: s, colors, ornament_colors, items };
+        garland_sides((garland, g), lit, (&mut out, &mut index));
     }
     out
 }
@@ -667,9 +690,18 @@ pub struct Moving {
 }
 
 impl Moving {
-    /// Moving as allowed, at the default rate and idle time.
-    pub fn new((allowed, moves): (bool, bool), (focused, visible): (bool, bool)) -> Self {
-        Self { allowed, moves, focused, visible, fps: FPS, idle: Some(IDLE_STOP) }
+    /// Everything letting them move (allowed, moving, the window focused and shown), at the
+    /// default rate and idle time: what's different is said over it
+    /// (`Moving { focused: false, ..Moving::free() }`).
+    pub fn free() -> Self {
+        Self {
+            allowed: true,
+            moves: true,
+            focused: true,
+            visible: true,
+            fps: FPS,
+            idle: Some(IDLE_STOP),
+        }
     }
 }
 

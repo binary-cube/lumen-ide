@@ -86,7 +86,7 @@ fn a_csv_shows_its_data_first_and_its_text_stays_a_text_files() {
     assert_eq!(tab.doc.buffer().to_string(), "id,name\n1,Ana\n", "the text is there, as it was");
     // Edited (from the editor, a toggle away), it's saved as any text file.
     wb.set_file_text(&csv, "id,name\n1,Ana\n2,Dan\n");
-    wb.last_edit = Some(std::time::Instant::now() - crate::autosave::IDLE);
+    wb.edit_moments.last = Some(std::time::Instant::now() - crate::autosave::IDLE);
     assert!(wb.autosave(false));
     assert_eq!(std::fs::read_to_string(&csv).unwrap(), "id,name\n1,Ana\n2,Dan\n");
     // Written by another program (a commit of its data): the clean text follows.
@@ -205,12 +205,12 @@ fn paint(wb: &mut Workbench) {
 }
 
 fn source(wb: &Workbench) -> Arc<dyn workbench_model::ResourceSource> {
-    Arc::clone(&wb.task_data) as Arc<dyn workbench_model::ResourceSource>
+    Arc::clone(&wb.task.data) as Arc<dyn workbench_model::ResourceSource>
 }
 
 /// Who holds the window's picture besides the window (a shown view's hub).
 fn held(wb: &Workbench) -> usize {
-    Arc::strong_count(&wb.task_data) - 1
+    Arc::strong_count(&wb.task.data) - 1
 }
 
 fn wait(done: impl FnMut() -> bool) -> bool {
@@ -234,7 +234,7 @@ fn the_parts_come_in_their_groups() {
     let (wb, dir) = with_project("tasks-groups");
     // The app's own (filled in only while watched) and the modules' reporters'.
     let mut parts = wb.app_parts();
-    parts.extend(wb.task_data.snapshot().parts);
+    parts.extend(wb.task.data.snapshot().parts);
     // (Each module also has its own row, among the modules, named as the module.)
     let group = |owner: &str, name: &str| {
         let part = |p: &&workbench_model::ResourceUse| p.owner == owner && p.name == name;
@@ -291,7 +291,7 @@ fn a_session_s_tab_is_renamed_from_its_dialog() {
     assert!(wb.tab_renamable(i));
     wb.ask_view_rename(i);
     // Typed in the dialog's field (with what a paste may bring).
-    wb.dialogs.dialog.input.as_mut().unwrap().set_text("  test-new-tab\n");
+    wb.over_editor.dialogs.dialog.input.as_mut().unwrap().set_text("  test-new-tab\n");
     assert!(wb.answer_dialog(Some("rename")));
     assert_eq!(wb.tabs[wb.active].title(), "test-new-tab");
     // Its session asked to be renamed too (as the view's own action).
@@ -331,7 +331,7 @@ fn a_shown_markdown_file_stops_loading() {
             if !wb.loading() {
                 return true;
             }
-            why = format!("loaders {:?}", wb.painted_wish.loaders().collect::<Vec<_>>());
+            why = format!("loaders {:?}", wb.painted.wish.loaders().collect::<Vec<_>>());
             false
         });
     let loading = wb.loading();
@@ -392,7 +392,7 @@ fn an_app_pages_messages_reach_the_view_that_has_it() {
             AppView { page, told: Arc::clone(told), sends: vec![(page, format!("to {page}"))] };
         let mut doc = Document::new("");
         doc.mark_saved(PathBuf::from(format!("/virtual/app-{page}")));
-        let mut tab = Tab::new((doc, LanguageId::PLAIN_TEXT), (wb.code_font.clone(), None));
+        let mut tab = Tab::new((doc, LanguageId::PLAIN_TEXT), (wb.look.code_font.clone(), None));
         tab.viewer = Some(TabViewer::new(
             Box::new(view),
             ("test", ui_workbench::ViewerKind::Replace),
@@ -424,7 +424,7 @@ fn a_page_left_isnt_drawn_over_the_tab_shown() {
         let view = AppView { page, told: Arc::default(), sends: Vec::new() };
         let mut doc = Document::new("");
         doc.mark_saved(PathBuf::from(format!("/virtual/app-{page}")));
-        let mut tab = Tab::new((doc, LanguageId::PLAIN_TEXT), (wb.code_font.clone(), None));
+        let mut tab = Tab::new((doc, LanguageId::PLAIN_TEXT), (wb.look.code_font.clone(), None));
         tab.viewer = Some(TabViewer::new(
             Box::new(view),
             ("test", ui_workbench::ViewerKind::Replace),
@@ -548,7 +548,7 @@ fn a_view_s_asked_menu_opens_under_its_button() {
     let view = Asking { asked: None, chosen: Arc::clone(&chosen), released: Arc::clone(&released) };
     let mut doc = Document::new("");
     doc.mark_saved(PathBuf::from("/virtual/asking"));
-    let mut tab = Tab::new((doc, LanguageId::PLAIN_TEXT), (wb.code_font.clone(), None));
+    let mut tab = Tab::new((doc, LanguageId::PLAIN_TEXT), (wb.look.code_font.clone(), None));
     tab.viewer = Some(TabViewer::new(
         Box::new(view),
         ("test", ui_workbench::ViewerKind::Replace),
@@ -563,28 +563,28 @@ fn a_view_s_asked_menu_opens_under_its_button() {
         wb.mouse_down(&mut text, (at, 1), (false, false, false)),
         MouseResult::Redraw
     ));
-    assert!(wb.context_menu.is_open(), "the app's menu");
+    assert!(wb.menus.context.is_open(), "the app's menu");
     // The press is let go: the view hears it (a part it held lets the pointer go).
     wb.mouse_up(&mut text);
     assert_eq!(released.load(std::sync::atomic::Ordering::SeqCst), 1, "its release");
-    assert!(!wb.viewer_drag, "nothing held after");
+    assert!(!wb.editor_input.viewer_drag, "nothing held after");
     // Its row is under the button, at its left edge.
     paint(&mut wb);
     let top = menu_under(asking_button(at), wb.scale);
-    let row = (1..80).map(|dy| Point::new(top.x + 12.0, top.y + dy as f32)).find_map(|p| match wb
-        .context_menu
-        .hit(p)
-    {
-        Some(ui_workbench::ContextAction::Run(id)) => Some(id),
-        _ => None,
-    });
+    let row =
+        (1..80).map(|dy| Point::new(top.x + 12.0, top.y + dy as f32)).find_map(|p| {
+            match wb.menus.context.hit(p) {
+                Some(ui_workbench::ContextAction::Run(id)) => Some(id),
+                _ => None,
+            }
+        });
     assert_eq!(row.as_deref(), Some("view-menu:export"), "a row just under the button");
-    wb.context_menu.close();
+    wb.menus.context.close();
     assert!(wb.run_view_menu(&mut text, "export"));
     assert_eq!(*chosen.lock().unwrap(), ["export"]);
     // Asked for by a command (its keys, the palette).
     assert!(workbench_model::WorkbenchHost::view_command(&mut wb, "more"));
-    assert!(wb.context_menu.is_open(), "opened after the command");
+    assert!(wb.menus.context.is_open(), "opened after the command");
 }
 
 /// A view told the window's focus: at its first frame, then each time it changes (never
@@ -615,7 +615,7 @@ fn a_view_is_told_the_window_s_focus_when_it_changes() {
     let told: Arc<std::sync::Mutex<Vec<bool>>> = Arc::default();
     let mut doc = Document::new("");
     doc.mark_saved(PathBuf::from("/virtual/focus"));
-    let mut tab = Tab::new((doc, LanguageId::PLAIN_TEXT), (wb.code_font.clone(), None));
+    let mut tab = Tab::new((doc, LanguageId::PLAIN_TEXT), (wb.look.code_font.clone(), None));
     tab.viewer = Some(TabViewer::new(
         Box::new(FocusTold(Arc::clone(&told))),
         ("test", ui_workbench::ViewerKind::Replace),
@@ -661,7 +661,7 @@ fn a_view_is_told_how_text_is_shown_when_it_changes() {
     let told: Arc<std::sync::Mutex<Vec<bool>>> = Arc::default();
     let mut doc = Document::new("");
     doc.mark_saved(PathBuf::from("/virtual/text-options"));
-    let mut tab = Tab::new((doc, LanguageId::PLAIN_TEXT), (wb.code_font.clone(), None));
+    let mut tab = Tab::new((doc, LanguageId::PLAIN_TEXT), (wb.look.code_font.clone(), None));
     tab.viewer = Some(TabViewer::new(
         Box::new(TextTold(Arc::clone(&told))),
         ("test", ui_workbench::ViewerKind::Replace),
@@ -760,8 +760,8 @@ fn a_session_s_hint_points_at_its_own_tab() {
     wb.open_file(&dir.join("a.txt")).unwrap();
     paint(&mut wb);
     assert_ne!(wb.active, session, "another tab chosen");
-    let tab = wb.tab_bar.tab_rect(session).unwrap();
-    let notch = wb.hint_card.notch().expect("pointing at a tab");
+    let tab = wb.tab_strip.bar.tab_rect(session).unwrap();
+    let notch = wb.cards.hint.card.notch().expect("pointing at a tab");
     assert!(notch.x >= tab.min_x() && notch.x <= tab.max_x(), "at the session's own tab");
     kernel::scratch::remove_all(&dir);
 }
@@ -829,7 +829,7 @@ fn a_hidden_tab_s_new_icon_is_drawn() {
     let (mut wb, dir) = with_project("hidden-icon");
     let mut doc = Document::new("");
     doc.mark_saved(PathBuf::from("/virtual/dozing"));
-    let mut tab = Tab::new((doc, LanguageId::PLAIN_TEXT), (wb.code_font.clone(), None));
+    let mut tab = Tab::new((doc, LanguageId::PLAIN_TEXT), (wb.look.code_font.clone(), None));
     let told = Arc::new(std::sync::atomic::AtomicBool::new(false));
     tab.viewer = Some(TabViewer::new(
         Box::new(Dozing { asleep: false, told: Arc::clone(&told) }),
@@ -879,7 +879,7 @@ fn a_hint_finds_its_tab_in_another_group() {
         .iter()
         .position(|t| t.doc.path().and_then(Path::file_stem).is_some_and(|n| n == "group-session"));
     let tab = group.tab_bar.tab_rect(i.unwrap()).unwrap();
-    let notch = wb.hint_card.notch().expect("pointing at its tab");
+    let notch = wb.cards.hint.card.notch().expect("pointing at its tab");
     assert!(notch.x >= tab.min_x() && notch.x <= tab.max_x(), "at its tab, in its group");
     kernel::scratch::remove_all(&dir);
 }
@@ -919,7 +919,7 @@ fn a_file_asked_to_open_opens_at_its_place() {
         paint(&mut wb);
         at_place(&wb)
     }));
-    assert_eq!(wb.focus, Focus::Editor);
+    assert_eq!(wb.focus.owner, Focus::Editor);
 }
 
 /// A link a view opens on the release (a preview's link clicked): its file reaches the app,
@@ -930,7 +930,7 @@ fn a_link_opened_on_the_release_reaches_the_app() {
     let (dir, _held) = scratch("link-release");
     let target = dir.join("other.md");
     std::fs::write(&target, "other\n").unwrap();
-    wb.held_view_action =
+    wb.actions.held_view =
         Some(ui_workbench::ViewerAction::OpenLink(target.to_string_lossy().into_owned()));
     wb.take_viewer_action(&mut TextSystem::new());
     assert!(matches!(wb.take_request(), Some(MouseResult::Open(p)) if p == target));
@@ -954,7 +954,7 @@ fn a_tab_s_view_has_the_keyboard_only_while_the_editor_has_it() {
     let keyed = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let mut doc = Document::new("");
     doc.mark_saved(PathBuf::from("/virtual/keyed"));
-    let mut tab = Tab::new((doc, LanguageId::PLAIN_TEXT), (wb.code_font.clone(), None));
+    let mut tab = Tab::new((doc, LanguageId::PLAIN_TEXT), (wb.look.code_font.clone(), None));
     tab.viewer = Some(TabViewer::new(
         Box::new(Keyed(Arc::clone(&keyed))),
         ("test", ui_workbench::ViewerKind::Replace),
@@ -962,16 +962,16 @@ fn a_tab_s_view_has_the_keyboard_only_while_the_editor_has_it() {
     ));
     wb.push_tab(tab);
     let has_keys = || keyed.load(std::sync::atomic::Ordering::SeqCst);
-    wb.focus = Focus::Editor;
+    wb.focus.owner = Focus::Editor;
     paint(&mut wb);
     assert!(has_keys(), "the editor has the keyboard");
-    wb.focus = Focus::Panel;
+    wb.focus.owner = Focus::Panel;
     paint(&mut wb);
     assert!(!has_keys(), "the bottom panel has it");
-    wb.focus = Focus::Side(ui_workbench::Dock::Left);
+    wb.focus.owner = Focus::Side(ui_workbench::Dock::Left);
     paint(&mut wb);
     assert!(!has_keys(), "a side panel has it");
-    wb.focus = Focus::Editor;
+    wb.focus.owner = Focus::Editor;
     paint(&mut wb);
     assert!(has_keys(), "back in the editor");
 }

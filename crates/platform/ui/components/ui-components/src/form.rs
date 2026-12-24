@@ -11,6 +11,7 @@
 //! context, colors from the palette.
 
 mod fold;
+use crate::ds::type_scale;
 pub use fold::*;
 mod gallery;
 pub use gallery::*;
@@ -103,7 +104,9 @@ fn label_room(ctx: &Ctx<'_>, spec: &RowSpec<'_>) -> f32 {
 /// A row's description in lines: one, or two when it doesn't fit on one (cut short after).
 fn detail_lines(text: &mut TextSystem, ctx: &Ctx<'_>, spec: &RowSpec<'_>) -> Vec<String> {
     match spec.detail {
-        Some(detail) => ds::wrap(text, (detail, &ctx.ui_font(-2.0)), (label_room(ctx, spec), 2)),
+        Some(detail) => {
+            ds::wrap(text, (detail, &ctx.ui_font(type_scale::SMALL)), (label_room(ctx, spec), 2))
+        }
         None => Vec::new(),
     }
 }
@@ -135,16 +138,16 @@ fn height_of(ctx: &Ctx<'_>, spec: &RowSpec<'_>, text_h: f32) -> f32 {
 /// for its control on the right (below the label when narrow), "↺" after it while modified.
 /// Returns where they are.
 pub fn setting_row(pen: &mut Pen<'_, '_>, spec: RowSpec<'_>) -> RowArea {
-    let Pen { layer, text, icons, ds: ctx } = pen.lend();
+    let ctx = pen.ds;
     let p = ctx.palette;
     let px = |v: f32| ctx.px(v);
-    let details = detail_lines(text, ctx, &spec);
+    let details = detail_lines(pen.text, ctx, &spec);
     // The text block: centered beside the control, at the top when stacked.
     let text_h = text_height(ctx, details.len());
     let h = height_of(ctx, &spec, text_h);
     let rect = Rect::new((spec.x, spec.y), (spec.width, h));
     if spec.highlight > 0.0 {
-        layer.quad(
+        pen.layer.quad(
             Quad::filled(rect, ctx.fade(p.accent.with_alpha(0.12 * spec.highlight.min(1.0))))
                 .rounded(px(radius::SM)),
         );
@@ -152,9 +155,6 @@ pub fn setting_row(pen: &mut Pen<'_, '_>, spec: RowSpec<'_>) -> RowArea {
     let stacked = stacks(ctx, spec.width, spec.control_w);
     let inner_x = spec.x + px(ROW_PAD);
     let reset_x = rect.max_x() - px(ROW_PAD) - px(RESET_W);
-    let label_room = label_room(ctx, &spec);
-    let label_font = ctx.ui_font(-0.5);
-    let detail_font = ctx.ui_font(-2.0);
     let (label_top, label_h) = if details.is_empty() {
         (spec.y + (if stacked { text_h } else { h } - px(20.0)) / 2.0, px(20.0))
     } else if stacked {
@@ -163,35 +163,7 @@ pub fn setting_row(pen: &mut Pen<'_, '_>, spec: RowSpec<'_>) -> RowArea {
         // Beside a taller control, the text block stays centered.
         (spec.y + px(10.0) + ((h - text_h) / 2.0).max(0.0), px(20.0))
     };
-    // Its icon, centered on its label's line; the text after it.
-    let text_left = text_x(ctx, &spec);
-    if let Some(id) = spec.icon.and_then(|name| icons.id(name)) {
-        let side = px(18.0);
-        let at = Rect::new((inner_x, (label_top + (label_h - side) / 2.0).round()), (side, side));
-        ui_kit::draw_icon((layer, icons), (id, at, ctx.fade(p.text_muted)));
-    }
-    let label = ellipsize(text, (spec.label, &label_font), label_room);
-    let shaped = text.shape_line(&label, &label_font);
-    draw_text(
-        layer,
-        (
-            &shaped,
-            (text_left, optical_baseline(label_top.round(), label_h, &label_font)),
-            ctx.fade(p.text),
-        ),
-    );
-    for (i, line) in details.iter().enumerate() {
-        let shaped = text.shape_line(line, &detail_font);
-        let top = label_top + label_h + px(1.0) + px(DETAIL_LINE) * i as f32;
-        draw_text(
-            layer,
-            (
-                &shaped,
-                (text_left, optical_baseline(top.round(), px(18.0), &detail_font)),
-                ctx.fade(p.text_muted),
-            ),
-        );
-    }
+    paint_row_text(pen, &spec, (&details, label_top, label_h));
     let control_h = px(spec.control_h);
     let control = if stacked {
         Rect::new((inner_x, (spec.y + text_h).round()), (spec.control_w, control_h))
@@ -213,14 +185,14 @@ pub fn setting_row(pen: &mut Pen<'_, '_>, spec: RowSpec<'_>) -> RowArea {
             ((reset_x + (px(RESET_W) - side) / 2.0).round(), (mid - side / 2.0).round()),
             (side, side),
         );
-        reset_button(&mut Pen { layer, text, icons, ds: ctx }, r, spec.reset_hovered);
+        reset_button(pen, r, spec.reset_hovered);
         r
     });
     if spec.modified {
         // The mark of a changed setting: a short accent bar at the row's left edge.
         let bar_h = px(16.0);
         let mid = if stacked { label_top + label_h / 2.0 } else { spec.y + h / 2.0 };
-        layer.quad(
+        pen.layer.quad(
             Quad::filled(
                 Rect::new((spec.x + px(4.0), (mid - bar_h / 2.0).round()), (px(3.0), bar_h)),
                 ctx.fade(p.accent),
@@ -231,14 +203,57 @@ pub fn setting_row(pen: &mut Pen<'_, '_>, spec: RowSpec<'_>) -> RowArea {
     RowArea { rect, control, reset, stacked }
 }
 
+/// A setting's text: its icon, centered on its label's line, the label after it, then the
+/// description's lines.
+fn paint_row_text(
+    pen: &mut Pen<'_, '_>,
+    spec: &RowSpec<'_>,
+    (details, label_top, label_h): (&[String], f32, f32),
+) {
+    let (icons, ctx) = (pen.icons, pen.ds);
+    let p = ctx.palette;
+    let px = |v: f32| ctx.px(v);
+    let inner_x = spec.x + px(ROW_PAD);
+    let label_room = label_room(ctx, spec);
+    let label_font = ctx.ui_font(type_scale::FIELD);
+    let detail_font = ctx.ui_font(type_scale::SMALL);
+    let text_left = text_x(ctx, spec);
+    if let Some(id) = spec.icon.and_then(|name| icons.id(name)) {
+        let side = px(18.0);
+        let at = Rect::new((inner_x, (label_top + (label_h - side) / 2.0).round()), (side, side));
+        ui_kit::draw_icon((pen.layer, icons), (id, at, ctx.fade(p.text_muted)));
+    }
+    let label = ellipsize(pen.text, (spec.label, &label_font), label_room);
+    let shaped = pen.text.shape_line(&label, &label_font);
+    draw_text(
+        pen.layer,
+        (
+            &shaped,
+            (text_left, optical_baseline(label_top.round(), label_h, &label_font)),
+            ctx.fade(p.text),
+        ),
+    );
+    for (i, line) in details.iter().enumerate() {
+        let shaped = pen.text.shape_line(line, &detail_font);
+        let top = label_top + label_h + px(1.0) + px(DETAIL_LINE) * i as f32;
+        draw_text(
+            pen.layer,
+            (
+                &shaped,
+                (text_left, optical_baseline(top.round(), px(18.0), &detail_font)),
+                ctx.fade(p.text_muted),
+            ),
+        );
+    }
+}
+
 /// "↺": puts a setting back as it was (its default, the theme it started from).
 pub fn reset_button(pen: &mut Pen<'_, '_>, r: Rect, hovered: bool) {
-    let Pen { layer, text, icons, ds: ctx } = pen.lend();
     let spec = ds::ButtonSpec::new(ds::ButtonKind::Ghost)
         .icon("rotate-ccw")
         .rest_tone(Tone::Neutral)
         .hovered(hovered);
-    ds::button(&mut Pen { layer, text, icons, ds: ctx }, r, spec);
+    ds::button(pen, r, spec);
 }
 
 /// A group of rows: the card behind them (inserted under them once their height is known).
@@ -285,7 +300,7 @@ pub struct ValueSliderSpec<'a> {
 /// per stop (when there are few), the thumb, then the value in words. Returns its area
 /// (its stops, for clicks and drags; the value's room takes them too).
 pub fn value_slider(pen: &mut Pen<'_, '_>, spec: ValueSliderSpec<'_>) -> SliderArea {
-    let Pen { layer, text, icons, ds: ctx } = pen.lend();
+    let ctx = pen.ds;
     let p = ctx.palette;
     let value_w = ctx.px(VALUE_W);
     let track_w = (spec.width - value_w - ctx.px(10.0)).max(ctx.px(60.0));
@@ -299,7 +314,7 @@ pub fn value_slider(pen: &mut Pen<'_, '_>, spec: ValueSliderSpec<'_>) -> SliderA
     let thumb = ctx.px(style.thumb_size);
     let top = spec.mid - thumb / 2.0 - ctx.px(2.0);
     let mut area = slider(
-        &mut Pen { layer, text, icons, ds: ctx },
+        pen,
         SliderSpec {
             x: spec.x,
             top,
@@ -310,12 +325,12 @@ pub fn value_slider(pen: &mut Pen<'_, '_>, spec: ValueSliderSpec<'_>) -> SliderA
             style: &style,
         },
     );
-    let font = ctx.ui_font(-1.0);
-    let value = ellipsize(text, (spec.value, &font), value_w);
-    let shaped = text.shape_line(&value, &font);
+    let font = ctx.ui_font(type_scale::SECONDARY);
+    let value = ellipsize(pen.text, (spec.value, &font), value_w);
+    let shaped = pen.text.shape_line(&value, &font);
     let vx = (spec.x + spec.width - shaped.width).round();
     draw_text(
-        layer,
+        pen.layer,
         (
             &shaped,
             (vx, optical_baseline((spec.mid - ctx.px(10.0)).round(), ctx.px(20.0), &font)),

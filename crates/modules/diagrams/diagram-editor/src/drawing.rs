@@ -314,14 +314,8 @@ pub fn draw(page: &Page, theme: &Theme) -> Drawing {
                 } else if let Some(g) = c.geometry.as_ref().filter(|g| g.relative)
                     && let Some(way) = c.parent.as_deref().and_then(|p| ways.get(p))
                 {
-                    // A label on its edge: at its place along it (-1…1), moved by its offset.
-                    let look = look::look(&c.style, 0.0, 0.0);
-                    if let Some(at) = along(way, ((g.x as f32) + 1.0) / 2.0) {
-                        let off = g.offset.unwrap_or_default();
-                        let at = Point::new(at.x + off.x as f32, at.y + g.y as f32 + off.y as f32);
-                        let area = Rect::new((at.x, at.y), (0.0, 0.0));
-                        texts.push(text((c, &look), (area, theme), (Some(theme.canvas), None)));
-                    }
+                    // A label on its edge.
+                    texts.extend(label_on(way, (c, g), theme));
                 }
             }
             CellKind::Edge => {
@@ -349,13 +343,7 @@ pub fn draw(page: &Page, theme: &Theme) -> Drawing {
                 edge(&way, (&style, theme), &mut items);
                 edge_ways.push((c.id.clone(), way.clone()));
                 if !c.value.is_empty() {
-                    let look = look::look(&c.style, 0.0, 0.0);
-                    if let Some(at) = along(&way, ((g.x as f32) + 1.0) / 2.0) {
-                        let off = g.offset.unwrap_or_default();
-                        let at = Point::new(at.x + off.x as f32, at.y + g.y as f32 + off.y as f32);
-                        let area = Rect::new((at.x, at.y), (0.0, 0.0));
-                        texts.push(text((c, &look), (area, theme), (Some(theme.canvas), None)));
-                    }
+                    texts.extend(label_on(&way, (c, &g), theme));
                 }
                 ways.insert(&c.id, way);
             }
@@ -363,6 +351,21 @@ pub fn draw(page: &Page, theme: &Theme) -> Drawing {
         }
     }
     finish(items, (texts, boxes), edge_ways)
+}
+
+/// Cell `c`'s text as a label on an edge's `way`: at its place along it (`g.x`, -1…1), moved
+/// by its offset, on a patch of the canvas.
+fn label_on(
+    way: &[Point],
+    (c, g): (&Cell, &diagram_model::Geometry),
+    theme: &Theme,
+) -> Option<Text> {
+    let look = look::look(&c.style, 0.0, 0.0);
+    let at = along(way, ((g.x as f32) + 1.0) / 2.0)?;
+    let off = g.offset.unwrap_or_default();
+    let at = Point::new(at.x + off.x as f32, at.y + g.y as f32 + off.y as f32);
+    let area = Rect::new((at.x, at.y), (0.0, 0.0));
+    Some(text((c, &look), (area, theme), (Some(theme.canvas), None)))
 }
 
 /// A shape's items.

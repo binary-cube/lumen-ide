@@ -13,6 +13,7 @@
 use render_api::Scene;
 use text_layout::Font;
 use ui_workbench::ds;
+use ui_workbench::ds::type_scale;
 
 use super::super::overlays::stack::{OverlayKind, OverlaySlot};
 use super::super::*;
@@ -245,25 +246,25 @@ impl Workbench {
     pub fn drag_files_over(&mut self, paths: &[PathBuf], at: Point) {
         let plan = self.plan_drop(paths);
         tracing::debug!(items = paths.len(), "files dragged over the window");
-        self.file_drop = Some(FileDropHover { plan, at });
+        self.file_exchange.drop = Some(FileDropHover { plan, at });
     }
 
     /// The pointer moved during such a drag: `true` if the group the files would go to
     /// changed (a redraw).
     pub fn move_file_drag(&mut self, at: Point) -> bool {
-        let before = self.file_drop.as_ref().map(|h| self.drop_group(h.at));
-        let Some(hover) = &mut self.file_drop else { return false };
+        let before = self.file_exchange.drop.as_ref().map(|h| self.drop_group(h.at));
+        let Some(hover) = &mut self.file_exchange.drop else { return false };
         hover.at = at;
         before != Some(self.drop_group(at))
     }
 
     /// The drag ended (dropped or gone): `true` if there was one (a redraw).
     pub fn end_file_drag(&mut self) -> bool {
-        self.file_drop.take().is_some()
+        self.file_exchange.drop.take().is_some()
     }
 
     pub fn file_drag_active(&self) -> bool {
-        self.file_drop.is_some()
+        self.file_exchange.drop.is_some()
     }
 
     /// The editor group dropped files go to: the one under `at`, else the current one.
@@ -285,7 +286,7 @@ impl Workbench {
     /// What the drag over the window would do now, the group outlined, and the card.
     #[cfg(test)]
     pub(in crate::workbench) fn file_drop_shown(&self) -> Option<(DropAction, Option<usize>)> {
-        let hover = self.file_drop.as_ref()?;
+        let hover = self.file_exchange.drop.as_ref()?;
         let action = self.drop_action(hover.plan.clone(), hover.at);
         let group = match &action {
             DropAction::Open(open) if !open.files.is_empty() => Some(self.drop_group(hover.at)),
@@ -296,7 +297,7 @@ impl Workbench {
     }
 
     fn paint_file_drop(&mut self, text: &mut TextSystem, scene: &mut Scene) {
-        let Some(hover) = &self.file_drop else { return };
+        let Some(hover) = &self.file_exchange.drop else { return };
         let action = self.drop_action(hover.plan.clone(), hover.at);
         let ctx = ds::Ctx::new(&self.palette, self.scale);
         let p = &self.palette;
@@ -319,8 +320,8 @@ impl Workbench {
             super::super::splits::paint_drop_zone(layer, area, (self.scale, p));
         }
         let shown = drop_text(&action);
-        let title_font = ctx.ui_font(1.5).with_weight(Font::SEMIBOLD);
-        let body_font = ctx.ui_font(0.0);
+        let title_font = ctx.ui_font(type_scale::HEADING_MD).with_weight(Font::SEMIBOLD);
+        let body_font = ctx.ui_font(type_scale::BODY);
         let title = text.shape_line(&shown.title, &title_font);
         let lines: Vec<_> = shown.lines.iter().map(|l| text.shape_line(l, &body_font)).collect();
         let pad = ctx.px(24.0);
@@ -343,9 +344,9 @@ impl Workbench {
             DropAction::Open(_) | DropAction::ToView(_) => p.accent,
             DropAction::Refused | DropAction::Nothing => p.text_muted,
         };
-        if let Some(id) = self.icons.id(shown.icon) {
+        if let Some(id) = self.look.icons.id(shown.icon) {
             let at = Rect::new((card.min_x() + (w - icon) / 2.0, card.min_y() + pad), (icon, icon));
-            draw_icon((layer, &self.icons), (id, at, color));
+            draw_icon((layer, &self.look.icons), (id, at, color));
         }
         let mut y = card.min_y() + pad + icon + gap;
         let centered = |width: f32| (card.min_x() + (w - width) / 2.0).round();
@@ -381,7 +382,7 @@ impl OverlaySlot for FileDropSlot {
     }
 
     fn is_open(&self, wb: &Workbench) -> bool {
-        wb.file_drop.is_some()
+        wb.file_exchange.drop.is_some()
     }
 
     fn floats(&self, _wb: &Workbench) -> bool {

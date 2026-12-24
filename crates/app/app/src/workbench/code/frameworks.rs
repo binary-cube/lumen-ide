@@ -52,10 +52,10 @@ impl Workbench {
         let Some(path) = tab.doc.path().filter(|p| !is_virtual(p)) else { return };
         let models: u64 = active.iter().map(editor_services::frameworks::Active::own).sum();
         let now = (tab.doc.id(), tab.doc.version(), models);
-        if self.framework_checked == Some(now) {
+        if self.editor_input.framework_checked == Some(now) {
             return;
         }
-        self.framework_checked = Some(now);
+        self.editor_input.framework_checked = Some(now);
         let doc = editor_services::frameworks::Document {
             path: path.to_path_buf(),
             language: tab.syntax.language().as_str().to_owned(),
@@ -137,20 +137,34 @@ impl Workbench {
     /// The settings' "Module" section: the modules always on, and the frameworks with
     /// their state in the open project.
     pub(in crate::workbench) fn fill_modules(&self, model: &mut ui_workbench::SettingsModel) {
-        let report = |id: &str| self.support.modules.iter().find(|m| m.id.as_str() == id);
+        let settings = crate::config::settings();
+        model.modules_at_startup =
+            settings.get(&crate::settings::MODULE_LOADING) == crate::settings::STARTUP;
+        model.modules = self.module_rows();
+        // The modules' own settings (only the ones that started contribute).
+        model.blocks = self.settings_blocks();
+        model.code_languages =
+            self.settings_languages().into_iter().map(|l| (l.id, l.name)).collect();
+        model.code_language = self.shown_settings_language();
+        self.fill_icons(model);
+        model.project = self.project.as_ref().map(|p| kernel::paths::file_name(p.root_path()));
+        model.frameworks = self.framework_rows();
+    }
+
+    /// The modules' rows (the frameworks have their own): each with its state, what it says of
+    /// itself (one that comes with the app: its makers', its version and date), and the modules
+    /// on that can't work without it.
+    fn module_rows(&self) -> Vec<ui_workbench::ModuleRow> {
         let settings = crate::config::settings();
         let disabled = settings.get(&crate::settings::MODULES_DISABLED);
         let preload = settings.get(&crate::settings::MODULES_PRELOAD);
         let enabled = |id: &str| !disabled.iter().any(|d| d == id);
-        model.modules_at_startup =
-            settings.get(&crate::settings::MODULE_LOADING) == crate::settings::STARTUP;
         let modules = &self.support.modules;
-        model.modules = modules
+        modules
             .iter()
             .filter(|m| !m.id.as_str().starts_with("framework."))
             .map(|m| {
                 let id = m.id.as_str();
-                // The modules on that can't work without it.
                 let required_by = modules
                     .iter()
                     .filter(|o| o.depends_on.contains(&id) && enabled(o.id.as_str()))
@@ -161,7 +175,6 @@ impl Workbench {
                     name: localized(id, "_name", m.name),
                     description: localized(id, "", m.description),
                     icon: m.info.icon,
-                    // One that comes with the app: its makers', its version and date.
                     author: m.info.author.unwrap_or(kernel::brand::PUBLISHER).to_owned(),
                     version: m.info.version.unwrap_or(kernel::brand::version()).to_owned(),
                     updated: m.info.updated.unwrap_or(kernel::brand::released()).to_owned(),
@@ -175,14 +188,13 @@ impl Workbench {
                     group: group_caption(m.group),
                 }
             })
-            .collect();
-        // The modules' own settings (only the ones that started contribute).
-        model.blocks = self.settings_blocks();
-        model.code_languages =
-            self.settings_languages().into_iter().map(|l| (l.id, l.name)).collect();
-        model.code_language = self.shown_settings_language();
-        // The file icons: ours (by language), then the sets; the preview's files as the
-        // languages give them.
+            .collect()
+    }
+
+    /// The icons' choices: the file icons (ours, by language, then the sets; the preview's
+    /// files as the languages give them) and the icons' looks (our styles, then the packs: a
+    /// pack's author and license).
+    fn fill_icons(&self, model: &mut ui_workbench::SettingsModel) {
         let mut samples: Vec<_> = self
             .support
             .languages
@@ -195,13 +207,13 @@ impl Workbench {
             .into_iter()
             .map(|(_, name, icon, language)| (name.to_owned(), icon, language.to_owned()))
             .collect();
-        model.file_icon_set = self.icons.file_set();
+        model.file_icon_set = self.look.icons.file_set();
         model.file_icon_sets = std::iter::once(ui_workbench::FileIconChoice {
             set: None,
             name: i18n::t("settings.file_icons_ours"),
             detail: i18n::t("settings.file_icons_ours_detail"),
         })
-        .chain(self.icons.file_sets().iter().enumerate().map(|(i, s)| {
+        .chain(self.look.icons.file_sets().iter().enumerate().map(|(i, s)| {
             ui_workbench::FileIconChoice {
                 set: Some(i as u8),
                 name: s.name().to_owned(),
@@ -209,20 +221,20 @@ impl Workbench {
             }
         }))
         .collect();
-        // The icons' looks: our styles, then the packs (a pack's author and license).
-        model.icon_look = self.icons.look();
+        model.icon_look = self.look.icons.look();
         model.icon_looks = self
+            .look
             .icons
             .looks()
             .into_iter()
-            .map(|look| match (look, self.icons.pack(look)) {
+            .map(|look| match (look, self.look.icons.pack(look)) {
                 (_, Some(pack)) => ui_workbench::IconChoice {
                     look,
                     name: pack.name().to_owned(),
                     detail: pack.credit().to_owned(),
                 },
                 (look, None) => {
-                    let id = self.icons.look_id(look);
+                    let id = self.look.icons.look_id(look);
                     ui_workbench::IconChoice {
                         look,
                         name: kernel::brand::named(&i18n::t(&format!("settings.icons_{id}"))),
@@ -231,10 +243,13 @@ impl Workbench {
                 }
             })
             .collect();
-        model.project = self.project.as_ref().map(|p| kernel::paths::file_name(p.root_path()));
+    }
+
+    /// The frameworks' rows, with their state in the open project (detected, chosen, on).
+    fn framework_rows(&self) -> Vec<ui_workbench::FrameworkRow> {
+        let report = |id: &str| self.support.modules.iter().find(|m| m.id.as_str() == id);
         let data = &self.data.frameworks;
-        model.frameworks = self
-            .support
+        self.support
             .frameworks
             .iter()
             .map(|f| ui_workbench::FrameworkRow {
@@ -246,14 +261,14 @@ impl Workbench {
                 detected: data.detected.iter().find(|(d, _)| d == f.id()).map(|(_, s)| s.clone()),
                 chosen: data.choices.iter().any(|(c, _)| c == f.id()),
             })
-            .collect();
+            .collect()
     }
 
     /// Flips a framework for the open project (from settings).
     pub fn toggle_framework(&mut self, id: &str) -> bool {
         let on = self.data.frameworks.is_active(id);
         let changed = self.set_framework(id, !on);
-        let model = self.settings_model.clone();
+        let model = self.settings_ui.model.clone();
         self.set_settings_model(model);
         changed
     }
@@ -309,8 +324,8 @@ impl Workbench {
         let mut data = std::mem::take(&mut self.data.frameworks);
         self.with_project(|project| data.set((&*store, &root), (frameworks, project), (id, on)));
         self.data.frameworks = data;
-        self.completion.close();
-        self.code_hover.hide();
+        self.completion.popup.close();
+        self.tips.code.hide();
         true
     }
 
@@ -352,7 +367,7 @@ impl Workbench {
             settings: crate::config::settings(),
             project: self.data.settings.as_deref(),
             project_data: data.as_deref(),
-            wake: self.waker.as_ref().map(|w| &w.0),
+            wake: self.from_app.waker.as_ref().map(|w| &w.0),
             language: None,
         };
         workbench_model::merge_languages(
@@ -368,7 +383,8 @@ impl Workbench {
     /// first.
     fn shown_settings_language(&self) -> Option<String> {
         let all = self.settings_languages();
-        self.settings_language
+        self.settings_ui
+            .language
             .as_ref()
             .filter(|l| all.iter().any(|a| &a.id == *l))
             .cloned()
@@ -377,15 +393,15 @@ impl Workbench {
 
     /// Another language chosen on the Languages page: every block of it shows it.
     pub fn select_settings_language(&mut self, language: &str) {
-        self.settings_language = Some(language.to_owned());
-        let model = self.settings_model.clone();
+        self.settings_ui.language = Some(language.to_owned());
+        let model = self.settings_ui.model.clone();
         self.set_settings_model(model);
     }
 
     /// A settings search result was opened: the language it's about (another of the
     /// Languages page's) shown.
     pub(in crate::workbench) fn settings_result_opened(&mut self) {
-        if let Some(language) = self.settings.take_wanted_language() {
+        if let Some(language) = self.settings_ui.view.take_wanted_language() {
             self.select_settings_language(&language);
         }
     }
@@ -399,7 +415,7 @@ impl Workbench {
             settings: crate::config::settings(),
             project: self.data.settings.as_deref(),
             project_data: data.as_deref(),
-            wake: self.waker.as_ref().map(|w| &w.0),
+            wake: self.from_app.waker.as_ref().map(|w| &w.0),
             language: language.as_deref(),
         })
     }
@@ -407,12 +423,12 @@ impl Workbench {
     /// While the settings are open: a block whose slow figures were computed in the
     /// background is drawn again. `true` if one was.
     pub(in crate::workbench) fn poll_settings_blocks(&mut self) -> bool {
-        if !self.settings.is_open() {
+        if !self.settings_ui.view.is_open() {
             return false;
         }
         let any = self.support.settings.iter().fold(false, |any, c| c.poll() | any);
         if any {
-            self.settings_model.blocks = self.settings_blocks();
+            self.settings_ui.model.blocks = self.settings_blocks();
         }
         any
     }
@@ -444,13 +460,13 @@ impl Workbench {
         let contribution = Arc::clone(contribution);
         self.with_settings_scope(|scope| contribution.set_text(scope, key, value));
         self.apply_settings_page(contribution.page());
-        self.settings_model.blocks = self.settings_blocks();
+        self.settings_ui.model.blocks = self.settings_blocks();
     }
 
     /// Enter in a module's text field: what was written is saved.
     pub(in crate::workbench) fn settings_commit_text(&mut self) {
         if let Some(ui_workbench::SettingsAction::SetText { block, key, value }) =
-            self.settings.commit_text()
+            self.settings_ui.view.commit_text()
         {
             self.settings_set_text(block, key, &value);
         }

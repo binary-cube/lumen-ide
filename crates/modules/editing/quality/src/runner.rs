@@ -9,16 +9,20 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use code_quality::plan::{Lookup, PlanError};
-use code_quality::{
-    Invocation, Kind, Problem, Program, QualityTool, Runs, Start, Target, ToolOutput, plan,
-};
+use code_quality::{Invocation, Kind, Problem, Program, QualityTool, Runs, Start, Target, plan};
 use settings_model::SettingsService;
 
 /// The formatters and checkers running now, every project's (the Task Manager measures
 /// them).
 // process-wide: the formatters and checkers this process runs, every project's.
-pub(crate) static RUNNING: std::sync::LazyLock<Arc<quality_infra::Running>> =
-    std::sync::LazyLock::new(Arc::default);
+pub(crate) static LOCAL: std::sync::LazyLock<quality_infra::Local> =
+    std::sync::LazyLock::new(quality_infra::Local::default);
+
+/// The world outside the module (its programs, its files): its port, answered by the local
+/// system.
+pub(crate) fn outside() -> &'static dyn quality_domain::Outside {
+    &*LOCAL
+}
 
 /// A run's longest time (a whole project's check can take a while).
 const TIMEOUT: Duration = Duration::from_secs(180);
@@ -105,7 +109,7 @@ impl ProjectRuns {
             saves: Mutex::default(),
             pool: kernel::work::Pool::new("quality", AT_ONCE, kernel::work::IDLE),
             closed: kernel::work::Cancel::new(),
-            node: Arc::new(|| quality_infra::which("node").or_else(code_quality::runtime::node)),
+            node: Arc::new(|| outside().which("node").or_else(code_quality::runtime::node)),
         }
     }
 
@@ -188,8 +192,8 @@ impl ProjectRuns {
         if !self.allowed.allows(chosen) {
             return Err(PlanError::NotAllowed(self.shown(chosen)));
         }
-        let exists = |p: &Path| quality_infra::is_file(p);
-        let find = |name: &str| quality_infra::which(name);
+        let exists = |p: &Path| outside().is_file(p);
+        let find = |name: &str| outside().which(name);
         // A project's Node script: on the system's Node, else the app's own.
         let node = || (self.node)();
         let lookup = Lookup { exists: &exists, find: &find, node: &node };
@@ -279,14 +283,9 @@ impl ProjectRuns {
 
     /// Runs it: a formatter's error, or a checker's problems (paths relative to the project).
     fn run(&self, kind: Kind, invocation: &Invocation) -> Result<Vec<Problem>, String> {
-        let limits = quality_infra::Limits { timeout: TIMEOUT, running: &RUNNING };
-        let quality_infra::Ran { given, output: finished } =
-            quality_infra::execute(&self.root, invocation, &limits)?;
-        let output = ToolOutput {
-            code: finished.code,
-            stdout: finished.stdout.clone(),
-            stderr: finished.stderr.clone(),
-        };
+        let quality_domain::Ran { given, output } =
+            outside().execute(&self.root, invocation, TIMEOUT).map_err(|why| why.to_string())?;
+        let finished = &output;
         match kind {
             Kind::Formatter if finished.success() => {
                 // Formatted on stdout: written back when it differs (and isn't empty: a
@@ -295,10 +294,12 @@ impl ProjectRuns {
                     && !finished.stdout.is_empty()
                     && finished.stdout != *before
                 {
-                    if finished.stdout.len() >= quality_infra::MAX_OUTPUT {
+                    if finished.stdout.len() >= outside().output_most() {
                         return Err(format!("{}: too big to format", file.display()));
                     }
-                    quality_infra::write_back(&self.root, file, &finished.stdout)?;
+                    outside()
+                        .write_back(&self.root, file, &finished.stdout)
+                        .map_err(|why| why.to_string())?;
                 }
                 Ok(Vec::new())
             }
@@ -323,7 +324,7 @@ impl ProjectRuns {
 
     /// A problem's path relative to the project (tools often print it absolute).
     fn relative(&self, mut problem: Problem) -> Problem {
-        let canonical = quality_infra::canonical(&self.root);
+        let canonical = outside().canonical(&self.root);
         let roots = std::iter::once(self.root.as_path()).chain(canonical.as_deref());
         for root in roots {
             if let Ok(rest) = problem.path.strip_prefix(root) {

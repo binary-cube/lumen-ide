@@ -1,0 +1,21 @@
+# string-errors-in-ports: the files doing it before plan 123, by count. The list only shrinks.
+modules/ai/agent-chat/domain/src/wire.rs 1
+modules/system/profiler/domain/src/format.rs 1
+platform/appearance/theming/domain/src/catalog.rs 6
+platform/appearance/theming/domain/src/decorations/line.rs 1
+platform/code/intelligence/domain/src/servers/described.rs 2
+platform/code/intelligence/domain/src/servers/kinds.rs 1
+platform/code/intelligence/domain/src/servers/mod.rs 4
+platform/code/intelligence/domain/src/templates/mod.rs 2
+platform/database/sources/domain/database/src/tls.rs 1
+platform/database/sources/domain/extractors/src/template/parse.rs 1
+platform/files/workspace/domain/src/entries.rs 1
+platform/http/environments/domain/src/env.rs 1
+platform/http/environments/domain/src/env_edit.rs 2
+platform/http/environments/domain/src/oauth.rs 3
+platform/http/environments/domain/src/openapi.rs 1
+platform/http/environments/domain/src/xpath.rs 2
+platform/vcs/version-control/domain/src/filter.rs 1
+platform/workbench/model/domain/src/host.rs 1
+platform/workbench/model/domain/src/host/capabilities.rs 6
+platform/workbench/model/domain/src/services.rs 1

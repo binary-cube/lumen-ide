@@ -146,6 +146,53 @@ pub fn title(path: &Path) -> String {
 }
 
 impl DiagramDoc {
+    /// A look at the file's stamp asked, when one is due (read once, none under way).
+    fn look(&mut self, now: Instant) {
+        let due = self.looked_at.is_none_or(|t| now.duration_since(t) >= LOOK_EVERY);
+        if due && self.read_once && !self.looking && self.path.get().is_some() {
+            self.looking = true;
+            self.look_asked = true;
+            self.looked_at = Some(now);
+        }
+    }
+
+    /// The file's stamp looked at: changed on disk, it's read again; gone (deleted, moved
+    /// without our hearing it), nothing read in its place.
+    fn looked(&mut self, stamp: Option<Stamp>) {
+        self.looking = false;
+        if stamp.is_some() && self.stamp.is_some() && stamp != self.stamp {
+            self.read();
+        }
+        if stamp.is_some() {
+            self.stamp = stamp;
+        }
+    }
+
+    /// Our page written into the install at `dir` (or why not, told).
+    fn page_written(&mut self, dir: Arc<Path>, result: Result<(), String>) {
+        self.writing_page = false;
+        match result {
+            Ok(()) => self.page_dir = Some(dir),
+            Err(reason) => {
+                tracing::warn!(%reason, "draw.io's page wasn't written");
+                self.notice(Notification::error(tr!("diagram_web.page_failed", reason = reason)));
+            }
+        }
+    }
+
+    /// An export written where the user chose (or why not), told.
+    fn exported(&mut self, path: &Path, result: Result<(), String>) {
+        self.exporting = false;
+        self.notice(match result {
+            Ok(()) => Notification::success(tr!("diagram_web.exported", name = title(path))),
+            Err(reason) => Notification::error(tr!(
+                "diagram_web.write_failed",
+                name = title(path),
+                reason = reason
+            )),
+        });
+    }
+
     /// The page's conversation (read only: it changes through [`DocMessage::Session`]).
     pub fn session(&self) -> &Session {
         &self.session
@@ -285,24 +332,8 @@ impl Model for DiagramDoc {
                 self.writing = false;
                 self.written(&xml, result);
             }
-            DocMessage::Look(now) => {
-                let due = self.looked_at.is_none_or(|t| now.duration_since(t) >= LOOK_EVERY);
-                if due && self.read_once && !self.looking && self.path.get().is_some() {
-                    self.looking = true;
-                    self.look_asked = true;
-                    self.looked_at = Some(now);
-                }
-            }
-            DocMessage::Looked(stamp) => {
-                self.looking = false;
-                // Gone (deleted, moved without our hearing it): nothing read in its place.
-                if stamp.is_some() && self.stamp.is_some() && stamp != self.stamp {
-                    self.read();
-                }
-                if stamp.is_some() {
-                    self.stamp = stamp;
-                }
-            }
+            DocMessage::Look(now) => self.look(now),
+            DocMessage::Looked(stamp) => self.looked(stamp),
             DocMessage::DiskChanged(path) => {
                 if self.read_once && self.path.get().as_ref() == Some(&path) {
                     self.read();
@@ -325,35 +356,11 @@ impl Model for DiagramDoc {
                     self.page_asked = Some(dir);
                 }
             }
-            DocMessage::PageWritten { dir, result } => {
-                self.writing_page = false;
-                match result {
-                    Ok(()) => self.page_dir = Some(dir),
-                    Err(reason) => {
-                        tracing::warn!(%reason, "draw.io's page wasn't written");
-                        self.notice(Notification::error(tr!(
-                            "diagram_web.page_failed",
-                            reason = reason
-                        )));
-                    }
-                }
-            }
+            DocMessage::PageWritten { dir, result } => self.page_written(dir, result),
             DocMessage::Export { path, bytes } => self.exports.push_back((path, bytes)),
             #[cfg(test)]
             DocMessage::Test(change) => change(self),
-            DocMessage::Exported { path, result } => {
-                self.exporting = false;
-                self.notice(match result {
-                    Ok(()) => {
-                        Notification::success(tr!("diagram_web.exported", name = title(&path)))
-                    }
-                    Err(reason) => Notification::error(tr!(
-                        "diagram_web.write_failed",
-                        name = title(&path),
-                        reason = reason
-                    )),
-                });
-            }
+            DocMessage::Exported { path, result } => self.exported(&path, result),
         }
         // Only work to start moves it (a look not due, a notice, moves nothing: no frame).
         if self.work_waits() {
@@ -395,7 +402,7 @@ impl Model for DiagramDoc {
             && let Some(path) = self.path.get().clone()
         {
             self.looks += 1;
-            let job = move || DocMessage::Looked(diagram_web_infra::stamp(&path));
+            let job = move || DocMessage::Looked(crate::OUTSIDE.stamp(&path));
             run.start_or(work(), ("look", self.looks), (job, DocMessage::Looked(None)));
         }
         if let Some(dir) = self.page_asked.take() {
@@ -415,8 +422,7 @@ impl Model for DiagramDoc {
             self.export_count += 1;
             let gave = DocMessage::Exported { path: path.clone(), result: Err("stopped".into()) };
             let job = move || {
-                let result =
-                    diagram_web_infra::write_bytes(&path, &bytes).map_err(|e| e.to_string());
+                let result = crate::OUTSIDE.write(&path, &bytes).map_err(|e| e.to_string());
                 DocMessage::Exported { path, result }
             };
             run.start_kept_or(work(), ("export", self.export_count), (job, gave));

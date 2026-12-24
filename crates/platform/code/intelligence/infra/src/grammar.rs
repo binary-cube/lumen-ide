@@ -121,7 +121,8 @@ impl GrammarEntry {
                         .iter()
                         .find(|p| &*p.key == "injection.language")
                         .and_then(|p| p.value.as_deref())
-                        .map(crate::injection::normalize_language)
+                        // The host's own query names its languages by their ids.
+                        .map(|name| LanguageId::new(name.trim().to_ascii_lowercase()))
                 })
                 .collect()
         });
@@ -141,6 +142,9 @@ impl GrammarEntry {
 pub struct Grammars {
     entries: HashMap<LanguageId, Arc<GrammarEntry>>,
     by_index: Vec<Arc<GrammarEntry>>,
+    /// The other names of the languages (lowercase), told by their modules
+    /// (`LanguageDescriptor::aliases`): a code block's `sh`, a heredoc's `PGSQL`.
+    aliases: HashMap<String, LanguageId>,
 }
 
 impl Grammars {
@@ -149,6 +153,23 @@ impl Grammars {
         let entry = Arc::new(GrammarEntry::new(grammar, index));
         self.entries.insert(entry.grammar.language.clone(), Arc::clone(&entry));
         self.by_index.push(entry);
+    }
+
+    /// `names` are other names of `language` (its module's `LanguageDescriptor::aliases`).
+    pub fn alias(&mut self, language: &LanguageId, names: &[&str]) {
+        for name in names {
+            self.aliases.insert(name.to_ascii_lowercase(), language.clone());
+        }
+    }
+
+    /// The language code calls `name` (a heredoc's `JSON`, a code block's `sh`): an alias's
+    /// language, else the name itself in lowercase.
+    pub fn named(&self, name: &str) -> LanguageId {
+        let lower = name.trim().to_ascii_lowercase();
+        match self.aliases.get(&lower) {
+            Some(language) => language.clone(),
+            None => LanguageId::new(lower),
+        }
     }
 
     /// A language's doc comments read for their parts (its grammar registered first).

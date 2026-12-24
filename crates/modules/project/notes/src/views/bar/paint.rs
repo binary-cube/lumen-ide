@@ -4,6 +4,7 @@
 
 use kernel::{Point, Rect};
 use ui_components::button_row::ButtonRow;
+use ui_components::ds::space;
 use ui_components::ds::{self, ButtonKind, ButtonSpec, Ctx, Pen};
 use ui_components::editor_toolbar::ToolbarPaint;
 use ui_components::tag_colors;
@@ -35,7 +36,7 @@ impl NoteBar {
         let ToolbarPaint { bounds: b, scale, text, scene, palette: p, icons } = ctx;
         let ds = Ctx::new(p, scale);
         let layer = scene.push_layer(Some(b));
-        ds::divider((layer, &ds), (b.min_x(), b.max_x()), b.max_y() - ds.line());
+        ds::Divider::across((b.min_x(), b.max_x()), b.max_y() - ds.line()).paint((layer, &ds));
         let mid = (b.min_y() + b.size.height / 2.0).round();
         let h = ds.px(PART_H);
         let mut pen = Pen { layer, text, icons, ds: &ds };
@@ -100,13 +101,13 @@ impl NoteBar {
             return r.max_x() + ds.px(GAP);
         }
         let start = x;
-        let mut x = x + ds.px(4.0);
+        let mut x = x + ds.px(space::XS);
         for (name, color) in names.iter().take(BAR_LABELS) {
             let color = tag_colors::named(color, p).unwrap_or(p.text_muted);
             let badge = ds::Badge::new(name).color(color);
             let w = badge.width(pen.text, ds);
             badge.paint_right(pen, x + w, mid);
-            x += w + ds.px(4.0);
+            x += w + ds.px(space::XS);
         }
         let more = names.len().saturating_sub(BAR_LABELS);
         if more > 0 {
@@ -114,7 +115,7 @@ impl NoteBar {
             let badge = ds::Badge::new(&label);
             let w = badge.width(pen.text, ds);
             badge.paint_right(pen, x + w, mid);
-            x += w + ds.px(4.0);
+            x += w + ds.px(space::XS);
         }
         let r = Rect::new((start.round(), (mid - h / 2.0).round()), (x - start, h));
         self.rects.labels = Some(r);

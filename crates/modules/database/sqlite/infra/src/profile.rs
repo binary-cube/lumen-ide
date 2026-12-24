@@ -85,51 +85,11 @@ pub fn sqlite_op(detail: &str) -> Normalized {
     let upper = detail.to_ascii_uppercase();
     match at(0) {
         "SCAN" | "SEARCH" => {
-            let search = at(0) == "SEARCH";
             if at(1) == "CONSTANT" && at(2) == "ROW" {
                 n.op = OpKind::Result;
                 return n;
             }
-            // `SCAN TABLE t` before 3.36.
-            let mut i = 1;
-            if at(i) == "TABLE" && words.len() > 2 {
-                i += 1;
-            }
-            let name = at(i).to_owned();
-            i += 1;
-            let mut alias = None;
-            if at(i) == "AS" {
-                alias = Some(at(i + 1).to_owned());
-                i += 2;
-            }
-            let kind = if name.starts_with('(') { ObjectKind::Subquery } else { ObjectKind::Table };
-            n.object = Some(ObjectRef { kind, schema: None, name, alias });
-            let rest = words[i.min(words.len())..].join(" ");
-            let cond = last_parens(&rest).map(str::to_owned);
-            n.op = if rest.contains("AUTOMATIC") {
-                OpKind::AutoIndex
-            } else if rest.contains("INTEGER PRIMARY KEY") {
-                OpKind::RowidLookup
-            } else if rest.contains("COVERING INDEX") {
-                OpKind::IndexOnlyScan
-            } else if rest.contains("USING INDEX") || rest.contains("USING PRIMARY KEY") {
-                OpKind::IndexScan
-            } else if rest.contains("VIRTUAL TABLE") {
-                OpKind::FunctionScan
-            } else {
-                OpKind::SeqScan
-            };
-            if matches!(n.op, OpKind::IndexScan | OpKind::IndexOnlyScan) {
-                let after = rest.split("INDEX ").nth(1).unwrap_or("");
-                n.index = after
-                    .split_whitespace()
-                    .next()
-                    .filter(|w| !w.starts_with('('))
-                    .map(str::to_owned);
-            }
-            if let Some(cond) = cond.filter(|_| search || n.op == OpKind::AutoIndex) {
-                n.conditions.push(Condition::new(CondKind::IndexCond, cond));
-            }
+            scan(&mut n, &words);
         }
         "USE" if upper.starts_with("USE TEMP B-TREE FOR ") => {
             n.op = OpKind::TempBTree;
@@ -178,6 +138,51 @@ pub fn sqlite_op(detail: &str) -> Normalized {
         _ => {}
     }
     n
+}
+
+/// A `SCAN` / `SEARCH` row (`words`): the table (`SCAN TABLE t` before 3.36) or subquery and
+/// its alias, how it's read (an automatic index, by rowid, a covering index, an index, a
+/// virtual table, all of it), the index and, searched, its condition.
+fn scan(n: &mut Normalized, words: &[&str]) {
+    let at = |i: usize| words.get(i).copied().unwrap_or("");
+    let search = at(0) == "SEARCH";
+    // `SCAN TABLE t` before 3.36.
+    let mut i = 1;
+    if at(i) == "TABLE" && words.len() > 2 {
+        i += 1;
+    }
+    let name = at(i).to_owned();
+    i += 1;
+    let mut alias = None;
+    if at(i) == "AS" {
+        alias = Some(at(i + 1).to_owned());
+        i += 2;
+    }
+    let kind = if name.starts_with('(') { ObjectKind::Subquery } else { ObjectKind::Table };
+    n.object = Some(ObjectRef { kind, schema: None, name, alias });
+    let rest = words[i.min(words.len())..].join(" ");
+    let cond = last_parens(&rest).map(str::to_owned);
+    n.op = if rest.contains("AUTOMATIC") {
+        OpKind::AutoIndex
+    } else if rest.contains("INTEGER PRIMARY KEY") {
+        OpKind::RowidLookup
+    } else if rest.contains("COVERING INDEX") {
+        OpKind::IndexOnlyScan
+    } else if rest.contains("USING INDEX") || rest.contains("USING PRIMARY KEY") {
+        OpKind::IndexScan
+    } else if rest.contains("VIRTUAL TABLE") {
+        OpKind::FunctionScan
+    } else {
+        OpKind::SeqScan
+    };
+    if matches!(n.op, OpKind::IndexScan | OpKind::IndexOnlyScan) {
+        let after = rest.split("INDEX ").nth(1).unwrap_or("");
+        n.index =
+            after.split_whitespace().next().filter(|w| !w.starts_with('(')).map(str::to_owned);
+    }
+    if let Some(cond) = cond.filter(|_| search || n.op == OpKind::AutoIndex) {
+        n.conditions.push(Condition::new(CondKind::IndexCond, cond));
+    }
 }
 
 /// A row of SQLite's plan: its id, its parent's, what it does.
@@ -272,94 +277,138 @@ pub struct Scan {
 #[allow(unsafe_code)]
 fn scanstatus(conn: &Connection, sql: &str) -> (Vec<Scan>, Option<i64>) {
     use rusqlite::ffi;
-    use std::ffi::{CStr, c_int, c_void};
+    use std::ffi::c_int;
     let mut out = Vec::new();
     // SAFETY: the connection's handle is valid while `conn` lives, and so is each statement
     // `sqlite3_next_stmt` lists (none is finalized while we look: this thread holds the
-    // connection, the caller's statement is still alive). `sqlite3_sql` gives a string
-    // owned by the statement, read before anything else runs. `scanstatus_v2` writes one
-    // value of the type its op says into the place given (an `i64`, a `double`, an `int`),
-    // each a local of that type.
+    // connection, the caller's statement is still alive).
     unsafe {
-        let db = conn.handle();
-        let mut stmt = ffi::sqlite3_next_stmt(db, std::ptr::null_mut());
-        let mut found = std::ptr::null_mut();
-        while !stmt.is_null() {
-            let text = ffi::sqlite3_sql(stmt);
-            if !text.is_null() && CStr::from_ptr(text).to_bytes() == sql.as_bytes() {
-                found = stmt;
-                break;
-            }
-            stmt = ffi::sqlite3_next_stmt(db, stmt);
-        }
+        let found = statement_of(conn.handle(), sql);
         if found.is_null() {
             return (out, None);
         }
-        let flags = ffi::SQLITE_SCANSTAT_COMPLEX as c_int;
-        let int64 = |idx: c_int, op: c_int| -> Option<i64> {
-            let mut v: i64 = 0;
-            let rc = ffi::sqlite3_stmt_scanstatus_v2(
-                found,
-                idx,
-                op,
-                flags,
-                (&raw mut v).cast::<c_void>(),
-            );
-            (rc == 0).then_some(v)
-        };
-        let total = int64(-1, ffi::SQLITE_SCANSTAT_NCYCLE as c_int);
+        let total = scan_int64(found, (-1, ffi::SQLITE_SCANSTAT_NCYCLE as c_int));
         for idx in 0.. {
-            let mut select_id: c_int = 0;
-            let rc = ffi::sqlite3_stmt_scanstatus_v2(
-                found,
-                idx,
-                ffi::SQLITE_SCANSTAT_SELECTID as c_int,
-                flags,
-                (&raw mut select_id).cast::<c_void>(),
-            );
-            if rc != 0 {
-                break;
-            }
-            let mut parent_id: c_int = 0;
-            let _ = ffi::sqlite3_stmt_scanstatus_v2(
-                found,
-                idx,
-                ffi::SQLITE_SCANSTAT_PARENTID as c_int,
-                flags,
-                (&raw mut parent_id).cast::<c_void>(),
-            );
-            let mut words: *const std::ffi::c_char = std::ptr::null();
-            let explained = ffi::sqlite3_stmt_scanstatus_v2(
-                found,
-                idx,
-                ffi::SQLITE_SCANSTAT_EXPLAIN as c_int,
-                flags,
-                (&raw mut words).cast::<c_void>(),
-            );
-            let explain = (explained == 0 && !words.is_null())
-                .then(|| CStr::from_ptr(words).to_string_lossy().into_owned());
-            let mut estimate: f64 = 0.0;
-            let est = ffi::sqlite3_stmt_scanstatus_v2(
-                found,
-                idx,
-                ffi::SQLITE_SCANSTAT_EST as c_int,
-                flags,
-                (&raw mut estimate).cast::<c_void>(),
-            );
-            out.push(Scan {
-                select_id: i64::from(select_id),
-                parent_id: i64::from(parent_id),
-                explain,
-                loops: int64(idx, ffi::SQLITE_SCANSTAT_NLOOP as c_int).filter(|n| *n >= 0),
-                visited: int64(idx, ffi::SQLITE_SCANSTAT_NVISIT as c_int).filter(|n| *n >= 0),
-                estimate: (est == 0 && estimate >= 0.0).then_some(estimate),
-                cycles: int64(idx, ffi::SQLITE_SCANSTAT_NCYCLE as c_int).filter(|n| *n >= 0),
-            });
+            let Some(scan) = scan_at(found, idx) else { break };
+            out.push(scan);
             if idx > 100_000 {
                 break;
             }
         }
         (out, total)
+    }
+}
+
+/// The connection's statement whose text is `sql` (null: none).
+///
+/// # Safety
+/// `db` is a valid connection's handle, held by this thread; `sqlite3_sql` gives a string
+/// owned by the statement, read before anything else runs.
+#[allow(unsafe_code)]
+unsafe fn statement_of(
+    db: *mut rusqlite::ffi::sqlite3,
+    sql: &str,
+) -> *mut rusqlite::ffi::sqlite3_stmt {
+    use rusqlite::ffi;
+    use std::ffi::CStr;
+    // SAFETY: as the function's.
+    unsafe {
+        let mut stmt = ffi::sqlite3_next_stmt(db, std::ptr::null_mut());
+        while !stmt.is_null() {
+            let text = ffi::sqlite3_sql(stmt);
+            if !text.is_null() && CStr::from_ptr(text).to_bytes() == sql.as_bytes() {
+                return stmt;
+            }
+            stmt = ffi::sqlite3_next_stmt(db, stmt);
+        }
+        std::ptr::null_mut()
+    }
+}
+
+/// One `i64` figure `op` of plan element `idx` (-1: the whole statement's).
+///
+/// # Safety
+/// `found` is a valid statement; `scanstatus_v2` writes one `i64` for these ops.
+#[allow(unsafe_code)]
+unsafe fn scan_int64(
+    found: *mut rusqlite::ffi::sqlite3_stmt,
+    (idx, op): (std::ffi::c_int, std::ffi::c_int),
+) -> Option<i64> {
+    use rusqlite::ffi;
+    let mut v: i64 = 0;
+    // SAFETY: as the function's: the place given is a local of the type the op writes.
+    let rc = unsafe {
+        ffi::sqlite3_stmt_scanstatus_v2(
+            found,
+            idx,
+            op,
+            ffi::SQLITE_SCANSTAT_COMPLEX as std::ffi::c_int,
+            (&raw mut v).cast::<std::ffi::c_void>(),
+        )
+    };
+    (rc == 0).then_some(v)
+}
+
+/// Plan element `idx`'s figures (none: past the last).
+///
+/// # Safety
+/// `found` is a valid statement; `scanstatus_v2` writes one value of the type its op says
+/// into the place given (an `int`, a `double`, a string's pointer the statement owns), each
+/// a local of that type.
+#[allow(unsafe_code)]
+unsafe fn scan_at(found: *mut rusqlite::ffi::sqlite3_stmt, idx: std::ffi::c_int) -> Option<Scan> {
+    use rusqlite::ffi;
+    use std::ffi::{CStr, c_int, c_void};
+    let flags = ffi::SQLITE_SCANSTAT_COMPLEX as c_int;
+    // SAFETY: as the function's.
+    unsafe {
+        let mut select_id: c_int = 0;
+        let rc = ffi::sqlite3_stmt_scanstatus_v2(
+            found,
+            idx,
+            ffi::SQLITE_SCANSTAT_SELECTID as c_int,
+            flags,
+            (&raw mut select_id).cast::<c_void>(),
+        );
+        if rc != 0 {
+            return None;
+        }
+        let mut parent_id: c_int = 0;
+        let _ = ffi::sqlite3_stmt_scanstatus_v2(
+            found,
+            idx,
+            ffi::SQLITE_SCANSTAT_PARENTID as c_int,
+            flags,
+            (&raw mut parent_id).cast::<c_void>(),
+        );
+        let mut words: *const std::ffi::c_char = std::ptr::null();
+        let explained = ffi::sqlite3_stmt_scanstatus_v2(
+            found,
+            idx,
+            ffi::SQLITE_SCANSTAT_EXPLAIN as c_int,
+            flags,
+            (&raw mut words).cast::<c_void>(),
+        );
+        let explain = (explained == 0 && !words.is_null())
+            .then(|| CStr::from_ptr(words).to_string_lossy().into_owned());
+        let mut estimate: f64 = 0.0;
+        let est = ffi::sqlite3_stmt_scanstatus_v2(
+            found,
+            idx,
+            ffi::SQLITE_SCANSTAT_EST as c_int,
+            flags,
+            (&raw mut estimate).cast::<c_void>(),
+        );
+        let figure = |op: i32| scan_int64(found, (idx, op as c_int)).filter(|n| *n >= 0);
+        Some(Scan {
+            select_id: i64::from(select_id),
+            parent_id: i64::from(parent_id),
+            explain,
+            loops: figure(ffi::SQLITE_SCANSTAT_NLOOP),
+            visited: figure(ffi::SQLITE_SCANSTAT_NVISIT),
+            estimate: (est == 0 && estimate >= 0.0).then_some(estimate),
+            cycles: figure(ffi::SQLITE_SCANSTAT_NCYCLE),
+        })
     }
 }
 
@@ -585,6 +634,31 @@ pub fn compiled_with(conn: &Connection, option: &str) -> bool {
     .is_some()
 }
 
+/// A schema's file (`quoted`: its name as SQL): its page's size and its whole size, when the
+/// database says them.
+fn file_size(conn: &Connection, quoted: &str) -> Result<Vec<Extra>, DbError> {
+    let mut extras = Vec::new();
+    let page_size: Option<i64> = conn
+        .query_row(&format!("PRAGMA {quoted}.page_size"), [], |r| r.get(0))
+        .optional()
+        .map_err(error)?;
+    let page_count: Option<i64> = conn
+        .query_row(&format!("PRAGMA {quoted}.page_count"), [], |r| r.get(0))
+        .optional()
+        .map_err(error)?;
+    if let (Some(size), Some(count)) = (page_size, page_count) {
+        extras.push(Extra::new(
+            "page_size",
+            ExtraValue::Quantity(Quantity::new(size as f64, Unit::Bytes)),
+        ));
+        extras.push(Extra::new(
+            "file_bytes",
+            ExtraValue::Quantity(Quantity::new((size * count) as f64, Unit::Bytes)),
+        ));
+    }
+    Ok(extras)
+}
+
 /// What SQLite knows of `tables` (see the module's doc).
 pub fn table_stats(
     conn: &Connection,
@@ -604,24 +678,7 @@ pub fn table_stats(
         let present = estimates.get(&table.name.to_ascii_lowercase()).copied();
         stats.stats_present = Some(present.is_some());
         stats.live_rows = present;
-        let page_size: Option<i64> = conn
-            .query_row(&format!("PRAGMA {quoted}.page_size"), [], |r| r.get(0))
-            .optional()
-            .map_err(error)?;
-        let page_count: Option<i64> = conn
-            .query_row(&format!("PRAGMA {quoted}.page_count"), [], |r| r.get(0))
-            .optional()
-            .map_err(error)?;
-        if let (Some(size), Some(count)) = (page_size, page_count) {
-            stats.extra.push(Extra::new(
-                "page_size",
-                ExtraValue::Quantity(Quantity::new(size as f64, Unit::Bytes)),
-            ));
-            stats.extra.push(Extra::new(
-                "file_bytes",
-                ExtraValue::Quantity(Quantity::new((size * count) as f64, Unit::Bytes)),
-            ));
-        }
+        stats.extra.extend(file_size(conn, &quoted)?);
         let bytes_of = |name: &str| -> Option<u64> {
             if !dbstat {
                 return None;

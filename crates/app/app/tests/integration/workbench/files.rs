@@ -18,10 +18,10 @@ fn closing_the_project_lets_go_of_it_and_shows_the_start_screen() {
     let symbols = Arc::downgrade(&wb.data.symbols);
     let settings = wb.data.settings.as_ref().map(Arc::downgrade).unwrap();
     assert!(language_servers::projects::project(id).is_some());
-    assert!(wb.tree_watcher.is_some());
+    assert!(wb.watchers.tree.is_some());
     assert!(!wb.tools.sides.is_empty(), "the project panel shows");
     wb.refresh_task_data();
-    assert!(wb.task_data.snapshot().projects.iter().any(|p| p.id == id));
+    assert!(wb.task.data.snapshot().projects.iter().any(|p| p.id == id));
 
     wb.freeze_session();
     while wb.tab_count() > 0 {
@@ -35,10 +35,10 @@ fn closing_the_project_lets_go_of_it_and_shows_the_start_screen() {
     assert!(language_servers::projects::project(id).is_none(), "its servers are let go");
     assert!(eventually(|| symbols.upgrade().is_none()), "its symbol index is let go");
     assert_ne!(wb.data.id, id);
-    assert!(wb.tree_watcher.is_none());
+    assert!(wb.watchers.tree.is_none());
     assert!(wb.tools.sides.is_empty() && wb.tools.parked.is_empty());
     assert!(wb.tools.windows.is_empty() && wb.tools.bottom.is_none());
-    assert!(wb.task_data.snapshot().projects.is_empty(), "the Task Manager no longer lists it");
+    assert!(wb.task.data.snapshot().projects.is_empty(), "the Task Manager no longer lists it");
     assert!(wb.home_visible());
     assert_eq!(wb.title(), kernel::brand::NAME);
     assert!(!wb.command_applies(crate::commands::CLOSE_PROJECT));

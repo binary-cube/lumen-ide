@@ -70,10 +70,6 @@ impl std::fmt::Debug for ProjectVault {
     }
 }
 
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
-}
-
 /// The bytes `text` spells in hex (wiped once dropped: a key, a secret's ciphertext).
 fn unhex(text: &str) -> Option<Zeroizing<Vec<u8>>> {
     if !text.len().is_multiple_of(2) {
@@ -96,7 +92,7 @@ impl ProjectVault {
             None => {
                 let mut bytes = Zeroizing::new(vec![0u8; 32]);
                 SystemRandom::new().fill(&mut bytes).map_err(|_| "no randomness".to_owned())?;
-                self.keys.set(&self.key_name, &Zeroizing::new(hex(&bytes)))?;
+                self.keys.set(&self.key_name, &Zeroizing::new(kernel::hash::hex(&bytes)))?;
                 bytes
             }
         };
@@ -162,7 +158,7 @@ impl SecretStore for ProjectVault {
         )
         .map_err(|_| "can't encrypt".to_owned())?;
         let mut lines: Vec<_> = others.into_iter().filter(|(id, _, _)| id != connection).collect();
-        lines.push((connection.to_owned(), hex(&nonce), hex(&data)));
+        lines.push((connection.to_owned(), kernel::hash::hex(nonce), kernel::hash::hex(&data)));
         self.save(&lines)
     }
 

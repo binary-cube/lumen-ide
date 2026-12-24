@@ -112,39 +112,9 @@ impl<'a> Scan<'a> {
         let (l, group) = self.place();
         let next = i + 1;
         let query = next != self.hole && self.is(next, &["SELECT", "WITH"]);
-        let st = self.levels[l].state.clone();
         let own = matches!(group, None | Some(Group::From));
         if query {
-            let kind = if own && st.clause == Clause::With && st.cte == CteState::ExpectBody {
-                LevelKind::Cte
-            } else if own
-                && matches!(st.clause, Clause::From | Clause::Join)
-                && st.from == FromState::ExpectTable
-            {
-                LevelKind::Derived { lateral: st.lateral }
-            } else {
-                LevelKind::Nested
-            };
-            if kind == LevelKind::Cte {
-                let index = self.levels[l].ctes.len().saturating_sub(1);
-                self.pending_cte.push((l, index));
-            }
-            self.state(l).lateral = false;
-            let new = self.levels.len();
-            self.levels.push(Level {
-                parent: Some(l),
-                kind,
-                tables: Vec::new(),
-                ctes: Vec::new(),
-                outputs: Vec::new(),
-                aliases: Vec::new(),
-                first: new,
-                open: self.sig[i].start,
-                before: self.levels[l].tables.len(),
-                using: false,
-                state: State { collecting: true, ..State::default() },
-            });
-            self.frames.push(Frame::Level(new));
+            self.open_query((i, l), own);
             return i + 1;
         }
         let prev_name = i.checked_sub(1).filter(|&p| p != self.hole).is_some_and(|p| {
@@ -153,7 +123,52 @@ impl<'a> Scan<'a> {
                 || (t.kind == TokenKind::Word
                     && !CONTINUES.iter().chain(NOT_ALIAS).any(|w| t.is_word(self.text, w)))
         });
-        let kind = if !own {
+        let kind = self.group_kind((l, own), prev_name);
+        self.frames.push(Frame::Group(kind));
+        i + 1
+    }
+
+    /// A query opened at `i` in level `l` (its group its own when `own`): a common table's
+    /// body, a derived table or a nested query, as a level of its own.
+    fn open_query(&mut self, (i, l): (usize, usize), own: bool) {
+        let st = self.levels[l].state.clone();
+        let kind = if own && st.clause == Clause::With && st.cte == CteState::ExpectBody {
+            LevelKind::Cte
+        } else if own
+            && matches!(st.clause, Clause::From | Clause::Join)
+            && st.from == FromState::ExpectTable
+        {
+            LevelKind::Derived { lateral: st.lateral }
+        } else {
+            LevelKind::Nested
+        };
+        if kind == LevelKind::Cte {
+            let index = self.levels[l].ctes.len().saturating_sub(1);
+            self.pending_cte.push((l, index));
+        }
+        self.state(l).lateral = false;
+        let new = self.levels.len();
+        self.levels.push(Level {
+            parent: Some(l),
+            kind,
+            tables: Vec::new(),
+            ctes: Vec::new(),
+            outputs: Vec::new(),
+            aliases: Vec::new(),
+            first: new,
+            open: self.sig[i].start,
+            before: self.levels[l].tables.len(),
+            using: false,
+            state: State { collecting: true, ..State::default() },
+        });
+        self.frames.push(Frame::Level(new));
+    }
+
+    /// What a parenthesis opened in level `l` holds (its group its own when `own`), as the
+    /// clause it's in says; `prev_name`: a name right before it (a call).
+    fn group_kind(&mut self, (l, own): (usize, bool), prev_name: bool) -> Group {
+        let st = self.levels[l].state.clone();
+        if !own {
             if prev_name { Group::Call } else { Group::Expr }
         } else if st.clause == Clause::Insert
             && let Some(target) = st.target
@@ -196,9 +211,7 @@ impl<'a> Scan<'a> {
             Group::Call
         } else {
             Group::Expr
-        };
-        self.frames.push(Frame::Group(kind));
-        i + 1
+        }
     }
 
     pub(super) fn close(&mut self, i: usize) -> usize {

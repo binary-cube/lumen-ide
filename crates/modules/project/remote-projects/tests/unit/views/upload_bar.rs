@@ -7,8 +7,11 @@ fn without_a_session_there_is_no_bar() {
     let mut bar = UploadBar::new(ProjectId::new(), root, "a.php".into());
     assert!(!bar.poll());
     assert_eq!(bar.height(), 0.0);
-    assert_eq!(relative(Path::new("/p"), Path::new("/p/src/a.php")).as_deref(), Some("src/a.php"));
-    assert_eq!(relative(Path::new("/p"), Path::new("/q/a.php")), None);
+    assert_eq!(
+        kernel::paths::relative(Path::new("/p"), Path::new("/p/src/a.php")).as_deref(),
+        Some("src/a.php")
+    );
+    assert_eq!(kernel::paths::relative(Path::new("/p"), Path::new("/q/a.php")), None);
 }
 
 /// Its file going: Upload eases toward its spinner, then holds; done: it eases back.

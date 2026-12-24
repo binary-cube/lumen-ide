@@ -15,7 +15,7 @@ impl Workbench {
     ) -> MouseResult {
         // A click outside the side panel having the keyboard: what it was typing in place
         // (a new entry's name) is given up.
-        if let Focus::Side(dock) = self.focus
+        if let Focus::Side(dock) = self.focus.owner
             && let Some(side) = self.tools.sides.iter_mut().find(|s| s.dock == dock)
             && !side.bounds.contains(p)
         {
@@ -40,8 +40,8 @@ impl Workbench {
         (p, clicks): (Point, u32),
         (shift, alt, primary): (bool, bool, bool),
     ) -> MouseResult {
-        self.drag_unit = None;
-        self.tooltips.hide();
+        self.editor_input.drag_unit = None;
+        self.tips.tooltips.hide();
         // A window's button pressed before and never let go here (the focus went, a page
         // took the release): forgotten, so no later release fires it.
         self.cancel_window_button();
@@ -96,20 +96,7 @@ impl Workbench {
             return moved;
         }
         if let Some((i, start)) = self.editors.tab_press {
-            let moved = (p.x - start.x).abs().max((p.y - start.y).abs());
-            if self.editors.tab_drag.is_none() && moved < super::splits::DRAG_THRESHOLD * self.scale
-            {
-                return false;
-            }
-            let Some(tab) = self.tabs.get(i) else { return false };
-            let title = tab.title();
-            let (support, icons, palette) = (&self.support, &self.icons, &self.palette);
-            let name = tab.icon_name();
-            let icon =
-                Some(self.file_icons.get(support, (icons, palette, self.theme_generation), &name));
-            let target = self.tab_drop_target(p);
-            self.editors.tab_drag = Some(TabDrag { tab: i, title, icon, at: p, target });
-            return true;
+            return self.drag_tab(i, (start, p));
         }
         // A find bar's field holds the pointer: its selection follows.
         if let Some(tab) = self.tabs.get_mut(self.active)
@@ -117,7 +104,7 @@ impl Workbench {
         {
             return tab.find_bar.drag(p);
         }
-        if self.viewer_drag {
+        if self.editor_input.viewer_drag {
             let changed = self
                 .tabs
                 .get_mut(self.active)
@@ -130,6 +117,34 @@ impl Workbench {
         if let Some(changed) = self.drag_divider(p) {
             return changed;
         }
+        self.drag_selection(text, p)
+    }
+
+    /// A tab pressed and dragged: past the threshold it follows the pointer (its title, its
+    /// icon, where it would drop). `false`: not moved enough yet.
+    fn drag_tab(&mut self, i: usize, (start, p): (Point, Point)) -> bool {
+        let moved = (p.x - start.x).abs().max((p.y - start.y).abs());
+        if self.editors.tab_drag.is_none() && moved < super::splits::DRAG_THRESHOLD * self.scale {
+            return false;
+        }
+        let Some(tab) = self.tabs.get(i) else { return false };
+        let title = tab.title();
+        let (support, icons, palette) = (&self.support, &self.look.icons, &self.palette);
+        let name = tab.icon_name();
+        let icon = Some(self.look.file_icons.get(
+            support,
+            (icons, palette, self.theming.generation),
+            &name,
+        ));
+        let target = self.tab_drop_target(p);
+        self.editors.tab_drag = Some(TabDrag { tab: i, title, icon, at: p, target });
+        true
+    }
+
+    /// The editor's text dragged over: its scrollbar's thumb, or the selection extended by the
+    /// unit it began with (words, a column, lines, characters), the cursor kept in view. A
+    /// redraw only when the selection or the scroll moved (not at each move within a character).
+    fn drag_selection(&mut self, text: &mut TextSystem, p: Point) -> bool {
         let Some(tab) = self.tabs.get_mut(self.active) else { return false };
         if tab.view.scrollbar_drag(p, &tab.doc, &tab.folds) {
             return true;
@@ -138,7 +153,7 @@ impl Workbench {
         // A redraw only when the selection or the scroll moved (not at each move within a
         // character).
         let before = (tab.doc.selections().clone(), tab.view.scroll_position());
-        match &self.drag_unit {
+        match &self.editor_input.drag_unit {
             Some(DragUnit::Word { origin, word_chars }) => {
                 let target = commands::word_range(&tab.doc, offset, word_chars);
                 commands::drag_extend(&mut tab.doc, origin.clone(), target);
@@ -167,13 +182,13 @@ impl Workbench {
         if !self.toggle_tool(id) {
             return MouseResult::None;
         }
-        self.request.take().unwrap_or(MouseResult::Redraw)
+        self.actions.request.take().unwrap_or(MouseResult::Redraw)
     }
 
     /// Shows / hides the project panel; without a project, asks for one to open.
     pub fn toggle_project_panel(&mut self) -> bool {
         if self.project.is_none() {
-            self.request = Some(MouseResult::Command("project.open"));
+            self.actions.request = Some(MouseResult::Command("project.open"));
             return true;
         }
         // The project tree's module panel (another left panel in its place: it comes back).
@@ -185,7 +200,7 @@ impl Workbench {
     pub fn hover_deadline(&self) -> Option<std::time::Instant> {
         // A tooltip, and what each window over the editor waits for (its slot says).
         let windows = Overlay::ALL.into_iter().filter_map(|o| o.slot().rest_deadline(self));
-        self.tooltips.deadline().into_iter().chain(windows).min()
+        self.tips.tooltips.deadline().into_iter().chain(windows).min()
     }
 
     /// Something on screen moves (a separator's hover, a view's transition): another frame
@@ -204,7 +219,7 @@ impl Workbench {
     /// A loader turns on screen (work going on): frames at a loader's pace. What was drawn
     /// says so itself (`Scene::want_loader`).
     pub fn loading(&self) -> bool {
-        self.painted_wish.loading()
+        self.painted.wish.loading()
     }
 
     /// The mouse button was released. `true` if a redraw is needed. What a view decides on
@@ -256,7 +271,7 @@ impl Workbench {
         {
             return tab.find_bar.release();
         }
-        if std::mem::take(&mut self.viewer_drag) {
+        if std::mem::take(&mut self.editor_input.viewer_drag) {
             let changed = self
                 .tabs
                 .get_mut(self.active)
@@ -265,7 +280,7 @@ impl Workbench {
             self.take_viewer_action(text);
             return changed;
         }
-        self.drag_unit = None;
+        self.editor_input.drag_unit = None;
         let scrollbar = self.tabs.get_mut(self.active).is_some_and(|t| t.view.scrollbar_release());
         // The lane's thumb pressed on a mark and let go without moving: the mark's line.
         if let Some(tab) = self.tabs.get_mut(self.active)
@@ -303,7 +318,7 @@ impl Workbench {
         if let Some(scrolled) = self.scroll_tool_window(at, dx, dy) {
             return scrolled;
         }
-        if self.home_visible() && self.editor_area.contains(at) {
+        if self.home_visible() && self.editor_frame.area.contains(at) {
             return self.home.picker.scroll_by(dy);
         }
         if let Some(side) = self.tools.side_at(at) {
@@ -317,14 +332,14 @@ impl Workbench {
 
     /// Scroll in the current editor group (tabs, viewer, editor).
     pub(super) fn scroll_editor(&mut self, at: Point, dx: f32, dy: f32) -> bool {
-        if self.tab_bar.contains(at) {
+        if self.tab_strip.bar.contains(at) {
             // The vertical wheel also scrolls the tabs horizontally.
             let delta = if dx.abs() > dy.abs() { dx } else { dy };
-            return self.tab_bar.scroll_by(delta);
+            return self.tab_strip.bar.scroll_by(delta);
         }
         // ⌘⌥ (Ctrl+Alt) + wheel zooms; ⌘ alone is for links (a stray wheel turn while
         // following a link must not zoom).
-        let zoom = self.wheel_zoom;
+        let zoom = self.editor_input.wheel_zoom;
         match self.tabs.get_mut(self.active) {
             Some(tab) => {
                 if let Some(v) = &mut tab.viewer
@@ -357,7 +372,7 @@ impl Workbench {
         if let Some(input) = self.active_input() {
             return input.caret_area();
         }
-        if self.focus != Focus::Editor || self.keyboard_in_overlay() {
+        if self.focus.owner != Focus::Editor || self.keyboard_in_overlay() {
             return None;
         }
         let tab = self.tabs.get_mut(self.active)?;

@@ -94,7 +94,7 @@ extension: md
 /// The examples written in `dir` (made if missing), those already there left as they are:
 /// the files written.
 pub fn write(dir: &Path) -> std::io::Result<Vec<PathBuf>> {
-    data_extractors_infra::write_new(dir, EXAMPLES)
+    crate::OUTSIDE.write_new(dir, EXAMPLES)
 }
 
 #[cfg(test)]

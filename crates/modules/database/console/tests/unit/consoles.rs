@@ -14,11 +14,15 @@ struct Memory {
 }
 
 impl ConsoleStore for Memory {
-    fn load(&self) -> Result<Vec<ConsoleSpec>, String> {
-        if self.broken { Err("broken".into()) } else { Ok(Vec::new()) }
+    fn load(&self) -> Result<Vec<ConsoleSpec>, kernel::Failure> {
+        if self.broken {
+            Err(kernel::Failure::new(kernel::FailureKind::Invalid).detail("broken"))
+        } else {
+            Ok(Vec::new())
+        }
     }
 
-    fn save(&self, consoles: &[ConsoleSpec]) -> Result<(), String> {
+    fn save(&self, consoles: &[ConsoleSpec]) -> Result<(), kernel::Failure> {
         self.saved.lock().unwrap().push(consoles.to_vec());
         Ok(())
     }
@@ -482,10 +486,10 @@ fn a_project_s_sql_file_is_attached_and_detached() {
 fn attached_files_are_read_back() {
     struct Kept(Vec<ConsoleSpec>);
     impl ConsoleStore for Kept {
-        fn load(&self) -> Result<Vec<ConsoleSpec>, String> {
+        fn load(&self) -> Result<Vec<ConsoleSpec>, kernel::Failure> {
             Ok(self.0.clone())
         }
-        fn save(&self, _: &[ConsoleSpec]) -> Result<(), String> {
+        fn save(&self, _: &[ConsoleSpec]) -> Result<(), kernel::Failure> {
             Ok(())
         }
     }

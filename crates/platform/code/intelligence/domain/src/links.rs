@@ -31,6 +31,9 @@ pub struct LinkBase<'a> {
     pub file: &'a Path,
     pub root: Option<&'a Path>,
     pub exists: &'a dyn Fn(&Path) -> bool,
+    /// The extensions tried, in order, for an import written without one: the languages'
+    /// (`LanguageRegistry::import_extensions`).
+    pub implied: &'a [&'static str],
 }
 
 impl std::fmt::Debug for LinkBase<'_> {
@@ -38,10 +41,6 @@ impl std::fmt::Debug for LinkBase<'_> {
         f.debug_struct("LinkBase").field("file", &self.file).field("root", &self.root).finish()
     }
 }
-
-/// The extensions tried for an import written without one (`import x from './x'`).
-const IMPLIED: &[&str] =
-    &["ts", "tsx", "js", "jsx", "mjs", "cjs", "vue", "svelte", "scss", "css", "php", "json"];
 
 /// The links in `line` (a line of the text, starting at byte `start` of it).
 pub fn line_links(line: &str, start: usize, base: &LinkBase<'_>) -> Vec<DocumentLink> {
@@ -306,13 +305,13 @@ fn resolve(written: &str, from_dir: bool, base: &LinkBase<'_>) -> Option<PathBuf
             return Some(candidate);
         }
         if !has_extension(written) {
-            for ext in IMPLIED {
+            for ext in base.implied {
                 let with = candidate.with_extension(ext);
                 if (base.exists)(&with) {
                     return Some(with);
                 }
             }
-            for ext in IMPLIED {
+            for ext in base.implied {
                 let index = candidate.join(format!("index.{ext}"));
                 if (base.exists)(&index) {
                     return Some(index);

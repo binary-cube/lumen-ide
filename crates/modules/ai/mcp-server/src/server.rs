@@ -40,7 +40,7 @@ struct Window {
 
 /// The server running: where, with which token.
 pub struct Running {
-    server: mcp_transport::Server,
+    server: Box<dyn mcp_server_domain::Listening>,
     pub token: String,
 }
 
@@ -90,13 +90,13 @@ pub fn start(port: u16, token: &str, tools: Tools) -> Result<u16, String> {
     // Another port or token: the one running stops first (its port freed).
     *running = None;
     let handler = handler(tools);
-    let server = match mcp_transport::Server::start(port, token.to_owned(), Arc::clone(&handler)) {
+    let server = match crate::OUTSIDE.listen(port, token.to_owned(), Arc::clone(&handler)) {
         Ok(server) => server,
         // Taken (by another program, another instance): one the system picks.
         Err(e) if port != 0 => {
             tracing::warn!(port, error = %e, "the MCP server's port is taken: it listens on another");
-            let server = mcp_transport::Server::start(0, token.to_owned(), handler)
-                .map_err(|e| e.to_string())?;
+            let server =
+                crate::OUTSIDE.listen(0, token.to_owned(), handler).map_err(|e| e.to_string())?;
             MOVED.store(true, Ordering::Release);
             server
         }
@@ -129,7 +129,7 @@ pub fn stop() {
 }
 
 /// What answers the agents' messages: with the tools `tools` gives at each message.
-fn handler(tools: Tools) -> mcp_transport::Handler {
+fn handler(tools: Tools) -> mcp_server_domain::Handler {
     Arc::new(move |message: &Value| {
         let info = ServerInfo { name: "editor", version: kernel::brand::version() };
         let tools = tools();

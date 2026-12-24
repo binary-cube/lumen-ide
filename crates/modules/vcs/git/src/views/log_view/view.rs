@@ -28,6 +28,43 @@ const LIST_BAR: usize = 9;
 const BRANCH_ROWS: usize = 10;
 
 impl LogView {
+    /// The focus the open Date picker takes (the part that had it kept), or gives back once
+    /// it closed: `None` when it stays as it is.
+    fn date_refocus(&mut self, open: bool) -> Option<Option<usize>> {
+        match self.controls.focused() {
+            Some(DATE) if !open => Some(self.before_picker.take()),
+            focused if open && focused != Some(DATE) => {
+                self.before_picker = focused;
+                Some(Some(DATE))
+            }
+            _ => None,
+        }
+    }
+
+    /// Whether the chosen commit's files are shown (their tree in the details).
+    fn files_shown(&self) -> bool {
+        !self.chosen.is_empty() && self.hits.iter().any(|(_, h)| *h == Hit::Files)
+    }
+
+    /// Whether the files' search takes the text typed: their tree has the focus (as it will
+    /// be once the Date picker moved it: `refocus`) and searches.
+    fn files_searching(&self, refocus: Option<Option<usize>>) -> bool {
+        refocus.unwrap_or(self.controls.focused()) == Some(TREE) && self.tree.searching
+    }
+
+    /// The panels following where the separators were dragged to (the side ones' `at`, the
+    /// files' `split_at`).
+    fn follow_drags(&mut self, at: [Option<f32>; 2], split_at: Option<f32>) {
+        for (i, x) in at.into_iter().enumerate() {
+            if let Some(x) = x {
+                self.drag_separator(i, x);
+            }
+        }
+        if let Some(y) = split_at {
+            self.drag_files_split(y);
+        }
+    }
+
     /// Its parts used as controls, the topmost first, with their state of use (see the
     /// places above). The separators between the panels take the pointer only where nothing
     /// of the view is (`free`); the files' separator, the tree and the scrollbars only while
@@ -43,21 +80,11 @@ impl LogView {
     ) -> R {
         let mut at = [None; 2];
         let mut split_at = None;
-        let files = !self.chosen.is_empty() && self.hits.iter().any(|(_, h)| *h == Hit::Files);
         let open = self.bar.picker.is_some();
-        // The focus as it will be once the Date picker has taken it or given it back (below):
-        // the files' search has the text while their tree has it.
-        let refocus = match self.controls.focused() {
-            Some(DATE) if !open => Some(self.before_picker.take()),
-            focused if open && focused != Some(DATE) => {
-                self.before_picker = focused;
-                Some(Some(DATE))
-            }
-            _ => None,
-        };
-        let tree_shown = listless && files;
-        let tree_focused = refocus.unwrap_or(self.controls.focused()) == Some(TREE);
-        let text_elsewhere = tree_shown && tree_focused && self.tree.searching;
+        // The focus once the Date picker has taken it or given it back (below).
+        let refocus = self.date_refocus(open);
+        let tree_shown = listless && self.files_shown();
+        let text_elsewhere = tree_shown && self.files_searching(refocus);
         let answer = {
             // The Date picker closed, the files' separator not made yet: their places take
             // nothing.
@@ -127,14 +154,7 @@ impl LogView {
             }
             f(&mut self.controls, &mut parts)
         };
-        for (i, x) in at.into_iter().enumerate() {
-            if let Some(x) = x {
-                self.drag_separator(i, x);
-            }
-        }
-        if let Some(y) = split_at {
-            self.drag_files_split(y);
-        }
+        self.follow_drags(at, split_at);
         answer
     }
 
@@ -257,39 +277,24 @@ impl LogView {
         }
         true
     }
-}
 
-impl Viewer for LogView {
-    fn text_editing(&self) -> Option<&dyn ui_components::TextEditing> {
-        Some(self)
+    /// Made again at a start: its project's repository found again (none: it's gone).
+    fn restore(&mut self, restored: &ui_components::Restored) {
+        let repo = restored.project.as_deref().and_then(git::GitRepository::discover);
+        let Some(repo) = repo else {
+            self.gone = true;
+            return;
+        };
+        self.repo = Some(Arc::new(repo));
+        self.queries.clone_from(&restored.queries);
+        self.path.clone_from(&restored.memento);
+        self.stale = true;
+        // The Git window made again from the session: its other fixed tab too.
+        self.pending = Some(super::missing_fixed_tabs());
     }
 
-    fn text_editing_mut(&mut self) -> Option<&mut dyn ui_components::TextEditing> {
-        Some(self)
-    }
-
-    fn set_data(&mut self, data: &dyn std::any::Any) {
-        if let Some(sizes) = data.downcast_ref::<workbench_model::LayoutSizes>() {
-            self.take_sizes(sizes);
-            return;
-        }
-        // Made again at a start (its project's repository found again; a file's history by
-        // its path): read when first shown.
-        if let Some(restored) = data.downcast_ref::<ui_components::Restored>() {
-            let repo = restored.project.as_deref().and_then(git::GitRepository::discover);
-            let Some(repo) = repo else {
-                self.gone = true;
-                return;
-            };
-            self.repo = Some(Arc::new(repo));
-            self.queries.clone_from(&restored.queries);
-            self.path.clone_from(&restored.memento);
-            self.stale = true;
-            // The Git window made again from the session: its other fixed tab too.
-            self.pending = Some(super::missing_fixed_tabs());
-            return;
-        }
-        let Some(data) = data.downcast_ref::<LogData>() else { return };
+    /// The history `data` asks for shown (read again unless it's what it was just made with).
+    fn show_log(&mut self, data: &LogData) {
         // Told again what it was just made with (the Git window opening on it): its first
         // page is already being read.
         let same = self.repo.as_ref().is_some_and(|r| r.root() == data.repo.root())
@@ -326,6 +331,25 @@ impl Viewer for LogView {
             self.branch_rows.clear();
         }
         self.reload();
+    }
+}
+
+impl Viewer for LogView {
+    fn text_editing(&self) -> Option<&dyn ui_components::TextEditing> {
+        Some(self)
+    }
+
+    fn text_editing_mut(&mut self) -> Option<&mut dyn ui_components::TextEditing> {
+        Some(self)
+    }
+
+    fn set_data(&mut self, data: &dyn std::any::Any) {
+        ui_components::Given::of(data)
+            .on(|sizes: &workbench_model::LayoutSizes| self.take_sizes(sizes))
+            // Made again at a start (its project's repository found again; a file's history
+            // by its path): read when first shown.
+            .on(|restored: &ui_components::Restored| self.restore(restored))
+            .on(|data: &LogData| self.show_log(data));
     }
 
     fn poll(&mut self) -> bool {

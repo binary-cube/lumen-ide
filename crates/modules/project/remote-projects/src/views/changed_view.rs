@@ -14,6 +14,7 @@ mod paint;
 mod typing;
 use std::path::Path;
 use std::sync::Arc;
+use ui_components::ds::type_scale;
 
 use i18n::{t, tr};
 use kernel::{Point, Rect};
@@ -243,6 +244,40 @@ pub fn in_span(rows: &[RecentFile], span: Span, now: i64) -> Vec<usize> {
 }
 
 impl ChangedFiles {
+    /// The project's changed files watched: read again when next shown after any of its
+    /// files changed (saved, renamed, removed, brought, written by another program; a
+    /// transfer ended: whether the server has it).
+    fn watch(&mut self, data: &ChangedData) {
+        self.project = Some(data.project);
+        self.queries.clone_from(&data.queries);
+        // The project's files changed (saved, renamed, removed, brought, written by another
+        // program; a transfer ended: whether the server has it): read again when next shown.
+        let heard = |walk: &reactive::Store<Walk<(Span, Read)>>| {
+            let inbox = walk.inbox();
+            move || {
+                inbox.send(WalkMessage::Stale);
+            }
+        };
+        let events = &data.events;
+        let (a, b, c, d, e, f) = (
+            heard(&self.walk),
+            heard(&self.walk),
+            heard(&self.walk),
+            heard(&self.walk),
+            heard(&self.walk),
+            heard(&self.walk),
+        );
+        self.subscriptions = vec![
+            events.subscribe(move |_: &document::events::FileSaved| a()),
+            events.subscribe(move |_: &workspace::events::FileRenamed| b()),
+            events.subscribe(move |_: &workspace::events::EntriesDeleted| c()),
+            events.subscribe(move |_: &workspace::events::EntriesChanged| d()),
+            events.subscribe(move |_: &workspace::events::FilesWritten| e()),
+            events.subscribe(move |_: &remote::events::TransferFinished| f()),
+        ];
+        self.read_for = None;
+    }
+
     /// A walk of the local copy for the span (when none runs): on a worker, woken when done.
     fn read(&mut self) {
         let Some(state) = self.project.and_then(crate::session::session) else { return };
@@ -446,8 +481,8 @@ impl DayHeading {
         let mid = (self.top + h / 2.0).round();
         let ring = Some((px(1.6), p.editor_background));
         timeline::dot(layer, (Point::new(self.lane, mid), px(5.0)), (ring, p.accent));
-        let day_font = ds.ui_font(0.0).with_weight(text_layout::Font::SEMIBOLD);
-        let quiet = ds.ui_font(-0.5);
+        let day_font = ds.ui_font(type_scale::BODY).with_weight(text_layout::Font::SEMIBOLD);
+        let quiet = ds.ui_font(type_scale::FIELD);
         let (name, date) = local_time::day_heading(self.day, self.today);
         let x = self.lane + px(20.0);
         let base = ds::optical_baseline(self.top, h, &day_font);
@@ -476,40 +511,10 @@ impl Viewer for ChangedFiles {
     }
 
     fn set_data(&mut self, data: &dyn std::any::Any) {
+        let given = ui_components::Given::of(data);
         #[cfg(feature = "snapshot")]
-        if let Some(sample) = data.downcast_ref::<Sample>() {
-            self.show_sample(sample);
-            return;
-        }
-        let Some(data) = data.downcast_ref::<ChangedData>() else { return };
-        self.project = Some(data.project);
-        self.queries.clone_from(&data.queries);
-        // The project's files changed (saved, renamed, removed, brought, written by another
-        // program; a transfer ended: whether the server has it): read again when next shown.
-        let heard = |walk: &reactive::Store<Walk<(Span, Read)>>| {
-            let inbox = walk.inbox();
-            move || {
-                inbox.send(WalkMessage::Stale);
-            }
-        };
-        let events = &data.events;
-        let (a, b, c, d, e, f) = (
-            heard(&self.walk),
-            heard(&self.walk),
-            heard(&self.walk),
-            heard(&self.walk),
-            heard(&self.walk),
-            heard(&self.walk),
-        );
-        self.subscriptions = vec![
-            events.subscribe(move |_: &document::events::FileSaved| a()),
-            events.subscribe(move |_: &workspace::events::FileRenamed| b()),
-            events.subscribe(move |_: &workspace::events::EntriesDeleted| c()),
-            events.subscribe(move |_: &workspace::events::EntriesChanged| d()),
-            events.subscribe(move |_: &workspace::events::FilesWritten| e()),
-            events.subscribe(move |_: &remote::events::TransferFinished| f()),
-        ];
-        self.read_for = None;
+        let given = given.on(|sample: &Sample| self.show_sample(sample));
+        given.on(|data: &ChangedData| self.watch(data));
     }
 
     fn poll(&mut self) -> bool {

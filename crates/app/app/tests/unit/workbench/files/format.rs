@@ -21,7 +21,7 @@ fn project(files: &[(&str, &[u8])]) -> (Workbench, PathBuf, kernel::Scratch) {
 
 /// What the open list's rows do.
 fn picks(wb: &Workbench) -> Vec<FormatPick> {
-    match &wb.choice_purpose {
+    match &wb.menus.purpose {
         ChoicePurpose::Format(_, picks) => picks.clone(),
         other => panic!("not a format list: {other:?}"),
     }
@@ -55,7 +55,7 @@ fn an_encoding_converts_or_reads_the_file_again() {
     assert!(offered.contains(&FormatPick::ReadAs(Encoding::Latin1)));
     assert!(!offered.contains(&FormatPick::ReadAs(Encoding::Utf8)), "not as it is already");
     // Read again as Latin-1: each byte a character, as the file is (nothing to save).
-    wb.choice_menu.close();
+    wb.menus.choice.close();
     wb.format_picked(wb.tabs[i].doc.id(), FormatPick::ReadAs(Encoding::Latin1));
     assert_eq!(wb.tabs[i].doc.buffer().to_string(), "cÃ¢\n");
     assert_eq!(wb.tabs[i].doc.encoding(), Encoding::Latin1);
@@ -151,8 +151,8 @@ fn a_pick_goes_to_the_file_its_list_was_opened_for() {
     wb.open_file(&dir.join("a.txt")).unwrap();
     let a = wb.tabs[wb.active].doc.id();
     assert!(wb.choose_line_ending());
-    assert!(matches!(wb.choice_purpose, ChoicePurpose::Format(doc, _) if doc == a));
-    wb.choice_menu.close();
+    assert!(matches!(wb.menus.purpose, ChoicePurpose::Format(doc, _) if doc == a));
+    wb.menus.choice.close();
     wb.open_file(&dir.join("b.txt")).unwrap();
     let b = wb.active;
     wb.format_picked(a, FormatPick::LineEnding(LineEnding::CrLf));

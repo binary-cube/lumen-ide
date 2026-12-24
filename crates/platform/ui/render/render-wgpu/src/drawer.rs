@@ -306,18 +306,7 @@ impl Drawer {
         areas: &[PixelRect],
         rasterizer: &mut dyn GlyphRasterizer,
     ) -> Result<(), AtlasFull> {
-        self.quads.clear();
-        self.prims.clear();
-        self.drawn = (0, 0);
-        self.images.clear();
-        self.image_ids.clear();
-        self.batches.clear();
-        self.area_batches.clear();
-        self.blur_instances.clear();
-        self.layer_plans.clear();
-        self.layer_quads.clear();
-        self.layer_images.clear();
-        self.layer_glyphs.clear();
+        self.clear_frame();
         let mut state = ctx.state();
         state.frame += 1;
         let frame = state.frame;
@@ -357,30 +346,7 @@ impl Drawer {
                 }
             }
             let glyphs = self.layer_glyphs.len();
-            for g in &layer.glyphs {
-                let entry = match state.atlas.get_or_insert(g.key, rasterizer) {
-                    Ok(Some(entry)) => entry,
-                    Ok(None) => continue,
-                    Err(AtlasFull) => {
-                        full = true;
-                        continue;
-                    }
-                };
-                let x = g.origin.x.round() + entry.left as f32;
-                let y = g.origin.y.round() - entry.top as f32;
-                let rect = Rect::new((x, y), (entry.width as f32, entry.height as f32));
-                if let Some(r) = touching(PixelRect::covering(&rect)) {
-                    let gpu = PrimGpu {
-                        rect: rect_array(&rect),
-                        color: color_array(g.color),
-                        border_color: [0.0; 4],
-                        clip: [0; 4],
-                        params: [0.0, 0.0, entry.x as f32, entry.y as f32],
-                        flags: if entry.color { PRIM_COLOR } else { PRIM_MASK },
-                    };
-                    self.layer_glyphs.push((gpu, r));
-                }
-            }
+            full |= self.push_glyphs(layer, (&mut state, rasterizer), clip);
             // Its blur's image, when it blurs (drawn back in its rectangles).
             let blur_image = self.wanted.iter().find(|w| w.layer == index).map(|w| {
                 let plan = render_api::BlurPlan::for_radius(w.radius);
@@ -409,6 +375,59 @@ impl Drawer {
         ids.extend(scene.layers().iter().flat_map(|l| l.images.iter().map(|i| i.image.id)));
         state.release_unshown();
         if full { Err(AtlasFull) } else { Ok(()) }
+    }
+
+    /// What the last frame made let go, for this one.
+    fn clear_frame(&mut self) {
+        self.quads.clear();
+        self.prims.clear();
+        self.drawn = (0, 0);
+        self.images.clear();
+        self.image_ids.clear();
+        self.batches.clear();
+        self.area_batches.clear();
+        self.blur_instances.clear();
+        self.layer_plans.clear();
+        self.layer_quads.clear();
+        self.layer_images.clear();
+        self.layer_glyphs.clear();
+    }
+
+    /// A layer's glyphs as GPU instances (each from the atlas, put there if it isn't yet),
+    /// the ones touching `clip` only. Whether the atlas was full for one (left out).
+    fn push_glyphs(
+        &mut self,
+        layer: &render_api::Layer,
+        (state, rasterizer): (&mut SharedState, &mut dyn GlyphRasterizer),
+        clip: PixelRect,
+    ) -> bool {
+        let touching = |r: PixelRect| r.intersect(&clip);
+        let mut full = false;
+        for g in &layer.glyphs {
+            let entry = match state.atlas.get_or_insert(g.key, rasterizer) {
+                Ok(Some(entry)) => entry,
+                Ok(None) => continue,
+                Err(AtlasFull) => {
+                    full = true;
+                    continue;
+                }
+            };
+            let x = g.origin.x.round() + entry.left as f32;
+            let y = g.origin.y.round() - entry.top as f32;
+            let rect = Rect::new((x, y), (entry.width as f32, entry.height as f32));
+            if let Some(r) = touching(PixelRect::covering(&rect)) {
+                let gpu = PrimGpu {
+                    rect: rect_array(&rect),
+                    color: color_array(g.color),
+                    border_color: [0.0; 4],
+                    clip: [0; 4],
+                    params: [0.0, 0.0, entry.x as f32, entry.y as f32],
+                    flags: if entry.color { PRIM_COLOR } else { PRIM_MASK },
+                };
+                self.layer_glyphs.push((gpu, r));
+            }
+        }
+        full
     }
 
     /// The batches of one of the frame's areas (see [`Self::prepare`]).

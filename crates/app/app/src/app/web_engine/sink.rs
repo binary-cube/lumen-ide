@@ -58,38 +58,20 @@ pub(super) fn sink(of: SinkOf) -> Sink {
     let SinkOf { image, popup_image, importer, told, wake, pixels } = of;
     let showing = Showing::default();
     let failures = AtomicU32::new(0);
-    // A copy of the view (0) or the popup (1) that failed: the next one is copied whole
-    // (what changed since is told against the frame missed).
-    let missed = [AtomicBool::new(false), AtomicBool::new(false)];
     let popup_reader =
         pixels.as_deref().map(|path| PixelReader::new(web_engine::protocol::popup_pixels(path)));
     let reader = pixels.map(PixelReader::new);
+    let copies = Copies {
+        targets: [(image.clone(), reader), (popup_image.clone(), popup_reader)],
+        importer,
+        missed: [AtomicBool::new(false), AtomicBool::new(false)],
+    };
     // The pointer it asked last (told again only when it changes).
     let pointer = Mutex::new(None);
     Arc::new(move |event| {
         let said = match event {
             PageEvent::Frame(frame) => {
-                // The page's own frame, or its popup's.
-                let (target, reader) = match frame.popup {
-                    true => (&popup_image, &popup_reader),
-                    false => (&image, &reader),
-                };
-                let missed = &missed[usize::from(frame.popup)];
-                let changed = match missed.load(Ordering::Acquire) {
-                    true => Vec::new(),
-                    false => changed_of(&frame),
-                };
-                let copied = match (&frame.native, reader) {
-                    (Native::Pixels { stride }, Some(reader)) => reader.write(Pixels {
-                        importer: importer.as_ref(),
-                        image: target,
-                        frame: &frame,
-                        changed: &changed,
-                        stride: *stride,
-                    }),
-                    _ => import(importer.as_ref(), target, (&frame, &changed)),
-                };
-                missed.store(!copied, Ordering::Release);
+                let copied = copies.copy(&frame);
                 if frame.popup {
                     drop(frame);
                     wake();
@@ -143,6 +125,41 @@ pub(super) fn sink(of: SinkOf) -> Sink {
         }
         wake();
     })
+}
+
+/// Where a page's frames are copied: the view's image (0) and its popup's (1), each with its
+/// pixels' reader when frames come as pixels.
+struct Copies {
+    targets: [(ImageData, Option<PixelReader>); 2],
+    importer: Arc<dyn FrameImporter>,
+    /// A copy of the view (0) or the popup (1) that failed: the next one is copied whole
+    /// (what changed since is told against the frame missed).
+    missed: [AtomicBool; 2],
+}
+
+impl Copies {
+    /// A frame copied into its image (the page's own, or its popup's). `false`: it failed.
+    fn copy(&self, frame: &ArrivedFrame) -> bool {
+        let at = usize::from(frame.popup);
+        let (target, reader) = &self.targets[at];
+        let missed = &self.missed[at];
+        let changed = match missed.load(Ordering::Acquire) {
+            true => Vec::new(),
+            false => changed_of(frame),
+        };
+        let copied = match (&frame.native, reader) {
+            (Native::Pixels { stride }, Some(reader)) => reader.write(Pixels {
+                importer: self.importer.as_ref(),
+                image: target,
+                frame,
+                changed: &changed,
+                stride: *stride,
+            }),
+            _ => import(self.importer.as_ref(), target, (frame, &changed)),
+        };
+        missed.store(!copied, Ordering::Release);
+        copied
+    }
 }
 
 /// When a page is shown (its view's loader stops): its content loaded (the blank page it

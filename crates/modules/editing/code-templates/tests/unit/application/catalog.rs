@@ -1,6 +1,6 @@
 use std::sync::Mutex;
 
-use code_templates_domain::FileProblem;
+use code_templates_domain::{FileProblem, TemplateFile};
 use kernel::sync::Locked;
 use kernel::work::Manual;
 
@@ -32,7 +32,11 @@ impl TemplateStore for FakeStore {
         (files, unread)
     }
 
-    fn write(&self, scope: Scope, (file, text): (&str, &str)) -> Result<(), String> {
+    fn write(
+        &self,
+        scope: Scope,
+        TemplateFile { name: file, text }: TemplateFile<'_>,
+    ) -> Result<(), kernel::Failure> {
         let mut files = self.place(scope)?.locked();
         files.retain(|(name, _)| name != file);
         files.push((file.to_owned(), text.to_owned()));
@@ -40,18 +44,18 @@ impl TemplateStore for FakeStore {
         Ok(())
     }
 
-    fn remove(&self, scope: Scope, file: &str) -> Result<(), String> {
+    fn remove(&self, scope: Scope, file: &str) -> Result<(), kernel::Failure> {
         self.place(scope)?.locked().retain(|(name, _)| name != file);
         Ok(())
     }
 
-    fn read_given(&self, path: &std::path::Path) -> Result<String, String> {
+    fn read_given(&self, path: &std::path::Path) -> Result<String, kernel::Failure> {
         let given = self.given.locked();
         let found = given.iter().find(|(p, _)| p == path).map(|(_, t)| t.clone());
-        found.ok_or_else(|| "gone".to_owned())
+        found.ok_or_else(|| kernel::Failure::new(kernel::FailureKind::Missing))
     }
 
-    fn write_given(&self, path: &std::path::Path, text: &str) -> Result<(), String> {
+    fn write_given(&self, path: &std::path::Path, text: &str) -> Result<(), kernel::Failure> {
         let mut given = self.given.locked();
         given.retain(|(p, _)| p != path);
         given.push((path.to_path_buf(), text.to_owned()));
@@ -60,11 +64,11 @@ impl TemplateStore for FakeStore {
 }
 
 impl FakeStore {
-    fn place(&self, scope: Scope) -> Result<&Mutex<Vec<(String, String)>>, String> {
+    fn place(&self, scope: Scope) -> Result<&Mutex<Vec<(String, String)>>, kernel::Failure> {
         match scope {
             Scope::Global => Ok(&self.global),
             Scope::Project => Ok(&self.project),
-            Scope::BuiltIn => Err("read only".to_owned()),
+            Scope::BuiltIn => Err(kernel::Failure::new(kernel::FailureKind::Denied)),
         }
     }
 }

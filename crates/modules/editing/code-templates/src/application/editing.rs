@@ -5,14 +5,15 @@
 //! one deleted; templates exported and imported (`super::exchange`). Its files are read and
 //! written on the `templates-io` pool through the store's port; nothing here touches a disk.
 
+use kernel::{Failure, FailureKind};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
 use code_intelligence::templates::{TemplateData, TemplateProblem};
 use code_templates_domain::{
-    Clash, Entry, EntryKey, FileProblem, Incoming, Scope, TemplateStore, entries, file_for,
-    removed, replaced, taken,
+    Clash, Entry, EntryKey, FileProblem, Incoming, Scope, TemplateFile, TemplateStore, entries,
+    file_for, removed, replaced, taken,
 };
 use kernel::work::Work;
 use reactive::{Effects, Later, Model, Tracked, Write};
@@ -60,7 +61,7 @@ pub enum Saving {
     /// Being written.
     Writing,
     /// The last write failed (why).
-    Failed(String),
+    Failed(Failure),
 }
 
 /// The manager.
@@ -136,9 +137,9 @@ pub enum ManagerMessage {
     /// The pause after change `n` passed.
     Due(u64),
     /// Change `n` written (where it's kept now) or not (why).
-    Written(u64, Result<EntryKey, String>),
+    Written(u64, Result<EntryKey, Failure>),
     /// Order `n` done: how giving or taking went, if it was that.
-    Done(u64, Result<Option<Exchange>, String>),
+    Done(u64, Result<Option<Exchange>, Failure>),
     /// The templates at these keys written to a file.
     Export(Vec<EntryKey>, PathBuf),
     /// A file's templates brought into a place.
@@ -225,7 +226,7 @@ impl Manager {
 
     /// Order `n` done: an import read without clashes goes straight in; how giving or taking
     /// went is kept for the view, a failure where it's shown.
-    fn done(&mut self, (n, result): (u64, Result<Option<Exchange>, String>), write: &mut Write) {
+    fn done(&mut self, (n, result): (u64, Result<Option<Exchange>, Failure>), write: &mut Write) {
         let exchanging = self
             .orders
             .get()
@@ -248,6 +249,117 @@ impl Manager {
     }
 }
 
+impl Manager {
+    /// The templates read (the `n`th; an older read let go): the built-in ones and the user's, the problems found, the draft checked again.
+    fn read_listed(
+        &mut self,
+        n: u64,
+        read: Option<(Vec<Entry>, Vec<FileProblem>)>,
+        write: &mut Write,
+    ) {
+        if n <= self.read {
+            return;
+        }
+        self.read = n;
+        let Some((mut listed, problems)) = read else { return };
+        let mut all = (*self.built_in).clone();
+        all.append(&mut listed);
+        self.listed.set(write, Arc::new(all));
+        self.problems.set(write, Arc::new(problems));
+        // The draft's problem against what's there now.
+        if let Some(draft) = self.draft.get().clone() {
+            let draft = self.checked(draft);
+            self.draft.set_if_changed(write, Some(draft));
+        }
+    }
+
+    /// A template chosen: its draft (the one waiting saved first).
+    fn choose(&mut self, key: EntryKey, write: &mut Write) {
+        let Some(entry) = self.entry(&key) else { return };
+        let entry = entry.clone();
+        self.flush(write);
+        let draft =
+            Draft { key: Some(key.clone()), scope: key.scope, data: entry.data, problem: None };
+        let draft = self.checked(draft);
+        self.draft.set(write, Some(draft));
+    }
+
+    /// A new template's draft, of `language` when one is given.
+    fn new_draft(&mut self, scope: Scope, language: Option<String>, write: &mut Write) {
+        self.flush(write);
+        let data = TemplateData {
+            id: Some(new_id()),
+            languages: language.into_iter().collect(),
+            ..TemplateData::default()
+        };
+        let draft = self.checked(Draft { key: None, scope, data, problem: None });
+        self.draft.set(write, Some(draft));
+    }
+
+    /// A copy of a template: beside it renamed (the two don't answer the same Tab); a built-in one's keeps its name (it hides the built-in one).
+    fn duplicate(&mut self, key: EntryKey, write: &mut Write) {
+        let Some(entry) = self.entry(&key).cloned() else { return };
+        self.flush(write);
+        let scope = if key.scope == Scope::BuiltIn { Scope::Global } else { key.scope };
+        let mut data = entry.data;
+        data.id = Some(new_id());
+        // A copy beside it: renamed, so the two don't answer the same Tab. A built-in
+        // one's copy keeps its name: it hides the built-in one, as meant.
+        if scope == key.scope {
+            data.abbreviations = data.abbreviations.iter().map(|a| format!("{a}-copy")).collect();
+        }
+        self.change(Draft { key: None, scope, data, problem: None }, write);
+    }
+
+    /// A template deleted (never a built-in one), its draft let go.
+    fn delete(&mut self, key: EntryKey, write: &mut Write) {
+        if key.scope == Scope::BuiltIn {
+            return;
+        }
+        let id = self.entry(&key).and_then(|e| e.data.id.clone());
+        if self.draft.get().as_ref().is_some_and(|d| d.key.as_ref() == Some(&key)) {
+            self.draft.set(write, None);
+            self.saving.set_if_changed(write, Saving::Saved);
+        }
+        self.order(Order::Delete(key, id), write);
+    }
+
+    /// An import's clashes settled (or given up): imported as asked.
+    fn settle(&mut self, settle: Option<Clash>, write: &mut Write) {
+        let Some(Exchange::Asking { scope, incoming }) = self.exchange.get().clone() else {
+            return;
+        };
+        self.exchange.set(write, None);
+        if let Some(settle) = settle {
+            self.order(Order::Import(scope, incoming, settle), write);
+        }
+    }
+
+    /// The `n`th save written: where it's kept now told to the draft that was written; saved once it was the last change.
+    fn written_draft(&mut self, n: u64, result: Result<EntryKey, Failure>, write: &mut Write) {
+        self.saved = self.saved.max(n);
+        let at = self.writing.iter().position(|(m, _)| *m == n);
+        let written = at.map(|at| self.writing.remove(at).1);
+        match result {
+            Ok(key) => {
+                // Where it's kept now, told only to the draft that was written.
+                if let Some(mut draft) = self.draft.get().clone()
+                    && written.as_ref().is_some_and(|w| same_template(w, &draft))
+                {
+                    draft.key = Some(key);
+                    self.draft.set(write, Some(draft));
+                }
+                if n == *self.changes.get() {
+                    self.saving.set(write, Saving::Saved);
+                }
+                self.written.update(write, |w| *w += 1);
+            }
+            Err(why) => self.saving.set(write, Saving::Failed(why)),
+        }
+        self.asked.update(write, |a| *a += 1);
+    }
+}
+
 impl Model for Manager {
     type Message = ManagerMessage;
     const NAME: &'static str = "code-templates-manager";
@@ -255,59 +367,10 @@ impl Model for Manager {
     fn apply(&mut self, message: ManagerMessage, write: &mut Write) {
         match message {
             ManagerMessage::Stale => self.asked.update(write, |n| *n += 1),
-            ManagerMessage::Read(n, read) => {
-                if n <= self.read {
-                    return;
-                }
-                self.read = n;
-                let Some((mut listed, problems)) = read else { return };
-                let mut all = (*self.built_in).clone();
-                all.append(&mut listed);
-                self.listed.set(write, Arc::new(all));
-                self.problems.set(write, Arc::new(problems));
-                // The draft's problem against what's there now.
-                if let Some(draft) = self.draft.get().clone() {
-                    let draft = self.checked(draft);
-                    self.draft.set_if_changed(write, Some(draft));
-                }
-            }
-            ManagerMessage::Choose(key) => {
-                let Some(entry) = self.entry(&key) else { return };
-                let entry = entry.clone();
-                self.flush(write);
-                let draft = Draft {
-                    key: Some(key.clone()),
-                    scope: key.scope,
-                    data: entry.data,
-                    problem: None,
-                };
-                let draft = self.checked(draft);
-                self.draft.set(write, Some(draft));
-            }
-            ManagerMessage::New(scope, language) => {
-                self.flush(write);
-                let data = TemplateData {
-                    id: Some(new_id()),
-                    languages: language.into_iter().collect(),
-                    ..TemplateData::default()
-                };
-                let draft = self.checked(Draft { key: None, scope, data, problem: None });
-                self.draft.set(write, Some(draft));
-            }
-            ManagerMessage::Duplicate(key) => {
-                let Some(entry) = self.entry(&key).cloned() else { return };
-                self.flush(write);
-                let scope = if key.scope == Scope::BuiltIn { Scope::Global } else { key.scope };
-                let mut data = entry.data;
-                data.id = Some(new_id());
-                // A copy beside it: renamed, so the two don't answer the same Tab. A built-in
-                // one's copy keeps its name: it hides the built-in one, as meant.
-                if scope == key.scope {
-                    data.abbreviations =
-                        data.abbreviations.iter().map(|a| format!("{a}-copy")).collect();
-                }
-                self.change(Draft { key: None, scope, data, problem: None }, write);
-            }
+            ManagerMessage::Read(n, read) => self.read_listed(n, read, write),
+            ManagerMessage::Choose(key) => self.choose(key, write),
+            ManagerMessage::New(scope, language) => self.new_draft(scope, language, write),
+            ManagerMessage::Duplicate(key) => self.duplicate(key, write),
             ManagerMessage::Edit(data) => {
                 let Some(mut draft) = self.draft.get().clone() else { return };
                 if !draft.editable() || draft.data == data {
@@ -324,17 +387,7 @@ impl Model for Manager {
                 draft.scope = scope;
                 self.change(draft, write);
             }
-            ManagerMessage::Delete(key) => {
-                if key.scope == Scope::BuiltIn {
-                    return;
-                }
-                let id = self.entry(&key).and_then(|e| e.data.id.clone());
-                if self.draft.get().as_ref().is_some_and(|d| d.key.as_ref() == Some(&key)) {
-                    self.draft.set(write, None);
-                    self.saving.set_if_changed(write, Saving::Saved);
-                }
-                self.order(Order::Delete(key, id), write);
-            }
+            ManagerMessage::Delete(key) => self.delete(key, write),
             ManagerMessage::Export(keys, path) => {
                 let chosen: Vec<TemplateData> =
                     keys.iter().filter_map(|k| self.entry(k)).map(|e| e.data.clone()).collect();
@@ -347,15 +400,7 @@ impl Model for Manager {
                     self.order(Order::Read(path, scope), write);
                 }
             }
-            ManagerMessage::Settle(settle) => {
-                let Some(Exchange::Asking { scope, incoming }) = self.exchange.get().clone() else {
-                    return;
-                };
-                self.exchange.set(write, None);
-                if let Some(settle) = settle {
-                    self.order(Order::Import(scope, incoming, settle), write);
-                }
-            }
+            ManagerMessage::Settle(settle) => self.settle(settle, write),
             ManagerMessage::Seen => {
                 if !matches!(self.exchange.get(), Some(Exchange::Asking { .. }) | None) {
                     self.exchange.set(write, None);
@@ -367,28 +412,7 @@ impl Model for Manager {
                     self.flush(write);
                 }
             }
-            ManagerMessage::Written(n, result) => {
-                self.saved = self.saved.max(n);
-                let at = self.writing.iter().position(|(m, _)| *m == n);
-                let written = at.map(|at| self.writing.remove(at).1);
-                match result {
-                    Ok(key) => {
-                        // Where it's kept now, told only to the draft that was written.
-                        if let Some(mut draft) = self.draft.get().clone()
-                            && written.as_ref().is_some_and(|w| same_template(w, &draft))
-                        {
-                            draft.key = Some(key);
-                            self.draft.set(write, Some(draft));
-                        }
-                        if n == *self.changes.get() {
-                            self.saving.set(write, Saving::Saved);
-                        }
-                        self.written.update(write, |w| *w += 1);
-                    }
-                    Err(why) => self.saving.set(write, Saving::Failed(why)),
-                }
-                self.asked.update(write, |a| *a += 1);
-            }
+            ManagerMessage::Written(n, result) => self.written_draft(n, result, write),
             ManagerMessage::Done(n, result) => self.done((n, result), write),
         }
     }
@@ -414,7 +438,7 @@ impl Model for Manager {
             self.writing.push((due, draft.clone()));
             let store = Arc::clone(&self.store);
             let job = move || ManagerMessage::Written(due, save(store.as_ref(), &draft));
-            let fell = ManagerMessage::Written(due, Err("the write stopped".to_owned()));
+            let fell = ManagerMessage::Written(due, Err(Failure::new(FailureKind::Stopped)));
             run.start_kept_or(Work::on(POOL), ("write", due), (job, fell));
         }
         if let Some((n, order)) = self.orders.get().first().cloned()
@@ -422,7 +446,7 @@ impl Model for Manager {
         {
             let store = Arc::clone(&self.store);
             let job = move || ManagerMessage::Done(n, carry_out(store.as_ref(), &order));
-            let fell = ManagerMessage::Done(n, Err("the change stopped".to_owned()));
+            let fell = ManagerMessage::Done(n, Err(Failure::new(FailureKind::Stopped)));
             run.start_kept_or(Work::on(POOL), ("order", n), (job, fell));
         }
     }
@@ -457,30 +481,36 @@ pub(super) fn read_listed(store: &dyn TemplateStore) -> (Vec<Entry>, Vec<FilePro
     (listed, problems)
 }
 
+/// A template's text that can't be taken (it doesn't read as templates): what the reader said.
+pub(super) fn invalid(error: impl std::fmt::Display) -> Failure {
+    Failure::new(FailureKind::Invalid).detail(error)
+}
+
 /// The text of file `file` of `scope` ("" if it isn't there yet); refused when it's there but
 /// couldn't be read (too long, not text): writing over it would lose it.
-fn text_of(store: &dyn TemplateStore, (scope, file): (Scope, &str)) -> Result<String, String> {
+fn text_of(store: &dyn TemplateStore, (scope, file): (Scope, &str)) -> Result<String, Failure> {
     let (files, unread) = store.files(scope);
     if let Some(problem) = unread.iter().find(|p| p.file == file) {
-        return Err(format!("{file} can't be read: {}", problem.message));
+        return Err(Failure::new(FailureKind::Invalid)
+            .detail(format!("{file} can't be read: {}", problem.message)));
     }
     Ok(files.into_iter().find(|(name, _)| name == file).map(|(_, text)| text).unwrap_or_default())
 }
 
 /// `draft` written where it goes (its own file, or its first language's when it's new or
 /// moved, taken out of where it was): where it's kept now.
-fn save(store: &dyn TemplateStore, draft: &Draft) -> Result<EntryKey, String> {
+fn save(store: &dyn TemplateStore, draft: &Draft) -> Result<EntryKey, Failure> {
     let stays = draft.key.as_ref().filter(|k| k.scope == draft.scope);
     let file = stays.map_or_else(|| file_for(&draft.data), |k| k.file.clone());
     let index = stays.map(|k| k.index);
     let text = text_of(store, (draft.scope, &file))?;
-    let written = replaced(&text, (index, &draft.data)).map_err(|e| e.to_string())?;
-    store.write(draft.scope, (&file, &written))?;
+    let written = replaced(&text, (index, &draft.data)).map_err(invalid)?;
+    store.write(draft.scope, TemplateFile { name: &file, text: &written })?;
     // Moved: taken out of where it was.
     if let Some(old) = draft.key.as_ref().filter(|k| k.scope != draft.scope) {
         carry_out(store, &Order::Delete(old.clone(), draft.data.id.clone()))?;
     }
-    let read = code_intelligence::templates::read(&written).map_err(|e| e.to_string())?;
+    let read = code_intelligence::templates::read(&written).map_err(invalid)?;
     let at = read
         .iter()
         .position(|t| t.id.is_some() && t.id == draft.data.id)
@@ -490,12 +520,14 @@ fn save(store: &dyn TemplateStore, draft: &Draft) -> Result<EntryKey, String> {
 }
 
 /// `order` done on the files: how giving or taking went, if it was that.
-fn carry_out(store: &dyn TemplateStore, order: &Order) -> Result<Option<Exchange>, String> {
+fn carry_out(store: &dyn TemplateStore, order: &Order) -> Result<Option<Exchange>, Failure> {
     match order {
         Order::Delete(key, id) => {
             let text = text_of(store, (key.scope, &key.file))?;
-            match removed(&text, (key.index, id.as_deref())).map_err(|e| e.to_string())? {
-                Some(left) => store.write(key.scope, (&key.file, &left))?,
+            match removed(&text, (key.index, id.as_deref())).map_err(invalid)? {
+                Some(left) => {
+                    store.write(key.scope, TemplateFile { name: &key.file, text: &left })?
+                }
                 None => store.remove(key.scope, &key.file)?,
             }
             Ok(None)

@@ -111,13 +111,13 @@ impl Workbench {
         let dir = input.right.0.parent().map(Path::to_path_buf).unwrap_or_default();
         let path = dir.join(format!("{title}.{}", diff::COMPARE_VIEW));
         let opened = workbench_model::ViewHost::compare(self, input, title);
-        if let Some(old) = self.beside_compare.take().filter(|old| *old != path)
+        if let Some(old) = self.file_work.beside_compare.take().filter(|old| *old != path)
             && let Some(i) = self.tabs.iter().position(|t| t.doc.path() == Some(old.as_path()))
         {
             self.close_tab(i);
         }
         if opened {
-            self.beside_compare = Some(path);
+            self.file_work.beside_compare = Some(path);
         }
         // The window keeps the keyboard (↑ ↓ through its list).
         self.move_focus(Focus::Panel);
@@ -153,7 +153,7 @@ impl Workbench {
         if let Some(action) = self.tools.panel_viewer().and_then(|v| v.take_action()) {
             match self.panel_action(text, action) {
                 MouseResult::None | MouseResult::Redraw => {}
-                request => self.request = Some(request),
+                request => self.actions.request = Some(request),
             }
         }
         // A row that opens another menu under the view's button.

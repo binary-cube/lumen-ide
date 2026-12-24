@@ -219,6 +219,65 @@ impl std::fmt::Debug for WindowWake {
 }
 
 impl WebViews {
+    /// What the views no longer show let go: a picture stays only while its page is under
+    /// something; a page whose view closed, hidden long enough (made again if seen), or an
+    /// app page showing another app (made anew). `true`: the pictures changed.
+    fn let_go_unseen(&mut self, pages: &[(WebPage, Sight)], now: Instant) -> bool {
+        // A picture stays only while its page is under something.
+        let pictures = self.pictures.len();
+        self.pictures
+            .retain(|(id, _)| pages.iter().any(|(p, s)| p.id == *id && *s == Sight::Under));
+        let changed = self.pictures.len() != pictures;
+        // Their views closed: let go; hidden long enough: let go too (made again if seen);
+        // an app page showing another app: let go, made anew below.
+        let before = self.live.len();
+        self.live.retain(|l| {
+            !l.view.is_gone()
+                && pages.iter().any(|(p, _)| p.id == l.id && can_show(&l.source, &p.source))
+                && l.hidden_since.is_none_or(|since| now.duration_since(since) < HIDDEN_KEPT)
+        });
+        self.failed.retain(|id| pages.iter().any(|(p, _)| p.id == *id));
+        self.pictured.retain(|id| pages.iter().any(|(p, _)| p.id == *id && p.freeze));
+        if self.live.len() != before {
+            self.forget_gone();
+        }
+        changed
+    }
+
+    /// A page made when it was first seen, kept live; not made (no engine here, it didn't
+    /// start): its view stops waiting for it, and says why in its place.
+    fn keep_made(&mut self, page: WebPage, made: Option<MadePage>) {
+        match made {
+            Some(MadePage { view, drawn, popup }) => {
+                view.set_access(self.access);
+                self.live.push(Live {
+                    id: page.id,
+                    source: page.source,
+                    engine: page.engine,
+                    view,
+                    drawn,
+                    popup,
+                    frame: 0,
+                    area: page.area,
+                    visible: true,
+                    hidden_since: None,
+                    asked: None,
+                    freezing: None,
+                    holes: Vec::new(),
+                    cut: true,
+                    corners: render_api::ImageCorners::NONE,
+                    access: 0,
+                });
+            }
+            // Not made (no engine here, it didn't start): its view stops waiting
+            // for it, and says why in its place.
+            None => {
+                self.failed.push(page.id);
+                self.inbox.borrow_mut().push(page.id, WebEvent::Failed);
+            }
+        }
+    }
+
     /// The pages as the views have them now (each with where it stands), `covered`: if
     /// something is open over the views; `make`: a page made over the window (the window's
     /// [`platform_api::Window::web_view`]) with where its events go. `true`: the pictures
@@ -248,24 +307,7 @@ impl WebViews {
                 sight => (page, sight),
             })
             .collect();
-        // A picture stays only while its page is under something.
-        let pictures = self.pictures.len();
-        self.pictures
-            .retain(|(id, _)| pages.iter().any(|(p, s)| p.id == *id && *s == Sight::Under));
-        let mut changed = self.pictures.len() != pictures;
-        // Their views closed: let go; hidden long enough: let go too (made again if seen);
-        // an app page showing another app: let go, made anew below.
-        let before = self.live.len();
-        self.live.retain(|l| {
-            !l.view.is_gone()
-                && pages.iter().any(|(p, _)| p.id == l.id && can_show(&l.source, &p.source))
-                && l.hidden_since.is_none_or(|since| now.duration_since(since) < HIDDEN_KEPT)
-        });
-        self.failed.retain(|id| pages.iter().any(|(p, _)| p.id == *id));
-        self.pictured.retain(|id| pages.iter().any(|(p, _)| p.id == *id && p.freeze));
-        if self.live.len() != before {
-            self.forget_gone();
-        }
+        let mut changed = self.let_go_unseen(&pages, now);
         for (page, sight) in pages {
             // Its view falls asleep: its picture, once.
             if page.freeze
@@ -298,35 +340,9 @@ impl WebViews {
                 // Made when it's first seen (a page never seen makes nothing), once.
                 None if visible && !self.failed.contains(&page.id) => {
                     let to_view = inbox::to_view(&self.inbox, page.id);
-                    match make((&page.source, page.engine), page.area, to_view).map(Into::into) {
-                        Some(MadePage { view, drawn, popup }) => {
-                            view.set_access(self.access);
-                            self.live.push(Live {
-                                id: page.id,
-                                source: page.source,
-                                engine: page.engine,
-                                view,
-                                drawn,
-                                popup,
-                                frame: 0,
-                                area: page.area,
-                                visible: true,
-                                hidden_since: None,
-                                asked: None,
-                                freezing: None,
-                                holes: Vec::new(),
-                                cut: true,
-                                corners: render_api::ImageCorners::NONE,
-                                access: 0,
-                            });
-                        }
-                        // Not made (no engine here, it didn't start): its view stops waiting
-                        // for it, and says why in its place.
-                        None => {
-                            self.failed.push(page.id);
-                            self.inbox.borrow_mut().push(page.id, WebEvent::Failed);
-                        }
-                    }
+                    let made =
+                        make((&page.source, page.engine), page.area, to_view).map(Into::into);
+                    self.keep_made(page, made);
                 }
                 None => {}
             }

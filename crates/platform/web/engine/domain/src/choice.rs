@@ -77,10 +77,19 @@ pub fn choose(listed: Listed<'_>, wanted: Wanted<'_>) -> Choice {
 /// A SHA-256 in hex: its length.
 const SHA256_HEX: usize = 64;
 
+/// A package as its list writes it: its version, its archive's SHA-256, its size, its address.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Package<'a> {
+    pub version: &'a str,
+    pub sha256: &'a str,
+    pub size: u64,
+    pub url: &'a str,
+}
+
 /// Whether a listed package can be considered at all: a version written its one way
 /// ([`Version::parse`]), a SHA-256 in hex, a size, an archive's name in its address
 /// ([`archive_name`]).
-pub fn well_formed((version, sha256): (&str, &str), (size, url): (u64, &str)) -> bool {
+pub fn well_formed(Package { version, sha256, size, url }: Package<'_>) -> bool {
     let hex = sha256.len() == SHA256_HEX && sha256.bytes().all(|b| b.is_ascii_hexdigit());
     let version = Version::parse(version).is_some_and(|v| v.to_string() == version);
     version && hex && size > 0 && archive_name(url).is_some()

@@ -3,8 +3,9 @@
 
 use std::path::{Path, PathBuf};
 
-use code_templates_domain::{FileProblem, Scope, TemplateStore};
+use code_templates_domain::{FileProblem, Scope, TemplateFile, TemplateStore};
 use files::bounded::{Read, file, files_of};
+use kernel::{Failure, FailureKind};
 
 /// The templates' folder's name, in the config folder and in a project's data folder.
 pub const DIR: &str = "templates";
@@ -42,15 +43,17 @@ impl FsStore {
 
     /// Where file `file` of `scope` is: a plain file's name of ours (no folder, not hidden,
     /// our extension), in a place this store has.
-    fn path(&self, scope: Scope, file: &str) -> Result<PathBuf, String> {
+    fn path(&self, scope: Scope, file: &str) -> Result<PathBuf, Failure> {
         let plain = !file.is_empty()
             && !file.starts_with('.')
             && !file.contains(['/', '\\', ':'])
             && file.ends_with(&format!(".{EXTENSION}"));
         if !plain {
-            return Err("not a template file's name".to_owned());
+            return Err(Failure::new(FailureKind::Invalid).detail("not a template file's name"));
         }
-        let dir = self.dir(scope).ok_or_else(|| "no such place".to_owned())?;
+        let dir = self
+            .dir(scope)
+            .ok_or_else(|| Failure::new(FailureKind::Missing).detail("no such place"))?;
         Ok(dir.join(file))
     }
 }
@@ -76,7 +79,11 @@ impl TemplateStore for FsStore {
         (read, problems)
     }
 
-    fn write(&self, scope: Scope, (file, text): (&str, &str)) -> Result<(), String> {
+    fn write(
+        &self,
+        scope: Scope,
+        TemplateFile { name: file, text }: TemplateFile<'_>,
+    ) -> Result<(), Failure> {
         let path = self.path(scope, file)?;
         let written = match (scope, &self.root, path.parent()) {
             // The project's data folder made only while the project is there.
@@ -84,28 +91,31 @@ impl TemplateStore for FsStore {
                 .and_then(|()| files::write_atomic_into(&path, text.as_bytes())),
             _ => files::write_atomic(&path, text.as_bytes()),
         };
-        written.map_err(|e| e.to_string())
+        written.map_err(Failure::from)
     }
 
-    fn remove(&self, scope: Scope, file: &str) -> Result<(), String> {
+    fn remove(&self, scope: Scope, file: &str) -> Result<(), Failure> {
         let path = self.path(scope, file)?;
         match std::fs::remove_file(&path) {
-            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(Failure::from(e)),
             _ => Ok(()),
         }
     }
 
-    fn read_given(&self, path: &Path) -> Result<String, String> {
+    fn read_given(&self, path: &Path) -> Result<String, Failure> {
         let longest = code_intelligence::templates::MAX_FILE;
         match file(path, longest) {
             Read::Text(text) => Ok(text),
-            Read::TooLong => Err(format!("longer than {longest} bytes")),
-            Read::NotText => Err("not text".to_owned()),
+            Read::TooLong => {
+                Err(Failure::new(FailureKind::TooLarge)
+                    .detail(format!("longer than {longest} bytes")))
+            }
+            Read::NotText => Err(Failure::new(FailureKind::NotText)),
         }
     }
 
-    fn write_given(&self, path: &Path, text: &str) -> Result<(), String> {
-        files::write_atomic(path, text.as_bytes()).map_err(|e| e.to_string())
+    fn write_given(&self, path: &Path, text: &str) -> Result<(), Failure> {
+        files::write_atomic(path, text.as_bytes()).map_err(Failure::from)
     }
 }
 

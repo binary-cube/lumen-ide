@@ -3,13 +3,74 @@
 
 mod lists;
 use super::*;
+use crate::ds::space;
 use ui_components::Painter;
 use ui_components::ds::Pen;
 use ui_components::ds::ScenePen;
+use ui_components::ds::type_scale;
 
 impl MenuDrawer {
     pub fn paint(&mut self, painter: Painter<'_>) {
         let Painter { text, scene, palette, icons } = painter;
+        let Some(shown) = self.follow(scene) else { return };
+        let ctx = Ctx::new(palette, self.scale);
+        let px = |v: f32| ctx.px(v);
+        let a = self.area;
+        // The backdrop: the window behind set back (the theme's style; more in a dark
+        // theme), fading with the slide — the window's own buttons (Windows) too, under it
+        // like the rest (they still take their clicks).
+        let back = scene.push_layer(Some(a));
+        ds::backdrop_faded((back, &ctx), (a, None), (BackdropRole::Drawer, shown));
+        let Panels { panel, width, items_w, items_full, sub_full, first, second, third } =
+            self.place_panels(shown, &ctx);
+        let layer = scene.push_layer(Some(a));
+        self.paint_glass(layer, (panel, shown), &ctx);
+
+        // The footer, across both panels.
+        let hints = self.footer_hints();
+        let hints: Vec<KeyHint<'_>> =
+            hints.iter().map(|(keys, action)| (keys.as_slice(), action.as_str())).collect();
+        let room = width - px(PAD) * 2.0;
+        let style = palette.key_hints(self.scale);
+        let fit = ui_kit::fitting_key_hints((text, &hints), (&style, room));
+        let footer = KeyFooter { panel, height: px(FOOTER_H), pad: px(PAD), radius: 0.0 };
+        paint_key_footer(&mut ScenePen { scene, text, icons, ds: &ctx }, (footer, room), fit);
+
+        self.paint_menus(first, &mut ui_components::ds::ScenePen { scene, text, icons, ds: &ctx });
+        let mut anchor = None;
+        if items_w > 0.0 {
+            let layer = scene.push_layer(Some(second));
+            ds::Divider::down(second.min_x(), (second.min_y(), second.max_y()))
+                .fade(ds::Fade::BothEnds)
+                .paint((layer, &ctx));
+            if let Some(m) = self.last_shown {
+                anchor = self.paint_items(
+                    (m, second, items_full),
+                    &mut ui_components::ds::ScenePen { scene, text, icons, ds: &ctx },
+                );
+            }
+        } else {
+            self.items_room = Rect::default();
+        }
+        self.sub_back = Rect::default();
+        match self.sub_last_shown {
+            Some((m, i)) if third.size.width > 0.0 => {
+                self.paint_sub(
+                    (m, i),
+                    (third, sub_full, anchor),
+                    &mut ui_components::ds::ScenePen { scene, text, icons, ds: &ctx },
+                );
+            }
+            _ => self.sub_room = Rect::default(),
+        }
+        self.paint_button(&mut ScenePen { scene, text, icons, ds: &ctx });
+        self.reveal = false;
+    }
+
+    /// The drawer's state followed before it's drawn: the menus the mouse rested on shown,
+    /// its rows let go, its panels widening or swapping (asking for its frames while it
+    /// moves). How far it's shown; `None`: hidden, nothing to draw.
+    fn follow(&mut self, scene: &mut render_api::Scene) -> Option<f32> {
         self.sync_query();
         // The category the mouse rested on, its time come.
         if let Some(m) = self.intent.due(kernel::time::now())
@@ -31,7 +92,7 @@ impl MenuDrawer {
             self.panel = Rect::default();
             self.items_panel = Rect::default();
             self.sub_panel = Rect::default();
-            return;
+            return None;
         }
         let open_menu = self.nav.open_menu();
         self.widen.retarget(if open_menu.is_some() && self.open { 1.0 } else { 0.0 });
@@ -62,25 +123,21 @@ impl MenuDrawer {
         if open_sub.is_some() {
             self.sub_last_shown = open_sub;
         }
+        Some(shown)
+    }
 
-        let ctx = Ctx::new(palette, self.scale);
+    /// The panels: the categories' and (widening) the submenu's, as one square surface
+    /// flush with the window's left, top and bottom edges, sliding in (kept as `panel`,
+    /// `items_panel`, `sub_panel`); their parts under the header row.
+    fn place_panels(&mut self, shown: f32, ctx: &Ctx<'_>) -> Panels {
         let px = |v: f32| ctx.px(v);
         let a = self.area;
-        // The backdrop: the window behind set back (the theme's style; more in a dark
-        // theme), fading with the slide — the window's own buttons (Windows) too, under it
-        // like the rest (they still take their clicks).
-        let back = scene.push_layer(Some(a));
-        ds::backdrop_faded((back, &ctx), (a, None), (BackdropRole::Drawer, shown));
-
-        // The panels: the categories' and (widening) the submenu's, as one square surface
-        // flush with the window's left, top and bottom edges, sliding in; no shadow, a
-        // border line on its right edge.
-        let menus_w = px(MENUS_W).min(a.size.width - px(24.0)).max(0.0);
-        let items_full = px(ITEMS_W).min(a.size.width - menus_w - px(24.0)).max(0.0);
+        let menus_w = px(MENUS_W).min(a.size.width - px(space::XL)).max(0.0);
+        let items_full = px(ITEMS_W).min(a.size.width - menus_w - px(space::XL)).max(0.0);
         let widen = self.widen.value();
         let items_w = (items_full * widen).round();
         // A row's own submenu beside the submenu; where three don't fit, over it.
-        self.narrow = a.size.width < menus_w + items_full + px(SUB_W) + px(24.0);
+        self.narrow = a.size.width < menus_w + items_full + px(SUB_W) + px(space::XL);
         let sub_full = if self.narrow { items_full } else { px(SUB_W) };
         let sub_w = (sub_full * self.widen_sub.value()).round().min(sub_full);
         let width = menus_w + items_w + if self.narrow { 0.0 } else { sub_w };
@@ -91,7 +148,24 @@ impl MenuDrawer {
             (x0.max(a.min_x()), a.min_y()),
             ((panel.max_x() - x0.max(a.min_x())).max(0.0), a.size.height),
         );
-        let layer = scene.push_layer(Some(a));
+        // Under the header row (the bar's height: its menu button, macOS' window buttons).
+        let body_top = panel.min_y() + self.bar_h;
+        let first = Rect::new(
+            (panel.min_x(), body_top),
+            (menus_w, (panel.max_y() - px(FOOTER_H) - body_top).max(0.0)),
+        );
+        let second = Rect::new((first.max_x(), body_top), (items_w, first.size.height));
+        self.items_panel = if items_w > 0.0 { second } else { Rect::default() };
+        let third_x = if self.narrow { second.min_x() } else { second.max_x() };
+        let third_w = if self.narrow { sub_w.min(items_w) } else { sub_w };
+        let third = Rect::new((third_x, body_top), (third_w, first.size.height));
+        self.sub_panel = if third.size.width > 0.0 { third } else { Rect::default() };
+        Panels { panel, width, items_w, items_full, sub_full, first, second, third }
+    }
+
+    /// The panel's ground: no shadow, a border line on its right edge.
+    fn paint_glass(&self, layer: &mut Layer, (panel, shown): (Rect, f32), ctx: &Ctx<'_>) {
+        let palette = ctx.palette;
         // The panel's glass (the theme's `[floating]`, the user's over it): its color slightly
         // translucent over a blurred copy of what's under it. The backdrop's own glass under
         // it already blurs that (as much or more): nothing more to make. Otherwise its own
@@ -120,83 +194,26 @@ impl MenuDrawer {
                 palette.text.with_alpha(0.06),
             ));
         }
-        crate::ds::divider_vertical(
-            (layer, &ctx),
-            panel.max_x() - line,
-            (panel.min_y(), panel.max_y()),
-        );
-        // Under the header row (the bar's height: its menu button, macOS' window buttons).
-        let body_top = panel.min_y() + self.bar_h;
-        let first = Rect::new(
-            (panel.min_x(), body_top),
-            (menus_w, (panel.max_y() - px(FOOTER_H) - body_top).max(0.0)),
-        );
-        let second = Rect::new((first.max_x(), body_top), (items_w, first.size.height));
-        self.items_panel = if items_w > 0.0 { second } else { Rect::default() };
-        let third_x = if self.narrow { second.min_x() } else { second.max_x() };
-        let third_w = if self.narrow { sub_w.min(items_w) } else { sub_w };
-        let third = Rect::new((third_x, body_top), (third_w, first.size.height));
-        self.sub_panel = if third.size.width > 0.0 { third } else { Rect::default() };
-
-        // The footer, across both panels.
-        let hints = self.footer_hints();
-        let hints: Vec<KeyHint<'_>> =
-            hints.iter().map(|(keys, action)| (keys.as_slice(), action.as_str())).collect();
-        let room = width - px(PAD) * 2.0;
-        let style = palette.key_hints(self.scale);
-        let fit = ui_kit::fitting_key_hints((text, &hints), (&style, room));
-        let footer = KeyFooter { panel, height: px(FOOTER_H), pad: px(PAD), radius: 0.0 };
-        paint_key_footer(&mut ScenePen { scene, text, icons, ds: &ctx }, (footer, room), fit);
-
-        self.paint_menus(first, &mut ui_components::ds::ScenePen { scene, text, icons, ds: &ctx });
-        let mut anchor = None;
-        if items_w > 0.0 {
-            let layer = scene.push_layer(Some(second));
-            ds::divider_vertical_faded(
-                (layer, &ctx),
-                second.min_x(),
-                (second.min_y(), second.max_y()),
-            );
-            if let Some(m) = self.last_shown {
-                anchor = self.paint_items(
-                    (m, second, items_full),
-                    &mut ui_components::ds::ScenePen { scene, text, icons, ds: &ctx },
-                );
-            }
-        } else {
-            self.items_room = Rect::default();
-        }
-        self.sub_back = Rect::default();
-        match self.sub_last_shown {
-            Some((m, i)) if third.size.width > 0.0 => {
-                self.paint_sub(
-                    (m, i),
-                    (third, sub_full, anchor),
-                    &mut ui_components::ds::ScenePen { scene, text, icons, ds: &ctx },
-                );
-            }
-            _ => self.sub_room = Rect::default(),
-        }
-        self.paint_button(&mut ScenePen { scene, text, icons, ds: &ctx });
-        self.reveal = false;
+        crate::ds::Divider::down(panel.max_x() - line, (panel.min_y(), panel.max_y()))
+            .paint((layer, ctx));
     }
 
     /// The menu button where the bar has it, lit (the drawer is its menu): it stays put
     /// while the drawer slides in and out under it.
     pub(super) fn paint_button(&self, pen: &mut ScenePen<'_, '_>) {
-        let ScenePen { scene, text, icons, ds: ctx } = pen.lend();
+        let (icons, ctx) = (pen.icons, pen.ds);
         let b = self.button;
         if b.size.width <= 0.0 {
             return;
         }
-        let layer = scene.push_layer(Some(self.area));
+        let layer = pen.scene.push_layer(Some(self.area));
         // The bar's own menu button, lit as far as the drawer is out.
         let lit = if self.open { 1.0 } else { self.shown.value() };
         let spec = ui_components::ds::ButtonSpec::new(ui_components::ds::ButtonKind::Ghost)
             .icon("menu")
             .rest_tone(ui_components::ds::Tone::Neutral)
             .hover_amount(lit);
-        ui_components::ds::button(&mut Pen { layer, text, icons, ds: ctx }, b, spec);
+        ui_components::ds::button(&mut Pen { layer, text: pen.text, icons, ds: ctx }, b, spec);
     }
 
     /// The keys that work now: on the categories, in a submenu, on the filter's results.
@@ -279,7 +296,8 @@ fn paint_entry(
     let (label, shortcut, icon, submenu) = match entry {
         MenuEntry::Separator => {
             let y = (top + px(SEPARATOR) / 2.0).round();
-            ds::divider((layer, ctx), (row.min_x() + px(10.0), row.max_x() - px(10.0)), y);
+            ds::Divider::across((row.min_x() + px(10.0), row.max_x() - px(10.0)), y)
+                .paint((layer, ctx));
             return false;
         }
         MenuEntry::Item { label, shortcut, icon, .. } => (label, shortcut.as_deref(), *icon, false),
@@ -298,8 +316,8 @@ fn paint_entry(
     let why = look.disabled.flatten().filter(|_| look.lit || look.under);
     let lit = look.lit && !look.open && !disabled;
     paint_icon((layer, icons, ctx), (icon, row), ((px(ICON), px(ICON_AT)), lit));
-    let font = ctx.ui_font(-0.5);
-    let key_font = ctx.ui_font(-1.0);
+    let font = ctx.ui_font(type_scale::FIELD);
+    let key_font = ctx.ui_font(type_scale::SECONDARY);
     let mut right = row.max_x() - px(10.0);
     if submenu {
         if let Some(id) = icons.id("chevron-right") {
@@ -389,4 +407,17 @@ fn paint_open_mark(layer: &mut Layer, ctx: &Ctx<'_>, row: Rect) {
         (w, h),
     );
     layer.quad(Quad::filled(mark, ctx.fade(p.accent)).rounded(w / 2.0));
+}
+
+/// Where the drawer's panels stand: the whole surface and its width, the submenu's width as
+/// it widens and in full, a row's submenu's in full, and the three columns under the header.
+struct Panels {
+    panel: Rect,
+    width: f32,
+    items_w: f32,
+    items_full: f32,
+    sub_full: f32,
+    first: Rect,
+    second: Rect,
+    third: Rect,
 }

@@ -153,105 +153,116 @@ fn words(command: &str) -> Vec<String> {
 
 /// `bytes` in Base64 (standard alphabet, padded).
 pub fn base64(bytes: &[u8]) -> String {
-    const ALPHABET: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
-    for chunk in bytes.chunks(3) {
-        let b = [chunk[0], *chunk.get(1).unwrap_or(&0), *chunk.get(2).unwrap_or(&0)];
-        let n = (u32::from(b[0]) << 16) | (u32::from(b[1]) << 8) | u32::from(b[2]);
-        for i in 0..4 {
-            if i <= chunk.len() {
-                out.push(ALPHABET[(n >> (18 - 6 * i) & 63) as usize] as char);
-            } else {
-                out.push('=');
-            }
-        }
-    }
-    out
+    kernel::hash::base64(bytes)
 }
 
 /// A `curl` command as a request of a `.http` file (`None`: not a `curl` command, or no URL
 /// in it). What a request can't say (`--compressed`, `-L`, `-s`…) is left out.
 pub fn from_curl(command: &str) -> Option<String> {
-    let words = words(command.trim());
-    let mut words = words.into_iter();
-    if words.next().as_deref() != Some("curl") {
-        return None;
-    }
-    let (mut method, mut url) = (None::<String>, None::<String>);
-    let (mut headers, mut data) = (Vec::<String>::new(), Vec::<String>::new());
-    let mut get = false;
-    // `-d @file`: the body read from that file (`< file` in a request).
-    let mut from_file = None;
-    while let Some(word) = words.next() {
-        let (flag, inline) = match word.split_once('=') {
-            Some((flag, value)) if word.starts_with("--") => {
-                (flag.to_owned(), Some(value.to_owned()))
+    Curl::read(command)?.request()
+}
+
+/// What a `curl` command asks for, read from its words.
+#[derive(Debug, Default)]
+struct Curl {
+    method: Option<String>,
+    url: Option<String>,
+    headers: Vec<String>,
+    data: Vec<String>,
+    /// `-G`: the data goes in the URL's query.
+    get: bool,
+    /// `-d @file`: the body read from that file (`< file` in a request).
+    from_file: Option<String>,
+}
+
+impl Curl {
+    /// The command's words read (`None`: not a `curl` command).
+    fn read(command: &str) -> Option<Self> {
+        let words = words(command.trim());
+        let mut words = words.into_iter();
+        if words.next().as_deref() != Some("curl") {
+            return None;
+        }
+        let mut c = Self::default();
+        while let Some(word) = words.next() {
+            let (flag, inline) = match word.split_once('=') {
+                Some((flag, value)) if word.starts_with("--") => {
+                    (flag.to_owned(), Some(value.to_owned()))
+                }
+                _ => (word.clone(), None),
+            };
+            let mut value = || inline.clone().or_else(|| words.next());
+            match flag.as_str() {
+                "-X" | "--request" => c.method = value(),
+                "-H" | "--header" => c.headers.extend(value()),
+                "-d" | "--data" | "--data-raw" | "--data-ascii" | "--data-binary"
+                | "--data-urlencode" => match value() {
+                    Some(v) if flag != "--data-raw" && v.starts_with('@') => {
+                        c.from_file = Some(v[1..].to_owned());
+                    }
+                    v => c.data.extend(v),
+                },
+                "--json" => {
+                    c.data.extend(value());
+                    c.headers.push("Content-Type: application/json".to_owned());
+                    c.headers.push("Accept: application/json".to_owned());
+                }
+                "-u" | "--user" => {
+                    if let Some(user) = value() {
+                        c.headers.push(format!("Authorization: Basic {}", base64(user.as_bytes())));
+                    }
+                }
+                "-A" | "--user-agent" => {
+                    c.headers.extend(value().map(|v| format!("User-Agent: {v}")))
+                }
+                "-b" | "--cookie" => c.headers.extend(value().map(|v| format!("Cookie: {v}"))),
+                "-e" | "--referer" => c.headers.extend(value().map(|v| format!("Referer: {v}"))),
+                "--url" => c.url = value(),
+                "-G" | "--get" => c.get = true,
+                // Options taking a value that a request doesn't need.
+                "-o" | "--output" | "-m" | "--max-time" | "--connect-timeout" | "-x"
+                | "--proxy" | "-w" | "--write-out" | "--retry" => {
+                    value();
+                }
+                other if other.starts_with('-') => {}
+                _ if c.url.is_none() => c.url = Some(word),
+                _ => {}
             }
-            _ => (word.clone(), None),
+        }
+        Some(c)
+    }
+
+    /// The request as a `.http` file writes it (`None`: no URL).
+    fn request(self) -> Option<String> {
+        let mut url = self.url?;
+        let body = match self.from_file {
+            Some(path) => format!("< {path}"),
+            None => self.data.join("&"),
         };
-        let mut value = || inline.clone().or_else(|| words.next());
-        match flag.as_str() {
-            "-X" | "--request" => method = value(),
-            "-H" | "--header" => headers.extend(value()),
-            "-d" | "--data" | "--data-raw" | "--data-ascii" | "--data-binary"
-            | "--data-urlencode" => match value() {
-                Some(v) if flag != "--data-raw" && v.starts_with('@') => {
-                    from_file = Some(v[1..].to_owned());
-                }
-                v => data.extend(v),
-            },
-            "--json" => {
-                data.extend(value());
-                headers.push("Content-Type: application/json".to_owned());
-                headers.push("Accept: application/json".to_owned());
-            }
-            "-u" | "--user" => {
-                if let Some(user) = value() {
-                    headers.push(format!("Authorization: Basic {}", base64(user.as_bytes())));
-                }
-            }
-            "-A" | "--user-agent" => headers.extend(value().map(|v| format!("User-Agent: {v}"))),
-            "-b" | "--cookie" => headers.extend(value().map(|v| format!("Cookie: {v}"))),
-            "-e" | "--referer" => headers.extend(value().map(|v| format!("Referer: {v}"))),
-            "--url" => url = value(),
-            "-G" | "--get" => get = true,
-            // Options taking a value that a request doesn't need.
-            "-o" | "--output" | "-m" | "--max-time" | "--connect-timeout" | "-x" | "--proxy"
-            | "-w" | "--write-out" | "--retry" => {
-                value();
-            }
-            other if other.starts_with('-') => {}
-            _ if url.is_none() => url = Some(word),
-            _ => {}
+        if self.get && !body.is_empty() {
+            url.push(if url.contains('?') { '&' } else { '?' });
+            url.push_str(&body);
         }
-    }
-    let url = url?;
-    let mut url = url;
-    let body = match from_file {
-        Some(path) => format!("< {path}"),
-        None => data.join("&"),
-    };
-    if get && !body.is_empty() {
-        url.push(if url.contains('?') { '&' } else { '?' });
-        url.push_str(&body);
-    }
-    let has_body = !get && !body.is_empty();
-    let method = method.unwrap_or_else(|| if has_body { "POST" } else { "GET" }.to_owned());
-    let mut out = format!("{} {url}\n", method.to_ascii_uppercase());
-    let typed = headers.iter().any(|h| h.to_ascii_lowercase().starts_with("content-type:"));
-    for header in &headers {
-        out.push_str(header);
-        out.push('\n');
-    }
-    if has_body {
-        if !typed {
-            out.push_str("Content-Type: application/x-www-form-urlencoded\n");
+        let has_body = !self.get && !body.is_empty();
+        let method =
+            self.method.unwrap_or_else(|| if has_body { "POST" } else { "GET" }.to_owned());
+        let mut out = format!("{} {url}\n", method.to_ascii_uppercase());
+        let typed =
+            self.headers.iter().any(|h| h.to_ascii_lowercase().starts_with("content-type:"));
+        for header in &self.headers {
+            out.push_str(header);
+            out.push('\n');
         }
-        out.push('\n');
-        out.push_str(&body);
-        out.push('\n');
+        if has_body {
+            if !typed {
+                out.push_str("Content-Type: application/x-www-form-urlencoded\n");
+            }
+            out.push('\n');
+            out.push_str(&body);
+            out.push('\n');
+        }
+        Some(out)
     }
-    Some(out)
 }
 
 #[cfg(test)]

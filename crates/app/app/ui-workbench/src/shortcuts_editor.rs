@@ -4,8 +4,11 @@
 //! Keys another command has in the same place: remove them from the
 //! others, leave them to all (a choice when pressed), or give up.
 
+use crate::ds::radius;
+use crate::ds::space;
 use std::sync::Arc;
 use ui_components::ds::Pen;
+use ui_components::ds::type_scale;
 
 use command_model::KeyChord;
 use kernel::{Point, Rect};
@@ -228,8 +231,8 @@ impl ShortcutsEditor {
                     .chain(r.shortcuts.iter().map(String::as_str)),
             )
         };
-        let font = ctx.ui_font(-0.5);
-        let small = ctx.ui_font(-2.0);
+        let font = ctx.ui_font(type_scale::FIELD);
+        let small = ctx.ui_font(type_scale::SMALL);
         let row_h = px(36.0);
         let mut y = field.max_y() + px(14.0);
         let rows = Arc::clone(rows);
@@ -246,7 +249,7 @@ impl ShortcutsEditor {
             } else {
                 kernel::Rgba::TRANSPARENT
             };
-            layer.quad(Quad::filled(r, ctx.fade(fill)).rounded(px(6.0)));
+            layer.quad(Quad::filled(r, ctx.fade(fill)).rounded(px(radius::SM)));
             let label = if row.changed { format!("{} •", row.label) } else { row.label.clone() };
             let shaped = text.shape_line(&label, &font);
             let base = ds::optical_baseline(r.min_y(), row_h, &font);
@@ -254,7 +257,7 @@ impl ShortcutsEditor {
                 layer,
                 (
                     &shaped,
-                    (r.min_x() + px(12.0), base),
+                    (r.min_x() + px(space::MD), base),
                     ctx.fade(if row.changed { p.accent } else { p.text }),
                 ),
             );
@@ -264,7 +267,7 @@ impl ShortcutsEditor {
                 (
                     &group,
                     (
-                        r.min_x() + px(24.0) + shaped.width,
+                        r.min_x() + px(space::XL) + shaped.width,
                         ds::optical_baseline(r.min_y(), row_h, &small),
                     ),
                     ctx.fade(p.text_muted),
@@ -282,7 +285,7 @@ impl ShortcutsEditor {
             self.hits.push((r, Hit::Row(row.command.clone())));
             y += row_h;
             if open {
-                let area = (x0 + px(12.0), y + px(8.0), width - px(24.0));
+                let area = (x0 + px(space::MD), y + px(space::SM), width - px(space::XL));
                 y = self.paint_open(((layer, text), (ctx, icons)), area, row) + px(10.0);
             }
         }
@@ -296,14 +299,11 @@ impl ShortcutsEditor {
         (x, mid): (f32, f32),
         (label, (hit, selected)): (&str, (Hit, bool)),
     ) -> f32 {
-        let Pen { layer, text, icons, ds: ctx } = pen.lend();
+        let ctx = pen.ds;
         let hovered = self.hover == Some(hit.clone());
-        let r = ds::choice(
-            &mut Pen { layer, text, icons, ds: ctx },
-            ds::ChoiceSpec { x, mid, label, selected, hovered },
-        );
+        let r = ds::choice(pen, ds::ChoiceSpec { x, mid, label, selected, hovered });
         self.hits.push((r, hit));
-        r.max_x() + ctx.px(8.0)
+        r.max_x() + ctx.px(space::SM)
     }
 
     /// The open command: its keys (×), add, back to the preset; recording; a conflict.
@@ -342,7 +342,7 @@ impl ShortcutsEditor {
                 (&i18n::t("shortcuts.reset"), (Hit::Reset(row.command.clone()), false)),
             );
         }
-        let mut y = mid + px(24.0);
+        let mut y = mid + px(space::XL);
         let Some(c) = self.conflict.clone().filter(|c| c.command == row.command) else { return y };
         let names: Vec<String> = c
             .others
@@ -351,7 +351,7 @@ impl ShortcutsEditor {
             .map(|r| r.label.clone())
             .collect();
         let message = i18n::tr!("shortcuts.conflict", keys = c.shown, names = names.join(", "));
-        let font = ctx.ui_font(-1.0);
+        let font = ctx.ui_font(type_scale::SECONDARY);
         for line in ds::wrap(text, (&message, &font), (width, 4)) {
             let shaped = text.shape_line(&line, &font);
             draw_text(layer, (&shaped, (x0, y + px(14.0)), ctx.fade(p.warning)));
@@ -370,7 +370,7 @@ impl ShortcutsEditor {
                 (&i18n::t(label), (hit, false)),
             );
         }
-        mid + px(24.0)
+        mid + px(space::XL)
     }
 }
 

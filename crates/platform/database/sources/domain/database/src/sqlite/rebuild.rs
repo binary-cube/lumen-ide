@@ -401,17 +401,7 @@ pub(super) fn draft(
 /// way (two columns swapping names, a new column taking a renamed one's old name): then
 /// they're renamed in the rebuilt table, and what names their old names is stale too.
 pub fn rebuild(table: &SqliteTable, changes: &[SchemaChange]) -> Result<RebuildPlan, DbError> {
-    let (draft, renames) = match draft(table, changes, true) {
-        Ok(drafted) => drafted,
-        Err(Failed::Clash) => match draft(table, changes, false) {
-            Ok(drafted) => drafted,
-            Err(Failed::Error(e)) => return Err(e),
-            Err(Failed::Clash) => {
-                return Err(DbError::Query("a column's name is taken twice".to_owned()));
-            }
-        },
-        Err(Failed::Error(e)) => return Err(e),
-    };
+    let (draft, renames) = drafted(table, changes)?;
     let s = &table.structure;
     let schema = s.table.schema.as_deref();
     let Draft { columns, primary_key, foreign_keys, uniques, indexes, written, gone, .. } = draft;
@@ -433,6 +423,68 @@ pub fn rebuild(table: &SqliteTable, changes: &[SchemaChange]) -> Result<RebuildP
     })?;
 
     let mut plan = RebuildPlan::default();
+    let made = made_again((table, changes), (&indexes, &written, gone), &mut plan);
+
+    // Views naming the table would break the rename (SQLite checks the schema): dropped
+    // first, made again last (those still valid).
+    for view in &table.views {
+        let name = TableRef { schema: s.table.schema.clone(), name: view.name.clone() };
+        plan.statements.push(format!("DROP VIEW {}", d.table_name(&name)?));
+    }
+    plan.statements.push(create);
+    // Generated columns are computed, never copied.
+    if let Some(copy) = copy_rows(&columns, (&temp, &s.table))? {
+        plan.statements.push(copy);
+    }
+    plan.statements.push(format!("DROP TABLE {}", d.table_name(&s.table)?));
+    plan.statements.push(format!(
+        "ALTER TABLE {} RENAME TO {}",
+        d.table_name(&temp)?,
+        d.quote_identifier(&s.table.name)?
+    ));
+    for index in &indexes {
+        plan.statements.push(d.create_index(&s.table, index)?);
+    }
+    for object in made {
+        plan.statements.push(qualified(&object.sql, schema)?);
+    }
+    for (from, to) in renames {
+        plan.statements.push(format!(
+            "ALTER TABLE {} RENAME COLUMN {} TO {}",
+            d.table_name(&s.table)?,
+            d.quote_identifier(&from)?,
+            d.quote_identifier(&to)?
+        ));
+    }
+    Ok(plan)
+}
+
+/// The table's draft with `changes` (its columns renamed last; renamed in the rebuilt table
+/// when a name is taken on the way), and the renames left for last.
+fn drafted(
+    table: &SqliteTable,
+    changes: &[SchemaChange],
+) -> Result<(Draft, Vec<(String, String)>), DbError> {
+    match draft(table, changes, true) {
+        Ok(drafted) => Ok(drafted),
+        Err(Failed::Clash) => match draft(table, changes, false) {
+            Ok(drafted) => Ok(drafted),
+            Err(Failed::Error(e)) => Err(e),
+            Err(Failed::Clash) => Err(DbError::Query("a column's name is taken twice".to_owned())),
+        },
+        Err(Failed::Error(e)) => Err(e),
+    }
+}
+
+/// What's made again after the rebuild, in order: the indexes, the triggers, the views (each
+/// view after what it reads); what names a column gone (or a view that goes) isn't, and
+/// it's stale, as are the indexes on a column dropped.
+fn made_again<'t>(
+    (table, changes): (&'t SqliteTable, &[SchemaChange]),
+    (indexes, written, mut gone): (&[IndexInfo], &'t [SchemaObject], Vec<String>),
+    plan: &mut RebuildPlan,
+) -> Vec<&'t SchemaObject> {
+    let s = &table.structure;
     let mut stale = |kind: ObjectKind, name: &str| {
         plan.stale.push(Stale { table: s.table.clone(), kind, name: name.to_owned() });
     };
@@ -448,7 +500,6 @@ pub fn rebuild(table: &SqliteTable, changes: &[SchemaChange]) -> Result<RebuildP
     }
     // What names a column gone (or a view that goes) isn't made again. Views before
     // triggers: a trigger may name a view that goes.
-    let mut gone = gone;
     let mut made: Vec<&SchemaObject> = Vec::new();
     let kinds = [ObjectKind::Index, ObjectKind::View, ObjectKind::Trigger];
     let lists = [
@@ -474,49 +525,33 @@ pub fn rebuild(table: &SqliteTable, changes: &[SchemaChange]) -> Result<RebuildP
     made.extend(&by_kind[2]);
     made.extend(&by_kind[1]);
 
-    // Views naming the table would break the rename (SQLite checks the schema): dropped
-    // first, made again last (those still valid).
-    for view in &table.views {
-        let name = TableRef { schema: s.table.schema.clone(), name: view.name.clone() };
-        plan.statements.push(format!("DROP VIEW {}", d.table_name(&name)?));
-    }
-    plan.statements.push(create);
-    // Generated columns are computed, never copied.
+    made
+}
+
+/// The rows copied into the rebuilt table (its columns kept, generated ones computed, never
+/// copied); none: no column kept.
+fn copy_rows(
+    columns: &[NewColumn],
+    (temp, table): (&TableRef, &TableRef),
+) -> Result<Option<String>, DbError> {
+    let d = Sqlite;
     let copied: Vec<&NewColumn> =
         columns.iter().filter(|c| c.from.is_some() && c.def.generated.is_none()).collect();
-    if !copied.is_empty() {
+    if copied.is_empty() {
+        return Ok(None);
+    }
+    {
         let to: Vec<String> = copied.iter().map(|c| c.def.name.clone()).collect();
         let from: Vec<String> = copied.iter().filter_map(|c| c.from.clone()).collect();
         let from = d.name_list(&from)?;
-        plan.statements.push(format!(
+        Ok(Some(format!(
             "INSERT INTO {} {} SELECT {} FROM {}",
-            d.table_name(&temp)?,
+            d.table_name(temp)?,
             d.name_list(&to)?,
             &from[1..from.len() - 1],
-            d.table_name(&s.table)?
-        ));
+            d.table_name(table)?
+        )))
     }
-    plan.statements.push(format!("DROP TABLE {}", d.table_name(&s.table)?));
-    plan.statements.push(format!(
-        "ALTER TABLE {} RENAME TO {}",
-        d.table_name(&temp)?,
-        d.quote_identifier(&s.table.name)?
-    ));
-    for index in &indexes {
-        plan.statements.push(d.create_index(&s.table, index)?);
-    }
-    for object in made {
-        plan.statements.push(qualified(&object.sql, schema)?);
-    }
-    for (from, to) in renames {
-        plan.statements.push(format!(
-            "ALTER TABLE {} RENAME COLUMN {} TO {}",
-            d.table_name(&s.table)?,
-            d.quote_identifier(&from)?,
-            d.quote_identifier(&to)?
-        ));
-    }
-    Ok(plan)
 }
 
 /// A partial index's condition, read from its `CREATE INDEX` (what follows its `WHERE`,

@@ -71,37 +71,8 @@ impl Viewer for Studio {
         self.last_input = Some(kernel::time::now());
         // The parts first: the picker (over everything while open), the settings' scrollbar,
         // a slider, what an open menu or the gallery lets through, the fields, a handle.
-        match self.with_controls(|c, parts| c.press(parts, p, 1)) {
-            Some((PICKER, _)) => {
-                match self.picker_asked.take() {
-                    Some(action) => self.picker_action(action),
-                    None => self.sync_picker_color(),
-                }
-                // Pressed in the square / on a strip: the preview request waits for the drag
-                // (returning it now would count as the click's action and no drag would start).
-                if self.picker.dragging() {
-                    return None;
-                }
-                return self.pending.take();
-            }
-            // A slider: held (dragged), its stop chosen at once; the keys step it afterwards.
-            // The preview is taken with the drag (returning it now would end it).
-            Some((SLIDERS, _)) => {
-                self.follow_slider();
-                return None;
-            }
-            Some((NAME | QUERY, _)) => {
-                self.highlight = None;
-                return self.pending.take();
-            }
-            Some((HANDLE, _)) => {
-                self.focus_part(None);
-                self.highlight = None;
-                return None;
-            }
-            // The scrollbar; a press an open menu closed, or one the gallery didn't let through.
-            Some(_) => return None,
-            None => {}
+        if let Some(answer) = self.press_part(p) {
+            return answer;
         }
         let hit = self.hits.iter().rev().find(|(r, _)| r.contains(p)).map(|(_, h)| h.clone());
         if hit.is_some() && !matches!(hit, Some(Hit::Found(_))) {
@@ -115,25 +86,7 @@ impl Viewer for Studio {
             }
             Hit::Base(i) => self.load_base(i),
             Hit::BaseFilter(f) => self.base_filter = f,
-            Hit::Choice(row, i) => {
-                self.change(move |draft, _| row.choose(draft, i));
-                self.backdrop_shown = matches!(row, Row::Backdrop(_) | Row::Floating(_));
-                // From the gallery: it closes, the new effect (or the preset's) shown open.
-                if matches!(row, Row::Add | Row::Preset) && self.gallery_open {
-                    self.close_gallery();
-                    let n = self.draft().as_ref().map_or(0, |d| d.decorations.layers.len());
-                    if row == Row::Add {
-                        self.open_layers.resize(n, false);
-                        if let Some(last) = self.open_layers.last_mut() {
-                            *last = true;
-                        }
-                    } else {
-                        self.open_layers = vec![false; n];
-                        self.sections.clear();
-                    }
-                }
-                self.preview();
-            }
+            Hit::Choice(row, i) => self.choose_row(row, i),
             Hit::Fold(i) => self.toggle_layer(i),
             Hit::Toggle(i) => self.toggle_effect(i),
             Hit::Menu(i) => {
@@ -150,20 +103,7 @@ impl Viewer for Studio {
                 }
             }
             Hit::Global(g, value) => self.choose_global(g, value),
-            Hit::Token(key) => {
-                let color = self.draft().as_ref().and_then(|d| d.get(&key))?;
-                let anchor = self
-                    .hits
-                    .iter()
-                    .find(|(_, h)| *h == Hit::Token(key.clone()))
-                    .map(|(r, _)| *r)?;
-                let swatch = Rect::new(
-                    (anchor.min_x(), anchor.min_y()),
-                    (anchor.size.width.min(40.0 * self.scale), anchor.size.height),
-                );
-                self.open_picker(swatch, color);
-                self.picking = Some((key, color));
-            }
+            Hit::Token(key) => self.pick_token(key)?,
             Hit::ResetToken(key) => self.reset_token(&key),
             Hit::ResetRow(row) => self.reset_row(row),
             Hit::AddColor(layer, key) => self.change_colors(layer, key, true),
@@ -284,10 +224,6 @@ impl Viewer for Studio {
             }
             return true;
         }
-        if id == "open-all" {
-            self.open_everything();
-            return true;
-        }
         // The backdrop in a style (`backdrop:glass`), its dialog shown in the preview.
         if let Some(style) = id.strip_prefix("backdrop:")
             && let Some(kind) = theming::backdrop::BackdropKind::parse(style)
@@ -298,22 +234,7 @@ impl Viewer for Studio {
             self.preview();
             return true;
         }
-        if id == "gallery" {
-            self.gallery_open = true;
-            return true;
-        }
-        if id == "gallery:end" {
-            self.gallery_open = true;
-            self.gallery_to_end = true;
-            return true;
-        }
-        if id == "still" {
-            self.preview_still = true;
-            return true;
-        }
-        if id == "search" || id == "find" {
-            self.focus_part(Some(QUERY));
-            self.query.input.select_all();
+        if self.word_command(id) {
             return true;
         }
         let picking = self.picker.is_open();
@@ -378,6 +299,98 @@ impl Viewer for Studio {
 }
 
 impl Studio {
+    /// A press on one of the parts first: the picker (over everything while open), the
+    /// settings' scrollbar, a slider, what an open menu or the gallery lets through, the
+    /// fields, a handle. `Some`: the press was theirs (what the click answers).
+    fn press_part(&mut self, p: Point) -> Option<Option<ViewerAction>> {
+        match self.with_controls(|c, parts| c.press(parts, p, 1)) {
+            Some((PICKER, _)) => {
+                match self.picker_asked.take() {
+                    Some(action) => self.picker_action(action),
+                    None => self.sync_picker_color(),
+                }
+                // Pressed in the square / on a strip: the preview request waits for the drag
+                // (returning it now would count as the click's action and no drag would start).
+                if self.picker.dragging() {
+                    return Some(None);
+                }
+                return Some(self.pending.take());
+            }
+            // A slider: held (dragged), its stop chosen at once; the keys step it afterwards.
+            // The preview is taken with the drag (returning it now would end it).
+            Some((SLIDERS, _)) => {
+                self.follow_slider();
+                return Some(None);
+            }
+            Some((NAME | QUERY, _)) => {
+                self.highlight = None;
+                return Some(self.pending.take());
+            }
+            Some((HANDLE, _)) => {
+                self.focus_part(None);
+                self.highlight = None;
+                return Some(None);
+            }
+            // The scrollbar; a press an open menu closed, or one the gallery didn't let through.
+            Some(_) => return Some(None),
+            None => {}
+        }
+        None
+    }
+
+    /// Choice `i` of `row` made; from the gallery, the gallery closes and the new effect (or
+    /// the preset's) is shown open.
+    fn choose_row(&mut self, row: Row, i: usize) {
+        self.change(move |draft, _| row.choose(draft, i));
+        self.backdrop_shown = matches!(row, Row::Backdrop(_) | Row::Floating(_));
+        if matches!(row, Row::Add | Row::Preset) && self.gallery_open {
+            self.close_gallery();
+            let n = self.draft().as_ref().map_or(0, |d| d.decorations.layers.len());
+            if row == Row::Add {
+                self.open_layers.resize(n, false);
+                if let Some(last) = self.open_layers.last_mut() {
+                    *last = true;
+                }
+            } else {
+                self.open_layers = vec![false; n];
+                self.sections.clear();
+            }
+        }
+        self.preview();
+    }
+
+    /// The picker opened on token `key`'s swatch (`None`: the token or its swatch isn't there).
+    fn pick_token(&mut self, key: String) -> Option<()> {
+        let color = self.draft().as_ref().and_then(|d| d.get(&key))?;
+        let anchor =
+            self.hits.iter().find(|(_, h)| *h == Hit::Token(key.clone())).map(|(r, _)| *r)?;
+        let swatch = Rect::new(
+            (anchor.min_x(), anchor.min_y()),
+            (anchor.size.width.min(40.0 * self.scale), anchor.size.height),
+        );
+        self.open_picker(swatch, color);
+        self.picking = Some((key, color));
+        Some(())
+    }
+    /// A command named by a word: everything opened (`open-all`), the gallery (at its end),
+    /// the preview held still, the search's field taken (`search`, `find`). Whether it was one.
+    fn word_command(&mut self, id: &str) -> bool {
+        match id {
+            "open-all" => self.open_everything(),
+            "gallery" => self.gallery_open = true,
+            "gallery:end" => {
+                self.gallery_open = true;
+                self.gallery_to_end = true;
+            }
+            "still" => self.preview_still = true,
+            "search" | "find" => {
+                self.focus_part(Some(QUERY));
+                self.query.input.select_all();
+            }
+            _ => return false,
+        }
+        true
+    }
     /// What a key or a text in a part asked: the picker's color applied, given up or
     /// changed; a field let go, the search's first result shown, its results from the top.
     fn follow_keys(&mut self) {

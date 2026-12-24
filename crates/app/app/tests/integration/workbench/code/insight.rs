@@ -55,7 +55,7 @@ fn opened(name: &str, open: &str, extra: &[(&str, String)]) -> (Workbench, TextS
         indexed(&wb)
     });
     wb.open_file(&dir.join(open)).unwrap();
-    wb.focus = Focus::Editor;
+    wb.focus.owner = Focus::Editor;
     (wb, TextSystem::new(), dir)
 }
 
@@ -177,5 +177,5 @@ fn lenses_count_usages_and_implementations_and_open_them() {
     // Its implementations: listed.
     let index = lines.iter().position(|l| l.line == 3).unwrap();
     assert!(wb.lens_clicked(&mut text, index, 1));
-    assert!(matches!(&wb.choice_purpose, ChoicePurpose::Navigate(rows) if rows.len() == 2));
+    assert!(matches!(&wb.menus.purpose, ChoicePurpose::Navigate(rows) if rows.len() == 2));
 }

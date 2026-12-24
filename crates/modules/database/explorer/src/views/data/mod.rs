@@ -302,6 +302,29 @@ impl DataView {
         }
     }
 
+    /// A source's table asked for (a tab opened on it): started again when it's another
+    /// source than the one shown.
+    fn open_source(&mut self, asked: &OpenSource) {
+        // Another source than the one shown (a tab of the same name): started again.
+        if self.source_id().is_some_and(|id| id != asked.source) {
+            self.keep_layout();
+            self.data.send(TableMessage::Close);
+            self.data.drain();
+            self.grid = None;
+            self.selected = None;
+        }
+        self.project = Some(asked.project);
+        self.source = Some((asked.source, asked.name.clone()));
+        if let Some(table) = &asked.table {
+            self.show_table(table.clone());
+        }
+        if asked.structure {
+            self.tab = Tab::Structure;
+            self.point_at(asked.column.clone());
+        }
+        self.filter_to(asked.filter.clone());
+    }
+
     /// A table asked for this file's view.
     fn show_asked(&mut self, asked: &FileTable) {
         self.show_table(asked.table.clone());

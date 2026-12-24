@@ -5,6 +5,7 @@
 //! Between neighbors of different groups (what they're about: code, services, documents)
 //! a short line that fades toward its ends, with a little more room around it.
 
+use crate::ds::space;
 use icons::IconId;
 use kernel::{Point, Rect, Rgba};
 use ui_components::Painter;
@@ -130,47 +131,14 @@ impl ToolStrip {
         let x = (b.min_x() + (b.size.width - size) / 2.0).round();
         let layer = scene.push_layer(Some(b));
 
-        let top: Vec<_> = buttons.iter().filter(|b| !b.bottom).collect();
-        let bottom: Vec<_> = buttons.iter().filter(|b| b.bottom).collect();
-        let mut place = Vec::with_capacity(buttons.len());
-        // A group's line: the room it adds between two buttons, and where it's drawn — none
-        // when the buttons wouldn't fit with it (a short window: they'd overlap sooner).
-        let breaks =
-            |side: &[&ToolButton]| side.windows(2).filter(|w| w[0].group != w[1].group).count();
-        let count = (top.len() + bottom.len()) as f32;
-        let plain = px(16.0) + count * size + (count - 2.0).max(0.0) * gap;
-        let room = px(10.0);
-        let room_all = (breaks(&top) + breaks(&bottom)) as f32 * room;
-        let lined = plain + room_all <= b.size.height;
-        let mut lines = Vec::new();
-        let mut y = b.min_y() + px(8.0);
-        let mut before: Option<&str> = None;
-        for button in top {
-            if lined && before.is_some_and(|g| g != button.group) {
-                lines.push((y - gap + (gap + room) / 2.0).round());
-                y += room;
-            }
-            before = Some(button.group);
-            place.push((Rect::new((x, y), (size, size)), button));
-            y += size + gap;
-        }
-        // From the corner up: each above the one before it.
-        let mut y = b.max_y() - px(8.0) - size;
-        let mut below: Option<&str> = None;
-        for button in bottom.into_iter().rev() {
-            if lined && below.is_some_and(|g| g != button.group) {
-                y -= room;
-                lines.push((y + size + (gap + room) / 2.0).round());
-            }
-            below = Some(button.group);
-            place.push((Rect::new((x, y), (size, size)), button));
-            y -= size + gap;
-        }
+        let (place, lines) = self.place_buttons(buttons, (x, size, gap));
         if !lines.is_empty() {
             let ctx = crate::ds::Ctx::new(palette, self.scale);
             let (x0, x1) = (b.min_x() + px(10.0), b.max_x() - px(10.0));
             for line in lines {
-                crate::ds::divider_horizontal_faded((layer, &ctx), (x0, x1), line);
+                crate::ds::Divider::across((x0, x1), line)
+                    .fade(crate::ds::Fade::BothEnds)
+                    .paint((layer, &ctx));
             }
         }
 
@@ -197,29 +165,95 @@ impl ToolStrip {
                 (icon, icon),
             );
             if let Some(kind) = button.badge {
-                // At the icon's top right corner, cut out of what's behind it there: the lit
-                // button's own color, the hover's tint over the strip, else the strip.
-                // Inside the button, ring and all (nothing of it over the strip beside).
-                let (d, ring) = (px(crate::ds::DOT_BADGE), px(2.0).max(1.0));
-                let corner = Point::new(
-                    (r.max_x() - px(1.0)).min(rect.max_x() - ring - d / 2.0),
-                    (r.min_y() + px(1.0)).max(rect.min_y() + ring + d / 2.0),
-                );
-                let strip = palette.window_background;
-                let outline = if button.active {
-                    lit
-                } else if self.hover == Some(button.id) {
-                    strip.mix(st.hover.with_alpha(1.0), st.hover.a)
-                } else {
-                    strip
-                };
-                let badge = crate::ds::DotBadge { kind, lit: button.active, outline };
-                crate::ds::dot_badge((layer, &ctx), corner, badge);
+                self.paint_badge((layer, &ctx), (rect, r), (button, kind, lit));
             }
             self.rects.push((rect, button.id));
         }
     }
+
+    /// Where the buttons go: the top ones from the top, the bottom ones from the corner up,
+    /// a group's line between two of different groups (none when they wouldn't fit with
+    /// it: a short window). Their places and the lines' heights.
+    fn place_buttons<'b>(
+        &self,
+        buttons: &'b [ToolButton],
+        (x, size, gap): (f32, f32, f32),
+    ) -> (PlacedButtons<'b>, Vec<f32>) {
+        let b = self.bounds;
+        let px = |v: f32| (v * self.scale).round();
+        let top: Vec<_> = buttons.iter().filter(|b| !b.bottom).collect();
+        let bottom: Vec<_> = buttons.iter().filter(|b| b.bottom).collect();
+        let mut place = Vec::with_capacity(buttons.len());
+        // A group's line: the room it adds between two buttons, and where it's drawn — none
+        // when the buttons wouldn't fit with it (a short window: they'd overlap sooner).
+        let breaks =
+            |side: &[&ToolButton]| side.windows(2).filter(|w| w[0].group != w[1].group).count();
+        let count = (top.len() + bottom.len()) as f32;
+        let plain = px(16.0) + count * size + (count - 2.0).max(0.0) * gap;
+        let room = px(10.0);
+        let room_all = (breaks(&top) + breaks(&bottom)) as f32 * room;
+        let lined = plain + room_all <= b.size.height;
+        let mut lines = Vec::new();
+        let mut y = b.min_y() + px(space::SM);
+        let mut before: Option<&str> = None;
+        for button in top {
+            if lined && before.is_some_and(|g| g != button.group) {
+                lines.push((y - gap + (gap + room) / 2.0).round());
+                y += room;
+            }
+            before = Some(button.group);
+            place.push((Rect::new((x, y), (size, size)), button));
+            y += size + gap;
+        }
+        // From the corner up: each above the one before it.
+        let mut y = b.max_y() - px(space::SM) - size;
+        let mut below: Option<&str> = None;
+        for button in bottom.into_iter().rev() {
+            if lined && below.is_some_and(|g| g != button.group) {
+                y -= room;
+                lines.push((y + size + (gap + room) / 2.0).round());
+            }
+            below = Some(button.group);
+            place.push((Rect::new((x, y), (size, size)), button));
+            y -= size + gap;
+        }
+        (place, lines)
+    }
+
+    /// A button's badge at its icon's (`r`) top right corner, cut out of what's behind it
+    /// there: the lit button's own color, the hover's tint over the strip, else the strip.
+    /// Inside the button, ring and all (nothing of it over the strip beside).
+    fn paint_badge(
+        &self,
+        (layer, ctx): (&mut render_api::Layer, &crate::ds::Ctx<'_>),
+        (rect, r): (Rect, Rect),
+        (button, kind, lit): (&ToolButton, crate::ds::BadgeKind, kernel::Rgba),
+    ) {
+        let (palette, st) = (ctx.palette, &self.style);
+        let px = |v: f32| (v * self.scale).round();
+        // At the icon's top right corner, cut out of what's behind it there: the lit
+        // button's own color, the hover's tint over the strip, else the strip.
+        // Inside the button, ring and all (nothing of it over the strip beside).
+        let (d, ring) = (px(crate::ds::DOT_BADGE), px(2.0).max(1.0));
+        let corner = Point::new(
+            (r.max_x() - px(1.0)).min(rect.max_x() - ring - d / 2.0),
+            (r.min_y() + px(1.0)).max(rect.min_y() + ring + d / 2.0),
+        );
+        let strip = palette.window_background;
+        let outline = if button.active {
+            lit
+        } else if self.hover == Some(button.id) {
+            strip.mix(st.hover.with_alpha(1.0), st.hover.a)
+        } else {
+            strip
+        };
+        let badge = crate::ds::DotBadge { kind, lit: button.active, outline };
+        crate::ds::dot_badge((layer, ctx), corner, badge);
+    }
 }
+
+/// The buttons as placed: each its rect.
+type PlacedButtons<'b> = Vec<(Rect, &'b ToolButton)>;
 
 #[cfg(test)]
 #[path = "../tests/unit/tool_strip.rs"]

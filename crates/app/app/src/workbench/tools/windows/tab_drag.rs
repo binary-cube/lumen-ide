@@ -1,6 +1,7 @@
 //! A tool window tab dragged: where it can land and what dropping it does.
 
 use super::*;
+use ui_workbench::ds::space;
 
 impl Workbench {
     /// A press on tab `i` of group `g` of the shown window at `p`: it may be dragged among
@@ -133,11 +134,11 @@ impl Workbench {
                 let x = match (tabs.get(index), tabs.last()) {
                     (Some(tab), _) => tab.min_x() - gap / 2.0,
                     (None, Some(last)) => last.max_x() + gap / 2.0,
-                    (None, None) => b.min_x() + px(8.0),
+                    (None, None) => b.min_x() + px(space::SM),
                 };
                 let line = px(2.0).max(1.0);
                 let mid = b.min_y() + header / 2.0;
-                let marker = Rect::new((x - line / 2.0, mid - px(12.0)), (line, px(24.0)));
+                let marker = Rect::new((x - line / 2.0, mid - px(space::MD)), (line, px(24.0)));
                 return Some(ToolDrop::Strip { group: g, index, marker });
             }
             let view = self.tool_group_view_bounds(b);

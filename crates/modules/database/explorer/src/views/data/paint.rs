@@ -9,6 +9,8 @@ use text_layout::{Font, TextSystem};
 use ui_components::data_grid::{GridPaint, grouped};
 use ui_components::ds::Pen;
 use ui_components::ds::ScenePen;
+use ui_components::ds::space;
+use ui_components::ds::type_scale;
 use ui_components::ds::{self, Ctx, Tone, radius};
 use ui_components::{SplitterStyle, ViewerPaint};
 use ui_kit::draw_text;
@@ -70,37 +72,7 @@ impl DataView {
         if self.is_text() && self.unsaved {
             let banner = Rect::new((right.min_x(), top), (right.size.width, px(34.0)));
             let layer = scene.push_layer(Some(banner));
-            layer.quad(Quad::filled(banner, p.warning.with_alpha(0.10)));
-            ds::divider((layer, &ds), (banner.min_x(), banner.max_x()), banner.max_y() - ds.line());
-            let s = px(14.0);
-            if let Some(id) = icons.id("alert") {
-                let ir = Rect::new(
-                    (
-                        banner.min_x() + px(14.0),
-                        (banner.min_y() + (banner.size.height - s) / 2.0).round(),
-                    ),
-                    (s, s),
-                );
-                ui_kit::draw_icon((layer, icons), (id, ir, p.warning));
-            }
-            let font = ds.ui_font(-1.0);
-            let line = ds::ellipsize(
-                text,
-                (&i18n::t("database.save_first"), &font),
-                banner.size.width - px(60.0),
-            );
-            let shaped = text.shape_line(&line, &font);
-            draw_text(
-                layer,
-                (
-                    &shaped,
-                    (
-                        banner.min_x() + px(38.0),
-                        ds::optical_baseline(banner.min_y(), banner.size.height, &font),
-                    ),
-                    p.text,
-                ),
-            );
+            paint_save_first((layer, text), (icons, &ds), banner);
             top = banner.max_y();
         }
         // An export running: how far, and its Cancel.
@@ -114,73 +86,78 @@ impl DataView {
             Rect::new((right.min_x(), top), (right.size.width, (right.max_y() - top).max(0.0)));
         self.structure_area = area;
         match self.tab {
-            Tab::Data => match &mut self.grid {
-                Some(grid) => {
-                    let (grid_area, pane_area) = match &mut self.panes {
-                        Some(panes) => {
-                            panes.whole = area;
-                            panes.host.split(area, scale)
-                        }
-                        None => (area, None),
-                    };
-                    grid.paint(GridPaint {
-                        bounds: grid_area,
-                        scale,
-                        text,
-                        scene,
-                        palette: p,
-                        icons,
-                    });
-                    if let (Some(rect), Some(pane)) =
-                        (pane_area, self.panes.as_mut().and_then(|panes| panes.host.pane()))
-                    {
-                        let layer = scene.push_layer(Some(rect));
-                        layer.quad(Quad::filled(rect, p.editor_background));
-                        let waker = self.waker.is_set().then(|| self.waker.waker());
-                        pane.paint(ViewerPaint {
-                            bounds: rect,
-                            scale,
-                            text,
-                            scene,
-                            palette: p,
-                            icons,
-                            focused: false,
-                            waker,
-                        });
-                    }
-                    if let Some(panes) = &mut self.panes {
-                        panes.host.paint_divider(scene, p);
-                    }
-                }
-                None => {
-                    let layer = scene.push_layer(Some(area));
-                    if self.tables_loading() {
-                        let label = i18n::t("grid.loading");
-                        let loader = ds::Loader::with_text(&label);
-                        let w = loader.width(text, &ds);
-                        ds::loader(
-                            &mut Pen { layer, text, icons, ds: &ds },
-                            (
-                                area.min_x() + (area.size.width - w) / 2.0,
-                                area.min_y() + area.size.height / 2.0,
-                            ),
-                            &loader,
-                        );
-                    } else {
-                        ds::empty_state(
-                            &mut Pen { layer, text, icons, ds: &ds },
-                            area,
-                            (&i18n::t("database.no_tables"), None),
-                        );
-                    }
-                }
-            },
+            Tab::Data => self.paint_data((scene, text), (icons, &ds), area),
             Tab::Structure => {
                 self.paint_structure(&mut ScenePen { scene, text, icons, ds: &ds }, area)
             }
         }
         if !self.is_text() {
             self.splitter.paint(scene);
+        }
+    }
+
+    /// The data tab: the grid (and a pane beside it, a module's over its rows), or the
+    /// tables loading, or none.
+    fn paint_data(
+        &mut self,
+        (scene, text): (&mut render_api::Scene, &mut TextSystem),
+        (icons, ds): (&icons::Icons, &Ctx<'_>),
+        area: Rect,
+    ) {
+        let (p, scale) = (ds.palette, ds.scale);
+        match &mut self.grid {
+            Some(grid) => {
+                let (grid_area, pane_area) = match &mut self.panes {
+                    Some(panes) => {
+                        panes.whole = area;
+                        panes.host.split(area, scale)
+                    }
+                    None => (area, None),
+                };
+                grid.paint(GridPaint { bounds: grid_area, scale, text, scene, palette: p, icons });
+                if let (Some(rect), Some(pane)) =
+                    (pane_area, self.panes.as_mut().and_then(|panes| panes.host.pane()))
+                {
+                    let layer = scene.push_layer(Some(rect));
+                    layer.quad(Quad::filled(rect, p.editor_background));
+                    let waker = self.waker.is_set().then(|| self.waker.waker());
+                    pane.paint(ViewerPaint {
+                        bounds: rect,
+                        scale,
+                        text,
+                        scene,
+                        palette: p,
+                        icons,
+                        focused: false,
+                        waker,
+                    });
+                }
+                if let Some(panes) = &mut self.panes {
+                    panes.host.paint_divider(scene, p);
+                }
+            }
+            None => {
+                let layer = scene.push_layer(Some(area));
+                if self.tables_loading() {
+                    let label = i18n::t("grid.loading");
+                    let loader = ds::Loader::with_text(&label);
+                    let w = loader.width(text, ds);
+                    ds::loader(
+                        &mut Pen { layer, text, icons, ds },
+                        (
+                            area.min_x() + (area.size.width - w) / 2.0,
+                            area.min_y() + area.size.height / 2.0,
+                        ),
+                        &loader,
+                    );
+                } else {
+                    ds::empty_state(
+                        &mut Pen { layer, text, icons, ds },
+                        area,
+                        (&i18n::t("database.no_tables"), None),
+                    );
+                }
+            }
         }
     }
 
@@ -196,7 +173,8 @@ impl DataView {
         let p = ds.palette;
         let px = |v: f32| ds.px(v);
         layer.quad(Quad::filled(banner, p.accent.with_alpha(0.07)));
-        ds::divider((layer, ds), (banner.min_x(), banner.max_x()), banner.max_y() - ds.line());
+        ds::Divider::across((banner.min_x(), banner.max_x()), banner.max_y() - ds.line())
+            .paint((layer, ds));
         let mid = banner.min_y() + banner.size.height / 2.0 - px(1.0);
         let s = px(14.0);
         if let Some(id) = icons.id("download") {
@@ -229,10 +207,10 @@ impl DataView {
         };
         // Cancel on the right.
         let label = i18n::t("database.export_cancel");
-        let bw = (text.shape_line(&label, &ds::button_font(ds)).width + px(24.0)).round();
+        let bw = (text.shape_line(&label, &ds::button_font(ds)).width + px(space::XL)).round();
         let bh = px(26.0);
         let button =
-            Rect::new((banner.max_x() - bw - px(12.0), (mid - bh / 2.0).round()), (bw, bh));
+            Rect::new((banner.max_x() - bw - px(space::MD), (mid - bh / 2.0).round()), (bw, bh));
         let hovered = self.hover == Some(Hit::ExportCancel);
         ds::secondary_button(
             &mut Pen { layer, text, icons, ds },
@@ -242,10 +220,11 @@ impl DataView {
         if !export.cancelling() {
             self.hits.push((button, Hit::ExportCancel));
         }
-        let font = ds.ui_font(-1.0);
-        let muted = ds.ui_font(-1.5);
+        let font = ds.ui_font(type_scale::SECONDARY);
+        let muted = ds.ui_font(type_scale::LABEL);
         let count_shaped = text.shape_line(&count, &muted);
-        let room = button.min_x() - px(16.0) - (banner.min_x() + px(38.0)) - count_shaped.width;
+        let room =
+            button.min_x() - px(space::LG) - (banner.min_x() + px(38.0)) - count_shaped.width;
         let line = ds::ellipsize(text, (&line, &font), room.max(px(40.0)));
         let shaped = text.shape_line(&line, &font);
         let x = banner.min_x() + px(38.0);
@@ -283,7 +262,60 @@ impl DataView {
         layer.quad(Quad::filled(list, p.text.with_alpha(0.015)));
         // Its title: the file, and how many tables.
         let head = Rect::new((list.min_x(), list.min_y()), (list.size.width, px(HEADER_H)));
-        let title_font = ds.ui_font(-0.5).with_weight(Font::SEMIBOLD);
+        self.paint_list_head((layer, text), (icons, ds), (list, head));
+
+        let rows = Rect::new(
+            (list.min_x(), head.max_y()),
+            (list.size.width, (list.max_y() - head.max_y()).max(0.0)),
+        );
+        let row_h = px(ROW_H);
+        let content = self.data.model().tables.get().len() as f32 * row_h + px(2.0 * LIST_TOP);
+        self.list_max = (content - rows.size.height).max(0.0);
+        self.list_scroll = self.list_scroll.clamp(0.0, self.list_max);
+        let layer = scene.push_layer(Some(rows));
+        if self.tables_loading() && self.data.model().tables.get().is_empty() {
+            ds::loader(
+                &mut Pen { layer, text, icons, ds },
+                (rows.min_x() + px(space::LG), rows.min_y() + px(22.0)),
+                &ds::Loader::default(),
+            );
+        }
+        // The first row centered in the band of the grid's toolbar beside it.
+        let mut y = rows.min_y() + px(LIST_TOP) - self.list_scroll;
+        for (i, info) in self.data.model().tables.get().iter().enumerate() {
+            let r =
+                Rect::new((rows.min_x() + px(6.0), y), (rows.size.width - px(space::MD), row_h));
+            y += row_h;
+            if r.max_y() < rows.min_y() || r.min_y() > rows.max_y() {
+                continue;
+            }
+            let selected = self.selected == Some(i);
+            ds::RowHighlight::new(selected, self.hover == Some(Hit::Table(i)))
+                .selected_fill(p.tree_selection)
+                .hover(ds::HoverFill::Tree)
+                .radius(radius::SM)
+                .paint(layer, ds, r);
+            let count = self.data.model().counts.get().get(i).map(|c| c.label.as_str());
+            paint_table_row((layer, text), (icons, ds), (r, info, count, selected));
+            if let Some(clip) = r.intersect(&rows) {
+                self.hits.push((clip, Hit::Table(i)));
+            }
+        }
+        self.list_bar.paint(scene, (p, ds.scale), (rows, content, self.list_scroll));
+        self.list_area = list;
+    }
+
+    /// The list's title: the file, and how many tables; its line where the data header
+    /// draws its own.
+    fn paint_list_head(
+        &self,
+        (layer, text): (&mut render_api::Layer, &mut text_layout::TextSystem),
+        (icons, ds): (&icons::Icons, &Ctx<'_>),
+        (list, head): (Rect, Rect),
+    ) {
+        let p = ds.palette;
+        let px = |v: f32| ds.px(v);
+        let title_font = ds.ui_font(type_scale::FIELD).with_weight(Font::SEMIBOLD);
         let s = px(15.0);
         if let Some(id) = icons.id("table") {
             ui_kit::draw_icon(
@@ -292,7 +324,7 @@ impl DataView {
                     id,
                     Rect::new(
                         (
-                            head.min_x() + px(16.0),
+                            head.min_x() + px(space::LG),
                             (head.min_y() + (head.size.height - s) / 2.0).round(),
                         ),
                         (s, s),
@@ -304,7 +336,7 @@ impl DataView {
         let name = self.title();
         let count =
             i18n::tr!("database.tables_count", count = self.data.model().tables.get().len());
-        let small = ds.ui_font(-1.5);
+        let small = ds.ui_font(type_scale::LABEL);
         let count_shaped = text.shape_line(&count, &small);
         let room = head.size.width - px(46.0) - count_shaped.width - px(14.0);
         let name = ds::ellipsize_middle(text, (&name, &title_font), room.max(0.0));
@@ -323,76 +355,8 @@ impl DataView {
         }
         // Its line where the data header draws its own (just above its bottom), so the two
         // read as one across the splitter.
-        ds::divider((layer, ds), (list.min_x(), list.max_x()), head.max_y() - ds.line());
-
-        let rows = Rect::new(
-            (list.min_x(), head.max_y()),
-            (list.size.width, (list.max_y() - head.max_y()).max(0.0)),
-        );
-        let row_h = px(ROW_H);
-        let content = self.data.model().tables.get().len() as f32 * row_h + px(2.0 * LIST_TOP);
-        self.list_max = (content - rows.size.height).max(0.0);
-        self.list_scroll = self.list_scroll.clamp(0.0, self.list_max);
-        let layer = scene.push_layer(Some(rows));
-        if self.tables_loading() && self.data.model().tables.get().is_empty() {
-            ds::loader(
-                &mut Pen { layer, text, icons, ds },
-                (rows.min_x() + px(16.0), rows.min_y() + px(22.0)),
-                &ds::Loader::default(),
-            );
-        }
-        let font = ds.ui_font(-0.5);
-        // The first row centered in the band of the grid's toolbar beside it.
-        let mut y = rows.min_y() + px(LIST_TOP) - self.list_scroll;
-        for (i, info) in self.data.model().tables.get().iter().enumerate() {
-            let r = Rect::new((rows.min_x() + px(6.0), y), (rows.size.width - px(12.0), row_h));
-            y += row_h;
-            if r.max_y() < rows.min_y() || r.min_y() > rows.max_y() {
-                continue;
-            }
-            let selected = self.selected == Some(i);
-            ds::RowHighlight::new(selected, self.hover == Some(Hit::Table(i)))
-                .selected_fill(p.tree_selection)
-                .hover(ds::HoverFill::Tree)
-                .radius(radius::SM)
-                .paint(layer, ds, r);
-            let icon = if info.kind == TableKind::View { "view" } else { "table" };
-            let s = px(14.0);
-            if let Some(id) = icons.id(icon) {
-                let color = if selected { p.accent } else { p.text_muted };
-                ui_kit::draw_icon(
-                    (layer, icons),
-                    (
-                        id,
-                        Rect::new(
-                            (r.min_x() + px(10.0), (r.min_y() + (row_h - s) / 2.0).round()),
-                            (s, s),
-                        ),
-                        color,
-                    ),
-                );
-            }
-            let count = self.data.model().counts.get().get(i).map(|c| c.label.as_str());
-            let count_w = count.map_or(0.0, |c| text.shape_line(c, &small).width + px(10.0));
-            let room = r.size.width - px(40.0) - count_w;
-            let name = info.table.to_string();
-            let name = ds::ellipsize(text, (&name, &font), room.max(0.0));
-            let shaped = text.shape_line(&name, &font);
-            let base = ds::optical_baseline(r.min_y(), row_h, &font);
-            draw_text(layer, (&shaped, (r.min_x() + px(32.0), base), p.text));
-            if let Some(count) = count {
-                let shaped = text.shape_line(count, &small);
-                draw_text(
-                    layer,
-                    (&shaped, ((r.max_x() - px(10.0) - shaped.width).round(), base), p.text_muted),
-                );
-            }
-            if let Some(clip) = r.intersect(&rows) {
-                self.hits.push((clip, Hit::Table(i)));
-            }
-        }
-        self.list_bar.paint(scene, (p, ds.scale), (rows, content, self.list_scroll));
-        self.list_area = list;
+        ds::Divider::across((list.min_x(), list.max_x()), head.max_y() - ds.line())
+            .paint((layer, ds));
     }
 
     fn paint_header(
@@ -401,10 +365,10 @@ impl DataView {
         (icons, ds): (&icons::Icons, &Ctx<'_>),
         header: Rect,
     ) {
-        let p = ds.palette;
         let px = |v: f32| ds.px(v);
         let mid = header.min_y() + header.size.height / 2.0;
-        ds::divider((layer, ds), (header.min_x(), header.max_x()), header.max_y() - ds.line());
+        ds::Divider::across((header.min_x(), header.max_x()), header.max_y() - ds.line())
+            .paint((layer, ds));
         // Data / Structure, on the right.
         let labels = [i18n::t("database.tab_data"), i18n::t("database.tab_structure")];
         let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
@@ -440,7 +404,7 @@ impl DataView {
             let side = px(ds::button_size::LARGE);
             left_of_tabs = panes.host.paint_buttons(
                 (layer, text, icons, ds),
-                (left_of_tabs - px(8.0), mid, side),
+                (left_of_tabs - px(space::SM), mid, side),
                 (hovered, &mut hits),
             ) + px(2.0);
             self.hits.extend(hits.into_iter().map(|(r, i)| (r, Hit::Pane(i))));
@@ -449,7 +413,7 @@ impl DataView {
         if self.has_console() {
             let size = px(ds::button_size::LARGE);
             let r = Rect::new(
-                (left_of_tabs - px(8.0) - size, (mid - size / 2.0).round()),
+                (left_of_tabs - px(space::SM) - size, (mid - size / 2.0).round()),
                 (size, size),
             );
             let spec = ds::ButtonSpec::new(ds::ButtonKind::Ghost)
@@ -459,9 +423,22 @@ impl DataView {
             self.hits.push((r, Hit::Console));
             left_of_tabs = r.min_x();
         }
-        // The table's name and what it is.
+        self.paint_table_title((layer, text), (icons, ds), (header, left_of_tabs));
+    }
+
+    /// The table's name and what it is (its badges only where they fit), cut before
+    /// `left_of_tabs`.
+    fn paint_table_title(
+        &mut self,
+        (layer, text): (&mut render_api::Layer, &mut text_layout::TextSystem),
+        (icons, ds): (&icons::Icons, &Ctx<'_>),
+        (header, left_of_tabs): (Rect, f32),
+    ) {
+        let p = ds.palette;
+        let px = |v: f32| ds.px(v);
+        let mid = header.min_y() + header.size.height / 2.0;
         let Some(info) = self.table().cloned() else { return };
-        let mut x = header.min_x() + px(16.0);
+        let mut x = header.min_x() + px(space::LG);
         let s = px(16.0);
         let icon = if info.kind == TableKind::View { "view" } else { "table" };
         if let Some(id) = icons.id(icon) {
@@ -471,10 +448,10 @@ impl DataView {
             );
             x += s + px(10.0);
         }
-        let font = ds.ui_font(1.0).with_weight(Font::SEMIBOLD);
+        let font = ds.ui_font(type_scale::HEADING_SM).with_weight(Font::SEMIBOLD);
         // The name cut before it reaches Data / Structure (the badges only where they fit
         // after it).
-        let room = left_of_tabs - x - px(12.0);
+        let room = left_of_tabs - x - px(space::MD);
         if room < px(24.0) {
             return;
         }
@@ -500,24 +477,97 @@ impl DataView {
             i18n::t("database.kind_table")
         };
         if x + px(80.0) < left_of_tabs {
-            let r = ds::badge(
+            let r = ds::Badge::new(&kind).tone(Tone::Neutral).paint(
                 &mut Pen { layer, text, icons, ds },
-                ds::BadgeSpec { label: &kind, x, mid, align_right: false, tone: Tone::Neutral },
+                x,
+                mid,
             );
-            x = r.max_x() + px(8.0);
+            x = r.max_x() + px(space::SM);
         }
         let read_only = self.data.model().opened().is_some_and(|o| o.worker.source().read_only);
         if read_only && x + px(80.0) < left_of_tabs {
-            ds::badge(
+            ds::Badge::new(&i18n::t("database.read_only")).tone(Tone::Accent).paint(
                 &mut Pen { layer, text, icons, ds },
-                ds::BadgeSpec {
-                    label: &i18n::t("database.read_only"),
-                    x,
-                    mid,
-                    align_right: false,
-                    tone: Tone::Accent,
-                },
+                x,
+                mid,
             );
         }
+    }
+}
+
+/// A text file's unsaved changes: the band saying to save it first.
+fn paint_save_first(
+    (layer, text): (&mut render_api::Layer, &mut TextSystem),
+    (icons, ds): (&icons::Icons, &Ctx<'_>),
+    banner: Rect,
+) {
+    let p = ds.palette;
+    let px = |v: f32| ds.px(v);
+    layer.quad(Quad::filled(banner, p.warning.with_alpha(0.10)));
+    ds::Divider::across((banner.min_x(), banner.max_x()), banner.max_y() - ds.line())
+        .paint((layer, ds));
+    let s = px(14.0);
+    if let Some(id) = icons.id("alert") {
+        let ir = Rect::new(
+            (banner.min_x() + px(14.0), (banner.min_y() + (banner.size.height - s) / 2.0).round()),
+            (s, s),
+        );
+        ui_kit::draw_icon((layer, icons), (id, ir, p.warning));
+    }
+    let font = ds.ui_font(type_scale::SECONDARY);
+    let line =
+        ds::ellipsize(text, (&i18n::t("database.save_first"), &font), banner.size.width - px(60.0));
+    let shaped = text.shape_line(&line, &font);
+    draw_text(
+        layer,
+        (
+            &shaped,
+            (
+                banner.min_x() + px(38.0),
+                ds::optical_baseline(banner.min_y(), banner.size.height, &font),
+            ),
+            p.text,
+        ),
+    );
+}
+
+/// A table's row `r` in the list: its icon (a view's or a table's), its name, its rows'
+/// count on the right.
+fn paint_table_row(
+    (layer, text): (&mut render_api::Layer, &mut text_layout::TextSystem),
+    (icons, ds): (&icons::Icons, &Ctx<'_>),
+    (r, info, count, selected): (Rect, &database::TableInfo, Option<&str>, bool),
+) {
+    let p = ds.palette;
+    let px = |v: f32| ds.px(v);
+    let row_h = r.size.height;
+    let font = ds.ui_font(type_scale::FIELD);
+    let small = ds.ui_font(type_scale::LABEL);
+    let icon = if info.kind == TableKind::View { "view" } else { "table" };
+    let s = px(14.0);
+    if let Some(id) = icons.id(icon) {
+        let color = if selected { p.accent } else { p.text_muted };
+        ui_kit::draw_icon(
+            (layer, icons),
+            (
+                id,
+                Rect::new((r.min_x() + px(10.0), (r.min_y() + (row_h - s) / 2.0).round()), (s, s)),
+                color,
+            ),
+        );
+    }
+    let count_w = count.map_or(0.0, |c| text.shape_line(c, &small).width + px(10.0));
+    let room = r.size.width - px(40.0) - count_w;
+    let name = info.table.to_string();
+    let name = ds::ellipsize(text, (&name, &font), room.max(0.0));
+    let shaped = text.shape_line(&name, &font);
+    let base = ds::optical_baseline(r.min_y(), row_h, &font);
+    draw_text(layer, (&shaped, (r.min_x() + px(32.0), base), p.text));
+    if let Some(count) = count {
+        let shaped = text.shape_line(count, &small);
+        draw_text(
+            layer,
+            (&shaped, ((r.max_x() - px(10.0) - shaped.width).round(), base), p.text_muted),
+        );
     }
 }

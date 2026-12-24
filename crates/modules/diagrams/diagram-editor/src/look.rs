@@ -99,7 +99,49 @@ fn size((style, key): (&Style, &str), (fraction, pixels): (f64, f64), length: f3
 pub fn look(style: &Style, w: f32, h: f32) -> Look {
     let name = style.shape();
     let swimlane = name == Some("swimlane") || style.has_name("swimlane");
-    let shape = match name {
+    let shape = shape_kind(style, (name, swimlane), (w, h));
+    // A text draws no box unless its style gives it colors.
+    let bare = shape.is_none();
+    let paint = |key: &str| match Paint::of(style, key) {
+        Paint::Default if bare => Paint::None,
+        p => p,
+    };
+    let font_style = style.number("fontStyle").unwrap_or(0.0) as u32;
+    Look {
+        shape,
+        header: swimlane.then(|| style.number("startSize").unwrap_or(23.0) as f32),
+        fill: paint("fillColor"),
+        stroke: paint("strokeColor"),
+        stroke_width: style.number("strokeWidth").unwrap_or(1.0).clamp(0.0, 50.0) as f32,
+        dashed: style.flag("dashed"),
+        font_size: style.number("fontSize").unwrap_or(12.0).clamp(1.0, 400.0) as f32,
+        font_color: Paint::of(style, "fontColor"),
+        bold: font_style & 1 != 0,
+        italic: font_style & 2 != 0,
+        align: match style.get("align") {
+            Some("left") => Align::Left,
+            Some("right") => Align::Right,
+            _ => Align::Center,
+        },
+        valign: match style.get("verticalAlign") {
+            Some("top") => VAlign::Top,
+            Some("bottom") => VAlign::Bottom,
+            _ if swimlane => VAlign::Top,
+            _ => VAlign::Middle,
+        },
+        wrap: style.get("whiteSpace") == Some("wrap"),
+        html: style.flag("html"),
+    }
+}
+
+/// The shape `name` draws in a box `w` × `h` (a swimlane: its box; a text: none), its sizes
+/// as draw.io's defaults have them (a fraction of a side, or pixels).
+fn shape_kind(
+    style: &Style,
+    (name, swimlane): (Option<&str>, bool),
+    (w, h): (f32, f32),
+) -> Option<ShapeKind> {
+    match name {
         _ if swimlane => Some(rect(style, w, h)),
         Some("text" | "edgeLabel" | "group") => None,
         Some("ellipse" | "doubleEllipse") => Some(ShapeKind::Ellipse),
@@ -155,38 +197,6 @@ pub fn look(style: &Style, w: f32, h: f32) -> Look {
         }
         // A rectangle, or a shape not drawn here yet: its box (its text in it).
         _ => Some(rect(style, w, h)),
-    };
-    // A text draws no box unless its style gives it colors.
-    let bare = shape.is_none();
-    let paint = |key: &str| match Paint::of(style, key) {
-        Paint::Default if bare => Paint::None,
-        p => p,
-    };
-    let font_style = style.number("fontStyle").unwrap_or(0.0) as u32;
-    Look {
-        shape,
-        header: swimlane.then(|| style.number("startSize").unwrap_or(23.0) as f32),
-        fill: paint("fillColor"),
-        stroke: paint("strokeColor"),
-        stroke_width: style.number("strokeWidth").unwrap_or(1.0).clamp(0.0, 50.0) as f32,
-        dashed: style.flag("dashed"),
-        font_size: style.number("fontSize").unwrap_or(12.0).clamp(1.0, 400.0) as f32,
-        font_color: Paint::of(style, "fontColor"),
-        bold: font_style & 1 != 0,
-        italic: font_style & 2 != 0,
-        align: match style.get("align") {
-            Some("left") => Align::Left,
-            Some("right") => Align::Right,
-            _ => Align::Center,
-        },
-        valign: match style.get("verticalAlign") {
-            Some("top") => VAlign::Top,
-            Some("bottom") => VAlign::Bottom,
-            _ if swimlane => VAlign::Top,
-            _ => VAlign::Middle,
-        },
-        wrap: style.get("whiteSpace") == Some("wrap"),
-        html: style.flag("html"),
     }
 }
 

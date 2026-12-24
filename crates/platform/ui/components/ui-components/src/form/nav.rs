@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::ds::Pen;
+use crate::ds::type_scale;
 
 /// A side nav's row: the chosen one's accent alpha, the hovered one's text alpha; its
 /// count's fill alpha and the room on each side of it (logical pixels).
@@ -83,9 +84,9 @@ pub fn nav_list(
     let p = ctx.palette;
     let px = |v: f32| ctx.px(v);
     let h = px(row_h);
-    let font = ctx.ui_font(-0.5);
+    let font = ctx.ui_font(type_scale::FIELD);
     let strong = font.clone().with_weight(Font::SEMIBOLD);
-    let small = ctx.ui_font(-2.5).with_weight(Font::SEMIBOLD);
+    let small = ctx.ui_font(type_scale::COUNT).with_weight(Font::SEMIBOLD);
     let mut top = y;
     for (i, item) in items.iter().enumerate() {
         let r = Rect::new((x, top), (width, h));
@@ -156,7 +157,7 @@ pub fn nav_caption(
     let (layer, text, ctx) = (&mut *pen.layer, &mut *pen.text, &pen.ds);
     let px = |v: f32| ctx.px(v);
     let p = ctx.palette;
-    let font = ctx.ui_font(-3.0).with_weight(Font::BOLD);
+    let font = ctx.ui_font(type_scale::TINY).with_weight(Font::BOLD);
     let caption = caption.to_uppercase();
     let label = ellipsize(text, (&caption, &font), (width - px(20.0)).max(0.0));
     let shaped = text.shape_line(&label, &font);
@@ -172,7 +173,10 @@ pub fn nav_caption(
     // The line through the middle of the capitals, after a small gap.
     let line_x = (tx + shaped.width + px(8.0)).round();
     let mid = (baseline - font.size * 0.36).round();
-    crate::ds::divider_faded_right((layer, ctx), ((line_x, x + width), mid), line_color);
+    crate::ds::Divider::across((line_x, x + width), mid)
+        .color(line_color)
+        .fade(crate::ds::Fade::ToEnd)
+        .paint((layer, ctx));
     y + h
 }
 
@@ -185,7 +189,7 @@ pub(super) fn tab_width(
     item: &NavItem<'_>,
     with_label: bool,
 ) -> f32 {
-    let font = ctx.ui_font(-1.0).with_weight(Font::SEMIBOLD);
+    let font = ctx.ui_font(type_scale::SECONDARY).with_weight(Font::SEMIBOLD);
     let label =
         if with_label { text.shape_line(item.label, &font).width + ctx.px(8.0) } else { 0.0 };
     let extra = if item.dot { ctx.px(11.0) } else { 0.0 };
@@ -207,7 +211,7 @@ pub fn nav_tabs(
     let h = px(NAV_TAB);
     let full: f32 = items.iter().map(|i| tab_width((text, ctx), i, true)).sum();
     let named = |i: usize| full <= width || i == selected;
-    let font = ctx.ui_font(-1.0).with_weight(Font::SEMIBOLD);
+    let font = ctx.ui_font(type_scale::SECONDARY).with_weight(Font::SEMIBOLD);
     let mut tx = x;
     for (i, item) in items.iter().enumerate() {
         let w = tab_width((text, ctx), item, named(i));
@@ -263,6 +267,6 @@ pub fn nav_tabs(
         each(i, r);
         tx += w;
     }
-    crate::ds::divider((layer, ctx), (x, x + width), y + h);
+    crate::ds::Divider::across((x, x + width), y + h).paint((layer, ctx));
     y + h + ctx.line()
 }

@@ -11,6 +11,14 @@ use crate::{ID, MARIADB_ID, MySession, OnStop, console, profile, stats};
 /// A sink that keeps nothing (a profiled write's rows, if any).
 struct Discard;
 
+/// How a profile was measured: the statement run (not only explained), and whether it
+/// writes (its changes rolled back).
+#[derive(Debug, Clone, Copy)]
+struct Measured {
+    runs: bool,
+    writes: bool,
+}
+
 impl RowSink for Discard {
     fn columns(&mut self, _columns: &[database::Column]) {}
 
@@ -61,7 +69,7 @@ impl MySession {
                 .single_text(&format!("{prefix}{}", read.body), cancel, deadline)
                 .map_err(|e| shift(e, prefix))?;
             let mut p = profile::parse_json(&json, options.depth)?;
-            self.stamp((&mut p, options), (false, writes));
+            self.stamp((&mut p, options), Measured { runs: false, writes });
             p.keep_raw(database::profile::RawFormat::Json, &json, options.max_raw_bytes);
             return Ok(p);
         }
@@ -86,7 +94,7 @@ impl MySession {
             let _ = self.simple("ROLLBACK");
         }
         let (mut p, raw, format) = measured?;
-        self.stamp((&mut p, options), (true, writes));
+        self.stamp((&mut p, options), Measured { runs: true, writes });
         p.keep_raw(format, &raw, options.max_raw_bytes);
         Ok(p)
     }
@@ -161,7 +169,8 @@ impl MySession {
     }
 
     /// The profile's engine, what it holds and its notes.
-    fn stamp(&self, (p, options): (&mut Profile, &ProfileOptions), (runs, writes): (bool, bool)) {
+    fn stamp(&self, (p, options): (&mut Profile, &ProfileOptions), how: Measured) {
+        let Measured { runs, writes } = how;
         use database::profile::{Engine, ProfileNote};
         let v = self.version;
         p.engine = Engine {

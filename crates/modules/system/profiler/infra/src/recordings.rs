@@ -17,8 +17,8 @@ impl RecordingFiles for LocalRecordings {
         listed(folder)
     }
 
-    fn read(&self, path: &Path) -> Result<String, String> {
-        std::fs::read_to_string(path).map_err(|e| e.to_string())
+    fn read(&self, path: &Path) -> Result<String, kernel::Failure> {
+        std::fs::read_to_string(path).map_err(kernel::Failure::from)
     }
 }
 

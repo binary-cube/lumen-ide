@@ -23,7 +23,7 @@ fn workbench() -> Workbench {
 fn open(wb: &mut Workbench, name: &str) {
     let mut doc = Document::new("<p>hi</p>\n");
     doc.mark_saved(PathBuf::from(format!("/virtual/{name}")));
-    let tab = Tab::new((doc, LanguageId::PLAIN_TEXT), (wb.code_font.clone(), None));
+    let tab = Tab::new((doc, LanguageId::PLAIN_TEXT), (wb.look.code_font.clone(), None));
     wb.push_tab(tab);
     wb.active = wb.tabs.len() - 1;
 }
@@ -95,7 +95,7 @@ fn a_corner_button_s_menu_opens_and_runs_its_rows() {
     let rect = wb.tabs[wb.active].corner.first().map(|h| h.rect).expect("the button drawn");
     let clicked = wb.mouse_down(&mut text, (rect.center(), 1), (false, false, false));
     assert!(matches!(clicked, MouseResult::Redraw), "{clicked:?}");
-    assert!(wb.context_menu.is_open(), "its menu under it");
+    assert!(wb.menus.context.is_open(), "its menu under it");
     assert_eq!(wb.run_listed(&corner.row_id("page.html")), Some(false));
     assert_eq!(*rows.0.lock().unwrap(), ["page.html"]);
 }

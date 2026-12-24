@@ -2,6 +2,7 @@
 //! name is refused, in a tip under it.
 
 use super::*;
+use crate::ds::type_scale;
 
 /// How much of the danger color tints the field of a name refused.
 const REFUSED_TINT: f32 = 0.1;
@@ -56,7 +57,7 @@ impl<K: Clone + Eq + Hash> ListView<K> {
         let icon = draw_icon(pen, (layout, (x, top)), ((icon, false), folder));
         let label_x = self.label_start(layout, (x, icon));
         let room = (bounds.max_x() - pen.ds.px(RIGHT_PAD) - label_x).max(0.0);
-        let font = pen.ds.ui_font(0.0);
+        let font = pen.ds.ui_font(type_scale::BODY);
         self.paint_field(pen, ((label_x, room), (top, self.row_h())), font);
     }
 
@@ -70,8 +71,8 @@ impl<K: Clone + Eq + Hash> ListView<K> {
         if why.is_empty() || field.intersect(&self.scrolled).is_none() {
             return;
         }
-        let ScenePen { scene, text, icons, ds } = pen.lend();
-        let layer = scene.push_layer(None);
+        let (icons, ds) = (pen.icons, pen.ds);
+        let layer = pen.scene.push_layer(None);
         let spec = ds::TooltipSpec {
             anchor: field,
             label: why,
@@ -79,6 +80,6 @@ impl<K: Clone + Eq + Hash> ListView<K> {
             bounds: self.bounds,
             pointer: None,
         };
-        ds::tooltip(&mut Pen { layer, text, icons, ds }, &spec);
+        ds::tooltip(&mut Pen { layer, text: pen.text, icons, ds }, &spec);
     }
 }

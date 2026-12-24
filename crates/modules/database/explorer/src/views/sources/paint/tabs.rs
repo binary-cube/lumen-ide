@@ -1,6 +1,8 @@
 //! The source's other tabs: options, SSL, schemas, the checks, the advanced fields.
 
 use super::*;
+use ui_components::ds::space;
+use ui_components::ds::type_scale;
 
 impl SourcesView {
     pub(super) fn paint_options(&mut self, pen: &mut Pen<'_, '_>, (x, w): (f32, f32), y: &mut f32) {
@@ -17,19 +19,23 @@ impl SourcesView {
             (x, mid),
             (state, true),
         );
-        let font = ds.ui_font(-0.5);
+        let font = ds.ui_font(type_scale::FIELD);
         let shaped = pen.text.shape_line(&t("datasources.read_only"), &font);
-        let lx = check.max_x() + px(8.0);
+        let lx = check.max_x() + px(space::SM);
         draw_text(
             pen.layer,
             (&shaped, (lx, ds::optical_baseline(mid - px(10.0), px(20.0), &font)), ds.palette.text),
         );
         self.hits.push((
-            Rect::new((x - px(4.0), mid - px(12.0)), (lx + shaped.width - x + px(8.0), px(24.0))),
+            Rect::new(
+                (x - px(space::XS), mid - px(space::MD)),
+                (lx + shaped.width - x + px(space::SM), px(24.0)),
+            ),
             Hit::ReadOnly,
         ));
         *y += px(30.0);
-        *y += self.note(pen, ((lx, *y), w - (lx - x)), &t("datasources.read_only_note")) + px(16.0);
+        *y += self.note(pen, ((lx, *y), w - (lx - x)), &t("datasources.read_only_note"))
+            + px(space::LG);
         // Production: its own mark, or its folder's (shown on, the box disabled).
         let inherited =
             editor.selected.and_then(|i| editor.inherited_production(i)).map(|f| f.name.clone());
@@ -44,7 +50,7 @@ impl SourcesView {
             Some(folder) => tr!("datasources.production_inherited", folder = folder.as_str()),
             None => t("datasources.production_note"),
         };
-        *y += self.note(pen, ((lx, *y), w - (lx - x)), &note) + px(16.0);
+        *y += self.note(pen, ((lx, *y), w - (lx - x)), &note) + px(space::LG);
         let Some(editor) = &self.editor else { return };
         let fields = editor.fields_in(FieldTab::Options);
         for field in fields {
@@ -61,7 +67,7 @@ impl SourcesView {
             );
             *y += px(GROUP_H);
         }
-        *y += self.note(pen, ((x, *y), w), &t("datasources.idle_note")) + px(8.0);
+        *y += self.note(pen, ((x, *y), w), &t("datasources.idle_note")) + px(space::SM);
     }
 
     pub(super) fn paint_ssl(&mut self, pen: &mut Pen<'_, '_>, (x, w): (f32, f32), y: &mut f32) {
@@ -77,7 +83,7 @@ impl SourcesView {
         *y += px(32.0);
         let fields = editor.fields_in(FieldTab::Ssl);
         if fields.is_empty() {
-            *y += self.note(pen, ((x, *y), w), &t("datasources.ssl_none")) + px(12.0);
+            *y += self.note(pen, ((x, *y), w), &t("datasources.ssl_none")) + px(space::MD);
         }
         let mut i = 0;
         while i < fields.len() {
@@ -88,12 +94,12 @@ impl SourcesView {
                 && file(&fields[i - 1])
                 && fields.get(i + 1).is_some_and(file)
             {
-                let half = ((w - px(12.0)) / 2.0).floor();
+                let half = ((w - px(space::MD)) / 2.0).floor();
                 self.spec_field(pen, &fields[i], ((x, *y), half));
                 self.spec_field(
                     pen,
                     &fields[i + 1],
-                    ((x + half + px(12.0), *y), w - half - px(12.0)),
+                    ((x + half + px(space::MD), *y), w - half - px(space::MD)),
                 );
                 i += 2;
             } else {
@@ -105,20 +111,28 @@ impl SourcesView {
         *y += px(8.0);
         self.title(pen, (x, *y), &t("datasources.ssh_title"));
         *y += px(28.0);
-        *y += self.note(pen, ((x, *y), w), &t("datasources.ssh_note")) + px(12.0);
+        *y += self.note(pen, ((x, *y), w), &t("datasources.ssh_note")) + px(space::MD);
         let port_w = px(120.0);
         self.label(pen, ((x, *y), w), (&t("datasources.field_ssh_host"), None));
         self.label(pen, ((x + w - port_w, *y), port_w), (&t("datasources.field_port"), None));
-        self.disabled(pen, Rect::new((x, *y + px(22.0)), (w - port_w - px(12.0), px(FIELD_H))), "");
+        self.disabled(
+            pen,
+            Rect::new((x, *y + px(22.0)), (w - port_w - px(space::MD), px(FIELD_H))),
+            "",
+        );
         self.disabled(pen, Rect::new((x + w - port_w, *y + px(22.0)), (port_w, px(FIELD_H))), "22");
         *y += px(GROUP_H);
-        let half = ((w - px(12.0)) / 2.0).floor();
+        let half = ((w - px(space::MD)) / 2.0).floor();
         self.label(pen, ((x, *y), half), (&t("datasources.field_user"), None));
-        self.label(pen, ((x + half + px(12.0), *y), half), (&t("datasources.field_ssh_key"), None));
+        self.label(
+            pen,
+            ((x + half + px(space::MD), *y), half),
+            (&t("datasources.field_ssh_key"), None),
+        );
         self.disabled(pen, Rect::new((x, *y + px(22.0)), (half, px(FIELD_H))), "");
         self.disabled(
             pen,
-            Rect::new((x + half + px(12.0), *y + px(22.0)), (half, px(FIELD_H))),
+            Rect::new((x + half + px(space::MD), *y + px(22.0)), (half, px(FIELD_H))),
             "~/.ssh/id_ed25519",
         );
         *y += px(GROUP_H);
@@ -140,9 +154,10 @@ impl SourcesView {
         if has_databases {
             let all = editor.databases();
             let every = entry.source.databases.is_empty();
-            *y += self.note(pen, ((x, *y), w), &t("datasources.databases_note")) + px(12.0);
+            *y += self.note(pen, ((x, *y), w), &t("datasources.databases_note")) + px(space::MD);
             if all.is_empty() {
-                *y += self.note(pen, ((x, *y), w), &t("datasources.databases_test")) + px(16.0);
+                *y +=
+                    self.note(pen, ((x, *y), w), &t("datasources.databases_test")) + px(space::LG);
             } else {
                 let rows: Vec<(String, bool, Hit)> =
                     std::iter::once((t("datasources.databases_all"), every, Hit::AllDatabases))
@@ -158,7 +173,7 @@ impl SourcesView {
         let Some(entry) = editor.current() else { return };
         let all = editor.schemas();
         let every = entry.source.schemas.is_empty();
-        *y += self.note(pen, ((x, *y), w), &t("datasources.schemas_note")) + px(12.0);
+        *y += self.note(pen, ((x, *y), w), &t("datasources.schemas_note")) + px(space::MD);
         if all.is_empty() {
             *y += self.note(pen, ((x, *y), w), &t("datasources.schemas_test"));
             return;
@@ -181,10 +196,10 @@ impl SourcesView {
     ) {
         let ds = pen.ds;
         let px = |v: f32| ds.px(v);
-        let font = ds.ui_font(-0.5);
+        let font = ds.ui_font(type_scale::FIELD);
         for (i, (label, on, hit)) in rows.into_iter().enumerate() {
             let h = px(32.0);
-            let row = Rect::new((x - px(4.0), *y), (w + px(8.0), h));
+            let row = Rect::new((x - px(space::XS), *y), (w + px(space::SM), h));
             let hovered = self.hover.as_ref() == Some(&hit);
             list_row(false, hovered).paint(pen.layer, ds, row);
             let mid = *y + h / 2.0;
@@ -200,7 +215,7 @@ impl SourcesView {
                 (
                     &shaped,
                     (
-                        check.max_x() + px(8.0),
+                        check.max_x() + px(space::SM),
                         ds::optical_baseline(mid - px(10.0), px(20.0), &font),
                     ),
                     ds.palette.text,
@@ -220,7 +235,7 @@ impl SourcesView {
         let ds = pen.ds;
         let px = |v: f32| ds.px(v);
         let Some(editor) = &self.editor else { return };
-        *y += self.note(pen, ((x, *y), w), &t("datasources.advanced_note")) + px(12.0);
+        *y += self.note(pen, ((x, *y), w), &t("datasources.advanced_note")) + px(space::MD);
         let n = editor.options.len();
         let key_w = ((w - px(48.0)) * 0.4).floor();
         let value_w = w - key_w - px(48.0);
@@ -267,15 +282,15 @@ impl SourcesView {
             );
             self.hits.push((remove, Hit::RemoveOption(i)));
             self.tips.push((remove, t("datasources.option_remove")));
-            *y += px(FIELD_H) + px(8.0);
+            *y += px(FIELD_H) + px(space::SM);
             if secret {
-                let font = ds.ui_font(-1.0);
+                let font = ds.ui_font(type_scale::SECONDARY);
                 let shaped = pen.text.shape_line(&t("datasources.option_secret"), &font);
                 draw_text(
                     pen.layer,
                     (
                         &shaped,
-                        (x, ds::optical_baseline(*y - px(4.0), px(18.0), &font)),
+                        (x, ds::optical_baseline(*y - px(space::XS), px(18.0), &font)),
                         ds.palette.danger,
                     ),
                 );
@@ -286,9 +301,9 @@ impl SourcesView {
         let bw = ds::primary_width(pen.text, ds, &[&label]);
         self.secondary(
             pen,
-            (Rect::new((x, *y + px(4.0)), (bw, px(ds::BUTTON_H))), &label),
+            (Rect::new((x, *y + px(space::XS)), (bw, px(ds::BUTTON_H))), &label),
             (Hit::AddOption, true),
         );
-        *y += px(ds::BUTTON_H) + px(12.0);
+        *y += px(ds::BUTTON_H) + px(space::MD);
     }
 }

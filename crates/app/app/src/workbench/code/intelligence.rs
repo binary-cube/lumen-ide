@@ -56,14 +56,17 @@ impl Workbench {
             && let Some(tab) = self.tabs.get(self.active)
         {
             let head = tab.doc.selections().primary().head;
-            self.typed_insert = Some((tab.doc.id(), tab.doc.version(), head, insert.retract_on));
+            self.editor_input.typed_insert =
+                Some((tab.doc.id(), tab.doc.version(), head, insert.retract_on));
         }
     }
 
     /// `typed` takes back the text the language just inserted (`=` after `<?php`'s
     /// completion: `<?=`), when nothing was done since: undone, before `typed` goes in.
     pub(in crate::workbench) fn retract_typed(&mut self, text: &mut TextSystem, typed: char) {
-        let Some((doc, version, head, retract_on)) = self.typed_insert.take() else { return };
+        let Some((doc, version, head, retract_on)) = self.editor_input.typed_insert.take() else {
+            return;
+        };
         let Some(tab) = self.tabs.get(self.active) else { return };
         let untouched = tab.doc.id() == doc
             && tab.doc.version() == version

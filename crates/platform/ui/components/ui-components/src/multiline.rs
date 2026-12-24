@@ -8,6 +8,7 @@
 //! last layout — the lines and where each character sits on them.
 
 use crate::ds::ScenePen;
+use crate::ds::type_scale;
 use std::ops::Range;
 
 use kernel::{Point, Rect};
@@ -19,6 +20,7 @@ use crate::EdgeScrollbar;
 use crate::ds::{self, Ctx, radius};
 
 mod layout;
+mod paint;
 use layout::untabbed;
 
 /// A state to go back to.
@@ -129,7 +131,7 @@ impl MultilineField {
     fn font(&self, ds: &Ctx<'_>) -> Font {
         match self.code {
             Some(_) => Font::new(ds.palette.code_font.clone(), ds.px(ds.palette.code_font_size)),
-            None => ds.ui_font(0.0),
+            None => ds.ui_font(type_scale::BODY),
         }
     }
 
@@ -472,190 +474,6 @@ impl MultilineField {
         let line_h = ds.px(LINE_H);
         let lines = self.lines.len().clamp(min, max);
         lines as f32 * line_h + pad * 2.0
-    }
-
-    /// The field in `rect`: its box, its text wrapped and scrolled (the caret kept in view),
-    /// the selection, the caret, the placeholder while it's empty, the subject's hint.
-    pub fn paint(&mut self, pen: &mut ScenePen<'_, '_>, rect: Rect, spec: MultilineSpec<'_>) {
-        let ScenePen { scene, text, ds, .. } = pen.lend();
-        // To a screen reader: a text area named by its placeholder, its text as its value,
-        // its caret and selection in it (its lines' texts drawn are its own).
-        let _told = ui_kit::access::open(|| {
-            use ui_kit::access::{Described, Role, TextLines};
-            let lines = self.text.split('\n').count();
-            let caret = TextLines {
-                lines: vec![rect; lines],
-                anchor: self.anchor,
-                focus: self.cursor,
-                caret: None,
-            };
-            Described::new(Role::TextArea, spec.placeholder, rect)
-                .value(self.text.as_str())
-                .lines(caret)
-                .focused(spec.focused)
-        });
-        let p = ds.palette;
-        let px = |v: f32| ds.px(v);
-        let font = self.font(ds);
-        let pad = px(PAD);
-        let line_h = px(LINE_H);
-        self.line_h = line_h;
-        let border =
-            if spec.focused { p.search_field_border_focused } else { p.search_field_border };
-        let layer = scene.push_layer(None);
-        layer.quad(
-            Quad::filled(rect, p.search_field_background)
-                .rounded(px(radius::MD))
-                .bordered(ds.line(), border),
-        );
-        // The text leaves its scrollbar a lane on the right.
-        let area = Rect::new(
-            (rect.min_x() + pad, rect.min_y() + pad),
-            (
-                (rect.size.width - pad * 2.0 - px(LANE)).max(1.0),
-                (rect.size.height - pad * 2.0).max(line_h),
-            ),
-        );
-        self.area = area;
-        self.layout(text, &font, area.size.width);
-        let content = self.lines.len() as f32 * line_h;
-        if std::mem::take(&mut self.reveal) {
-            let line = self.line_of(self.cursor) as f32;
-            let top = line * line_h;
-            if top < self.scroll {
-                self.scroll = top;
-            } else if top + line_h > self.scroll + area.size.height {
-                self.scroll = top + line_h - area.size.height;
-            }
-        }
-        self.scroll = self.scroll.clamp(0.0, (content - area.size.height).max(0.0)).round();
-        let layer = scene.push_layer(Some(Rect::new(
-            (area.min_x() - px(2.0), area.min_y()),
-            (area.size.width + px(4.0), area.size.height),
-        )));
-        if self.text.is_empty() {
-            let shaped = text.shape_line(spec.placeholder, &font);
-            draw_text(
-                layer,
-                (
-                    &shaped,
-                    (area.min_x(), ds::optical_baseline(area.min_y(), line_h, &font)),
-                    p.text_muted,
-                ),
-            );
-        }
-        let sel = self.selection();
-        let caret_line = self.line_of(self.cursor);
-        for (i, range) in self.lines.iter().enumerate() {
-            let top = area.min_y() + i as f32 * line_h - self.scroll;
-            if top + line_h < area.min_y() || top > area.max_y() {
-                continue;
-            }
-            // The selection on this line.
-            let (a, b) = (sel.start.max(range.start), sel.end.min(range.end));
-            if spec.focused
-                && !sel.is_empty()
-                && (a < b || (sel.start <= range.end && sel.end > range.end))
-            {
-                let xa = self.x_of(i, a);
-                let mut xb = self.x_of(i, b);
-                // A selected line break: a little past the text.
-                if sel.end > range.end {
-                    xb += px(6.0);
-                }
-                layer.quad(Quad::filled(
-                    Rect::new(
-                        (area.min_x() + xa, top + px(1.0)),
-                        ((xb - xa).max(0.0), line_h - px(2.0)),
-                    ),
-                    p.selection,
-                ));
-            }
-            // The marks on this line, under its text.
-            for mark in spec.marks {
-                if mark.start > range.end || mark.end < range.start {
-                    continue;
-                }
-                let xa = self.x_of(i, mark.start.max(range.start));
-                let xb = self.x_of(i, mark.end.min(range.end)).max(xa + px(2.0));
-                layer.quad(
-                    Quad::filled(
-                        Rect::new(
-                            ((area.min_x() + xa).round(), top + px(1.0)),
-                            ((xb - xa).round(), line_h - px(2.0)),
-                        ),
-                        p.accent.with_alpha(MARK_FILL),
-                    )
-                    .rounded(px(2.0))
-                    .bordered(ds.line(), p.accent.with_alpha(MARK_EDGE)),
-                );
-            }
-            let line = &self.text[range.clone()];
-            let baseline = ds::optical_baseline(top, line_h, &font);
-            match self.code.as_deref() {
-                Some(extension) => {
-                    let source = untabbed(line);
-                    let spec = crate::code_tokens::CodeLine {
-                        source: &source,
-                        extension,
-                        font: &font,
-                        x: area.min_x(),
-                        baseline,
-                        palette: p,
-                        max_x: area.max_x() + px(2.0),
-                    };
-                    crate::code_tokens::draw_code(layer, text, spec);
-                }
-                None => {
-                    let shaped = text.shape_line(line, &font);
-                    draw_text(layer, (&shaped, (area.min_x(), baseline), p.text));
-                }
-            }
-            if spec.focused && i == caret_line {
-                let x = area.min_x() + self.x_of(i, self.cursor);
-                ui_kit::caret::paint(
-                    layer,
-                    ui_kit::caret::CaretPaint {
-                        id: std::ptr::from_ref(self) as u64,
-                        cell: Rect::new(
-                            (x.round(), top + px(2.0)),
-                            (px(1.5).max(1.0), line_h - px(4.0)),
-                        ),
-                        color: p.caret,
-                        scale: 1.0,
-                        shape: Some(theming::caret::CaretShape::Bar),
-                        thickness: Some(px(1.5).max(1.0)),
-                        steady: false,
-                    },
-                );
-            }
-        }
-        // The subject's length, once it nears its limit.
-        if let Some(limit) = spec.subject_limit {
-            let subject = self.text.split('\n').next().unwrap_or_default().chars().count();
-            if subject > limit * 2 / 3 {
-                let small = ds.ui_font(-2.0);
-                let label = format!("{subject}/{limit}");
-                let shaped = text.shape_line(&label, &small);
-                let color = if subject > limit { p.warning } else { p.text_muted.with_alpha(0.7) };
-                let layer = scene.push_layer(Some(rect));
-                draw_text(
-                    layer,
-                    (
-                        &shaped,
-                        (
-                            rect.max_x() - pad - px(LANE) - shaped.width,
-                            rect.min_y() + pad * 0.5 + small.size,
-                        ),
-                        color,
-                    ),
-                );
-            }
-        }
-        self.bar.set_auto_hiding(true);
-        let lane =
-            Rect::new((rect.min_x(), area.min_y()), (rect.size.width - px(2.0), area.size.height));
-        self.bar.paint(scene, (p, ds.scale), (lane, content, self.scroll));
     }
 }
 

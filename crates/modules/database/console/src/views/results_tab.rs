@@ -94,18 +94,19 @@ impl Viewer for ResultsTab {
     }
 
     fn set_data(&mut self, data: &dyn std::any::Any) {
-        if let Some(loaded) = data.downcast_ref::<workbench_model::LoadedData>() {
-            if let Some(view) = self.view() {
-                view.set_data(loaded);
-            }
-            self.loaded = Some(loaded.clone());
-            return;
-        }
-        let Some(data) = data.downcast_ref::<ResultsData>() else { return };
-        let Some(consoles) = crate::consoles::consoles(data.project) else { return };
-        self.services =
-            Some(ConsoleServices::new(consoles, Arc::new(workbench_model::app_wide::wake)));
-        self.follow();
+        ui_components::Given::of(data)
+            .on(|loaded: &workbench_model::LoadedData| {
+                if let Some(view) = self.view() {
+                    view.set_data(loaded);
+                }
+                self.loaded = Some(loaded.clone());
+            })
+            .on(|data: &ResultsData| {
+                let Some(consoles) = crate::consoles::consoles(data.project) else { return };
+                self.services =
+                    Some(ConsoleServices::new(consoles, Arc::new(workbench_model::app_wide::wake)));
+                self.follow();
+            });
     }
 
     fn poll(&mut self) -> bool {

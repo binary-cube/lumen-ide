@@ -52,6 +52,9 @@ impl Module for HtmlModule {
         ctx.contribute(languages::LanguageRank { id: "html", rank: 60 });
         ctx.contribute(
             LanguageDescriptor::new("html", "HTML")
+                .aliases(&["htm"])
+                // A component file a script imports (`import App from './App'`).
+                .import_extensions(4, &["vue", "svelte"])
                 .word_chars("-")
                 .extensions(&["html", "htm", "xhtml", "vue"])
                 .block_comment("<!--", "-->")

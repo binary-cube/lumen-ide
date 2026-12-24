@@ -323,23 +323,39 @@ impl DrawerNav {
     /// own submenu, ← back out one level; ↵ on an item runs it.
     pub fn key(&mut self, key: NavKey) -> NavOutcome {
         if self.filtered {
-            return match key {
-                NavKey::Up | NavKey::Down if !self.results.is_empty() => {
-                    let delta = if key == NavKey::Up { -1 } else { 1 };
-                    self.result = Some(match self.result {
-                        Some(r) => ui_kit::step_index(r, delta, self.results.len()),
-                        None => 0,
-                    });
-                    NavOutcome::Used
-                }
-                NavKey::Enter => self.chosen().map_or(NavOutcome::Used, NavOutcome::Run),
-                NavKey::Up | NavKey::Down => NavOutcome::Used,
-                NavKey::Left | NavKey::Right => NavOutcome::Unused,
-            };
+            return self.results_key(key);
         }
         let delta = if key == NavKey::Up { -1 } else { 1 };
-        match (key, self.focus()) {
-            (NavKey::Up | NavKey::Down, NavFocus::Menus) => {
+        match self.focus() {
+            NavFocus::Menus => self.menus_key(key, delta),
+            NavFocus::Items => self.items_key(key, delta),
+            NavFocus::Sub => self.sub_key(key, delta),
+            NavFocus::Results => NavOutcome::Unused,
+        }
+    }
+
+    /// A key while filtering: ↑ ↓ through the results (around the ends), ↵ runs the chosen
+    /// one; ← → aren't used.
+    fn results_key(&mut self, key: NavKey) -> NavOutcome {
+        match key {
+            NavKey::Up | NavKey::Down if !self.results.is_empty() => {
+                let delta = if key == NavKey::Up { -1 } else { 1 };
+                self.result = Some(match self.result {
+                    Some(r) => ui_kit::step_index(r, delta, self.results.len()),
+                    None => 0,
+                });
+                NavOutcome::Used
+            }
+            NavKey::Enter => self.chosen().map_or(NavOutcome::Used, NavOutcome::Run),
+            NavKey::Up | NavKey::Down => NavOutcome::Used,
+            NavKey::Left | NavKey::Right => NavOutcome::Unused,
+        }
+    }
+
+    /// A key on the categories: ↑ ↓ through them, → / ↵ into the chosen one's submenu.
+    fn menus_key(&mut self, key: NavKey, delta: isize) -> NavOutcome {
+        match key {
+            NavKey::Up | NavKey::Down => {
                 let len = self.menus.len();
                 if len > 0 {
                     self.menu = Some(match self.menu {
@@ -352,7 +368,7 @@ impl DrawerNav {
                 }
                 NavOutcome::Used
             }
-            (NavKey::Right | NavKey::Enter, NavFocus::Menus) => {
+            NavKey::Right | NavKey::Enter => {
                 let Some(m) = self.menu else {
                     // Nothing chosen yet: the first category.
                     if key == NavKey::Enter && !self.menus.is_empty() {
@@ -367,49 +383,57 @@ impl DrawerNav {
                 }
                 NavOutcome::Used
             }
-            (NavKey::Left, NavFocus::Menus) => NavOutcome::Used,
-            (NavKey::Up | NavKey::Down, NavFocus::Items) => {
+            NavKey::Left => NavOutcome::Used,
+        }
+    }
+
+    /// A key on a submenu's items: ↑ ↓ through them, ← back to the categories, → / ↵ into
+    /// a row's own submenu, ↵ runs an item.
+    fn items_key(&mut self, key: NavKey, delta: isize) -> NavOutcome {
+        match key {
+            NavKey::Up | NavKey::Down => {
                 let Some(m) = self.menu else { return NavOutcome::Used };
                 self.item = step(&self.rows(m), self.item, delta);
                 self.close_sub();
                 NavOutcome::Used
             }
-            (NavKey::Left, NavFocus::Items) => {
+            NavKey::Left => {
                 self.in_items = false;
                 self.item = None;
                 self.close_sub();
                 NavOutcome::Used
             }
-            (NavKey::Right | NavKey::Enter, NavFocus::Items) => {
-                match self.item {
-                    // A submenu's row: into its submenu, on its first row.
-                    Some(i) if self.is_submenu(i) => {
-                        self.sub = Some(i);
-                        self.in_sub = true;
-                        self.sub_item =
-                            self.sub_entries().and_then(|(_, e)| step(&selectable(e), None, 1));
-                        NavOutcome::Used
-                    }
-                    _ if key == NavKey::Enter => {
-                        self.chosen().map_or(NavOutcome::Used, NavOutcome::Run)
-                    }
-                    _ => NavOutcome::Used,
+            NavKey::Right | NavKey::Enter => match self.item {
+                // A submenu's row: into its submenu, on its first row.
+                Some(i) if self.is_submenu(i) => {
+                    self.sub = Some(i);
+                    self.in_sub = true;
+                    self.sub_item =
+                        self.sub_entries().and_then(|(_, e)| step(&selectable(e), None, 1));
+                    NavOutcome::Used
                 }
-            }
-            (NavKey::Up | NavKey::Down, NavFocus::Sub) => {
+                _ if key == NavKey::Enter => {
+                    self.chosen().map_or(NavOutcome::Used, NavOutcome::Run)
+                }
+                _ => NavOutcome::Used,
+            },
+        }
+    }
+
+    /// A key in a row's own submenu: ↑ ↓ through it, ← back out, ↵ runs its item.
+    fn sub_key(&mut self, key: NavKey, delta: isize) -> NavOutcome {
+        match key {
+            NavKey::Up | NavKey::Down => {
                 let rows = self.sub_entries().map_or_else(Vec::new, |(_, e)| selectable(e));
                 self.sub_item = step(&rows, self.sub_item, delta);
                 NavOutcome::Used
             }
-            (NavKey::Left, NavFocus::Sub) => {
+            NavKey::Left => {
                 self.close_sub();
                 NavOutcome::Used
             }
-            (NavKey::Enter, NavFocus::Sub) => {
-                self.chosen().map_or(NavOutcome::Used, NavOutcome::Run)
-            }
-            (NavKey::Right, NavFocus::Sub) => NavOutcome::Used,
-            (_, NavFocus::Results) => NavOutcome::Unused,
+            NavKey::Enter => self.chosen().map_or(NavOutcome::Used, NavOutcome::Run),
+            NavKey::Right => NavOutcome::Used,
         }
     }
 

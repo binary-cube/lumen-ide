@@ -90,6 +90,26 @@ fn masks(
 ) -> Vec<crate::tiles::Mask> {
     let (w, h) =
         ((scene.width * k).ceil().max(1.0) as u32, (scene.height * k).ceil().max(1.0) as u32);
+    let mut out = Vec::new();
+    for color in colors_of(scene) {
+        let Some(mut pixmap) = tiny_skia::Pixmap::new(w, h) else { continue };
+        scene::draw_paths(&mut pixmap, (scene, k), Some(color));
+        let mut alpha: Vec<u8> = pixmap.pixels().iter().map(|p| p.alpha()).collect();
+        for prim in &scene.prims {
+            let Prim::Text(t) = prim else { continue };
+            if t.color == color {
+                cover_glyphs(&mut alpha, (t, k, (w, h)), (text, family));
+            }
+        }
+        let Some((cut, place)) = cut_to_ink(&alpha, (w, h)) else { continue };
+        let (cw, ch) = (place.size.width as u32, place.size.height as u32);
+        out.push((ImageData::mask((cw, ch), cut, color.with_alpha(1.0)), place));
+    }
+    out
+}
+
+/// The colors a scene is drawn in (its paths' fills and lines, its texts'), each once.
+fn colors_of(scene: &Scene) -> Vec<Rgba> {
     let mut colors: Vec<Rgba> = Vec::new();
     let mut add = |c: Rgba| {
         if c.a > 0.0 && !colors.contains(&c) {
@@ -109,71 +129,69 @@ fn masks(
             Prim::Text(t) => add(t.color),
         }
     }
-    let mut out = Vec::new();
-    for color in colors {
-        let Some(mut pixmap) = tiny_skia::Pixmap::new(w, h) else { continue };
-        scene::draw_paths(&mut pixmap, (scene, k), Some(color));
-        let mut alpha: Vec<u8> = pixmap.pixels().iter().map(|p| p.alpha()).collect();
-        for prim in &scene.prims {
-            let Prim::Text(t) = prim else { continue };
-            if t.color != color {
-                continue;
-            }
-            let weight = if t.bold { Font::SEMIBOLD } else { Font::NORMAL };
-            let font = Font::new(family.clone(), (t.size * k).round().max(1.0))
-                .with_weight(weight)
-                .with_italic(t.italic);
-            let metrics = text.metrics(&font);
-            let shaped = text.shape_line(&t.text, &font);
-            let x0 = t.at.x * k;
-            let baseline = t.at.y * k + (metrics.ascent - metrics.descent) / 2.0;
-            for g in &shaped.glyphs {
-                let Some(r) = text.rasterize(g.key) else { continue };
-                let gx = (x0 + g.x).round() as i32 + r.left;
-                let gy = (baseline + g.y).round() as i32 - r.top;
-                let color_glyph = r.format == render_api::GlyphFormat::Color;
-                for row in 0..r.height as i32 {
-                    for col in 0..r.width as i32 {
-                        let (x, y) = (gx + col, gy + row);
-                        if x < 0 || y < 0 || x >= w as i32 || y >= h as i32 {
-                            continue;
-                        }
-                        let i = (row * r.width as i32 + col) as usize;
-                        let c = if color_glyph { r.data[i * 4 + 3] } else { r.data[i] };
-                        let o = &mut alpha[(y as u32 * w + x as u32) as usize];
-                        // Coverage over coverage.
-                        *o = (f32::from(*o) + f32::from(c) * (1.0 - f32::from(*o) / 255.0))
-                            .round()
-                            .min(255.0) as u8;
-                    }
+    colors
+}
+
+/// A text's glyphs added to a mask's coverage (`w` by `h`, at scale `k`): coverage over
+/// coverage.
+fn cover_glyphs(
+    alpha: &mut [u8],
+    (t, k, (w, h)): (&scene::Text, f32, (u32, u32)),
+    (text, family): (&mut TextSystem, &FontFamily),
+) {
+    let weight = if t.bold { Font::SEMIBOLD } else { Font::NORMAL };
+    let font = Font::new(family.clone(), (t.size * k).round().max(1.0))
+        .with_weight(weight)
+        .with_italic(t.italic);
+    let metrics = text.metrics(&font);
+    let shaped = text.shape_line(&t.text, &font);
+    let x0 = t.at.x * k;
+    let baseline = t.at.y * k + (metrics.ascent - metrics.descent) / 2.0;
+    for g in &shaped.glyphs {
+        let Some(r) = text.rasterize(g.key) else { continue };
+        let gx = (x0 + g.x).round() as i32 + r.left;
+        let gy = (baseline + g.y).round() as i32 - r.top;
+        let color_glyph = r.format == render_api::GlyphFormat::Color;
+        for row in 0..r.height as i32 {
+            for col in 0..r.width as i32 {
+                let (x, y) = (gx + col, gy + row);
+                if x < 0 || y < 0 || x >= w as i32 || y >= h as i32 {
+                    continue;
                 }
+                let i = (row * r.width as i32 + col) as usize;
+                let c = if color_glyph { r.data[i * 4 + 3] } else { r.data[i] };
+                let o = &mut alpha[(y as u32 * w + x as u32) as usize];
+                *o = (f32::from(*o) + f32::from(c) * (1.0 - f32::from(*o) / 255.0))
+                    .round()
+                    .min(255.0) as u8;
             }
         }
-        // Cut to where it is.
-        let (mut x0, mut y0, mut x1, mut y1) = (w, h, 0, 0);
-        for y in 0..h {
-            let row = &alpha[(y * w) as usize..((y + 1) * w) as usize];
-            if let Some(first) = row.iter().position(|b| *b > 0) {
-                let last = row.iter().rposition(|b| *b > 0).unwrap_or(first);
-                x0 = x0.min(first as u32);
-                x1 = x1.max(last as u32 + 1);
-                y0 = y0.min(y);
-                y1 = y + 1;
-            }
-        }
-        if x1 <= x0 || y1 <= y0 {
-            continue;
-        }
-        let (cw, ch) = (x1 - x0, y1 - y0);
-        let mut cut = Vec::with_capacity((cw * ch) as usize);
-        for y in y0..y1 {
-            let start = (y * w + x0) as usize;
-            cut.extend_from_slice(&alpha[start..start + cw as usize]);
-        }
-        let place = Rect::new((x0 as f32, y0 as f32), (cw as f32, ch as f32));
-        out.push((ImageData::mask((cw, ch), cut, color.with_alpha(1.0)), place));
     }
-    out
+}
+
+/// A mask cut to where it's inked (`w` by `h`): its pixels and its place. `None`: nothing.
+fn cut_to_ink(alpha: &[u8], (w, h): (u32, u32)) -> Option<(Vec<u8>, Rect)> {
+    let (mut x0, mut y0, mut x1, mut y1) = (w, h, 0, 0);
+    for y in 0..h {
+        let row = &alpha[(y * w) as usize..((y + 1) * w) as usize];
+        if let Some(first) = row.iter().position(|b| *b > 0) {
+            let last = row.iter().rposition(|b| *b > 0).unwrap_or(first);
+            x0 = x0.min(first as u32);
+            x1 = x1.max(last as u32 + 1);
+            y0 = y0.min(y);
+            y1 = y + 1;
+        }
+    }
+    if x1 <= x0 || y1 <= y0 {
+        return None;
+    }
+    let (cw, ch) = (x1 - x0, y1 - y0);
+    let mut cut = Vec::with_capacity((cw * ch) as usize);
+    for y in y0..y1 {
+        let start = (y * w + x0) as usize;
+        cut.extend_from_slice(&alpha[start..start + cw as usize]);
+    }
+    Some((cut, Rect::new((x0 as f32, y0 as f32), (cw as f32, ch as f32))))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -290,15 +308,22 @@ fn rule(size: f32) -> f32 {
     (size * 0.055).max(0.8)
 }
 
+/// How a run of a formula is set: slanted, heavy.
+#[derive(Debug, Clone, Copy, Default)]
+pub(super) struct Face {
+    pub italic: bool,
+    pub bold: bool,
+}
+
 impl Typesetter<'_> {
-    fn font(&self, size: f32, (italic, bold, _ui): (bool, bool, bool)) -> Font {
+    fn font(&self, size: f32, Face { italic, bold }: Face) -> Font {
         let family = self.family.clone();
         let weight = if bold { Font::BOLD } else { Font::NORMAL };
         Font::new(family, size * 4.0).with_italic(italic).with_weight(weight)
     }
 
-    fn width(&mut self, s: &str, size: f32, (italic, bold, ui): (bool, bool, bool)) -> f32 {
-        let font = self.font(size, (italic, bold, ui));
+    fn width(&mut self, s: &str, size: f32, face: Face) -> f32 {
+        let font = self.font(size, face);
         self.text.shape_line(s, &font).width / 4.0
     }
 
@@ -310,7 +335,7 @@ impl Typesetter<'_> {
         (italic, bold): (bool, bool),
         color: Rgba,
     ) -> Box_ {
-        let w = self.width(s, size, (italic, bold, false));
+        let w = self.width(s, size, Face { italic, bold });
         let deep = s.chars().any(|c| {
             "gjpqyβγζημξρφχψ(){}[]|∫∑∏,;ℊ".contains(c)
                 || ('\u{1d400}'..='\u{1d7ff}').contains(&c) && "gjpqy".contains(plain(c))
@@ -394,7 +419,7 @@ impl Typesetter<'_> {
                 if let Some(Item::Glyph { ui, .. }) = b.items.first_mut() {
                     *ui = true;
                 }
-                b.w = self.width(name, size, (false, false, true));
+                b.w = self.width(name, size, Face::default());
                 b
             }
             Node::Colored { color, body } => {
@@ -416,7 +441,7 @@ impl Typesetter<'_> {
             Node::Sqrt { index, body } => self.sqrt(index.as_deref(), body, (style, base)),
             Node::Delimited { left, body, right } => {
                 let inner = self.list(body, style, base);
-                self.fenced(inner, (left, right), size)
+                self.fenced(inner, layout::Fences { left, right }, size)
             }
             Node::Matrix { env, rows, align } => self.matrix(*env, (rows, align), (style, base)),
             Node::Accent { accent, body } => self.accent(*accent, body, (style, base)),

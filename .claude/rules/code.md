@@ -94,6 +94,9 @@ Part of the project's rules: [index](project-conventions.md). Related: [modules]
     of the architecture.
 - **Settings** only through `Setting<T>` and the settings service; **caches** from
   `kernel::cache`; **ids** that never repeat are UUID v4.
+- **A port fails with a `kernel::Failure`** (`kind` + `detail`, plan 123g), never a
+  `String`: the module says the kind in the user's words (its locales), the detail stays for
+  the log; `check-deps` counts `Result<_, String>` in `domain/` (a list that only shrinks).
 - **Untrusted input is handled as hostile**: no unchecked arithmetic on server/user values
   (`saturating_*`, `checked_*`), no byte-index slicing that could split a char, no newline
   injection when writing a file from imported data, limits on walks (depth, count, no
@@ -122,6 +125,11 @@ Part of the project's rules: [index](project-conventions.md). Related: [modules]
   named struct, or a few small tuples of what belongs together (`(text, scene)`,
   `(tool, title)`). `check-deps` refuses any function past it (`xtask/src/signatures.rs`):
   the list of those from before (`xtask/data/long-signatures.txt`) is empty since plan 106.
+  **A tuple holds things of different kinds that go together** (`(text, scene)`, `(x, mid)`
+  a coordinate); two flags or two texts (`(bool, bool)`, `(&str, &str)`) are a named struct,
+  since a caller writes `(true, false)` and must remember the order (plan 123e: `check-deps`
+  counts them, `xtask/data/ratchets/same-type-tuples.txt`, a list that only shrinks).
+  **A function's body is at most 80 lines** (plan 123a: `long-functions.txt`, the same).
   A signature fixed from outside (a system's callback, a C function declared, another crate's
   trait method) says so right above it: `// a foreign signature: <why>` (above an
   `extern … {` block, for all of it). A tuple whose type clippy finds too complex gets a

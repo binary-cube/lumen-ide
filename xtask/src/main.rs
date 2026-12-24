@@ -32,6 +32,7 @@ mod lsp_update;
 #[path = "../../crates/platform/files/downloads/infra/src/paths.rs"]
 mod paths;
 mod php_stubs;
+mod ratchets;
 mod release;
 mod signatures;
 mod sql_data;
@@ -72,6 +73,35 @@ fn main() -> ExitCode {
                 for rule in threads::RULES {
                     let path = workspace_root().join(rule.listed);
                     if let Err(e) = std::fs::write(&path, threads::list_now(rule, &sources)) {
+                        eprintln!("work-census: can't write {}: {e}", path.display());
+                        return ExitCode::FAILURE;
+                    }
+                }
+            }
+            // `--write-ratchets`: plan 123a's lists started from the code as it is.
+            if std::env::args().any(|a| a == "--write-ratchets") {
+                let folder = workspace_root().join(ratchets::FOLDER);
+                if let Err(e) = std::fs::create_dir_all(&folder) {
+                    eprintln!("work-census: can't make {}: {e}", folder.display());
+                    return ExitCode::FAILURE;
+                }
+                for rule in ratchets::RULES {
+                    let path = folder.join(format!("{}.txt", rule.name));
+                    if let Err(e) = std::fs::write(&path, ratchets::list_now(rule, &sources)) {
+                        eprintln!("work-census: can't write {}: {e}", path.display());
+                        return ExitCode::FAILURE;
+                    }
+                }
+            }
+            // `--lower-ratchets`: the lists brought down to the code (never up).
+            if std::env::args().any(|a| a == "--lower-ratchets") {
+                let folder = workspace_root().join(ratchets::FOLDER);
+                for rule in ratchets::RULES {
+                    let path = folder.join(format!("{}.txt", rule.name));
+                    let listed =
+                        ratchets::read_listed(&std::fs::read_to_string(&path).unwrap_or_default());
+                    let text = ratchets::lowered(rule, &sources, &listed);
+                    if let Err(e) = std::fs::write(&path, text) {
                         eprintln!("work-census: can't write {}: {e}", path.display());
                         return ExitCode::FAILURE;
                     }
@@ -457,6 +487,8 @@ fn check_deps() -> Result<usize, String> {
         std::fs::read_to_string(Path::new(root).join(signatures::LISTED)).unwrap_or_default();
     violations
         .extend(signatures::violations(&crate_sources, &signatures::read_listed(&signatures)));
+    // Plan 123a: what the rules say shouldn't be done, counted per file, only shrinking.
+    violations.extend(ratchets::all_violations(Path::new(root), &crate_sources));
     let catalogs = locales::catalogs(Path::new(root));
     violations.extend(locales::violations(&catalogs));
     let keys = locales::all_keys(&catalogs);

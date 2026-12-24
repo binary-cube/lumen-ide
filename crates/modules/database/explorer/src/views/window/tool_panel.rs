@@ -6,14 +6,13 @@ impl ToolPanel for DatabaseWindow {
     fn update(&mut self, _ctx: &PanelContext<'_>) {}
 
     fn set_data(&mut self, data: &dyn std::any::Any) {
-        if let Some(view) = data.downcast_ref::<ProjectView>() {
-            self.set_project(view.project);
-        } else if let Some(reveal) = data.downcast_ref::<Reveal>() {
-            self.take_changes();
-            self.reveal(reveal);
-        } else if let Some(crate::WindowCommand(id)) = data.downcast_ref() {
-            self.run(id);
-        }
+        ui_components::Given::of(data)
+            .on(|view: &ProjectView| self.set_project(view.project))
+            .on(|reveal: &Reveal| {
+                self.take_changes();
+                self.reveal(reveal);
+            })
+            .on(|crate::WindowCommand(id): &crate::WindowCommand| self.run(id));
     }
 
     fn paint(&mut self, ctx: ViewerPaint<'_>) {

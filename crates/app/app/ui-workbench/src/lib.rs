@@ -111,8 +111,9 @@ pub use ui_components::tools::panel::{
 pub use ui_components::{Dock, FilesTaken, ToolContent, ToolWindow, ToolWindowProvider};
 pub use ui_components::{LEVEL_PICKER_EXTENSION, LevelChoices, LevelPick};
 pub use viewer::{
-    AppRequest, FileView, InTab, KeyPress, Lockable, ModalButton, ModalStatus, ModalView, Placed,
-    Pointing, PressMods, PressedKey, Restored, RowLook, Selecting, TextEditing, Upkeep, ViewMemory,
-    ViewMenuEntry, Viewer, ViewerAction, ViewerCursor, ViewerKey, ViewerKind, ViewerPaint,
-    ViewerPriority, ViewerProvider, WebEngine, WebEvent, WebPage, WebSource, WebView, Zoomable,
+    AppRequest, FileView, InTab, KeyPress, Lockable, ModalButton, ModalStatus, ModalView, OpenView,
+    Placed, Pointing, PressMods, PressedKey, Restored, RowLook, Selecting, TextEditing, Upkeep,
+    ViewMemory, ViewMenuEntry, Viewer, ViewerAction, ViewerCursor, ViewerKey, ViewerKind,
+    ViewerPaint, ViewerPriority, ViewerProvider, WebEngine, WebEvent, WebPage, WebSource, WebView,
+    Zoomable,
 };

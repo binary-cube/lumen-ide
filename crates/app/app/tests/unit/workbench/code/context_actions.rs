@@ -29,7 +29,7 @@ fn opened(name: &str) -> (Workbench, TextSystem, PathBuf) {
         || wb.data.symbols.read().unwrap().type_by_fqn("App\\Lib\\Cart").is_some(),
     );
     wb.open_file(&dir.join("Shop.php")).unwrap();
-    wb.focus = Focus::Editor;
+    wb.focus.owner = Focus::Editor;
     (wb, TextSystem::new(), dir)
 }
 
@@ -54,7 +54,7 @@ fn a_class_written_without_its_import_is_imported() {
     assert_eq!(fixes[0].title, i18n::tr!("actions.import_class", name = "App\\Lib\\Cart"));
     // Listed with the refactorings there (Rename…), the fix first; chosen, it's done.
     assert!(wb.show_context_actions(&mut text));
-    let ChoicePurpose::Actions(rows) = &wb.choice_purpose else { panic!("the actions' list") };
+    let ChoicePurpose::Actions(rows) = &wb.menus.purpose else { panic!("the actions' list") };
     assert!(matches!(rows[0], code::context_actions::ContextAction::Edits(_)));
     assert!(
         rows.iter().any(|r| matches!(r, code::context_actions::ContextAction::Command(_))),
@@ -231,3 +231,23 @@ fn another_files_change_checks_the_open_file_again() {
 /// The tests needing a module of their own (plan 109).
 #[path = "../../../integration/workbench/code/context_actions.rs"]
 mod integration;
+
+/// With a window to wake, a link's candidate files are asked on a worker: no link while the
+/// disk hasn't answered (none guessed), the link once it has.
+#[test]
+fn a_link_s_files_are_asked_off_the_ui_thread() {
+    let (mut wb, _text, dir) = opened("links-async");
+    let source = "<?php\nrequire 'lib/Cart.php';\n";
+    let len = wb.tabs[wb.active].doc.buffer().len();
+    assert!(workbench_model::EditorHost::edit_active(&mut wb, 0..len, source));
+    wb.from_app.waker = Some(Waker(Arc::new(|| {})));
+    let at = source.find("Cart.php").unwrap();
+    assert!(wb.document_link_at(at).is_none(), "not known yet: nothing guessed");
+    kernel::eventually::Wait::up_to(std::time::Duration::from_secs(10))
+        .saying(|| "the disk's answer about the link's files".into())
+        .surely(|| wb.poll_link_files());
+    let link = wb.document_link_at(at).expect("known now");
+    let file =
+        code_intelligence::links::LinkTarget::File { path: dir.join("lib/Cart.php"), line: None };
+    assert_eq!(link.target, file);
+}

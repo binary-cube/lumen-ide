@@ -89,12 +89,12 @@ impl Workbench {
     pub(in crate::workbench) fn show_notification(&mut self, notification: Notification) {
         tracing::debug!(kind = ?notification.kind, title = %notification.title, "notification");
         self.data.notifications.show(notification, kernel::time::now());
-        self.toast_clock.get_or_insert_with(Instant::now);
+        self.toasts.clock.get_or_insert_with(Instant::now);
     }
 
     pub(in crate::workbench) fn update_notification(&mut self, notification: Notification) {
         self.data.notifications.update(notification, kernel::time::now());
-        self.toast_clock.get_or_insert_with(Instant::now);
+        self.toasts.clock.get_or_insert_with(Instant::now);
     }
 
     pub(in crate::workbench) fn dismiss_notification(&mut self, id: NotificationId) -> bool {
@@ -145,13 +145,13 @@ impl Workbench {
     /// [`MAX_STEP`]; standing still under the mouse).
     fn tick_toasts(&mut self) {
         if self.data.notifications.is_empty() {
-            self.toast_clock = None;
+            self.toasts.clock = None;
             return;
         }
         let now = kernel::time::now();
-        let last = self.toast_clock.replace(now).unwrap_or(now);
+        let last = self.toasts.clock.replace(now).unwrap_or(now);
         let step = now.saturating_duration_since(last).min(MAX_STEP);
-        self.data.notifications.advance(step, self.toasts.hovered());
+        self.data.notifications.advance(step, self.toasts.stack.hovered());
     }
 
     /// Where the stack goes: under the tab bar or above the bottom bar, across the editor.
@@ -162,9 +162,9 @@ impl Workbench {
         let bottom = self.size.height as f32 - StatusBar::height(s) - gap;
         let area =
             Rect::new((self.card.min_x(), top), (self.card.size.width, (bottom - top).max(0.0)));
-        let position = self.toast_position.unwrap_or_else(crate::toasts::position);
+        let position = self.toasts.position.unwrap_or_else(crate::toasts::position);
         // On the layer over the system's pages there's nothing under the cards to blur.
-        let backdrop = !self.overlays_floating;
+        let backdrop = !self.window_state.overlays_floating;
         ui_workbench::toast::StackPlace { area, position, scale: s, backdrop }
     }
 
@@ -174,7 +174,7 @@ impl Workbench {
         if let Some(v) = self.tabs.get_mut(self.active).and_then(|t| t.viewer.as_mut()) {
             told.extend(v.viewer.take_notifications());
         }
-        if let Some(modal) = &mut self.modal_view {
+        if let Some(modal) = &mut self.over_editor.modal {
             told.extend(modal.viewer.take_notifications());
         }
         // The panels' (their views': the Services window's tabs).
@@ -209,9 +209,9 @@ impl Workbench {
             text,
             scene: &mut *scene,
             palette: &self.palette,
-            icons: &self.icons,
+            icons: &self.look.icons,
         };
-        self.toasts.paint(painter, &self.data.notifications, place);
+        self.toasts.stack.paint(painter, &self.data.notifications, place);
         // Its own frames, asked while it's drawn: now while a card comes or goes, then when a
         // ring or a spinner next steps.
         if self.data.notifications.transitioning() {
@@ -228,7 +228,7 @@ impl Workbench {
         if !self.data.notifications.ticking() {
             return None;
         }
-        let paused = self.toasts.hovered();
+        let paused = self.toasts.stack.hovered();
         let step = self
             .data
             .notifications
@@ -332,7 +332,7 @@ impl Workbench {
         &mut self,
         position: workbench_model::ToastPosition,
     ) {
-        self.toast_position = Some(position);
+        self.toasts.position = Some(position);
     }
 
     /// Whether `p` is on a notification's card.
@@ -342,7 +342,7 @@ impl Workbench {
 
     /// Esc with the mouse over the stack: they close. `true` if there were some.
     pub(in crate::workbench) fn escape_toasts(&mut self) -> bool {
-        self.toasts.hovered() && self.dismiss_notifications()
+        self.toasts.stack.hovered() && self.dismiss_notifications()
     }
 }
 
@@ -379,18 +379,18 @@ impl OverlaySlot for ToastsSlot {
     }
 
     fn holds(&self, wb: &Workbench, p: Point) -> bool {
-        wb.toasts.contains(p)
+        wb.toasts.stack.contains(p)
     }
 
     fn area(&self, wb: &Workbench) -> Option<kernel::Rect> {
-        wb.toasts.bounds()
+        wb.toasts.stack.bounds()
     }
 
     /// × closes its card, an action runs its command (and closes it); elsewhere on a card
     /// nothing happens.
     fn click(&self, wb: &mut Workbench, _: &mut TextSystem, (p, _): (Point, u32)) -> MouseResult {
         use ui_workbench::toast::ToastHit;
-        match wb.toasts.hit(p) {
+        match wb.toasts.stack.hit(p) {
             Some(ToastHit::Close(id)) => {
                 wb.dismiss_notification(id);
                 MouseResult::Redraw
@@ -404,8 +404,9 @@ impl OverlaySlot for ToastsSlot {
     }
 
     fn hover(&self, wb: &mut Workbench, p: Point) -> (bool, CursorIcon) {
-        let changed = wb.toasts.hover(p);
-        let icon = if wb.toasts.over_button() { CursorIcon::Pointer } else { CursorIcon::Default };
+        let changed = wb.toasts.stack.hover(p);
+        let icon =
+            if wb.toasts.stack.over_button() { CursorIcon::Pointer } else { CursorIcon::Default };
         (changed, icon)
     }
 

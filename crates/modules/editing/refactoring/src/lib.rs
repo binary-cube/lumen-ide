@@ -61,58 +61,51 @@ impl Module for RefactoringModule {
         ctx.contribute::<Arc<dyn ViewerProvider>>(Arc::new(MoveProvider));
         // Renaming a class's file renames the class; moving files moves their namespaces.
         ctx.contribute::<Arc<dyn FileRefactoring>>(Arc::new(Files));
-        ctx.contribute(CommandContribution {
-            spec: CommandSpec {
-                id: FIND_USAGES,
-                label: "Find Usages",
-                menu: Some(MenuAt::new(sections::FIND_PROJECT, 20)),
-                shortcuts: &["Alt+F7"],
-            },
-            icon: Some("search"),
-            handler: workbench_model::Requiring::new(
-                &[command_model::Requires::TextFile, command_model::Requires::FileOnDisk],
+        // Each on a file of text on disk.
+        let on_file: [FileCommand; 4] = [
+            (
+                FIND_USAGES,
+                "Find Usages",
+                "search",
+                MenuAt::new(sections::FIND_PROJECT, 20),
+                &["Alt+F7"],
                 Arc::new(FindUsages),
             ),
-        });
-        ctx.contribute(CommandContribution {
-            spec: CommandSpec {
-                id: RENAME,
-                label: "Rename…",
-                menu: Some(MenuAt::new(sections::REFACTOR_CHANGE, 10)),
-                shortcuts: &["Shift+F6"],
-            },
-            icon: Some("file-pen"),
-            handler: workbench_model::Requiring::new(
-                &[command_model::Requires::TextFile, command_model::Requires::FileOnDisk],
+            (
+                RENAME,
+                "Rename…",
+                "file-pen",
+                MenuAt::new(sections::REFACTOR_CHANGE, 10),
+                &["Shift+F6"],
                 Arc::new(Rename),
             ),
-        });
-        ctx.contribute(CommandContribution {
-            spec: CommandSpec {
-                id: CHANGE_SIGNATURE,
-                label: "Change Signature…",
-                menu: Some(MenuAt::new(sections::REFACTOR_CHANGE, 20)),
-                shortcuts: &["CmdOrCtrl+F6"],
-            },
-            icon: Some("braces"),
-            handler: workbench_model::Requiring::new(
-                &[command_model::Requires::TextFile, command_model::Requires::FileOnDisk],
+            (
+                CHANGE_SIGNATURE,
+                "Change Signature…",
+                "braces",
+                MenuAt::new(sections::REFACTOR_CHANGE, 20),
+                &["CmdOrCtrl+F6"],
                 Arc::new(ChangeSignature),
             ),
-        });
-        ctx.contribute(CommandContribution {
-            spec: CommandSpec {
-                id: MOVE,
-                label: "Move…",
-                menu: Some(MenuAt::new(sections::REFACTOR_CHANGE, 30)),
-                shortcuts: &["F6"],
-            },
-            icon: Some("folder-input"),
-            handler: workbench_model::Requiring::new(
-                &[command_model::Requires::TextFile, command_model::Requires::FileOnDisk],
+            (
+                MOVE,
+                "Move…",
+                "folder-input",
+                MenuAt::new(sections::REFACTOR_CHANGE, 30),
+                &["F6"],
                 Arc::new(Move),
             ),
-        });
+        ];
+        for (id, label, icon, menu, shortcuts, handler) in on_file {
+            ctx.contribute(CommandContribution {
+                spec: CommandSpec { id, label, menu: Some(menu), shortcuts },
+                icon: Some(icon),
+                handler: workbench_model::Requiring::new(
+                    &[command_model::Requires::TextFile, command_model::Requires::FileOnDisk],
+                    handler,
+                ),
+            });
+        }
         ctx.contribute(CommandContribution {
             spec: CommandSpec {
                 id: UNDO,
@@ -123,35 +116,50 @@ impl Module for RefactoringModule {
             icon: Some("rotate-ccw"),
             handler: Arc::new(Undo),
         });
-        // In the right-click menus.
-        // In the editor's, where the file's language offers each (as its intelligence says).
-        const EDITOR: &[MenuPlace] = &[MenuPlace::Editor];
-        let offers = |feature| MenuWhen::Provides(feature);
-        for item in [
-            ContextMenuItem::new((RENAME, EDITOR), (MenuSection::Refactor, 10))
-                .when(offers(LanguageFeature::Rename)),
-            ContextMenuItem::new((CHANGE_SIGNATURE, EDITOR), (MenuSection::Refactor, 20))
-                .when(offers(LanguageFeature::ChangeSignature)),
-            ContextMenuItem::new((MOVE, EDITOR), (MenuSection::Refactor, 30))
-                .when(offers(LanguageFeature::Move)),
-            ContextMenuItem::new((FIND_USAGES, EDITOR), (MenuSection::Navigate, 20))
-                .when(offers(LanguageFeature::Navigation)),
-            // In the tree's, with its clipboard: where an entry goes (a file or a folder,
-            // never the project's own folder: plan 108).
-            ContextMenuItem::new(
-                (MOVE, &[MenuPlace::TreeFile, MenuPlace::TreeFolder]),
-                (MenuSection::Clipboard, 40),
-            )
-            .needs(workbench_model::Needs::kinds(&[
-                workbench_model::kinds::FILE,
-                workbench_model::kinds::FOLDER,
-            ])),
-        ] {
-            ctx.contribute(item);
-        }
+        contribute_menus(ctx);
         Ok(())
     }
 }
+
+/// Its rows in the right-click menus: in the editor's, where the file's language offers each
+/// (as its intelligence says); in the tree's, with its clipboard, where an entry goes.
+fn contribute_menus(ctx: &mut ModuleContext<'_>) {
+    // In the editor's, where the file's language offers each (as its intelligence says).
+    const EDITOR: &[MenuPlace] = &[MenuPlace::Editor];
+    let offers = |feature| MenuWhen::Provides(feature);
+    for item in [
+        ContextMenuItem::new((RENAME, EDITOR), (MenuSection::Refactor, 10))
+            .when(offers(LanguageFeature::Rename)),
+        ContextMenuItem::new((CHANGE_SIGNATURE, EDITOR), (MenuSection::Refactor, 20))
+            .when(offers(LanguageFeature::ChangeSignature)),
+        ContextMenuItem::new((MOVE, EDITOR), (MenuSection::Refactor, 30))
+            .when(offers(LanguageFeature::Move)),
+        ContextMenuItem::new((FIND_USAGES, EDITOR), (MenuSection::Navigate, 20))
+            .when(offers(LanguageFeature::Navigation)),
+        // In the tree's, with its clipboard: where an entry goes (a file or a folder,
+        // never the project's own folder: plan 108).
+        ContextMenuItem::new(
+            (MOVE, &[MenuPlace::TreeFile, MenuPlace::TreeFolder]),
+            (MenuSection::Clipboard, 40),
+        )
+        .needs(workbench_model::Needs::kinds(&[
+            workbench_model::kinds::FILE,
+            workbench_model::kinds::FOLDER,
+        ])),
+    ] {
+        ctx.contribute(item);
+    }
+}
+
+/// A command on a file: its id, label, icon, place in the menus, shortcuts, what it runs.
+type FileCommand = (
+    CommandId,
+    &'static str,
+    &'static str,
+    MenuAt,
+    &'static [&'static str],
+    Arc<dyn CommandHandler>,
+);
 
 /// The rename preview, in a tab.
 #[derive(Debug)]

@@ -61,9 +61,9 @@ fn a_running_program_is_stopped_from_the_task_manager() {
     use workbench_model::ResourceReporter as _;
     let spec = process::Run::shell("sleep 30")
         .timeout(Duration::from_secs(60))
-        .listed_in(Arc::clone(&runner::RUNNING));
+        .listed_in(Arc::clone(runner::LOCAL.running()));
     // Its own program (others' tests run theirs alongside).
-    let before = runner::RUNNING.pids();
+    let before = runner::LOCAL.running().pids();
     let run = std::thread::spawn(move || process::run(&spec));
     let (part, pid) = kernel::eventually::Wait::up_to(Duration::from_secs(10))
         .every(Duration::from_millis(10))
@@ -92,7 +92,7 @@ fn a_running_program_is_stopped_from_the_task_manager() {
 #[test]
 fn nothing_running_shows_no_row() {
     use workbench_model::ResourceReporter as _;
-    if runner::RUNNING.pids().is_empty() {
+    if runner::LOCAL.running().pids().is_empty() {
         assert!(Programs.report().is_empty());
     }
 }

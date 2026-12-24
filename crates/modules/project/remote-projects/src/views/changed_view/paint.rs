@@ -3,6 +3,8 @@
 use super::*;
 use ui_components::ds::Pen;
 use ui_components::ds::ScenePen;
+use ui_components::ds::space;
+use ui_components::ds::type_scale;
 
 impl ChangedFiles {
     /// The search and the span's choices above the list (on one line when there's room,
@@ -26,21 +28,22 @@ impl ChangedFiles {
             labels.iter().map(|l| ds::choice_width(text, ds, l) + px(6.0)).sum::<f32>()
                 + px(6.0)
                 + ds::choice_width(text, ds, &pick);
-        let room = b.size.width - px(16.0) * 2.0;
-        let one_line = px(FIELD_MIN) + px(12.0) + chips_w <= room;
+        let room = b.size.width - px(space::LG) * 2.0;
+        let one_line = px(FIELD_MIN) + px(space::MD) + chips_w <= room;
         let field_w = if one_line {
-            px(FIELD_MAX).min(room - chips_w - px(12.0))
+            px(FIELD_MAX).min(room - chips_w - px(space::MD))
         } else {
             px(FIELD_MAX * 1.5).min(room)
         };
         let first_mid = b.min_y() + line_h / 2.0;
         let h = px(28.0);
-        self.field = Rect::new((b.min_x() + px(16.0), (first_mid - h / 2.0).round()), (field_w, h));
+        self.field =
+            Rect::new((b.min_x() + px(space::LG), (first_mid - h / 2.0).round()), (field_w, h));
         self.paint_search(&mut Pen { layer, text, icons, ds }, focused);
         let (mut x, mid) = if one_line {
-            (self.field.max_x() + px(12.0), first_mid)
+            (self.field.max_x() + px(space::MD), first_mid)
         } else {
-            (b.min_x() + px(16.0), first_mid + line_h)
+            (b.min_x() + px(space::LG), first_mid + line_h)
         };
         self.chips.clear();
         for (i, (span, label)) in Span::QUICK.iter().zip(&labels).enumerate() {
@@ -75,10 +78,10 @@ impl ChangedFiles {
             } else {
                 tr!("remote.changed_found", found = self.shown.len(), count = self.in_span)
             };
-            let small = ds.ui_font(-1.0);
+            let small = ds.ui_font(type_scale::SECONDARY);
             let shaped = text.shape_line(&count, &small);
-            let right = b.max_x() - px(16.0);
-            if right - shaped.width > r.max_x() + px(12.0) {
+            let right = b.max_x() - px(space::LG);
+            if right - shaped.width > r.max_x() + px(space::MD) {
                 let base = ds::optical_baseline(mid - line_h / 2.0, line_h, &small);
                 draw_text(layer, (&shaped, (right - shaped.width, base), p.text_muted));
             }
@@ -89,10 +92,9 @@ impl ChangedFiles {
     /// The search field in `self.field`: the app's (pill, magnifier, what's typed, its ×;
     /// the caret while it has the keys and the view the keyboard: one caret in the window).
     pub(super) fn paint_search(&mut self, pen: &mut Pen<'_, '_>, focused: bool) {
-        let Pen { layer, text, icons, ds } = pen.lend();
         let typing = self.typing() && focused;
         let placeholder = t("remote.changed_search");
-        self.query.paint(&mut Pen { layer, text, icons, ds }, (self.field, typing), &placeholder);
+        self.query.paint(pen, (self.field, typing), &placeholder);
     }
 
     /// The list: the fine line down its left side, each day's ring and name (its date
@@ -101,7 +103,6 @@ impl ChangedFiles {
     pub(super) fn paint_rows(&mut self, ctx: &mut ViewerPaint<'_>, ds: &Ctx<'_>) {
         let p = ds.palette;
         let px = |v: f32| ds.px(v);
-        let font = ds.ui_font(-0.5);
         let mono = ds.code_font(-1.0);
         self.scale = ds.scale;
         let end = self.tops.last().copied().unwrap_or(0.0) + timeline::PAD_BOTTOM;
@@ -148,49 +149,12 @@ impl ChangedFiles {
                 }
                 Item::File(i) => i,
             };
-            let row_h = bottom - top;
-            let row = &self.rows[i];
-            let r = Rect::new(
-                (lane + px(12.0), top),
-                (self.list.max_x() - px(6.0) - lane - px(12.0), row_h),
+            let pen = &mut Pen { layer: rows, text: ctx.text, icons: ctx.icons, ds };
+            self.paint_changed_file(
+                pen,
+                (i, (top, bottom), mid),
+                (lane, time_w, (&to_upload, &on_server)),
             );
-            ds::RowHighlight::new(false, self.hovered_row == Some(i))
-                .hover(ds::HoverFill::Faint(ROW_HOVER))
-                .paint(rows, ds, r);
-            timeline::dot(rows, (Point::new(lane, mid), px(2.0)), (None, p.text.with_alpha(0.28)));
-            let mut x = lane + px(20.0);
-            let time = self.stamps.get(i).map_or("", |s| s.time.as_str());
-            let shaped = ctx.text.shape_line(time, &mono);
-            let base = ds::optical_baseline(top, row_h, &mono);
-            draw_text(rows, (&shaped, (x + time_w - shaped.width, base), p.text_muted));
-            x += time_w + px(14.0);
-            let name = row.path.rsplit('/').next().unwrap_or(&row.path);
-            let icon = self.queries.as_ref().map_or("file", |q| q.file_icon(name).0);
-            if let Some(id) = ctx.icons.id(icon) {
-                let s = px(14.0);
-                let at = Rect::new((x, top + (row_h - s) / 2.0), (s, s));
-                ui_kit::draw_icon((rows, ctx.icons), (id, at, p.text_muted));
-            }
-            x += px(22.0);
-            let (label, tone) = if row.sent {
-                (on_server.as_str(), Tone::Neutral)
-            } else {
-                (to_upload.as_str(), Tone::Warning)
-            };
-            let badge_font = ds.ui_font(-1.5);
-            let badge_w = ctx.text.shape_line(label, &badge_font).width + px(14.0);
-            let right = self.list.max_x() - px(18.0);
-            let room = (right - badge_w - px(12.0) - x).max(px(60.0));
-            // The folder faint, the name plain (as the path is shown, shortened or not).
-            let shown = ds::ellipsize_path(ctx.text, (&row.path, &font), room);
-            let cut = shown.rfind('/').map_or(0, |i| i + 1);
-            let base = ds::optical_baseline(top, row_h, &font);
-            let folder = ctx.text.shape_line(&shown[..cut], &font);
-            draw_text(rows, (&folder, (x, base), p.text_muted));
-            let file = ctx.text.shape_line(&shown[cut..], &font);
-            draw_text(rows, (&file, (x + folder.width, base), p.text));
-            let spec = ds::BadgeSpec { label, x: right, mid, align_right: true, tone };
-            ds::badge(&mut Pen { layer: rows, text: ctx.text, icons: ctx.icons, ds }, spec);
         }
         // On a layer of its own: over the rows' words, not only their quads.
         let pinned = ctx.scene.push_layer(Some(self.list));
@@ -202,6 +166,64 @@ impl ChangedFiles {
         self.bar.paint(ctx.scene, (p, ctx.scale), (self.list, content, scroll));
     }
 
+    /// File row `i` between `top` and `bottom` (its middle `mid`, by the line at `lane`): a
+    /// small dot on the line, its time (in a column `time_w` wide), its icon, its path (the
+    /// folder faint, the name plain), whether the server has it.
+    fn paint_changed_file(
+        &self,
+        pen: &mut Pen<'_, '_>,
+        (i, (top, bottom), mid): (usize, (f32, f32), f32),
+        (lane, time_w, (to_upload, on_server)): (f32, f32, (&str, &str)),
+    ) {
+        let ds = pen.ds;
+        let (p, px) = (ds.palette, |v: f32| ds.px(v));
+        let font = ds.ui_font(type_scale::FIELD);
+        let mono = ds.code_font(-1.0);
+        let row_h = bottom - top;
+        let row = &self.rows[i];
+        let r = Rect::new(
+            (lane + px(space::MD), top),
+            (self.list.max_x() - px(6.0) - lane - px(space::MD), row_h),
+        );
+        ds::RowHighlight::new(false, self.hovered_row == Some(i))
+            .hover(ds::HoverFill::Faint(ROW_HOVER))
+            .paint(&mut *pen.layer, ds, r);
+        timeline::dot(
+            &mut *pen.layer,
+            (Point::new(lane, mid), px(2.0)),
+            (None, p.text.with_alpha(0.28)),
+        );
+        let mut x = lane + px(20.0);
+        let time = self.stamps.get(i).map_or("", |s| s.time.as_str());
+        let shaped = pen.text.shape_line(time, &mono);
+        let base = ds::optical_baseline(top, row_h, &mono);
+        draw_text(pen.layer, (&shaped, (x + time_w - shaped.width, base), p.text_muted));
+        x += time_w + px(14.0);
+        let name = row.path.rsplit('/').next().unwrap_or(&row.path);
+        let icon = self.queries.as_ref().map_or("file", |q| q.file_icon(name).0);
+        if let Some(id) = pen.icons.id(icon) {
+            let s = px(14.0);
+            let at = Rect::new((x, top + (row_h - s) / 2.0), (s, s));
+            ui_kit::draw_icon((&mut *pen.layer, pen.icons), (id, at, p.text_muted));
+        }
+        x += px(22.0);
+        let (label, tone) =
+            if row.sent { (on_server, Tone::Neutral) } else { (to_upload, Tone::Warning) };
+        let badge_font = ds.ui_font(type_scale::LABEL);
+        let badge_w = pen.text.shape_line(label, &badge_font).width + px(14.0);
+        let right = self.list.max_x() - px(18.0);
+        let room = (right - badge_w - px(space::MD) - x).max(px(60.0));
+        // The folder faint, the name plain (as the path is shown, shortened or not).
+        let shown = ds::ellipsize_path(pen.text, (&row.path, &font), room);
+        let cut = shown.rfind('/').map_or(0, |i| i + 1);
+        let base = ds::optical_baseline(top, row_h, &font);
+        let folder = pen.text.shape_line(&shown[..cut], &font);
+        draw_text(pen.layer, (&folder, (x, base), p.text_muted));
+        let file = pen.text.shape_line(&shown[cut..], &font);
+        draw_text(pen.layer, (&file, (x + folder.width, base), p.text));
+        ds::Badge::new(label).tone(tone).paint_right(pen, right, mid);
+    }
+
     /// The day being scrolled through, pinned at the list's top once its own heading has
     /// gone above it (its files still passing under it); the next day's heading, coming up,
     /// pushes it out.
@@ -210,7 +232,7 @@ impl ChangedFiles {
         pen: &mut Pen<'_, '_>,
         (lane, line_w, today): (f32, f32, Date),
     ) {
-        let Pen { layer, text, ds, .. } = pen.lend();
+        let ds = pen.ds;
         let p = ds.palette;
         let px = |v: f32| ds.px(v);
         let scroll = self.scroll.round() / ds.scale;
@@ -219,15 +241,17 @@ impl ChangedFiles {
         let h = px(timeline::DAY_H);
         let top = (self.list.min_y() - px(pinned.pushed)).round();
         let band = Rect::new((self.list.min_x(), top), (self.list.size.width, h));
-        layer.quad(Quad::filled(band, p.editor_background));
+        pen.layer.quad(Quad::filled(band, p.editor_background));
         // The line passes behind it, as it does behind every heading.
         timeline::line(
-            layer,
+            pen.layer,
             (lane, (band.min_y(), band.max_y())),
             (line_w, p.text.with_alpha(0.16)),
         );
-        DayHeading { day, count, today, lane, top }.paint(layer, text, ds);
-        ds::divider_card((layer, ds), (band.min_x(), band.max_x()), band.max_y() - ds.line());
+        DayHeading { day, count, today, lane, top }.paint(pen.layer, pen.text, ds);
+        ds::Divider::across((band.min_x(), band.max_x()), band.max_y() - ds.line())
+            .card()
+            .paint((pen.layer, ds));
     }
 }
 
@@ -267,15 +291,17 @@ impl ChangedFiles {
         self.make_list(span_rows);
         let mut pen = ui_components::ds::Pen { layer, text: ctx.text, icons: ctx.icons, ds: &ds };
         let header_h = self.paint_header(&mut pen, (b, ctx.focused));
-        ds::divider_card((layer, &ds), (b.min_x(), b.max_x()), b.min_y() + header_h);
+        ds::Divider::across((b.min_x(), b.max_x()), b.min_y() + header_h)
+            .card()
+            .paint((layer, &ds));
         self.list =
             Rect::new((b.min_x(), b.min_y() + header_h), (b.size.width, b.size.height - header_h));
         if self.read_for != Some(self.span) {
             let label = t("remote.changed_reading");
-            let at = self.list.min_y() + px(24.0);
+            let at = self.list.min_y() + px(space::XL);
             ds::loader(
                 &mut Pen { layer, text: ctx.text, icons: ctx.icons, ds: &ds },
-                (self.list.min_x() + px(16.0), at),
+                (self.list.min_x() + px(space::LG), at),
                 &ds::Loader::with_text(&label),
             );
         } else if self.shown.is_empty() {

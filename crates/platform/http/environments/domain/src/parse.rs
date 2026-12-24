@@ -220,8 +220,33 @@ fn block(
         }
     };
     let (method, mut url, version) = request_line(lines[request_at].text);
-    let mut i = request_at + 1;
     // The URL going on (`?a=1`, `&b=2` on lines of their own, indented).
+    let i = url_lines(lines, request_at + 1, &mut url);
+    // The headers, up to a blank line.
+    let (headers, i) = headers_of(lines, i);
+    // The body, then what's done with the response.
+    let Tail { body, post_script, save_to } = tail_of(lines, i);
+    Some(Request {
+        name,
+        title,
+        method,
+        url,
+        version,
+        headers,
+        body,
+        options,
+        pre_script,
+        post_script,
+        save_to,
+        range,
+        line: lines[request_at].number,
+        line_range: lines[request_at].start..lines[request_at].start + lines[request_at].text.len(),
+    })
+}
+
+/// The URL going on from line `i` (`?a=1`, `&b=2` on lines of their own, indented), added to
+/// `url`. The line after it.
+fn url_lines(lines: &[Line<'_>], mut i: usize, url: &mut String) -> usize {
     while let Some(line) = lines.get(i) {
         let starts_blank = line.text.starts_with([' ', '\t']);
         let piece = line.text.trim();
@@ -232,7 +257,11 @@ fn block(
             break;
         }
     }
-    // The headers, up to a blank line.
+    i
+}
+
+/// The headers from line `i`, up to a blank line (comments left out). The line after them.
+fn headers_of(lines: &[Line<'_>], mut i: usize) -> (Vec<Header>, usize) {
     let mut headers = Vec::new();
     while let Some(line) = lines.get(i) {
         let trimmed = line.text.trim();
@@ -247,7 +276,20 @@ fn block(
         }
         i += 1;
     }
-    // The body, then what's done with the response.
+    (headers, i)
+}
+
+/// What follows a request's headers: its body (its text, the files it sends), the script
+/// run on the response, where the response is saved.
+struct Tail {
+    body: Vec<BodyPart>,
+    post_script: Option<Script>,
+    save_to: Option<SaveTo>,
+}
+
+/// The body from line `i` (the blank lines before the next request aren't its), then what's
+/// done with the response.
+fn tail_of(lines: &[Line<'_>], mut i: usize) -> Tail {
     let mut body: Vec<BodyPart> = Vec::new();
     let mut text = String::new();
     let mut post_script = None;
@@ -290,22 +332,7 @@ fn block(
     let kept = text.trim_end_matches(['\n', '\r', ' ', '\t']).len();
     text.truncate(kept);
     flush(&mut text, &mut body);
-    Some(Request {
-        name,
-        title,
-        method,
-        url,
-        version,
-        headers,
-        body,
-        options,
-        pre_script,
-        post_script,
-        save_to,
-        range,
-        line: lines[request_at].number,
-        line_range: lines[request_at].start..lines[request_at].start + lines[request_at].text.len(),
-    })
+    Tail { body, post_script, save_to }
 }
 
 #[cfg(test)]

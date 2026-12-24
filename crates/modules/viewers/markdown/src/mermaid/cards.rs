@@ -127,35 +127,8 @@ pub fn boxes((b, kind): (&BoxGraph, Kind), look: &Look, measure: &mut dyn Measur
         .zip(&cards)
         .map(|(n, c)| {
             let junction = kind == Kind::Architecture && n.kind == "junction";
-            let size = if junction {
-                (12.0, 12.0)
-            } else {
-                let (tw, th) = text_size(measure, &c.title, (size, true));
-                let mut w = tw;
-                let mut h = th;
-                if let Some(k) = &c.kind {
-                    let (kw, kh) = text_size(measure, k, (small, false));
-                    w = w.max(kw);
-                    h += kh + 2.0;
-                }
-                for l in &c.lines {
-                    let (lw, lh) = text_size(measure, l, (small, false));
-                    w = w.max(lw);
-                    h += lh + 2.0;
-                }
-                if !c.lines.is_empty() && kind == Kind::Requirement {
-                    h += 8.0;
-                }
-                if kind == Kind::Architecture {
-                    (w.max(ICON) + 24.0, h + ICON + 18.0)
-                } else if n.kind.starts_with("Person") {
-                    (w + 32.0, h + 44.0)
-                } else if n.kind.trim_end_matches("_Ext").ends_with("Db") {
-                    (w + 32.0, h + 40.0)
-                } else {
-                    (w + 32.0, h + 24.0)
-                }
-            };
+            let size =
+                if junction { (12.0, 12.0) } else { card_size((n, c, kind), (size, measure)) };
             graph::Node {
                 size,
                 outline: if junction { Outline::Ellipse } else { Outline::Rect },
@@ -163,8 +136,60 @@ pub fn boxes((b, kind): (&BoxGraph, Kind), look: &Look, measure: &mut dyn Measur
             }
         })
         .collect();
-    let edges = b
-        .edges
+    let edges = box_edges(b, look);
+    let groups = box_groups(b, kind);
+    let g = Graph { direction: b.direction, nodes, edges, groups };
+    let mut scene = Scene::default();
+    graph::draw((&g, look), (measure, &mut scene), |scene, i, r| {
+        let n = &b.nodes[i];
+        let c = &cards[i];
+        match kind {
+            Kind::Requirement => requirement(scene, (c, r), look),
+            Kind::C4 => c4(scene, (n, c), (r, look)),
+            Kind::Architecture => service(scene, (n, c), (r, look)),
+        }
+    });
+    scene
+}
+
+/// A card's size: its title, its kind, its lines, and the room its outline takes around them
+/// (a service's icon, a person's figure, a database's ends, a requirement's line).
+fn card_size(
+    (n, c, kind): (&diagram_text::mermaid::boxes::BoxNode, &Card, Kind),
+    (size, measure): (f32, &mut dyn Measure),
+) -> (f32, f32) {
+    let small = size * 0.8;
+    let (tw, th) = text_size(measure, &c.title, (size, true));
+    let mut w = tw;
+    let mut h = th;
+    if let Some(k) = &c.kind {
+        let (kw, kh) = text_size(measure, k, (small, false));
+        w = w.max(kw);
+        h += kh + 2.0;
+    }
+    for l in &c.lines {
+        let (lw, lh) = text_size(measure, l, (small, false));
+        w = w.max(lw);
+        h += lh + 2.0;
+    }
+    if !c.lines.is_empty() && kind == Kind::Requirement {
+        h += 8.0;
+    }
+    if kind == Kind::Architecture {
+        (w.max(ICON) + 24.0, h + ICON + 18.0)
+    } else if n.kind.starts_with("Person") {
+        (w + 32.0, h + 44.0)
+    } else if n.kind.trim_end_matches("_Ext").ends_with("Db") {
+        (w + 32.0, h + 40.0)
+    } else {
+        (w + 32.0, h + 24.0)
+    }
+}
+
+/// The relations as the graph's edges: their label and detail, dashed or solid, arrows at
+/// the ends they say.
+fn box_edges(b: &BoxGraph, look: &Look) -> Vec<graph::Edge> {
+    b.edges
         .iter()
         .map(|e| {
             let label = match (&e.label, &e.detail) {
@@ -186,9 +211,12 @@ pub fn boxes((b, kind): (&BoxGraph, Kind), look: &Look, measure: &mut dyn Measur
                 label_color: None,
             }
         })
-        .collect();
-    let groups = b
-        .groups
+        .collect()
+}
+
+/// The boundaries as the graph's groups (C4's dashed, their kind under their title).
+fn box_groups(b: &BoxGraph, kind: Kind) -> Vec<graph::Group> {
+    b.groups
         .iter()
         .map(|g| graph::Group {
             title: if kind == Kind::C4 && !g.kind.is_empty() {
@@ -200,19 +228,7 @@ pub fn boxes((b, kind): (&BoxGraph, Kind), look: &Look, measure: &mut dyn Measur
             direction: None,
             style: Style { dashed: kind == Kind::C4, ..Style::default() },
         })
-        .collect();
-    let g = Graph { direction: b.direction, nodes, edges, groups };
-    let mut scene = Scene::default();
-    graph::draw((&g, look), (measure, &mut scene), |scene, i, r| {
-        let n = &b.nodes[i];
-        let c = &cards[i];
-        match kind {
-            Kind::Requirement => requirement(scene, (c, r), look),
-            Kind::C4 => c4(scene, (n, c), (r, look)),
-            Kind::Architecture => service(scene, (n, c), (r, look)),
-        }
-    });
-    scene
+        .collect()
 }
 
 fn requirement(scene: &mut Scene, (c, r): (&Card, Rect), look: &Look) {
@@ -449,11 +465,24 @@ pub fn block(d: &BlockDiagram, look: &Look, measure: &mut dyn Measure) -> Scene 
             }
         }
     }
+    block_arrows(&mut scene, (d, &rects), (look, measure));
+    scene.width = w;
+    scene.height = h;
+    scene
+}
+
+/// The block diagram's arrows, from edge to edge, their labels on a patch of the background.
+fn block_arrows(
+    scene: &mut Scene,
+    (d, rects): (&BlockDiagram, &[Rect]),
+    (look, measure): (&Look, &mut dyn Measure),
+) {
+    let size = look.size;
     for (a, b, label) in &d.edges {
         let (ra, rb) = (rects[*a], rects[*b]);
         let (from, to) = (clip(ra, rb.center()), clip(rb, ra.center()));
         scene.polyline(&[from, to], Line::solid(look.line, 1.5));
-        scene::head(&mut scene, (from, to), (HeadKind::Arrow, 9.0, look.line, look.background));
+        scene::head(scene, (from, to), (HeadKind::Arrow, 9.0, look.line, look.background));
         if let Some(l) = label.as_ref().filter(|l| !l.is_empty()) {
             let mid = Point::new((from.x + to.x) / 2.0, (from.y + to.y) / 2.0);
             let (lw, lh) = text_size(measure, l, (size * 0.9, false));
@@ -467,12 +496,9 @@ pub fn block(d: &BlockDiagram, look: &Look, measure: &mut dyn Measure) -> Scene 
                 ),
                 (Some(look.background), None),
             );
-            label_texts(&mut scene, (l, mid), (size * 0.9, look.text, false));
+            label_texts(scene, (l, mid), (size * 0.9, look.text, false));
         }
     }
-    scene.width = w;
-    scene.height = h;
-    scene
 }
 
 /// A nested block shows its label over its grid when it has one of its own.
@@ -617,52 +643,53 @@ pub fn kanban(k: &Kanban, look: &Look, measure: &mut dyn Measure) -> Scene {
             (size, look.text, true),
         );
         for (n, label, info, card) in placed {
-            let node = &k.nodes[n];
-            scene.rect(
-                (card, 6.0),
-                (Some(look.fill), Some(Line::solid(look.stroke.with_alpha(0.6), 1.0))),
-            );
-            let priority = node
-                .meta
-                .iter()
-                .find(|(k, _)| k == "priority")
-                .map(|(_, v)| v.to_ascii_lowercase());
-            let stripe = match priority.as_deref() {
-                Some("very high") => Some(look.series[5]),
-                Some("high") => Some(look.series[3]),
-                Some("low") => Some(look.series[0]),
-                Some("very low") => Some(look.series[6]),
-                _ => None,
-            };
-            if let Some(color) = stripe {
-                scene.rect(
-                    (Rect::new((card.min_x(), card.min_y()), (4.0, card.size.height)), 2.0),
-                    (Some(color), None),
-                );
-            }
-            let mut ty = card.min_y() + 10.0;
-            for line in label.lines() {
-                scene.text(text(
-                    (Point::new(card.min_x() + 12.0, ty + size * 0.65), line),
-                    (size, look.text, false),
-                    Anchor::Start,
-                ));
-                ty += size * 1.3;
-            }
-            if !info.is_empty() {
-                let at = Point::new(card.min_x() + 12.0, card.max_y() - small * 1.1);
-                scene.text(text(
-                    (at, &info.join(" · ")),
-                    (small, look.muted, false),
-                    Anchor::Start,
-                ));
-            }
+            kanban_card(&mut scene, (&k.nodes[n], &label, &info), (card, look));
         }
         bottom = bottom.max(r.max_y());
     }
     scene.width = (k.roots.len() as f32 * (col_w + gap) - gap).max(col_w);
     scene.height = bottom;
     scene
+}
+
+/// A kanban card: its frame, its priority's stripe on its left, its text, its ticket and
+/// who it's assigned to under it.
+fn kanban_card(
+    scene: &mut Scene,
+    (node, label, info): (&diagram_text::mermaid::tree::TreeNode, &str, &[String]),
+    (card, look): (Rect, &Look),
+) {
+    let size = look.size;
+    let small = size * 0.8;
+    scene.rect((card, 6.0), (Some(look.fill), Some(Line::solid(look.stroke.with_alpha(0.6), 1.0))));
+    let priority =
+        node.meta.iter().find(|(k, _)| k == "priority").map(|(_, v)| v.to_ascii_lowercase());
+    let stripe = match priority.as_deref() {
+        Some("very high") => Some(look.series[5]),
+        Some("high") => Some(look.series[3]),
+        Some("low") => Some(look.series[0]),
+        Some("very low") => Some(look.series[6]),
+        _ => None,
+    };
+    if let Some(color) = stripe {
+        scene.rect(
+            (Rect::new((card.min_x(), card.min_y()), (4.0, card.size.height)), 2.0),
+            (Some(color), None),
+        );
+    }
+    let mut ty = card.min_y() + 10.0;
+    for line in label.lines() {
+        scene.text(text(
+            (Point::new(card.min_x() + 12.0, ty + size * 0.65), line),
+            (size, look.text, false),
+            Anchor::Start,
+        ));
+        ty += size * 1.3;
+    }
+    if !info.is_empty() {
+        let at = Point::new(card.min_x() + 12.0, card.max_y() - small * 1.1);
+        scene.text(text((at, &info.join(" · ")), (small, look.muted, false), Anchor::Start));
+    }
 }
 
 #[cfg(test)]

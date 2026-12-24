@@ -3,6 +3,7 @@
 //! finds ([`search`]), every occurrence found and replaced ([`exact`]), what's typed read as a
 //! pattern ([`patterns`]). Pure: the files are read through the port.
 
+pub mod disk;
 pub mod exact;
 pub mod patterns;
 pub mod search;

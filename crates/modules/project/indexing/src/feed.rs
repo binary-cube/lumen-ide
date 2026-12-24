@@ -96,9 +96,9 @@ fn hand_over(sink: &dyn Sink, work: Vec<Work>) {
         let Work::Path(path) = item else { continue };
         if sink.wants(&path) {
             paths.push(path);
-        } else if path.is_dir() {
+        } else if crate::OUTSIDE.is_dir(&path) {
             walk(sink, &path, &mut paths);
-        } else if path.extension().is_none() && !path.exists() {
+        } else if path.extension().is_none() && !crate::OUTSIDE.exists(&path) {
             paths.extend(sink.indexed_under(&path));
         }
     }
@@ -111,17 +111,13 @@ fn hand_over(sink: &dyn Sink, work: Vec<Work>) {
 
 /// The files under `dir` the index wants (the folders it skips left out).
 fn walk(sink: &dyn Sink, dir: &Path, out: &mut Vec<PathBuf>) {
-    let Ok(entries) = std::fs::read_dir(dir) else { return };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        let Ok(kind) = entry.file_type() else { continue };
-        if kind.is_dir() {
-            let name = entry.file_name();
-            if !workspace::search::skipped_dir(&name.to_string_lossy()) {
-                walk(sink, &path, out);
+    for entry in crate::OUTSIDE.entries(dir) {
+        if entry.dir {
+            if !workspace::search::skipped_dir(&kernel::paths::file_name(&entry.path)) {
+                walk(sink, &entry.path, out);
             }
-        } else if sink.wants(&path) {
-            out.push(path);
+        } else if sink.wants(&entry.path) {
+            out.push(entry.path);
         }
     }
 }

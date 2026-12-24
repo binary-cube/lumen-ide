@@ -264,25 +264,7 @@ impl Inner {
         };
         drop(writer);
         self.put_back(session);
-        let outcome = match (result, error) {
-            (_, Some(why)) => {
-                sink.discard();
-                ExportOutcome::Failed(why)
-            }
-            (Err(DbError::Cancelled), None) => {
-                sink.discard();
-                ExportOutcome::Cancelled
-            }
-            (Ok(outcome), None) if outcome.stopped && cancel.is_cancelled() => {
-                sink.discard();
-                ExportOutcome::Cancelled
-            }
-            (Err(e), None) => {
-                sink.discard();
-                ExportOutcome::Failed(message(&e))
-            }
-            (Ok(_), None) => sink.complete(&finish, written, text),
-        };
+        let outcome = export_ended((sink, cancel), (result, error), (&finish, written, text));
         self.done();
         end(outcome)
     }
@@ -491,5 +473,33 @@ impl Inner {
             Some(view) => self.requery(job.result, &view),
             None => self.done(),
         }
+    }
+}
+
+/// How an export ended: a failure or a stop throws the file away (nothing half written is
+/// kept); otherwise it's completed with its end.
+fn export_ended(
+    (sink, cancel): (ExportSink, &Cancel),
+    (result, error): (Result<database::RunOutcome, DbError>, Option<String>),
+    (finish, written, text): (&[u8], u64, bool),
+) -> ExportOutcome {
+    match (result, error) {
+        (_, Some(why)) => {
+            sink.discard();
+            ExportOutcome::Failed(why)
+        }
+        (Err(DbError::Cancelled), None) => {
+            sink.discard();
+            ExportOutcome::Cancelled
+        }
+        (Ok(outcome), None) if outcome.stopped && cancel.is_cancelled() => {
+            sink.discard();
+            ExportOutcome::Cancelled
+        }
+        (Err(e), None) => {
+            sink.discard();
+            ExportOutcome::Failed(message(&e))
+        }
+        (Ok(_), None) => sink.complete(finish, written, text),
     }
 }

@@ -210,119 +210,119 @@ pub fn corner(scale: f32, spec: &CornerSpec) -> Canvas {
     let s = scale;
     let side = (CORNER * s).round().max(1.0) as u32;
     let mut canvas = Canvas::new(side, side, spec.color);
-    // Drawn on an 18-unit grid, fitted to the corner's side.
-    let u = |v: f32| v * s * CORNER / 18.0;
+    let c = &mut canvas;
     match spec.style {
-        CornerStyle::Bow => {
-            // A sprig of the accent behind it, then two loops, the tails, the knot.
-            for (a, b) in [((1.0, 9.0), (6.5, 6.5)), ((17.0, 3.0), (11.0, 6.0))] {
-                canvas.capsule(((u(a.0), u(a.1)), (u(b.0), u(b.1))), u(0.9), (spec.accent, 0.9));
-            }
-            let ribbon = spec.color;
-            let loop_shade = move |uu: f32, vv: f32| {
-                let inner = 1.0 - (uu * uu + vv * vv).sqrt();
-                lighter(ribbon, 0.18 * (-vv).max(0.0)).mix(darker(ribbon, 0.35), inner * 0.5)
-            };
-            canvas.ellipse(((u(5.0), u(6.4)), (u(4.6), u(3.1)), -0.42), (1.0, loop_shade));
-            canvas.ellipse(((u(13.0), u(6.4)), (u(4.6), u(3.1)), 0.42), (1.0, loop_shade));
-            canvas.ellipse(
-                ((u(5.4), u(6.5)), (u(1.9), u(0.8)), -0.45),
-                (0.55, |_, _| darker(ribbon, 0.4)),
-            );
-            canvas.ellipse(
-                ((u(12.6), u(6.5)), (u(1.9), u(0.8)), 0.45),
-                (0.55, |_, _| darker(ribbon, 0.4)),
-            );
-            canvas.capsule(
-                ((u(8.4), u(8.0)), (u(5.2), u(16.2))),
-                u(1.35),
-                (darker(ribbon, 0.1), 1.0),
-            );
-            canvas.capsule(
-                ((u(9.6), u(8.0)), (u(12.9), u(15.8))),
-                u(1.35),
-                (darker(ribbon, 0.1), 1.0),
-            );
-            canvas.disc((u(9.0), u(7.2), u(2.2)), (darker(ribbon, 0.15), 1.0));
-            canvas.disc((u(8.5), u(6.6), u(0.7)), (lighter(ribbon, 0.35), 0.6));
-        }
-        CornerStyle::Holly => {
-            let leaf = spec.accent;
-            for (cx, cy, a) in [(5.5, 7.0, -0.5), (12.0, 5.5, 0.35), (9.5, 12.0, 1.4)] {
-                canvas.ellipse(
-                    ((u(cx), u(cy)), (u(4.2), u(1.9)), a),
-                    (1.0, |uu, vv| {
-                        lighter(leaf, 0.15 * (-vv).max(0.0)).mix(darker(leaf, 0.3), uu.abs() * 0.4)
-                    }),
-                );
-                // The leaf's vein.
-                let (sin, cos) = f32::sin_cos(a);
-                let (dx, dy) = (cos * u(3.4), sin * u(3.4));
-                canvas.capsule(
-                    ((u(cx) - dx, u(cy) - dy), (u(cx) + dx, u(cy) + dy)),
-                    u(0.18),
-                    (lighter(leaf, 0.3), 0.6),
-                );
-            }
-            for (cx, cy) in [(8.6, 7.6), (10.6, 8.8), (8.4, 10.0)] {
-                canvas.disc((u(cx), u(cy), u(1.5)), (spec.color, 1.0));
-                canvas.disc((u(cx) - u(0.45), u(cy) - u(0.5), u(0.45)), (Rgba::WHITE, 0.6));
-            }
-        }
-        CornerStyle::Star => {
-            let (cx, cy) = (u(9.0), u(8.5));
-            canvas.glow((cx, cy, u(8.5)), (spec.color, 0.25));
-            let (outer, inner) = (u(6.0), u(2.5));
-            let color = spec.color;
-            canvas.each((0.0, 0.0, side as f32, side as f32), |x, y| {
-                let (px, py) = (x - cx, y - cy);
-                let angle = px.atan2(-py);
-                let seg = std::f32::consts::TAU / 5.0;
-                let local = (angle.rem_euclid(seg) - seg / 2.0).abs() / (seg / 2.0);
-                let edge = inner + (outer - inner) * (1.0 - local);
-                let d = px.hypot(py) - edge;
-                let c = (0.5 - d).clamp(0.0, 1.0);
-                (c > 0.0).then(|| (lighter(color, 0.25 * (1.0 - px.hypot(py) / outer).max(0.0)), c))
-            });
-            canvas.disc((cx, cy, u(0.9)), (spec.accent, 0.8));
-        }
-        CornerStyle::Flower => {
-            let (cx, cy) = (u(9.0), u(8.5));
-            for k in 0..5 {
-                let a = k as f32 * std::f32::consts::TAU / 5.0 - std::f32::consts::FRAC_PI_2;
-                let (px, py) = (cx + a.cos() * u(3.9), cy + a.sin() * u(3.9));
-                let petal = spec.color;
-                canvas.ellipse(
-                    ((px, py), (u(3.3), u(2.2)), a),
-                    (1.0, move |uu, vv| {
-                        let rim = (uu * uu + vv * vv).sqrt();
-                        lighter(petal, 0.22 * (1.0 - rim))
-                            .mix(darker(petal, 0.2), (-uu).max(0.0) * 0.5)
-                    }),
-                );
-            }
-            canvas.disc((cx, cy, u(2.2)), (spec.accent, 1.0));
-            canvas.disc((cx - u(0.6), cy - u(0.6), u(0.7)), (lighter(spec.accent, 0.5), 0.7));
-        }
-        CornerStyle::Leaf => {
-            leaf(
-                &mut canvas,
-                ((u(9.5), u(8.0)), (u(6.6), u(3.2)), -0.62),
-                (spec.color, spec.accent),
-            );
-            // Two side veins on each half.
-            let (sin, cos) = f32::sin_cos(-0.62);
-            for t in [-0.35f32, 0.2] {
-                let (bx, by) = (u(9.5) + cos * u(6.6) * t, u(8.0) + sin * u(6.6) * t);
-                for side in [-1.0f32, 1.0] {
-                    let (nx, ny) = (-sin * side, cos * side);
-                    let (ex, ey) = (bx + (cos * 0.9 + nx) * u(2.2), by + (sin * 0.9 + ny) * u(2.2));
-                    canvas.capsule(((bx, by), (ex, ey)), u(0.16), (spec.accent, 0.45));
-                }
-            }
-        }
+        CornerStyle::Bow => bow(c, s, spec),
+        CornerStyle::Holly => holly(c, s, spec),
+        CornerStyle::Star => star(c, (s, side), spec),
+        CornerStyle::Flower => flower(c, s, spec),
+        CornerStyle::Leaf => leaf_corner(c, s, spec),
         // Drawn as the app's icon (a glyph), not here.
         CornerStyle::Icon => {}
     }
     canvas
+}
+
+/// A bow: a sprig of the accent behind it, then two loops, the tails, the knot. Drawn on an 18-unit grid, fitted to the corner's side.
+fn bow(canvas: &mut Canvas, s: f32, spec: &CornerSpec) {
+    let u = |v: f32| v * s * CORNER / 18.0;
+    // A sprig of the accent behind it, then two loops, the tails, the knot.
+    for (a, b) in [((1.0, 9.0), (6.5, 6.5)), ((17.0, 3.0), (11.0, 6.0))] {
+        canvas.capsule(((u(a.0), u(a.1)), (u(b.0), u(b.1))), u(0.9), (spec.accent, 0.9));
+    }
+    let ribbon = spec.color;
+    let loop_shade = move |uu: f32, vv: f32| {
+        let inner = 1.0 - (uu * uu + vv * vv).sqrt();
+        lighter(ribbon, 0.18 * (-vv).max(0.0)).mix(darker(ribbon, 0.35), inner * 0.5)
+    };
+    canvas.ellipse(((u(5.0), u(6.4)), (u(4.6), u(3.1)), -0.42), (1.0, loop_shade));
+    canvas.ellipse(((u(13.0), u(6.4)), (u(4.6), u(3.1)), 0.42), (1.0, loop_shade));
+    canvas.ellipse(((u(5.4), u(6.5)), (u(1.9), u(0.8)), -0.45), (0.55, |_, _| darker(ribbon, 0.4)));
+    canvas.ellipse(((u(12.6), u(6.5)), (u(1.9), u(0.8)), 0.45), (0.55, |_, _| darker(ribbon, 0.4)));
+    canvas.capsule(((u(8.4), u(8.0)), (u(5.2), u(16.2))), u(1.35), (darker(ribbon, 0.1), 1.0));
+    canvas.capsule(((u(9.6), u(8.0)), (u(12.9), u(15.8))), u(1.35), (darker(ribbon, 0.1), 1.0));
+    canvas.disc((u(9.0), u(7.2), u(2.2)), (darker(ribbon, 0.15), 1.0));
+    canvas.disc((u(8.5), u(6.6), u(0.7)), (lighter(ribbon, 0.35), 0.6));
+}
+
+/// Holly: three leaves (each with its vein) and three berries. Drawn on an 18-unit grid, fitted to the corner's side.
+fn holly(canvas: &mut Canvas, s: f32, spec: &CornerSpec) {
+    let u = |v: f32| v * s * CORNER / 18.0;
+    let leaf = spec.accent;
+    for (cx, cy, a) in [(5.5, 7.0, -0.5), (12.0, 5.5, 0.35), (9.5, 12.0, 1.4)] {
+        canvas.ellipse(
+            ((u(cx), u(cy)), (u(4.2), u(1.9)), a),
+            (1.0, |uu, vv| {
+                lighter(leaf, 0.15 * (-vv).max(0.0)).mix(darker(leaf, 0.3), uu.abs() * 0.4)
+            }),
+        );
+        // The leaf's vein.
+        let (sin, cos) = f32::sin_cos(a);
+        let (dx, dy) = (cos * u(3.4), sin * u(3.4));
+        canvas.capsule(
+            ((u(cx) - dx, u(cy) - dy), (u(cx) + dx, u(cy) + dy)),
+            u(0.18),
+            (lighter(leaf, 0.3), 0.6),
+        );
+    }
+    for (cx, cy) in [(8.6, 7.6), (10.6, 8.8), (8.4, 10.0)] {
+        canvas.disc((u(cx), u(cy), u(1.5)), (spec.color, 1.0));
+        canvas.disc((u(cx) - u(0.45), u(cy) - u(0.5), u(0.45)), (Rgba::WHITE, 0.6));
+    }
+}
+
+/// A star, glowing, its middle in the accent. Drawn on an 18-unit grid, fitted to the corner's side.
+fn star(canvas: &mut Canvas, (s, side): (f32, u32), spec: &CornerSpec) {
+    let u = |v: f32| v * s * CORNER / 18.0;
+    let (cx, cy) = (u(9.0), u(8.5));
+    canvas.glow((cx, cy, u(8.5)), (spec.color, 0.25));
+    let (outer, inner) = (u(6.0), u(2.5));
+    let color = spec.color;
+    canvas.each((0.0, 0.0, side as f32, side as f32), |x, y| {
+        let (px, py) = (x - cx, y - cy);
+        let angle = px.atan2(-py);
+        let seg = std::f32::consts::TAU / 5.0;
+        let local = (angle.rem_euclid(seg) - seg / 2.0).abs() / (seg / 2.0);
+        let edge = inner + (outer - inner) * (1.0 - local);
+        let d = px.hypot(py) - edge;
+        let c = (0.5 - d).clamp(0.0, 1.0);
+        (c > 0.0).then(|| (lighter(color, 0.25 * (1.0 - px.hypot(py) / outer).max(0.0)), c))
+    });
+    canvas.disc((cx, cy, u(0.9)), (spec.accent, 0.8));
+}
+
+/// A flower: five petals around its heart in the accent. Drawn on an 18-unit grid, fitted to the corner's side.
+fn flower(canvas: &mut Canvas, s: f32, spec: &CornerSpec) {
+    let u = |v: f32| v * s * CORNER / 18.0;
+    let (cx, cy) = (u(9.0), u(8.5));
+    for k in 0..5 {
+        let a = k as f32 * std::f32::consts::TAU / 5.0 - std::f32::consts::FRAC_PI_2;
+        let (px, py) = (cx + a.cos() * u(3.9), cy + a.sin() * u(3.9));
+        let petal = spec.color;
+        canvas.ellipse(
+            ((px, py), (u(3.3), u(2.2)), a),
+            (1.0, move |uu, vv| {
+                let rim = (uu * uu + vv * vv).sqrt();
+                lighter(petal, 0.22 * (1.0 - rim)).mix(darker(petal, 0.2), (-uu).max(0.0) * 0.5)
+            }),
+        );
+    }
+    canvas.disc((cx, cy, u(2.2)), (spec.accent, 1.0));
+    canvas.disc((cx - u(0.6), cy - u(0.6), u(0.7)), (lighter(spec.accent, 0.5), 0.7));
+}
+
+/// A leaf, two side veins on each half. Drawn on an 18-unit grid, fitted to the corner's side.
+fn leaf_corner(canvas: &mut Canvas, s: f32, spec: &CornerSpec) {
+    let u = |v: f32| v * s * CORNER / 18.0;
+    leaf(canvas, ((u(9.5), u(8.0)), (u(6.6), u(3.2)), -0.62), (spec.color, spec.accent));
+    // Two side veins on each half.
+    let (sin, cos) = f32::sin_cos(-0.62);
+    for t in [-0.35f32, 0.2] {
+        let (bx, by) = (u(9.5) + cos * u(6.6) * t, u(8.0) + sin * u(6.6) * t);
+        for side in [-1.0f32, 1.0] {
+            let (nx, ny) = (-sin * side, cos * side);
+            let (ex, ey) = (bx + (cos * 0.9 + nx) * u(2.2), by + (sin * 0.9 + ny) * u(2.2));
+            canvas.capsule(((bx, by), (ex, ey)), u(0.16), (spec.accent, 0.45));
+        }
+    }
 }

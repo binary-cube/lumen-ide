@@ -114,7 +114,10 @@ impl Viewer for ConnectView {
                 let typed = PathBuf::from(self.value(Field::Local));
                 // Opened where the typed folder is (or the closest folder above it).
                 self.browsing.start("remote-browse", move || {
-                    let start = typed.ancestors().find(|a| a.is_dir()).map(Path::to_path_buf);
+                    let start = typed
+                        .ancestors()
+                        .find(|a| crate::DISK_FOLDERS.is_dir(a))
+                        .map(Path::to_path_buf);
                     Some(ViewerAction::Request(AppRequest::PickFolder(start)))
                 });
                 return None;

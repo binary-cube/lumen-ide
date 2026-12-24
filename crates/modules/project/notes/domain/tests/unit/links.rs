@@ -56,9 +56,9 @@ fn a_page_renamed_is_retargeted_everywhere() {
     let old = format!("{A}/pages/old.md");
     let new = format!("{A}/pages/new name.md");
     let text = "[x](old.md#part) [y](other.md) [z](./old.md)";
-    let changed = retarget(text, &from, (&old, &new)).unwrap();
+    let changed = retarget(text, &from, Moved { old: &old, new: &new }).unwrap();
     assert_eq!(changed, "[x](new%20name.md#part) [y](other.md) [z](new%20name.md)");
-    assert_eq!(retarget("[y](other.md)", &from, (&old, &new)), None);
+    assert_eq!(retarget("[y](other.md)", &from, Moved { old: &old, new: &new }), None);
 }
 
 #[test]

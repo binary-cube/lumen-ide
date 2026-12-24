@@ -70,7 +70,7 @@ impl Workbench {
         let Some(g) = self.tool_group_at(p) else { return Some(MouseResult::None) };
         self.focus_tool_group(g);
         // ⌘ / Ctrl + click on a link opens it; else a press (a selection starts).
-        let link_mode = self.link_mode;
+        let link_mode = self.links.mode;
         let link =
             if link_mode { self.tools.panel_viewer().and_then(|v| v.link_at(p)) } else { None };
         if let Some(link) = link {
@@ -152,7 +152,7 @@ impl Workbench {
         if hit.is_some() {
             return Some((changed, CursorIcon::Pointer));
         }
-        let link_mode = self.link_mode;
+        let link_mode = self.links.mode;
         let Some(viewer) = self.tool_viewer_at(p) else {
             return Some((changed, CursorIcon::Default));
         };
@@ -185,7 +185,10 @@ impl Workbench {
         key: ui_workbench::ViewerKey,
         reach: ui_workbench::KeyReach,
     ) -> Option<bool> {
-        if self.focus != Focus::Panel || !self.tool_window_shown() || self.keyboard_in_overlay() {
+        if self.focus.owner != Focus::Panel
+            || !self.tool_window_shown()
+            || self.keyboard_in_overlay()
+        {
             return None;
         }
         let used = self.tools.panel_viewer().is_some_and(|v| v.edit_key_with(key, reach));
@@ -219,12 +222,12 @@ impl Workbench {
     /// What the views' background work prepared (the bottom ones', the active tab's), done.
     pub fn run_panel_actions(&mut self, text: &mut TextSystem) {
         self.take_viewer_action(text);
-        for action in std::mem::take(&mut self.panel_actions) {
+        for action in std::mem::take(&mut self.actions.panel) {
             if let MouseResult::ViewerRequest(request) = self.panel_action(text, action) {
-                self.request = Some(MouseResult::ViewerRequest(request));
+                self.actions.request = Some(MouseResult::ViewerRequest(request));
             }
         }
-        for action in std::mem::take(&mut self.side_actions) {
+        for action in std::mem::take(&mut self.side.actions) {
             self.side_action(text, action);
         }
     }
@@ -234,7 +237,7 @@ impl Workbench {
         if let Some(action) = self.tools.panel_viewer().and_then(|v| v.take_action())
             && let MouseResult::ViewerRequest(request) = self.panel_action(text, action)
         {
-            self.request = Some(MouseResult::ViewerRequest(request));
+            self.actions.request = Some(MouseResult::ViewerRequest(request));
         }
     }
 }

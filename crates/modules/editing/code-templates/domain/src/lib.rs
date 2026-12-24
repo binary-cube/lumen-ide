@@ -19,7 +19,7 @@ pub use catalog::{Catalog, Lookup, MAX_TEMPLATES};
 pub use editing::{EXTENSION, Entry, EntryKey, entries, file_for, removed, replaced, taken};
 pub use exchange::{Clash, Incoming, MAX_IMPORTED, Place, exported, imported, incoming};
 pub use expand::{MAX_SUGGESTIONS, SELECTION, Where, abbreviation_before, expand, suggestions};
-pub use ports::TemplateStore;
+pub use ports::{TemplateFile, TemplateStore};
 pub use template::{FileProblem, Scope, Template, read_scope};
 
 #[cfg(test)]

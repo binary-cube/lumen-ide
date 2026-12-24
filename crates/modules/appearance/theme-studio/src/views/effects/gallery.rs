@@ -1,7 +1,13 @@
 //! The effects' gallery: its thumbnails drawn live, a preset chosen, the gallery closed.
 
 use super::*;
+use ui_components::ds::Pen;
 use ui_components::ds::ScenePen;
+use ui_components::ds::space;
+use ui_components::ds::type_scale;
+
+/// The room inside the gallery's card, on its left and right (points).
+const CARD_PAD: f32 = 20.0;
 
 impl Studio {
     /// The gallery of effects (and presets), over the panel: open while choosing.
@@ -10,105 +16,96 @@ impl Studio {
         if !self.gallery_open {
             return;
         }
-        let p = ds.palette;
         let px = |v: f32| ds.px(v);
         let area = self.list;
         let inset = px(16.0);
         let r = Rect::new(
-            (area.min_x() + inset, area.min_y() + px(8.0)),
-            (area.size.width - 2.0 * inset, area.size.height - px(16.0)),
+            (area.min_x() + inset, area.min_y() + px(space::SM)),
+            (area.size.width - 2.0 * inset, area.size.height - px(space::LG)),
         );
         if r.size.width <= 0.0 || r.size.height <= 0.0 {
             return;
         }
         let layer = scene.push_layer(Some(self.bounds));
         // The panel under it is covered to its edges: nothing of it shows around the card.
-        layer.quad(Quad::filled(area, p.editor_background));
-        ds::surface((layer, ds), r, (ds::Elevation::High, radius::XL));
-        // Its header: the title, ×.
-        let pad = px(20.0);
-        let title_font = ds.ui_font(2.0).with_weight(Font::SEMIBOLD);
-        let title = text.shape_line(&t("studio.gallery_title"), &title_font);
-        draw_text(
-            layer,
-            (
-                &title,
-                (
-                    r.min_x() + pad,
-                    ds::optical_baseline(r.min_y() + px(16.0), px(26.0), &title_font),
-                ),
-                p.text,
-            ),
+        layer.quad(Quad::filled(area, ds.palette.editor_background));
+        ds::surface((&mut *layer, ds), r, (ds::Elevation::High, radius::XL));
+        let head = self.paint_gallery_head(&mut Pen { layer, text, icons, ds }, r);
+        let body = Rect::new(
+            (r.min_x(), r.min_y() + head),
+            (r.size.width, (r.size.height - head - px(space::SM)).max(0.0)),
         );
-        // Its line under the title, on two lines when narrow (the header grows to fit).
-        let small = ds.ui_font(-1.5);
+        ds::Divider::across(
+            (r.min_x() + ds.line(), r.max_x() - ds.line()),
+            body.min_y() - px(space::XS),
+        )
+        .paint((layer, ds));
+        // The scrolled body: the presets, then the kinds by place.
+        let layer = scene.push_layer(Some(body));
+        let pad = px(CARD_PAD);
+        let col = Column { ds: *ds, x0: body.min_x() + pad, w: body.size.width - 2.0 * pad };
+        let top = body.min_y() + px(14.0) - self.gallery_scroll.round();
+        let mut found = GalleryCards::default();
+        let cards_pen = &mut Pen { layer, text, icons, ds };
+        let y = self.paint_presets(cards_pen, (&col, top), (draft, &mut found));
+        let y = self.paint_kinds(cards_pen, (&col, y), &mut found);
+        self.gallery_h = y - top;
+        if self.gallery_to_end && self.gallery_h > 0.0 {
+            self.gallery_to_end = false;
+            self.gallery_scroll = (self.gallery_h - self.list.size.height * 0.6).max(0.0);
+        }
+        self.paint_thumbs(scene, (icons, ds), (draft, body, found));
+    }
+
+    /// The gallery's header in its card `r`: the title, its line under it (on two lines when
+    /// narrow: the header grows to fit), ×. Its height.
+    fn paint_gallery_head(&mut self, pen: &mut Pen<'_, '_>, r: Rect) -> f32 {
+        let ds = pen.ds;
+        let (p, px) = (ds.palette, |v: f32| ds.px(v));
+        let pad = px(CARD_PAD);
+        let title_font = ds.ui_font(type_scale::HEADING_LG).with_weight(Font::SEMIBOLD);
+        let title = pen.text.shape_line(&t("studio.gallery_title"), &title_font);
+        let base = ds::optical_baseline(r.min_y() + px(space::LG), px(26.0), &title_font);
+        draw_text(pen.layer, (&title, (r.min_x() + pad, base), p.text));
+        let small = ds.ui_font(type_scale::LABEL);
         let lines = ds::wrap(
-            text,
+            pen.text,
             (&t("studio.gallery_detail"), &small),
             (r.size.width - 2.0 * pad - px(40.0), 2),
         );
         for (i, line) in lines.iter().enumerate() {
-            let sub = text.shape_line(line, &small);
-            draw_text(
-                layer,
-                (
-                    &sub,
-                    (
-                        r.min_x() + pad,
-                        ds::optical_baseline(
-                            r.min_y() + px(42.0 + 18.0 * i as f32),
-                            px(18.0),
-                            &small,
-                        ),
-                    ),
-                    p.text_muted,
-                ),
-            );
+            let sub = pen.text.shape_line(line, &small);
+            let top = r.min_y() + px(42.0 + 18.0 * i as f32);
+            let base = ds::optical_baseline(top, px(18.0), &small);
+            draw_text(pen.layer, (&sub, (r.min_x() + pad, base), p.text_muted));
         }
-        let head = px(70.0 + 18.0 * (lines.len().max(1) - 1) as f32);
         let close = ds::clear_button(
-            (layer, icons, ds),
+            (&mut *pen.layer, pen.icons, ds),
             (r.max_x() - pad - px(9.0), r.min_y() + px(28.0)),
             self.hover == Some(Hit::Gallery(false)),
         );
         self.hits.push((close, Hit::Gallery(false)));
-        let body = Rect::new(
-            (r.min_x(), r.min_y() + head),
-            (r.size.width, (r.size.height - head - px(8.0)).max(0.0)),
-        );
-        ds::divider(
-            (layer, ds),
-            (r.min_x() + ds.line(), r.max_x() - ds.line()),
-            body.min_y() - px(4.0),
-        );
-        // The scrolled body: the presets, then the kinds by place.
-        let layer = scene.push_layer(Some(body));
-        let col = Column { ds: *ds, x0: body.min_x() + pad, w: body.size.width - 2.0 * pad };
-        let mut y = body.min_y() + px(14.0) - self.gallery_scroll.round();
-        let top = y;
-        let dark = rows::dark(draft);
-        let base_color = draft_color(draft, "base");
-        let mut thumbs: Vec<GalleryThumb> = Vec::new();
-        let mut cards: Vec<(Rect, Hit)> = Vec::new();
-        let section = |layer: &mut Layer, text: &mut TextSystem, y: f32, title: &str| -> f32 {
-            let font = ds.ui_font(-2.5).with_weight(Font::SEMIBOLD);
-            let shaped = text.shape_line(&title.to_uppercase(), &font);
-            draw_text(
-                layer,
-                (&shaped, (col.x0, ds::optical_baseline(y, px(18.0), &font)), p.text_muted),
-            );
-            y + px(26.0)
-        };
-        // The presets.
-        y = section(layer, text, y, &t("studio.gallery_presets"));
+        px(70.0 + 18.0 * (lines.len().max(1) - 1) as f32)
+    }
+
+    /// The presets' cards from `y`, the one in use chosen. Where they end.
+    fn paint_presets(
+        &self,
+        pen: &mut Pen<'_, '_>,
+        (col, y): (&Column<'_>, f32),
+        (draft, found): (&ThemeDraft, &mut GalleryCards),
+    ) -> f32 {
+        let px = |v: f32| pen.ds.px(v);
+        let y = gallery_section(pen, (col, y), &t("studio.gallery_presets"));
         let grid = form::Grid::new(((col.x0, y), col.w), (px(150.0), px(104.0), px(12.0)));
         let current = Row::Preset.current(draft);
+        let dark = rows::dark(draft);
         for (n, id) in presets::ALL.iter().enumerate() {
             let cell = grid.cell(n);
             let hit = Hit::Choice(Row::Preset, n + 1);
             let name = t(&format!("decorations.preset_{}", id.replace('-', "_")));
             let thumb = form::gallery_card(
-                &mut Pen { layer, text, icons, ds },
+                &mut pen.lend(),
                 form::GalleryCardSpec {
                     rect: cell,
                     thumb_h: 64.0,
@@ -119,15 +116,25 @@ impl Studio {
                     hovered: self.hover == Some(hit.clone()),
                 },
             );
-            thumbs.push(GalleryThumb {
+            found.thumbs.push(GalleryThumb {
                 rect: thumb,
                 key: format!("preset:{id}"),
                 layers: presets::layers(id, dark).unwrap_or_default(),
             });
-            cards.push((cell, hit));
+            found.cards.push((cell, hit));
         }
-        y += grid.height(presets::ALL.len()) + px(22.0);
-        // The kinds, by place.
+        y + grid.height(presets::ALL.len()) + px(22.0)
+    }
+
+    /// The effects' kinds by place, from `y`: each its card with what it does and what it
+    /// costs. Where they end.
+    fn paint_kinds(
+        &self,
+        pen: &mut Pen<'_, '_>,
+        (col, mut y): (&Column<'_>, f32),
+        found: &mut GalleryCards,
+    ) -> f32 {
+        let px = |v: f32| pen.ds.px(v);
         for place in Place::ALL {
             let kinds: Vec<(usize, LayerKind)> = LayerKind::ALL
                 .iter()
@@ -138,7 +145,7 @@ impl Studio {
             if kinds.is_empty() {
                 continue;
             }
-            y = section(layer, text, y, &place.label());
+            y = gallery_section(pen, (col, y), &place.label());
             let grid = form::Grid::new(((col.x0, y), col.w), (px(170.0), px(134.0), px(12.0)));
             for (n, (k, kind)) in kinds.iter().enumerate() {
                 let cell = grid.cell(n);
@@ -146,38 +153,40 @@ impl Studio {
                 let spec = LayerSpec::new(*kind);
                 let detail = t(&format!("studio.kind_{}_detail", kind.id().replace('-', "_")));
                 let cost = cost_label(spec.cost());
+                let tone =
+                    if spec.cost() == Cost::Light { ds::Tone::Neutral } else { ds::Tone::Warning };
                 let thumb = form::gallery_card(
-                    &mut Pen { layer, text, icons, ds },
+                    &mut pen.lend(),
                     form::GalleryCardSpec {
                         rect: cell,
                         thumb_h: 72.0,
                         title: &rows::kind_label(*kind),
                         detail: Some(&detail),
-                        badge: Some((
-                            &cost,
-                            if spec.cost() == Cost::Light {
-                                ds::Tone::Neutral
-                            } else {
-                                ds::Tone::Warning
-                            },
-                        )),
+                        badge: Some((&cost, tone)),
                         selected: false,
                         hovered: self.hover == Some(hit.clone()),
                     },
                 );
                 let key = format!("kind:{}", kind.id());
-                thumbs.push(GalleryThumb { rect: thumb, key, layers: vec![spec] });
-                cards.push((cell, hit));
+                found.thumbs.push(GalleryThumb { rect: thumb, key, layers: vec![spec] });
+                found.cards.push((cell, hit));
             }
             y += grid.height(kinds.len()) + px(22.0);
         }
-        self.gallery_h = y - top;
-        if self.gallery_to_end && self.gallery_h > 0.0 {
-            self.gallery_to_end = false;
-            self.gallery_scroll = (self.gallery_h - self.list.size.height * 0.6).max(0.0);
-        }
-        // The thumbnails: their background (the theme's), the effect drawn in it — moving
-        // only under the mouse.
+        y
+    }
+
+    /// The thumbnails: their background (the theme's), the effect drawn in it — moving only
+    /// under the mouse; then the cards answer where they show in `body`.
+    fn paint_thumbs(
+        &mut self,
+        scene: &mut render_api::Scene,
+        (icons, ds): (&icons::Icons, &Ctx<'_>),
+        (draft, body, found): (&ThemeDraft, Rect, GalleryCards),
+    ) {
+        let GalleryCards { thumbs, cards } = found;
+        let dark = rows::dark(draft);
+        let base_color = draft_color(draft, "base");
         let hovered_key = cards
             .iter()
             .zip(&thumbs)
@@ -187,7 +196,7 @@ impl Studio {
         let time = self.anim_time();
         for thumb in &thumbs {
             let at = scene_layer_for(scene, thumb.rect, body);
-            at.quad(Quad::filled(thumb.rect, base_color).rounded(px(radius::SM)));
+            at.quad(Quad::filled(thumb.rect, base_color).rounded(ds.px(radius::SM)));
             let moving = hovered_key.as_deref() == Some(thumb.key.as_str());
             let time = if moving { time } else { STATIC_TIME };
             self.paint_thumb_effect((at, icons), (thumb, dark), (ds.scale, time));
@@ -258,4 +267,21 @@ impl Studio {
         self.preview();
         true
     }
+}
+
+/// What the gallery's cards leave to draw and to answer: their thumbnails, their places.
+#[derive(Default)]
+struct GalleryCards {
+    thumbs: Vec<GalleryThumb>,
+    cards: Vec<(Rect, Hit)>,
+}
+
+/// A section's title in the gallery at `y`, in capitals. Where its cards start.
+fn gallery_section(pen: &mut Pen<'_, '_>, (col, y): (&Column<'_>, f32), title: &str) -> f32 {
+    let ds = pen.ds;
+    let font = ds.ui_font(type_scale::COUNT).with_weight(Font::SEMIBOLD);
+    let shaped = pen.text.shape_line(&title.to_uppercase(), &font);
+    let base = ds::optical_baseline(y, ds.px(18.0), &font);
+    draw_text(pen.layer, (&shaped, (col.x0, base), ds.palette.text_muted));
+    y + ds.px(26.0)
 }

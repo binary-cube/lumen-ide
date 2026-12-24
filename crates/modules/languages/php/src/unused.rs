@@ -67,13 +67,13 @@ pub fn find(root: Node<'_>, text: &str) -> Vec<Unused> {
                 names.insert(Caseless(src(node)));
                 *counts.entry(src(node)).or_default() += 1;
             }
-            "comment" => {
-                for word in src(node).split(|c: char| !(c.is_alphanumeric() || c == '_')) {
-                    if !word.is_empty() {
-                        names.insert(Caseless(word));
-                    }
-                }
-            }
+            // A name in a comment (a doc's type) counts as a use.
+            "comment" => names.extend(
+                src(node)
+                    .split(|c: char| !(c.is_alphanumeric() || c == '_'))
+                    .filter(|w| !w.is_empty())
+                    .map(Caseless),
+            ),
             "string_content" | "string_value" => {
                 strings.insert(src(node));
             }
@@ -91,33 +91,57 @@ pub fn find(root: Node<'_>, text: &str) -> Vec<Unused> {
                     && !has_attributes(node)
                     && !with_traits(owner, text, &mut traits) =>
             {
-                for element in children(node).filter(|c| c.kind() == "property_element") {
-                    if let Some(name) = element.child(0).and_then(|v| v.child(1).or(v.child(0))) {
-                        members.push((name, "property", src(name)));
-                    }
-                }
+                members.extend(property_names(node).map(|name| (name, "property", src(name))));
             }
             _ => {}
         }
-        let inner = if matches!(
-            node.kind(),
-            "class_declaration" | "trait_declaration" | "enum_declaration"
-        ) {
-            Some(node)
-        } else {
-            owner
-        };
+        let inner = owner_within(node, owner);
         let at = stack.len();
         stack.extend(children(node).map(|c| (c, inner)));
         stack[at..].reverse();
     }
-    out.extend(imports.into_iter().filter(|(_, _, alias)| !names.contains(&Caseless(alias))).map(
+    out.extend(unused_imports(imports, &names));
+    out.extend(unused_members(members, (&counts, &strings)));
+    out.sort_by_key(|u| u.range.start);
+    out
+}
+
+/// The class (trait, enum) a node's children are in: the node itself when it's one, else its
+/// own `owner`.
+fn owner_within<'t>(node: Node<'t>, owner: Option<Node<'t>>) -> Option<Node<'t>> {
+    let declares =
+        matches!(node.kind(), "class_declaration" | "trait_declaration" | "enum_declaration");
+    if declares { Some(node) } else { owner }
+}
+
+/// A property declaration's names (`$name`'s name, or the variable when it has none).
+fn property_names(node: Node<'_>) -> impl Iterator<Item = Node<'_>> {
+    children(node)
+        .filter(|c| c.kind() == "property_element")
+        .filter_map(|element| element.child(0).and_then(|v| v.child(1).or(v.child(0))))
+}
+
+/// The imports whose alias nothing names (without its case).
+fn unused_imports(
+    imports: Vec<(Node<'_>, Node<'_>, String)>,
+    names: &HashSet<Caseless<'_>>,
+) -> impl Iterator<Item = Unused> {
+    imports.into_iter().filter(|(_, _, alias)| !names.contains(&Caseless(alias))).map(
         |(range_node, _, alias)| Unused {
             range: range_node.byte_range(),
             kind: "import",
             name: alias,
         },
-    ));
+    )
+}
+
+/// The private members named only by their own declaration (`counts`: how often each name
+/// occurs) and in no string (a call by name); a property's whole element marked.
+fn unused_members<'t>(
+    members: Vec<(Node<'t>, &'static str, &'t str)>,
+    (counts, strings): (&HashMap<&str, usize>, &HashSet<&str>),
+) -> Vec<Unused> {
+    let mut out = Vec::new();
     for (name_node, kind, name) in members {
         // Its own declaration is the one occurrence.
         let used = counts.get(name).copied().unwrap_or(0) > 1 || strings.contains(name);
@@ -130,7 +154,6 @@ pub fn find(root: Node<'_>, text: &str) -> Vec<Unused> {
             out.push(Unused { range, kind, name: name.to_owned() });
         }
     }
-    out.sort_by_key(|u| u.range.start);
     out
 }
 

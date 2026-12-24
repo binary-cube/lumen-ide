@@ -2,7 +2,10 @@
 //! frameworks of the project.
 
 use super::*;
+use crate::ds::radius;
+use crate::ds::space;
 use ui_components::ds::Pen;
+use ui_components::ds::type_scale;
 
 impl SettingsView {
     /// The "Module" section: the project's frameworks (switches, with why each is on) and
@@ -12,7 +15,7 @@ impl SettingsView {
         let bottom =
             paint_module_summary(model, SectionArea { layer, text, icons, ctx, x0, top, width });
         let top = bottom + ctx.px(28.0);
-        let small = ctx.ui_font(-1.0);
+        let small = ctx.ui_font(type_scale::SECONDARY);
         let small_m = text.metrics(&small);
         let mut rows = ModuleRows {
             layer,
@@ -22,7 +25,7 @@ impl SettingsView {
             x0,
             width,
             row_h: ctx.px(56.0),
-            strong: ctx.ui_font(0.0).with_weight(text_layout::Font::SEMIBOLD),
+            strong: ctx.ui_font(type_scale::BODY).with_weight(text_layout::Font::SEMIBOLD),
             small,
             small_m,
         };
@@ -48,7 +51,7 @@ impl SettingsView {
             (&i18n::t("settings.module_loading"), Some(&i18n::t("settings.module_loading_detail"))),
         );
         y += px(10.0);
-        let mid = y + px(16.0);
+        let mid = y + px(space::LG);
         let mut x = x0;
         for (startup, key) in
             [(false, "settings.loading_on_demand"), (true, "settings.loading_startup")]
@@ -61,7 +64,7 @@ impl SettingsView {
                 ds::ChoiceSpec { x, mid, label: &i18n::t(key), selected, hovered },
             );
             self.module_hits.push((r, action));
-            x = r.max_x() + px(8.0);
+            x = r.max_x() + px(space::SM);
         }
         y += px(40.0);
         let note = i18n::t(if model.modules_at_startup {
@@ -125,7 +128,7 @@ impl SettingsView {
             for row in model.modules.iter().filter(|r| r.group == *group) {
                 let r = Rect::new((rows.x0, y), (rows.width, rows.row_h));
                 self.paint_module_row(rows, (row, r), (&labels, model.modules_at_startup));
-                y += rows.row_h + px(4.0);
+                y += rows.row_h + px(space::XS);
             }
         }
         y
@@ -143,143 +146,65 @@ impl SettingsView {
         let ctx = rows.ctx;
         let palette = ctx.palette;
         let px = |v: f32| ctx.px(v);
-        let (layer, text, small, strong) =
-            (&mut *rows.layer, &mut *rows.text, &rows.small, &rows.strong);
         let locked = row.enabled && !row.required_by.is_empty();
         let toggle = SettingsAction::ToggleModule(row.id.clone());
         let row_hovered = self.hover.as_ref() == Some(&toggle);
-        row_hover((layer, ctx), r, row_hovered);
+        row_hover((&mut *rows.layer, ctx), r, row_hovered);
         let mid = r.min_y() + r.size.height / 2.0;
-        let switch =
-            ds::switch((layer, ctx), (rows.x0 + px(12.0), mid), (row.enabled, row_hovered));
+        let switch = ds::switch(
+            (&mut *rows.layer, ctx),
+            (rows.x0 + px(space::MD), mid),
+            (row.enabled, row_hovered),
+        );
         // Its icon, then its name.
         let icon_size = px(18.0);
         let icon_x = switch.max_x() + px(14.0);
         if let Some(id) = rows.icons.id(row.icon).or_else(|| rows.icons.id("modules")) {
             let at = Rect::new((icon_x, (mid - icon_size / 2.0).round()), (icon_size, icon_size));
             let color = if row.enabled { palette.text } else { palette.text_muted };
-            ui_kit::draw_icon((layer, rows.icons), (id, at, ctx.fade(color)));
+            ui_kit::draw_icon((&mut *rows.layer, rows.icons), (id, at, ctx.fade(color)));
         }
-        let tx = icon_x + icon_size + px(12.0);
+        let tx = icon_x + icon_size + px(space::MD);
         // On the right: "at startup", then the state.
         let preload = SettingsAction::TogglePreload(row.id.clone());
         let can_preload = row.enabled && !modules_at_startup;
-        let label = text.shape_line(at_startup, small);
-        let lx = r.max_x() - px(12.0) - label.width;
         let state = if modules_at_startup || row.preload { ds::Check::On } else { ds::Check::Off };
-        let check = ds::checkbox(
-            &mut Pen { layer, text, icons: rows.icons, ds: ctx },
-            (lx - px(24.0), mid),
-            (state, can_preload),
+        let check_area = self.paint_check(
+            rows,
+            (at_startup, state, can_preload),
+            (r, r.max_x() - px(space::MD), preload, |check| r.max_x() - check.min_x() + px(6.0)),
         );
-        let label_color = if can_preload { palette.text } else { palette.text_muted };
-        draw_text(
-            layer,
-            (
-                &label,
-                (lx, ds::optical_baseline(r.min_y(), r.size.height, small)),
-                ctx.fade(label_color),
-            ),
-        );
-        let check_area = Rect::new(
-            (check.min_x() - px(6.0), r.min_y() + px(8.0)),
-            (r.max_x() - check.min_x() + px(6.0), r.size.height - px(16.0)),
-        );
-        if can_preload {
-            if self.hover.as_ref() == Some(&preload) {
-                ds::RowHighlight::new(false, true)
-                    .hover(ds::HoverFill::Faint(CHECK_HOVER))
-                    .radius(CHECK_RADIUS)
-                    .paint(layer, ctx, check_area);
-            }
-            self.module_hits.push((check_area, preload));
-        }
         // Left of it: "hidden" (runs, shows nothing of its own); kept while it's off, so
         // turning it on again brings it back as it was.
         let hide = SettingsAction::ToggleModuleHidden(row.id.clone());
-        let label = text.shape_line(hidden_label, small);
-        let lx = check_area.min_x() - px(16.0) - label.width;
         let state = if row.hidden { ds::Check::On } else { ds::Check::Off };
-        let check = ds::checkbox(
-            &mut Pen { layer, text, icons: rows.icons, ds: ctx },
-            (lx - px(24.0), mid),
-            (state, row.enabled),
+        let hide_area = self.paint_check(
+            rows,
+            (hidden_label, state, row.enabled),
+            (r, check_area.min_x() - px(space::LG), hide, |check| {
+                (check_area.min_x() - px(space::XS) - (check.min_x() - px(6.0))).max(0.0)
+            }),
         );
-        let label_color = if row.enabled { palette.text } else { palette.text_muted };
-        draw_text(
-            layer,
-            (
-                &label,
-                (lx, ds::optical_baseline(r.min_y(), r.size.height, small)),
-                ctx.fade(label_color),
-            ),
-        );
-        let hide_area = Rect::new(
-            (check.min_x() - px(6.0), r.min_y() + px(8.0)),
-            (
-                (check_area.min_x() - px(4.0) - (check.min_x() - px(6.0))).max(0.0),
-                r.size.height - px(16.0),
-            ),
-        );
-        if row.enabled {
-            if self.hover.as_ref() == Some(&hide) {
-                ds::RowHighlight::new(false, true)
-                    .hover(ds::HoverFill::Faint(CHECK_HOVER))
-                    .radius(CHECK_RADIUS)
-                    .paint(layer, ctx, hide_area);
-            }
-            self.module_hits.push((hide_area, hide));
-        }
         // Why it's in its state: needed by others, changed and not applied yet, in memory.
-        let badge_font = ctx.ui_font(-1.5);
-        let (status, tone) = if locked {
-            (
-                i18n::tr!(
-                    "settings.module_needed_by",
-                    modules = row.required_by.join(", ").as_str()
-                ),
-                ds::Tone::Neutral,
-            )
-        } else if row.waits_to_apply() {
-            (i18n::t("settings.module_not_applied"), ds::Tone::Accent)
-        } else if row.loaded {
-            (i18n::t("settings.module_in_memory"), ds::Tone::Accent)
-        } else if !row.active {
-            (i18n::t("settings.module_off"), ds::Tone::Neutral)
-        } else {
-            (String::new(), ds::Tone::Neutral)
-        };
+        let badge_font = ctx.ui_font(type_scale::LABEL);
+        let (status, tone) = module_status(row, locked);
         let mut right = hide_area.min_x() - px(10.0);
         if !status.is_empty() {
-            let status = ds::ellipsize_middle(text, (&status, &badge_font), rows.width * 0.3);
-            let badge = ds::badge(
-                &mut Pen { layer, text, icons: rows.icons, ds: ctx },
-                ds::BadgeSpec { label: &status, x: right, mid, align_right: true, tone },
+            let status =
+                ds::ellipsize_middle(&mut *rows.text, (&status, &badge_font), rows.width * 0.3);
+            let badge = ds::Badge::new(&status).tone(tone).paint_right(
+                &mut Pen {
+                    layer: &mut *rows.layer,
+                    text: &mut *rows.text,
+                    icons: rows.icons,
+                    ds: ctx,
+                },
+                right,
+                mid,
             );
             right = badge.min_x() - px(10.0);
         }
-        let name = ds::ellipsize(text, (&row.name, strong), (right - tx).max(0.0));
-        let name = text.shape_line(&name, strong);
-        let name_color = if row.enabled { palette.text } else { palette.text_muted };
-        draw_text(layer, (&name, (tx, (mid - px(2.0)).round()), ctx.fade(name_color)));
-        // Beside its name, muted: who made it, its version, when it last changed.
-        let about = module_about(row);
-        let ax = tx + name.width + px(10.0);
-        if !about.is_empty() && ax < right {
-            let about = ds::ellipsize(text, (&about, small), (right - ax).max(0.0));
-            let about = text.shape_line(&about, small);
-            draw_text(layer, (&about, (ax, (mid - px(2.0)).round()), ctx.fade(palette.text_muted)));
-        }
-        let info = ds::ellipsize(text, (&row.description, small), (right - tx).max(0.0));
-        let info = text.shape_line(&info, small);
-        draw_text(
-            layer,
-            (
-                &info,
-                (tx, (mid + px(4.0) + rows.small_m.ascent).round()),
-                ctx.fade(palette.text_muted),
-            ),
-        );
+        paint_module_texts(rows, row, (tx, mid, right));
         // The switch (the row, but its checkbox); a module others need stays on.
         if locked {
             self.module_rows.push(r);
@@ -290,6 +215,51 @@ impl SettingsView {
             );
             self.module_hits.push((area, toggle));
         }
+    }
+
+    /// A checkbox with its label ending at `label_end` on row `r`, lit under the mouse and
+    /// clickable (as `action`) while it's `enabled`: its area, `width` of its checkbox.
+    fn paint_check(
+        &mut self,
+        rows: &mut ModuleRows<'_, '_>,
+        (label, state, enabled): (&str, ds::Check, bool),
+        (r, label_end, action, width): (Rect, f32, SettingsAction, impl Fn(Rect) -> f32),
+    ) -> Rect {
+        let ctx = rows.ctx;
+        let palette = ctx.palette;
+        let px = |v: f32| ctx.px(v);
+        let (layer, text, small) = (&mut *rows.layer, &mut *rows.text, &rows.small);
+        let mid = r.min_y() + r.size.height / 2.0;
+        let shaped = text.shape_line(label, small);
+        let lx = label_end - shaped.width;
+        let check = ds::checkbox(
+            &mut Pen { layer, text, icons: rows.icons, ds: ctx },
+            (lx - px(space::XL), mid),
+            (state, enabled),
+        );
+        let label_color = if enabled { palette.text } else { palette.text_muted };
+        draw_text(
+            layer,
+            (
+                &shaped,
+                (lx, ds::optical_baseline(r.min_y(), r.size.height, small)),
+                ctx.fade(label_color),
+            ),
+        );
+        let area = Rect::new(
+            (check.min_x() - px(6.0), r.min_y() + px(space::SM)),
+            (width(check), r.size.height - px(space::LG)),
+        );
+        if enabled {
+            if self.hover.as_ref() == Some(&action) {
+                ds::RowHighlight::new(false, true)
+                    .hover(ds::HoverFill::Faint(CHECK_HOVER))
+                    .radius(CHECK_RADIUS)
+                    .paint(layer, ctx, area);
+            }
+            self.module_hits.push((area, action));
+        }
+        area
     }
 
     /// The project's frameworks, from `y` (switches, with why each is on).
@@ -318,7 +288,7 @@ impl SettingsView {
         for row in &model.frameworks {
             let r = Rect::new((rows.x0, y), (rows.width, rows.row_h));
             self.paint_framework_row(rows, (row, r), enabled);
-            y += rows.row_h + px(4.0);
+            y += rows.row_h + px(space::XS);
         }
         if y > first {
             self.anchors.push(("frameworks", Rect::new((rows.x0, first), (rows.width, y - first))));
@@ -342,7 +312,7 @@ impl SettingsView {
         let mid = r.min_y() + r.size.height / 2.0;
         let switch = ds::switch_enabled(
             (layer, ctx),
-            (rows.x0 + px(12.0), mid),
+            (rows.x0 + px(space::MD), mid),
             ((row.on, hovered), enabled),
         );
         let tx = switch.max_x() + px(14.0);
@@ -360,20 +330,21 @@ impl SettingsView {
         };
         // The badge first (at most half the row), then the description up to it: they
         // never overlap.
-        let badge_font = ctx.ui_font(-1.5);
+        let badge_font = ctx.ui_font(type_scale::LABEL);
         let status = ds::ellipsize_middle(text, (&status, &badge_font), rows.width * 0.45);
-        let badge = ds::badge(
+        let badge = ds::Badge::new(&status).tone(tone).paint_right(
             &mut Pen { layer, text, icons: rows.icons, ds: ctx },
-            ds::BadgeSpec { label: &status, x: r.max_x() - px(12.0), mid, align_right: true, tone },
+            r.max_x() - px(space::MD),
+            mid,
         );
-        let room = (badge.min_x() - px(16.0) - tx).max(0.0);
+        let room = (badge.min_x() - px(space::LG) - tx).max(0.0);
         let info = ds::ellipsize(text, (&row.description, small), room);
         let info = text.shape_line(&info, small);
         draw_text(
             layer,
             (
                 &info,
-                (tx, (mid + px(4.0) + rows.small_m.ascent).round()),
+                (tx, (mid + px(space::XS) + rows.small_m.ascent).round()),
                 ctx.fade(palette.text_muted),
             ),
         );
@@ -428,20 +399,20 @@ pub(super) fn paint_module_summary(model: &SettingsModel, area: SectionArea<'_, 
     let band = Rect::new((x0, top), (width, px(62.0)));
     layer.quad(
         Quad::filled(band, ctx.fade(palette.text.with_alpha(0.025)))
-            .rounded(px(12.0))
+            .rounded(px(radius::LG))
             .bordered(ctx.line(), ctx.fade(palette.border.with_alpha(0.6))),
     );
-    let number_font = ctx.ui_font(5.0).with_weight(text_layout::Font::SEMIBOLD);
-    let label_font = ctx.ui_font(-1.5);
+    let number_font = ctx.ui_font(type_scale::DISPLAY_MD).with_weight(text_layout::Font::SEMIBOLD);
+    let label_font = ctx.ui_font(type_scale::LABEL);
     let column = band.size.width / stats.len() as f32;
     for (i, (count, label)) in stats.iter().enumerate() {
         let cx = band.min_x() + column * i as f32 + px(20.0);
         if i > 0 {
-            ds::divider_vertical(
-                (layer, ctx),
+            ds::Divider::down(
                 band.min_x() + column * i as f32,
                 (band.min_y() + px(14.0), band.max_y() - px(14.0)),
-            );
+            )
+            .paint((layer, ctx));
         }
         let number = text.shape_line(&count.to_string(), &number_font);
         let color = if i == 1 { palette.accent } else { palette.text };
@@ -509,7 +480,8 @@ impl SettingsView {
         let layer = scene.push_layer(Some(content));
         layer.quad(Quad::filled(band, ctx.fade(ctx.palette.popup_background)));
         ds::tone_band((layer, ctx), band, (ds::Tone::Accent, 0.0));
-        ds::divider((layer, ctx), (band.min_x(), band.max_x()), band.max_y() - ctx.line());
+        ds::Divider::across((band.min_x(), band.max_x()), band.max_y() - ctx.line())
+            .paint((layer, ctx));
         let mid = band.min_y() + band.size.height / 2.0;
         let tile = ds::icon_tile((layer, icons, ctx), (band.min_x() + pad, mid), "modules");
         // The button on the right, the words between.
@@ -524,7 +496,7 @@ impl SettingsView {
         ds::button(&mut Pen { layer, text, icons, ds: ctx }, button, spec);
         let x = tile.max_x() + px(APPLY_BAND_GAP);
         let room = (button.min_x() - px(APPLY_BAND_GAP) - x).max(0.0);
-        let title_font = ctx.ui_font(0.0).with_weight(text_layout::Font::SEMIBOLD);
+        let title_font = ctx.ui_font(type_scale::BODY).with_weight(text_layout::Font::SEMIBOLD);
         let title = i18n::tr!("settings.modules_pending", count = pending);
         let title = ds::ellipsize(text, (&title, &title_font), room);
         let shaped = text.shape_line(&title, &title_font);
@@ -532,7 +504,7 @@ impl SettingsView {
             layer,
             (&shaped, (x, (mid + px(APPLY_BAND_TITLE_Y)).round()), ctx.fade(ctx.palette.text)),
         );
-        let detail_font = ctx.ui_font(-1.0);
+        let detail_font = ctx.ui_font(type_scale::SECONDARY);
         let detail =
             ds::ellipsize(text, (&i18n::t("settings.modules_pending_detail"), &detail_font), room);
         let shaped = text.shape_line(&detail, &detail_font);
@@ -546,4 +518,59 @@ impl SettingsView {
         );
         self.apply_band = Some((band, button));
     }
+}
+
+/// Why a module is in its state: needed by others, changed and not applied yet, in memory,
+/// off (nothing said otherwise); the badge's tone.
+fn module_status(row: &ModuleRow, locked: bool) -> (String, ds::Tone) {
+    if locked {
+        (
+            i18n::tr!("settings.module_needed_by", modules = row.required_by.join(", ").as_str()),
+            ds::Tone::Neutral,
+        )
+    } else if row.waits_to_apply() {
+        (i18n::t("settings.module_not_applied"), ds::Tone::Accent)
+    } else if row.loaded {
+        (i18n::t("settings.module_in_memory"), ds::Tone::Accent)
+    } else if !row.active {
+        (i18n::t("settings.module_off"), ds::Tone::Neutral)
+    } else {
+        (String::new(), ds::Tone::Neutral)
+    }
+}
+
+/// A module's name, then (muted, beside it) who made it, its version and when it last
+/// changed, its description under them; all before `right`.
+fn paint_module_texts(
+    rows: &mut ModuleRows<'_, '_>,
+    row: &ModuleRow,
+    (tx, mid, right): (f32, f32, f32),
+) {
+    let ctx = rows.ctx;
+    let palette = ctx.palette;
+    let px = |v: f32| ctx.px(v);
+    let (layer, text, small, strong) =
+        (&mut *rows.layer, &mut *rows.text, &rows.small, &rows.strong);
+    let name = ds::ellipsize(text, (&row.name, strong), (right - tx).max(0.0));
+    let name = text.shape_line(&name, strong);
+    let name_color = if row.enabled { palette.text } else { palette.text_muted };
+    draw_text(layer, (&name, (tx, (mid - px(2.0)).round()), ctx.fade(name_color)));
+    // Beside its name, muted: who made it, its version, when it last changed.
+    let about = module_about(row);
+    let ax = tx + name.width + px(10.0);
+    if !about.is_empty() && ax < right {
+        let about = ds::ellipsize(text, (&about, small), (right - ax).max(0.0));
+        let about = text.shape_line(&about, small);
+        draw_text(layer, (&about, (ax, (mid - px(2.0)).round()), ctx.fade(palette.text_muted)));
+    }
+    let info = ds::ellipsize(text, (&row.description, small), (right - tx).max(0.0));
+    let info = text.shape_line(&info, small);
+    draw_text(
+        layer,
+        (
+            &info,
+            (tx, (mid + px(space::XS) + rows.small_m.ascent).round()),
+            ctx.fade(palette.text_muted),
+        ),
+    );
 }

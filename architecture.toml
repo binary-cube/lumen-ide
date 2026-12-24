@@ -273,6 +273,9 @@ domains = [
     "diff",
     "code-quality",
     "refactor",
+    # The refactoring's contracts alone (the plan, the targets, the ports): what the workbench
+    # and the components share, so a change in how a plan is made recompiles neither.
+    "refactor-model",
     "theming",
     "database",
     "agents",

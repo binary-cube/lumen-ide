@@ -13,6 +13,8 @@ use render_api::Quad;
 use text_layout::{Font, TextSystem};
 use ui_components::ViewerPaint;
 use ui_components::ds::ScenePen;
+use ui_components::ds::space;
+use ui_components::ds::type_scale;
 use ui_components::ds::{self, ButtonKind, ButtonSpec, Check, Ctx, Tone, button_size, radius};
 use ui_kit::{TextInputStyle, draw_text};
 
@@ -238,12 +240,83 @@ impl SchemaView {
         let strips_h: f32 = [failed_h, danger_h, confirm_h, info_h]
             .iter()
             .filter(|h| **h > 0.0)
-            .map(|h| h + px(8.0))
+            .map(|h| h + px(space::SM))
             .sum();
-        let top = b.min_y() + px(12.0);
+        let top = b.min_y() + px(space::MD);
         // What runs gets the room its lines need (a few at least, at most half), the form
         // the rest; a form taller than that scrolls.
         let avail = bottom - strips_h - top;
+        let form_h = self.form_height((avail, width, line_h), &ds);
+        let form_area = Rect::new((b.min_x(), top), (b.size.width, form_h));
+        self.form_area = form_area;
+
+        // The form, scrolled within its area.
+        self.paint_form_area((scene, text, icons, &ds), (form_area, x0, width));
+
+        // What runs.
+        let card_bottom = bottom - strips_h - px(space::XS);
+        let card =
+            self.paint_runs((scene, text, &ds), (b, x0, width), (form_area.max_y(), card_bottom));
+
+        // The strips.
+        let y = card.max_y() + px(space::SM);
+        let layer = scene.push_layer(Some(b));
+        let mut pen = Pen { layer, text, icons, ds: &ds };
+        let heights =
+            StripHeights { failed: failed_h, danger: danger_h, confirm: confirm_h, info: info_h };
+        self.paint_strips(&mut pen, (x0, width, y), (&dangers, &rewritten, heights));
+
+        // The open list, over everything (the shared picker): a choice's, or the
+        // suggestions completing a field.
+        match self.popup.and_then(|popup| self.anchors.get(&popup).copied()) {
+            Some(anchor) => {
+                let search = t("datasources.find_option");
+                self.picker.paint(
+                    &mut ScenePen { scene, text, icons, ds: &ds },
+                    (anchor, b),
+                    &search,
+                );
+            }
+            None => self.picker.close(),
+        }
+    }
+
+    /// What runs, under the form (from `form_bottom`): its title (SQL or the changes), then
+    /// its card down to `card_bottom`. The card's place.
+    fn paint_runs(
+        &mut self,
+        (scene, text, ds): (&mut render_api::Scene, &mut TextSystem, &Ctx<'_>),
+        (b, x0, width): (Rect, f32, f32),
+        (form_bottom, card_bottom): (f32, f32),
+    ) -> Rect {
+        let p = ds.palette;
+        let px = |v: f32| ds.px(v);
+        let mut y = form_bottom + px(space::SM);
+        let layer = scene.push_layer(Some(b));
+        ds::Divider::across((b.min_x(), b.max_x()), y - px(space::XS)).card().paint((layer, ds));
+        let sql = self.form.as_ref().is_some_and(|f| f.ctx.sql());
+        let label = if sql { t("schema.preview_sql") } else { t("schema.preview_changes") };
+        let small = ds.ui_font(type_scale::SECONDARY).with_weight(Font::SEMIBOLD);
+        let shaped = text.shape_line(&label.to_uppercase(), &small);
+        draw_text(
+            layer,
+            (
+                &shaped,
+                (x0, ds::optical_baseline(y + px(space::XS), px(20.0), &small)),
+                p.text_muted,
+            ),
+        );
+        y += px(24.0);
+        let card = Rect::new((x0, y), (width, (card_bottom - y).max(px(40.0))));
+        self.preview_area = card;
+        self.paint_preview((scene, text, ds), card, sql);
+        card
+    }
+
+    /// The form's height: whole when it fits beside a few lines of what runs (what runs
+    /// scrolls), else sharing the room with it; a form taller than that scrolls.
+    fn form_height(&self, (avail, width, line_h): (f32, f32, f32), ds: &Ctx<'_>) -> f32 {
+        let px = |v: f32| ds.px(v);
         // Wrapped at about 8 logical pixels a character.
         let per_line = ((width - px(28.0)) / px(8.0)).max(20.0);
         let lines: f32 = self
@@ -253,25 +326,36 @@ impl SchemaView {
             .map(|l| (l.chars().count() as f32 / per_line).ceil().max(1.0))
             .sum();
         let lines = lines.clamp(2.0, 8.0);
-        let preview_need = px(38.0) + lines * line_h + px(16.0);
+        let preview_need = px(38.0) + lines * line_h + px(space::LG);
         let extent = px(self.form_extent());
-        let preview_min = px(38.0) + 2.0 * line_h + px(16.0);
+        let preview_min = px(38.0) + 2.0 * line_h + px(space::LG);
         // A form that fits beside a few lines of what runs is shown whole (what runs
         // scrolls); a larger one shares the room.
-        let form_h = if extent <= avail - preview_min {
+        if extent <= avail - preview_min {
             extent
         } else {
             extent.min((avail - preview_need).max(avail * 0.5))
         }
-        .max(px(44.0));
-        let form_area = Rect::new((b.min_x(), top), (b.size.width, form_h));
-        self.form_area = form_area;
+        .max(px(44.0))
+    }
 
-        // The form, scrolled within its area.
+    /// The form in `form_area`, scrolled within it: its hits and anchors kept inside it, its
+    /// scrollbar.
+    fn paint_form_area(
+        &mut self,
+        (scene, text, icons, ds): (
+            &mut render_api::Scene,
+            &mut TextSystem,
+            &icons::Icons,
+            &Ctx<'_>,
+        ),
+        (form_area, x0, width): (Rect, f32, f32),
+    ) {
+        let (top, form_h) = (form_area.min_y(), form_area.size.height);
         let before = self.hits.len();
         {
             let layer = scene.push_layer(Some(form_area));
-            let mut pen = Pen { layer, text, icons, ds: &ds };
+            let mut pen = Pen { layer, text, icons, ds };
             let mut y = top - self.form_scroll.round();
             self.paint_form(&mut pen, (x0, width), &mut y);
             let used = y + self.form_scroll.round() - top;
@@ -289,67 +373,44 @@ impl SchemaView {
         }
         self.form_bar.paint(
             scene,
-            (p, scale),
+            (ds.palette, ds.scale),
             (form_area, self.form_max + form_h, self.form_scroll.round()),
         );
+    }
 
-        // What runs.
-        let mut y = form_area.max_y() + px(8.0);
-        let layer = scene.push_layer(Some(b));
-        ds::divider_card((layer, &ds), (b.min_x(), b.max_x()), y - px(4.0));
-        let sql = self.form.as_ref().is_some_and(|f| f.ctx.sql());
-        let label = if sql { t("schema.preview_sql") } else { t("schema.preview_changes") };
-        let small = ds.ui_font(-1.0).with_weight(Font::SEMIBOLD);
-        let shaped = text.shape_line(&label.to_uppercase(), &small);
-        draw_text(
-            layer,
-            (&shaped, (x0, ds::optical_baseline(y + px(4.0), px(20.0), &small)), p.text_muted),
-        );
-        y += px(24.0);
-        let card_bottom = bottom - strips_h - px(4.0);
-        let card = Rect::new((x0, y), (width, (card_bottom - y).max(px(40.0))));
-        self.preview_area = card;
-        self.paint_preview((scene, text, &ds), card, sql);
-
-        // The strips.
-        let mut y = card.max_y() + px(8.0);
-        let layer = scene.push_layer(Some(b));
-        let mut pen = Pen { layer, text, icons, ds: &ds };
+    /// The strips under what runs: a failure, what's lost (and its confirmation before it can
+    /// run), the objects rewritten.
+    fn paint_strips(
+        &mut self,
+        pen: &mut Pen<'_, '_>,
+        (x0, width, mut y): (f32, f32, f32),
+        (dangers, rewritten, heights): (&[Danger], &[database::sqlite::Rewritten], StripHeights),
+    ) {
+        let p = pen.ds.palette;
+        let px = |v: f32| pen.ds.px(v);
+        let StripHeights { failed: failed_h, danger: danger_h, confirm: confirm_h, info: info_h } =
+            heights;
         if let Some(failed) = self.failed_text() {
             let r = Rect::new((x0, y), (width, failed_h));
-            self.strip(&mut pen, (r, p.danger, "alert"), (&[failed], false));
-            y = r.max_y() + px(8.0);
+            self.strip(pen, (r, p.danger, "alert"), (&[failed], false));
+            y = r.max_y() + px(space::SM);
         }
         if !dangers.is_empty() {
             let r = Rect::new((x0, y), (width, danger_h));
             let lines: Vec<String> = dangers.iter().map(danger_text).collect();
-            self.strip(&mut pen, (r, p.danger, "alert"), (&lines, false));
-            y = r.max_y() + px(8.0);
+            self.strip(pen, (r, p.danger, "alert"), (&lines, false));
+            y = r.max_y() + px(space::SM);
             // What's lost, confirmed before it can run.
             let r = Rect::new((x0, y), (width, confirm_h));
-            self.paint_confirm(&mut pen, r);
-            y = r.max_y() + px(8.0);
+            self.paint_confirm(pen, r);
+            y = r.max_y() + px(space::SM);
         }
         if !rewritten.is_empty() {
             let r = Rect::new((x0, y), (width, info_h));
             let names: Vec<String> =
                 rewritten.iter().map(|o| format!("{} {}", object_kind(o.kind), o.name)).collect();
             let line = tr!("schema.rewritten", objects = names.join(", "));
-            self.strip(&mut pen, (r, p.accent, "refresh"), (&[line], false));
-        }
-
-        // The open list, over everything (the shared picker): a choice's, or the
-        // suggestions completing a field.
-        match self.popup.and_then(|popup| self.anchors.get(&popup).copied()) {
-            Some(anchor) => {
-                let search = t("datasources.find_option");
-                self.picker.paint(
-                    &mut ScenePen { scene, text, icons, ds: &ds },
-                    (anchor, b),
-                    &search,
-                );
-            }
-            None => self.picker.close(),
+            self.strip(pen, (r, p.accent, "refresh"), (&[line], false));
         }
     }
 
@@ -363,13 +424,13 @@ impl SchemaView {
         let ds = pen.ds;
         let px = |v: f32| ds.px(v);
         pen.layer.quad(Quad::filled(r, tone.with_alpha(0.10)).rounded(px(radius::MD)));
-        let font = ds.ui_font(-0.5);
+        let font = ds.ui_font(type_scale::FIELD);
         let line_h = px(22.0);
         let mut y = r.min_y() + px(6.0);
         for (i, line) in lines.iter().enumerate() {
             let last = confirm && i + 1 == lines.len();
             let mid = y + line_h / 2.0;
-            let mut x = r.min_x() + px(12.0);
+            let mut x = r.min_x() + px(space::MD);
             if last {
                 let state = if *self.work.model().confirmed.get() { Check::On } else { Check::Off };
                 let check = ds::checkbox(
@@ -388,7 +449,7 @@ impl SchemaView {
                 ui_kit::draw_icon((pen.layer, pen.icons), (id, at, tone));
                 x += px(26.0);
             }
-            let room = r.max_x() - px(12.0) - x;
+            let room = r.max_x() - px(space::MD) - x;
             let shown = ds::ellipsize(pen.text, (line, &font), room.max(0.0));
             let shaped = pen.text.shape_line(&shown, &font);
             let color = if last { ds.palette.text } else { tone.mix(ds.palette.text, 0.25) };
@@ -428,12 +489,12 @@ impl SchemaView {
                 .bordered(ds.line(), p.border),
         );
         let inner = Rect::new(
-            (card.min_x() + px(14.0), card.min_y() + px(8.0)),
-            (card.size.width - px(28.0), card.size.height - px(16.0)),
+            (card.min_x() + px(14.0), card.min_y() + px(space::SM)),
+            (card.size.width - px(28.0), card.size.height - px(space::LG)),
         );
         let (lines, muted) = self.preview_lines();
         let line_h = px(22.0);
-        let font = if sql && !muted { ds.code_font(-1.0) } else { ds.ui_font(-0.5) };
+        let font = if sql && !muted { ds.code_font(-1.0) } else { ds.ui_font(type_scale::FIELD) };
         let metrics = text.metrics(&font);
         let space = text.shape_line(" ", &font).width;
         let indent = 2.0 * space;
@@ -442,35 +503,12 @@ impl SchemaView {
         let string = p.syntax.as_ref().map_or(p.text, |s| s.string);
         let mut rows: Vec<Vec<(f32, std::sync::Arc<text_layout::ShapedLine>, Rgba)>> = Vec::new();
         for line in &lines {
-            let mut words: Vec<(String, Rgba)> = Vec::new();
-            if muted || !sql {
-                let shown = if muted { line.clone() } else { format!("• {line}") };
-                let color = if muted { p.text_muted } else { p.text };
-                words.extend(shown.split(' ').map(|w| (w.to_owned(), color)));
-            } else {
-                let mut quoted = false;
-                for word in line.split(' ') {
-                    let bare = word.trim_matches(|c: char| !c.is_ascii_alphabetic());
-                    let in_string = quoted || word.starts_with('\'');
-                    if word.starts_with('\'') {
-                        quoted =
-                            !(word.len() > 1 && word.trim_end_matches([',', ')']).ends_with('\''));
-                    } else if quoted && word.trim_end_matches([',', ')', ';']).ends_with('\'') {
-                        quoted = false;
-                    }
-                    let color = if in_string {
-                        string
-                    } else if KEYWORDS.contains(&bare) && bare == word.trim_matches(['(', ')', ','])
-                    {
-                        p.accent
-                    } else if word.starts_with('"') {
-                        p.text
-                    } else {
-                        p.text.mix(p.text_muted, 0.3)
-                    };
-                    words.push((word.to_owned(), color));
-                }
-            }
+            let look = match (muted, sql) {
+                (true, _) => LineLook::Note,
+                (false, false) => LineLook::Change,
+                (false, true) => LineLook::Sql,
+            };
+            let words = colored_words(line, look, (p, string));
             let mut row = Vec::new();
             let mut x = 0.0;
             for (word, color) in words {
@@ -504,7 +542,7 @@ impl SchemaView {
         self.preview_bar.paint(
             scene,
             (p, ds.scale),
-            (card, content + px(16.0), self.preview_scroll),
+            (card, content + px(space::LG), self.preview_scroll),
         );
     }
 
@@ -513,7 +551,7 @@ impl SchemaView {
         let ds = pen.ds;
         let px = |v: f32| ds.px(v);
         let mid = r.min_y() + r.size.height / 2.0;
-        let font = ds.ui_font(-0.5);
+        let font = ds.ui_font(type_scale::FIELD);
         let label = ds::ellipsize(pen.text, (&t("schema.confirm"), &font), r.size.width - px(40.0));
         let state = if *self.work.model().confirmed.get() { Check::On } else { Check::Off };
         let check = ds::checkbox(
@@ -526,9 +564,64 @@ impl SchemaView {
         let base = ds::optical_baseline(r.min_y(), r.size.height, &font);
         draw_text(pen.layer, (&shaped, (lx, base), ds.palette.danger));
         let hit = Rect::new(
-            (r.min_x() - px(4.0), r.min_y()),
-            (lx + shaped.width - r.min_x() + px(8.0), r.size.height),
+            (r.min_x() - px(space::XS), r.min_y()),
+            (lx + shaped.width - r.min_x() + px(space::SM), r.size.height),
         );
         self.hits.push((hit, Hit::Tick(Tick::Confirm)));
     }
+}
+
+/// The strips' heights under what runs (none: 0).
+#[derive(Clone, Copy)]
+struct StripHeights {
+    failed: f32,
+    danger: f32,
+    confirm: f32,
+    info: f32,
+}
+
+/// A preview line's words, each its color: what runs as SQL (its keywords lit, its strings
+/// as strings), a change as a point, a note muted.
+fn colored_words(
+    line: &str,
+    look: LineLook,
+    (p, string): (&ui_components::Palette, Rgba),
+) -> Vec<(String, Rgba)> {
+    let muted = look == LineLook::Note;
+    let mut words: Vec<(String, Rgba)> = Vec::new();
+    if look != LineLook::Sql {
+        let shown = if muted { line.to_owned() } else { format!("• {line}") };
+        let color = if muted { p.text_muted } else { p.text };
+        words.extend(shown.split(' ').map(|w| (w.to_owned(), color)));
+    } else {
+        let mut quoted = false;
+        for word in line.split(' ') {
+            let bare = word.trim_matches(|c: char| !c.is_ascii_alphabetic());
+            let in_string = quoted || word.starts_with('\'');
+            if word.starts_with('\'') {
+                quoted = !(word.len() > 1 && word.trim_end_matches([',', ')']).ends_with('\''));
+            } else if quoted && word.trim_end_matches([',', ')', ';']).ends_with('\'') {
+                quoted = false;
+            }
+            let color = if in_string {
+                string
+            } else if KEYWORDS.contains(&bare) && bare == word.trim_matches(['(', ')', ',']) {
+                p.accent
+            } else if word.starts_with('"') {
+                p.text
+            } else {
+                p.text.mix(p.text_muted, 0.3)
+            };
+            words.push((word.to_owned(), color));
+        }
+    }
+    words
+}
+
+/// How a preview line is shown: a note (muted), a change (a point before it), SQL.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum LineLook {
+    Note,
+    Change,
+    Sql,
 }

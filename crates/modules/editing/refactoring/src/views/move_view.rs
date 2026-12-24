@@ -15,10 +15,10 @@ use refactor::moving::{MoveContext, MoveFacts, plan_move, scan_for_move};
 use render_api::Quad;
 use text_layout::Font;
 use ui_components::control::{Control, Controls};
-use ui_components::ds::{self, Ctx, Tone, radius, space};
+use ui_components::ds::{self, Ctx, Tone, radius};
 use ui_components::tools::panel::KeyReach;
 use ui_components::{Viewer, ViewerAction, ViewerKey, ViewerPaint};
-use ui_kit::{TextInput, TextInputStyle, draw_text};
+use ui_kit::{TextInput, draw_text};
 
 use crate::application::plan_shown::{PlanChoice, PlanMessage, PlanShown};
 use crate::views::name_field::NameField;
@@ -81,9 +81,29 @@ pub struct MoveView {
     controls: Controls,
     /// What a press on the places decided, taken by the click.
     clicked: Option<ViewerAction>,
-    /// Whether the destination is taken, by the destination (asked of the disk once per
-    /// destination typed, not on every frame).
-    taken: std::cell::RefCell<kernel::Memo<PathBuf, bool>>,
+    /// Whether each destination typed is taken, asked of the disk on a worker (never on the
+    /// UI thread, never again for the same one).
+    taken: Taken,
+}
+
+/// The pool asking the disk whether a destination is taken.
+const TAKEN_POOL: &str = "refactor-destination";
+/// The destinations kept with their answer.
+const TAKEN_KNOWN: usize = 64;
+
+/// Whether each destination is taken (a file or a folder there).
+struct Taken(ui_components::asked::Asked<PathBuf, bool>);
+
+impl Default for Taken {
+    fn default() -> Self {
+        Self(ui_components::asked::Asked::new(TAKEN_POOL, TAKEN_KNOWN))
+    }
+}
+
+impl std::fmt::Debug for Taken {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.0.fmt(f)
+    }
 }
 
 impl std::fmt::Debug for MoveView {
@@ -129,16 +149,29 @@ impl MoveView {
         if to.starts_with(from) {
             return Some(Problem::IntoItself);
         }
-        let taken = *self.taken.borrow_mut().get_or_update(to.clone(), || to.exists());
-        taken.then_some(Problem::Exists)
+        // Not known yet: asked at the paint, no problem shown meanwhile (`can_apply` waits).
+        self.taken.0.get(&to).copied().unwrap_or(false).then_some(Problem::Exists)
     }
 
     pub fn plan(&self) -> Option<&Plan> {
         self.shown.model().plan.get().as_ref()
     }
 
+    /// The destination typed, asked whether it's taken (its answer comes at a paint).
+    fn ask_taken(&mut self) {
+        if let Some(to) = self.destination() {
+            self.taken.0.ask(to, |to| to.exists());
+        }
+    }
+
+    /// Whether what the disk says of the destination typed is known.
+    fn taken_known(&self) -> bool {
+        self.destination().is_none_or(|to| self.taken.0.get(&to).is_some())
+    }
+
     pub fn can_apply(&self) -> bool {
-        self.problem().is_none()
+        self.taken_known()
+            && self.problem().is_none()
             && self
                 .shown
                 .model()
@@ -179,6 +212,7 @@ impl MoveView {
 
     /// The plan for what's typed (quick: the files are scanned already).
     fn replan(&mut self) {
+        self.ask_taken();
         let (Some(context), Some(facts)) = (&self.context, &self.facts) else { return };
         let Some(to) = self.destination() else { return };
         let ns = if self.by_namespace() { self.field.text().trim().trim_matches('\\') } else { "" };
@@ -274,6 +308,7 @@ impl Viewer for MoveView {
         self.shown.send(PlanMessage::Show(None));
         self.shown.drain();
         self.facts = None;
+        self.ask_taken();
         self.scan();
     }
 

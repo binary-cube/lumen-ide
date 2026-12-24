@@ -284,53 +284,10 @@ impl SourcesView {
         used
     }
 
-    /// A press at `p`: on an open list, a field, or what's drawn there.
-    fn pressed_at(&mut self, p: Point) -> Option<ViewerAction> {
-        let inside = self.picker.contains(p);
-        let opener = self.popup.clone();
-        let mut pressed = self.with_fields(|c, parts| c.press(parts, p, 1));
-        if pressed.is_some_and(|(part, _)| part == FORM) {
-            return None;
-        }
-        // An open list takes the click: a row chosen; outside it, it closes — and the click
-        // goes on, but on the field (or `+`) that opened it (that only closes it).
-        if pressed.is_some_and(|(part, _)| part == PICKER) {
-            let event = self.picker.take_event();
-            self.picked(event);
-            let hit = self.hit(p);
-            let same = matches!((&hit, &opener), (Some(Hit::Choice(c)), Some(o)) if c == o)
-                || (matches!(hit, Some(Hit::Tool(Tool::Add))) && opener == Some(Choice::AddDriver));
-            if inside || same {
-                return self.action.take();
-            }
-            // Closed, it lets the click on to a field under it (never to a bar).
-            pressed = self.with_fields(|c, parts| {
-                let mut shown: Vec<Shown<'_>> = parts
-                    .iter_mut()
-                    .enumerate()
-                    .map(|(i, part)| Shown { part: &mut **part, shown: i >= FIELDS })
-                    .collect();
-                let mut fields: Vec<&mut dyn Control> =
-                    shown.iter_mut().map(|s| s as &mut dyn Control).collect();
-                c.press(&mut fields, p, 1)
-            });
-        }
-        // A field took it (its caret placed, the focus on it); the filter's × emptied it.
-        if pressed.is_some_and(|(part, _)| part >= FIELDS) {
-            if self.editor.as_mut().is_some_and(|e| e.filter.take_cleared()) {
-                self.edited(&Field::Filter);
-            }
-            return self.action.take();
-        }
-        // The list's rows and bar: the tree's (a click chooses once released).
-        if self.press_list(p) {
-            return None;
-        }
-        let hit = self.hit(p);
-        let Some(hit) = hit else {
-            self.focus = None;
-            return None;
-        };
+    /// What a press on `hit` does: a color, a tab, a tool, a list opened, a flag, the read-only
+    /// and production marks, the schemas and databases shown, an option. `Some`: an action
+    /// asked at once (a file to pick).
+    fn press_hit(&mut self, hit: Hit) -> Option<ViewerAction> {
         match hit {
             Hit::Row(_) | Hit::Folder(..) | Hit::Section(_) => {}
             Hit::SourceColor(color) => {
@@ -352,6 +309,30 @@ impl SourcesView {
             Hit::Tab(tab) => self.set_tab(tab),
             Hit::Tool(tool) => self.tool(tool),
             Hit::Choice(choice) => self.open_popup(choice),
+            hit @ (Hit::Flag(_)
+            | Hit::ReadOnly
+            | Hit::Production
+            | Hit::FolderProduction
+            | Hit::Schema(_)
+            | Hit::AllSchemas
+            | Hit::Database(_)
+            | Hit::AllDatabases
+            | Hit::Reveal
+            | Hit::AddOption
+            | Hit::RemoveOption(_)) => self.press_option(hit),
+            Hit::Browse(id) => {
+                self.browsing = Some(id);
+                let start = self.request.as_ref().map(|r| r.sessions.root().to_path_buf());
+                return Some(ViewerAction::Request(AppRequest::PickFile(start)));
+            }
+        }
+        None
+    }
+
+    /// A press on one of the editor's options: a flag, the read-only and production marks,
+    /// the schemas and databases shown, the secret revealed, an option added or removed.
+    fn press_option(&mut self, hit: Hit) {
+        match hit {
             Hit::Flag(id) => {
                 if let Some(editor) = &mut self.editor {
                     editor.flip(&id);
@@ -402,11 +383,6 @@ impl SourcesView {
                     editor.show_all_databases();
                 }
             }
-            Hit::Browse(id) => {
-                self.browsing = Some(id);
-                let start = self.request.as_ref().map(|r| r.sessions.root().to_path_buf());
-                return Some(ViewerAction::Request(AppRequest::PickFile(start)));
-            }
             Hit::Reveal => {
                 if let Some(editor) = &mut self.editor {
                     editor.revealed = !editor.revealed;
@@ -423,6 +399,59 @@ impl SourcesView {
                 }
                 self.focus = None;
             }
+            _ => {}
+        }
+    }
+
+    /// A press at `p`: on an open list, a field, or what's drawn there.
+    fn pressed_at(&mut self, p: Point) -> Option<ViewerAction> {
+        let inside = self.picker.contains(p);
+        let opener = self.popup.clone();
+        let mut pressed = self.with_fields(|c, parts| c.press(parts, p, 1));
+        if pressed.is_some_and(|(part, _)| part == FORM) {
+            return None;
+        }
+        // An open list takes the click: a row chosen; outside it, it closes — and the click
+        // goes on, but on the field (or `+`) that opened it (that only closes it).
+        if pressed.is_some_and(|(part, _)| part == PICKER) {
+            let event = self.picker.take_event();
+            self.picked(event);
+            let hit = self.hit(p);
+            let same = matches!((&hit, &opener), (Some(Hit::Choice(c)), Some(o)) if c == o)
+                || (matches!(hit, Some(Hit::Tool(Tool::Add))) && opener == Some(Choice::AddDriver));
+            if inside || same {
+                return self.action.take();
+            }
+            // Closed, it lets the click on to a field under it (never to a bar).
+            pressed = self.with_fields(|c, parts| {
+                let mut shown: Vec<Shown<'_>> = parts
+                    .iter_mut()
+                    .enumerate()
+                    .map(|(i, part)| Shown { part: &mut **part, shown: i >= FIELDS })
+                    .collect();
+                let mut fields: Vec<&mut dyn Control> =
+                    shown.iter_mut().map(|s| s as &mut dyn Control).collect();
+                c.press(&mut fields, p, 1)
+            });
+        }
+        // A field took it (its caret placed, the focus on it); the filter's × emptied it.
+        if pressed.is_some_and(|(part, _)| part >= FIELDS) {
+            if self.editor.as_mut().is_some_and(|e| e.filter.take_cleared()) {
+                self.edited(&Field::Filter);
+            }
+            return self.action.take();
+        }
+        // The list's rows and bar: the tree's (a click chooses once released).
+        if self.press_list(p) {
+            return None;
+        }
+        let hit = self.hit(p);
+        let Some(hit) = hit else {
+            self.focus = None;
+            return None;
+        };
+        if let Some(asked) = self.press_hit(hit) {
+            return Some(asked);
         }
         self.action.take()
     }

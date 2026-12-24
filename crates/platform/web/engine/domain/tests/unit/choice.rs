@@ -56,11 +56,15 @@ fn the_minimum_is_enforced() {
 fn a_package_must_be_well_formed() {
     let sha = "a".repeat(64);
     let url = "https://github.com/o/r/releases/download/web-engine/engine.tar.xz";
-    assert!(well_formed(("156.0.0.1-1", &sha), (10, url)));
-    assert!(!well_formed(("x", &sha), (10, url)));
-    assert!(!well_formed(("156.0.0.01-1", &sha), (10, url)), "not its one spelling");
-    assert!(!well_formed(("156.0.0.1-1", &"g".repeat(64)), (10, url)));
-    assert!(!well_formed(("156.0.0.1-1", &sha), (0, url)));
+    assert!(well_formed(Package { version: "156.0.0.1-1", sha256: &sha, size: 10, url }));
+    assert!(!well_formed(Package { version: "x", sha256: &sha, size: 10, url }));
+    assert!(
+        !well_formed(Package { version: "156.0.0.01-1", sha256: &sha, size: 10, url }),
+        "not its one spelling"
+    );
+    let bad = "g".repeat(64);
+    assert!(!well_formed(Package { version: "156.0.0.1-1", sha256: &bad, size: 10, url }));
+    assert!(!well_formed(Package { version: "156.0.0.1-1", sha256: &sha, size: 0, url }));
     assert_eq!(archive_name(url), Some("engine.tar.xz"));
     for bad in [
         "https://h/a/",

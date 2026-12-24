@@ -9,7 +9,26 @@
 pub fn fake(class: &str, method: &str, next: &mut dyn FnMut() -> u64) -> Option<String> {
     let class = class.to_ascii_lowercase();
     let method = method.to_ascii_lowercase();
-    let value = match (class.as_str(), method.as_str()) {
+    let value = match class.as_str() {
+        "name" | "address" | "phonenumber" | "idnumber" | "educator" | "university" => {
+            people(&class, &method, next)?
+        }
+        "internet" | "color" => web(&class, &method, next)?,
+        "code" | "crypto" | "hacker" | "bool" | "number" => code(&class, &method, next)?,
+        "business" | "company" | "commerce" | "finance" | "team" => {
+            business(&class, &method, next)?
+        }
+        "lorem" | "beer" | "chucknorris" | "shakespeare" | "superhero" => {
+            words(&class, &method, next)?
+        }
+        _ => return None,
+    };
+    Some(value)
+}
+
+/// A person's or a place's: a name, an address, a phone number, an id, a school.
+fn people(class: &str, method: &str, next: &mut dyn FnMut() -> u64) -> Option<String> {
+    let value = match (class, method) {
         ("name", "firstname") => pick(next, FIRST),
         ("name", "lastname") => pick(next, LAST),
         ("name", "fullname" | "name" | "namewithmiddle") => {
@@ -57,85 +76,6 @@ pub fn fake(class: &str, method: &str, next: &mut dyn FnMut() -> u64) -> Option<
         ("address", "timezone") => {
             pick(next, &["Europe/Bucharest", "Europe/London", "America/New_York", "Asia/Tokyo"])
         }
-        ("beer", "name") => {
-            pick(next, &["Hop Storm", "Old Oak Ale", "Night Porter", "Golden Wheat", "Red Fox IPA"])
-        }
-        ("beer", "style") => pick(next, &["IPA", "Stout", "Porter", "Pilsner", "Lager", "Saison"]),
-        ("beer", "hop") => pick(next, &["Cascade", "Citra", "Mosaic", "Saaz", "Simcoe"]),
-        ("beer", "malt") => pick(next, &["Pilsner", "Munich", "Vienna", "Crystal", "Chocolate"]),
-        ("beer", "yeast") => pick(next, &["Ale", "Lager", "Wheat", "Belgian", "Saison"]),
-        ("bool", "bool") => pick(next, &["true", "false"]),
-        ("business", "creditcardnumber") => card(next),
-        ("business", "creditcardtype") => pick(next, &["visa", "mastercard", "amex", "discover"]),
-        ("business", "creditcardexpiry") => format!("{:02}/{}", 1 + next() % 12, 2027 + next() % 6),
-        ("chucknorris", "fact") => pick(
-            next,
-            &[
-                "Chuck Norris can divide by zero.",
-                "Chuck Norris writes code that optimizes itself.",
-                "Chuck Norris's keyboard has no Ctrl key: he is always in control.",
-            ],
-        ),
-        ("code", "isbn10") => digits(next, 10),
-        ("code", "isbn13") => format!("978{}", digits(next, 10)),
-        ("code", "ean8") => digits(next, 8),
-        ("code", "ean13") => digits(next, 13),
-        ("code", "asin") => format!("B0{}", upper(next, 8)),
-        ("color", "name") => pick(next, COLORS),
-        ("color", "hex") => format!("#{:06x}", next() % 0x100_0000),
-        ("commerce", "productname") => {
-            let quality =
-                pick(next, &["Small", "Ergonomic", "Rustic", "Sleek", "Durable", "Awesome"]);
-            let material = pick(next, MATERIALS);
-            format!("{quality} {material} {}", pick(next, PRODUCTS))
-        }
-        ("commerce", "department") => {
-            pick(next, &["Books", "Tools", "Garden", "Music", "Toys", "Sports"])
-        }
-        ("commerce", "color") => pick(next, COLORS),
-        ("commerce", "material") => pick(next, MATERIALS),
-        ("commerce", "price") => format!("{}.{:02}", 1 + next() % 999, next() % 100),
-        ("commerce", "promotioncode") => {
-            format!("{}{}", pick(next, &["Sale", "Deal", "Promo", "Gift"]), 10 + next() % 90)
-        }
-        ("company", "name") => {
-            let name = pick(next, LAST);
-            format!("{name} {}", pick(next, &["Inc", "LLC", "Group", "and Sons", "Ltd"]))
-        }
-        ("company", "suffix") => pick(next, &["Inc", "LLC", "Group", "Ltd", "SRL"]),
-        ("company", "industry") => {
-            pick(next, &["Software", "Banking", "Retail", "Logistics", "Health Care"])
-        }
-        ("company", "profession") => pick(next, JOBS),
-        ("company", "buzzword") => pick(next, BUZZ),
-        ("company", "catchphrase") => {
-            let first = pick(next, BUZZ);
-            format!(
-                "{first} {}",
-                pick(next, &["platform", "solution", "framework", "service", "pipeline"])
-            )
-        }
-        ("company", "bs") => {
-            let verb = pick(next, &["leverage", "streamline", "empower", "synergize", "scale"]);
-            format!("{verb} {}", pick(next, BUZZ).to_lowercase())
-        }
-        ("company", "url") => format!("https://www.{}.com", pick(next, LAST).to_lowercase()),
-        ("crypto", "md5") => {
-            let seed = digits(next, 12);
-            crate::hash::hex(&crate::hash::digest(crate::hash::Algorithm::Md5, seed.as_bytes()))
-        }
-        ("crypto", "sha1") => {
-            let seed = digits(next, 12);
-            crate::hash::hex(&crate::hash::digest(crate::hash::Algorithm::Sha1, seed.as_bytes()))
-        }
-        ("crypto", "sha256") => {
-            let seed = digits(next, 12);
-            crate::hash::hex(&crate::hash::digest(crate::hash::Algorithm::Sha256, seed.as_bytes()))
-        }
-        ("crypto", "sha512") => {
-            let seed = digits(next, 12);
-            crate::hash::hex(&crate::hash::digest(crate::hash::Algorithm::Sha512, seed.as_bytes()))
-        }
         ("educator", "university") => {
             let city = pick(next, CITIES);
             format!("University of {city}")
@@ -144,24 +84,30 @@ pub fn fake(class: &str, method: &str, next: &mut dyn FnMut() -> u64) -> Option<
             pick(next, &["Algorithms", "Databases", "Networks", "Compilers", "Statistics"])
         }
         ("educator", "campus") => format!("{} Campus", pick(next, CITIES)),
-        ("finance", "iban") => format!("RO{:02}BANK{}", next() % 100, digits(next, 16)),
-        ("finance", "bic") => format!("{}RO{}", upper(next, 4), upper(next, 2)),
-        ("finance", "creditcard") => card(next),
-        ("hacker", "abbreviation") => {
-            pick(next, &["TCP", "HTTP", "SQL", "JSON", "SSL", "API", "XML"])
-        }
-        ("hacker", "adjective") => {
-            pick(next, &["virtual", "wireless", "redundant", "open-source", "neural"])
-        }
-        ("hacker", "noun") => {
-            pick(next, &["driver", "protocol", "bandwidth", "matrix", "firewall"])
-        }
-        ("hacker", "verb") => pick(next, &["parse", "compress", "index", "bypass", "synthesize"]),
-        ("hacker", "ingverb") => pick(next, &["parsing", "compressing", "indexing", "bypassing"]),
         ("idnumber", "valid" | "ssnvalid") => {
             format!("{:03}-{:02}-{:04}", 100 + next() % 800, 10 + next() % 90, 1000 + next() % 9000)
         }
         ("idnumber", "invalid") => format!("000-{:02}-{:04}", next() % 100, next() % 10_000),
+        ("phonenumber", "phonenumber" | "cellphone" | "subscribernumber") => {
+            format!("+40 7{:02} {:03} {:03}", next() % 100, next() % 1000, next() % 1000)
+        }
+        ("phonenumber", "extension") => (100 + next() % 900).to_string(),
+        ("university", "name") => {
+            let city = pick(next, CITIES);
+            format!("University of {city}")
+        }
+        ("university", "prefix") => pick(next, &["North", "South", "East", "West", "Central"]),
+        ("university", "suffix") => pick(next, &["University", "Institute", "College", "Academy"]),
+        _ => return None,
+    };
+    Some(value)
+}
+
+/// The web's: an address, a user, a domain, a color.
+fn web(class: &str, method: &str, next: &mut dyn FnMut() -> u64) -> Option<String> {
+    let value = match (class, method) {
+        ("color", "name") => pick(next, COLORS),
+        ("color", "hex") => format!("#{:06x}", next() % 0x100_0000),
         ("internet", "emailaddress" | "safeemailaddress") => {
             let first = pick(next, FIRST).to_lowercase();
             let last = pick(next, LAST).to_lowercase();
@@ -206,19 +152,146 @@ pub fn fake(class: &str, method: &str, next: &mut dyn FnMut() -> u64) -> Option<
                 "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36",
             ],
         ),
+        _ => return None,
+    };
+    Some(value)
+}
+
+/// The code's: a code (a barcode, an ISBN), a hash, a hacker's phrase, a flag, a number.
+fn code(class: &str, method: &str, next: &mut dyn FnMut() -> u64) -> Option<String> {
+    let value = match (class, method) {
+        ("bool", "bool") => pick(next, &["true", "false"]),
+        ("code", "isbn10") => digits(next, 10),
+        ("code", "isbn13") => format!("978{}", digits(next, 10)),
+        ("code", "ean8") => digits(next, 8),
+        ("code", "ean13") => digits(next, 13),
+        ("code", "asin") => format!("B0{}", upper(next, 8)),
+        ("crypto", "md5") => {
+            let seed = digits(next, 12);
+            crate::hash::hex(&crate::hash::digest(crate::hash::Algorithm::Md5, seed.as_bytes()))
+        }
+        ("crypto", "sha1") => {
+            let seed = digits(next, 12);
+            crate::hash::hex(&crate::hash::digest(crate::hash::Algorithm::Sha1, seed.as_bytes()))
+        }
+        ("crypto", "sha256") => {
+            let seed = digits(next, 12);
+            crate::hash::hex(&crate::hash::digest(crate::hash::Algorithm::Sha256, seed.as_bytes()))
+        }
+        ("crypto", "sha512") => {
+            let seed = digits(next, 12);
+            crate::hash::hex(&crate::hash::digest(crate::hash::Algorithm::Sha512, seed.as_bytes()))
+        }
+        ("hacker", "abbreviation") => {
+            pick(next, &["TCP", "HTTP", "SQL", "JSON", "SSL", "API", "XML"])
+        }
+        ("hacker", "adjective") => {
+            pick(next, &["virtual", "wireless", "redundant", "open-source", "neural"])
+        }
+        ("hacker", "noun") => {
+            pick(next, &["driver", "protocol", "bandwidth", "matrix", "firewall"])
+        }
+        ("hacker", "verb") => pick(next, &["parse", "compress", "index", "bypass", "synthesize"]),
+        ("hacker", "ingverb") => pick(next, &["parsing", "compressing", "indexing", "bypassing"]),
+        ("number", "digit" | "randomdigit") => (next() % 10).to_string(),
+        ("number", "randomdigitnotzero") => (1 + next() % 9).to_string(),
+        ("number", "randomnumber") => (next() % 1_000_000_000).to_string(),
+        ("number", "randomdouble") => format!("{:.2}", (next() % 1_000_000) as f64 / 100.0),
+        _ => return None,
+    };
+    Some(value)
+}
+
+/// A business's: its kind, its name and slogan, a product, money, a team.
+fn business(class: &str, method: &str, next: &mut dyn FnMut() -> u64) -> Option<String> {
+    let value = match (class, method) {
+        ("business", "creditcardnumber") => card(next),
+        ("business", "creditcardtype") => pick(next, &["visa", "mastercard", "amex", "discover"]),
+        ("business", "creditcardexpiry") => format!("{:02}/{}", 1 + next() % 12, 2027 + next() % 6),
+        ("commerce", "productname") => {
+            let quality =
+                pick(next, &["Small", "Ergonomic", "Rustic", "Sleek", "Durable", "Awesome"]);
+            let material = pick(next, MATERIALS);
+            format!("{quality} {material} {}", pick(next, PRODUCTS))
+        }
+        ("commerce", "department") => {
+            pick(next, &["Books", "Tools", "Garden", "Music", "Toys", "Sports"])
+        }
+        ("commerce", "color") => pick(next, COLORS),
+        ("commerce", "material") => pick(next, MATERIALS),
+        ("commerce", "price") => format!("{}.{:02}", 1 + next() % 999, next() % 100),
+        ("commerce", "promotioncode") => {
+            format!("{}{}", pick(next, &["Sale", "Deal", "Promo", "Gift"]), 10 + next() % 90)
+        }
+        ("company", "name") => {
+            let name = pick(next, LAST);
+            format!("{name} {}", pick(next, &["Inc", "LLC", "Group", "and Sons", "Ltd"]))
+        }
+        ("company", "suffix") => pick(next, &["Inc", "LLC", "Group", "Ltd", "SRL"]),
+        ("company", "industry") => {
+            pick(next, &["Software", "Banking", "Retail", "Logistics", "Health Care"])
+        }
+        ("company", "profession") => pick(next, JOBS),
+        ("company", "buzzword") => pick(next, BUZZ),
+        ("company", "catchphrase") => {
+            let first = pick(next, BUZZ);
+            format!(
+                "{first} {}",
+                pick(next, &["platform", "solution", "framework", "service", "pipeline"])
+            )
+        }
+        ("company", "bs") => {
+            let verb = pick(next, &["leverage", "streamline", "empower", "synergize", "scale"]);
+            format!("{verb} {}", pick(next, BUZZ).to_lowercase())
+        }
+        ("company", "url") => format!("https://www.{}.com", pick(next, LAST).to_lowercase()),
+        ("finance", "iban") => format!("RO{:02}BANK{}", next() % 100, digits(next, 16)),
+        ("finance", "bic") => format!("{}RO{}", upper(next, 4), upper(next, 2)),
+        ("finance", "creditcard") => card(next),
+        ("team", "name") => {
+            let city = pick(next, CITIES);
+            format!("{city} {}", pick(next, &["Wolves", "Eagles", "Lions", "Rangers", "Comets"]))
+        }
+        ("team", "sport") => pick(next, &["football", "basketball", "tennis", "hockey", "rugby"]),
+        ("team", "creature") => pick(next, &["wolves", "eagles", "lions", "bears", "dragons"]),
+        ("team", "state") => pick(next, &["California", "Texas", "Ohio", "Oregon"]),
+        _ => return None,
+    };
+    Some(value)
+}
+
+/// Words: lorem ipsum, a beer, a Chuck Norris fact, a Shakespeare quote, a superhero.
+fn words(class: &str, method: &str, next: &mut dyn FnMut() -> u64) -> Option<String> {
+    let value = match (class, method) {
+        ("beer", "name") => {
+            pick(next, &["Hop Storm", "Old Oak Ale", "Night Porter", "Golden Wheat", "Red Fox IPA"])
+        }
+        ("beer", "style") => pick(next, &["IPA", "Stout", "Porter", "Pilsner", "Lager", "Saison"]),
+        ("beer", "hop") => pick(next, &["Cascade", "Citra", "Mosaic", "Saaz", "Simcoe"]),
+        ("beer", "malt") => pick(next, &["Pilsner", "Munich", "Vienna", "Crystal", "Chocolate"]),
+        ("beer", "yeast") => pick(next, &["Ale", "Lager", "Wheat", "Belgian", "Saison"]),
+        ("chucknorris", "fact") => pick(
+            next,
+            &[
+                "Chuck Norris can divide by zero.",
+                "Chuck Norris writes code that optimizes itself.",
+                "Chuck Norris's keyboard has no Ctrl key: he is always in control.",
+            ],
+        ),
         ("lorem", "word") => pick(next, LOREM),
         ("lorem", "character") => alnum(next, 1).to_lowercase(),
         ("lorem", "characters") => alnum(next, 16).to_lowercase(),
         ("lorem", "sentence") => sentence(next, 8),
         ("lorem", "paragraph") => (0..4).map(|_| sentence(next, 8)).collect::<Vec<_>>().join(" "),
-        ("number", "digit" | "randomdigit") => (next() % 10).to_string(),
-        ("number", "randomdigitnotzero") => (1 + next() % 9).to_string(),
-        ("number", "randomnumber") => (next() % 1_000_000_000).to_string(),
-        ("number", "randomdouble") => format!("{:.2}", (next() % 1_000_000) as f64 / 100.0),
-        ("phonenumber", "phonenumber" | "cellphone" | "subscribernumber") => {
-            format!("+40 7{:02} {:03} {:03}", next() % 100, next() % 1000, next() % 1000)
+        ("superhero", "name") => {
+            let first = pick(next, &["Captain", "Doctor", "Iron", "Silver", "Night"]);
+            format!("{first} {}", pick(next, &["Falcon", "Storm", "Shadow", "Comet", "Titan"]))
         }
-        ("phonenumber", "extension") => (100 + next() % 900).to_string(),
+        ("superhero", "power") => {
+            pick(next, &["Flight", "Invisibility", "Super Strength", "Telepathy"])
+        }
+        ("superhero", "prefix") => pick(next, &["Captain", "Doctor", "Iron", "Silver", "Night"]),
+        ("superhero", "suffix") => pick(next, &["Falcon", "Storm", "Shadow", "Comet", "Titan"]),
         (
             "shakespeare",
             "hamletquote" | "asyoulikeitquote" | "kingrichardiiiquote" | "romeoandjulietquote",
@@ -231,28 +304,6 @@ pub fn fake(class: &str, method: &str, next: &mut dyn FnMut() -> u64) -> Option<
                 "What's in a name? That which we call a rose by any other name would smell as sweet.",
             ],
         ),
-        ("superhero", "name") => {
-            let first = pick(next, &["Captain", "Doctor", "Iron", "Silver", "Night"]);
-            format!("{first} {}", pick(next, &["Falcon", "Storm", "Shadow", "Comet", "Titan"]))
-        }
-        ("superhero", "power") => {
-            pick(next, &["Flight", "Invisibility", "Super Strength", "Telepathy"])
-        }
-        ("superhero", "prefix") => pick(next, &["Captain", "Doctor", "Iron", "Silver", "Night"]),
-        ("superhero", "suffix") => pick(next, &["Falcon", "Storm", "Shadow", "Comet", "Titan"]),
-        ("team", "name") => {
-            let city = pick(next, CITIES);
-            format!("{city} {}", pick(next, &["Wolves", "Eagles", "Lions", "Rangers", "Comets"]))
-        }
-        ("team", "sport") => pick(next, &["football", "basketball", "tennis", "hockey", "rugby"]),
-        ("team", "creature") => pick(next, &["wolves", "eagles", "lions", "bears", "dragons"]),
-        ("team", "state") => pick(next, &["California", "Texas", "Ohio", "Oregon"]),
-        ("university", "name") => {
-            let city = pick(next, CITIES);
-            format!("University of {city}")
-        }
-        ("university", "prefix") => pick(next, &["North", "South", "East", "West", "Central"]),
-        ("university", "suffix") => pick(next, &["University", "Institute", "College", "Academy"]),
         _ => return None,
     };
     Some(value)

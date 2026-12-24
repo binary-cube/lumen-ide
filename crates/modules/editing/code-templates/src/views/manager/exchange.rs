@@ -125,9 +125,10 @@ impl ManagerView {
             Some(Exchange::Exported(count)) => {
                 Notification::info(i18n::tr!("code_templates.exported", count = *count))
             }
-            Some(Exchange::Failed(why)) => {
-                Notification::error(i18n::tr!("code_templates.exchange_failed", why = why.as_str()))
-            }
+            Some(Exchange::Failed(why)) => Notification::error(i18n::tr!(
+                "code_templates.exchange_failed",
+                why = super::failure_text(why).as_str()
+            )),
         };
         self.exchanging.told.push(told);
         self.store.send(ManagerMessage::Seen);

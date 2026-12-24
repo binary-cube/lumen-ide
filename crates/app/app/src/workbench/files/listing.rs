@@ -71,7 +71,7 @@ impl Workbench {
     /// `path` isn't on disk: a module that knows it brings it, and it opens then. `false`
     /// if none does.
     pub(in crate::workbench) fn fetch_to_open(&mut self, path: &Path) -> bool {
-        if self.fetching.iter().any(|f| f.path == path) {
+        if self.file_work.fetching.iter().any(|f| f.path == path) {
             return true;
         }
         let support = Arc::clone(&self.support);
@@ -83,14 +83,14 @@ impl Workbench {
             workbench_model::Notification::progress(i18n::tr!("files.fetching", name = name));
         let id = notice.id;
         workbench_model::WorkbenchHost::notify(self, notice);
-        self.fetching.push(Fetching { path: path.to_path_buf(), done, notice: id });
+        self.file_work.fetching.push(Fetching { path: path.to_path_buf(), done, notice: id });
         true
     }
 
     /// The files brought meanwhile open (their folder listed again). `true`: a redraw.
     pub(in crate::workbench) fn poll_fetching(&mut self) -> bool {
         let mut finished = Vec::new();
-        self.fetching.retain(|f| match f.done.try_recv() {
+        self.file_work.fetching.retain(|f| match f.done.try_recv() {
             Ok(outcome) => {
                 finished.push((f.path.clone(), outcome, f.notice));
                 false

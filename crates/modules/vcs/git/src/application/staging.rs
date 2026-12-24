@@ -267,6 +267,62 @@ impl Staging {
     }
 }
 
+impl Staging {
+    /// A commit's end: committed (the message empties, amending ends, its short id said),
+    /// or why not; the status read again.
+    fn committed(&mut self, write: &mut Write, result: Result<String, CommitError>) {
+        self.running.committing = false;
+        self.ended.update(write, |n| *n += 1);
+        let said = match result {
+            Ok(id) => {
+                // Committed: the message empties, amending ends.
+                self.message.set(write, String::new());
+                self.amend.set(write, Amend::default());
+                self.committed.update(write, |n| *n += 1);
+                let short: String = id.chars().take(7).collect();
+                (i18n::tr!("git.committed", id = short), false)
+            }
+            Err(CommitError::NothingSelected) => (i18n::t("git.nothing_selected"), true),
+            Err(CommitError::NoMessage) => (i18n::t("git.no_message"), true),
+            Err(CommitError::Vcs(e)) => (crate::error_message(&e), true),
+        };
+        self.said(write, said.0, said.1);
+        self.reads.update(write, |n| *n += 1);
+    }
+
+    /// Amending turned on (the message kept to bring back, the last commit looked at) or off
+    /// (the message before it brought back).
+    fn amend_to(&mut self, write: &mut Write, (on, message): (bool, String)) {
+        if on == self.amend.get().on {
+            return;
+        }
+        if on {
+            self.amend.set(write, Amend { on, pushed: false, before: Some(message) });
+            self.looking = true;
+        } else {
+            let before = self.amend.get().before.clone();
+            self.amend.set(write, Amend::default());
+            self.looking = false;
+            if let Some(before) = before {
+                self.message.set(write, before);
+            }
+        }
+    }
+
+    /// The last commit looked at for amending: its message, whether it was pushed (amending
+    /// turned off meanwhile: let go).
+    fn amend_read(&mut self, write: &mut Write, (last, pushed): (Option<String>, bool)) {
+        self.running.looking = false;
+        if !self.amend.get().on {
+            return;
+        }
+        self.amend.update(write, |a| a.pushed = pushed);
+        if let Some(last) = last {
+            self.message.set(write, last);
+        }
+    }
+}
+
 impl Model for Staging {
     type Message = StagingMessage;
     const NAME: &'static str = "git-staging";
@@ -332,57 +388,15 @@ impl Model for Staging {
                 self.committing = Some(commit);
                 self.asked.update(write, |n| *n += 1);
             }
-            M::Committed(result) => {
-                self.running.committing = false;
-                self.ended.update(write, |n| *n += 1);
-                let said = match result {
-                    Ok(id) => {
-                        // Committed: the message empties, amending ends.
-                        self.message.set(write, String::new());
-                        self.amend.set(write, Amend::default());
-                        self.committed.update(write, |n| *n += 1);
-                        let short: String = id.chars().take(7).collect();
-                        (i18n::tr!("git.committed", id = short), false)
-                    }
-                    Err(CommitError::NothingSelected) => (i18n::t("git.nothing_selected"), true),
-                    Err(CommitError::NoMessage) => (i18n::t("git.no_message"), true),
-                    Err(CommitError::Vcs(e)) => (crate::error_message(&e), true),
-                };
-                self.said(write, said.0, said.1);
-                self.reads.update(write, |n| *n += 1);
-            }
-            M::Amend { on, message } => {
-                if on == self.amend.get().on {
-                    return;
-                }
-                if on {
-                    self.amend.set(write, Amend { on, pushed: false, before: Some(message) });
-                    self.looking = true;
-                } else {
-                    let before = self.amend.get().before.clone();
-                    self.amend.set(write, Amend::default());
-                    self.looking = false;
-                    if let Some(before) = before {
-                        self.message.set(write, before);
-                    }
-                }
-            }
+            M::Committed(result) => self.committed(write, result),
+            M::Amend { on, message } => self.amend_to(write, (on, message)),
             #[cfg(test)]
             M::Shown { files, selected, diff } => {
                 self.files.set(write, files);
                 self.selected.set(write, selected);
                 self.diff.set(write, diff.map(Arc::new));
             }
-            M::AmendRead(last, pushed) => {
-                self.running.looking = false;
-                if !self.amend.get().on {
-                    return;
-                }
-                self.amend.update(write, |a| a.pushed = pushed);
-                if let Some(last) = last {
-                    self.message.set(write, last);
-                }
-            }
+            M::AmendRead(last, pushed) => self.amend_read(write, (last, pushed)),
         }
     }
 

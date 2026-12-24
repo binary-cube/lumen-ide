@@ -11,7 +11,7 @@ use super::*;
 impl Workbench {
     /// Input came (a key, the mouse): every watch starts again.
     pub fn idle_input(&mut self, now: Instant) {
-        for watch in &mut self.idle {
+        for watch in &mut self.following.idle {
             watch.input(now);
         }
     }
@@ -19,7 +19,7 @@ impl Workbench {
     /// The user was last active at `at`, in any program (the wait is for the computer left
     /// alone, not for this window).
     pub fn active_elsewhere(&mut self, at: Instant) {
-        for watch in &mut self.idle {
+        for watch in &mut self.following.idle {
             watch.active_at(at);
         }
     }
@@ -29,7 +29,7 @@ impl Workbench {
         self.support
             .idle_actions
             .iter()
-            .zip(&self.idle)
+            .zip(&self.following.idle)
             .filter_map(|(action, watch)| watch.deadline(action.after()?))
             .min()
     }
@@ -37,12 +37,12 @@ impl Workbench {
     /// Runs the ones due at `now`, if the window may (the `frontmost`, shown, nothing over
     /// it). `true` if one ran.
     pub fn run_idle_actions(&mut self, now: Instant, frontmost: bool) -> bool {
-        let may = frontmost && !self.occluded && !self.overlay_open();
+        let may = frontmost && !self.window_state.occluded && !self.overlay_open();
         let support = Arc::clone(&self.support);
         let mut ran = false;
         for (action, i) in support.idle_actions.iter().zip(0..) {
             let Some(after) = action.after() else { continue };
-            if self.idle[i].take_due(now, after) && may {
+            if self.following.idle[i].take_due(now, after) && may {
                 tracing::debug!(command = action.command().0, "started after a while idle");
                 ran |= self.run_command(action.command()).unwrap_or(false);
             }

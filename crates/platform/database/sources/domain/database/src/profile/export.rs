@@ -9,8 +9,8 @@ use std::fmt::Write as _;
 
 use crate::profile::extra::{Extra, ExtraValue};
 use crate::profile::node::{
-    CacheStats, ChildRole, Condition, Estimates, HashStats, Io, Memory, NodeId, ObjectKind,
-    Parallel, ProfileNode, Wal, WorkerStats,
+    Actuals, CacheStats, ChildRole, Condition, Estimates, HashStats, Io, Memory, NodeId,
+    ObjectKind, Parallel, ProfileNode, Wal, WorkerStats,
 };
 use crate::profile::statement::{EngineCounters, Jit, StatementProfile, StatementStats};
 use crate::profile::{Profile, ProfileDepth};
@@ -125,42 +125,9 @@ fn node_text(out: &mut String, (profile, id): (&Profile, NodeId), level: usize) 
     }
     let arrow = if level == 0 { "" } else { "->  " };
     let mut line = format!("{pad}{arrow}{}", head(node));
-    let e = &node.estimates;
-    if e != &Estimates::default() {
-        let mut parts = Vec::new();
-        match (e.startup_cost, e.total_cost) {
-            (Some(a), Some(b)) => parts.push(format!("cost={}..{}", fixed(a, 2), fixed(b, 2))),
-            (None, Some(b)) => parts.push(format!("cost={}", fixed(b, 2))),
-            _ => {}
-        }
-        if let Some(rows) = e.rows {
-            parts.push(format!("rows={}", number(rows)));
-        }
-        if let Some(width) = e.width {
-            parts.push(format!("width={}", number(width)));
-        }
-        if !parts.is_empty() {
-            line.push_str(&format!("  ({})", parts.join(" ")));
-        }
-    }
+    line.push_str(&estimates_text(&node.estimates));
     let a = &node.actuals;
-    if a.never_executed {
-        line.push_str(" (never executed)");
-    } else if a.rows.is_some() || a.total_ms.is_some() || a.loops.is_some() {
-        let mut parts = Vec::new();
-        match (a.startup_ms, a.total_ms) {
-            (Some(s), Some(t)) => parts.push(format!("time={}..{}", fixed(s, 3), fixed(t, 3))),
-            (None, Some(t)) => parts.push(format!("time={}", fixed(t, 3))),
-            _ => {}
-        }
-        if let Some(rows) = a.rows {
-            parts.push(format!("rows={}", number(rows)));
-        }
-        if let Some(loops) = a.loops {
-            parts.push(format!("loops={}", number(loops)));
-        }
-        line.push_str(&format!(" (actual {})", parts.join(" ")));
-    }
+    line.push_str(&actuals_text(a));
     let _ = writeln!(out, "{line}");
     let mut sub = |text: String| {
         let _ = writeln!(out, "{inner}{text}");
@@ -176,6 +143,57 @@ fn node_text(out: &mut String, (profile, id): (&Profile, NodeId), level: usize) 
         let label = kind.label();
         if label.is_empty() { sub(text.clone()) } else { sub(format!("{label}: {text}")) }
     }
+    node_details(&mut sub, node);
+    for extra in &node.extra {
+        extra_text(&mut sub, extra);
+    }
+}
+
+/// A step's estimates on its line (`  (cost=… rows=… width=…)`); none: nothing.
+fn estimates_text(e: &Estimates) -> String {
+    let mut parts = Vec::new();
+    match (e.startup_cost, e.total_cost) {
+        (Some(a), Some(b)) => parts.push(format!("cost={}..{}", fixed(a, 2), fixed(b, 2))),
+        (None, Some(b)) => parts.push(format!("cost={}", fixed(b, 2))),
+        _ => {}
+    }
+    if let Some(rows) = e.rows {
+        parts.push(format!("rows={}", number(rows)));
+    }
+    if let Some(width) = e.width {
+        parts.push(format!("width={}", number(width)));
+    }
+    if parts.is_empty() { String::new() } else { format!("  ({})", parts.join(" ")) }
+}
+
+/// What a step did on its line (` (actual time=… rows=… loops=…)`, ` (never executed)`);
+/// nothing known: nothing.
+fn actuals_text(a: &Actuals) -> String {
+    if a.never_executed {
+        return " (never executed)".to_owned();
+    }
+    if a.rows.is_none() && a.total_ms.is_none() && a.loops.is_none() {
+        return String::new();
+    }
+    let mut parts = Vec::new();
+    match (a.startup_ms, a.total_ms) {
+        (Some(s), Some(t)) => parts.push(format!("time={}..{}", fixed(s, 3), fixed(t, 3))),
+        (None, Some(t)) => parts.push(format!("time={}", fixed(t, 3))),
+        _ => {}
+    }
+    if let Some(rows) = a.rows {
+        parts.push(format!("rows={}", number(rows)));
+    }
+    if let Some(loops) = a.loops {
+        parts.push(format!("loops={}", number(loops)));
+    }
+    format!(" (actual {})", parts.join(" "))
+}
+
+/// A step's details under its line: the rows its filters removed, its workers, its memory,
+/// what spilled, its I/O, its WAL, its flags.
+fn node_details(sub: &mut dyn FnMut(String), node: &ProfileNode) {
+    let a = &node.actuals;
     let removed = [
         ("Rows Removed by Filter", a.rows_removed_by_filter),
         ("Rows Removed by Join Filter", a.rows_removed_by_join_filter),
@@ -191,10 +209,10 @@ fn node_text(out: &mut String, (profile, id): (&Profile, NodeId), level: usize) 
         }
     }
     if let Some(p) = &node.parallel {
-        parallel_text(&mut sub, p);
+        parallel_text(sub, p);
     }
     if let Some(m) = &node.memory {
-        memory_text(&mut sub, m);
+        memory_text(sub, m);
     }
     if let Some(s) = &node.spill {
         let mut parts = vec![s.kind.id().to_owned()];
@@ -207,7 +225,7 @@ fn node_text(out: &mut String, (profile, id): (&Profile, NodeId), level: usize) 
         sub(format!("Spill: {}", parts.join(" ")));
     }
     if let Some(io) = &node.io {
-        io_text(&mut sub, "", io);
+        io_text(sub, "", io);
     }
     if let Some(w) = &node.wal {
         sub(format!("WAL: {}", wal_text(w)));
@@ -222,9 +240,78 @@ fn node_text(out: &mut String, (profile, id): (&Profile, NodeId), level: usize) 
     if f.partial {
         sub("Partial: true".to_owned());
     }
-    for extra in &node.extra {
-        extra_text(&mut sub, extra);
+}
+
+/// How the result was serialized: its time, its bytes, its format.
+fn serialize_text(ser: &crate::profile::statement::Serialize) -> String {
+    let mut parts = Vec::new();
+    if let Some(ms) = ser.ms {
+        parts.push(format!("time={} ms", fixed(ms, 3)));
     }
+    if let Some(b) = ser.bytes {
+        parts.push(format!("output={b} bytes"));
+    }
+    if let Some(f) = &ser.format {
+        parts.push(format!("format={f}"));
+    }
+    parts.join(" ")
+}
+
+/// What the JIT did: its functions, each phase's time.
+fn jit_text(jit: Jit) -> String {
+    let Jit {
+        functions,
+        generation_ms,
+        inlining_ms,
+        optimization_ms,
+        emission_ms,
+        deform_ms,
+        total_ms,
+    } = jit;
+    let mut parts = Vec::new();
+    if let Some(f) = functions {
+        parts.push(format!("functions={f}"));
+    }
+    for (k, v) in [
+        ("generation", generation_ms),
+        ("deform", deform_ms),
+        ("inlining", inlining_ms),
+        ("optimization", optimization_ms),
+        ("emission", emission_ms),
+        ("total", total_ms),
+    ] {
+        if let Some(v) = v {
+            parts.push(format!("{k}={}", fixed(v, 3)));
+        }
+    }
+    parts.join(" ")
+}
+
+/// A trigger's line: its name, its table, its time, its calls.
+fn trigger_text(t: &crate::profile::statement::TriggerTime) -> String {
+    let mut text = format!("Trigger {}", t.name);
+    if let Some(r) = &t.relation {
+        text.push_str(&format!(" on {r}"));
+    }
+    if let Some(ms) = t.ms {
+        text.push_str(&format!(": time={}", fixed(ms, 3)));
+    }
+    if let Some(c) = t.calls {
+        text.push_str(&format!(" calls={c}"));
+    }
+    text
+}
+
+/// A wait's line: its event, its time, its count.
+fn wait_text(w: &crate::profile::statement::Wait) -> String {
+    let mut text = format!("Wait {}", w.event);
+    if let Some(ms) = w.ms {
+        text.push_str(&format!(" time={}", fixed(ms, 3)));
+    }
+    if let Some(c) = w.count {
+        text.push_str(&format!(" count={c}"));
+    }
+    text
 }
 
 fn parallel_text(sub: &mut dyn FnMut(String), p: &Parallel) {
@@ -414,58 +501,13 @@ fn statement_text(out: &mut String, s: &StatementProfile) {
         line(format!("Rows Affected: {r}"));
     }
     if let Some(ser) = &s.serialize {
-        let mut parts = Vec::new();
-        if let Some(ms) = ser.ms {
-            parts.push(format!("time={} ms", fixed(ms, 3)));
-        }
-        if let Some(b) = ser.bytes {
-            parts.push(format!("output={b} bytes"));
-        }
-        if let Some(f) = &ser.format {
-            parts.push(format!("format={f}"));
-        }
-        line(format!("Serialization: {}", parts.join(" ")));
+        line(format!("Serialization: {}", serialize_text(ser)));
     }
-    if let Some(Jit {
-        functions,
-        generation_ms,
-        inlining_ms,
-        optimization_ms,
-        emission_ms,
-        deform_ms,
-        total_ms,
-    }) = s.jit
-    {
-        let mut parts = Vec::new();
-        if let Some(f) = functions {
-            parts.push(format!("functions={f}"));
-        }
-        for (k, v) in [
-            ("generation", generation_ms),
-            ("deform", deform_ms),
-            ("inlining", inlining_ms),
-            ("optimization", optimization_ms),
-            ("emission", emission_ms),
-            ("total", total_ms),
-        ] {
-            if let Some(v) = v {
-                parts.push(format!("{k}={}", fixed(v, 3)));
-            }
-        }
-        line(format!("JIT: {}", parts.join(" ")));
+    if let Some(jit) = s.jit {
+        line(format!("JIT: {}", jit_text(jit)));
     }
     for t in &s.triggers {
-        let mut text = format!("Trigger {}", t.name);
-        if let Some(r) = &t.relation {
-            text.push_str(&format!(" on {r}"));
-        }
-        if let Some(ms) = t.ms {
-            text.push_str(&format!(": time={}", fixed(ms, 3)));
-        }
-        if let Some(c) = t.calls {
-            text.push_str(&format!(" calls={c}"));
-        }
-        line(text);
+        line(trigger_text(t));
     }
     if !s.settings.is_empty() {
         let parts: Vec<String> =
@@ -482,14 +524,7 @@ fn statement_text(out: &mut String, s: &StatementProfile) {
         line(format!("History: {}", history_text(h)));
     }
     for w in &s.waits {
-        let mut text = format!("Wait {}", w.event);
-        if let Some(ms) = w.ms {
-            text.push_str(&format!(" time={}", fixed(ms, 3)));
-        }
-        if let Some(c) = w.count {
-            text.push_str(&format!(" count={c}"));
-        }
-        line(text);
+        line(wait_text(w));
     }
     for extra in &s.extra {
         extra_text(&mut line, extra);

@@ -31,7 +31,7 @@ fn opened(name: &str) -> (Workbench, TextSystem) {
         wb.poll_syntax();
         false
     });
-    wb.focus = Focus::Editor;
+    wb.focus.owner = Focus::Editor;
     (wb, text)
 }
 
@@ -85,7 +85,7 @@ fn every_cursor_grows_on_its_own() {
 #[test]
 fn outside_the_editor_the_keys_move_as_before() {
     let (mut wb, mut text) = opened("outside");
-    wb.focus = Focus::Find;
+    wb.focus.owner = Focus::Find;
     let before = wb.tabs[wb.active].doc.selections().clone();
     wb.extend_selection(&mut text, true);
     assert!(wb.tabs[wb.active].doc.selections().iter().all(|s| s.is_empty()));

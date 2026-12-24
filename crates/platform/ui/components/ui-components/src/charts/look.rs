@@ -3,6 +3,7 @@
 //! of its parts show. The defaults are a full chart; a card's sparkline or a widget turns
 //! parts off.
 
+use crate::ds::type_scale;
 use kernel::Rgba;
 use text_layout::Font;
 
@@ -145,7 +146,7 @@ impl ChartLook {
             grid: p.text.with_alpha(GRID_ALPHA),
             zero: p.text.with_alpha(ZERO_ALPHA),
             background,
-            label_font: ctx.ui_font(-1.5),
+            label_font: ctx.ui_font(type_scale::LABEL),
             line_width: 1.75,
             bar_radius: 2.0,
         }

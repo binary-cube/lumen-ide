@@ -3,6 +3,8 @@
 use super::*;
 use ui_components::ds::Pen;
 use ui_components::ds::ScenePen;
+use ui_components::ds::space;
+use ui_components::ds::type_scale;
 
 impl ConflictsList {
     /// Draws the view (its [`Viewer::paint`]).
@@ -20,15 +22,15 @@ impl ConflictsList {
         // The header: what's in progress, its steps on the right (Continue in the accent once
         // nothing is left to resolve).
         let header_h = px(44.0);
-        let strong = ds.ui_font(0.0).with_weight(Font::SEMIBOLD);
+        let strong = ds.ui_font(type_scale::BODY).with_weight(Font::SEMIBOLD);
         let shaped = ctx.text.shape_line(&self.title(), &strong);
         let baseline = ds::optical_baseline(b.min_y(), header_h, &strong);
-        draw_text(layer, (&shaped, (b.min_x() + px(16.0), baseline), p.text));
+        draw_text(layer, (&shaped, (b.min_x() + px(space::LG), baseline), p.text));
         self.buttons.clear();
         if let Some(operation) = &self.operation {
             let h = px(ds::TOOLBAR_BUTTON_H);
             let top = b.min_y() + ((header_h - h) / 2.0).round();
-            let mut right = b.max_x() - px(16.0);
+            let mut right = b.max_x() - px(space::LG);
             for (step, command, key, icon) in STEPS.iter().rev() {
                 if !operation.kind.allows(*step) {
                     continue;
@@ -48,18 +50,18 @@ impl ConflictsList {
                     spec,
                 );
                 self.buttons.push((button, *command));
-                right -= width + px(8.0);
+                right -= width + px(space::SM);
             }
         }
         let mut top = b.min_y() + header_h;
-        ds::divider_card((layer, &ds), (b.min_x(), b.max_x()), top);
+        ds::Divider::across((b.min_x(), b.max_x()), top).card().paint((layer, &ds));
         // The last action's failure, on its own line.
         if let Some(failure) = self.write.model().failed() {
             let line_h = px(28.0);
-            let font = ds.ui_font(0.0);
+            let font = ds.ui_font(type_scale::BODY);
             let shaped = ctx.text.shape_line(failure, &font);
             let baseline = ds::optical_baseline(top, line_h, &font);
-            draw_text(layer, (&shaped, (b.min_x() + px(16.0), baseline), p.danger));
+            draw_text(layer, (&shaped, (b.min_x() + px(space::LG), baseline), p.danger));
             top += line_h;
         }
         let list = Rect::new((b.min_x(), top), (b.size.width, (b.max_y() - top).max(0.0)));

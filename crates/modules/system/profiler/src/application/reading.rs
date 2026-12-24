@@ -88,7 +88,7 @@ impl Model for Reading {
         let (path, files) = (self.path.clone(), std::sync::Arc::clone(&self.files));
         let gave = ReadingMessage::Read(Err(i18n::t("profiler.read_stopped")));
         let job = move || {
-            let read = files.read(&path).and_then(|text| {
+            let read = files.read(&path).map_err(|why| why.to_string()).and_then(|text| {
                 let recording = profiling::Recording::from_json(&text)?;
                 let summary = profiling::summary(&recording);
                 Ok(Box::new(prepared::prepare(&recording, &summary)))

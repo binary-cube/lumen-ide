@@ -7,12 +7,12 @@ use std::sync::OnceLock;
 use std::time::Duration;
 
 /// Full version of the found interpreter (e.g. `8.3.6`) and its path.
-pub fn installed() -> Option<&'static (String, PathBuf)> {
+pub(crate) fn installed() -> Option<&'static (String, PathBuf)> {
     FOUND.get_or_init(find).as_ref()
 }
 
 /// The interpreter, if it was looked for already (never runs it: `None` until then).
-pub fn known() -> Option<&'static (String, PathBuf)> {
+pub(crate) fn known() -> Option<&'static (String, PathBuf)> {
     FOUND.get().and_then(Option::as_ref)
 }
 

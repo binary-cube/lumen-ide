@@ -15,10 +15,10 @@ use refactor::{Plan, valid_name};
 use render_api::Quad;
 use text_layout::Font;
 use ui_components::control::{Control, Controls};
-use ui_components::ds::{self, Ctx, Tone, radius, space};
+use ui_components::ds::{self, Ctx, Tone, radius};
 use ui_components::tools::panel::KeyReach;
 use ui_components::{Viewer, ViewerAction, ViewerKey, ViewerPaint};
-use ui_kit::{TextInput, TextInputStyle, draw_text};
+use ui_kit::{TextInput, draw_text};
 
 use crate::application::plan_shown::{PlanChoice, PlanMessage, PlanShown};
 use crate::views::name_field::NameField;

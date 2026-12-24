@@ -135,10 +135,7 @@ impl PgSession {
                     _ = tick.tick() => {
                         if cancel.is_cancelled() && !cancelled {
                             cancelled = true;
-                            let _ = match transport {
-                                Transport::Plain => token.cancel_query(NoTls).await,
-                                Transport::Tls(tls) => token.cancel_query(tls.clone()).await,
-                            };
+                            ask_to_stop(token, transport).await;
                         }
                     }
                 }
@@ -311,10 +308,7 @@ impl PgSession {
                     _ = tick.tick() => {
                         if cancel.is_cancelled() && !cancelled {
                             cancelled = true;
-                            let _ = match transport {
-                                Transport::Plain => token.cancel_query(NoTls).await,
-                                Transport::Tls(tls) => token.cancel_query(tls.clone()).await,
-                            };
+                            ask_to_stop(token, transport).await;
                         }
                         continue;
                     }
@@ -332,18 +326,8 @@ impl PgSession {
                     Some(Ok(SimpleQueryMessage::Row(row))) => {
                         // A new result set: its columns first (typed when prepared).
                         if columns.is_none() || done_set {
-                            let named: Vec<Column> = row
-                                .columns()
-                                .iter()
-                                .map(|c| Column {
-                                    name: c.name().to_owned(),
-                                    type_name: String::new(),
-                                })
-                                .collect();
-                            let typed = types
-                                .clone()
-                                .filter(|t| t.len() == named.len() && columns.is_none());
-                            let set = typed.unwrap_or(named);
+                            let set =
+                                columns_of(&row, types.as_ref().filter(|_| columns.is_none()));
                             sink.columns(&set);
                             columns = Some(set);
                             done_set = false;
@@ -358,10 +342,7 @@ impl PgSession {
                         if sink.row(values) == Flow::Stop && on_stop == OnStop::Cancel {
                             // Enough: the server stops working on the rest.
                             outcome.stopped = true;
-                            let _ = match transport {
-                                Transport::Plain => token.cancel_query(NoTls).await,
-                                Transport::Tls(tls) => token.cancel_query(tls.clone()).await,
-                            };
+                            ask_to_stop(token, transport).await;
                             break;
                         }
                     }
@@ -379,4 +360,24 @@ impl PgSession {
             Ok(outcome)
         })
     }
+}
+
+/// The server asked to stop working on the query (a cancel request, over TLS when the
+/// connection is); its answer isn't waited for.
+async fn ask_to_stop(token: &tokio_postgres::CancelToken, transport: &Transport) {
+    let _ = match transport {
+        Transport::Plain => token.cancel_query(NoTls).await,
+        Transport::Tls(tls) => token.cancel_query(tls.clone()).await,
+    };
+}
+
+/// A new result set's columns: those prepared (`types`) when they fit its row, else its
+/// names untyped.
+fn columns_of(row: &tokio_postgres::SimpleQueryRow, types: Option<&Vec<Column>>) -> Vec<Column> {
+    let named: Vec<Column> = row
+        .columns()
+        .iter()
+        .map(|c| Column { name: c.name().to_owned(), type_name: String::new() })
+        .collect();
+    types.filter(|t| t.len() == named.len()).cloned().unwrap_or(named)
 }

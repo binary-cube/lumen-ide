@@ -323,44 +323,9 @@ fn insomnia(value: &Value) -> Imported {
             ));
         }
         if let Some(body) = request.get("body") {
-            let mime = text_of(body.get("mimeType"));
-            let text = text_of(body.get("text"));
-            if !text.is_empty() {
-                if !mime.is_empty() {
-                    ensure_header(&mut item, "Content-Type", &mime);
-                }
-                item.body = Some(insomnia_vars(&text));
-            } else if let Some(params) = body.get("params").and_then(Value::as_array) {
-                let encoded: Vec<String> = params
-                    .iter()
-                    .map(|p| format!("{}={}", text_of(p.get("name")), text_of(p.get("value"))))
-                    .collect();
-                ensure_header(&mut item, "Content-Type", "application/x-www-form-urlencoded");
-                item.body = Some(insomnia_vars(&encoded.join("&")));
-            }
+            insomnia_body(&mut item, body);
         }
-        if let Some(kind) = request.pointer("/authentication/type").and_then(Value::as_str) {
-            match kind {
-                "bearer" => {
-                    let token = insomnia_vars(&text_of(request.pointer("/authentication/token")));
-                    ensure_header(&mut item, "Authorization", &format!("Bearer {token}"));
-                }
-                "basic" => {
-                    let pair = format!(
-                        "{}:{}",
-                        text_of(request.pointer("/authentication/username")),
-                        text_of(request.pointer("/authentication/password"))
-                    );
-                    ensure_header(
-                        &mut item,
-                        "Authorization",
-                        &format!("Basic {}", crate::curl::base64(pair.as_bytes())),
-                    );
-                }
-                "" | "none" => {}
-                other => item.notes.push(format!("its {other} authentication wasn't imported")),
-            }
-        }
+        insomnia_auth(&mut item, request);
         items.push(item);
     }
     // The base environment's data shared; each sub-environment its own.
@@ -384,74 +349,8 @@ pub fn from_bruno(
     requests: &[(String, String)],
     environments: &[(String, String)],
 ) -> Imported {
-    let mut items = Vec::new();
-    for (path, text) in requests {
-        let blocks = bru_blocks(text);
-        let block = |name: &str| blocks.iter().find(|(n, _)| n == name).map(|(_, b)| b.as_str());
-        let dict = |body: &str| -> Vec<(String, String)> {
-            body.lines()
-                .filter_map(|l| {
-                    let l = l.trim();
-                    if l.starts_with('~') {
-                        return None;
-                    }
-                    let (k, v) = l.split_once(':')?;
-                    Some((k.trim().to_owned(), v.trim().to_owned()))
-                })
-                .collect()
-        };
-        let meta = dict(block("meta").unwrap_or_default());
-        let name =
-            meta.iter().find(|(k, _)| k == "name").map(|(_, v)| v.clone()).unwrap_or_default();
-        let Some((method, fields)) = ["get", "post", "put", "patch", "delete", "head", "options"]
-            .iter()
-            .find_map(|m| block(m).map(|b| (m.to_ascii_uppercase(), dict(b))))
-        else {
-            continue;
-        };
-        let url =
-            fields.iter().find(|(k, _)| k == "url").map(|(_, v)| v.clone()).unwrap_or_default();
-        let folders: Vec<String> = path
-            .split('/')
-            .rev()
-            .skip(1)
-            .collect::<Vec<_>>()
-            .into_iter()
-            .rev()
-            .map(str::to_owned)
-            .collect();
-        let mut item = Item { path: folders, name, method, url, ..Item::default() };
-        item.headers = block("headers").map(dict).unwrap_or_default();
-        for (kind, mime) in [
-            ("body:json", "application/json"),
-            ("body:xml", "application/xml"),
-            ("body:text", "text/plain"),
-            ("body:graphql", "application/json"),
-        ] {
-            if let Some(body) = block(kind) {
-                ensure_header(&mut item, "Content-Type", mime);
-                item.body = Some(unindent(body));
-            }
-        }
-        if let Some(form) = block("body:form-urlencoded") {
-            let encoded: Vec<String> =
-                dict(form).into_iter().map(|(k, v)| format!("{k}={v}")).collect();
-            ensure_header(&mut item, "Content-Type", "application/x-www-form-urlencoded");
-            item.body = Some(encoded.join("&"));
-        }
-        if let Some(bearer) = block("auth:bearer") {
-            let token = dict(bearer)
-                .into_iter()
-                .find(|(k, _)| k == "token")
-                .map(|(_, v)| v)
-                .unwrap_or_default();
-            ensure_header(&mut item, "Authorization", &format!("Bearer {token}"));
-        }
-        if blocks.iter().any(|(n, _)| n.starts_with("script:") || n == "tests") {
-            item.notes.push("its Bruno scripts weren't imported".into());
-        }
-        items.push(item);
-    }
+    let items: Vec<Item> =
+        requests.iter().filter_map(|(path, text)| bru_request(path, text)).collect();
     let sets: Vec<(String, serde_json::Map<String, Value>)> = environments
         .iter()
         .map(|(name, text)| {
@@ -474,6 +373,121 @@ pub fn from_bruno(
         .collect();
     let environments = (!sets.is_empty()).then(|| environments_text(&sets));
     finish(collection.to_owned(), &items, environments)
+}
+
+/// An Insomnia request's body: its text (its type as `Content-Type`), or its form's fields
+/// encoded.
+fn insomnia_body(item: &mut Item, body: &Value) {
+    let mime = text_of(body.get("mimeType"));
+    let text = text_of(body.get("text"));
+    if !text.is_empty() {
+        if !mime.is_empty() {
+            ensure_header(item, "Content-Type", &mime);
+        }
+        item.body = Some(insomnia_vars(&text));
+    } else if let Some(params) = body.get("params").and_then(Value::as_array) {
+        let encoded: Vec<String> = params
+            .iter()
+            .map(|p| format!("{}={}", text_of(p.get("name")), text_of(p.get("value"))))
+            .collect();
+        ensure_header(item, "Content-Type", "application/x-www-form-urlencoded");
+        item.body = Some(insomnia_vars(&encoded.join("&")));
+    }
+}
+
+/// An Insomnia request's authentication as its `Authorization` header (bearer, basic); any
+/// other kind said in its notes.
+fn insomnia_auth(item: &mut Item, request: &Value) {
+    if let Some(kind) = request.pointer("/authentication/type").and_then(Value::as_str) {
+        match kind {
+            "bearer" => {
+                let token = insomnia_vars(&text_of(request.pointer("/authentication/token")));
+                ensure_header(item, "Authorization", &format!("Bearer {token}"));
+            }
+            "basic" => {
+                let pair = format!(
+                    "{}:{}",
+                    text_of(request.pointer("/authentication/username")),
+                    text_of(request.pointer("/authentication/password"))
+                );
+                ensure_header(
+                    item,
+                    "Authorization",
+                    &format!("Basic {}", crate::curl::base64(pair.as_bytes())),
+                );
+            }
+            "" | "none" => {}
+            other => item.notes.push(format!("its {other} authentication wasn't imported")),
+        }
+    }
+}
+
+/// A `.bru` block's `key: value` lines (those turned off, `~`, left out).
+fn bru_dict(body: &str) -> Vec<(String, String)> {
+    body.lines()
+        .filter_map(|l| {
+            let l = l.trim();
+            if l.starts_with('~') {
+                return None;
+            }
+            let (k, v) = l.split_once(':')?;
+            Some((k.trim().to_owned(), v.trim().to_owned()))
+        })
+        .collect()
+}
+
+/// A `.bru` file at `path` as a request: its name, method and URL, its folders, its headers,
+/// its body (by its kind), its bearer token; its scripts said in its notes. `None`: no
+/// request in it.
+fn bru_request(path: &str, text: &str) -> Option<Item> {
+    let blocks = bru_blocks(text);
+    let block = |name: &str| blocks.iter().find(|(n, _)| n == name).map(|(_, b)| b.as_str());
+    let meta = bru_dict(block("meta").unwrap_or_default());
+    let name = meta.iter().find(|(k, _)| k == "name").map(|(_, v)| v.clone()).unwrap_or_default();
+    let (method, fields) = ["get", "post", "put", "patch", "delete", "head", "options"]
+        .iter()
+        .find_map(|m| block(m).map(|b| (m.to_ascii_uppercase(), bru_dict(b))))?;
+    let url = fields.iter().find(|(k, _)| k == "url").map(|(_, v)| v.clone()).unwrap_or_default();
+    let folders: Vec<String> = path
+        .split('/')
+        .rev()
+        .skip(1)
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rev()
+        .map(str::to_owned)
+        .collect();
+    let mut item = Item { path: folders, name, method, url, ..Item::default() };
+    item.headers = block("headers").map(bru_dict).unwrap_or_default();
+    for (kind, mime) in [
+        ("body:json", "application/json"),
+        ("body:xml", "application/xml"),
+        ("body:text", "text/plain"),
+        ("body:graphql", "application/json"),
+    ] {
+        if let Some(body) = block(kind) {
+            ensure_header(&mut item, "Content-Type", mime);
+            item.body = Some(unindent(body));
+        }
+    }
+    if let Some(form) = block("body:form-urlencoded") {
+        let encoded: Vec<String> =
+            bru_dict(form).into_iter().map(|(k, v)| format!("{k}={v}")).collect();
+        ensure_header(&mut item, "Content-Type", "application/x-www-form-urlencoded");
+        item.body = Some(encoded.join("&"));
+    }
+    if let Some(bearer) = block("auth:bearer") {
+        let token = bru_dict(bearer)
+            .into_iter()
+            .find(|(k, _)| k == "token")
+            .map(|(_, v)| v)
+            .unwrap_or_default();
+        ensure_header(&mut item, "Authorization", &format!("Bearer {token}"));
+    }
+    if blocks.iter().any(|(n, _)| n.starts_with("script:") || n == "tests") {
+        item.notes.push("its Bruno scripts weren't imported".into());
+    }
+    Some(item)
 }
 
 /// A `.bru` file's blocks: `name {` … `}` at the line's start, their bodies.

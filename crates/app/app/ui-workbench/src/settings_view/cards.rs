@@ -6,9 +6,12 @@
 //! no card of a preview shows any more (another page, the window closed), it's told to let
 //! go of what it made.
 
+use crate::ds::radius;
+use crate::ds::space;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use ui_components::ds::Pen;
+use ui_components::ds::type_scale;
 
 use ui_components::{CardPaint, CardPreview};
 use workbench_model::SettingsCard;
@@ -78,7 +81,7 @@ impl SettingsView {
         let room = rows.width - 2.0 * px(ui_components::form::ROW_PAD);
         let cols = cards.len().clamp(1, COLUMNS);
         let card_w = ((room - gap * (cols - 1) as f32) / cols as f32).floor();
-        let picture_h = ((card_w - px(16.0)) * 0.625).round();
+        let picture_h = ((card_w - px(space::LG)) * 0.625).round();
         let card_h = picture_h + px(44.0);
         let lines = cards.len().div_ceil(cols);
         let control_h = (card_h * lines as f32 + gap * (lines - 1) as f32) / ctx.scale;
@@ -89,7 +92,6 @@ impl SettingsView {
         });
         // One live picture: the hovered card's, else the chosen one's.
         let live = hovered.unwrap_or(current);
-        let font = ctx.ui_font(0.0);
         for (i, card) in cards.iter().enumerate() {
             let (c, r) = (i % cols, i / cols);
             let rect = Rect::new(
@@ -111,12 +113,12 @@ impl SettingsView {
             };
             rows.layer.quad(
                 Quad::filled(rect, ctx.fade(palette.popup_background))
-                    .rounded(px(12.0))
+                    .rounded(px(radius::LG))
                     .bordered(width, ctx.fade(border)),
             );
             let picture = Rect::new(
-                (rect.min_x() + px(8.0), rect.min_y() + px(8.0)),
-                (card_w - px(16.0), picture_h),
+                (rect.min_x() + px(space::SM), rect.min_y() + px(space::SM)),
+                (card_w - px(space::LG), picture_h),
             );
             rows.layer
                 .quad(Quad::filled(picture, ctx.fade(palette.window_background)).rounded(px(4.0)));
@@ -129,37 +131,7 @@ impl SettingsView {
                     live,
                 });
             }
-            let name_row = Rect::new(
-                (rect.min_x(), picture.max_y()),
-                (card_w, rect.max_y() - picture.max_y()),
-            );
-            let baseline = ds::optical_baseline(name_row.min_y(), name_row.size.height, &font);
-            let tag_w = card
-                .tag
-                .as_ref()
-                .map_or(0.0, |t| rows.text.shape_line(t, &ctx.ui_font(-1.5)).width + px(36.0));
-            let name = ds::ellipsize(
-                rows.text,
-                (&card.label, &font),
-                (card_w - px(14.0) - tag_w).max(0.0),
-            );
-            let label = rows.text.shape_line(&name, &font);
-            draw_text(
-                rows.layer,
-                (&label, (rect.min_x() + px(14.0), baseline), ctx.fade(palette.text)),
-            );
-            if let Some(tag) = &card.tag {
-                ds::badge(
-                    &mut Pen { layer: rows.layer, text: rows.text, icons: rows.icons, ds: ctx },
-                    ds::BadgeSpec {
-                        label: tag,
-                        x: rect.max_x() - px(12.0),
-                        mid: name_row.min_y() + name_row.size.height / 2.0,
-                        align_right: true,
-                        tone: ds::Tone::Accent,
-                    },
-                );
-            }
+            paint_card_name(rows, card, (rect, picture.max_y()));
             self.block_hits.push((rect, action));
         }
     }
@@ -205,5 +177,30 @@ impl SettingsView {
         self.pictures.live = live;
         self.pictures.pending = pending;
         self.pictures.pending.clear();
+    }
+}
+
+/// A card's name under its picture (from `below` to the card's bottom), its tag on the right.
+fn paint_card_name(rows: &mut BlockRows<'_, '_>, card: &SettingsCard, (rect, below): (Rect, f32)) {
+    let ctx = rows.ctx;
+    let palette = ctx.palette;
+    let px = |v: f32| ctx.px(v);
+    let font = ctx.ui_font(type_scale::BODY);
+    let card_w = rect.size.width;
+    let name_row = Rect::new((rect.min_x(), below), (card_w, rect.max_y() - below));
+    let baseline = ds::optical_baseline(name_row.min_y(), name_row.size.height, &font);
+    let tag_w = card
+        .tag
+        .as_ref()
+        .map_or(0.0, |t| rows.text.shape_line(t, &ctx.ui_font(type_scale::LABEL)).width + px(36.0));
+    let name = ds::ellipsize(rows.text, (&card.label, &font), (card_w - px(14.0) - tag_w).max(0.0));
+    let label = rows.text.shape_line(&name, &font);
+    draw_text(rows.layer, (&label, (rect.min_x() + px(14.0), baseline), ctx.fade(palette.text)));
+    if let Some(tag) = &card.tag {
+        ds::Badge::new(tag).tone(ds::Tone::Accent).paint_right(
+            &mut Pen { layer: rows.layer, text: rows.text, icons: rows.icons, ds: ctx },
+            rect.max_x() - px(space::MD),
+            name_row.min_y() + name_row.size.height / 2.0,
+        );
     }
 }

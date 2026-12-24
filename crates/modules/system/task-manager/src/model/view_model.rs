@@ -140,6 +140,31 @@ impl Default for ViewModel {
     }
 }
 
+/// The operations' group first (how many run said where the others have their CPU), and
+/// them under it while it's `open`; nothing without one.
+fn push_operations(items: &mut Vec<Item>, (operations, open): (Vec<OperationRow>, bool)) {
+    if operations.is_empty() {
+        return;
+    }
+    let name = t("tasks.operations");
+    let running = operations.iter().filter(|o| o.activity.running()).count();
+    items.push(Item::Group {
+        key: GroupKey::Operations,
+        title: format!("{name}  ·  {}", operations.len()),
+        name,
+        count: operations.len(),
+        cpu: 0.0,
+        memory: 0,
+        cpu_text: i18n::tr!("tasks.running", count = running),
+        memory_text: None,
+        running: Some(running),
+        open,
+    });
+    if open {
+        items.extend(operations.into_iter().map(Item::Operation));
+    }
+}
+
 impl ViewModel {
     /// The list for `frame` (look `look`) as `state` (generation `generation`) wants it,
     /// the operations' times counted to `now`.
@@ -153,27 +178,8 @@ impl ViewModel {
         let shown = shown(&frame, state, &filter);
         let mut items = Vec::new();
         let operations = operations(&frame, state, (&filter, now));
-        if !operations.is_empty() {
-            let open = filtering || !state.folded.contains(&GroupKey::Operations);
-            let name = t("tasks.operations");
-            let running = operations.iter().filter(|o| o.activity.running()).count();
-            items.push(Item::Group {
-                key: GroupKey::Operations,
-                title: format!("{name}  ·  {}", operations.len()),
-                name,
-                count: operations.len(),
-                cpu: 0.0,
-                memory: 0,
-                // How many run, said where the others have their CPU.
-                cpu_text: i18n::tr!("tasks.running", count = running),
-                memory_text: None,
-                running: Some(running),
-                open,
-            });
-            if open {
-                items.extend(operations.into_iter().map(Item::Operation));
-            }
-        }
+        let open = filtering || !state.folded.contains(&GroupKey::Operations);
+        push_operations(&mut items, (operations, open));
         let sorted = state.sort.0;
         let push_part = |items: &mut Vec<Item>, index: usize| {
             let line = &frame.lines[index];

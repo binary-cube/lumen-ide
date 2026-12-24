@@ -19,24 +19,7 @@ pub fn layout(m: &Mindmap, look: &Look, measure: &mut dyn Measure) -> Scene {
     // Long texts wrapped, as Mermaid does.
     let texts: Vec<String> =
         m.nodes.iter().map(|n| super::charts::wrap(measure, &n.text, (size, 200.0))).collect();
-    let sizes: Vec<(f32, f32)> = m
-        .nodes
-        .iter()
-        .enumerate()
-        .map(|(i, n)| {
-            let s = if n.depth == 0 { size * 1.15 } else { size };
-            let (w, h) = text_size(measure, &texts[i], (s, n.depth == 0));
-            match n.shape {
-                Shape::Circle => {
-                    let d = w.max(h) + 28.0;
-                    (d, d)
-                }
-                Shape::Cloud | Shape::Bang => (w + 44.0, h + 30.0),
-                Shape::Hexagon => (w + 40.0, h + 18.0),
-                _ => (w + 26.0, h + 14.0),
-            }
-        })
-        .collect();
+    let sizes = node_sizes(m, &texts, (size, measure));
     let root = 0;
     let first = &m.nodes[root].children;
     // Radial (Mermaid's look) unless it takes much more room than the two sides do (a wide
@@ -70,36 +53,10 @@ pub fn layout(m: &Mindmap, look: &Look, measure: &mut dyn Measure) -> Scene {
     // Lines first.
     for (i, n) in m.nodes.iter().enumerate() {
         let Some(p) = n.parent else { continue };
-        let (pr, cr) = (rects[p], rects[i]);
-        let width = (4.0 - n.depth as f32 * 0.9).max(1.3);
-        let line = Line::solid(tone(i).mix(look.background, 0.2), width);
-        if radial_look {
-            // Out from the parent's middle, bending toward the child's.
-            let (a, b) = (pr.center(), cr.center());
-            let (dx, dy) = (b.x - a.x, b.y - a.y);
-            let c1 = Point::new(a.x + dx * 0.5, a.y + dy * 0.15);
-            let c2 = Point::new(a.x + dx * 0.85, a.y + dy * 0.75);
-            scene.path(vec![Seg::Move(a), Seg::Cubic(c1, c2, b)], None, Some(line));
-            continue;
-        }
-        let leftward = on_left[i];
-        let a = if leftward {
-            Point::new(
-                pr.min_x() + if p == root { pr.size.width / 2.0 } else { 0.0 },
-                pr.center().y,
-            )
-        } else {
-            Point::new(
-                pr.max_x() - if p == root { pr.size.width / 2.0 } else { 0.0 },
-                pr.center().y,
-            )
-        };
-        let b = if leftward {
-            Point::new(cr.max_x(), cr.center().y)
-        } else {
-            Point::new(cr.min_x(), cr.center().y)
-        };
-        scene.path(scene::flowing(&[a, b], false), None, Some(line));
+        let line =
+            Line::solid(tone(i).mix(look.background, 0.2), (4.0 - n.depth as f32 * 0.9).max(1.3));
+        let ends = (rects[p], rects[i]);
+        scene.path(branch_line(ends, (radial_look, on_left[i], p == root)), None, Some(line));
     }
     for (i, n) in m.nodes.iter().enumerate() {
         let r = rects[i];
@@ -114,41 +71,102 @@ pub fn layout(m: &Mindmap, look: &Look, measure: &mut dyn Measure) -> Scene {
             (tone(i).mix(look.background, 0.78), look.text)
         };
         let line = Some(Line::solid(tone(i).mix(look.background, 0.1), 1.2));
-        match n.shape {
-            Shape::Circle => scene.path(scene::ellipse(r), Some(fill), None),
-            Shape::Square => scene.rect((r, 2.0), (Some(fill), line)),
-            Shape::Rounded => scene.rect((r, 10.0), (Some(fill), line)),
-            Shape::Hexagon => {
-                let (x0, x1, y0, y1, c) = (r.min_x(), r.max_x(), r.min_y(), r.max_y(), r.center());
-                let s = r.size.height * 0.35;
-                let p = Point::new;
-                scene.path(
-                    scene::polygon(&[
-                        p(x0 + s, y0),
-                        p(x1 - s, y0),
-                        p(x1, c.y),
-                        p(x1 - s, y1),
-                        p(x0 + s, y1),
-                        p(x0, c.y),
-                    ]),
-                    Some(fill),
-                    line,
-                );
-            }
-            Shape::Cloud => cloud(&mut scene, r, fill),
-            Shape::Bang => bang(&mut scene, r, fill),
-            Shape::Plain => {
-                if i == root {
-                    scene.rect((r, r.size.height / 2.0), (Some(fill), None));
-                } else {
-                    scene.rect((r, 6.0), (Some(fill), None));
-                }
-            }
-        }
+        node_shape(&mut scene, (n.shape, r, i == root), (fill, line));
         let s = if n.depth == 0 { size * 1.15 } else { size };
         label_texts(&mut scene, (&texts[i], r.center()), (s, text, n.depth <= 1));
     }
     scene
+}
+
+/// Each node's size by its shape (the root's text larger), its text as wrapped.
+fn node_sizes(
+    m: &Mindmap,
+    texts: &[String],
+    (size, measure): (f32, &mut dyn Measure),
+) -> Vec<(f32, f32)> {
+    m.nodes
+        .iter()
+        .enumerate()
+        .map(|(i, n)| {
+            let s = if n.depth == 0 { size * 1.15 } else { size };
+            let (w, h) = text_size(measure, &texts[i], (s, n.depth == 0));
+            match n.shape {
+                Shape::Circle => {
+                    let d = w.max(h) + 28.0;
+                    (d, d)
+                }
+                Shape::Cloud | Shape::Bang => (w + 44.0, h + 30.0),
+                Shape::Hexagon => (w + 40.0, h + 18.0),
+                _ => (w + 26.0, h + 14.0),
+            }
+        })
+        .collect()
+}
+
+/// A branch's line from its parent's rectangle to its child's: radial, out from the parent's
+/// middle bending toward the child's; on two sides, from the parent's side (the root's
+/// middle) to the child's facing side.
+fn branch_line(
+    (pr, cr): (Rect, Rect),
+    (radial_look, leftward, from_root): (bool, bool, bool),
+) -> Vec<Seg> {
+    if radial_look {
+        let (a, b) = (pr.center(), cr.center());
+        let (dx, dy) = (b.x - a.x, b.y - a.y);
+        let c1 = Point::new(a.x + dx * 0.5, a.y + dy * 0.15);
+        let c2 = Point::new(a.x + dx * 0.85, a.y + dy * 0.75);
+        return vec![Seg::Move(a), Seg::Cubic(c1, c2, b)];
+    }
+    let a = if leftward {
+        Point::new(pr.min_x() + if from_root { pr.size.width / 2.0 } else { 0.0 }, pr.center().y)
+    } else {
+        Point::new(pr.max_x() - if from_root { pr.size.width / 2.0 } else { 0.0 }, pr.center().y)
+    };
+    let b = if leftward {
+        Point::new(cr.max_x(), cr.center().y)
+    } else {
+        Point::new(cr.min_x(), cr.center().y)
+    };
+    scene::flowing(&[a, b], false)
+}
+
+/// A node's shape in `r` (`root`: a plain root is a pill).
+fn node_shape(
+    scene: &mut Scene,
+    (shape, r, root): (Shape, Rect, bool),
+    (fill, line): (Rgba, Option<Line>),
+) {
+    match shape {
+        Shape::Circle => scene.path(scene::ellipse(r), Some(fill), None),
+        Shape::Square => scene.rect((r, 2.0), (Some(fill), line)),
+        Shape::Rounded => scene.rect((r, 10.0), (Some(fill), line)),
+        Shape::Hexagon => {
+            let (x0, x1, y0, y1, c) = (r.min_x(), r.max_x(), r.min_y(), r.max_y(), r.center());
+            let s = r.size.height * 0.35;
+            let p = Point::new;
+            scene.path(
+                scene::polygon(&[
+                    p(x0 + s, y0),
+                    p(x1 - s, y0),
+                    p(x1, c.y),
+                    p(x1 - s, y1),
+                    p(x0 + s, y1),
+                    p(x0, c.y),
+                ]),
+                Some(fill),
+                line,
+            );
+        }
+        Shape::Cloud => cloud(scene, r, fill),
+        Shape::Bang => bang(scene, r, fill),
+        Shape::Plain => {
+            if root {
+                scene.rect((r, r.size.height / 2.0), (Some(fill), None));
+            } else {
+                scene.rect((r, 6.0), (Some(fill), None));
+            }
+        }
+    }
 }
 
 /// The width and height `rects` span.

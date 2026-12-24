@@ -5,6 +5,8 @@ mod folders;
 mod footer;
 use super::*;
 use ui_components::ds::ScenePen;
+use ui_components::ds::space;
+use ui_components::ds::type_scale;
 use ui_components::ds::{ButtonKind, ButtonSpec, button_size};
 
 /// A row of the lists (the folders completing a path, a folder's entries): the chosen one in
@@ -34,13 +36,16 @@ fn quiet_icon(icon: &str) -> ButtonSpec<'_> {
 
 impl ConnectView {
     pub(super) fn style(&self, ds: &Ctx<'_>) -> TextInputStyle {
-        TextInputStyle { padding: ds.px(12.0), ..ds::field_style(ds, ds.ui_font(0.0), false) }
+        TextInputStyle {
+            padding: ds.px(12.0),
+            ..ds::field_style(ds, ds.ui_font(type_scale::BODY), false)
+        }
     }
 
     /// The folders completing the focused path (the local copy's, the server's), in a list
     /// under its field.
     pub(super) fn paint_suggestions(&mut self, pen: &mut ScenePen<'_, '_>) {
-        let ScenePen { scene, text, icons, ds } = pen.lend();
+        let (icons, ds) = (pen.icons, pen.ds);
         if self.suggestions.is_empty() {
             return;
         }
@@ -49,17 +54,17 @@ impl ConnectView {
         let field = self.completed_field;
         let row_h = px(30.0);
         let list = Rect::new(
-            (field.min_x(), field.max_y() + px(4.0)),
-            (field.size.width, self.suggestions.len() as f32 * row_h + px(8.0)),
+            (field.min_x(), field.max_y() + px(space::XS)),
+            (field.size.width, self.suggestions.len() as f32 * row_h + px(space::SM)),
         );
-        let layer = scene.push_layer(None);
+        let layer = pen.scene.push_layer(None);
         ds::surface((layer, ds), list, (ds::Elevation::High, radius::MD));
-        let font = ds.ui_font(-0.5);
-        let mono = ds.ui_font(-1.0);
+        let font = ds.ui_font(type_scale::FIELD);
+        let mono = ds.ui_font(type_scale::SECONDARY);
         for (i, path) in self.suggestions.iter().enumerate() {
             let r = Rect::new(
-                (list.min_x() + px(4.0), list.min_y() + px(4.0) + i as f32 * row_h),
-                (list.size.width - px(8.0), row_h),
+                (list.min_x() + px(space::XS), list.min_y() + px(space::XS) + i as f32 * row_h),
+                (list.size.width - px(space::SM), row_h),
             );
             lit_row(self.suggested == Some(i), self.hover == Some(Hit::Suggestion(i)))
                 .radius(radius::SM)
@@ -70,20 +75,23 @@ impl ConnectView {
                     (layer, icons),
                     (
                         id,
-                        Rect::new((r.min_x() + px(8.0), r.min_y() + (row_h - s) / 2.0), (s, s)),
+                        Rect::new(
+                            (r.min_x() + px(space::SM), r.min_y() + (row_h - s) / 2.0),
+                            (s, s),
+                        ),
                         p.folder_icon,
                     ),
                 );
             }
             let (parent, name) =
                 path.rsplit_once(['/', std::path::MAIN_SEPARATOR]).unwrap_or(("", path));
-            let shaped = text.shape_line(name, &font);
+            let shaped = pen.text.shape_line(name, &font);
             let x = r.min_x() + px(32.0);
             draw_text(layer, (&shaped, (x, ds::optical_baseline(r.min_y(), row_h, &font)), p.text));
             let room = r.max_x() - px(10.0) - (x + shaped.width + px(10.0));
             if room > px(40.0) {
-                let shown = ds::ellipsize_start(text, (parent, &mono), room);
-                let dim = text.shape_line(&shown, &mono);
+                let shown = ds::ellipsize_start(pen.text, (parent, &mono), room);
+                let dim = pen.text.shape_line(&shown, &mono);
                 draw_text(
                     layer,
                     (
@@ -100,12 +108,9 @@ impl ConnectView {
         }
     }
 
-    /// A label and its field at (`x`, `y`), `w` wide.
-    pub(super) fn field(&mut self, pen: Pen<'_, '_>, f: Field, ((x, y), w): ((f32, f32), f32)) {
-        let Pen { layer, text, icons, ds } = pen;
-        let p = ds.palette;
-        let px = |v: f32| ds.px(v);
-        let key = match f {
+    /// A field's label key (the secret's: a passphrase with a key, a password otherwise).
+    fn field_label(&self, f: Field) -> &'static str {
+        match f {
             Field::Host => "remote.host",
             Field::Port => "remote.port",
             Field::User => "remote.user",
@@ -116,8 +121,46 @@ impl ConnectView {
             Field::Label => "remote.connection_name",
             Field::Local => "remote.local",
             Field::Path => "remote.step_folder",
-        };
-        let label_font = ds.ui_font(-1.0);
+        }
+    }
+
+    /// The buttons inside field `f` at `r` (`field_h` tall): the secret's eye (shows / hides
+    /// it), the local folder's picker.
+    fn paint_field_buttons(&mut self, pen: &mut Pen<'_, '_>, f: Field, (r, field_h): (Rect, f32)) {
+        let px = |v: f32| pen.ds.px(v);
+        // The eye: shows / hides the secret.
+        if f == Field::Secret {
+            let size = px(button_size::SMALL);
+            let eye = Rect::new(
+                (r.max_x() - size - px(space::SM), r.min_y() + (field_h - size) / 2.0),
+                (size, size),
+            );
+            let icon = if self.input(f).is_masked() { "eye" } else { "eye-off" };
+            let spec = quiet_icon(icon).hovered(self.hover == Some(Hit::Eye));
+            ds::button(pen, eye, spec);
+            self.hits.push((eye, Hit::Eye));
+        }
+        // The local folder: chosen in the system's picker too.
+        if f == Field::Local {
+            self.completed_field = r;
+            let size = px(button_size::MEDIUM);
+            let browse = Rect::new(
+                (r.max_x() - size - px(6.0), r.min_y() + (field_h - size) / 2.0),
+                (size, size),
+            );
+            let spec = quiet_icon("folder-open").hovered(self.hover == Some(Hit::Browse));
+            ds::button(pen, browse, spec);
+            self.hits.push((browse, Hit::Browse));
+        }
+    }
+
+    /// A label and its field at (`x`, `y`), `w` wide.
+    pub(super) fn field(&mut self, pen: Pen<'_, '_>, f: Field, ((x, y), w): ((f32, f32), f32)) {
+        let Pen { layer, text, icons, ds } = pen;
+        let p = ds.palette;
+        let px = |v: f32| ds.px(v);
+        let key = self.field_label(f);
+        let label_font = ds.ui_font(type_scale::SECONDARY);
         let label = text.shape_line(&t(key), &label_font);
         draw_text(
             layer,
@@ -136,16 +179,7 @@ impl ConnectView {
         // Editing, the project's folder stays: shown, not typed in.
         let fixed = self.editing() && matches!(f, Field::Name | Field::Local);
         // What the field holds, as an icon before the text (in the accent while typed in).
-        let icon = match f {
-            Field::Host => Some("globe"),
-            Field::Port => Some("hash"),
-            Field::User => Some("user"),
-            Field::Secret => Some("lock"),
-            Field::Key => Some("key"),
-            Field::Name | Field::Label => Some("tag"),
-            Field::Local => Some("folder"),
-            Field::Path => None,
-        };
+        let icon = field_icon(f);
         let focused = self.focused() == f && !self.on_list && !fixed;
         let mut style = self.style(ds);
         if icon.is_some() {
@@ -161,7 +195,7 @@ impl ConnectView {
         if let Some(id) = icon.and_then(|name| icons.id(name)) {
             let s = px(16.0);
             let at = Rect::new(
-                ((r.min_x() + px(12.0)).round(), (r.min_y() + (field_h - s) / 2.0).round()),
+                ((r.min_x() + px(space::MD)).round(), (r.min_y() + (field_h - s) / 2.0).round()),
                 (s, s),
             );
             ui_kit::draw_icon(
@@ -173,30 +207,7 @@ impl ConnectView {
             return;
         }
         self.hits.push((r, Hit::Field(f)));
-        // The eye: shows / hides the secret.
-        if f == Field::Secret {
-            let size = px(button_size::SMALL);
-            let eye = Rect::new(
-                (r.max_x() - size - px(8.0), r.min_y() + (field_h - size) / 2.0),
-                (size, size),
-            );
-            let icon = if self.input(f).is_masked() { "eye" } else { "eye-off" };
-            let spec = quiet_icon(icon).hovered(self.hover == Some(Hit::Eye));
-            ds::button(&mut Pen { layer, text, icons, ds }, eye, spec);
-            self.hits.push((eye, Hit::Eye));
-        }
-        // The local folder: chosen in the system's picker too.
-        if f == Field::Local {
-            self.completed_field = r;
-            let size = px(button_size::MEDIUM);
-            let browse = Rect::new(
-                (r.max_x() - size - px(6.0), r.min_y() + (field_h - size) / 2.0),
-                (size, size),
-            );
-            let spec = quiet_icon("folder-open").hovered(self.hover == Some(Hit::Browse));
-            ds::button(&mut Pen { layer, text, icons, ds }, browse, spec);
-            self.hits.push((browse, Hit::Browse));
-        }
+        self.paint_field_buttons(&mut Pen { layer, text, icons, ds }, f, (r, field_h));
     }
 
     /// A row of choices (pills) under a label.
@@ -208,7 +219,7 @@ impl ConnectView {
     ) {
         let Pen { layer, text, icons, ds } = pen;
         let px = |v: f32| ds.px(v);
-        let label_font = ds.ui_font(-1.0);
+        let label_font = ds.ui_font(type_scale::SECONDARY);
         let shaped = text.shape_line(label, &label_font);
         draw_text(
             layer,
@@ -222,7 +233,7 @@ impl ConnectView {
         let right = x0 + ds::segmented_width(text, ds, &names);
         let rects = ds::segmented(
             &mut Pen { layer, text, icons, ds },
-            ds::SegmentedSpec { right, mid: *y + px(16.0), labels: &names, selected, hovered },
+            ds::SegmentedSpec { right, mid: *y + px(space::LG), labels: &names, selected, hovered },
         );
         for (r, (_, _, hit)) in rects.into_iter().zip(options) {
             self.hits.push((r, hit));
@@ -290,7 +301,7 @@ impl ConnectView {
         if let Some(fingerprint) = self.model().unknown.get().clone() {
             let p = ds.palette;
             let mono = ds.code_font(-1.0);
-            let shown = ds::ellipsize(text, (&fingerprint, &mono), width - px(24.0));
+            let shown = ds::ellipsize(text, (&fingerprint, &mono), width - px(space::XL));
             let shaped = text.shape_line(&shown, &mono);
             let card = Rect::new((x0, *y), (width, px(40.0)));
             layer.quad(
@@ -300,7 +311,7 @@ impl ConnectView {
             );
             draw_text(
                 layer,
-                (&shaped, (x0 + px(12.0), ds::optical_baseline(*y, px(40.0), &mono)), p.text),
+                (&shaped, (x0 + px(space::MD), ds::optical_baseline(*y, px(40.0), &mono)), p.text),
             );
             *y += px(52.0);
         }
@@ -395,14 +406,14 @@ impl ConnectView {
                     &mut Pen { layer, text, icons, ds },
                     ds::ChoiceSpec {
                         x,
-                        mid: *y + px(16.0),
+                        mid: *y + px(space::LG),
                         label: &name,
                         selected: current == option,
                         hovered: self.hover == Some(hit),
                     },
                 );
                 self.hits.push((r, hit));
-                x = r.max_x() + px(8.0);
+                x = r.max_x() + px(space::SM);
             }
             *y += px(48.0);
         }
@@ -446,6 +457,24 @@ impl ConnectView {
 
 impl Fonts {
     pub(super) fn of(ds: &Ctx<'_>) -> Self {
-        Self { ui: ds.ui_font(-0.5), small: ds.ui_font(-1.0), mono: ds.code_font(-1.0) }
+        Self {
+            ui: ds.ui_font(type_scale::FIELD),
+            small: ds.ui_font(type_scale::SECONDARY),
+            mono: ds.code_font(-1.0),
+        }
+    }
+}
+
+/// What field `f` holds, as an icon before its text (the server's folder: none).
+fn field_icon(f: Field) -> Option<&'static str> {
+    match f {
+        Field::Host => Some("globe"),
+        Field::Port => Some("hash"),
+        Field::User => Some("user"),
+        Field::Secret => Some("lock"),
+        Field::Key => Some("key"),
+        Field::Name | Field::Label => Some("tag"),
+        Field::Local => Some("folder"),
+        Field::Path => None,
     }
 }

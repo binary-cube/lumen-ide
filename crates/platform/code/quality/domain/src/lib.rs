@@ -68,6 +68,19 @@ pub struct ToolOutput {
     pub stderr: String,
 }
 
+impl ToolOutput {
+    /// It ended with the exit code 0.
+    pub fn success(&self) -> bool {
+        self.code == Some(0)
+    }
+
+    /// Its last line that says something: stderr's, else stdout's (empty: none).
+    pub fn summary(&self) -> String {
+        let last = |s: &str| s.lines().map(str::trim).rfind(|l| !l.is_empty()).map(str::to_owned);
+        last(&self.stderr).or_else(|| last(&self.stdout)).unwrap_or_default()
+    }
+}
+
 /// A formatter or a checker a language's module knows.
 pub trait QualityTool: Send + Sync + std::fmt::Debug {
     /// Stable (saved in a project's settings): `php-cs-fixer`, `phpcs`, `prettier`…

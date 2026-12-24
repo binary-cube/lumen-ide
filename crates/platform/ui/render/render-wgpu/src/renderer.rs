@@ -228,6 +228,14 @@ impl Renderer for WgpuRenderer {
     }
 }
 
+/// How a frame is drawn: whether the frame is kept (drawn into it, then copied), whether a
+/// layer blurs (it reads the kept frame).
+#[derive(Debug, Clone, Copy)]
+struct Drawing {
+    keep: bool,
+    blurs: bool,
+}
+
 impl WgpuRenderer {
     fn do_render(
         &mut self,
@@ -236,13 +244,7 @@ impl WgpuRenderer {
     ) -> Result<FrameStats, RenderError> {
         // The resize is over: frames no longer wait for the window's transaction.
         #[cfg(target_os = "macos")]
-        if self.transactional_until.is_some_and(|t| std::time::Instant::now() >= t) {
-            self.transactional_until = None;
-            macos::set_transactional(&self.surface, false);
-            // Back to two drawables (the third is needed only while resizing).
-            self.config.desired_maximum_frame_latency = 1;
-            self.reconfigure();
-        }
+        self.end_transaction();
         if self.config.width == 0 || self.config.height == 0 {
             self.done_with_window();
             return Ok(FrameStats { skipped: true, ..FrameStats::default() });
@@ -258,22 +260,79 @@ impl WgpuRenderer {
         let size = PhysicalSize::new(self.config.width, self.config.height);
         // While resizing, every frame is whole and of another size: no kept frame (a texture
         // made per step), straight into the surface's image.
-        #[cfg(target_os = "macos")]
-        let resizing = self.transactional_until.is_some();
-        #[cfg(not(target_os = "macos"))]
-        let resizing = {
-            if self.resized_until.is_some_and(|t| std::time::Instant::now() >= t) {
-                self.resized_until = None;
-                // Back to two images (the third is needed only while resizing).
-                self.config.desired_maximum_frame_latency = 1;
-                self.reconfigure();
-            }
-            self.resized_until.is_some()
+        let resizing = self.resizing();
+        let (keep, blurs) = match self.what_to_draw(scene, (size, rasterizer, resizing)) {
+            Ok(planned) => planned,
+            Err(unchanged) => return Ok(unchanged),
         };
+        self.drawer.shown = None;
+        // Its spare images given back: its surface set up again before drawing.
+        #[cfg(target_os = "macos")]
+        if std::mem::take(&mut self.spare_released) {
+            self.reconfigure();
+        }
+        // Shown with the window's transaction when asked (it comes back), for this frame
+        // only: one left on (the frame skipped) goes off here.
+        #[cfg(target_os = "macos")]
+        self.follow_window();
+        let (frame, suboptimal) = match self.acquire_frame()? {
+            Acquired::Frame { frame, suboptimal } => (frame, suboptimal),
+            Acquired::Skipped(stats) => return Ok(self.skipped(stats)),
+        };
+
+        let surface_view = frame.texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let mut encoder = self
+            .ctx
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("frame") });
+        // Glyph rasterization and atlas uploads only once a frame can actually be drawn
+        // (a hidden window or a timeout would waste that work).
+        let ctx = Arc::clone(&self.ctx);
+        // The whole frame changes (an animation over the window): straight on screen, no
+        // copy (measured: the copy and its pass were a fifth of the frame's CPU); the frame
+        // kept catches up when a partial one comes. Not with blurs or a capture: they read it.
+        let (draw_calls, drawn_pixels) = self.draw_frame(
+            (&ctx, &mut encoder),
+            (scene, size, rasterizer),
+            (Drawing { keep, blurs }, (&frame, &surface_view)),
+        );
+        self.ctx.queue.submit([encoder.finish()]);
+        self.ctx.queue.present(frame);
+        // Shown: frames go back to not waiting for the window (unless it's being resized).
+        #[cfg(target_os = "macos")]
+        self.shown_with_window();
+        self.drawer.shown = Some(size);
+        self.spare_held_since = cfg!(target_os = "macos").then(std::time::Instant::now);
+        if suboptimal {
+            self.reconfigure();
+        }
+        if let Some(PendingCapture { max_width, done }) = self.pending_capture.take() {
+            self.capture(max_width, done);
+        }
+
+        Ok(FrameStats {
+            quads: self.drawer.drawn.0,
+            glyphs: self.drawer.drawn.1,
+            draw_calls,
+            drawn_pixels,
+            cached_glyphs: ctx.state().atlas.len(),
+            blurs: if keep { self.drawer.stale.len() } else { 0 },
+            skipped: false,
+            retry: false,
+        })
+    }
+
+    /// What this frame draws: whether the frame is kept (a window standing still gives it
+    /// back, as large as the window: frames are few, drawing one whole costs little; the
+    /// blurs and a capture read it) and whether it blurs. Nothing changed: `Err`, what's
+    /// on screen is already this frame.
+    fn what_to_draw(
+        &mut self,
+        scene: &Scene,
+        (size, rasterizer, resizing): (PhysicalSize, &mut dyn GlyphRasterizer, bool),
+    ) -> Result<(bool, bool), FrameStats> {
         let now = std::time::Instant::now();
         self.activity.frame(now);
-        // A window standing still gives its kept frame back (as large as the window): frames
-        // are few, drawing one whole costs little. The blurs and a capture read it.
         let blurs = scene.layers().iter().any(|l| !l.blurs.is_empty());
         let keep = self.partial
             && !resizing
@@ -298,7 +357,7 @@ impl WgpuRenderer {
             if self.drawer.damage.is_empty() {
                 self.done_with_window();
                 let state = self.ctx.state();
-                return Ok(FrameStats {
+                return Err(FrameStats {
                     quads: scene.quad_count(),
                     glyphs: scene.glyph_count(),
                     cached_glyphs: state.atlas.len(),
@@ -306,75 +365,99 @@ impl WgpuRenderer {
                 });
             }
         }
-        self.drawer.shown = None;
-        // Its spare images given back: its surface set up again before drawing.
-        #[cfg(target_os = "macos")]
-        if std::mem::take(&mut self.spare_released) {
+        Ok((keep, blurs))
+    }
+
+    /// macOS: the resize is over, frames no longer wait for the window's transaction (back
+    /// to two drawables: the third is needed only while resizing).
+    #[cfg(target_os = "macos")]
+    fn end_transaction(&mut self) {
+        if self.transactional_until.is_some_and(|t| std::time::Instant::now() >= t) {
+            self.transactional_until = None;
+            macos::set_transactional(&self.surface, false);
+            // Back to two drawables (the third is needed only while resizing).
+            self.config.desired_maximum_frame_latency = 1;
             self.reconfigure();
         }
-        // Shown with the window's transaction when asked (it comes back), for this frame
-        // only: one left on (the frame skipped) goes off here.
+    }
+
+    /// The window is being resized (macOS: in its transaction; elsewhere, for a while after
+    /// a resize, back to two images once over).
+    fn resizing(&mut self) -> bool {
         #[cfg(target_os = "macos")]
         {
-            let resizing = self.transactional_until.is_some();
-            match self.with_window {
-                WithWindow::Asked => {
-                    self.with_window = WithWindow::On;
-                    if !resizing {
-                        macos::set_transactional(&self.surface, true);
-                    }
+            self.transactional_until.is_some()
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            if self.resized_until.is_some_and(|t| std::time::Instant::now() >= t) {
+                self.resized_until = None;
+                // Back to two images (the third is needed only while resizing).
+                self.config.desired_maximum_frame_latency = 1;
+                self.reconfigure();
+            }
+            self.resized_until.is_some()
+        }
+    }
+
+    /// macOS: shown with the window's transaction when asked (it comes back), for this frame
+    /// only: one left on (the frame skipped) goes off here.
+    #[cfg(target_os = "macos")]
+    fn follow_window(&mut self) {
+        let resizing = self.transactional_until.is_some();
+        match self.with_window {
+            WithWindow::Asked => {
+                self.with_window = WithWindow::On;
+                if !resizing {
+                    macos::set_transactional(&self.surface, true);
                 }
-                WithWindow::On => {
-                    self.with_window = WithWindow::Off;
-                    if !resizing {
-                        macos::set_transactional(&self.surface, false);
-                    }
+            }
+            WithWindow::On => {
+                self.with_window = WithWindow::Off;
+                if !resizing {
+                    macos::set_transactional(&self.surface, false);
                 }
-                WithWindow::Off => {}
+            }
+            WithWindow::Off => {}
+        }
+    }
+
+    /// A frame skipped: hidden, the kept frame's memory goes back meanwhile; a frame to be
+    /// shown with the window, retried, still is; hidden, nothing waits for the window.
+    fn skipped(&mut self, stats: FrameStats) -> FrameStats {
+        if !stats.retry {
+            // Hidden: the kept frame's memory goes back meanwhile.
+            self.drawer.release_kept();
+        }
+        // A frame to be shown with the window: retried, it still is (the one that
+        // reaches the screen); hidden, nothing waits for the window any more.
+        #[cfg(target_os = "macos")]
+        if self.with_window == WithWindow::On {
+            self.with_window = if stats.retry { WithWindow::Asked } else { WithWindow::Off };
+            if !stats.retry && self.transactional_until.is_none() {
+                macos::set_transactional(&self.surface, false);
             }
         }
-        let (frame, suboptimal) = match self.acquire_frame()? {
-            Acquired::Frame { frame, suboptimal } => (frame, suboptimal),
-            Acquired::Skipped(stats) => {
-                if !stats.retry {
-                    // Hidden: the kept frame's memory goes back meanwhile.
-                    self.drawer.release_kept();
-                }
-                // A frame to be shown with the window: retried, it still is (the one that
-                // reaches the screen); hidden, nothing waits for the window any more.
-                #[cfg(target_os = "macos")]
-                if self.with_window == WithWindow::On {
-                    self.with_window =
-                        if stats.retry { WithWindow::Asked } else { WithWindow::Off };
-                    if !stats.retry && self.transactional_until.is_none() {
-                        macos::set_transactional(&self.surface, false);
-                    }
-                }
-                return Ok(stats);
-            }
-        };
+        stats
+    }
 
-        let surface_view = frame.texture.create_view(&wgpu::TextureViewDescriptor::default());
-        let mut encoder = self
-            .ctx
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("frame") });
-        // Glyph rasterization and atlas uploads only once a frame can actually be drawn
-        // (a hidden window or a timeout would waste that work).
-        let ctx = Arc::clone(&self.ctx);
-        // The whole frame changes (an animation over the window): straight on screen, no
-        // copy (measured: the copy and its pass were a fifth of the frame's CPU); the frame
-        // kept catches up when a partial one comes. Not with blurs or a capture: they read it.
+    /// The frame drawn: the whole of it straight on screen (an animation over the window: no
+    /// copy), into the frame kept then copied, or straight. Its draw calls and pixels.
+    fn draw_frame(
+        &mut self,
+        (ctx, encoder): (&Arc<GpuContext>, &mut wgpu::CommandEncoder),
+        (scene, size, rasterizer): (&Scene, PhysicalSize, &mut dyn GlyphRasterizer),
+        (Drawing { keep, blurs }, (frame, surface_view)): (
+            Drawing,
+            (&wgpu::SurfaceTexture, &wgpu::TextureView),
+        ),
+    ) -> (usize, u64) {
         let whole =
             keep && self.drawer.damage.is_full() && !blurs && self.pending_capture.is_none();
-        let (draw_calls, drawn_pixels) = if whole {
-            self.drawer.draw_straight(
-                (&ctx, &mut encoder),
-                (scene, size),
-                (rasterizer, &surface_view),
-            )
+        if whole {
+            self.drawer.draw_straight((ctx, encoder), (scene, size), (rasterizer, surface_view))
         } else if keep {
-            let drawn = self.drawer.draw_kept((&ctx, &mut encoder), (scene, size), rasterizer);
+            let drawn = self.drawer.draw_kept((ctx, encoder), (scene, size), rasterizer);
             if let Some(kept) = &self.drawer.kept {
                 encoder.copy_texture_to_texture(
                     kept.texture.as_image_copy(),
@@ -388,12 +471,13 @@ impl WgpuRenderer {
             }
             drawn
         } else {
-            self.drawer.draw((&ctx, &mut encoder), (scene, size), (rasterizer, Some(&surface_view)))
-        };
-        self.ctx.queue.submit([encoder.finish()]);
-        self.ctx.queue.present(frame);
-        // Shown: frames go back to not waiting for the window (unless it's being resized).
-        #[cfg(target_os = "macos")]
+            self.drawer.draw((ctx, encoder), (scene, size), (rasterizer, Some(surface_view)))
+        }
+    }
+
+    /// macOS: shown, frames go back to not waiting for the window (unless it's resized).
+    #[cfg(target_os = "macos")]
+    fn shown_with_window(&mut self) {
         if self.with_window == WithWindow::On {
             self.with_window = WithWindow::Off;
             if self.transactional_until.is_none() {
@@ -401,25 +485,6 @@ impl WgpuRenderer {
                 macos::commit_transaction();
             }
         }
-        self.drawer.shown = Some(size);
-        self.spare_held_since = cfg!(target_os = "macos").then(std::time::Instant::now);
-        if suboptimal {
-            self.reconfigure();
-        }
-        if let Some(PendingCapture { max_width, done }) = self.pending_capture.take() {
-            self.capture(max_width, done);
-        }
-
-        Ok(FrameStats {
-            quads: self.drawer.drawn.0,
-            glyphs: self.drawer.drawn.1,
-            draw_calls,
-            drawn_pixels,
-            cached_glyphs: ctx.state().atlas.len(),
-            blurs: if keep { self.drawer.stale.len() } else { 0 },
-            skipped: false,
-            retry: false,
-        })
     }
 }
 

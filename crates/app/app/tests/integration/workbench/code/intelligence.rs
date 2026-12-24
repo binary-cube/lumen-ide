@@ -65,13 +65,13 @@ fn a_tag_typed_in_an_html_page_s_text_is_offered_whole() {
     wb.edit(&mut text, |doc| commands::click(doc, (at, false, false)));
     wb.type_text(&mut text, "u");
     wb.type_text(&mut text, "l");
-    let labels: Vec<String> = wb.completion.items().iter().map(|i| i.label.clone()).collect();
+    let labels: Vec<String> = wb.completion.popup.items().iter().map(|i| i.label.clone()).collect();
     assert!(labels.iter().any(|l| l == "ul"), "offered: {labels:?}");
     for _ in 0..labels.len() {
-        if wb.completion.selected().is_some_and(|i| i.label == "ul") {
+        if wb.completion.popup.selected().is_some_and(|i| i.label == "ul") {
             break;
         }
-        wb.completion.move_selection(1);
+        wb.completion.popup.move_selection(1);
     }
     assert!(wb.accept_completion(&mut text));
     assert_eq!(&*wb.tabs[wb.active].text(), "<body>\n  <ul></ul>\n</body>\n");
@@ -248,10 +248,11 @@ fn a_template_is_offered_as_one_types() {
     wb.paint(&mut text, &mut Scene::default());
     wb.type_text(&mut text, "do");
     wb.update_completion(&mut text);
-    let offered: Vec<String> = wb.completion.items().iter().map(|i| i.label.clone()).collect();
+    let offered: Vec<String> =
+        wb.completion.popup.items().iter().map(|i| i.label.clone()).collect();
     assert!(offered.iter().any(|l| l == "doc"), "{offered:?}");
     let at = offered.iter().position(|l| l == "doc").unwrap();
-    wb.completion.move_selection(at as isize);
+    wb.completion.popup.move_selection(at as isize);
     assert!(wb.accept_completion(&mut text));
     let written = wb.tabs[wb.active].text();
     assert!(written.starts_with("<!DOCTYPE html>") && !written.contains("do<"), "{written}");
@@ -293,7 +294,7 @@ fn a_chosen_text_is_surrounded_by_a_template() {
         wb.surround_with_template(&mut text)
     });
     assert!(listed, "the project's template, once read");
-    let offered: Vec<&str> = wb.completion.items().iter().map(|i| i.label.as_str()).collect();
+    let offered: Vec<&str> = wb.completion.popup.items().iter().map(|i| i.label.as_str()).collect();
     assert_eq!(offered, ["strong"], "only the templates that surround");
     assert!(wb.accept_completion(&mut text));
     assert_eq!(&*wb.tabs[wb.active].text(), "<p>very <strong>important</strong></p>");
@@ -414,8 +415,8 @@ fn tab_on_a_keyword_named_like_a_template_puts_the_template() {
             ..CompletionItem::default()
         };
         let caret = Rect::new((0.0, 0.0), (1.0, 16.0));
-        wb.completion.show((vec![item], String::new()), (caret, caret, 1.0));
-        wb.completion_replace = Some(range);
+        wb.completion.popup.show((vec![item], String::new()), (caret, caret, 1.0));
+        wb.completion.replace = Some(range);
     };
     let range = typed(&mut wb, &mut text, "foreach");
     show(&mut wb, ("foreach", range));
@@ -423,7 +424,7 @@ fn tab_on_a_keyword_named_like_a_template_puts_the_template() {
     let buffer = wb.tabs[wb.active].doc.buffer();
     let put = buffer.slice(buffer.line_start(line)..buffer.line_end(line));
     assert!(put.contains("foreach ($items as $item) {"), "the template: {put}");
-    assert!(!wb.completion.is_open(), "the list closed");
+    assert!(!wb.completion.popup.is_open(), "the list closed");
     let line_of = |wb: &Workbench| {
         let buffer = wb.tabs[wb.active].doc.buffer();
         buffer.slice(buffer.line_start(line)..buffer.line_end(line)).trim().to_owned()
@@ -445,8 +446,8 @@ fn tab_on_a_keyword_named_like_a_template_puts_the_template() {
         ..CompletionItem::default()
     };
     let caret = Rect::new((0.0, 0.0), (1.0, 16.0));
-    wb.completion.show((vec![item], String::new()), (caret, caret, 1.0));
-    wb.completion_replace = Some(range);
+    wb.completion.popup.show((vec![item], String::new()), (caret, caret, 1.0));
+    wb.completion.replace = Some(range);
     assert!(wb.edit_key(&mut text, EditKey::Tab { shift: false }));
     let buffer = wb.tabs[wb.active].doc.buffer();
     let put = buffer.slice(buffer.line_start(line)..buffer.line_end(line));
@@ -462,7 +463,7 @@ fn tab_on_a_keyword_named_like_a_template_puts_the_template() {
     show(&mut wb, ("echo", range));
     assert!(wb.edit_key(&mut text, EditKey::Tab { shift: false }));
     assert_eq!(line_of(&wb), "echo", "the keyword kept, nothing else");
-    assert!(!wb.completion.is_open());
+    assert!(!wb.completion.popup.is_open());
     // A suggestion adding to what's typed: taken.
     let range = typed(&mut wb, &mut text, " fore");
     show(&mut wb, ("foreach", range.start + 1..range.end));

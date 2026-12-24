@@ -2,6 +2,9 @@
 //! the links between cards.
 
 use crate::*;
+use ui_components::ds::radius;
+use ui_components::ds::space;
+use ui_components::ds::type_scale;
 
 /// A JavaScript file's badge (its language's amber) and the dark bar over the canvas:
 /// the same in either theme.
@@ -37,53 +40,8 @@ impl Canvas {
     ) {
         let p = ds.palette;
         let k = self.zoom * self.scale;
-        // Edges, below the cards: their dots are computed once per shape and zoom (in
-        // zoomed canvas space), then only translated; edges outside the view are skipped.
-        let scale = self.scale;
-        let shapes: Vec<_> = layout
-            .edges
-            .iter()
-            .map(|edge| {
-                let width = (if edge.strong { 2.2 } else { 1.6 } * scale).max(1.0);
-                [
-                    (edge.from.x * k).to_bits(),
-                    (edge.from.y * k).to_bits(),
-                    (edge.to.x * k).to_bits(),
-                    (edge.to.y * k).to_bits(),
-                    width.to_bits(),
-                    u32::from(edge.dashed),
-                ]
-            })
-            .collect();
-        crate::update_dots(&mut self.edge_dots, &shapes);
-        let dots = self.edge_dots.iter().map(|(_, d)| d);
-        let origin =
-            Point::new(self.bounds.min_x() - self.pan.x * k, self.bounds.min_y() - self.pan.y * k);
-        let edges = scene.push_layer(Some(self.bounds));
-        for (edge, (bbox, points)) in layout.edges.iter().zip(dots) {
-            let screen = Rect::new(
-                (bbox.min_x() + origin.x, bbox.min_y() + origin.y),
-                (bbox.size.width, bbox.size.height),
-            );
-            if screen.intersect(&self.bounds).is_none() {
-                continue;
-            }
-            let color = if edge.strong { p.accent } else { p.accent.with_alpha(0.38) };
-            let width = (if edge.strong { 2.2 } else { 1.6 } * scale).max(1.0);
-            for q in points {
-                let (x, y) = (q.x + origin.x, q.y + origin.y);
-                if !self.bounds.contains(Point::new(x, y)) {
-                    continue;
-                }
-                edges.quad(
-                    Quad::filled(
-                        Rect::new((x - width / 2.0, y - width / 2.0), (width, width)),
-                        color,
-                    )
-                    .rounded(width / 2.0),
-                );
-            }
-        }
+        // Edges, below the cards.
+        self.paint_edges(layout, ds, scene);
         // Cards.
         for card in &layout.cards {
             let r = self.rect_to_screen(card.rect);
@@ -131,6 +89,58 @@ impl Canvas {
                         );
                     }
                 }
+            }
+        }
+    }
+
+    /// The edges, below the cards: their dots are computed once per shape and zoom (in
+    /// zoomed canvas space), then only translated; edges outside the view are skipped.
+    fn paint_edges(&mut self, layout: &Layout, ds: &Ctx<'_>, scene: &mut render_api::Scene) {
+        let p = ds.palette;
+        let k = self.zoom * self.scale;
+        let scale = self.scale;
+        let shapes: Vec<_> = layout
+            .edges
+            .iter()
+            .map(|edge| {
+                let width = (if edge.strong { 2.2 } else { 1.6 } * scale).max(1.0);
+                [
+                    (edge.from.x * k).to_bits(),
+                    (edge.from.y * k).to_bits(),
+                    (edge.to.x * k).to_bits(),
+                    (edge.to.y * k).to_bits(),
+                    width.to_bits(),
+                    u32::from(edge.dashed),
+                ]
+            })
+            .collect();
+        crate::update_dots(&mut self.edge_dots, &shapes);
+        let dots = self.edge_dots.iter().map(|(_, d)| d);
+        let origin =
+            Point::new(self.bounds.min_x() - self.pan.x * k, self.bounds.min_y() - self.pan.y * k);
+        let edges = scene.push_layer(Some(self.bounds));
+        for (edge, (bbox, points)) in layout.edges.iter().zip(dots) {
+            let screen = Rect::new(
+                (bbox.min_x() + origin.x, bbox.min_y() + origin.y),
+                (bbox.size.width, bbox.size.height),
+            );
+            if screen.intersect(&self.bounds).is_none() {
+                continue;
+            }
+            let color = if edge.strong { p.accent } else { p.accent.with_alpha(0.38) };
+            let width = (if edge.strong { 2.2 } else { 1.6 } * scale).max(1.0);
+            for q in points {
+                let (x, y) = (q.x + origin.x, q.y + origin.y);
+                if !self.bounds.contains(Point::new(x, y)) {
+                    continue;
+                }
+                edges.quad(
+                    Quad::filled(
+                        Rect::new((x - width / 2.0, y - width / 2.0), (width, width)),
+                        color,
+                    )
+                    .rounded(width / 2.0),
+                );
             }
         }
     }
@@ -194,20 +204,7 @@ impl Canvas {
                 for row in rows {
                     let s = &file.symbols[row.symbol];
                     if row.title {
-                        let keyword = match s.kind {
-                            code_intelligence::SymbolKind::Interface => "interface",
-                            code_intelligence::SymbolKind::Trait => "trait",
-                            code_intelligence::SymbolKind::Enum => "enum",
-                            _ => "class",
-                        };
-                        let kw = text.shape_line(keyword, code_font);
-                        let base = ds::optical_baseline(y, row_h, code_font);
-                        draw_text(layer, (&kw, (x0, base), p.terminal_ansi[5]));
-                        let name = text.shape_line(&s.name, code_font);
-                        draw_text(
-                            layer,
-                            (&name, (x0 + kw.width + z(8.0), base), p.terminal_ansi[3]),
-                        );
+                        lines.paint_title((layer, text), (s, y), (p, z(8.0)));
                         y += row_h;
                         continue;
                     }
@@ -280,7 +277,7 @@ impl Canvas {
                 );
             }
         }
-        ds::divider_card((layer, ds), (r.min_x(), r.max_x()), r.min_y() + header_h);
+        ds::Divider::across((r.min_x(), r.max_x()), r.min_y() + header_h).card().paint((layer, ds));
     }
 
     /// A function's row in a file card at `y`: `ƒ`, its signature, `private`. Returns its
@@ -547,7 +544,7 @@ impl Canvas {
             return;
         }
         let foot_y = r.max_y() - z(layout::FOOTER);
-        ds::divider_card((layer, ds), (r.min_x(), r.max_x()), foot_y);
+        ds::Divider::across((r.min_x(), r.max_x()), foot_y).card().paint((layer, ds));
         let chip_font = Font::new(p.ui_font.clone(), font_px(12.0, k));
         let mut x = r.min_x() + z(16.0);
         let h = z(24.0);
@@ -596,7 +593,7 @@ impl Canvas {
         layer: &mut Layer,
     ) {
         let px = |v: f32| ds.px(v);
-        let font = ds.ui_font(0.0);
+        let font = ds.ui_font(type_scale::BODY);
         let modes = [
             (Mode::Functions, t("canvas.functions")),
             (Mode::Files, t("canvas.files")),
@@ -608,7 +605,7 @@ impl Canvas {
         let h = px(44.0);
         let seg_pad = px(16.0);
         let widths: Vec<f32> = shaped.iter().map(|s| s.width + 2.0 * seg_pad).collect();
-        let zoom_w = px(ZOOM_STEP_W) + zoom_label.width + px(16.0) + px(ZOOM_STEP_W);
+        let zoom_w = px(ZOOM_STEP_W) + zoom_label.width + px(space::LG) + px(ZOOM_STEP_W);
         let w = px(6.0) + widths.iter().sum::<f32>() + px(17.0) + zoom_w + px(6.0);
         let b = self.bounds;
         let bar = Rect::new(
@@ -619,11 +616,11 @@ impl Canvas {
         ds::surface((layer, ds), bar, (ds::Elevation::Medium, 12.0));
         layer.quad(
             Quad::filled(bar, dark)
-                .rounded(px(12.0))
+                .rounded(px(radius::LG))
                 .bordered(ds.line(), Rgba::WHITE.with_alpha(0.08)),
         );
         let mut x = bar.min_x() + px(6.0);
-        let inner_h = h - px(12.0);
+        let inner_h = h - px(space::MD);
         let top = bar.min_y() + px(6.0);
         for (i, (mode, label)) in modes.iter().enumerate() {
             let r = Rect::new((x, top), (widths[i], inner_h));
@@ -641,12 +638,12 @@ impl Canvas {
             x += widths[i];
         }
         x += px(8.0);
-        let (y0, y1) = (top + px(8.0), top + inner_h - px(8.0));
-        ds::divider_vertical_in((layer, ds), (x, y0, y1), Rgba::WHITE.with_alpha(0.18));
+        let (y0, y1) = (top + px(space::SM), top + inner_h - px(space::SM));
+        ds::Divider::down(x, (y0, y1)).color(Rgba::WHITE.with_alpha(0.18)).paint((layer, ds));
         x += px(9.0);
         for (label, hit, width) in [
             ("−", Hit::ZoomOut, px(ZOOM_STEP_W)),
-            (zoom_text.as_str(), Hit::Fit, zoom_label.width + px(16.0)),
+            (zoom_text.as_str(), Hit::Fit, zoom_label.width + px(space::LG)),
             ("+", Hit::ZoomIn, px(ZOOM_STEP_W)),
         ] {
             let r = Rect::new((x, top), (width, inner_h));
@@ -750,4 +747,27 @@ pub(crate) fn curve_dots(
     let half = width / 2.0;
     let bbox = Rect::new((lo.x - half, lo.y - half), (hi.x - lo.x + width, hi.y - lo.y + width));
     (bbox, dots)
+}
+
+impl CardLines {
+    /// A type's title row at `y`: its keyword (`class`, `interface`, `trait`, `enum`) and its
+    /// name, `gap` apart, in the terminal's colors.
+    fn paint_title(
+        &self,
+        (layer, text): (&mut render_api::Layer, &mut text_layout::TextSystem),
+        (s, y): (&code_intelligence::GraphSymbol, f32),
+        (p, gap): (&ui_components::Palette, f32),
+    ) {
+        let keyword = match s.kind {
+            code_intelligence::SymbolKind::Interface => "interface",
+            code_intelligence::SymbolKind::Trait => "trait",
+            code_intelligence::SymbolKind::Enum => "enum",
+            _ => "class",
+        };
+        let kw = text.shape_line(keyword, &self.code_font);
+        let base = ds::optical_baseline(y, self.row_h, &self.code_font);
+        draw_text(layer, (&kw, (self.x0, base), p.terminal_ansi[5]));
+        let name = text.shape_line(&s.name, &self.code_font);
+        draw_text(layer, (&name, (self.x0 + kw.width + gap, base), p.terminal_ansi[3]));
+    }
 }

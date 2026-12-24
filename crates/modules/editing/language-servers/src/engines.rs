@@ -162,6 +162,26 @@ pub fn pick_offered(host: &mut dyn WorkbenchHost, language: &str, server: String
 /// built-in engine, both.
 pub struct ChooseEngine;
 
+/// What a server's row says of it: what it takes to install or download, missing, the one in
+/// use (`current`), or ready.
+fn server_detail(spec: &ServerSpec, current: bool) -> String {
+    let needed = downloads::needed_for(spec);
+    let installs = spec.install.is_some() && !crate::install::available(spec);
+    if installs {
+        let size =
+            spec.install.as_ref().and_then(|i| i.size).unwrap_or(0) + downloads::size_of(&needed);
+        tr!("lsp.engine_to_install", size = i18n::bytes(size))
+    } else if !needed.is_empty() {
+        tr!("lsp.engine_to_download", size = i18n::bytes(downloads::size_of(&needed)))
+    } else if !launchable(spec) {
+        t("lsp.engine_missing")
+    } else if current {
+        t("lsp.engine_current")
+    } else {
+        t("lsp.engine_ready")
+    }
+}
+
 impl CommandHandler for ChooseEngine {
     fn enabled(&self, host: &dyn WorkbenchHost) -> bool {
         active_language(host).is_some()
@@ -189,21 +209,7 @@ impl CommandHandler for ChooseEngine {
         let mut items = Vec::new();
         let mut rows: Vec<(Option<String>, bool)> = Vec::new();
         for spec in &servers {
-            let needed = downloads::needed_for(spec);
-            let installs = spec.install.is_some() && !crate::install::available(spec);
-            let detail = if installs {
-                let size = spec.install.as_ref().and_then(|i| i.size).unwrap_or(0)
-                    + downloads::size_of(&needed);
-                tr!("lsp.engine_to_install", size = i18n::bytes(size))
-            } else if !needed.is_empty() {
-                tr!("lsp.engine_to_download", size = i18n::bytes(downloads::size_of(&needed)))
-            } else if !launchable(spec) {
-                t("lsp.engine_missing")
-            } else if current(&spec.name) {
-                t("lsp.engine_current")
-            } else {
-                t("lsp.engine_ready")
-            };
+            let detail = server_detail(spec, current(&spec.name));
             items.push(ChoiceItem {
                 icon: if current(&spec.name) { "check" } else { "server" },
                 label: spec.name.clone(),

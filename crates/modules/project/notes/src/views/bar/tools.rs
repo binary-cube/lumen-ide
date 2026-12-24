@@ -256,7 +256,12 @@ impl NoteBar {
         let Some((text, selection)) = self.text_and_selection() else { return };
         let label = self.reference_label(target);
         let link = relative(&self.here(), target);
-        self.action = markdown_edit::link_to(text, selection, (&label, &link)).map(edited);
+        self.action = markdown_edit::link_to(
+            text,
+            selection,
+            markdown_edit::LinkTo { label: &label, target: &link },
+        )
+        .map(edited);
     }
 
     /// What a link to `target` is labeled by: its note's title (and its page's name if it

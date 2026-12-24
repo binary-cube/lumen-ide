@@ -24,7 +24,7 @@ impl Workbench {
 
     /// The drawer is open (not sliding out).
     pub fn menu_drawer_open(&self) -> bool {
-        self.menu_drawer.as_ref().is_some_and(|d| d.is_open())
+        self.menus.drawer.as_ref().is_some_and(|d| d.is_open())
     }
 
     /// Opens the drawer (where the bar has its button, nothing else over the window), or
@@ -37,10 +37,10 @@ impl Workbench {
         if !self.menu_button_shown() || self.overlay_open() {
             return false;
         }
-        self.code_hover.hide();
-        self.completion.close();
-        self.tooltips.hide();
-        self.param_hint.hide();
+        self.tips.code.hide();
+        self.completion.popup.close();
+        self.tips.tooltips.hide();
+        self.cards.param_hint.hide();
         // What doesn't apply now: a row for another language's files left out (it means
         // nothing here — the native menu greys it, as its system wants); any other greyed
         // out, with why.
@@ -57,12 +57,12 @@ impl Workbench {
             .into_iter()
             .map(|(id, missing)| (id, crate::commands::disabled_hint(missing)))
             .collect();
-        match &mut self.menu_drawer {
+        match &mut self.menus.drawer {
             // Opened again while it slides out.
             Some(drawer) => drawer.reopen(menus),
-            None => self.menu_drawer = Some(Box::new(MenuDrawer::new(menus))),
+            None => self.menus.drawer = Some(Box::new(MenuDrawer::new(menus))),
         }
-        if let Some(drawer) = &mut self.menu_drawer {
+        if let Some(drawer) = &mut self.menus.drawer {
             drawer.set_disabled(disabled);
         }
         self.place_menu_drawer();
@@ -70,7 +70,7 @@ impl Workbench {
     }
 
     pub(in crate::workbench) fn close_menu_drawer(&mut self) {
-        if let Some(drawer) = &mut self.menu_drawer {
+        if let Some(drawer) = &mut self.menus.drawer {
             drawer.close();
         }
     }
@@ -79,7 +79,7 @@ impl Workbench {
     pub(in crate::workbench) fn place_menu_drawer(&mut self) {
         let (w, h) = (self.size.width as f32, self.size.height as f32);
         let scale = self.scale;
-        if let Some(drawer) = &mut self.menu_drawer {
+        if let Some(drawer) = &mut self.menus.drawer {
             drawer.set_area(Rect::new((0.0, 0.0), (w, h)), scale);
         }
     }
@@ -98,13 +98,13 @@ impl Workbench {
 
     /// A held scrollbar of the drawer dragged: `Some(redraw)` while one is held.
     pub(in crate::workbench) fn drag_menu_drawer(&mut self, p: Point) -> Option<bool> {
-        let drawer = self.menu_drawer.as_mut().filter(|d| d.scrollbar_held())?;
+        let drawer = self.menus.drawer.as_mut().filter(|d| d.scrollbar_held())?;
         Some(drawer.drag_scrollbar(p))
     }
 
     /// The mouse released over the drawer: `true` if a scrollbar was let go.
     pub(in crate::workbench) fn release_menu_drawer(&mut self) -> bool {
-        self.menu_drawer.as_mut().is_some_and(|d| d.release())
+        self.menus.drawer.as_mut().is_some_and(|d| d.release())
     }
 
     #[cfg(feature = "snapshot")]
@@ -114,7 +114,7 @@ impl Workbench {
         if !self.menu_drawer_open() {
             self.toggle_menu_drawer();
         }
-        let Some(drawer) = &mut self.menu_drawer else { return };
+        let Some(drawer) = &mut self.menus.drawer else { return };
         if let Some(typed) = typed {
             drawer.type_text(typed);
         }
@@ -133,19 +133,19 @@ pub(in crate::workbench) struct MenuDrawerSlot;
 impl OverlaySlot for MenuDrawerSlot {
     /// A category the mouse rests on: shown then.
     fn rest_deadline(&self, wb: &Workbench) -> Option<std::time::Instant> {
-        wb.menu_drawer.as_ref().and_then(|d| d.deadline())
+        wb.menus.drawer.as_ref().and_then(|d| d.deadline())
     }
 
     fn input<'a>(&self, wb: &'a Workbench) -> Option<&'a ui_kit::TextInput> {
-        Some(&wb.menu_drawer.as_ref()?.query.input)
+        Some(&wb.menus.drawer.as_ref()?.query.input)
     }
 
     fn input_mut<'a>(&self, wb: &'a mut Workbench) -> Option<&'a mut ui_kit::TextInput> {
-        Some(&mut wb.menu_drawer.as_mut()?.query.input)
+        Some(&mut wb.menus.drawer.as_mut()?.query.input)
     }
 
     fn held(&self, wb: &mut Workbench) -> bool {
-        wb.menu_drawer.as_ref().is_some_and(|d| d.scrollbar_held())
+        wb.menus.drawer.as_ref().is_some_and(|d| d.scrollbar_held())
     }
 
     fn drag(&self, wb: &mut Workbench, _: &mut TextSystem, p: Point) -> Option<bool> {
@@ -170,7 +170,7 @@ impl OverlaySlot for MenuDrawerSlot {
     }
 
     fn key(&self, wb: &mut Workbench, _text: &mut TextSystem, key: EditKey) -> bool {
-        let Some(drawer) = &mut wb.menu_drawer else { return false };
+        let Some(drawer) = &mut wb.menus.drawer else { return false };
         let nav = match key {
             EditKey::Escape => {
                 wb.close_menu_drawer();
@@ -200,21 +200,21 @@ impl OverlaySlot for MenuDrawerSlot {
             NavOutcome::Unused => false,
             NavOutcome::Run(id) => {
                 wb.close_menu_drawer();
-                wb.request = Some(MouseResult::MenuCommand(id));
+                wb.actions.request = Some(MouseResult::MenuCommand(id));
                 true
             }
         }
     }
 
     fn text(&self, wb: &mut Workbench, _text: &mut TextSystem, typed: &str) -> bool {
-        if let Some(drawer) = &mut wb.menu_drawer {
+        if let Some(drawer) = &mut wb.menus.drawer {
             drawer.type_text(typed);
         }
         true
     }
 
     fn clear_query(&self, wb: &mut Workbench) -> bool {
-        let Some(drawer) = &mut wb.menu_drawer else { return false };
+        let Some(drawer) = &mut wb.menus.drawer else { return false };
         let typed = drawer.has_query();
         if typed {
             drawer.clear_query();
@@ -230,7 +230,7 @@ impl OverlaySlot for MenuDrawerSlot {
     ) -> MouseResult {
         // On the top bar beside it: it closes; the window's own buttons and its empty area
         // (moving the window) still do what they do.
-        let on_drawer = wb.menu_drawer.as_ref().is_some_and(|d| d.contains(p));
+        let on_drawer = wb.menus.drawer.as_ref().is_some_and(|d| d.contains(p));
         if !on_drawer && let Some(hit) = wb.chrome.top_bar.hit(p) {
             wb.close_menu_drawer();
             return match hit {
@@ -240,7 +240,7 @@ impl OverlaySlot for MenuDrawerSlot {
                 _ => MouseResult::Redraw,
             };
         }
-        let Some(drawer) = &mut wb.menu_drawer else { return MouseResult::None };
+        let Some(drawer) = &mut wb.menus.drawer else { return MouseResult::None };
         match drawer.hit_with(p, clicks) {
             DrawerAction::Run(id) => {
                 wb.close_menu_drawer();
@@ -257,26 +257,26 @@ impl OverlaySlot for MenuDrawerSlot {
 
     fn hover(&self, wb: &mut Workbench, p: Point) -> (bool, CursorIcon) {
         let on_button = wb.chrome.top_bar.hit(p) == Some(TopBarHit::Menu);
-        let Some(drawer) = &mut wb.menu_drawer else { return (false, CursorIcon::Default) };
+        let Some(drawer) = &mut wb.menus.drawer else { return (false, CursorIcon::Default) };
         let changed = drawer.hover(p);
         let clickable = on_button || drawer.over_clickable(p);
         (changed, if clickable { CursorIcon::Pointer } else { CursorIcon::Default })
     }
 
     fn scroll(&self, wb: &mut Workbench, _dx: f32, dy: f32) -> Option<bool> {
-        Some(wb.menu_drawer.as_mut().is_some_and(|d| d.scroll_by(dy)))
+        Some(wb.menus.drawer.as_mut().is_some_and(|d| d.scroll_by(dy)))
     }
 
     /// Drawn while open and while it slides out; gone (dropped) after.
     fn paint(&self, wb: &mut Workbench, text: &mut TextSystem, scene: &mut Scene) {
-        let Some(drawer) = &mut wb.menu_drawer else { return };
+        let Some(drawer) = &mut wb.menus.drawer else { return };
         // The bar it covers, as just drawn: its height, its menu button, the window's own.
         let bar = &wb.chrome.top_bar;
         let button = bar.menu_button().unwrap_or_default();
         drawer.set_bar(TopBar::height(wb.scale), button, bar.window_controls());
-        drawer.paint(Painter { text, scene, palette: &wb.palette, icons: &wb.icons });
+        drawer.paint(Painter { text, scene, palette: &wb.palette, icons: &wb.look.icons });
         if drawer.is_gone() {
-            wb.menu_drawer = None;
+            wb.menus.drawer = None;
         }
     }
 

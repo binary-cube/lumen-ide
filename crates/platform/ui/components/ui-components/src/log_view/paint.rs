@@ -5,12 +5,12 @@ use crate::ds::Pen;
 
 impl LogView {
     pub(super) fn paint_buttons(&mut self, pen: &mut Pen<'_, '_>) {
-        let Pen { layer, text, icons, ds } = pen.lend();
+        let ds = pen.ds;
         let p = ds.palette;
         let px = |v: f32| ds.px(v);
         let b = self.bounds;
         let strip = Rect::new((b.min_x(), b.min_y()), (px(STRIP), b.size.height));
-        layer.quad(Quad::filled(
+        pen.layer.quad(Quad::filled(
             Rect::new((strip.max_x(), b.min_y()), (ds.line(), b.size.height)),
             p.border,
         ));
@@ -31,12 +31,12 @@ impl LogView {
                 .rest_tone(ds::Tone::Neutral)
                 .toggle(on)
                 .hovered(hovered);
-            ds::button(&mut Pen { layer, text, icons, ds }, r, spec);
+            ds::button(pen, r, spec);
             self.buttons.push((r, button));
             y += size + px(4.0);
             // Copy and clear apart from the toggles.
             if button == Button::Follow {
-                ds::divider((layer, ds), (x + px(5.0), x + size - px(5.0)), y);
+                ds::Divider::across((x + px(5.0), x + size - px(5.0)), y).paint((pen.layer, ds));
                 y += px(5.0);
             }
         }
@@ -82,12 +82,8 @@ impl LogView {
             }
             let baseline = ui_kit::centered_baseline(y, h, &metrics);
             if row.first && !entry.time.is_empty() {
-                time_label.clear();
-                time_label.push('[');
-                time_label.push_str(&entry.time);
-                time_label.push(']');
-                let shaped = text.shape_line(&time_label, font);
-                draw_text(layer, (&shaped, (x0, baseline), p.text_muted.with_alpha(0.8)));
+                let at = (x0, baseline);
+                paint_time((layer, text), (&entry.time, &mut time_label), (font, at, p));
             }
             let body_x = x0 + entry.indent() as f32 * self.advance;
             // The prefix's part of the row.
@@ -107,35 +103,12 @@ impl LogView {
             match entry.code {
                 Some(extension) => {
                     let source = &entry.body[entry.text_start..];
-                    let (a, b) = (from - entry.text_start, row.end - entry.text_start);
-                    let cache = &mut self.code_runs;
-                    let key = Some((lines.epoch, row.line));
-                    if cache.key != key || cache.palette.as_ref() != Some(p) {
-                        cache.runs.clear();
-                        cache.runs.extend(
-                            crate::code_tokens::runs(source, extension, p)
-                                .into_iter()
-                                .map(|(piece, color)| (piece.len(), color)),
-                        );
-                        cache.key = key;
-                        cache.palette = Some(p.clone());
-                    }
-                    let mut at = 0;
-                    let mut cx = x;
-                    for &(len, color) in &cache.runs {
-                        let (s, e) = (at, at + len);
-                        at = e;
-                        let (s, e) = (s.max(a), e.min(b));
-                        if s >= e {
-                            continue;
-                        }
-                        let part = &source[s..e];
-                        // A newline inside a token is past this row.
-                        let part = part.split('\n').next().unwrap_or("");
-                        let shaped = text.shape_line(part, font);
-                        draw_text(layer, (&shaped, (cx, baseline), color));
-                        cx += part.chars().count() as f32 * self.advance;
-                    }
+                    let span = (from - entry.text_start)..(row.end - entry.text_start);
+                    self.code_runs.paint(
+                        (layer, text),
+                        (source, extension, (lines.epoch, row.line), p),
+                        CodeAt { span, x, baseline, font, advance: self.advance },
+                    );
                 }
                 None => {
                     let piece = &entry.body[from..row.end];
@@ -209,4 +182,67 @@ impl LogView {
         let content = self.content_height();
         self.bar.paint(ctx.scene, (p, ctx.scale), (self.text_area, content, self.scroll));
     }
+}
+
+/// Where a row's piece of code is drawn: its byte span in the code, its start, its baseline,
+/// the font and the width of one character.
+struct CodeAt<'a> {
+    span: std::ops::Range<usize>,
+    x: f32,
+    baseline: f32,
+    font: &'a Font,
+    advance: f32,
+}
+
+impl super::CodeRuns {
+    /// A row's piece of a line of code, in its colors: the line's runs made once for it (kept
+    /// by its `key`, its log's epoch and its number, and the palette), drawn where they meet
+    /// the row's span (a newline inside a token is past this row).
+    fn paint(
+        &mut self,
+        (layer, text): (&mut Layer, &mut TextSystem),
+        (source, extension, key, p): (&str, &str, (u64, u64), &Palette),
+        CodeAt { span, x, baseline, font, advance }: CodeAt<'_>,
+    ) {
+        let key = Some(key);
+        if self.key != key || self.palette.as_ref() != Some(p) {
+            self.runs.clear();
+            self.runs.extend(
+                crate::code_tokens::runs(source, extension, p)
+                    .into_iter()
+                    .map(|(piece, color)| (piece.len(), color)),
+            );
+            self.key = key;
+            self.palette = Some(p.clone());
+        }
+        let mut at = 0;
+        let mut cx = x;
+        for &(len, color) in &self.runs {
+            let (s, e) = (at, at + len);
+            at = e;
+            let (s, e) = (s.max(span.start), e.min(span.end));
+            if s >= e {
+                continue;
+            }
+            let part = source[s..e].split('\n').next().unwrap_or("");
+            let shaped = text.shape_line(part, font);
+            draw_text(layer, (&shaped, (cx, baseline), color));
+            cx += part.chars().count() as f32 * advance;
+        }
+    }
+}
+
+/// A line's time, `[…]` before its first row, muted (written into `label`, kept across rows,
+/// so no text is made per row).
+fn paint_time(
+    (layer, text): (&mut Layer, &mut TextSystem),
+    (time, label): (&str, &mut String),
+    (font, at, p): (&Font, (f32, f32), &Palette),
+) {
+    label.clear();
+    label.push('[');
+    label.push_str(time);
+    label.push(']');
+    let shaped = text.shape_line(label, font);
+    draw_text(layer, (&shaped, at, p.text_muted.with_alpha(0.8)));
 }

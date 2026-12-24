@@ -11,7 +11,7 @@ impl Workbench {
         let Some(tab) = self.tabs.get_mut(self.active) else { return false };
         if let Some(v) = tab.viewer.as_mut().filter(|v| v.provider == id) {
             v.mode = ViewMode::Split;
-            tab.sync_bounds(self.editor_area, self.scale);
+            tab.sync_bounds(self.editor_frame.area, self.scale);
             return true;
         }
         let Some(path) = tab.doc.path().map(Path::to_path_buf) else { return false };
@@ -37,7 +37,7 @@ impl Workbench {
         v.split = self.new_preview_split(provider.id());
         let Some(tab) = self.tabs.get_mut(self.active) else { return false };
         tab.viewer = Some(v);
-        tab.sync_bounds(self.editor_area, self.scale);
+        tab.sync_bounds(self.editor_frame.area, self.scale);
         true
     }
 }

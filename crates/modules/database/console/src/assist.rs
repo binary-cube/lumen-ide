@@ -228,87 +228,15 @@ fn look(
 /// The hover card of what `found` is (`source`: the console's source's name).
 fn card(found: &Lookup, index: Option<&SchemaIndex>, source: &str) -> HoverInfo {
     let base = HoverInfo { range: found.range.clone(), ..HoverInfo::default() };
-    let place_of = |index: &SchemaIndex, i: usize| match index.schema_of(i) {
-        Some(schema) => format!("{schema} · {source}"),
-        None => source.to_owned(),
-    };
     match &found.target {
-        Target::Table { table, .. } => {
-            let Some(index) = index else { return base };
-            let t = index.table(*table);
-            let view = t.kind == database::TableKind::View;
-            let mut doc = Vec::new();
-            if let Some(rows) = t.rows {
-                doc.push(i18n::tr!("console.hover_rows", count = rows));
-            }
-            if let Some(comment) = &t.comment {
-                doc.push(comment.clone());
-            }
-            let params = match &t.columns {
-                Some(columns) => columns
-                    .iter()
-                    .take(HOVER_COLUMNS)
-                    .map(|c| HoverParam {
-                        ty: Some(c.type_name.to_string()),
-                        name: c.name.to_string(),
-                        doc: column_notes(index, *table, c),
-                    })
-                    .chain((columns.len() > HOVER_COLUMNS).then(|| HoverParam {
-                        name: i18n::tr!(
-                            "console.hover_more",
-                            count = columns.len() - HOVER_COLUMNS
-                        ),
-                        ..HoverParam::default()
-                    }))
-                    .collect(),
-                None => {
-                    doc.push(i18n::t("console.completion_loading_columns"));
-                    Vec::new()
-                }
-            };
-            HoverInfo {
-                code: format!("{} {}", if view { "VIEW" } else { "TABLE" }, t.table.name),
-                title: Some((
-                    t.table.name.clone(),
-                    Some(if view { CompletionKind::View } else { CompletionKind::Table }),
-                )),
-                subtitle: Some(place_of(index, *table)),
-                doc: (!doc.is_empty()).then(|| doc.join(" · ")),
-                params,
-                params_label: Some(i18n::t("console.hover_columns")),
-                ..base
-            }
-        }
-        Target::Column { table, column } => {
-            let Some(index) = index else { return base };
-            let t = index.table(*table);
-            let Some(c) = t.columns.as_ref().and_then(|c| c.get(*column)) else { return base };
-            let mut line = c.type_name.to_string();
-            if c.key_position.is_some() {
-                line.push_str(" PRIMARY KEY");
-            }
-            if !c.nullable {
-                line.push_str(" NOT NULL");
-            }
-            if let Some(default) = &c.default {
-                line.push_str(&format!(" DEFAULT {default}"));
-            }
-            let mut doc = Vec::new();
-            if let Some((to, column)) = index.points_to(*table, &c.name) {
-                let target = format!("{}.{column}", index.table(to).table.name);
-                doc.push(i18n::tr!("console.hover_references", target = target.as_str()));
-            }
-            if let Some(comment) = &c.comment {
-                doc.push(comment.to_string());
-            }
-            HoverInfo {
-                code: format!("{}.{}\n{line}", t.table.name, c.name),
-                title: Some((t.table.name.clone(), Some(CompletionKind::Table))),
-                subtitle: Some(place_of(index, *table)),
-                doc: (!doc.is_empty()).then(|| doc.join("\n")),
-                ..base
-            }
-        }
+        Target::Table { table, .. } => match index {
+            Some(index) => table_card(index, *table, (base, source)),
+            None => base,
+        },
+        Target::Column { table, column } => match index {
+            Some(index) => column_card(index, (*table, *column), (base, source)),
+            None => base,
+        },
         Target::Local { name, kind, columns, .. } => HoverInfo {
             code: name.clone(),
             title: Some((name.clone(), Some(CompletionKind::Table))),
@@ -336,6 +264,95 @@ fn card(found: &Lookup, index: Option<&SchemaIndex>, source: &str) -> HoverInfo 
             )),
             ..base
         },
+    }
+}
+
+/// Where table `i` is: its schema and the console's source.
+fn place_of(index: &SchemaIndex, i: usize, source: &str) -> String {
+    match index.schema_of(i) {
+        Some(schema) => format!("{schema} · {source}"),
+        None => source.to_owned(),
+    }
+}
+
+/// A table's (or a view's) card: its rows and comment, its columns (the first
+/// [`HOVER_COLUMNS`], then how many more), or that they're still being read.
+fn table_card(index: &SchemaIndex, table: usize, (base, source): (HoverInfo, &str)) -> HoverInfo {
+    let t = index.table(table);
+    let view = t.kind == database::TableKind::View;
+    let mut doc = Vec::new();
+    if let Some(rows) = t.rows {
+        doc.push(i18n::tr!("console.hover_rows", count = rows));
+    }
+    if let Some(comment) = &t.comment {
+        doc.push(comment.clone());
+    }
+    let params = match &t.columns {
+        Some(columns) => columns
+            .iter()
+            .take(HOVER_COLUMNS)
+            .map(|c| HoverParam {
+                ty: Some(c.type_name.to_string()),
+                name: c.name.to_string(),
+                doc: column_notes(index, table, c),
+            })
+            .chain((columns.len() > HOVER_COLUMNS).then(|| HoverParam {
+                name: i18n::tr!("console.hover_more", count = columns.len() - HOVER_COLUMNS),
+                ..HoverParam::default()
+            }))
+            .collect(),
+        None => {
+            doc.push(i18n::t("console.completion_loading_columns"));
+            Vec::new()
+        }
+    };
+    HoverInfo {
+        code: format!("{} {}", if view { "VIEW" } else { "TABLE" }, t.table.name),
+        title: Some((
+            t.table.name.clone(),
+            Some(if view { CompletionKind::View } else { CompletionKind::Table }),
+        )),
+        subtitle: Some(place_of(index, table, source)),
+        doc: (!doc.is_empty()).then(|| doc.join(" · ")),
+        params,
+        params_label: Some(i18n::t("console.hover_columns")),
+        ..base
+    }
+}
+
+/// A column's card: its type with its key, `NOT NULL` and default, what it points to, its
+/// comment.
+fn column_card(
+    index: &SchemaIndex,
+    (table, column): (usize, usize),
+    (base, source): (HoverInfo, &str),
+) -> HoverInfo {
+    let t = index.table(table);
+    let Some(c) = t.columns.as_ref().and_then(|c| c.get(column)) else { return base };
+    let mut line = c.type_name.to_string();
+    if c.key_position.is_some() {
+        line.push_str(" PRIMARY KEY");
+    }
+    if !c.nullable {
+        line.push_str(" NOT NULL");
+    }
+    if let Some(default) = &c.default {
+        line.push_str(&format!(" DEFAULT {default}"));
+    }
+    let mut doc = Vec::new();
+    if let Some((to, column)) = index.points_to(table, &c.name) {
+        let target = format!("{}.{column}", index.table(to).table.name);
+        doc.push(i18n::tr!("console.hover_references", target = target.as_str()));
+    }
+    if let Some(comment) = &c.comment {
+        doc.push(comment.to_string());
+    }
+    HoverInfo {
+        code: format!("{}.{}\n{line}", t.table.name, c.name),
+        title: Some((t.table.name.clone(), Some(CompletionKind::Table))),
+        subtitle: Some(place_of(index, table, source)),
+        doc: (!doc.is_empty()).then(|| doc.join("\n")),
+        ..base
     }
 }
 

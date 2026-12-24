@@ -174,70 +174,16 @@ impl<'a> Infer<'a> {
             }
             "scoped_property_access_expression" => self.static_property(node),
             "class_constant_access_expression" => self.constant_access(node),
-            "conditional_expression" => {
-                let alternative =
-                    node.child_by_field_name("alternative").map_or(Ty::Mixed, |a| self.type_of(a));
-                match node.child_by_field_name("body") {
-                    Some(body) => Ty::union(self.type_of(body), alternative),
-                    None => {
-                        let condition = node
-                            .child_by_field_name("condition")
-                            .map_or(Ty::Mixed, |c| self.type_of(c));
-                        Ty::union(condition.without_null(), alternative)
-                    }
-                }
-            }
-            "binary_expression" => {
-                let operator = node.child_by_field_name("operator").map(|o| self.src(o));
-                match operator {
-                    Some("??") => {
-                        let left =
-                            node.child_by_field_name("left").map_or(Ty::Mixed, |l| self.type_of(l));
-                        let right = node
-                            .child_by_field_name("right")
-                            .map_or(Ty::Mixed, |r| self.type_of(r));
-                        Ty::union(left.without_null(), right)
-                    }
-                    Some(
-                        "instanceof" | "==" | "===" | "!=" | "!==" | "<" | ">" | "<=" | ">=" | "&&"
-                        | "||" | "and" | "or" | "xor",
-                    ) => Ty::Scalar("bool".into()),
-                    Some(".") => Ty::Scalar("string".into()),
-                    _ => Ty::Mixed,
-                }
-            }
-            "match_expression" => {
-                let mut ty: Option<Ty> = None;
-                let Some(body) = node.child_by_field_name("body") else { return Ty::Mixed };
-                for arm in named_children(body) {
-                    if let Some(value) = arm.child_by_field_name("return_expression") {
-                        let t = self.type_of(value);
-                        ty = Some(match ty {
-                            Some(prev) => Ty::union(prev, t),
-                            None => t,
-                        });
-                    }
-                }
-                ty.unwrap_or(Ty::Mixed)
-            }
+            "conditional_expression" => self.conditional(node),
+            "binary_expression" => self.binary(node),
+            "match_expression" => self.match_arms(node),
             "subscript_expression" => {
                 let mut parts = named_children(node);
                 let Some(object) = parts.next() else { return Ty::Mixed };
                 let key = parts.next().and_then(|k| string_value(self.text, k));
                 self.type_of(object).at_key(key.as_deref())
             }
-            "cast_expression" => {
-                let ty = node.child_by_field_name("type").map(|t| self.src(t).to_ascii_lowercase());
-                match ty.as_deref() {
-                    Some("int" | "integer") => Ty::Scalar("int".into()),
-                    Some("bool" | "boolean") => Ty::Scalar("bool".into()),
-                    Some("float" | "double" | "real") => Ty::Scalar("float".into()),
-                    Some("string" | "binary") => Ty::Scalar("string".into()),
-                    Some("array") => Ty::Array(Box::new(Ty::Mixed), Box::new(Ty::Mixed)),
-                    Some("object") => Ty::Scalar("object".into()),
-                    _ => Ty::Mixed,
-                }
-            }
+            "cast_expression" => self.cast(node),
             "string" | "encapsed_string" | "heredoc" | "nowdoc" => Ty::Scalar("string".into()),
             "integer" => Ty::Scalar("int".into()),
             "float" => Ty::Scalar("float".into()),
@@ -246,6 +192,70 @@ impl<'a> Infer<'a> {
             "array_creation_expression" => self.array_literal(node),
             "anonymous_function" | "arrow_function" => Ty::named("Closure"),
             "unary_op_expression" if self.src(node).starts_with('!') => Ty::Scalar("bool".into()),
+            _ => Ty::Mixed,
+        }
+    }
+
+    /// `a ? b : c` (and `a ?: c`): either side's type.
+    fn conditional(&self, node: Node<'_>) -> Ty {
+        let alternative =
+            node.child_by_field_name("alternative").map_or(Ty::Mixed, |a| self.type_of(a));
+        match node.child_by_field_name("body") {
+            Some(body) => Ty::union(self.type_of(body), alternative),
+            None => {
+                let condition =
+                    node.child_by_field_name("condition").map_or(Ty::Mixed, |c| self.type_of(c));
+                Ty::union(condition.without_null(), alternative)
+            }
+        }
+    }
+
+    /// A binary expression: `??` either side (the left without null), a comparison or a
+    /// logical one a `bool`, `.` a `string`.
+    fn binary(&self, node: Node<'_>) -> Ty {
+        let operator = node.child_by_field_name("operator").map(|o| self.src(o));
+        match operator {
+            Some("??") => {
+                let left = node.child_by_field_name("left").map_or(Ty::Mixed, |l| self.type_of(l));
+                let right =
+                    node.child_by_field_name("right").map_or(Ty::Mixed, |r| self.type_of(r));
+                Ty::union(left.without_null(), right)
+            }
+            Some(
+                "instanceof" | "==" | "===" | "!=" | "!==" | "<" | ">" | "<=" | ">=" | "&&" | "||"
+                | "and" | "or" | "xor",
+            ) => Ty::Scalar("bool".into()),
+            Some(".") => Ty::Scalar("string".into()),
+            _ => Ty::Mixed,
+        }
+    }
+
+    /// `match`: the union of its arms' types.
+    fn match_arms(&self, node: Node<'_>) -> Ty {
+        let mut ty: Option<Ty> = None;
+        let Some(body) = node.child_by_field_name("body") else { return Ty::Mixed };
+        for arm in named_children(body) {
+            if let Some(value) = arm.child_by_field_name("return_expression") {
+                let t = self.type_of(value);
+                ty = Some(match ty {
+                    Some(prev) => Ty::union(prev, t),
+                    None => t,
+                });
+            }
+        }
+        ty.unwrap_or(Ty::Mixed)
+    }
+
+    /// A cast's type.
+    fn cast(&self, node: Node<'_>) -> Ty {
+        let ty = node.child_by_field_name("type").map(|t| self.src(t).to_ascii_lowercase());
+        match ty.as_deref() {
+            Some("int" | "integer") => Ty::Scalar("int".into()),
+            Some("bool" | "boolean") => Ty::Scalar("bool".into()),
+            Some("float" | "double" | "real") => Ty::Scalar("float".into()),
+            Some("string" | "binary") => Ty::Scalar("string".into()),
+            Some("array") => Ty::Array(Box::new(Ty::Mixed), Box::new(Ty::Mixed)),
+            Some("object") => Ty::Scalar("object".into()),
             _ => Ty::Mixed,
         }
     }

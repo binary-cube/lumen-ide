@@ -87,16 +87,12 @@ enum Job {
     KeepFile { path: String, file: PathBuf },
     /// Keep what `file` holds: opened before a save replaced it (still the old version),
     /// its size and date then `stamp`.
-    KeepOpened { path: String, file: std::fs::File, stamp: Stamp },
+    KeepOpened { path: String, file: Box<dyn history::OpenedFile>, stamp: Stamp },
 }
 
 /// A file's size and modification date: the same, the same content (as far as a save
 /// tells).
-type Stamp = (u64, SystemTime);
-
-fn stamp_of(meta: &std::fs::Metadata) -> Option<Stamp> {
-    Some((meta.len(), meta.modified().ok()?))
-}
+type Stamp = history::FileStamp;
 
 /// `file` relative to `root`, with `/`.
 fn relative(root: &Path, file: &Path) -> Option<String> {
@@ -122,10 +118,11 @@ impl ProjectService for HistoryService {
             open.retain(|w| w.strong_count() > 0);
             open.push(Arc::downgrade(&usage));
         }
-        let working = Arc::new(history_fs::LocalFiles { disk: &crate::DISK });
+        let working: Arc<dyn history::WorkingFiles> =
+            Arc::new(history_fs::LocalFiles { disk: &crate::DISK });
         let versions = Arc::new(reactive::Shared::new(crate::application::Versions::new(
             Arc::new(store.clone()),
-            working,
+            Arc::clone(&working),
         )));
         crate::application::open(project.id, &versions);
         let keeper = Arc::new(Keeper {
@@ -136,6 +133,7 @@ impl ProjectService for HistoryService {
             fixed: self.retention,
             pruned: AtomicBool::new(false),
             kept: Mutex::default(),
+            files: working,
         });
         let project = project.id;
         vec![
@@ -172,6 +170,8 @@ struct Keeper {
     /// Each file's stamp when its version was last kept from the disk (after a save): a
     /// save of it as it still is needs nothing read.
     kept: Mutex<HashMap<String, Stamp>>,
+    /// The project's working files (the disk).
+    files: Arc<dyn history::WorkingFiles>,
 }
 
 impl Keeper {
@@ -197,11 +197,11 @@ impl Keeper {
         let (path, text, kind) = match job {
             Job::Keep { path, text, kind } => (path, text, kind),
             Job::KeepFile { path, file } => {
-                let before = std::fs::metadata(&file).ok().and_then(|m| stamp_of(&m));
-                let Ok(text) = std::fs::read(&file) else { return };
+                let before = self.files.stamp(&file);
+                let Some(text) = self.files.read_kept(&file) else { return };
                 self.usage.read.fetch_add(text.len() as u64, Ordering::Relaxed);
                 // Its stamp, if unchanged while read (else not known for this text).
-                let after = std::fs::metadata(&file).ok().and_then(|m| stamp_of(&m));
+                let after = self.files.stamp(&file);
                 if let Ok(mut kept) = self.kept.lock() {
                     match before.filter(|b| Some(*b) == after) {
                         Some(stamp) => kept.insert(path.clone(), stamp),
@@ -211,13 +211,9 @@ impl Keeper {
                 (path, text, RevisionKind::Saved)
             }
             Job::KeepOpened { path, mut file, stamp } => {
-                use std::io::Read as _;
-                let mut text = Vec::new();
-                if file.read_to_end(&mut text).is_err() {
-                    return;
-                }
+                let Some(text) = file.read_all() else { return };
                 // Written in place since it was opened: maybe not the old version any more.
-                if file.metadata().ok().and_then(|m| stamp_of(&m)) != Some(stamp) {
+                if file.stamp() != Some(stamp) {
                     return;
                 }
                 self.usage.read.fetch_add(text.len() as u64, Ordering::Relaxed);
@@ -253,7 +249,7 @@ fn subscribe_before(
     events.subscribe(move |e: &document::events::FileWillSave| {
         let Some(path) = relative(&root, &e.path) else { return };
         let max = HistoryService::retention(fixed).max_file_size;
-        let Some(stamp) = std::fs::metadata(&e.path).ok().and_then(|m| stamp_of(&m)) else {
+        let Some(stamp) = keeper.files.stamp(&e.path) else {
             return;
         };
         if stamp.0 > max {
@@ -264,10 +260,10 @@ fn subscribe_before(
             return;
         }
         if cfg!(unix) {
-            if let Ok(file) = std::fs::File::open(&e.path) {
+            if let Some(file) = keeper.files.open(&e.path) {
                 keeper.send(Job::KeepOpened { path, file, stamp });
             }
-        } else if let Ok(text) = std::fs::read(&e.path) {
+        } else if let Some(text) = keeper.files.read_kept(&e.path) {
             keeper.send(Job::Keep { path, text, kind: RevisionKind::BeforeSave });
         }
     })

@@ -113,7 +113,7 @@ fn a_busy_button_shows_no_hand() {
     let p = Point::new(20.0, 20.0);
     assert!(list.hover(p), "lit");
     assert_eq!(list.cursor_at(p), Some(ui_components::ViewerCursor::Pointer));
-    list.busy = (true, false);
+    list.busy = Busy { all: true, chosen: false };
     list.hover(Point::new(21.0, 20.0));
     assert_eq!(list.cursor_at(Point::new(21.0, 20.0)), None);
     assert_eq!(list.press(p, 1), None);

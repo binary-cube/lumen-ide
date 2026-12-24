@@ -9,6 +9,7 @@ publish.workspace = true
 doctest = false
 
 [dependencies]
+kernel.workspace = true
 quality-domain.workspace = true
 code-quality.workspace = true
 process.workspace = true

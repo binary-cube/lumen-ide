@@ -265,22 +265,64 @@ pub fn shells() -> &'static [Shell] {
     process_wide::SHELLS.get_or_init(|| terminal_session::shells::available(&SystemProbe))
 }
 
-/// Starts the shell from `profile` in a PTY of size `size`.
-pub fn spawn(
-    profile: &ShellProfile,
-    size: TermSize,
-    waker: kernel::Wake,
-) -> io::Result<PtySession> {
-    // Instead of `tty::setup_env()` (which changes the environment of the whole process).
+/// The PTY's options for `profile`: its program and arguments, its folder, its environment
+/// (instead of `tty::setup_env()`, which changes the environment of the whole process).
+fn pty_options(profile: &ShellProfile) -> tty::Options {
     let env = shell_env(&profile.env, &|key| std::env::var_os(key).is_some());
-    let options = tty::Options {
+    tty::Options {
         shell: profile.program.clone().map(|p| tty::Shell::new(p, profile.args.clone())),
         working_directory: profile.cwd.clone(),
         drain_on_exit: true,
         env,
         #[cfg(target_os = "windows")]
         escape_args: true,
-    };
+    }
+}
+
+/// What the session shares with the emulator's loop: its wakes, whether its screen changed,
+/// its title and exit, how it clears its history, its colors, when it started and last wrote.
+fn new_shared(waker: kernel::Wake, history_clear: Arc<AtomicU8>) -> Arc<Shared> {
+    Arc::new(Shared {
+        wakes: wakes::Wakes::new(waker),
+        dirty: AtomicBool::new(true),
+        title: Mutex::new(None),
+        exit: Mutex::new(None),
+        sender: OnceLock::new(),
+        history_clear,
+        colors: Mutex::default(),
+        started: Instant::now(),
+        output_at: AtomicU64::new(0),
+    })
+}
+
+/// The session's parking (its history put away while it's quiet), its screen marked changed
+/// when it's brought back.
+fn new_parking(
+    term: &Arc<FairMutex<Term<Listener>>>,
+    erased: Arc<AtomicU64>,
+    shared: &Arc<Shared>,
+) -> Arc<parking::Parking<Listener>> {
+    let woken = Arc::downgrade(shared);
+    Arc::new(parking::Parking::new(
+        (term, erased),
+        (
+            TermOptions::default().scrollback,
+            Box::new(move || {
+                if let Some(shared) = woken.upgrade() {
+                    shared.mark_dirty();
+                }
+            }),
+        ),
+    ))
+}
+
+/// Starts the shell from `profile` in a PTY of size `size`.
+pub fn spawn(
+    profile: &ShellProfile,
+    size: TermSize,
+    waker: kernel::Wake,
+) -> io::Result<PtySession> {
+    let options = pty_options(profile);
     #[cfg(unix)]
     let after = ending::now_secs();
     let id = process_wide::NEXT_ID.fetch_add(1, Ordering::Relaxed);
@@ -303,17 +345,7 @@ pub fn spawn(
     let probe = Arc::new(Mutex::new(probe));
     let redrawing = filtered::Redrawing::default();
     let erased = Arc::new(AtomicU64::new(0));
-    let shared = Arc::new(Shared {
-        wakes: wakes::Wakes::new(waker),
-        dirty: AtomicBool::new(true),
-        title: Mutex::new(None),
-        exit: Mutex::new(None),
-        sender: OnceLock::new(),
-        history_clear: Arc::clone(&history_clear),
-        colors: Mutex::default(),
-        started: Instant::now(),
-        output_at: AtomicU64::new(0),
-    });
+    let shared = new_shared(waker, Arc::clone(&history_clear));
     let drain = drain::Drain::new(still_running(Arc::downgrade(&shared)));
     #[cfg(unix)]
     let drain = drain.through(
@@ -335,18 +367,7 @@ pub fn spawn(
         &grid_size(size),
         listener.clone(),
     )));
-    let woken = Arc::downgrade(&shared);
-    let parking = Arc::new(parking::Parking::new(
-        (&term, erased),
-        (
-            TermOptions::default().scrollback,
-            Box::new(move || {
-                if let Some(shared) = woken.upgrade() {
-                    shared.mark_dirty();
-                }
-            }),
-        ),
-    ));
+    let parking = new_parking(&term, erased, &shared);
     parking::watch(&parking);
     let event_loop = EventLoop::new(Arc::clone(&term), listener, pty, true, false)?;
     // a stream: what's typed and asked of the emulator's own loop (its thread, its channel).

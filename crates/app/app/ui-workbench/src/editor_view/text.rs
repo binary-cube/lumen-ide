@@ -108,10 +108,9 @@ impl EditorView {
     /// The text, colored glyph by glyph, and the labels of collapsed regions.
     pub(super) fn paint_text(&mut self, f: &Frame<'_>, pen: &mut ScenePen<'_, '_>) {
         let palette = pen.ds.palette;
-        let ScenePen { scene, text, .. } = pen.lend();
         self.pills.clear();
         self.lens_rects.clear();
-        let content = scene.push_layer(Some(f.text_area));
+        let content = pen.scene.push_layer(Some(f.text_area));
         for i in 0..self.lines.len() {
             let line = self.lines[i];
             let seg = self.seg(i);
@@ -125,24 +124,24 @@ impl EditorView {
                 self.row_base = self.reload_row_display(f.doc, i, f.max_columns);
             }
             let row = Row { line, top: f.row_top(i), baseline: f.row_baseline(i) };
-            let shaped = text.shape_line(&self.display, &f.font);
+            let shaped = pen.text.shape_line(&self.display, &f.font);
             self.fill_row_colors(f, i, palette);
             self.push_glyphs((f, content), (&shaped, row.baseline), palette);
             self.restyle_glyphs(
                 f,
-                &mut Pen { layer: content, text, icons: f.icons, ds: &f.ds },
+                &mut Pen { layer: content, text: pen.text, icons: f.icons, ds: &f.ds },
                 (&shaped, row.baseline),
             );
             self.paint_inlays(
                 f,
-                &mut Pen { layer: content, text, icons: f.icons, ds: &f.ds },
+                &mut Pen { layer: content, text: pen.text, icons: f.icons, ds: &f.ds },
                 (&shaped, row),
             );
             if !seg.last {
                 // The line goes on in the next row: the wrap's mark after this one's text.
                 self.paint_wrap_mark(
                     f,
-                    &mut Pen { layer: content, text, icons: f.icons, ds: &f.ds },
+                    &mut Pen { layer: content, text: pen.text, icons: f.icons, ds: &f.ds },
                     (row, shaped.width),
                 );
                 continue;
@@ -150,18 +149,18 @@ impl EditorView {
             if self.line_cut {
                 self.paint_cut_mark(
                     f,
-                    &mut Pen { layer: content, text, icons: f.icons, ds: &f.ds },
+                    &mut Pen { layer: content, text: pen.text, icons: f.icons, ds: &f.ds },
                     (row, shaped.width),
                 );
             }
             let end = self.paint_fold_label(
                 f,
-                &mut Pen { layer: content, text, icons: f.icons, ds: &f.ds },
+                &mut Pen { layer: content, text: pen.text, icons: f.icons, ds: &f.ds },
                 (row, shaped.width),
             );
             self.paint_lens(
                 f,
-                &mut Pen { layer: content, text, icons: f.icons, ds: &f.ds },
+                &mut Pen { layer: content, text: pen.text, icons: f.icons, ds: &f.ds },
                 (row, end),
             );
         }
@@ -178,20 +177,18 @@ impl EditorView {
     /// The mark at a wrapped row's end (its line goes on below): muted, after its text.
     fn paint_wrap_mark(&self, f: &Frame<'_>, pen: &mut Pen<'_, '_>, (row, width): (Row, f32)) {
         let palette = pen.ds.palette;
-        let Pen { layer: content, text, .. } = pen.lend();
-        let mark = text.shape_line(WRAP_END, &f.font);
+        let mark = pen.text.shape_line(WRAP_END, &f.font);
         let x = (self.row_x0(f) + width + f.layout.advance * 0.4).round();
-        draw_text(content, (&mark, (x, row.baseline), palette.text_muted.with_alpha(0.6)));
+        draw_text(pen.layer, (&mark, (x, row.baseline), palette.text_muted.with_alpha(0.6)));
     }
 
     /// The mark after a line shown only up to [`super::SHOWN_LINE`] (it goes on): muted, as
     /// the wrap's mark.
     fn paint_cut_mark(&self, f: &Frame<'_>, pen: &mut Pen<'_, '_>, (row, width): (Row, f32)) {
         let palette = pen.ds.palette;
-        let Pen { layer: content, text, .. } = pen.lend();
-        let mark = text.shape_line(CUT_MARK, &f.font);
+        let mark = pen.text.shape_line(CUT_MARK, &f.font);
         let x = (self.row_x0(f) + width + f.layout.advance * 0.4).round();
-        draw_text(content, (&mark, (x, row.baseline), palette.text_muted.with_alpha(0.6)));
+        draw_text(pen.layer, (&mark, (x, row.baseline), palette.text_muted.with_alpha(0.6)));
     }
 
     /// The row's inlay hints: their labels in the room made for them, as small muted chips.
@@ -202,7 +199,6 @@ impl EditorView {
         (shaped, row): (&ShapedLine, Row),
     ) {
         let palette = pen.ds.palette;
-        let Pen { layer: content, text, .. } = pen.lend();
         if self.line_inlays.is_empty() {
             return;
         }
@@ -237,7 +233,7 @@ impl EditorView {
             {
                 continue;
             }
-            let label = text.shape_line(&inlay.label, &font);
+            let label = pen.text.shape_line(&inlay.label, &font);
             let chip = Rect::new(
                 ((self.row_x0(f) + x0).round(), row.top + 3.0 * self.scale),
                 (
@@ -245,32 +241,31 @@ impl EditorView {
                     f.layout.line_height - 6.0 * self.scale,
                 ),
             );
-            content.quad(Quad::filled(chip, palette.tab_hover).rounded(4.0 * self.scale));
+            pen.layer.quad(Quad::filled(chip, palette.tab_hover).rounded(4.0 * self.scale));
             let x = chip.min_x() + ((chip.size.width - label.width) / 2.0).round();
-            draw_text(content, (&label, (x, row.baseline), palette.text_muted));
+            draw_text(pen.layer, (&label, (x, row.baseline), palette.text_muted));
         }
     }
 
     /// The row's lens after its text (and its folded label): muted, clickable.
     fn paint_lens(&mut self, f: &Frame<'_>, pen: &mut Pen<'_, '_>, (row, end): (Row, f32)) {
         let palette = pen.ds.palette;
-        let Pen { layer: content, text, .. } = pen.lend();
         let lenses = f.deco.lenses;
         let Ok(index) = lenses.binary_search_by_key(&row.line, |l| l.line) else { return };
         let lens = &lenses[index];
         let mut x = (self.row_x0(f) + end + f.layout.advance * 3.0).round();
         let color = palette.text_muted.with_alpha(0.85);
-        let dot = text.shape_line(" · ", &f.ui_font);
+        let dot = pen.text.shape_line(" · ", &f.ui_font);
         for (part, label) in lens.parts.iter().enumerate() {
             if x > f.text_area.max_x() {
                 return;
             }
             if part > 0 {
-                draw_text(content, (&dot, (x, row.baseline), color));
+                draw_text(pen.layer, (&dot, (x, row.baseline), color));
                 x += dot.width;
             }
-            let shaped = text.shape_line(label, &f.ui_font);
-            draw_text(content, (&shaped, (x, row.baseline), color));
+            let shaped = pen.text.shape_line(label, &f.ui_font);
+            draw_text(pen.layer, (&shaped, (x, row.baseline), color));
             let rect = Rect::new((x, row.top), (shaped.width, f.layout.line_height));
             if let Some(rect) = rect.intersect(&f.text_area) {
                 self.lens_rects.push((rect, index, part));
@@ -349,7 +344,6 @@ impl EditorView {
         (shaped, baseline): (&ShapedLine, f32),
     ) {
         let palette = pen.ds.palette;
-        let Pen { layer: content, text, .. } = pen.lend();
         if self.faces.iter().all(|face| *face == 0) {
             return;
         }
@@ -365,7 +359,7 @@ impl EditorView {
         let face_of =
             |g: &text_layout::ShapedGlyph| self.faces.get(src_of(g.start)).copied().unwrap_or(0);
         // The row's glyphs were just pushed: the last `shaped.glyphs.len()` of the layer.
-        let first = content.glyphs.len() - shaped.glyphs.len();
+        let first = pen.layer.glyphs.len() - shaped.glyphs.len();
         let glyphs = &shaped.glyphs;
         let Restyle { mut runs, mut keep, mut styled } = std::mem::take(&mut self.restyle);
         runs.clear();
@@ -392,7 +386,7 @@ impl EditorView {
                 ITALIC => f.font.clone().with_italic(true),
                 _ => f.font.clone().with_weight(Font::BOLD).with_italic(true),
             };
-            let run = text.shape_line(slice, &font);
+            let run = pen.text.shape_line(slice, &font);
             let x0 = glyphs[a].x;
             for g in &run.glyphs {
                 let src = src_of(from + g.start);
@@ -408,14 +402,14 @@ impl EditorView {
         // Only this row's glyphs are compacted (the earlier rows' stay as they are: a pass
         // over the whole layer per row would grow with the screen's glyphs).
         let mut write = first;
-        for read in first..content.glyphs.len() {
+        for read in first..pen.layer.glyphs.len() {
             if keep[read - first] {
-                content.glyphs[write] = content.glyphs[read];
+                pen.layer.glyphs[write] = pen.layer.glyphs[read];
                 write += 1;
             }
         }
-        content.glyphs.truncate(write);
-        content.glyphs.append(&mut styled);
+        pen.layer.glyphs.truncate(write);
+        pen.layer.glyphs.append(&mut styled);
         self.restyle = Restyle { runs, keep, styled };
     }
 
@@ -428,7 +422,6 @@ impl EditorView {
         (row, width): (Row, f32),
     ) -> f32 {
         let palette = pen.ds.palette;
-        let Pen { layer: content, text, .. } = pen.lend();
         let (folds, layout) = (f.deco.folds, &f.layout);
         let Some(fold) = folds.fold_at(row.line) else { return width };
         if !folds.is_collapsed(fold) {
@@ -453,14 +446,14 @@ impl EditorView {
             .size(crate::ds::BadgeSize::Custom(layout.line_height / self.scale - 2.0 * FOLD_INSET));
         let px = (self.row_x0(f) + width + layout.advance * 0.6).round();
         let mid = row.top + layout.line_height / 2.0;
-        let pill = Rect::new((px, mid), (badge.width(text, &ctx), 0.0));
+        let pill = Rect::new((px, mid), (badge.width(pen.text, &ctx), 0.0));
         let closing = f.doc.buffer().line_text(fold.end_line as usize);
         let closing = closing.trim();
         let closing = (!closing.is_empty()
             && closing.len() <= 12
             && closing.starts_with(['}', ']', ')', '<']))
         .then(|| {
-            (text.shape_line(closing, &f.font), (pill.max_x() + layout.advance * 0.6).round())
+            (pen.text.shape_line(closing, &f.font), (pill.max_x() + layout.advance * 0.6).round())
         });
         let end = closing.as_ref().map_or(pill.max_x(), |(shaped, x)| x + shaped.width);
         // A selection reaching the region takes it whole (`Folds::widen`): shown on it too.
@@ -470,16 +463,19 @@ impl EditorView {
         if selected {
             let color = if f.focused { palette.selection } else { palette.selection_inactive };
             let x = self.row_x0(f) + width;
-            content.quad(Quad::filled(
+            pen.layer.quad(Quad::filled(
                 Rect::new((x, row.top), ((end - x).max(0.0), layout.line_height)),
                 color,
             ));
         }
-        let pill =
-            badge.paint(&mut Pen { layer: content, text, icons: f.icons, ds: &ctx }, px, mid);
+        let pill = badge.paint(
+            &mut Pen { layer: pen.layer, text: pen.text, icons: f.icons, ds: &ctx },
+            px,
+            mid,
+        );
         self.pills.push((pill, row.line));
         if let Some((shaped, x)) = &closing {
-            draw_text(content, (shaped, (*x, row.baseline), palette.code_text));
+            draw_text(pen.layer, (shaped, (*x, row.baseline), palette.code_text));
         }
         end - self.row_x0(f)
     }
@@ -487,9 +483,8 @@ impl EditorView {
     /// The cursors, as the caret's look says (blinking, glow, glide, trail: `ui_kit::caret`).
     pub(super) fn paint_carets(&mut self, f: &Frame<'_>, pen: &mut ScenePen<'_, '_>) {
         let palette = pen.ds.palette;
-        let ScenePen { scene, text, .. } = pen.lend();
         let (buffer, layout) = (f.doc.buffer(), &f.layout);
-        let carets = scene.push_layer(Some(f.text_area));
+        let carets = pen.scene.push_layer(Some(f.text_area));
         // This view's carets (each glides and leaves its trail on its own).
         let id = std::ptr::from_ref(self) as u64;
         // Only the cursors on the rows shown (each keeps its place among all: its caret's id).
@@ -501,11 +496,11 @@ impl EditorView {
             let Some(i) = self.visible_row_of(line, column) else { continue };
             self.load_line(f.doc, line);
             let seg = self.seg(i);
-            let x = self.x_in_row(text, f.doc, (seg, column));
+            let x = self.x_in_row(pen.text, f.doc, (seg, column));
             // The character's cell (a block covers it): up to the next one, else a space.
             let next = (column < buffer.line_len(line)).then(|| {
                 let after = document::domain::movement::next_grapheme(buffer, sel.head);
-                self.x_in_row(text, f.doc, (seg, after - buffer.line_start(line)))
+                self.x_in_row(pen.text, f.doc, (seg, after - buffer.line_start(line)))
             });
             let width = next.map_or(layout.advance, |n| (n - x).max(1.0));
             let x = x + seg.hang as f32 * layout.advance;
@@ -528,7 +523,6 @@ impl EditorView {
     /// The IME text being composed, at the primary cursor: over the text, underlined.
     pub(super) fn paint_preedit(&mut self, f: &Frame<'_>, pen: &mut ScenePen<'_, '_>) {
         let palette = pen.ds.palette;
-        let ScenePen { scene, text, .. } = pen.lend();
         let Some(preedit) = self.preedit.take() else { return };
         let (doc, buffer, layout) = (f.doc, f.doc.buffer(), &f.layout);
         let head = doc.selections().primary().head;
@@ -537,12 +531,13 @@ impl EditorView {
         if let Some(i) = self.visible_row_of(line, column) {
             self.load_line(doc, line);
             let seg = self.seg(i);
-            let x =
-                (f.x0 + seg.hang as f32 * layout.advance + self.x_in_row(text, doc, (seg, column)))
-                    .round();
-            let shaped = text.shape_line(&preedit, &f.font);
+            let x = (f.x0
+                + seg.hang as f32 * layout.advance
+                + self.x_in_row(pen.text, doc, (seg, column)))
+            .round();
+            let shaped = pen.text.shape_line(&preedit, &f.font);
             let top = f.row_top(i);
-            let layer = scene.push_layer(Some(f.text_area));
+            let layer = pen.scene.push_layer(Some(f.text_area));
             layer.quad(Quad::filled(
                 Rect::new((x, top), (shaped.width, layout.line_height)),
                 palette.editor_background,

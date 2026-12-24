@@ -108,7 +108,7 @@ fn a_view_s_corner_buttons_run_its_commands_and_menus() {
     assert_eq!(*commands.lock().unwrap(), ["sample.toggle"]);
     wb.mouse_down(&mut text, (choose.center(), 1), (false, false, false));
     assert_eq!(*commands.lock().unwrap(), ["sample.toggle", "sample.choose"], "told first");
-    assert!(wb.context_menu.is_open(), "then its menu under it");
+    assert!(wb.menus.context.is_open(), "then its menu under it");
 }
 
 /// A file's corner rows (a module's: the browsers), kept as run.

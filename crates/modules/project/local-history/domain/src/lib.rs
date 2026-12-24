@@ -106,8 +106,27 @@ pub trait HistoryStore: Send + Sync + std::fmt::Debug {
 /// The project's working files, as the history reads them (to compare a version with the
 /// file as it is now).
 pub trait WorkingFiles: Send + Sync + std::fmt::Debug {
-    /// File `file`'s bytes as they are now (`None`: it can't be read).
+    /// File `file`'s bytes as they are now (`None`: it can't be read), counted as read by the
+    /// module.
     fn read(&self, file: &std::path::Path) -> Option<Vec<u8>>;
+    /// File `file`'s bytes, not counted: the caller counts them as its project's.
+    fn read_kept(&self, file: &std::path::Path) -> Option<Vec<u8>>;
+    /// File `file`'s size and modification date (`None`: not there, or not known).
+    fn stamp(&self, file: &std::path::Path) -> Option<FileStamp>;
+    /// File `file` opened, to be read later: a save that puts a new file in its place leaves
+    /// the one opened holding the old version (`None`: it can't be opened).
+    fn open(&self, file: &std::path::Path) -> Option<Box<dyn OpenedFile>>;
+}
+
+/// A file's size and modification date: the same, the same content (as far as a save tells).
+pub type FileStamp = (u64, std::time::SystemTime);
+
+/// A working file held open ([`WorkingFiles::open`]).
+pub trait OpenedFile: Send + std::fmt::Debug {
+    /// Its bytes, from its start (`None`: it can't be read).
+    fn read_all(&mut self) -> Option<Vec<u8>>;
+    /// Its size and modification date now.
+    fn stamp(&self) -> Option<FileStamp>;
 }
 
 #[cfg(test)]

@@ -104,27 +104,8 @@ pub fn draw(
     mut draw: impl FnMut(&mut Scene, usize, Rect),
 ) {
     let size = look.size;
-    let titles = graph
-        .groups
-        .iter()
-        .map(|g| {
-            if g.title.trim().is_empty() {
-                0.0
-            } else {
-                text_size(measure, &g.title, (size, false)).1 + 6.0
-            }
-        })
-        .collect();
-    let labels = graph
-        .edges
-        .iter()
-        .map(|e| {
-            e.label.as_ref().filter(|l| !l.trim().is_empty()).map(|l| {
-                let (w, h) = text_size(measure, l, (size * 0.92, false));
-                (w + 10.0, h + 4.0)
-            })
-        })
-        .collect();
+    let (titles, labels) =
+        (group_titles(graph, (size, measure)), edge_labels(graph, (size, measure)));
     let mut ctx = Ctx { g: graph, titles, labels, placed: HashMap::new() };
     ctx.place(None, graph.direction);
     let mut nodes = vec![Rect::default(); graph.nodes.len()];
@@ -139,22 +120,7 @@ pub fn draw(
     let mut order: Vec<usize> = (0..graph.groups.len()).collect();
     order.sort_by_key(|&g| depth(graph, g));
     for g in order {
-        let group = &graph.groups[g];
-        let r = groups[g];
-        let fill = group.style.fill.unwrap_or(look.group);
-        let stroke = group.style.stroke.unwrap_or(look.group_stroke);
-        let width = group.style.stroke_width.unwrap_or(1.0);
-        let line = if group.style.dashed {
-            Line::dashed(stroke, width)
-        } else {
-            Line::solid(stroke, width)
-        };
-        scene.rect((r, 6.0), (Some(fill), Some(line)));
-        if !group.title.trim().is_empty() {
-            let color = group.style.color.unwrap_or(look.muted);
-            let at = Point::new(r.center().x, r.min_y() + GROUP_PAD * 0.5 + ctx.titles[g] / 2.0);
-            label_texts(scene, (&group.title, at), (size, color, false));
-        }
+        paint_group(scene, (&graph.groups[g], look), (groups[g], ctx.titles[g]));
     }
     let vertical = !graph.direction.horizontal();
     let mut texts = Vec::new();
@@ -169,20 +135,8 @@ pub fn draw(
         // The ends' labels beside the line, just off the box.
         for (text, at) in [(&edge.from_label, ends.0), (&edge.to_label, ends.1)] {
             let (Some(text), Some((tip, dir))) = (text, at) else { continue };
-            let (w, h) = text_size(measure, text, (size * 0.85, false));
-            let side = Point::new(-dir.1, dir.0);
-            let along = dir.0.abs() * (w / 2.0 + 10.0) + dir.1.abs() * (h / 2.0 + 10.0);
-            let beside = side.x.abs() * (w / 2.0 + 6.0) + side.y.abs() * (h / 2.0 + 6.0);
-            let c = Point::new(
-                tip.x + dir.0 * along + side.x * beside,
-                tip.y + dir.1 * along + side.y * beside,
-            );
-            texts.push((
-                text.clone(),
-                Rect::new((c.x - w / 2.0, c.y - h / 2.0), (w, h)),
-                look.muted,
-                false,
-            ));
+            let r = end_label_rect(text, (tip, dir), (size, measure));
+            texts.push((text.clone(), r, look.muted, false));
         }
     }
     for (n, r) in nodes.iter().enumerate() {
@@ -195,6 +149,69 @@ pub fn draw(
         let s = if boxed { size * 0.92 } else { size * 0.85 };
         label_texts(scene, (&text, r.center()), (s, color, false));
     }
+}
+
+/// Each group's title's height (none for an untitled one).
+fn group_titles(graph: &Graph, (size, measure): (f32, &mut dyn Measure)) -> Vec<f32> {
+    graph
+        .groups
+        .iter()
+        .map(|g| {
+            if g.title.trim().is_empty() {
+                0.0
+            } else {
+                text_size(measure, &g.title, (size, false)).1 + 6.0
+            }
+        })
+        .collect()
+}
+
+/// Each edge's label's size (none for an unlabeled one), with its padding.
+fn edge_labels(graph: &Graph, (size, measure): (f32, &mut dyn Measure)) -> Vec<Option<(f32, f32)>> {
+    graph
+        .edges
+        .iter()
+        .map(|e| {
+            e.label.as_ref().filter(|l| !l.trim().is_empty()).map(|l| {
+                let (w, h) = text_size(measure, l, (size * 0.92, false));
+                (w + 10.0, h + 4.0)
+            })
+        })
+        .collect()
+}
+
+/// A group's frame in its style (the theme's where it has none), its title at its top.
+fn paint_group(scene: &mut Scene, (group, look): (&Group, &Look), (r, title_h): (Rect, f32)) {
+    let size = look.size;
+    let fill = group.style.fill.unwrap_or(look.group);
+    let stroke = group.style.stroke.unwrap_or(look.group_stroke);
+    let width = group.style.stroke_width.unwrap_or(1.0);
+    let line =
+        if group.style.dashed { Line::dashed(stroke, width) } else { Line::solid(stroke, width) };
+    scene.rect((r, 6.0), (Some(fill), Some(line)));
+    if !group.title.trim().is_empty() {
+        let color = group.style.color.unwrap_or(look.muted);
+        let at = Point::new(r.center().x, r.min_y() + GROUP_PAD * 0.5 + title_h / 2.0);
+        label_texts(scene, (&group.title, at), (size, color, false));
+    }
+}
+
+/// Where an end's label goes: beside the line, just off the box (`tip` where the line meets
+/// it, `dir` the way out).
+fn end_label_rect(
+    text: &str,
+    (tip, dir): (Point, (f32, f32)),
+    (size, measure): (f32, &mut dyn Measure),
+) -> Rect {
+    let (w, h) = text_size(measure, text, (size * 0.85, false));
+    let side = Point::new(-dir.1, dir.0);
+    let along = dir.0.abs() * (w / 2.0 + 10.0) + dir.1.abs() * (h / 2.0 + 10.0);
+    let beside = side.x.abs() * (w / 2.0 + 6.0) + side.y.abs() * (h / 2.0 + 6.0);
+    let c = Point::new(
+        tip.x + dir.0 * along + side.x * beside,
+        tip.y + dir.1 * along + side.y * beside,
+    );
+    Rect::new((c.x - w / 2.0, c.y - h / 2.0), (w, h))
 }
 
 fn depth(g: &Graph, mut i: usize) -> usize {

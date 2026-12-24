@@ -19,6 +19,7 @@
 use kernel::Rect;
 use ui_components::Orientation;
 use ui_components::columns::{self, Choice, ColumnFit, ColumnSpec};
+use ui_components::ds::space;
 use ui_components::overflow::{self, OverflowItem, OverflowLayout, OverflowSpec, Side};
 
 /// How far the columns' chooser ("⋯") stays from the table's right edge (logical pixels).
@@ -385,7 +386,7 @@ pub fn layout(spec: &LayoutSpec, previous: Option<WidthClass>) -> PageLayout {
 
     // The toolbar.
     let toolbar_h = px(40.0);
-    let toolbar = r((x0, b.min_y() + px(4.0)), (inner_w, toolbar_h.min(b.size.height)));
+    let toolbar = r((x0, b.min_y() + px(space::XS)), (inner_w, toolbar_h.min(b.size.height)));
     let list_mode = match class {
         WidthClass::Minimal => ListMode::OneLine,
         WidthClass::Compact => ListMode::TwoLines,
@@ -407,7 +408,63 @@ pub fn layout(spec: &LayoutSpec, previous: Option<WidthClass>) -> PageLayout {
     let page = spec.detail_open && place == DetailPlace::Page;
 
     // The summary.
-    let form = if page {
+    let form = summary_form(page, class, logical_h);
+    let summary;
+    (summary, y) =
+        lay_summary((form, class, spec.has_gpu), (x0, inner_w, logical_w), ((y, bottom), scale));
+    let content = r((x0, y), (inner_w, bottom - y));
+    let row_height = row_height(list_mode, narrowish, scale);
+
+    let mut out = PageLayout {
+        class,
+        bounds: b,
+        toolbar,
+        tools,
+        filter_icon,
+        status,
+        summary,
+        table: None,
+        header: None,
+        rows: Rect::default(),
+        columns: ColumnFit::default(),
+        chooser: None,
+        row_height,
+        list_mode,
+        place,
+        detail: None,
+        splitter: None,
+        detail_layout: None,
+    };
+    if page {
+        out.detail = Some(content);
+        out.detail_layout = Some(detail_layout(content.size.width, scale));
+        return out;
+    }
+    // The table and, beside or under it, the detail.
+    let (table, detail) = split_detail(spec, (place, content), &mut out);
+    out.detail = detail;
+    out.detail_layout = detail.map(|d| detail_layout(d.size.width, scale));
+    out.table = Some(table);
+    lay_table(spec, (class, table), &mut out);
+    out
+}
+
+/// A row's height for `list_mode` (a narrow page's table: lower), never under [`MIN_ROW`].
+fn row_height(list_mode: ListMode, narrowish: bool, scale: f32) -> f32 {
+    let px = |v: f32| (v * scale).round();
+    match list_mode {
+        ListMode::Table if narrowish => px(26.0),
+        ListMode::Table => px(32.0),
+        ListMode::TwoLines => px(44.0),
+        ListMode::OneLine => px(30.0),
+    }
+    .max(px(MIN_ROW))
+}
+
+/// How the summary shows: nothing on a detail's page or a short window, a line on the minimal
+/// one, pills on a compact or lowish one, cards otherwise.
+fn summary_form(page: bool, class: WidthClass, logical_h: f32) -> SummaryForm {
+    if page {
         SummaryForm::None
     } else if class == WidthClass::Minimal {
         SummaryForm::Line
@@ -417,8 +474,18 @@ pub fn layout(spec: &LayoutSpec, previous: Option<WidthClass>) -> PageLayout {
         SummaryForm::Pills
     } else {
         SummaryForm::Cards
-    };
-    let count: usize = if spec.has_gpu { 4 } else { 3 };
+    }
+}
+
+/// The summary in `form` from `y` (its cards: as many on a row as fit), never past `bottom`
+/// (a summary that doesn't fit isn't drawn). It, and where the content starts.
+fn lay_summary(
+    (form, class, has_gpu): (SummaryForm, WidthClass, bool),
+    (x0, inner_w, logical_w): (f32, f32, f32),
+    ((mut y, bottom), scale): ((f32, f32), f32),
+) -> (Summary, f32) {
+    let px = |v: f32| (v * scale).round();
+    let count: usize = if has_gpu { 4 } else { 3 };
     let gap = px(10.0);
     let (per_row, card_h) = match (form, class) {
         (SummaryForm::Cards, WidthClass::Wide) => (count, px(96.0)),
@@ -449,7 +516,7 @@ pub fn layout(spec: &LayoutSpec, previous: Option<WidthClass>) -> PageLayout {
             }
             let h = rows as f32 * card_h + (rows - 1) as f32 * gap;
             let area = r((x0, y), (inner_w, h));
-            y = area.max_y() + px(12.0);
+            y = area.max_y() + px(space::MD);
             area
         }
     };
@@ -461,43 +528,19 @@ pub fn layout(spec: &LayoutSpec, previous: Option<WidthClass>) -> PageLayout {
         Summary { form, area: summary_area, cards }
     };
 
-    let content = r((x0, y), (inner_w, bottom - y));
-    let row_height = match list_mode {
-        ListMode::Table if narrowish => px(26.0),
-        ListMode::Table => px(32.0),
-        ListMode::TwoLines => px(44.0),
-        ListMode::OneLine => px(30.0),
-    }
-    .max(px(MIN_ROW));
+    (summary, y)
+}
 
-    let mut out = PageLayout {
-        class,
-        bounds: b,
-        toolbar,
-        tools,
-        filter_icon,
-        status,
-        summary,
-        table: None,
-        header: None,
-        rows: Rect::default(),
-        columns: ColumnFit::default(),
-        chooser: None,
-        row_height,
-        list_mode,
-        place,
-        detail: None,
-        splitter: None,
-        detail_layout: None,
-    };
-    if page {
-        out.detail = Some(content);
-        out.detail_layout = Some(detail_layout(content.size.width, scale));
-        return out;
-    }
-    // The table and, beside or under it, the detail.
+/// The table and, beside or under it, the detail (its splitter set in `out`), as `place` and
+/// the ratios kept say; without a detail, the whole content is the table's.
+fn split_detail(
+    spec: &LayoutSpec,
+    (place, content): (DetailPlace, Rect),
+    out: &mut PageLayout,
+) -> (Rect, Option<Rect>) {
+    let px = |v: f32| (v * spec.scale.max(0.1)).round();
     let strip = px(SPLITTER);
-    let (table, detail) = match (spec.detail_open, place) {
+    match (spec.detail_open, place) {
         (true, DetailPlace::Right) => {
             let room = content.size.width - strip;
             let (least, most) = (px(DETAIL_RIGHT.0), px(DETAIL_RIGHT.1));
@@ -524,11 +567,14 @@ pub fn layout(spec: &LayoutSpec, previous: Option<WidthClass>) -> PageLayout {
             (table, Some(detail))
         }
         _ => (content, None),
-    };
-    out.detail = detail;
-    out.detail_layout = detail.map(|d| detail_layout(d.size.width, scale));
-    out.table = Some(table);
-    if list_mode == ListMode::Table {
+    }
+}
+
+/// The table's header, its columns' chooser and its columns fitted (a table's list), or its
+/// rows only (a list).
+fn lay_table(spec: &LayoutSpec, (class, table): (WidthClass, Rect), out: &mut PageLayout) {
+    let px = |v: f32| (v * spec.scale.max(0.1)).round();
+    if out.list_mode == ListMode::Table {
         let header_h = px(ui_components::table::HEADER_H);
         let header = r((table.min_x(), table.min_y()), (table.size.width, header_h));
         // The columns' chooser: a square button, centered in the header, kept off the
@@ -542,14 +588,13 @@ pub fn layout(spec: &LayoutSpec, previous: Option<WidthClass>) -> PageLayout {
             ),
             (chooser_w, chooser_w),
         ));
-        out.columns = fit_columns(spec, class, (table, chooser_w + chooser_gap + px(4.0)));
+        out.columns = fit_columns(spec, class, (table, chooser_w + chooser_gap + px(space::XS)));
         out.header = Some(header);
         out.rows =
             r((table.min_x(), header.max_y()), (table.size.width, table.max_y() - header.max_y()));
     } else {
         out.rows = table;
     }
-    out
 }
 
 /// Where a part's detail opens for `class` on a page `width` × `height` (logical pixels).
@@ -585,7 +630,7 @@ fn fit_columns(
             let (priority, least, most) = c.spec();
             let most = if most.is_finite() { px(most) } else { f32::INFINITY };
             let reserve = spec.text_widths[c.index()];
-            let reserve = if reserve > 0.0 { reserve + px(12.0) } else { 0.0 };
+            let reserve = if reserve > 0.0 { reserve + px(space::MD) } else { 0.0 };
             let set = spec.widths[c.index()];
             ColumnSpec::new(c, priority, px(least))
                 .flexible(most)

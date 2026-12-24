@@ -61,7 +61,7 @@ pub fn rows(refs: &[RefLabel], collapsed: &HashSet<String>, query: &str) -> Vec<
             // Tags aren't foldered (`v1.2/…` is rare and reads better flat).
             if kind == RefKind::Tag {
                 for (name, _) in entries {
-                    out.push(leaf(1, (name, name), kind));
+                    out.push(leaf(1, Named { name, label: name }, kind));
                 }
             } else {
                 tree(&mut out, (&entries, key), (1, kind, collapsed));
@@ -71,7 +71,13 @@ pub fn rows(refs: &[RefLabel], collapsed: &HashSet<String>, query: &str) -> Vec<
     out
 }
 
-fn leaf(depth: usize, (name, label): (&str, &str), kind: RefKind) -> BranchRow {
+/// A reference's row: its whole name and the part shown (its last, under its folders).
+struct Named<'a> {
+    name: &'a str,
+    label: &'a str,
+}
+
+fn leaf(depth: usize, Named { name, label }: Named<'_>, kind: RefKind) -> BranchRow {
     BranchRow {
         depth,
         item: BranchItem::Ref { name: name.to_owned(), label: label.to_owned(), kind },
@@ -88,7 +94,7 @@ fn tree(
     while i < entries.len() {
         let (name, rest) = entries[i];
         let Some((folder, _)) = rest.split_once('/') else {
-            out.push(leaf(depth, (name, rest), kind));
+            out.push(leaf(depth, Named { name, label: rest }, kind));
             i += 1;
             continue;
         };

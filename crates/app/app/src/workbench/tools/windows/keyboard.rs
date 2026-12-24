@@ -8,7 +8,7 @@ impl Workbench {
     /// The active editor tab's view takes the keyboard whole, and has it: a view in the
     /// file's place (no text beside it), the editor focused.
     fn tab_takes_keyboard(&self) -> bool {
-        self.focus == Focus::Editor
+        self.focus.owner == Focus::Editor
             && !self.keyboard_in_overlay()
             && self.tabs.get(self.active).and_then(|t| t.viewer.as_ref()).is_some_and(|v| {
                 v.viewer.takes_keyboard() && v.kind == ui_workbench::ViewerKind::Replace
@@ -18,7 +18,7 @@ impl Workbench {
     /// The view taking the keyboard whole, where it has it: the bottom one, else the
     /// active tab's.
     fn keyboard_view(&mut self) -> Option<&mut Box<dyn ui_workbench::Viewer>> {
-        if self.focus == Focus::Panel {
+        if self.focus.owner == Focus::Panel {
             return self.tools.panel_viewer();
         }
         if self.tab_takes_keyboard() {
@@ -29,7 +29,7 @@ impl Workbench {
 
     /// A view has the keyboard and takes it whole (a terminal, at the bottom or in a tab).
     pub fn view_takes_keyboard(&self) -> bool {
-        let bottom = self.focus == Focus::Panel
+        let bottom = self.focus.owner == Focus::Panel
             && !self.keyboard_in_overlay()
             && self
                 .tools
@@ -56,7 +56,7 @@ impl Workbench {
         if self.tab_takes_keyboard() {
             return self.tabs.get(self.active)?.viewer.as_ref()?.viewer.selected_text();
         }
-        if self.focus != Focus::Panel {
+        if self.focus.owner != Focus::Panel {
             return None;
         }
         self.tools
@@ -70,7 +70,10 @@ impl Workbench {
     pub(in crate::workbench) fn panel_field(
         &mut self,
     ) -> Option<&mut Box<dyn ui_workbench::Viewer>> {
-        if self.focus != Focus::Panel || !self.tool_window_shown() || self.keyboard_in_overlay() {
+        if self.focus.owner != Focus::Panel
+            || !self.tool_window_shown()
+            || self.keyboard_in_overlay()
+        {
             return None;
         }
         self.tools.panel_viewer().filter(|v| v.wants_text() && !v.takes_keyboard())
@@ -78,7 +81,7 @@ impl Workbench {
 
     /// The bottom view's text field has the keyboard (nothing else's text is copied).
     pub(in crate::workbench) fn panel_field_focused(&self) -> bool {
-        self.focus == Focus::Panel
+        self.focus.owner == Focus::Panel
             && self
                 .tools
                 .window()
@@ -101,7 +104,7 @@ impl Workbench {
         if self.tab_takes_keyboard() {
             return self.keyboard_view().map(|v| v.wants_text() && v.text_input(typed));
         }
-        if self.focus != Focus::Panel || !self.tool_window_shown() {
+        if self.focus.owner != Focus::Panel || !self.tool_window_shown() {
             return None;
         }
         let viewer = self.tools.panel_viewer()?;
