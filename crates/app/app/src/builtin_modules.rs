@@ -301,4 +301,8 @@ pub(crate) fn register(registry: &mut ModuleRegistry) {
     add(registry, Box::new(code_templates::CodeTemplatesModule::default()), ("code_templates", "editing"));
     #[cfg(feature = "code-templates")]
     std::hint::black_box(code_templates::module_texts());
+    #[cfg(feature = "project-groups")]
+    add(registry, Box::new(project_groups::ProjectGroupsModule), ("project_groups", "project"));
+    #[cfg(feature = "project-groups")]
+    std::hint::black_box(project_groups::module_texts());
 }

@@ -8,6 +8,8 @@ use super::super::*;
 pub(in crate::workbench) struct ToolArea {
     /// The left toolbar (the tool windows' buttons).
     pub strip: ToolStrip,
+    /// The projects sharing the window, at the left toolbar's top.
+    pub rail: ui_workbench::project_rail::ProjectRail,
     /// The right toolbar (the module panels) and the side panel separator.
     pub right_strip: ToolStrip,
     /// The separator between the left panel and the card.
@@ -53,6 +55,7 @@ impl ToolArea {
         let strip_style = ToolStripStyle::from_palette(palette);
         Self {
             strip: ToolStrip::new(strip_style.clone()),
+            rail: Default::default(),
             right_strip: ToolStrip::new(strip_style),
             splitter: Splitter::new(splitter_style.clone(), Orientation::Vertical),
             side_splitter: Splitter::new(splitter_style.clone(), Orientation::Vertical),

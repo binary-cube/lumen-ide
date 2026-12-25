@@ -375,6 +375,7 @@ impl Steps<'_> {
                 path: PathBuf::from(format!("/Users/me/work/{name}")),
                 number: u8::try_from(i + 1).ok().filter(|n| *n <= 9),
                 current: i == 0,
+                ..Default::default()
             })
             .collect();
         self.wb.set_project_windows(windows);

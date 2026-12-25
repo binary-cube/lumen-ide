@@ -11,7 +11,7 @@ impl EditorApp {
     /// A new window that opens the given paths, in order (project, files).
     pub(crate) fn open_window_with(&mut self, paths: Vec<PathBuf>) {
         let Some(window) = &self.window else { return };
-        self.shared.pending.borrow_mut().push_back(paths);
+        self.shared.pending.borrow_mut().push_back(super::Opening::Paths(paths));
         window.open_window();
     }
 

@@ -362,6 +362,28 @@ impl WebViews {
             || self.live.iter().any(|l| !pages.iter().any(|(p, _)| p.id == l.id))
     }
 
+    /// The window shows another project: every page hidden (drawn again, or shown, as its
+    /// view is on screen again); the pictures under what was open let go. Those that were seen
+    /// are kept however long the project is away, as a covered window's: what was typed in
+    /// them is there on return.
+    pub(in crate::app) fn off_screen(&mut self) {
+        for live in &mut self.live {
+            live.asked = None;
+            if std::mem::take(&mut live.visible) {
+                live.view.set_visible(false);
+            }
+        }
+        self.pictures.clear();
+        self.drawn.clear();
+    }
+
+    /// The project moved to another window: the pages the system shows over the one it had
+    /// can't follow (made again as they're seen); those the app draws stay.
+    pub(in crate::app) fn let_go_window_pages(&mut self) {
+        self.live.retain(Live::is_drawn);
+        self.forget_gone();
+    }
+
     /// What wakes the window: a page's picture come is taken at once (set once).
     pub(in crate::app) fn set_waker(
         &mut self,

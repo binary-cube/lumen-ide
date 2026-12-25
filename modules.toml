@@ -360,3 +360,7 @@ entry = "notes::NotesModule"
 [[module]]
 package = "code-templates"
 entry = "code_templates::CodeTemplatesModule::default()"
+
+[[module]]
+package = "project-groups"
+entry = "project_groups::ProjectGroupsModule"

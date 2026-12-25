@@ -97,6 +97,54 @@ impl Renderer for Counting {
     }
 }
 
+/// A driver whose renderers only count what they're asked, for the windows' tests.
+#[derive(Debug)]
+pub(crate) struct CountingDriver;
+
+impl RendererFactory for CountingDriver {
+    fn name(&self) -> &'static str {
+        "counting"
+    }
+
+    fn create(
+        &self,
+        _target: Arc<dyn RenderTarget>,
+        _size: PhysicalSize,
+        _options: &RenderOptions,
+    ) -> Result<Box<dyn Renderer>, RenderError> {
+        Ok(Box::new(Counting::default()))
+    }
+}
+
+impl EditorApp {
+    /// It has what draws in its window.
+    pub(crate) fn has_renderer(&self) -> bool {
+        self.frames.renderer.is_some()
+    }
+
+    /// `path` opened and `typed` typed in it.
+    pub(crate) fn type_for_tests(&mut self, path: &Path, typed: &str) {
+        self.workbench.open_file(path).unwrap();
+        self.with_text(|wb, text| wb.edit(text, |d| edit::insert_text(d, typed)));
+    }
+
+    /// The dialog open answered.
+    pub(crate) fn answer_for_tests(&mut self, answer: &'static str) {
+        assert!(self.workbench.answer_dialog(Some(answer)));
+    }
+
+    /// How many files are open.
+    pub(crate) fn tabs_for_tests(&self) -> usize {
+        self.workbench.tab_count()
+    }
+
+    /// The file open saved.
+    pub(crate) fn save_for_tests(&mut self) {
+        let active = self.workbench.active_tab().unwrap();
+        assert!(self.save(active, false), "saved");
+    }
+}
+
 /// What draws into a window moves to the app made again in it (the modules applied): the
 /// same renderer, none left behind, none made anew.
 #[test]

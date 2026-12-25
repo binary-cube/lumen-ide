@@ -46,7 +46,7 @@ impl AppWindows {
         if self.make_again((id, window, reopen, drawing)) {
             workbench_model::app_wide::post(made_again());
         }
-        self.shared.windows.set(self.windows.len());
+        self.count_windows();
         self.windows_changed = true;
         Control::Continue
     }
@@ -94,7 +94,9 @@ impl AppWindows {
         } else {
             self.project_leaving(i)
         };
-        self.windows.remove(i);
+        let id = self.windows[i].0;
+        let emptied = self.leave_group(id);
+        self.windows.retain(|(w, _)| *w != id);
         // Its window gone (its terminals closed): what its programs detached is
         // stopped, on a thread of its own.
         if let Some(left) = project_leaving {
@@ -103,14 +105,15 @@ impl AppWindows {
         if asked + kernel::time::since(gone) >= std::time::Duration::from_millis(100) {
             tracing::info!(?asked, dropped = ?kernel::time::since(gone), "a window's close was slow");
         }
-        self.shared.windows.set(self.windows.len());
+        self.count_windows();
         self.windows_changed = true;
         // The last window closed: the app quits as it should (unless it crashed: the
         // session stays marked as ended badly).
         if self.windows.is_empty() && !crashed {
             self.sessions.end();
         }
-        Control::Close
+        // Others stay in its window: it goes on with the next one.
+        if emptied { Control::Close } else { Control::Continue }
     }
 }
 

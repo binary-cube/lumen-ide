@@ -397,6 +397,12 @@ pub trait SystemHost {
         let _ = window;
         false
     }
+    /// Asks something of the windows' projects (one opened in this window's group, moved,
+    /// closed: [`crate::GroupAsk`]), done after the event. `false`: a host that can't.
+    fn ask_group(&mut self, ask: crate::GroupAsk) -> bool {
+        let _ = ask;
+        false
+    }
     /// Closes the app as Quit does — the work still running and the unsaved files asked
     /// about first, Cancel keeping everything — then puts the update staged in `staged` in
     /// its place and starts it again with its windows. `false`: a host that can't.

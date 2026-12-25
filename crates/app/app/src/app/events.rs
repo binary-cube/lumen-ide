@@ -7,7 +7,8 @@ pub(super) const WHEEL_LINES: f32 = 3.0;
 
 impl EditorApp {
     pub(super) fn event_inner(&mut self, event: PlatformEvent) -> Control {
-        if self.frames.renderer.is_none() {
+        // Off screen its window's drawing is another project's: only its work goes on.
+        if self.frames.renderer.is_none() && !self.window_state.away {
             return Control::Close;
         }
         // The app moved its focus since the last event (a command, a tab opened by work
@@ -87,7 +88,7 @@ impl EditorApp {
     /// repository may have changed meanwhile, the open files are compared off this thread,
     /// the page that had the keyboard has it again): its images given back while it was away
     /// drawn now, in this event (the empty window would show black till the next frame).
-    fn on_shown(&mut self, focused: bool) {
+    pub(super) fn on_shown(&mut self, focused: bool) {
         // Back from another program: the repository may have changed meanwhile.
         if focused {
             self.workbench.refresh_vcs();
@@ -131,7 +132,7 @@ impl EditorApp {
 
     /// Hidden: the frame kept for partial redraws (a surface-sized texture) goes meanwhile,
     /// and the status bar's figures, not seen, aren't measured.
-    fn on_hidden(&mut self) {
+    pub(super) fn on_hidden(&mut self) {
         self.window_state.occluded = true;
         self.wait_while_hidden();
         self.workbench.set_occluded(true);
@@ -149,12 +150,13 @@ impl EditorApp {
     /// go after a while), its picture as it was (the open projects' list), then the frame kept
     /// for quick redraws given back (a window-sized texture, ~24 MB on a large Retina one): it
     /// rarely draws now; the next frame is drawn whole.
-    fn on_left(&mut self) {
+    pub(super) fn on_left(&mut self) {
         // Its buttons' releases go to the program that took the focus.
         self.web_views.window_left(self.pointer.cursor);
         // Its release won't come here: a window's button pressed is let go.
         self.button_released();
         self.workbench.cancel_window_button();
+        self.workbench.cancel_rail();
         self.workbench.project_left();
         self.capture_window(false);
         for renderer in self.frames.renderers() {
@@ -265,7 +267,7 @@ impl EditorApp {
         self.render();
     }
 
-    fn on_cursor_moved(&mut self, p: Point) {
+    pub(super) fn on_cursor_moved(&mut self, p: Point) {
         self.pointer.cursor = p;
         // Files dragged over the window: only where they'd go follows the pointer.
         if self.web_views.files_dragged() {
@@ -326,7 +328,7 @@ impl EditorApp {
         }
     }
 
-    fn on_modifiers_changed(&mut self, m: platform_api::Modifiers) {
+    pub(super) fn on_modifiers_changed(&mut self, m: platform_api::Modifiers) {
         self.web_views.set_modifiers(m);
         if self.double_shift.modifiers(m, Instant::now()) && self.workbench.open_project_search() {
             self.relayout();
@@ -607,11 +609,12 @@ impl EditorApp {
         // A row of a part's own menu (the bottom window's view's: Git's history; a view's: a
         // grid's; a bar's: a console's; a side panel's: the "Database" window's): back to it,
         // its request answered.
-        let parts: [(&str, MenuRun); 4] = [
+        let parts: [(&str, MenuRun); 5] = [
             (crate::workbench::TOOL_VIEW_MENU, crate::workbench::Workbench::run_tool_view_menu),
             (crate::workbench::VIEW_MENU, crate::workbench::Workbench::run_view_menu),
             (crate::workbench::BAR_MENU, crate::workbench::Workbench::run_bar_menu),
             (crate::workbench::PANEL_MENU, crate::workbench::Workbench::run_panel_menu),
+            (crate::workbench::RAIL_MENU, crate::workbench::Workbench::run_rail_menu),
         ];
         for (prefix, run) in parts {
             if let Some(command) = id.strip_prefix(prefix) {

@@ -1,0 +1,17 @@
+# The module's texts (see i18n::module_texts!): its sections here, the app's in the core.
+
+[project_groups]
+add = "Deschide un proiect în această fereastră"
+show = "Arată"
+own_window = "Mută într-o fereastră separată"
+join = "Mută în fereastra cu"
+close = "Închide proiectul"
+bring_title = "Adu un proiect în această fereastră"
+bring_action = "adu"
+
+[command]
+project_groups_open = "Deschide un proiect în această fereastră…"
+project_groups_bring = "Adu un proiect în această fereastră…"
+project_groups_own_window = "Mută proiectul într-o fereastră separată"
+project_groups_next = "Următorul proiect din fereastră"
+project_groups_previous = "Proiectul anterior din fereastră"

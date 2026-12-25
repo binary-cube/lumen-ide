@@ -639,6 +639,11 @@ impl SystemHost for Workbench {
         true
     }
 
+    fn ask_group(&mut self, ask: workbench_model::GroupAsk) -> bool {
+        self.actions.request = Some(MouseResult::Group(ask));
+        true
+    }
+
     fn restart_to_update(&mut self, staged: &Path) -> bool {
         let request = ui_workbench::AppRequest::RestartToUpdate(staged.to_path_buf());
         self.actions.request = Some(MouseResult::ViewerRequest(request));

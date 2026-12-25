@@ -33,6 +33,8 @@ pub enum MouseResult {
     FocusWindow(u64),
     /// This window's project takes this number (it swaps with the one that had it).
     NumberProject(u8),
+    /// Something asked of the windows' projects (one hosted, moved, closed).
+    Group(workbench_model::GroupAsk),
     /// An external link (from a preview): opened in the browser.
     OpenUrl(String),
     /// A viewer's request for the app (e.g. `theme.preview` from the configurator).

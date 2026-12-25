@@ -10,6 +10,8 @@
 //! [[sessions.windows]]
 //! project = "/work/shop"
 //! files = ["/work/shop/src/Cart.php"]
+//! group = 0      # shared its window with the others of this number (left out: alone)
+//! shown = true   # the one its shared window showed (left out: it wasn't)
 //! ```
 
 use std::io;
@@ -54,6 +56,8 @@ fn session(t: &Table) -> Option<Session> {
                 .filter_map(Value::as_str)
                 .map(PathBuf::from)
                 .collect(),
+            group: w.get("group").and_then(Value::as_integer).and_then(|g| u32::try_from(g).ok()),
+            shown: w.get("shown").and_then(Value::as_bool).unwrap_or(false),
         })
         .collect();
     Some(Session {
@@ -88,6 +92,12 @@ pub fn save(path: &Path, sessions: &Sessions) -> io::Result<()> {
                     let files =
                         w.files.iter().map(|f| Value::String(f.display().to_string())).collect();
                     wt.insert("files".into(), Value::Array(files));
+                    if let Some(group) = w.group {
+                        wt.insert("group".into(), Value::Integer(group.into()));
+                    }
+                    if w.shown {
+                        wt.insert("shown".into(), Value::Boolean(true));
+                    }
                     Value::Table(wt)
                 })
                 .collect();

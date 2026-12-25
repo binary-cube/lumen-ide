@@ -450,6 +450,8 @@ already_open_message = "E deschis în altă fereastră. Mergi la ea sau îl desc
 go_to_window = "Mergi la fereastra lui"
 open_again = "Deschide-l din nou"
 open_message = "Într-o fereastră nouă sau în locul proiectului deschis aici?"
+this_group = "În acest grup"
+bring_here = "Adu-l aici"
 new_window = "Fereastră nouă"
 this_window = "Aici"
 
@@ -892,6 +894,8 @@ tool_diagram_web = "Un fișier .drawio editat chiar în draw.io, descărcat o si
 tools_keep_awake_name = "Ține treaz"
 project_switcher_name = "Comutare proiecte"
 project_switcher = "Fiecare proiect deschis cu numărul și scurtătura lui (⌥⌘1…9, în bara de sus) și o listă din care treci de la unul la altul"
+project_groups_name = "Grupuri de proiecte"
+project_groups = "Mai multe proiecte într-o fereastră, fiecare cu tot ce ține de el: inițialele lor în stânga, la un clic distanță, trase afară într-o fereastră sau aduse înapoi"
 tools_keep_awake = "Calculatorul nu intră în sleep cât e pornit (ceva lucrează în terminal, transferuri)"
 viewer_html_preview_name = "Previzualizarea paginilor"
 viewer_html_preview = "O pagină (.html) arătată cum se randează, lângă cod, la cerere: motorul aplicației sau al sistemului, cu scripturi pornite sau oprite, „Deschide în” orice browser"

@@ -186,6 +186,7 @@ impl EditorApp {
                         own.focus_window(window);
                     }
                 }
+                "group" => self.open_beside(path),
                 // A second window of it (this one, holding something, stays as it is).
                 "again" if self.workbench.has_content() => self.open_window(Some(&path)),
                 "again" => {
@@ -246,6 +247,7 @@ impl EditorApp {
     fn on_open_target(&mut self, path: PathBuf, answer: &str) {
         match answer {
             "new" => self.open_window(Some(&path)),
+            "group" => self.open_beside(path),
             "this" => {
                 // Another project here: this one closes (its work still running asked
                 // about first).
@@ -328,6 +330,16 @@ impl EditorApp {
         use workbench_model::running::Closing;
         let Some((id, _)) = self.workbench.project_identity() else { return false };
         // Its work still running asked about first (only its own).
+        // Beside others in its window: it goes, the window shows the next one.
+        if self.window_state.grouped
+            && let Some(window) = &self.window
+        {
+            let window = window.id();
+            let close = workbench_model::GroupAsk::Close { window: window.0 };
+            let ask = crate::windows::seat::SeatAsk::Group(window, close);
+            self.shared.ask_windows(ask);
+            return true;
+        }
         let scope = workbench_model::CloseScope::project(id);
         if !self.ask_running(scope, Closing::Project, Final::CloseProject) {
             self.close_all_tabs(Final::CloseProject);
@@ -537,16 +549,21 @@ impl EditorApp {
             let name = path
                 .file_name()
                 .map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned());
+            let mut buttons = vec![
+                DialogButton::new("cancel", i18n::t("dialog.cancel"), ButtonKind::Secondary),
+                DialogButton::new("again", i18n::t("dialog.open_again"), ButtonKind::Secondary),
+                DialogButton::new("go", i18n::t("dialog.go_to_window"), ButtonKind::Primary),
+            ];
+            if self.offers_group(Some(window)) {
+                let bring = i18n::t("dialog.bring_here");
+                buttons.insert(2, DialogButton::new("group", bring, ButtonKind::Secondary));
+            }
             self.workbench.open_dialog(DialogSpec {
                 tone: Tone::Accent,
                 icon: "folder-open",
                 title: i18n::tr!("dialog.already_open_title", name = name),
                 message: i18n::t("dialog.already_open_message"),
-                buttons: vec![
-                    DialogButton::new("cancel", i18n::t("dialog.cancel"), ButtonKind::Secondary),
-                    DialogButton::new("again", i18n::t("dialog.open_again"), ButtonKind::Secondary),
-                    DialogButton::new("go", i18n::t("dialog.go_to_window"), ButtonKind::Primary),
-                ],
+                buttons,
                 cancel: "cancel",
                 input: None,
                 check: None,
@@ -558,6 +575,24 @@ impl EditorApp {
         self.open_project_here_or_new(path)
     }
 
+    /// A project may be opened beside this window's: a module offers it, this window has a
+    /// project; one already open (`open`: its seat), only from another window.
+    fn offers_group(&self, open: Option<platform_api::WindowId>) -> bool {
+        let windows = self.shared.project_windows.borrow();
+        let group_of = |id: u64| windows.iter().find(|p| p.window == id).map(|p| p.group);
+        let own = self.window.as_ref().and_then(|w| group_of(w.id().0));
+        self.workbench.project_groups().is_some()
+            && own.is_some()
+            && open.is_none_or(|open| group_of(open.0) != own)
+    }
+
+    /// `path` opened in this window, beside its project (brought here if it's open).
+    fn open_beside(&self, path: PathBuf) {
+        let Some(window) = &self.window else { return };
+        let ask = workbench_model::GroupAsk::Open(path);
+        self.shared.ask_windows(crate::windows::seat::SeatAsk::Group(window.id(), ask));
+    }
+
     /// `path` opened: asked where when this window holds something, else here.
     fn open_project_here_or_new(&mut self, path: &Path) -> bool {
         use ui_workbench::{ButtonKind, DialogButton, DialogSpec, ds::Tone};
@@ -565,16 +600,21 @@ impl EditorApp {
             let name = path
                 .file_name()
                 .map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned());
+            let mut buttons = vec![
+                DialogButton::new("cancel", i18n::t("dialog.cancel"), ButtonKind::Secondary),
+                DialogButton::new("this", i18n::t("dialog.this_window"), ButtonKind::Secondary),
+                DialogButton::new("new", i18n::t("dialog.new_window"), ButtonKind::Primary),
+            ];
+            if self.offers_group(None) {
+                let beside = i18n::t("dialog.this_group");
+                buttons.insert(2, DialogButton::new("group", beside, ButtonKind::Secondary));
+            }
             self.workbench.open_dialog(DialogSpec {
                 tone: Tone::Accent,
                 icon: "folder-open",
                 title: i18n::tr!("dialog.open_title", name = name),
                 message: i18n::t("dialog.open_message"),
-                buttons: vec![
-                    DialogButton::new("cancel", i18n::t("dialog.cancel"), ButtonKind::Secondary),
-                    DialogButton::new("this", i18n::t("dialog.this_window"), ButtonKind::Secondary),
-                    DialogButton::new("new", i18n::t("dialog.new_window"), ButtonKind::Primary),
-                ],
+                buttons,
                 cancel: "cancel",
                 input: None,
                 check: None,

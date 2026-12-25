@@ -13,6 +13,7 @@
   "modules": [
     "project-tree",
     "project-switcher",
+    "project-groups",
     "path-marks",
     "folder-sizes"
   ],
@@ -27,6 +28,19 @@
       ],
       "text": [
         "Each project has its own window, so its tabs, terminals and servers don't mix with another's. The number beside its name in the top bar is its shortcut; click it to choose another."
+      ]
+    },
+    {
+      "title": "Several projects in one window",
+      "lead": "When you'd rather not look for the right window.",
+      "points": [
+        "Open a project **in this window**, beside the ones there",
+        "One click on its initials and it's on screen, as you left it",
+        "Drag it out into a window of its own, or onto another window's left strip"
+      ],
+      "text": [
+        "By default nothing changes: a project opens as before. Choose **In this group** when you open one, or **Bring a Project to This Window…** from the commands, and the projects show as squares on the left. Each keeps its own tabs, terminals and servers, and goes on working while another is on screen; a dot says something waits for you there. The next start brings them back together.",
+        "A page shown by the system's web engine is loaded again when its project moves to another window."
       ]
     },
     {

@@ -17,6 +17,7 @@ pub use ui_components::ds;
 pub use ui_components::editor_toolbar;
 pub use ui_components::hint_card;
 pub use ui_components::picker;
+pub use ui_components::project_rail;
 pub use ui_components::result_pane;
 pub use ui_components::screen_widgets;
 pub use ui_components::services;

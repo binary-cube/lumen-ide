@@ -148,6 +148,39 @@ fn a_page_that_can_t_be_shown_isn_t_tried_again_and_a_hidden_one_lets_its_engine
     assert_eq!(views.len(), 0, "hidden long enough: let go");
 }
 
+/// A page seen when its project left the screen is the same one on return, however late;
+/// one its view had hidden already still goes after a while.
+#[test]
+fn a_page_seen_is_kept_while_its_project_is_off_screen() {
+    let calls = Arc::new(Calls::default());
+    let html: Arc<str> = Arc::from("<p>a</p>");
+    let fake = |calls: &Arc<Calls>| {
+        let calls = Arc::clone(calls);
+        move |_: (&WebSource, ui_workbench::WebEngine),
+              _: kernel::Rect,
+              _: platform_api::WebInbox| {
+            Some(Box::new(Fake(Arc::clone(&calls))) as Box<dyn WebView>)
+        }
+    };
+    let mut views = WebViews::default();
+    let t0 = start();
+    let both = |shown| vec![(page(2, &html, 0.0), shown), (page(3, &html, 0.0), false)];
+    views.sync(
+        vec![(page(2, &html, 0.0), true), (page(3, &html, 0.0), true)],
+        (false, t0),
+        fake(&calls),
+    );
+    views.sync(both(true), (false, t0), fake(&calls));
+    views.off_screen();
+    let later = t0 + 2 * HIDDEN_KEPT;
+    let none = |_: (&WebSource, ui_workbench::WebEngine),
+                _: kernel::Rect,
+                _: platform_api::WebInbox|
+     -> Option<Box<dyn WebView>> { panic!("made again") };
+    views.sync(both(true), (false, later), none);
+    assert_eq!(views.len(), 1, "the one seen kept, the hidden one let go");
+}
+
 /// A maker of fake pages keeping each page's inbox (by the order made), so a test can speak
 /// for the page.
 pub(super) fn keeping(

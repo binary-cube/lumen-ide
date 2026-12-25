@@ -88,6 +88,11 @@ impl Workbench {
         self.chrome.on_top
     }
 
+    /// Whether this window is kept above the others.
+    pub fn on_top(&self) -> bool {
+        self.chrome.on_top
+    }
+
     /// How the app's own command `id` that turns something on or off stands (`None`: a
     /// plain action, or a module's).
     pub(super) fn app_switched(&self, id: command_model::CommandId) -> Option<bool> {

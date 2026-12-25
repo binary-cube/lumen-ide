@@ -7,6 +7,7 @@ fn window(project: &str, files: &[&str]) -> SessionWindow {
     SessionWindow {
         project: (!project.is_empty()).then(|| PathBuf::from(project)),
         files: files.iter().map(PathBuf::from).collect(),
+        ..Default::default()
     }
 }
 

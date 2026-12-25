@@ -545,9 +545,11 @@ dependencies = [
  "process-registry",
  "process-stats",
  "profiler",
+ "project-groups",
  "project-switcher",
  "project-tree",
  "quality",
+ "raw-window-handle",
  "refactor",
  "refactoring",
  "relax",
@@ -8418,6 +8420,32 @@ dependencies = [
  "profiling 0.0.0",
  "sysinfo",
  "uuid",
+]
+
+[[package]]
+name = "project-groups"
+version = "0.0.0"
+dependencies = [
+ "command-model",
+ "extensions",
+ "i18n",
+ "kernel",
+ "project-groups-domain",
+ "project-groups-infra",
+ "ui-components",
+ "version-control",
+ "workbench-model",
+]
+
+[[package]]
+name = "project-groups-domain"
+version = "0.0.0"
+
+[[package]]
+name = "project-groups-infra"
+version = "0.0.0"
+dependencies = [
+ "project-groups-domain",
 ]
 
 [[package]]

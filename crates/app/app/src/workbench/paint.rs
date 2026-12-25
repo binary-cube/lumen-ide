@@ -113,6 +113,7 @@ impl Workbench {
         let ds = ui_workbench::ds::Ctx::new(&self.palette, self.scale);
         let icons = &self.look.icons;
         let mut pen = ui_workbench::ds::ScenePen { scene: top, text, icons, ds: &ds };
+        self.tools.rail.paint_dragged(&mut pen);
         self.tips.tooltips.paint(&mut pen, window);
     }
 
@@ -291,6 +292,7 @@ impl Workbench {
             .and_then(|p| p.root_path().file_name())
             .map(|n| n.to_string_lossy());
         self.chrome.tint.paint((window, name.as_deref(), self.scale), (scene, &self.palette));
+        self.sync_rail();
         // The theme's decorations: over the window's background, behind everything else.
         self.paint_theme_decorations(scene);
         let palette = &self.palette;
@@ -300,12 +302,17 @@ impl Workbench {
         let mut buttons: Vec<ToolButton> = self
             .docked(ui_workbench::Dock::Left)
             .iter()
+            // The projects' squares stand in its place: the one on screen shows it.
+            .filter(|t| !(self.tools.rail.is_shown() && t.id() == PROJECT_TOOL))
             .map(|t| self.tool_button_of(t, false))
             .collect();
         buttons.extend(
             self.docked(ui_workbench::Dock::Bottom).iter().map(|t| self.tool_button_of(t, true)),
         );
         self.tools.strip.paint(&buttons, Painter { text, scene, palette, icons: &self.look.icons });
+        let ds = ui_workbench::ds::Ctx::new(palette, self.scale);
+        let icons = &self.look.icons;
+        self.tools.rail.paint(&mut ui_workbench::ds::ScenePen { scene, text, icons, ds: &ds });
         // The right strip: its top group, then those asking for its bottom (the Task Manager).
         let panels: Vec<ToolButton> = self
             .docked(ui_workbench::Dock::Right)

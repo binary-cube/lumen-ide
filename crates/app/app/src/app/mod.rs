@@ -43,6 +43,8 @@ mod input;
 mod leftovers;
 mod menu_states;
 mod menus;
+mod on_screen;
+pub use on_screen::ScreenState;
 mod pace;
 mod page_input;
 mod projects;
@@ -130,6 +132,51 @@ enum Ask {
     LeftBehind,
 }
 
+/// What a window asked for opens with.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Opening {
+    /// These paths (a project, then files), in an app of its own.
+    Paths(Vec<PathBuf>),
+    /// A project already open, as it is, moved from the window it shares with others.
+    Seat(platform_api::WindowId, WindowPlace),
+}
+
+impl Default for Opening {
+    fn default() -> Self {
+        Self::Paths(Vec::new())
+    }
+}
+
+impl Opening {
+    /// The paths it opens (a project moved: none).
+    pub fn into_paths(self) -> Vec<PathBuf> {
+        match self {
+            Self::Paths(paths) => paths,
+            Self::Seat(..) => Vec::new(),
+        }
+    }
+}
+
+/// Where a window goes as it opens: its size, and its place on the screen (`None`: the
+/// system's choice).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct WindowPlace {
+    pub size: PhysicalSize,
+    pub at: Option<Point>,
+}
+
+impl WindowPlace {
+    /// `window`, just opened, put there.
+    pub fn put(&self, window: &dyn Window) {
+        if window.inner_size() != self.size {
+            window.request_inner_size(self.size);
+        }
+        if let Some(at) = self.at {
+            window.set_screen_position(at);
+        }
+    }
+}
+
 /// The resources shared by all windows (a single process): fonts and the text system
 /// (with the shaping and glyph caches), themes, the syntax configuration (grammars),
 /// render options. The GPU is shared through the renderer, the modules through
@@ -151,8 +198,8 @@ pub struct Shared {
     syntax: RefCell<Arc<SyntaxConfig>>,
     render_options: RenderOptions,
     started: Instant,
-    /// The projects to open in the requested windows, in request order.
-    pub(crate) pending: RefCell<VecDeque<Vec<PathBuf>>>,
+    /// What the requested windows open with, in request order.
+    pub(crate) pending: RefCell<VecDeque<Opening>>,
     /// Each window's project (a recent project already open is brought to the front).
     pub(crate) open_projects: RefCell<Vec<(platform_api::WindowId, PathBuf)>>,
     /// Every window's project by identity and name (the question before quitting names
@@ -175,6 +222,10 @@ pub struct Shared {
     /// reopening asked to stop.
     pub(crate) reopen_ask: Cell<Option<(u128, platform_api::WindowId)>>,
     pub(crate) reopen_stop: Cell<bool>,
+    /// The rendering drivers tried for a new window, the first that starts drawing it.
+    pub(crate) drivers: Vec<Box<dyn RendererFactory>>,
+    /// What the projects ask of the windows (`crate::windows::seat`).
+    pub(crate) seat_asks: crate::windows::seat::Asks,
 }
 
 impl Shared {
@@ -212,6 +263,8 @@ impl Shared {
             everywhere: RefCell::default(),
             reopen_ask: Cell::new(None),
             reopen_stop: Cell::new(false),
+            drivers: vec![Box::new(WgpuRendererFactory)],
+            seat_asks: Default::default(),
         }
     }
 
@@ -236,8 +289,13 @@ impl Shared {
         }
     }
 
-    /// What opens in the next new window (the project, then files), in order.
-    pub fn take_pending(&self) -> Vec<PathBuf> {
+    /// Asks something of the windows, done after this event.
+    pub(crate) fn ask_windows(&self, ask: crate::windows::seat::SeatAsk) {
+        kernel::sync::Locked::locked(&*self.seat_asks).push(ask);
+    }
+
+    /// What opens in the next new window, in order.
+    pub fn take_pending(&self) -> Opening {
         self.pending.borrow_mut().pop_front().unwrap_or_default()
     }
 }
@@ -479,6 +537,10 @@ impl EditorApp {
     /// The window's renderer: the one handed over by the app this window had (the modules
     /// applied again), kept as it is, else the first driver that starts.
     fn start_renderer(&mut self, window: &Arc<dyn Window>) {
+        // Another project's app draws in it: the drawing comes as this one is shown.
+        if self.window_state.away {
+            return;
+        }
         let size = window.inner_size();
         if let Some(mut renderer) = self.frames.renderer.take() {
             renderer.resize(size);
@@ -486,8 +548,7 @@ impl EditorApp {
             return;
         }
         let target: Arc<dyn RenderTarget> = Arc::new(window.handles());
-        let factories: [&dyn RendererFactory; 1] = [&WgpuRendererFactory];
-        for factory in factories {
+        for factory in &self.shared.drivers {
             match factory.create(Arc::clone(&target), size, &self.shared.render_options) {
                 Ok(renderer) => {
                     tracing::info!(renderer = %renderer.description(), elapsed = ?self.shared.started.elapsed(), "rendering driver active");
@@ -716,4 +777,4 @@ impl EditorApp {
 
 #[cfg(test)]
 #[path = "../../tests/unit/app/mod.rs"]
-mod tests;
+pub(crate) mod tests;

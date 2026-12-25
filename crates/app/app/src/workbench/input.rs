@@ -79,6 +79,9 @@ impl Workbench {
         if let Some(changed) = Overlay::ALL.into_iter().find_map(|o| o.slot().drag(self, text, p)) {
             return changed;
         }
+        if let Some(moved) = self.tools.rail.drag(p) {
+            return moved;
+        }
         if let Some(side) = self.tools.sides.iter_mut().find(|s| s.dragging) {
             let moved = side.panel.drag(p);
             return self.follow_side_drag(text, p) || moved;
@@ -231,7 +234,7 @@ impl Workbench {
         if let Some(changed) = Overlay::ALL.into_iter().find_map(|o| o.slot().release(self, text)) {
             return changed;
         }
-        if self.drop_files_on_text(text) {
+        if self.release_rail() || self.drop_files_on_text(text) {
             return true;
         }
         if let Some(side) = self.tools.sides.iter_mut().find(|s| s.dragging) {
@@ -313,6 +316,9 @@ impl Workbench {
         }
         // The overlay on top scrolls (nothing behind a modal does; a popover lets it through).
         if let Some(scrolled) = self.active_overlay().and_then(|o| o.slot().scroll(self, dx, dy)) {
+            return scrolled;
+        }
+        if let Some(scrolled) = self.tools.rail.wheel(at, dy) {
             return scrolled;
         }
         if let Some(scrolled) = self.scroll_tool_window(at, dx, dy) {

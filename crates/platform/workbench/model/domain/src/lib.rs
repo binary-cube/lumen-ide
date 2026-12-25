@@ -94,4 +94,4 @@ pub use settings_page::{
 pub use sizes::LayoutSizes;
 pub use status::{Indicator, StatusIndicator, SystemIndicator, SystemSign};
 pub use tab_tint::{TabTone, ViewTab};
-pub use windows::{Anchor, ProjectWindow, TopBadge, TopBarBadge, TopBarLabelAction};
+pub use windows::{Anchor, GroupAsk, ProjectWindow, TopBadge, TopBarBadge, TopBarLabelAction};

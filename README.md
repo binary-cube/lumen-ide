@@ -105,6 +105,8 @@ In short; each has its page, with pictures, on the [website](https://binary-cube
 - **Git**: log and branches, commit, diff and merge, blame, a file's history.
 - **HTTP client**: `.http` files (the common request-file format) with environments,
   scripts and a visual editor.
+- **Several projects in one window**, if you want: each with its own tabs, terminals and
+  servers, a click apart, or dragged out into a window of its own.
 - **Notes** kept with the project: Markdown pages, folders, labels, attachments.
 - **Terminal** in tabs or at the bottom, each project with its own command history.
 - **Remote projects** over SFTP / FTP, **local history**, **diagrams** (draw.io files and

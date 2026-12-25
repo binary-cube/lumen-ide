@@ -111,6 +111,11 @@ impl Workbench {
         self.data.notifications.get(id).is_some_and(|t| !t.is_leaving())
     }
 
+    /// Notifications are there, shown or waiting to be.
+    pub fn notifications_waiting(&self) -> bool {
+        !self.data.notifications.is_empty()
+    }
+
     /// What was told the whole app, handed to this window (the one the user is in, or the
     /// one showing it): shown, updated or closed here.
     pub fn take_app_told(&mut self, told: workbench_model::app_wide::Told) {

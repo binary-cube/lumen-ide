@@ -96,6 +96,9 @@ impl Workbench {
         if let Some(result) = self.press_divider(p, clicks) {
             return Some(result);
         }
+        if let Some(result) = self.press_rail(p) {
+            return Some(result);
+        }
         if let Some((_, id)) = self.tools.strip.hit_rect(p) {
             // A registered button on the left: its window at the bottom shown / hidden, or —
             // none yet, or the app's own — its command (Git's log, the project panel).

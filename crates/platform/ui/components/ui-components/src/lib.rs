@@ -42,6 +42,7 @@ pub mod painter;
 pub mod palette;
 pub mod picker;
 pub mod progress_ring;
+pub mod project_rail;
 pub mod read_text;
 pub mod result_pane;
 pub mod row_keys;

@@ -191,9 +191,11 @@ impl Workbench {
         let mut redraw = self.tab_strip.bar.hover(p)
             | self.chrome.top_bar.hover(p)
             | self.tools.strip.hover(p)
+            | self.tools.rail.hover(p)
             | self.tools.right_strip.hover(p)
             | self.crumbs.bar.hover(p);
-        if self.tools.strip.hit(p).is_some()
+        if self.tools.rail.is_hovered()
+            || self.tools.strip.hit(p).is_some()
             || self.tools.right_strip.hit(p).is_some()
             || self.crumbs.bar.hit(p).is_some()
         {

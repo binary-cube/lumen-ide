@@ -32,6 +32,13 @@ impl Waiting {
     pub(super) fn join(&mut self, window: Arc<dyn Window>, paths: Vec<PathBuf>) {
         self.windows.push((window.id(), window, paths, crate::app::Drawing::default()));
     }
+
+    /// Project `id` moved to another window meanwhile: what drew it was the old one's.
+    pub(super) fn moved(&mut self, id: WindowId) {
+        if let Some((.., drawing)) = self.windows.iter_mut().find(|(w, ..)| *w == id) {
+            *drawing = crate::app::Drawing::default();
+        }
+    }
 }
 
 /// What the programs of the projects at `roots` started (macOS, as `super::leaving`): none
@@ -125,9 +132,23 @@ impl AppWindows {
         for kept in windows {
             self.make_again(kept);
         }
-        self.shared.windows.set(self.windows.len());
+        self.count_windows();
         self.windows_changed = true;
         tracing::info!(windows = self.windows.len(), "the windows made again");
+        self.part_groups();
+    }
+
+    /// Nothing shows the projects sharing a window any more (its module turned off): each
+    /// goes to a window of its own.
+    pub(super) fn part_groups(&mut self) {
+        if self.support.project_groups().is_some() {
+            return;
+        }
+        let hidden: Vec<WindowId> =
+            self.groups.iter().flat_map(|g| g.seats().filter(|s| *s != g.shown())).collect();
+        for id in hidden {
+            self.detach(id, None);
+        }
     }
 
     /// A system window given an app made from the load in use (its drawing handed over),
@@ -140,10 +161,15 @@ impl AppWindows {
             Err(e) => {
                 tracing::error!(error = %e, "a window couldn't start again");
                 self.orphaned.push(id);
-                window.request_redraw();
+                window.waker()();
                 return false;
             }
         };
+        // Beside the one its window shows: its drawing comes as it's shown.
+        let away = !self.groups.is_shown(id);
+        if away {
+            app.start_away();
+        }
         app.take_drawing(drawing);
         // The menu bar has the load's commands.
         window.set_menus(crate::commands::menus());
@@ -151,7 +177,7 @@ impl AppWindows {
         if catch_unwind(AssertUnwindSafe(|| app.window_opened(window))).is_err() {
             tracing::error!("a window crashed starting again");
             self.orphaned.push(id);
-            redraw.request_redraw();
+            redraw.waker()();
             return false;
         }
         self.windows.push((id, app));
@@ -159,6 +185,10 @@ impl AppWindows {
         // old picture kept while a project opens).
         if !reopen.is_empty() {
             self.reopening.push((id, reopen));
+        }
+        // One off screen draws none.
+        if away {
+            self.reopen_after_frame(id);
         }
         redraw.request_redraw();
         true

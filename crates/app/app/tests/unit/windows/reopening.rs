@@ -14,6 +14,7 @@ fn a_session_window_reopens_what_still_exists_and_isnt_open() {
     let of = |project: Option<&std::path::Path>, files: &[&std::path::Path]| SessionWindow {
         project: project.map(std::path::Path::to_path_buf),
         files: files.iter().map(|f| f.to_path_buf()).collect(),
+        ..Default::default()
     };
     let gone = root.join("gone.md");
     let found = existing(vec![

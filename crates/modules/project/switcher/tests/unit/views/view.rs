@@ -11,6 +11,7 @@ fn project(window: u64, name: &str, number: u8, current: bool) -> ProjectWindow 
         path: PathBuf::from(format!("/work/{name}")),
         number: Some(number),
         current,
+        ..Default::default()
     }
 }
 

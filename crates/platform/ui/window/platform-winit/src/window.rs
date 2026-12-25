@@ -102,6 +102,23 @@ impl Window for WinitWindow {
         self.window.scale_factor()
     }
 
+    fn screen_position(&self) -> Option<Point> {
+        let at = self.window.inner_position().ok()?;
+        Some(Point::new(at.x as f32, at.y as f32))
+    }
+
+    fn set_screen_position(&self, at: Point) {
+        // The system moves the frame: what it adds around the content taken off.
+        let (dx, dy) = match (self.window.inner_position(), self.window.outer_position()) {
+            (Ok(inner), Ok(outer)) => (inner.x - outer.x, inner.y - outer.y),
+            _ => (0, 0),
+        };
+        self.window.set_outer_position(winit::dpi::PhysicalPosition::new(
+            (at.x as i32).saturating_sub(dx),
+            (at.y as i32).saturating_sub(dy),
+        ));
+    }
+
     fn request_redraw(&self) {
         self.window.request_redraw();
     }

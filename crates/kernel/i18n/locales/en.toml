@@ -450,6 +450,8 @@ already_open_message = "It's open in another window. Go to it, or open it again 
 go_to_window = "Go to its window"
 open_again = "Open again"
 open_message = "In a new window or instead of the project open here?"
+this_group = "In this group"
+bring_here = "Bring it here"
 new_window = "New window"
 this_window = "Here"
 
@@ -892,6 +894,8 @@ tool_diagram_web = "A .drawio file edited in draw.io itself, downloaded once on 
 tools_keep_awake_name = "Keep awake"
 project_switcher_name = "Project switcher"
 project_switcher = "Each open project its number and shortcut (⌥⌘1…9, in the top bar), and a list to switch between them"
+project_groups_name = "Project groups"
+project_groups = "Several projects in one window, each with everything of its own: their initials on the left, one click apart, dragged out into a window or brought back"
 tools_keep_awake = "The computer doesn't go to sleep while it's on (work running in a terminal, transfers)"
 viewer_html_preview_name = "Page preview"
 viewer_html_preview = "A page (.html) shown as it renders, beside its code, when asked: the app's engine or the system's, its scripts on or off, “Open In” any browser"

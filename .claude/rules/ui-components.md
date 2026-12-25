@@ -52,6 +52,7 @@ every caller has today: a new option never moves a pixel where it isn't asked fo
 | Scrollbars (always this one: thumb drag; a lane of its own: `paint_lane` + `LaneLook`) | `scrollbar::{Scrollbar, EdgeScrollbar}` |
 | A row wider than its room (a path, chips) scrolled sideways by the wheel, no bar: its end shown first, the hidden edges faded with a chip (`ds::scroll_hints`) | `side_scroll::SideScroll` |
 | Pill tabs (icon, label, × / pin slot, in force and lit / in force / hovered) and their strip's border | `tab_strip` (`PillTab`, `pill_tab`, `strip_border`) |
+| The projects sharing a window, as squares with their initials (four seen, the rest scrolled with arrows, a "+", dragged to reorder or out); what their menu offers is a module's | `project_rail::{ProjectRail, ProjectRailProvider}` |
 | A resizable separator between panels | `splitter::Splitter` |
 | A bar's row of small icon buttons in groups (a text's formats, its inserts), lit while on, each its tooltip | `button_row` (`ButtonRow`, `Item`) |
 | A floating bar of icon buttons in an area's top-right (a preview's Editor / Split / Preview, a view's own buttons, a module's button over a file's text) | `corner_bar` (`CornerButton`, `CornerItem`, `paint`); a view's: `InTab::corner` / `corner_menu`; a module's file button (with a menu or not): `FileCornerContribution` |

@@ -37,6 +37,7 @@ impl EditorApp {
     /// on the top bar's badge, the menu its module named.
     pub(super) fn tool_strip_menu(&mut self, position: Point) -> bool {
         let opened = self.workbench.top_badge_menu_at(position)
+            || self.workbench.rail_menu_at(position)
             || self.workbench.tool_strip_menu_at(position);
         if opened {
             self.redraw();

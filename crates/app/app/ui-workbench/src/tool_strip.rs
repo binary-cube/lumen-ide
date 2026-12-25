@@ -48,7 +48,7 @@ impl ToolStripStyle {
             active_background: p.tool_strip_active_background,
             active_icon: p.tool_strip_active_icon,
             button_size: crate::ds::button_size::SPACIOUS,
-            icon_size: 18.0,
+            icon_size: ui_components::project_rail::STRIP_ICON,
         }
     }
 }
@@ -84,6 +84,8 @@ pub struct ToolStrip {
     scale: f32,
     rects: Vec<(Rect, &'static str)>,
     hover: Option<&'static str>,
+    /// The room taken at its top by what stands there (the projects sharing the window).
+    head: f32,
 }
 
 impl ToolStrip {
@@ -102,6 +104,11 @@ impl ToolStrip {
     pub fn set_bounds(&mut self, bounds: Rect, scale: f32) {
         self.bounds = bounds;
         self.scale = scale;
+    }
+
+    /// Its buttons start `head` physical pixels lower (0: at its top).
+    pub fn set_head(&mut self, head: f32) {
+        self.head = head;
     }
 
     pub fn bounds(&self) -> Rect {
@@ -201,9 +208,9 @@ impl ToolStrip {
         let plain = px(STRIP_EXTRA) + count * size + (count - 2.0).max(0.0) * gap;
         let room = px(STRIP_INSET);
         let room_all = (breaks(&top) + breaks(&bottom)) as f32 * room;
-        let lined = plain + room_all <= b.size.height;
+        let lined = plain + room_all + self.head <= b.size.height;
         let mut lines = Vec::new();
-        let mut y = b.min_y() + px(space::SM);
+        let mut y = b.min_y() + if self.head > 0.0 { self.head } else { px(space::SM) };
         let mut before: Option<&str> = None;
         for button in top {
             if lined && before.is_some_and(|g| g != button.group) {

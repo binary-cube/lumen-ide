@@ -346,6 +346,9 @@ members = [
     "crates/modules/editing/code-templates/domain",
     "crates/modules/editing/code-templates/infra",
     "crates/modules/editing/code-templates",
+    "crates/modules/project/project-groups/domain",
+    "crates/modules/project/project-groups/infra",
+    "crates/modules/project/project-groups",
 ]
 default-members = ["crates/app/app"]
 # Third-party code kept in the repo (grammars not published on crates.io): not linted.
@@ -792,6 +795,9 @@ notes = { path = "crates/modules/project/notes" }
 code-templates-domain = { path = "crates/modules/editing/code-templates/domain" }
 code-templates-infra = { path = "crates/modules/editing/code-templates/infra" }
 code-templates = { path = "crates/modules/editing/code-templates" }
+project-groups-domain = { path = "crates/modules/project/project-groups/domain" }
+project-groups-infra = { path = "crates/modules/project/project-groups/infra" }
+project-groups = { path = "crates/modules/project/project-groups" }
 
 [workspace.lints.rust]
 unsafe_code = "deny"            # drivers may allow it locally, with a // SAFETY: comment

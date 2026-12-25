@@ -11,6 +11,11 @@ pub(super) struct WindowState {
     /// nothing is drawn — macOS hands out no drawables then, and each frame asked for would
     /// wait up to a second on the main thread. Drawn again once visible.
     pub occluded: bool,
+    /// Its window shows another project of the same group: its drawing is that one's now,
+    /// and it's hidden (`occluded`) till it's shown again.
+    pub away: bool,
+    /// Its window holds other projects too.
+    pub grouped: bool,
     /// The window went full screen for a view over it: left again when that view closes.
     pub full_screen_for_view: bool,
     /// The view over every window this window started on the whole screen: its ticket

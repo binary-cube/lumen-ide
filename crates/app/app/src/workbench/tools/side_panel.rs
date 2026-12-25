@@ -527,12 +527,20 @@ pub const BOTTOM_HIDE: &str = "bottom-hide";
 pub const PANEL_MENU: &str = "panel-menu:";
 
 fn panel_menu(entries: Vec<ui_workbench::ViewMenuEntry>) -> Vec<ui_workbench::MenuEntry> {
+    own_menu(PANEL_MENU, entries)
+}
+
+/// A part's own menu as the app's: its rows' ids under `prefix`, which brings them back to it.
+pub(in crate::workbench) fn own_menu(
+    prefix: &str,
+    entries: Vec<ui_workbench::ViewMenuEntry>,
+) -> Vec<ui_workbench::MenuEntry> {
     use ui_workbench::{MenuEntry, ViewMenuEntry};
     entries
         .into_iter()
         .map(|e| match e {
             ViewMenuEntry::Item { id, label, shortcut, icon, look } => MenuEntry::Item {
-                id: format!("{PANEL_MENU}{id}"),
+                id: format!("{prefix}{id}"),
                 label,
                 shortcut: crate::workbench::viewers::row_keys(shortcut, look),
                 icon,
@@ -540,7 +548,7 @@ fn panel_menu(entries: Vec<ui_workbench::ViewMenuEntry>) -> Vec<ui_workbench::Me
                 look,
             },
             ViewMenuEntry::Submenu { label, icon, entries } => {
-                MenuEntry::Submenu { label, icon, entries: panel_menu(entries) }
+                MenuEntry::Submenu { label, icon, entries: own_menu(prefix, entries) }
             }
             ViewMenuEntry::Separator => MenuEntry::Separator,
         })

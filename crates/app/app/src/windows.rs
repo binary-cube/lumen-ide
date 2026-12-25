@@ -20,7 +20,15 @@ use crate::modules::LanguageSupport;
 use crate::workbench::{Ports, Workbench};
 
 mod closing;
+#[cfg(test)]
+#[path = "../tests/unit/windows/fake.rs"]
+mod fake;
+mod groups;
+mod projects;
 mod reloading;
+mod reopening;
+pub(crate) mod seat;
+mod switching;
 
 pub struct AppWindows {
     shared: Rc<Shared>,
@@ -31,7 +39,13 @@ pub struct AppWindows {
     first: Option<Workbench>,
     /// The command line gave only a project: the first window reopens its session.
     first_restores: bool,
+    /// Each project's app, by its seat (`seat`): the same when it moves to another window.
     windows: Vec<(WindowId, EditorApp)>,
+    /// The system windows and the seats in each.
+    groups: groups::Groups,
+    /// The system windows left empty (their projects moved or closed): closed at their next
+    /// event.
+    gone: Vec<WindowId>,
     /// The recent projects' version the app icon's menu shows (`None`: not set yet).
     dock: Option<u64>,
     /// This run's session and the past ones (plan 78).
@@ -46,6 +60,8 @@ pub struct AppWindows {
     /// and the window that asked.
     reopen_found:
         Option<(std::sync::mpsc::Receiver<Vec<workspace::sessions::SessionWindow>>, WindowId)>,
+    /// The shared windows a session reopening brings back.
+    reopen_groups: reopening::Regrouping,
     /// The progress the asking window shows (changed only when it does).
     reopen_shown: Option<(usize, usize)>,
     waker: Option<Arc<dyn Fn() + Send + Sync>>,
@@ -81,12 +97,15 @@ impl AppWindows {
             first: Some(first),
             first_restores,
             windows: Vec::new(),
+            groups: groups::Groups::default(),
+            gone: Vec::new(),
             dock: None,
             sessions,
             windows_changed: false,
             reopen: None,
             reopen_wake: None,
             reopen_found: None,
+            reopen_groups: Default::default(),
             reopen_shown: None,
             waker: None,
             reopen_at_start: None,
@@ -116,15 +135,20 @@ impl Application for AppWindows {
     fn window_opened(&mut self, window: Arc<dyn Window>) {
         // The modules loading again: this window waits for the new load with the others
         // (an app made now would run on the stopped one's modules).
-        if let Some(waiting) = &mut self.reloading {
-            waiting.join(window, self.shared.take_pending());
-            return;
+        if self.reloading.is_some() {
+            return self.join_reload(window);
         }
         let (workbench, paths, restore) = match self.first.take() {
             Some(workbench) => (workbench, Vec::new(), std::mem::take(&mut self.first_restores)),
             None => {
+                let paths = match self.shared.take_pending() {
+                    crate::app::Opening::Seat(id, place) => {
+                        return self.seat_opened(window, (id, place));
+                    }
+                    crate::app::Opening::Paths(paths) => paths,
+                };
                 let workbench = Workbench::new(Arc::clone(&self.support), self.ports.clone());
-                (workbench, self.shared.take_pending(), false)
+                (workbench, paths, false)
             }
         };
         let mut app = match EditorApp::new(workbench, Rc::clone(&self.shared)) {
@@ -134,25 +158,10 @@ impl Application for AppWindows {
                 return;
             }
         };
+        let window: Arc<dyn Window> = self.groups.open(window);
         let id = window.id();
-        // Later starts' paths wake the loop.
         if self.windows.is_empty() {
-            crate::instance::set_waker(window.app_waker());
-            crate::recent::set_waker(window.app_waker());
-            workbench_model::app_wide::set_waker(window.app_waker());
-            crate::peers::set_waker(window.app_waker());
-            left_behind::set_waker(window.app_waker());
-            self.waker = Some(window.app_waker());
-        }
-        // Diagnostic: `EDITOR_DEBUG_WINDOWS=N` opens N windows at startup (shared memory).
-        if self.windows.is_empty()
-            && let Some(n) =
-                std::env::var("EDITOR_DEBUG_WINDOWS").ok().and_then(|n| n.parse::<usize>().ok())
-        {
-            for _ in 1..n {
-                self.shared.pending.borrow_mut().push_back(Vec::new());
-                window.open_window();
-            }
+            self.first_window(&window);
         }
         let opened = catch_unwind(AssertUnwindSafe(|| {
             app.window_opened(window);
@@ -166,38 +175,33 @@ impl Application for AppWindows {
             Ok(()) => {
                 tracing::info!(windows = self.windows.len() + 1, "window opened");
                 self.windows.push((id, app));
-                self.shared.windows.set(self.windows.len());
+                self.count_windows();
                 self.windows_changed = true;
                 if let Some((reopen, _)) = &mut self.reopen {
                     reopen.appeared(id.0, std::time::Instant::now());
+                    self.reopen_groups.opened(id);
                 }
-                // Started again after an update: the windows of the session before it.
-                if let Some(asked) = self.reopen_at_start.take() {
-                    // Not written before the app ended (another instance's file, a crash):
-                    // the newest one there instead of a blank window.
-                    let past = crate::sessions::past();
-                    let session = match past.get(asked) {
-                        Some(_) => Some(asked),
-                        None => past.past(self.sessions.id).next().map(|s| s.id),
-                    };
-                    tracing::info!(
-                        asked = %kernel::id::uuid_text(asked),
-                        found = session == Some(asked),
-                        "the session before the update reopened"
-                    );
-                    if let Some(session) = session {
-                        self.shared.reopen_ask.set(Some((session, id)));
-                    }
-                }
+                self.reopen_after_update(id);
             }
-            Err(_) => tracing::error!("the new window crashed on start"),
+            Err(_) => {
+                tracing::error!("the new window crashed on start");
+                self.orphaned.push(id);
+            }
         }
     }
 
-    fn event(&mut self, id: WindowId, event: PlatformEvent) -> Control {
-        // A window whose app couldn't start again after the modules were applied: closed.
-        if let Some(at) = self.orphaned.iter().position(|w| *w == id) {
-            self.orphaned.swap_remove(at);
+    fn event(&mut self, window: WindowId, event: PlatformEvent) -> Control {
+        // Its projects moved or closed: the empty window goes.
+        if let Some(at) = self.gone.iter().position(|w| *w == window) {
+            self.gone.swap_remove(at);
+            return Control::Close;
+        }
+        let mut seats = self.groups.route(window, &event);
+        // A window with no seat (none could be made): known by its own identity.
+        if self.groups.at(window).is_none() {
+            seats.push(window);
+        }
+        if self.close_orphaned(&mut seats) {
             return Control::Close;
         }
         // The modules loading again: nothing to give the event to until they're there.
@@ -208,39 +212,33 @@ impl Application for AppWindows {
                 Some(control) => return control,
             }
         }
-        let Some(i) = self.windows.iter().position(|(w, _)| *w == id) else {
-            return Control::Continue;
-        };
         let drawn = matches!(event, PlatformEvent::RedrawRequested);
         let _busy = crate::watchdog::busy(event_name(&event));
-        // The last window asked to close: the session as it is, before its tabs go.
-        if self.windows.len() == 1 && matches!(event, PlatformEvent::CloseRequested) {
-            self.record_session(true);
+        let closing = matches!(event, PlatformEvent::CloseRequested);
+        let mut control = Control::Continue;
+        if closing && self.groups.at(window).is_some_and(|g| g.len() > 1) {
+            control = self.close_group(window);
+        } else {
+            // The last window asked to close: the session as it is, before its tabs go.
+            if self.windows.len() == 1 && closing {
+                self.record_session(true);
+            }
+            for id in &seats {
+                match self.seat_event(*id, event.clone()) {
+                    Control::Continue => {}
+                    asked => control = asked,
+                }
+            }
         }
-        let app = &mut self.windows[i].1;
-        let started = std::time::Instant::now();
-        let control = match catch_unwind(AssertUnwindSafe(|| app.event(event))) {
-            Ok(Control::Close) => self.window_closed(i, (started, false)),
-            // Quitting the app: each window closes its documents (asking about changes); if one
-            // cancels, the app stays open.
-            Ok(Control::Exit) => self.quit_asked(i),
-            Ok(Control::Continue) => Control::Continue,
-            Err(_) => self.window_fell(i, started),
-        };
-        self.share_everywhere();
-        for (_, app) in &mut self.windows {
-            app.sync_shared();
-        }
-        self.hand_app_notifications();
-        self.sync_projects();
-        let changed = std::mem::take(&mut self.windows_changed);
-        self.record_session(changed);
-        self.step_reopen();
+        self.after_event();
         if drawn && !self.reopening.is_empty() {
-            self.reopen_after_frame(id);
+            for id in seats {
+                self.reopen_after_frame(id);
+            }
         }
-        self.open_handed();
-        self.offer_left_behind();
+        if matches!(control, Control::Continue) {
+            control = self.follow_closing(window);
+        }
         control
     }
 
@@ -257,6 +255,126 @@ impl Application for AppWindows {
         if let Some(restart) = self.update.take() {
             tracing::info!(session = %kernel::id::uuid_text(self.sessions.id), "started again");
             crate::updating::restart_as(&restart, self.sessions.id);
+        }
+    }
+}
+
+impl AppWindows {
+    /// The projects among `seats` whose app couldn't start again after the modules were
+    /// applied closed and taken out of `seats` (the others still hear the event). `true`:
+    /// their window is left empty.
+    fn close_orphaned(&mut self, seats: &mut Vec<WindowId>) -> bool {
+        if self.orphaned.is_empty() {
+            return false;
+        }
+        let (gone, kept) = seats.iter().partition(|s| self.orphaned.contains(s));
+        *seats = kept;
+        let gone: Vec<WindowId> = gone;
+        self.orphaned.retain(|w| !gone.contains(w));
+        let mut emptied = false;
+        for id in gone {
+            emptied |= self.leave_group(id);
+        }
+        emptied
+    }
+
+    /// `event` handled by project `id`'s app. `Close`: its window is left empty.
+    fn seat_event(&mut self, id: WindowId, event: PlatformEvent) -> Control {
+        let Some(i) = self.index(id) else { return Control::Continue };
+        let app = &mut self.windows[i].1;
+        let started = std::time::Instant::now();
+        match catch_unwind(AssertUnwindSafe(|| app.event(event))) {
+            // Its whole window closes: it waits for the others there.
+            Ok(Control::Close) if self.done_closing(id) => Control::Continue,
+            Ok(Control::Close) => self.window_closed(i, (started, false)),
+            // Quitting the app: each window closes its documents (asking about changes); if one
+            // cancels, the app stays open.
+            Ok(Control::Exit) => self.quit_asked(i),
+            Ok(Control::Continue) => Control::Continue,
+            Err(_) => self.window_fell(i, started),
+        }
+    }
+
+    /// What follows every event: what the projects asked of the windows, what they share told
+    /// to all, the session, what waits to be opened.
+    fn after_event(&mut self) {
+        self.follow_asks();
+        self.share_everywhere();
+        for (_, app) in &mut self.windows {
+            app.sync_shared();
+        }
+        self.hand_app_notifications();
+        self.sync_projects();
+        let changed = std::mem::take(&mut self.windows_changed);
+        self.record_session(changed);
+        self.step_reopen();
+        self.open_handed();
+        self.offer_left_behind();
+    }
+
+    /// The first window is on its way: what wakes the whole app wakes it from now on.
+    fn first_window(&mut self, window: &Arc<dyn Window>) {
+        // Later starts' paths wake the loop.
+        crate::instance::set_waker(window.app_waker());
+        crate::recent::set_waker(window.app_waker());
+        workbench_model::app_wide::set_waker(window.app_waker());
+        crate::peers::set_waker(window.app_waker());
+        left_behind::set_waker(window.app_waker());
+        self.waker = Some(window.app_waker());
+        // Diagnostic: `EDITOR_DEBUG_WINDOWS=N` opens N windows at startup (shared memory).
+        if let Some(n) =
+            std::env::var("EDITOR_DEBUG_WINDOWS").ok().and_then(|n| n.parse::<usize>().ok())
+        {
+            for _ in 1..n {
+                self.shared.pending.borrow_mut().push_back(Default::default());
+                window.open_window();
+            }
+        }
+    }
+
+    /// Started again after an update: the windows of the session before it, asked by `id`.
+    fn reopen_after_update(&mut self, id: WindowId) {
+        // Started again after an update: the windows of the session before it.
+        if let Some(asked) = self.reopen_at_start.take() {
+            // Not written before the app ended (another instance's file, a crash):
+            // the newest one there instead of a blank window.
+            let past = crate::sessions::past();
+            let session = match past.get(asked) {
+                Some(_) => Some(asked),
+                None => past.past(self.sessions.id).next().map(|s| s.id),
+            };
+            tracing::info!(
+                asked = %kernel::id::uuid_text(asked),
+                found = session == Some(asked),
+                "the session before the update reopened"
+            );
+            if let Some(session) = session {
+                self.shared.reopen_ask.set(Some((session, id)));
+            }
+        }
+    }
+
+    /// A window opened while the modules load again: it waits for the new load with the
+    /// others, a project moved to it meanwhile staying as it was.
+    fn join_reload(&mut self, window: Arc<dyn Window>) {
+        let opening = self.shared.take_pending();
+        if let crate::app::Opening::Seat(id, place) = opening {
+            // Closed meanwhile: a window for nothing.
+            if self.groups.of(id).is_none() {
+                return self.let_go(window);
+            }
+            place.put(&*window);
+            if let Some(emptied) = self.groups.detach(id, window) {
+                self.let_go(emptied);
+            }
+            if let Some(waiting) = &mut self.reloading {
+                waiting.moved(id);
+            }
+            return;
+        }
+        let seat = self.groups.open(window);
+        if let Some(waiting) = &mut self.reloading {
+            waiting.join(seat, opening.into_paths());
         }
     }
 }
@@ -335,9 +453,6 @@ fn stop_leaving(left: &process::descendants::Descendants) {
     );
 }
 
-/// The pause between a reopened window's first frame and the next one.
-const REOPEN_PAUSE: std::time::Duration = std::time::Duration::from_millis(300);
-
 impl AppWindows {
     /// Quitting the app, asked from the window `i`: each window closes its documents (asking
     /// about changes); if one cancels, the app stays open (an update asked for: not now).
@@ -347,8 +462,11 @@ impl AppWindows {
         // Each window's project and files, kept for the modules applied again.
         let held: Vec<_> =
             self.windows.iter_mut().map(|(id, app)| (*id, app.reload_session())).collect();
-        let cancelled = self.windows.iter_mut().any(|(_, app)| !app.prepare_quit());
-        if cancelled {
+        let cancelled =
+            self.windows.iter_mut().find_map(|(id, app)| (!app.prepare_quit()).then_some(*id));
+        if let Some(asking) = cancelled {
+            // Its question is seen: on its window's screen.
+            self.show_seat(asking);
             // Asked for an update: not now (the user kept a window open).
             for (_, app) in &mut self.windows {
                 app.take_update();
@@ -393,128 +511,13 @@ impl AppWindows {
         }
     }
 
-    /// A past session's reopening (plan 78): started when asked, stopped when asked, one
-    /// window at a time (the asking window first, if it's blank), the progress on the
-    /// asking window's status bar, the loop woken when the next step is due.
-    fn step_reopen(&mut self) {
-        use std::time::Instant;
-        self.ask_reopen();
-        if self.shared.reopen_stop.take() {
-            self.reopen_found = None;
-            self.finish_reopen();
-            return;
-        }
-        self.take_reopen_found();
-        let Some((reopen, asked)) = &mut self.reopen else { return };
-        let asked = *asked;
-        let now = Instant::now();
-        if let Some(id) = reopen.waiting_for()
-            && self.windows.iter().any(|(w, app)| w.0 == id && app.first_frame_drawn())
-        {
-            reopen.drawn(id, now);
-        }
-        while let Some(window) = reopen.next(now) {
-            let paths = reopen_paths(&window, &self.shared.open_projects.borrow());
-            let Some(paths) = paths else {
-                reopen.skipped(now);
-                continue;
-            };
-            // The asking window, still blank, takes the first one.
-            match self.windows.iter_mut().find(|(w, _)| *w == asked) {
-                Some((id, app)) if app.is_blank() => {
-                    app.open_initial_paths(&paths);
-                    reopen.appeared(id.0, now);
-                    reopen.drawn(id.0, now);
-                }
-                _ => match self.windows.first_mut() {
-                    Some((_, app)) => app.open_window_with(paths),
-                    None => reopen.skipped(now),
-                },
-            }
-            break;
-        }
-        if reopen.is_done(now) {
-            self.finish_reopen();
-            return;
-        }
-        let progress = reopen.progress();
-        let deadline = reopen.deadline();
-        // Shown when it changes (not on every event: a frame asks for none).
-        if self.reopen_shown != Some(progress)
-            && let Some((_, app)) = self.windows.iter_mut().find(|(w, _)| *w == asked)
-        {
-            app.show_reopen_progress(Some(progress));
-            self.reopen_shown = Some(progress);
-        }
-        // Woken when the next step is due (a wait already ending sooner is kept).
-        if let (Some(due), Some(waker)) = (deadline, &self.waker)
-            && self.reopen_wake.as_ref().is_none_or(|w| w.due() > due || w.due() <= now)
-        {
-            let waker = Arc::clone(waker);
-            self.reopen_wake = kernel::work::Later::run(
-                "session-reopen",
-                due.saturating_duration_since(now),
-                move || waker(),
-            );
-        }
-    }
-
-    /// A reopening asked: another one under way ends here, and what of the session still
-    /// exists is looked at on a worker (a click reads no disk).
-    fn ask_reopen(&mut self) {
-        let Some((session, asked)) = self.shared.reopen_ask.take() else { return };
-        self.finish_reopen();
-        self.shared.reopen_stop.set(false);
-        let past = crate::sessions::past();
-        let Some(session) = past.get(session) else { return };
-        let windows = session.windows.clone();
-        let (send, receive) = std::sync::mpsc::channel();
-        let waker = self.waker.clone();
-        kernel::work::run(crate::sessions::THREAD, move || {
-            let _ = send.send(existing(windows));
-            if let Some(waker) = waker {
-                waker();
-            }
-        });
-        self.reopen_found = Some((receive, asked));
-    }
-
-    /// The session's windows that still exist, come from the worker: the reopening starts,
-    /// as many at once as the setting says.
-    fn take_reopen_found(&mut self) {
-        if let Some((receive, asked)) = &self.reopen_found
-            && let Ok(windows) = receive.try_recv()
-        {
-            let asked = *asked;
-            self.reopen_found = None;
-            let limit = crate::config::settings().get(&crate::settings::SESSIONS_REOPEN);
-            let limit = usize::try_from(limit).unwrap_or(0);
-            let reopen = workspace::sessions::Reopen::new(
-                windows,
-                (limit, REOPEN_PAUSE, std::time::Instant::now()),
-            );
-            self.reopen = Some((reopen, asked));
-            self.reopen_shown = None;
-        }
-    }
-
-    /// The reopening ended or stopped: what's open stays; its progress goes.
-    fn finish_reopen(&mut self) {
-        self.reopen_wake = None;
-        self.reopen_shown = None;
-        let Some((_, asked)) = self.reopen.take() else { return };
-        if let Some((_, app)) = self.windows.iter_mut().find(|(w, _)| *w == asked) {
-            app.show_reopen_progress(None);
-        }
-    }
-
     /// The session's windows recorded (at most once a second, unless `force`: a window
     /// opened or closed), front first.
     fn record_session(&mut self, force: bool) {
         if !self.sessions.due(force) {
             return;
         }
-        let windows = self.windows.iter().map(|(_, app)| app.session_window()).collect();
+        let windows = self.session_windows();
         let kept = crate::config::settings().get(&crate::settings::SESSIONS_KEPT);
         self.sessions.record(windows, usize::try_from(kept).unwrap_or(1));
     }
@@ -528,12 +531,19 @@ impl AppWindows {
             return;
         }
         for handed in crate::instance::take() {
-            let only_files = !handed.is_empty() && handed.iter().all(|h| !h.is_dir);
-            if only_files {
-                self.open_handed_files(&handed);
-            } else if let Some((_, first)) = self.windows.first_mut() {
-                first.open_handed(handed);
-            }
+            self.open_start(handed);
+        }
+    }
+
+    /// What one later start handed over; its window keeps the project it shows.
+    fn open_start(&mut self, handed: Vec<crate::instance::Handed>) {
+        if !handed.is_empty() && handed.iter().all(|h| !h.is_dir) {
+            return self.open_handed_files(&handed);
+        }
+        let Some(first) = self.windows.first().map(|(id, _)| *id) else { return };
+        let shown = self.groups.of(first).map_or(first, |g| g.shown());
+        if let Some((_, app)) = self.windows.iter_mut().find(|(id, _)| *id == shown) {
+            app.open_handed(handed);
         }
     }
 
@@ -569,136 +579,6 @@ impl AppWindows {
             app.bring_to_front();
         }
     }
-
-    /// Each window's project noted (a recent one already open is brought to the front);
-    /// the app icon's menu follows the recent projects.
-    fn sync_projects(&mut self) {
-        let open: Vec<(WindowId, std::path::PathBuf)> =
-            self.windows.iter().filter_map(|(id, app)| Some((*id, app.project_root()?))).collect();
-        if *self.shared.open_projects.borrow() != open {
-            *self.shared.open_projects.borrow_mut() = open;
-        }
-        let names: Vec<(kernel::ProjectId, String)> =
-            self.windows.iter().filter_map(|(_, app)| app.project_identity()).collect();
-        if *self.shared.project_names.borrow() != names {
-            *self.shared.project_names.borrow_mut() = names;
-        }
-        self.sync_project_windows();
-        let generation = crate::recent::generation();
-        if self.dock != Some(generation)
-            && let Some((_, app)) = self.windows.first()
-        {
-            app.show_recent_in_dock();
-            self.dock = Some(generation);
-        }
-    }
-}
-
-impl AppWindows {
-    /// What an earlier run left running, asked about in the window of its project (those
-    /// of no project in the first window): only while something is still to ask about.
-    fn offer_left_behind(&mut self) {
-        if !left_behind::pending() {
-            return;
-        }
-        for (i, (_, app)) in self.windows.iter_mut().enumerate() {
-            app.offer_left_behind(i == 0);
-        }
-    }
-
-    /// The windows' projects as modules see them (their numbers kept while open): told to
-    /// every window when they change, each marking its own.
-    fn sync_project_windows(&mut self) {
-        let shown: Vec<(u64, String, std::path::PathBuf)> = self
-            .windows
-            .iter()
-            .filter_map(|(id, app)| Some((id.0, app.project_identity()?.1, app.project_root()?)))
-            .collect();
-        let previous: Vec<(u64, u8)> = self
-            .shared
-            .project_windows
-            .borrow()
-            .iter()
-            .filter_map(|p| Some((p.window, p.number?)))
-            .collect();
-        // Each project's preferred number (taken when it opens, if free); the ones just
-        // chosen (they swap with whoever had them).
-        let open: Vec<(u64, Option<u8>)> = shown
-            .iter()
-            .map(|(w, ..)| {
-                let app = self.windows.iter().find(|(id, _)| id.0 == *w).map(|(_, a)| a);
-                (*w, app.and_then(EditorApp::preferred_number))
-            })
-            .collect();
-        let asks = std::mem::take(&mut *self.shared.number_asks.borrow_mut());
-        let numbers = workbench_model::windows::numbered(&open, &previous, &asks);
-        // A choice moved numbers: each moved project keeps its new one as its preference.
-        if !asks.is_empty() {
-            for (id, app) in &mut self.windows {
-                let now = numbers.iter().find(|(w, _)| *w == id.0).map(|(_, n)| *n);
-                let before = previous.iter().find(|(w, _)| *w == id.0).map(|(_, n)| *n);
-                if let Some(now) = now.filter(|n| Some(*n) != before) {
-                    app.save_preferred_number(now);
-                }
-            }
-        }
-        let mut all: Vec<workbench_model::ProjectWindow> = shown
-            .into_iter()
-            .map(|(window, name, path)| workbench_model::ProjectWindow {
-                window,
-                name,
-                path,
-                number: numbers.iter().find(|(w, _)| *w == window).map(|(_, n)| *n),
-                current: false,
-            })
-            .collect();
-        all.sort_by_key(|p| (p.number.is_none(), p.number));
-        // The pictures of windows whose project closed go with it.
-        let open: Vec<u64> = all.iter().map(|p| p.window).collect();
-        workbench_model::pictures::keep_only(&open);
-        if *self.shared.project_windows.borrow() == all {
-            return;
-        }
-        *self.shared.project_windows.borrow_mut() = all.clone();
-        for (id, app) in &mut self.windows {
-            let own = all
-                .iter()
-                .cloned()
-                .map(|p| workbench_model::ProjectWindow { current: p.window == id.0, ..p })
-                .collect();
-            app.set_project_windows(own);
-        }
-    }
-}
-
-/// A past session's windows that still have something to open (on a worker: it reads the
-/// disk): a project whose folder exists, the files alone that still exist.
-fn existing(
-    windows: Vec<workspace::sessions::SessionWindow>,
-) -> Vec<workspace::sessions::SessionWindow> {
-    windows
-        .into_iter()
-        .filter_map(|mut window| match &window.project {
-            Some(project) => project.is_dir().then_some(window),
-            None => {
-                window.files.retain(|f| f.is_file());
-                (!window.files.is_empty()).then_some(window)
-            }
-        })
-        .collect()
-}
-
-/// What a past session's window opens with (what still exists, [`existing`]): its project
-/// (its own session brings back its tabs), or its files alone. `None`: nothing to open (the
-/// project is already open, no files).
-fn reopen_paths(
-    window: &workspace::sessions::SessionWindow,
-    open: &[(WindowId, std::path::PathBuf)],
-) -> Option<Vec<std::path::PathBuf>> {
-    match &window.project {
-        Some(project) => (!open.iter().any(|(_, p)| p == project)).then(|| vec![project.clone()]),
-        None => (!window.files.is_empty()).then(|| window.files.clone()),
-    }
 }
 
 /// The event's name (for the watchdog: what was blocking the loop, if it hangs).
@@ -730,7 +610,3 @@ fn event_name(event: &PlatformEvent) -> &'static str {
         PlatformEvent::FilesDropped { .. } => "files-dropped",
     }
 }
-
-#[cfg(test)]
-#[path = "../tests/unit/windows.rs"]
-mod tests;

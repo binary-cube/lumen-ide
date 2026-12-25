@@ -8,10 +8,15 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 /// A window of a session: its project (`None`: files opened alone) and its open files.
+/// Several projects sharing one window are one each, with the same `group`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SessionWindow {
     pub project: Option<PathBuf>,
     pub files: Vec<PathBuf>,
+    /// The window it shared with others of the same number (`None`: alone in its own).
+    pub group: Option<u32>,
+    /// The one its shared window showed.
+    pub shown: bool,
 }
 
 /// A run of the app: when it started, when it last changed, whether it ended as it should

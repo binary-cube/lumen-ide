@@ -11,3 +11,4 @@
 | [0007](0007-tree-sitter-si-lsp.md) | tree-sitter pentru sintaxă; indexator nativ PHP + LSP pentru restul | Acceptat |
 | [0008](0008-un-proces-per-fereastra.md) | Un proces per fereastră (izolare, consum per fereastră) | Înlocuit de 0009 |
 | [0009](0009-un-proces-ferestre-izolate.md) | Un singur proces: resurse comune, ferestre izolate, `catch_unwind` per fereastră | Acceptat |
+| [0010](0010-mai-multe-proiecte-in-aceeasi-fereastra.md) | Mai multe proiecte în aceeași fereastră: locuri, grupuri, o randare pe fereastră | Acceptat |

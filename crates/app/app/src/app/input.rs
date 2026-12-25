@@ -127,9 +127,10 @@ impl EditorApp {
         if self.workbench.everywhere_input() {
             self.redraw();
         }
-        // Esc while a bottom window's tab is dragged puts it back (before a shell gets it).
+        // Esc while a bottom window's tab or a project's square is dragged puts it back
+        // (before a shell gets it).
         if matches!(event.key, Key::Named(NamedKey::Escape))
-            && self.workbench.cancel_tool_tab_drag()
+            && (self.workbench.cancel_tool_tab_drag() || self.workbench.cancel_rail())
         {
             self.redraw();
             return Control::Continue;
@@ -270,6 +271,7 @@ impl EditorApp {
             asked @ (MouseResult::CopyText(_)
             | MouseResult::NumberProject(_)
             | MouseResult::FocusWindow(_)
+            | MouseResult::Group(_)
             | MouseResult::Reveal(_)
             | MouseResult::OpenUrl(_)
             | MouseResult::RestoreSession(_)
@@ -278,6 +280,13 @@ impl EditorApp {
             | MouseResult::MinimizeWindow) => self.window_result(asked),
             // As the system's close button: the work still running, then the unsaved files
             // asked about, then the window goes (after this event).
+            MouseResult::CloseWindow if self.window_state.grouped => {
+                // The window's own button: every project in it, as the system's.
+                if let Some(window) = &self.window {
+                    let ask = crate::windows::seat::SeatAsk::CloseWindow(window.id());
+                    self.shared.ask_windows(ask);
+                }
+            }
             MouseResult::CloseWindow => {
                 let control = self.close_window();
                 self.exit_after(control);
@@ -311,6 +320,11 @@ impl EditorApp {
                 self.shared.number_asks.borrow_mut().push((window.id().0, number));
             }
             MouseResult::FocusWindow(id) => window.focus_window(platform_api::WindowId(id)),
+            MouseResult::Group(ask) => {
+                let Some(ask) = self.picked_for_group(&window, ask) else { return };
+                let ask = crate::windows::seat::SeatAsk::Group(window.id(), ask);
+                self.shared.ask_windows(ask);
+            }
             MouseResult::Reveal(path) => window.reveal_in_file_manager(&path),
             MouseResult::OpenUrl(url) => window.open_url(&url),
             MouseResult::RestoreSession(session) => {
@@ -322,6 +336,20 @@ impl EditorApp {
             // The others are the app's (`mouse_result`).
             _ => {}
         }
+    }
+
+    /// `ask` with the folder the user picks where it wants one (`None`: none picked).
+    fn picked_for_group(
+        &self,
+        window: &Arc<dyn Window>,
+        ask: workbench_model::GroupAsk,
+    ) -> Option<workbench_model::GroupAsk> {
+        if ask != workbench_model::GroupAsk::Pick {
+            return Some(ask);
+        }
+        let start = self.workbench.dialog_dir();
+        let picked = crate::watchdog::waiting_for_user(|| window.pick_folder(start.as_deref()))?;
+        Some(workbench_model::GroupAsk::Open(picked))
     }
 
     /// A window's closing or the app's quitting that `control` asks for, done after this

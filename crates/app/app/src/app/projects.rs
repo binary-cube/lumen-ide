@@ -55,6 +55,7 @@ impl EditorApp {
 
     /// The windows' projects (this one's marked): the modules' list, the top bar's number.
     pub fn set_project_windows(&mut self, windows: Vec<workbench_model::ProjectWindow>) {
+        self.window_state.grouped = workbench_model::windows::group_of_current(&windows).len() > 1;
         self.workbench.set_project_windows(windows);
         self.redraw();
     }
@@ -143,6 +144,7 @@ impl EditorApp {
         workspace::sessions::SessionWindow {
             project: self.workbench.project_root(),
             files: self.workbench.open_file_paths(),
+            ..Default::default()
         }
     }
 

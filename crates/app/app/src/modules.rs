@@ -220,6 +220,15 @@ pub(crate) fn shared<R>(f: impl FnOnce() -> R) -> R {
     f()
 }
 
+impl LanguageSupport {
+    /// Who offers projects sharing a window, if a module does.
+    pub fn project_groups(
+        &self,
+    ) -> Option<Arc<dyn ui_workbench::project_rail::ProjectRailProvider>> {
+        self.loaded.all().into_iter().next()
+    }
+}
+
 /// Activates the selected modules and distributes the contributions.
 pub fn load(selection: &ModuleSelection) -> (LanguageSupport, Vec<ModuleReport>) {
     // The tests' folders before any module looks at its own.

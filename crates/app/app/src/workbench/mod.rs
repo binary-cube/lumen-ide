@@ -23,6 +23,7 @@ use std::collections::HashMap;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+pub use tools::rail::RAIL_MENU;
 pub use tools::side_panel::PANEL_MENU;
 pub use tools::windows::TOOL_VIEW_MENU;
 pub use viewers::{PagePopup, Sight, TAB_VIEW_MENU, VIEW_MENU};

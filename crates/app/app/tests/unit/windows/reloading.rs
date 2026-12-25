@@ -43,11 +43,18 @@ fn a_window_reopens_its_project_else_its_files() {
     use workspace::sessions::SessionWindow;
     let project = std::path::PathBuf::from("/work/app");
     let file = std::path::PathBuf::from("/notes/todo.md");
-    let with = SessionWindow { project: Some(project.clone()), files: vec![file.clone()] };
+    let with = SessionWindow {
+        project: Some(project.clone()),
+        files: vec![file.clone()],
+        ..Default::default()
+    };
     assert_eq!(reopened(&with), vec![project]);
-    let loose = SessionWindow { project: None, files: vec![file.clone()] };
+    let loose = SessionWindow { project: None, files: vec![file.clone()], ..Default::default() };
     assert_eq!(reopened(&loose), vec![file]);
-    assert!(reopened(&SessionWindow { project: None, files: Vec::new() }).is_empty());
+    assert!(
+        reopened(&SessionWindow { project: None, files: Vec::new(), ..Default::default() })
+            .is_empty()
+    );
 }
 
 /// A window whose app couldn't start again is closed at its next event (never left on the

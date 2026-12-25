@@ -3,13 +3,18 @@
 //! window got it, kept until it closes) and which is this window's. A module brings one to
 //! the front through its host (`workbench_model::SystemHost::focus_project`), and may say what the
 //! top bar shows after the git branch for this window's ([`TopBarBadge`]).
+//!
+//! Several projects may share one window (a group), one on screen at a time, each as apart
+//! from the others as in windows of their own: what a module asks of them is a
+//! [`GroupAsk`].
 
 use std::path::PathBuf;
 
 /// A project open in one of the app's windows.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ProjectWindow {
-    /// Its window (unique while the app runs).
+    /// The project's identity among the open ones (unique while the app runs): the same
+    /// when it moves to another window.
     pub window: u64,
     pub name: String,
     pub path: PathBuf,
@@ -17,6 +22,44 @@ pub struct ProjectWindow {
     pub number: Option<u8>,
     /// It's this window's.
     pub current: bool,
+    /// The window it sits in: the projects of one group share it.
+    pub group: u64,
+    /// Its place in its group (0: the first).
+    pub place: usize,
+    /// It's the one its window shows.
+    pub shown: bool,
+    /// Something happened in it while its window showed another (a notification, a
+    /// question): not seen yet.
+    pub attention: bool,
+}
+
+/// The projects sharing the current one's window (itself with them), by their places;
+/// empty without a current one.
+pub fn group_of_current(projects: &[ProjectWindow]) -> Vec<&ProjectWindow> {
+    let Some(own) = projects.iter().find(|p| p.current) else { return Vec::new() };
+    let mut group: Vec<_> = projects.iter().filter(|p| p.group == own.group).collect();
+    group.sort_by_key(|p| p.place);
+    group
+}
+
+/// What a module asks of the windows' projects (`SystemHost::ask_group`); each project by
+/// its [`ProjectWindow::window`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum GroupAsk {
+    /// A folder chosen by the user (the system's dialog), then opened as [`Self::Open`].
+    Pick,
+    /// The project at this folder opened in the asking window's group, beside its own (one
+    /// already open is brought from its window).
+    Open(PathBuf),
+    /// Project `window` moved, as it is, to the window of project `beside`.
+    Host { window: u64, beside: u64 },
+    /// Project `window` moved, as it is, to a window of its own; `at`: where it was let go
+    /// (physical pixels, in the asking window).
+    Detach { window: u64, at: Option<(i32, i32)> },
+    /// Project `window` put at `place` in its group.
+    Place { window: u64, place: usize },
+    /// Project `window` closed, as closing its window (its unsaved files asked about).
+    Close { window: u64 },
 }
 
 /// The most projects numbered at once.

@@ -407,6 +407,9 @@ impl Workbench {
     /// changed`) and its toggle's shortcut. `None`: no button there.
     fn strip_tip(&self, p: Point) -> Option<Option<ui_workbench::Tip>> {
         use ui_workbench::Tip;
+        if let Some(tip) = self.tools.rail.tip_at(p) {
+            return Some(Some(tip));
+        }
         let (rect, id) =
             self.tools.strip.hit_rect(p).or_else(|| self.tools.right_strip.hit_rect(p))?;
         let Some(tool) = self.tool(id) else { return Some(Some(tooltip_of(rect, id, None))) };

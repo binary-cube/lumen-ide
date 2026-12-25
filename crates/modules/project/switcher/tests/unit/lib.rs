@@ -73,6 +73,7 @@ fn project(window: u64, number: u8, current: bool) -> ProjectWindow {
         path: PathBuf::from(format!("/p{number}")),
         number: Some(number),
         current,
+        ..Default::default()
     }
 }
 

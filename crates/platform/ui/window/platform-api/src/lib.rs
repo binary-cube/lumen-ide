@@ -53,6 +53,16 @@ pub trait Window: fmt::Debug {
     fn open_window(&self);
     fn inner_size(&self) -> PhysicalSize;
     fn scale_factor(&self) -> f64;
+    /// Where the window's content is on the screen (physical pixels); `None`: the system
+    /// doesn't say (Wayland).
+    fn screen_position(&self) -> Option<Point> {
+        None
+    }
+    /// Moves the window so its content starts at `at` on the screen (physical pixels);
+    /// nothing where the system places windows itself.
+    fn set_screen_position(&self, at: Point) {
+        let _ = at;
+    }
     fn request_redraw(&self);
     /// The time between two refreshes of the display the window is on (`None`: not known).
     fn refresh_interval(&self) -> Option<std::time::Duration> {

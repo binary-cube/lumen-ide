@@ -1,0 +1,17 @@
+# The module's texts (see i18n::module_texts!): its sections here, the app's in the core.
+
+[project_groups]
+add = "Open a project in this window"
+show = "Show"
+own_window = "Move to Its Own Window"
+join = "Move to the Window of"
+close = "Close Project"
+bring_title = "Bring a project to this window"
+bring_action = "bring"
+
+[command]
+project_groups_open = "Open Project in This Window…"
+project_groups_bring = "Bring a Project to This Window…"
+project_groups_own_window = "Move Project to Its Own Window"
+project_groups_next = "Next Project in This Window"
+project_groups_previous = "Previous Project in This Window"
