@@ -49,6 +49,7 @@ impl Drawer {
             layer_glyphs: Vec::new(),
             kept: None,
             shown: None,
+            anew: false,
             tracker: DamageTracker::new(),
             kept_stale: false,
             direct_frames: 0,
@@ -254,7 +255,9 @@ impl Drawer {
     ) {
         let mut damage = std::mem::take(&mut self.damage);
         // Against what's on screen: the kept frame, or (nothing kept) the last one shown.
-        let comparable = if self.kept_stale {
+        let comparable = if std::mem::take(&mut self.anew) {
+            false
+        } else if self.kept_stale {
             // Drawn straight on screen last: against that frame.
             keep && self.shown == Some(size)
         } else if keep {

@@ -28,7 +28,10 @@ windows = { version = "0.62", default-features = false, features = ["Win32_Found
 [target.'cfg(target_os = "macos")'.dependencies]
 # Whether the frame is drawn on the main thread (the window's transaction is its).
 objc2 = "0.6"
-objc2-quartz-core = { version = "0.3", default-features = false, features = ["std", "CALayer", "CAMetalLayer", "CATransaction"] }
+objc2-quartz-core = { version = "0.3", default-features = false, features = ["std", "CALayer", "CAMetalLayer", "CATransaction", "objc2-core-graphics"] }
+# The colors of the display a window is on, told to its layer (`macos.rs`).
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSColorSpace", "NSResponder", "NSWindow", "objc2-core-graphics"] }
+objc2-core-graphics = { version = "0.3", default-features = false, features = ["std", "CGColorSpace"] }
 objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "CFCGTypes"] }
 # A web page's frame (an `IOSurface`) opened as a Metal texture (`import.rs`), its size,
 # format and id read.

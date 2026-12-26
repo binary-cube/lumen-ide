@@ -929,3 +929,27 @@ fn only_frames_wanted_in_sync_but_handed_over_at_once_are_paced_by_the_app() {
     assert!(!paced_by_app(false, PresentMode::Mailbox));
     assert!(!paced_by_app(false, PresentMode::Immediate));
 }
+
+/// On a display with other colors the same scene is drawn whole once, then nothing again.
+#[test]
+fn a_frame_asked_anew_is_drawn_whole_though_nothing_changed() {
+    let Some(ctx) = headless() else {
+        eprintln!("no GPU adapter: skipped");
+        return;
+    };
+    let size = PhysicalSize::new(32, 32);
+    let mut drawer = Drawer::new(&ctx, wgpu::TextureFormat::Bgra8Unorm, false);
+    let scene = Scene::new(Rgba::rgb(0x202428));
+    // A frame's damage, the frame then taken as drawn.
+    let damage = |drawer: &mut Drawer| {
+        drawer.compute_damage((&ctx, &scene), (size, &mut TestGlyphs, false));
+        drawer.tracker.commit(&scene, size);
+        drawer.shown = Some(size);
+        (drawer.damage.is_empty(), drawer.damage.is_full())
+    };
+    damage(&mut drawer);
+    assert_eq!(damage(&mut drawer), (true, false), "nothing changed");
+    drawer.anew = true;
+    assert_eq!(damage(&mut drawer), (false, true), "drawn whole");
+    assert_eq!(damage(&mut drawer), (true, false), "once");
+}

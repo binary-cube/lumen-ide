@@ -10,6 +10,8 @@ mod color_sampler_windows;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 mod context_menu;
 #[cfg(target_os = "macos")]
+mod display_macos;
+#[cfg(target_os = "macos")]
 mod dock;
 mod events;
 mod file_drag;
@@ -214,6 +216,9 @@ struct WinState {
     /// Held for its life alone: let go with the window, its observers removed.
     #[cfg(target_os = "macos")]
     _buttons: Option<titlebar::Watch>,
+    /// Its display watched: drawn again when its colors change. Held for its life alone too.
+    #[cfg(target_os = "macos")]
+    _display: Option<display_macos::DisplayWatch>,
 }
 
 struct Handler {
@@ -375,6 +380,8 @@ impl Handler {
             _buttons: self.options.unified_titlebar.and_then(|height| {
                 titlebar::watch_buttons(&window, f64::from(height), TRAFFIC_LIGHTS_LEFT)
             }),
+            #[cfg(target_os = "macos")]
+            _display: display_macos::watch(&window),
         });
         let native_menu = self.native_menu.is_some();
         #[cfg(target_os = "windows")]

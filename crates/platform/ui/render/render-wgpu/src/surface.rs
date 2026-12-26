@@ -167,6 +167,9 @@ impl WgpuRenderer {
         let mut attempts = 0;
         loop {
             attempts += 1;
+            // After every configuration, which forgets them.
+            #[cfg(target_os = "macos")]
+            macos::follow_display_colors(&self.surface);
             match self.surface.get_current_texture() {
                 wgpu::CurrentSurfaceTexture::Success(frame) => {
                     return Ok(Acquired::Frame { frame, suboptimal: false });

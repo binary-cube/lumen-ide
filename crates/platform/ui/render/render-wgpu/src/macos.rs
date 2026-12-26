@@ -5,7 +5,8 @@
 //! size (`contentsGravity = resize`), and the new frame appears out of sync with
 //! the window animation; the two images overlap for a few frames.
 
-use objc2_quartz_core::kCAGravityBottomLeft;
+use objc2_core_graphics::CGColorSpace;
+use objc2_quartz_core::{CALayer, CAMetalLayer, kCAGravityBottomLeft};
 
 /// Configures the surface's `CAMetalLayer`:
 /// - `presentsWithTransaction` off (see [`set_transactional`]: on only while resizing);
@@ -36,6 +37,52 @@ pub(crate) fn set_transactional(surface: &wgpu::Surface<'_>, on: bool) {
     // SAFETY: as in `configure_layer`: one property set on the layer, guard released at once.
     let Some(hal) = (unsafe { surface.as_hal::<wgpu::hal::api::Metal>() }) else { return };
     hal.render_layer().lock().setPresentsWithTransaction(on);
+}
+
+/// The layer says its images hold the colors of the display its window is on: shown as they
+/// are, unconverted, as with no color space at all — but said the same for every image.
+/// With none (what wgpu sets at each configuration), the system marks each image of the
+/// pool by itself, and the two may end up read differently (one as the display's, one as
+/// sRGB): the whole window then changes its shade at every frame, until the pool is made
+/// again. Asked at each frame and before each image: a window moved to another display, or one
+/// configured again, is followed. `true` when they changed (the image on screen says others).
+/// Only on the main thread, where a window can be asked.
+#[allow(unsafe_code)]
+pub(crate) fn follow_display_colors(surface: &wgpu::Surface<'_>) -> bool {
+    if objc2::MainThreadMarker::new().is_none() {
+        return false;
+    }
+    // SAFETY: as in `configure_layer`: one property set on the layer, guard released at once.
+    let Some(hal) = (unsafe { surface.as_hal::<wgpu::hal::api::Metal>() }) else { return false };
+    let layer = hal.render_layer().lock();
+    display_colors(&layer).is_some_and(|colors| tell_colors(&layer, &colors))
+}
+
+/// The colors of the display showing `layer`'s window; `None` without a window. Called on
+/// the main thread.
+#[allow(unsafe_code)]
+fn display_colors(layer: &CALayer) -> Option<objc2::rc::Retained<CGColorSpace>> {
+    let mut above = layer.superlayer();
+    while let Some(layer) = above {
+        if let Some(view) = layer.delegate() {
+            // SAFETY: the delegate of a layer AppKit made for a view is that view (the engine
+            // finds the window the same way), and `window` gives its window or nothing.
+            let window: Option<objc2::rc::Retained<objc2_app_kit::NSWindow>> =
+                unsafe { objc2::msg_send![&*view, window] };
+            return window?.colorSpace()?.CGColorSpace();
+        }
+        above = layer.superlayer();
+    }
+    None
+}
+
+/// `layer`'s images said to hold `colors`; `false`, nothing set, when it says so already.
+fn tell_colors(layer: &CAMetalLayer, colors: &CGColorSpace) -> bool {
+    let changed = layer.colorspace().as_deref() != Some(colors);
+    if changed {
+        layer.setColorspace(Some(colors));
+    }
+    changed
 }
 
 /// The frame shown with the window's transaction is put on screen now: the transaction is
@@ -96,3 +143,7 @@ pub(crate) fn release_spare_drawables(surface: &wgpu::Surface<'_>, (width, heigh
         ));
     }
 }
+
+#[cfg(test)]
+#[path = "../tests/unit/macos.rs"]
+mod tests;

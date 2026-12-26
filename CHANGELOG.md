@@ -3,6 +3,14 @@
 What changed in each release of Lumen. The full notes of every release, with its downloads,
 are on the [releases page](https://github.com/binary-cube/lumen-ide/releases).
 
+## Unreleased
+
+### Fixed
+
+- **On macOS a window no longer flickers between two shades of white** while something in it
+  moves (a terminal's program working, a caret), mostly on an external display: the system
+  could read the colors of the window's two images differently, one after the other.
+
 ## 1.0.0-beta.53 — 2026-12-25
 
 ### Added

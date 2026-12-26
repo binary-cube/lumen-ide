@@ -242,9 +242,8 @@ impl WgpuRenderer {
         scene: &Scene,
         rasterizer: &mut dyn GlyphRasterizer,
     ) -> Result<FrameStats, RenderError> {
-        // The resize is over: frames no longer wait for the window's transaction.
         #[cfg(target_os = "macos")]
-        self.end_transaction();
+        self.follow_system();
         if self.config.width == 0 || self.config.height == 0 {
             self.done_with_window();
             return Ok(FrameStats { skipped: true, ..FrameStats::default() });
@@ -366,6 +365,16 @@ impl WgpuRenderer {
             }
         }
         Ok((keep, blurs))
+    }
+
+    /// macOS, before a frame: on another display, what's on screen is drawn again in its
+    /// colors; a resize over, frames no longer wait for the window's transaction.
+    #[cfg(target_os = "macos")]
+    fn follow_system(&mut self) {
+        if macos::follow_display_colors(&self.surface) {
+            self.drawer.anew = true;
+        }
+        self.end_transaction();
     }
 
     /// macOS: the resize is over, frames no longer wait for the window's transaction (back

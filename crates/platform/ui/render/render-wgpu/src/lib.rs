@@ -302,6 +302,9 @@ struct Drawer {
     kept: Option<KeptFrame>,
     /// The size of the frame on screen, if the last one reached it.
     shown: Option<PhysicalSize>,
+    /// The next frame is drawn whole even if nothing in it changed: the one on screen says
+    /// another display's colors.
+    anew: bool,
     /// The frame in `kept` (or, while it's stale, the last one drawn straight on screen), to
     /// tell what the next one changes.
     tracker: DamageTracker,
