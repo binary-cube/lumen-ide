@@ -3,7 +3,7 @@
 What changed in each release of Lumen. The full notes of every release, with its downloads,
 are on the [releases page](https://github.com/binary-cube/lumen-ide/releases).
 
-## Unreleased
+## 1.0.0-beta.54 — 2026-12-26
 
 ### Fixed
 
