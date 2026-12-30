@@ -287,3 +287,63 @@ fn a_narrow_list_drops_its_bars_before_covering_the_names() {
     // The name's room (its swatch, icon and at least 120 of text) stays clear.
     assert!(decorations_left(&view) >= 120.0, "{}", decorations_left(&view));
 }
+
+/// A view showing a measure of ten folders, each holding `under` folders of 25 files; the
+/// sizes shown are the same whatever `under` is.
+fn holding(under: usize) -> SizesView {
+    let folder = |name: String, children: Vec<Node>| Node {
+        name,
+        dir: true,
+        size: 1000,
+        files: 25,
+        children,
+        ..Node::default()
+    };
+    let files = || {
+        let file = |i| Node { name: format!("a-file-{i:03}.bin"), size: 40, ..Node::default() };
+        (0..25).map(file).collect::<Vec<_>>()
+    };
+    let inner = || (0..under).map(|i| folder(format!("inner-{i:04}"), files())).collect();
+    let root =
+        folder("root".into(), (0..10).map(|i| folder(format!("dir-{i}"), inner())).collect());
+    let report =
+        Report { path: "/p".into(), at: 1, took_ms: 1, partial: false, unreadable: 0, root };
+    let mut view = SizesView::default();
+    view.tell(SizesMessage::Measured(Some(report)));
+    view
+}
+
+/// The view drawn `count` times at 1200×700, each frame drawn by `each` (which measures it).
+fn frames(view: &mut SizesView, count: usize, mut each: impl FnMut(&mut dyn FnMut())) {
+    let mut text = text_layout::TextSystem::new();
+    let palette = ui_components::Palette::dark();
+    let icons = icons::Icons::builtin();
+    for _ in 0..count {
+        let mut scene = render_api::Scene::default();
+        each(&mut || {
+            view.paint(ViewerPaint {
+                bounds: Rect::new((0.0, 0.0), (1200.0, 700.0)),
+                scale: 1.0,
+                text: &mut text,
+                scene: &mut scene,
+                palette: &palette,
+                icons: &icons,
+                focused: true,
+                waker: None,
+            });
+        });
+    }
+}
+
+/// A frame costs what it shows, not what's measured under it: the tree is never copied to
+/// be drawn (it can hold hundreds of thousands of entries).
+#[test]
+fn a_frame_costs_the_same_however_much_is_under_the_folder() {
+    let of_a_frame = |under: usize| {
+        let mut last = 0;
+        frames(&mut holding(under), 5, |paint| last = crate::allocations::during(paint));
+        last
+    };
+    let (small, big) = (of_a_frame(1), of_a_frame(40));
+    assert!(big <= small + 20, "a frame's allocations: {small} over few entries, {big} over many");
+}

@@ -52,9 +52,9 @@ impl SizesView {
         let page = Page { x0: (b.min_x() + (b.size.width - width) / 2.0).round(), width };
         let Some(y) = self.paint_head(ctx.lend(), page) else { return };
         let y = self.paint_trail(ctx.lend(), (page, y));
-        let Some(node) = self.node().cloned() else { return };
-        let ring = self.paint_ring(ctx.lend(), (page, y, &node));
-        self.paint_entries(ctx, (page, ring, &node));
+        let Some(shown) = self.node().map(Shown::of) else { return };
+        let ring = self.paint_ring(ctx.lend(), (page, y, shown));
+        self.paint_entries(ctx, (page, ring, shown));
     }
 
     /// The title with Refresh on its right, and what was measured (or how far the measure
@@ -210,7 +210,7 @@ impl SizesView {
     }
 
     /// The ring (the shared chart), its center saying the folder's size. Its room.
-    fn paint_ring(&mut self, ctx: ViewerPaint<'_>, (page, y, node): (Page, f32, &Node)) -> Rect {
+    fn paint_ring(&mut self, ctx: ViewerPaint<'_>, (page, y, folder): (Page, f32, Shown)) -> Rect {
         let ds = Ctx::new(ctx.palette, ctx.scale);
         let p = ctx.palette;
         let px = |v: f32| ds.px(v);
@@ -227,12 +227,14 @@ impl SizesView {
         let shown = (m.report.stamp(), m.trail.stamp());
         if self.charted != Some(shown) {
             self.charted = Some(shown);
-            let data = self.slices().filter(|_| !node.children.is_empty());
+            let data = self.slices().filter(|_| !folder.empty);
             self.chart.set_data(data.map(Arc::new), shown.0.get().wrapping_add(shown.1.get()) + 1);
             // Its tooltips say sizes as the list does.
             let bytes = |_: usize, v: f64| i18n::bytes(v.max(0.0) as u64);
             self.chart.set_format(Some(ValueFormat(Arc::new(bytes))));
-            self.chart.set_title(&node.name);
+            if let Some(node) = self.sizes.model().node() {
+                self.chart.set_title(&node.name);
+            }
             let ring = charts_model::spec::Options { hole: HOLE, ..Default::default() };
             self.chart.set_options(ring);
         }
@@ -243,7 +245,7 @@ impl SizesView {
             ring,
         );
         let big = ds.ui_font(type_scale::HEADING_XL).with_weight(Font::SEMIBOLD);
-        let size_line = ctx.text.shape_line(&i18n::bytes(node.size), &big);
+        let size_line = ctx.text.shape_line(&i18n::bytes(folder.size), &big);
         let mid = ring.min_y() + ring.size.height / 2.0;
         draw_text(
             layer,
@@ -256,7 +258,7 @@ impl SizesView {
                 p.text,
             ),
         );
-        let files = ctx.text.shape_line(&tr!("sizes.files", count = node.files), &small);
+        let files = ctx.text.shape_line(&tr!("sizes.files", count = folder.files), &small);
         draw_text(
             layer,
             (
@@ -270,7 +272,7 @@ impl SizesView {
     }
 
     /// The list: every entry, biggest first (the shared list), right of the ring.
-    fn paint_entries(&mut self, ctx: ViewerPaint<'_>, (page, ring, node): (Page, Rect, &Node)) {
+    fn paint_entries(&mut self, ctx: ViewerPaint<'_>, (page, ring, folder): (Page, Rect, Shown)) {
         let ds = Ctx::new(ctx.palette, ctx.scale);
         let p = ctx.palette;
         let px = |v: f32| ds.px(v);
@@ -282,7 +284,7 @@ impl SizesView {
         let lx = ring.max_x() + px(RING_GAP);
         let lw = (x0 + width - lx).max(0.0);
         self.list_at = Rect::new((lx, y), (lw, (b.max_y() - y - px(space::LG)).max(0.0)));
-        if node.children.is_empty() {
+        if folder.empty {
             ds::empty_state(
                 &mut Pen { layer, text: ctx.text, icons: ctx.icons, ds: &ds },
                 self.list_at,
@@ -313,4 +315,20 @@ impl SizesView {
 struct Page {
     x0: f32,
     width: f32,
+}
+
+/// What a frame says of the folder shown: never a copy of its tree, which can hold hundreds
+/// of thousands of entries.
+#[derive(Debug, Clone, Copy)]
+struct Shown {
+    size: u64,
+    files: u64,
+    /// Nothing in it.
+    empty: bool,
+}
+
+impl Shown {
+    fn of(node: &Node) -> Self {
+        Self { size: node.size, files: node.files, empty: node.children.is_empty() }
+    }
 }

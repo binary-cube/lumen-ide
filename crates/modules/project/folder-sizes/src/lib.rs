@@ -140,3 +140,7 @@ i18n::module_texts!();
 #[cfg(test)]
 #[path = "../tests/unit/lib.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "../tests/unit/allocations.rs"]
+mod allocations;
