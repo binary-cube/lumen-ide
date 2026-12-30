@@ -3,6 +3,14 @@
 What changed in each release of Lumen. The full notes of every release, with its downloads,
 are on the [releases page](https://github.com/binary-cube/lumen-ide/releases).
 
+## 1.0.0-beta.55 — 2026-12-30
+
+### Fixed
+
+- **A folder's sizes stay quick however much was measured**: each frame copied everything
+  measured under the folder only to draw its first level. With 260,000 entries, drawing the
+  view took 10–17 ms a frame; now under 0.01 ms, whatever the folder holds.
+
 ## 1.0.0-beta.54 — 2026-12-26
 
 ### Fixed
