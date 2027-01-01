@@ -9,6 +9,7 @@ v	5.6,7.0,7.1,7.2,7.3,7.4,8.0,8.1,8.2,8.3,8.4,8.5,8.6
 5.6		c	class	AMQPChannelException	AMQPException	Stringable,Throwable	amqp
 5.6		c	class	AMQPConnection			amqp
 5.6		c	class	AMQPConnectionException	AMQPException	Stringable,Throwable	amqp
+5.6		c	class	AMQPConnectionIO			amqp
 5.6		c	class	AMQPDecimal		AMQPValue	amqp
 5.6		c	class	AMQPEnvelope	AMQPBasicProperties		amqp
 5.6		c	class	AMQPEnvelopeException	AMQPException	Stringable,Throwable	amqp
@@ -447,6 +448,7 @@ v	5.6,7.0,7.1,7.2,7.3,7.4,8.0,8.1,8.2,8.3,8.4,8.5,8.6
 5.6		c	class	RecursiveTreeIterator	RecursiveIteratorIterator	Iterator,Traversable,OuterIterator	spl
 5.6		c	class	Redis			redis
 5.6		c	class	RedisArray			redis
+5.6		c	class	RedisBlessScanIterator		Iterator,Traversable	redis
 5.6		c	class	RedisCluster			redis
 5.6		c	class	RedisClusterException	RuntimeException	Stringable,Throwable	redis
 5.6		c	class	RedisException	RuntimeException	Stringable,Throwable	redis
@@ -2924,9 +2926,13 @@ v	5.6,7.0,7.1,7.2,7.3,7.4,8.0,8.1,8.2,8.3,8.4,8.5,8.6
 5.6		cc	MongoDB\Driver\ClientEncryption	AEAD_AES_256_CBC_HMAC_SHA_512_RANDOM
 5.6		cc	MongoDB\Driver\ClientEncryption	ALGORITHM_INDEXED
 5.6		cc	MongoDB\Driver\ClientEncryption	ALGORITHM_RANGE
+5.6		cc	MongoDB\Driver\ClientEncryption	ALGORITHM_STRING
 5.6		cc	MongoDB\Driver\ClientEncryption	ALGORITHM_UNINDEXED
 5.6		cc	MongoDB\Driver\ClientEncryption	QUERY_TYPE_EQUALITY
+5.6		cc	MongoDB\Driver\ClientEncryption	QUERY_TYPE_PREFIX
 5.6		cc	MongoDB\Driver\ClientEncryption	QUERY_TYPE_RANGE
+5.6		cc	MongoDB\Driver\ClientEncryption	QUERY_TYPE_SUBSTRING
+5.6		cc	MongoDB\Driver\ClientEncryption	QUERY_TYPE_SUFFIX
 5.6		cc	MongoDB\Driver\Monitoring\LogSubscriber	LEVEL_CRITICAL
 5.6		cc	MongoDB\Driver\Monitoring\LogSubscriber	LEVEL_DEBUG
 5.6		cc	MongoDB\Driver\Monitoring\LogSubscriber	LEVEL_ERROR
@@ -6554,7 +6560,7 @@ v	5.6,7.0,7.1,7.2,7.3,7.4,8.0,8.1,8.2,8.3,8.4,8.5,8.6
 5.6		f	snmp3_walk	string $hostname, string $security_name, string $security_level, string $auth_protocol, string $auth_passphrase, string $privacy_protocol, string $privacy_passphrase, array|string $object_id, int $timeout = -1, int $retries = -1	array|false	snmp
 5.6		f	snmp_get_quick_print		bool	snmp
 5.6		f	snmp_get_valueretrieval		int	snmp
-8.6		f	snmp_init_mib	?string $mibdirs	void	snmp
+8.6		f	snmp_init_mib	?string $mibdirs = NULL	void	snmp
 5.6		f	snmp_read_mib	string $filename	bool	snmp
 5.6		f	snmp_set_enum_print	bool $enable	true	snmp
 8.6		f	snmp_set_mib_option	Snmp\Mib $option, bool $enable	void	snmp
@@ -7308,6 +7314,7 @@ v	5.6,7.0,7.1,7.2,7.3,7.4,8.0,8.1,8.2,8.3,8.4,8.5,8.6
 5.6		k	AMQP_JUST_CONSUME	amqp
 5.6		k	AMQP_MANDATORY	amqp
 5.6		k	AMQP_MULTIPLE	amqp
+5.6		k	AMQP_NB_CONSUME	amqp
 5.6		k	AMQP_NOLOCAL	amqp
 5.6		k	AMQP_NOPARAM	amqp
 5.6		k	AMQP_NOWAIT	amqp
@@ -9810,12 +9817,14 @@ v	5.6,7.0,7.1,7.2,7.3,7.4,8.0,8.1,8.2,8.3,8.4,8.5,8.6
 5.6		k	RD_KAFKA_RESP_ERR_DELEGATION_TOKEN_REQUEST_NOT_ALLOWED	rdkafka
 5.6		k	RD_KAFKA_RESP_ERR_DUPLICATE_RESOURCE	rdkafka
 5.6		k	RD_KAFKA_RESP_ERR_DUPLICATE_SEQUENCE_NUMBER	rdkafka
+5.6		k	RD_KAFKA_RESP_ERR_DUPLICATE_VOTER	rdkafka
 5.6		k	RD_KAFKA_RESP_ERR_ELECTION_NOT_NEEDED	rdkafka
 5.6		k	RD_KAFKA_RESP_ERR_ELIGIBLE_LEADERS_NOT_AVAILABLE	rdkafka
 5.6		k	RD_KAFKA_RESP_ERR_FEATURE_UPDATE_FAILED	rdkafka
 5.6		k	RD_KAFKA_RESP_ERR_FENCED_INSTANCE_ID	rdkafka
 5.6		k	RD_KAFKA_RESP_ERR_FENCED_LEADER_EPOCH	rdkafka
 5.6		k	RD_KAFKA_RESP_ERR_FENCED_MEMBER_EPOCH	rdkafka
+5.6		k	RD_KAFKA_RESP_ERR_FENCED_STATE_EPOCH	rdkafka
 5.6		k	RD_KAFKA_RESP_ERR_FETCH_SESSION_ID_NOT_FOUND	rdkafka
 5.6		k	RD_KAFKA_RESP_ERR_GROUP_AUTHORIZATION_FAILED	rdkafka
 5.6		k	RD_KAFKA_RESP_ERR_GROUP_ID_NOT_FOUND	rdkafka
@@ -9824,6 +9833,7 @@ v	5.6,7.0,7.1,7.2,7.3,7.4,8.0,8.1,8.2,8.3,8.4,8.5,8.6
 5.6		k	RD_KAFKA_RESP_ERR_ILLEGAL_GENERATION	rdkafka
 5.6		k	RD_KAFKA_RESP_ERR_ILLEGAL_SASL_STATE	rdkafka
 5.6		k	RD_KAFKA_RESP_ERR_INCONSISTENT_GROUP_PROTOCOL	rdkafka
+5.6		k	RD_KAFKA_RESP_ERR_INCONSISTENT_TOPIC_ID	rdkafka
 5.6		k	RD_KAFKA_RESP_ERR_INCONSISTENT_VOTER_SET	rdkafka
 5.6		k	RD_KAFKA_RESP_ERR_INVALID_COMMIT_OFFSET_SIZE	rdkafka
 5.6		k	RD_KAFKA_RESP_ERR_INVALID_CONFIG	rdkafka
@@ -9836,20 +9846,26 @@ v	5.6,7.0,7.1,7.2,7.3,7.4,8.0,8.1,8.2,8.3,8.4,8.5,8.6
 5.6		k	RD_KAFKA_RESP_ERR_INVALID_PRODUCER_EPOCH	rdkafka
 5.6		k	RD_KAFKA_RESP_ERR_INVALID_PRODUCER_ID_MAPPING	rdkafka
 5.6		k	RD_KAFKA_RESP_ERR_INVALID_RECORD	rdkafka
+5.6		k	RD_KAFKA_RESP_ERR_INVALID_RECORD_STATE	rdkafka
+5.6		k	RD_KAFKA_RESP_ERR_INVALID_REGISTRATION	rdkafka
+5.6		k	RD_KAFKA_RESP_ERR_INVALID_REGULAR_EXPRESSION	rdkafka
 5.6		k	RD_KAFKA_RESP_ERR_INVALID_REPLICA_ASSIGNMENT	rdkafka
 5.6		k	RD_KAFKA_RESP_ERR_INVALID_REPLICATION_FACTOR	rdkafka
 5.6		k	RD_KAFKA_RESP_ERR_INVALID_REQUEST	rdkafka
 5.6		k	RD_KAFKA_RESP_ERR_INVALID_REQUIRED_ACKS	rdkafka
 5.6		k	RD_KAFKA_RESP_ERR_INVALID_SESSION_TIMEOUT	rdkafka
+5.6		k	RD_KAFKA_RESP_ERR_INVALID_SHARE_SESSION_EPOCH	rdkafka
 5.6		k	RD_KAFKA_RESP_ERR_INVALID_TIMESTAMP	rdkafka
 5.6		k	RD_KAFKA_RESP_ERR_INVALID_TRANSACTION_TIMEOUT	rdkafka
 5.6		k	RD_KAFKA_RESP_ERR_INVALID_TXN_STATE	rdkafka
 5.6		k	RD_KAFKA_RESP_ERR_INVALID_UPDATE_VERSION	rdkafka
+5.6		k	RD_KAFKA_RESP_ERR_INVALID_VOTER_KEY	rdkafka
 5.6		k	RD_KAFKA_RESP_ERR_KAFKA_STORAGE_ERROR	rdkafka
 5.6		k	RD_KAFKA_RESP_ERR_LEADER_NOT_AVAILABLE	rdkafka
 5.6		k	RD_KAFKA_RESP_ERR_LISTENER_NOT_FOUND	rdkafka
 5.6		k	RD_KAFKA_RESP_ERR_LOG_DIR_NOT_FOUND	rdkafka
 5.6		k	RD_KAFKA_RESP_ERR_MEMBER_ID_REQUIRED	rdkafka
+5.6		k	RD_KAFKA_RESP_ERR_MISMATCHED_ENDPOINT_TYPE	rdkafka
 5.6		k	RD_KAFKA_RESP_ERR_MSG_SIZE_TOO_LARGE	rdkafka
 5.6		k	RD_KAFKA_RESP_ERR_NETWORK_EXCEPTION	rdkafka
 5.6		k	RD_KAFKA_RESP_ERR_NO_ERROR	rdkafka
@@ -9878,19 +9894,26 @@ v	5.6,7.0,7.1,7.2,7.3,7.4,8.0,8.1,8.2,8.3,8.4,8.5,8.6
 5.6		k	RD_KAFKA_RESP_ERR_RESOURCE_NOT_FOUND	rdkafka
 5.6		k	RD_KAFKA_RESP_ERR_SASL_AUTHENTICATION_FAILED	rdkafka
 5.6		k	RD_KAFKA_RESP_ERR_SECURITY_DISABLED	rdkafka
+5.6		k	RD_KAFKA_RESP_ERR_SHARE_SESSION_LIMIT_REACHED	rdkafka
+5.6		k	RD_KAFKA_RESP_ERR_SHARE_SESSION_NOT_FOUND	rdkafka
 5.6		k	RD_KAFKA_RESP_ERR_STALE_BROKER_EPOCH	rdkafka
 5.6		k	RD_KAFKA_RESP_ERR_STALE_CTRL_EPOCH	rdkafka
 5.6		k	RD_KAFKA_RESP_ERR_STALE_MEMBER_EPOCH	rdkafka
+5.6		k	RD_KAFKA_RESP_ERR_STREAMS_INVALID_TOPOLOGY	rdkafka
+5.6		k	RD_KAFKA_RESP_ERR_STREAMS_INVALID_TOPOLOGY_EPOCH	rdkafka
+5.6		k	RD_KAFKA_RESP_ERR_STREAMS_TOPOLOGY_FENCED	rdkafka
 5.6		k	RD_KAFKA_RESP_ERR_TELEMETRY_TOO_LARGE	rdkafka
 5.6		k	RD_KAFKA_RESP_ERR_THROTTLING_QUOTA_EXCEEDED	rdkafka
 5.6		k	RD_KAFKA_RESP_ERR_TOPIC_ALREADY_EXISTS	rdkafka
 5.6		k	RD_KAFKA_RESP_ERR_TOPIC_AUTHORIZATION_FAILED	rdkafka
 5.6		k	RD_KAFKA_RESP_ERR_TOPIC_DELETION_DISABLED	rdkafka
 5.6		k	RD_KAFKA_RESP_ERR_TOPIC_EXCEPTION	rdkafka
+5.6		k	RD_KAFKA_RESP_ERR_TRANSACTION_ABORTABLE	rdkafka
 5.6		k	RD_KAFKA_RESP_ERR_TRANSACTION_COORDINATOR_FENCED	rdkafka
 5.6		k	RD_KAFKA_RESP_ERR_TRANSACTIONAL_ID_AUTHORIZATION_FAILED	rdkafka
 5.6		k	RD_KAFKA_RESP_ERR_UNACCEPTABLE_CREDENTIAL	rdkafka
 5.6		k	RD_KAFKA_RESP_ERR_UNKNOWN	rdkafka
+5.6		k	RD_KAFKA_RESP_ERR_UNKNOWN_CONTROLLER_ID	rdkafka
 5.6		k	RD_KAFKA_RESP_ERR_UNKNOWN_LEADER_EPOCH	rdkafka
 5.6		k	RD_KAFKA_RESP_ERR_UNKNOWN_MEMBER_ID	rdkafka
 5.6		k	RD_KAFKA_RESP_ERR_UNKNOWN_PRODUCER_ID	rdkafka
@@ -9901,9 +9924,11 @@ v	5.6,7.0,7.1,7.2,7.3,7.4,8.0,8.1,8.2,8.3,8.4,8.5,8.6
 5.6		k	RD_KAFKA_RESP_ERR_UNSTABLE_OFFSET_COMMIT	rdkafka
 5.6		k	RD_KAFKA_RESP_ERR_UNSUPPORTED_ASSIGNOR	rdkafka
 5.6		k	RD_KAFKA_RESP_ERR_UNSUPPORTED_COMPRESSION_TYPE	rdkafka
+5.6		k	RD_KAFKA_RESP_ERR_UNSUPPORTED_ENDPOINT_TYPE	rdkafka
 5.6		k	RD_KAFKA_RESP_ERR_UNSUPPORTED_FOR_MESSAGE_FORMAT	rdkafka
 5.6		k	RD_KAFKA_RESP_ERR_UNSUPPORTED_SASL_MECHANISM	rdkafka
 5.6		k	RD_KAFKA_RESP_ERR_UNSUPPORTED_VERSION	rdkafka
+5.6		k	RD_KAFKA_RESP_ERR_VOTER_NOT_FOUND	rdkafka
 5.6		k	RD_KAFKA_VERSION	rdkafka
 5.6		k	READLINE_LIB	readline
 5.6	8.6	k	SA_ALL	imap
@@ -11359,7 +11384,9 @@ v	5.6,7.0,7.1,7.2,7.3,7.4,8.0,8.1,8.2,8.3,8.4,8.5,8.6
 5.6		m	AMQPChannel	waitForConfirm	public	float $timeout = 0.0	void
 5.6		m	AMQPConnection	__construct	public	array $credentials = []	
 5.6		m	AMQPConnection	connect	public		void
+5.6		m	AMQPConnection	disableDefaultCa	public		void
 5.6		m	AMQPConnection	disconnect	public		void
+5.6		m	AMQPConnection	enableDefaultCa	public		void
 5.6		m	AMQPConnection	getCACert	public		?string
 5.6		m	AMQPConnection	getCert	public		?string
 5.6		m	AMQPConnection	getConnectionName	public		?string
@@ -11380,7 +11407,9 @@ v	5.6,7.0,7.1,7.2,7.3,7.4,8.0,8.1,8.2,8.3,8.4,8.5,8.6
 5.6		m	AMQPConnection	getVerify	public		bool
 5.6		m	AMQPConnection	getVhost	public		string
 5.6		m	AMQPConnection	getWriteTimeout	public		float
+5.6		m	AMQPConnection	io	public		AMQPConnectionIO
 5.6		m	AMQPConnection	isConnected	public		bool
+5.6		m	AMQPConnection	isDefaultCaEnabled	public		bool
 5.6		m	AMQPConnection	isPersistent	public		bool
 5.6		m	AMQPConnection	pconnect	public		void
 5.6		m	AMQPConnection	pdisconnect	public		void
@@ -11401,6 +11430,10 @@ v	5.6,7.0,7.1,7.2,7.3,7.4,8.0,8.1,8.2,8.3,8.4,8.5,8.6
 5.6		m	AMQPConnection	setVerify	public	bool $verify	void
 5.6		m	AMQPConnection	setVhost	public	string $vhost	void
 5.6		m	AMQPConnection	setWriteTimeout	public	float $timeout	void
+5.6		m	AMQPConnectionIO	__construct	private		
+5.6		m	AMQPConnectionIO	getStream	public		
+5.6		m	AMQPConnectionIO	hasBufferedInput	public		bool
+5.6		m	AMQPConnectionIO	sendHeartbeat	public		void
 5.6		m	AMQPDecimal	__construct	public	int $exponent, int $significand	
 5.6		m	AMQPDecimal	getExponent	public		int
 5.6		m	AMQPDecimal	getSignificand	public		int
@@ -14681,6 +14714,7 @@ v	5.6,7.0,7.1,7.2,7.3,7.4,8.0,8.1,8.2,8.3,8.4,8.5,8.6
 5.6		m	Redis	__construct	public	?array $options = NULL	
 5.6		m	Redis	__destruct	public		
 5.6		m	Redis	_compress	public	string $value	string
+5.6		m	Redis	_digest	public	mixed $value	string
 5.6		m	Redis	_pack	public	mixed $value	string
 5.6		m	Redis	_prefix	public	string $key	string
 5.6		m	Redis	_serialize	public	mixed $value	string
@@ -14695,7 +14729,10 @@ v	5.6,7.0,7.1,7.2,7.3,7.4,8.0,8.1,8.2,8.3,8.4,8.5,8.6
 5.6		m	Redis	bitcount	public	string $key, int $start = 0, int $end = -1, bool $bybit = false	Redis|int|false
 5.6		m	Redis	bitop	public	string $operation, string $deskey, string $srckey, string ...$other_keys	Redis|int|false
 5.6		m	Redis	bitpos	public	string $key, bool $bit, int $start = 0, int $end = -1, bool $bybit = false	Redis|int|false
+5.6		m	Redis	bitrangeintarray	public	string $key, int $start, int $end, ?array $options = NULL	Redis|array|false
+5.6		m	Redis	bless	public	string $command, string|int|null $key = NULL, ?string $directive = NULL, ?array $options = NULL	mixed
 5.6		m	Redis	blmove	public	string $src, string $dst, string $wherefrom, string $whereto, float $timeout	Redis|string|false
+5.6		m	Redis	blmovem	public	string $src, string $dst, string $wherefrom, string $whereto, float $timeout, ?array $options = NULL	Redis|array|false
 5.6		m	Redis	blmpop	public	float $timeout, array $keys, string $from, int $count = 1	Redis|array|false|null
 5.6		m	Redis	blPop	public	array|string $key_or_keys, string|int|float $timeout_or_key, mixed ...$extra_args	Redis|array|false|null
 5.6		m	Redis	brPop	public	array|string $key_or_keys, string|int|float $timeout_or_key, mixed ...$extra_args	Redis|array|false|null
@@ -14717,7 +14754,9 @@ v	5.6,7.0,7.1,7.2,7.3,7.4,8.0,8.1,8.2,8.3,8.4,8.5,8.6
 5.6		m	Redis	decrBy	public	string $key, int $value	Redis|int|false
 5.6		m	Redis	del	public	array|string $key, string ...$other_keys	Redis|int|false
 5.6		m	Redis	delete	public	array|string $key, string ...$other_keys	Redis|int|false
+5.6		m	Redis	delex	public	string $key, ?array $options = NULL	Redis|int|false
 5.6		m	Redis	delifeq	public	string $key, mixed $value	Redis|int|false
+5.6		m	Redis	digest	public	string $key	Redis|string|false
 5.6		m	Redis	discard	public		Redis|bool
 5.6		m	Redis	dump	public	string $key	Redis|string|false
 5.6		m	Redis	echo	public	string $str	Redis|string|false
@@ -14738,6 +14777,7 @@ v	5.6,7.0,7.1,7.2,7.3,7.4,8.0,8.1,8.2,8.3,8.4,8.5,8.6
 5.6		m	Redis	flushAll	public	?bool $sync = NULL	Redis|bool
 5.6		m	Redis	flushDB	public	?bool $sync = NULL	Redis|bool
 5.6		m	Redis	function	public	string $operation, mixed ...$args	Redis|array|string|bool
+5.6		m	Redis	gcra	public	string $key, int $maxBurst, int $requestsPerPeriod, int $period, int $tokens = 0	Redis|array|false
 5.6		m	Redis	geoadd	public	string $key, float $lng, float $lat, string $member, mixed ...$other_triples_and_options	Redis|int|false
 5.6		m	Redis	geodist	public	string $key, string $src, string $dst, ?string $unit = NULL	Redis|float|false
 5.6		m	Redis	geohash	public	string $key, string $member, string ...$other_members	Redis|array|false
@@ -14776,6 +14816,7 @@ v	5.6,7.0,7.1,7.2,7.3,7.4,8.0,8.1,8.2,8.3,8.4,8.5,8.6
 5.6		m	Redis	hgetdel	public	string $key, array $fields	Redis|array|false
 5.6		m	Redis	hgetex	public	string $key, array $fields, array|string|null $expiry = NULL	Redis|array|false
 5.6		m	Redis	hGetWithMeta	public	string $key, string $member	mixed
+5.6		m	Redis	himport	public	string $op, ?string $hash = NULL, ?string $fieldset = NULL, array $fields = []	Redis|int|bool
 5.6		m	Redis	hIncrBy	public	string $key, string $field, int $value	Redis|int|false
 5.6		m	Redis	hIncrByFloat	public	string $key, string $field, float $value	Redis|float|false
 5.6		m	Redis	hKeys	public	string $key	Redis|array|false
@@ -14798,6 +14839,7 @@ v	5.6,7.0,7.1,7.2,7.3,7.4,8.0,8.1,8.2,8.3,8.4,8.5,8.6
 5.6		m	Redis	incr	public	string $key, int $by = 1	Redis|int|false
 5.6		m	Redis	incrBy	public	string $key, int $value	Redis|int|false
 5.6		m	Redis	incrByFloat	public	string $key, float $value	Redis|float|false
+5.6		m	Redis	incrEx	public	string $key, int|float|null $value = NULL, ?array $options = NULL	Redis|array|false
 5.6		m	Redis	info	public	string ...$sections	Redis|array|false
 5.6		m	Redis	isConnected	public		bool
 5.6		m	Redis	keys	public	string $pattern	
@@ -14807,6 +14849,7 @@ v	5.6,7.0,7.1,7.2,7.3,7.4,8.0,8.1,8.2,8.3,8.4,8.5,8.6
 5.6		m	Redis	lInsert	public	string $key, string $pos, mixed $pivot, mixed $value	
 5.6		m	Redis	lLen	public	string $key	Redis|int|false
 5.6		m	Redis	lMove	public	string $src, string $dst, string $wherefrom, string $whereto	Redis|string|false
+5.6		m	Redis	lmovem	public	string $src, string $dst, string $wherefrom, string $whereto, ?array $options = NULL	Redis|array|false
 5.6		m	Redis	lmpop	public	array $keys, string $from, int $count = 1	Redis|array|false|null
 5.6		m	Redis	lPop	public	string $key, int $count = 0	Redis|array|string|bool
 5.6		m	Redis	lPos	public	string $key, mixed $value, ?array $options = NULL	Redis|array|int|bool|null
@@ -14820,6 +14863,7 @@ v	5.6,7.0,7.1,7.2,7.3,7.4,8.0,8.1,8.2,8.3,8.4,8.5,8.6
 5.6		m	Redis	migrate	public	string $host, int $port, array|string $key, int $dstdb, int $timeout, bool $copy = false, bool $replace = false, mixed $credentials = NULL	Redis|bool
 5.6		m	Redis	move	public	string $key, int $index	Redis|bool
 5.6		m	Redis	mset	public	array $key_values	Redis|bool
+5.6		m	Redis	msetex	public	array $key_vals, array|int|float|null $expiry = NULL	Redis|int|false
 5.6		m	Redis	msetnx	public	array $key_values	Redis|bool
 5.6		m	Redis	multi	public	int $value = Redis::MULTI	Redis|bool
 5.6		m	Redis	object	public	string $subcommand, string $key	Redis|string|int|false
@@ -14843,6 +14887,7 @@ v	5.6,7.0,7.1,7.2,7.3,7.4,8.0,8.1,8.2,8.3,8.4,8.5,8.6
 5.6		m	Redis	punsubscribe	public	array $patterns	Redis|array|bool
 5.6		m	Redis	randomKey	public		Redis|string|false
 5.6		m	Redis	rawcommand	public	string $command, mixed ...$args	mixed
+5.6		m	Redis	reconnect	public		bool
 5.6		m	Redis	rename	public	string $old_name, string $new_name	Redis|bool
 5.6		m	Redis	renameNx	public	string $key_src, string $key_dst	Redis|bool
 5.6		m	Redis	replicaof	public	?string $host = NULL, int $port = 6379	Redis|bool
@@ -14860,6 +14905,7 @@ v	5.6,7.0,7.1,7.2,7.3,7.4,8.0,8.1,8.2,8.3,8.4,8.5,8.6
 5.6		m	Redis	scard	public	string $key	Redis|int|false
 5.6		m	Redis	script	public	string $command, mixed ...$args	mixed
 5.6		m	Redis	sDiff	public	string $key, string ...$other_keys	Redis|array|false
+5.6		m	Redis	sdiffcard	public	array $keys, ?array $options = NULL	Redis|int|false
 5.6		m	Redis	sDiffStore	public	string $dst, string $key, string ...$other_keys	Redis|int|false
 5.6		m	Redis	select	public	int $db	Redis|bool
 5.6		m	Redis	serverName	public		string|false
@@ -14893,6 +14939,7 @@ v	5.6,7.0,7.1,7.2,7.3,7.4,8.0,8.1,8.2,8.3,8.4,8.5,8.6
 5.6		m	Redis	strlen	public	string $key	Redis|int|false
 5.6		m	Redis	subscribe	public	array $channels, callable $cb	bool
 5.6		m	Redis	sUnion	public	string $key, string ...$other_keys	Redis|array|false
+5.6		m	Redis	sunioncard	public	array $keys, ?array $options = NULL	Redis|int|false
 5.6		m	Redis	sUnionStore	public	string $dst, string $key, string ...$other_keys	Redis|int|false
 5.6		m	Redis	sunsubscribe	public	array $channels	Redis|array|bool
 5.6		m	Redis	swapdb	public	int $src, int $dst	Redis|bool
@@ -14920,10 +14967,12 @@ v	5.6,7.0,7.1,7.2,7.3,7.4,8.0,8.1,8.2,8.3,8.4,8.5,8.6
 5.6		m	Redis	waitaof	public	int $numlocal, int $numreplicas, int $timeout	Redis|array|false
 5.6		m	Redis	watch	public	array|string $key, string ...$other_keys	Redis|bool
 5.6		m	Redis	xack	public	string $key, string $group, array $ids	int|false
+5.6		m	Redis	xackdel	public	string $key, string $group, array $ids, ?string $mode = NULL	Redis|array|false
 5.6		m	Redis	xadd	public	string $key, string $id, array $values, int $maxlen = 0, bool $approx = false, bool $nomkstream = false	Redis|string|false
 5.6		m	Redis	xautoclaim	public	string $key, string $group, string $consumer, int $min_idle, string $start, int $count = -1, bool $justid = false	Redis|array|bool
 5.6		m	Redis	xclaim	public	string $key, string $group, string $consumer, int $min_idle, array $ids, array $options	Redis|array|bool
 5.6		m	Redis	xdel	public	string $key, array $ids	Redis|int|false
+5.6		m	Redis	xdelex	public	string $key, array $ids, ?string $mode = NULL	Redis|array|false
 5.6		m	Redis	xgroup	public	string $operation, ?string $key = NULL, ?string $group = NULL, ?string $id_or_consumer = NULL, bool $mkstream = false, int $entries_read = -2	mixed
 5.6		m	Redis	xinfo	public	string $operation, ?string $arg1 = NULL, ?string $arg2 = NULL, int $count = -1	mixed
 5.6		m	Redis	xlen	public	string $key	Redis|int|false
@@ -14996,8 +15045,14 @@ v	5.6,7.0,7.1,7.2,7.3,7.4,8.0,8.1,8.2,8.3,8.4,8.5,8.6
 5.6		m	RedisArray	unlink	public	array|string $key, string ...$otherkeys	int|bool
 5.6		m	RedisArray	unwatch	public		?bool
 5.6		m	RedisArray	zscan	public	string $key, string|int|null &$iterator, ?string $pattern = NULL, int $count = 0	array|bool
+5.6		m	RedisBlessScanIterator	current	public		mixed
+5.6		m	RedisBlessScanIterator	key	public		mixed
+5.6		m	RedisBlessScanIterator	next	public		void
+5.6		m	RedisBlessScanIterator	rewind	public		void
+5.6		m	RedisBlessScanIterator	valid	public		bool
 5.6		m	RedisCluster	__construct	public	?string $name, ?array $seeds = NULL, int|float $timeout = 0, int|float $read_timeout = 0, bool $persistent = false, mixed $auth = NULL, ?array $context = NULL	
 5.6		m	RedisCluster	_compress	public	string $value	string
+5.6		m	RedisCluster	_digest	public	mixed $value	string
 5.6		m	RedisCluster	_masters	public		array
 5.6		m	RedisCluster	_pack	public	mixed $value	string
 5.6		m	RedisCluster	_prefix	public	string $key	string|bool
@@ -15013,7 +15068,10 @@ v	5.6,7.0,7.1,7.2,7.3,7.4,8.0,8.1,8.2,8.3,8.4,8.5,8.6
 5.6		m	RedisCluster	bitcount	public	string $key, int $start = 0, int $end = -1, bool $bybit = false	RedisCluster|int|bool
 5.6		m	RedisCluster	bitop	public	string $operation, string $deskey, string $srckey, string ...$otherkeys	RedisCluster|int|bool
 5.6		m	RedisCluster	bitpos	public	string $key, bool $bit, int $start = 0, int $end = -1, bool $bybit = false	RedisCluster|int|false
+5.6		m	RedisCluster	bitrangeintarray	public	string $key, int $start, int $end, ?array $options = NULL	RedisCluster|array|false
+5.6		m	RedisCluster	bless	public	string $command, string|int|null $key = NULL, ?string $directive = NULL, ?array $options = NULL, array|string|null $key_or_address = NULL	mixed
 5.6		m	RedisCluster	blmove	public	string $src, string $dst, string $wherefrom, string $whereto, float $timeout	Redis|string|false
+5.6		m	RedisCluster	blmovem	public	string $src, string $dst, string $wherefrom, string $whereto, float $timeout, ?array $options = NULL	RedisCluster|array|false
 5.6		m	RedisCluster	blmpop	public	float $timeout, array $keys, string $from, int $count = 1	RedisCluster|array|false|null
 5.6		m	RedisCluster	blpop	public	array|string $key, string|int|float $timeout_or_key, mixed ...$extra_args	RedisCluster|array|false|null
 5.6		m	RedisCluster	brpop	public	array|string $key, string|int|float $timeout_or_key, mixed ...$extra_args	RedisCluster|array|false|null
@@ -15034,7 +15092,9 @@ v	5.6,7.0,7.1,7.2,7.3,7.4,8.0,8.1,8.2,8.3,8.4,8.5,8.6
 5.6		m	RedisCluster	decrby	public	string $key, int $value	RedisCluster|int|false
 5.6		m	RedisCluster	decrbyfloat	public	string $key, float $value	float
 5.6		m	RedisCluster	del	public	array|string $key, string ...$other_keys	RedisCluster|int|false
+5.6		m	RedisCluster	delex	public	string $key, ?array $options = NULL	RedisCluster|int|false
 5.6		m	RedisCluster	delifeq	public	string $key, mixed $value	RedisCluster|int|false
+5.6		m	RedisCluster	digest	public	string $key	RedisCluster|string|false
 5.6		m	RedisCluster	discard	public		bool
 5.6		m	RedisCluster	dump	public	string $key	RedisCluster|string|false
 5.6		m	RedisCluster	echo	public	array|string $key_or_address, string $msg	RedisCluster|string|false
@@ -15051,6 +15111,7 @@ v	5.6,7.0,7.1,7.2,7.3,7.4,8.0,8.1,8.2,8.3,8.4,8.5,8.6
 5.6		m	RedisCluster	expiretime	public	string $key	RedisCluster|int|false
 5.6		m	RedisCluster	flushall	public	array|string $key_or_address, bool $async = false	RedisCluster|bool
 5.6		m	RedisCluster	flushdb	public	array|string $key_or_address, bool $async = false	RedisCluster|bool
+5.6		m	RedisCluster	gcra	public	string $key, int $maxBurst, int $requestsPerPeriod, int $period, int $tokens = 0	RedisCluster|array|false
 5.6		m	RedisCluster	geoadd	public	string $key, float $lng, float $lat, string $member, mixed ...$other_triples_and_options	RedisCluster|int|false
 5.6		m	RedisCluster	geodist	public	string $key, string $src, string $dest, ?string $unit = NULL	RedisCluster|float|false
 5.6		m	RedisCluster	geohash	public	string $key, string $member, string ...$other_members	RedisCluster|array|false
@@ -15082,6 +15143,7 @@ v	5.6,7.0,7.1,7.2,7.3,7.4,8.0,8.1,8.2,8.3,8.4,8.5,8.6
 5.6		m	RedisCluster	hgetdel	public	string $key, array $fields	RedisCluster|array|false
 5.6		m	RedisCluster	hgetex	public	string $key, array $fields, array|string|null $expiry = NULL	RedisCluster|array|false
 5.6		m	RedisCluster	hgetWithMeta	public	string $key, string $member	mixed
+5.6		m	RedisCluster	himport	public	string $op, string $hash, ?string $fieldset = NULL, array $fields = []	RedisCluster|int|bool
 5.6		m	RedisCluster	hincrby	public	string $key, string $member, int $value	RedisCluster|int|false
 5.6		m	RedisCluster	hincrbyfloat	public	string $key, string $member, float $value	RedisCluster|float|false
 5.6		m	RedisCluster	hkeys	public	string $key	RedisCluster|array|false
@@ -15104,6 +15166,7 @@ v	5.6,7.0,7.1,7.2,7.3,7.4,8.0,8.1,8.2,8.3,8.4,8.5,8.6
 5.6		m	RedisCluster	incr	public	string $key, int $by = 1	RedisCluster|int|false
 5.6		m	RedisCluster	incrby	public	string $key, int $value	RedisCluster|int|false
 5.6		m	RedisCluster	incrbyfloat	public	string $key, float $value	RedisCluster|float|false
+5.6		m	RedisCluster	increx	public	string $key, int|float|null $value = NULL, ?array $options = NULL	RedisCluster|array|false
 5.6		m	RedisCluster	info	public	array|string $key_or_address, string ...$sections	RedisCluster|array|false
 5.6		m	RedisCluster	keys	public	string $pattern	RedisCluster|array|false
 5.6		m	RedisCluster	lastsave	public	array|string $key_or_address	RedisCluster|int|false
@@ -15113,6 +15176,7 @@ v	5.6,7.0,7.1,7.2,7.3,7.4,8.0,8.1,8.2,8.3,8.4,8.5,8.6
 5.6		m	RedisCluster	linsert	public	string $key, string $pos, mixed $pivot, mixed $value	RedisCluster|int|false
 5.6		m	RedisCluster	llen	public	string $key	RedisCluster|int|bool
 5.6		m	RedisCluster	lmove	public	string $src, string $dst, string $wherefrom, string $whereto	Redis|string|false
+5.6		m	RedisCluster	lmovem	public	string $src, string $dst, string $wherefrom, string $whereto, ?array $options = NULL	RedisCluster|array|false
 5.6		m	RedisCluster	lmpop	public	array $keys, string $from, int $count = 1	RedisCluster|array|false|null
 5.6		m	RedisCluster	lpop	public	string $key, int $count = 0	RedisCluster|array|string|bool
 5.6		m	RedisCluster	lpos	public	string $key, mixed $value, ?array $options = NULL	Redis|array|int|bool|null
@@ -15124,6 +15188,7 @@ v	5.6,7.0,7.1,7.2,7.3,7.4,8.0,8.1,8.2,8.3,8.4,8.5,8.6
 5.6		m	RedisCluster	ltrim	public	string $key, int $start, int $end	RedisCluster|bool
 5.6		m	RedisCluster	mget	public	array $keys	RedisCluster|array|false
 5.6		m	RedisCluster	mset	public	array $key_values	RedisCluster|bool
+5.6		m	RedisCluster	msetex	public	array $key_vals, array|int|float|null $expiry = NULL	RedisCluster|int|false
 5.6		m	RedisCluster	msetnx	public	array $key_values	RedisCluster|array|false
 5.6		m	RedisCluster	multi	public	int $value = Redis::MULTI	RedisCluster|bool
 5.6		m	RedisCluster	object	public	string $subcommand, string $key	RedisCluster|string|int|false
@@ -15143,6 +15208,7 @@ v	5.6,7.0,7.1,7.2,7.3,7.4,8.0,8.1,8.2,8.3,8.4,8.5,8.6
 5.6		m	RedisCluster	punsubscribe	public	string $pattern, string ...$other_patterns	array|bool
 5.6		m	RedisCluster	randomkey	public	array|string $key_or_address	RedisCluster|string|bool
 5.6		m	RedisCluster	rawcommand	public	array|string $key_or_address, string $command, mixed ...$args	mixed
+5.6		m	RedisCluster	reconnect	public		bool
 5.6		m	RedisCluster	rename	public	string $key_src, string $key_dst	RedisCluster|bool
 5.6		m	RedisCluster	renamenx	public	string $key, string $newkey	RedisCluster|bool
 5.6		m	RedisCluster	restore	public	string $key, int $timeout, string $value, ?array $options = NULL	RedisCluster|bool
@@ -15158,6 +15224,7 @@ v	5.6,7.0,7.1,7.2,7.3,7.4,8.0,8.1,8.2,8.3,8.4,8.5,8.6
 5.6		m	RedisCluster	scard	public	string $key	RedisCluster|int|false
 5.6		m	RedisCluster	script	public	array|string $key_or_address, mixed ...$args	mixed
 5.6		m	RedisCluster	sdiff	public	string $key, string ...$other_keys	RedisCluster|array|false
+5.6		m	RedisCluster	sdiffcard	public	array $keys, ?array $options = NULL	RedisCluster|int|false
 5.6		m	RedisCluster	sdiffstore	public	string $dst, string $key, string ...$other_keys	RedisCluster|int|false
 5.6		m	RedisCluster	set	public	string $key, mixed $value, mixed $options = NULL	RedisCluster|string|bool
 5.6		m	RedisCluster	setbit	public	string $key, int $offset, bool $onoff	RedisCluster|int|false
@@ -15182,6 +15249,7 @@ v	5.6,7.0,7.1,7.2,7.3,7.4,8.0,8.1,8.2,8.3,8.4,8.5,8.6
 5.6		m	RedisCluster	strlen	public	string $key	RedisCluster|int|false
 5.6		m	RedisCluster	subscribe	public	array $channels, callable $cb	void
 5.6		m	RedisCluster	sunion	public	string $key, string ...$other_keys	RedisCluster|array|bool
+5.6		m	RedisCluster	sunioncard	public	array $keys, ?array $options = NULL	RedisCluster|int|false
 5.6		m	RedisCluster	sunionstore	public	string $dst, string $key, string ...$other_keys	RedisCluster|int|false
 5.6		m	RedisCluster	time	public	array|string $key_or_address	RedisCluster|array|bool
 5.6		m	RedisCluster	touch	public	mixed $key, mixed ...$other_keys	RedisCluster|int|bool
@@ -15203,13 +15271,16 @@ v	5.6,7.0,7.1,7.2,7.3,7.4,8.0,8.1,8.2,8.3,8.4,8.5,8.6
 5.6		m	RedisCluster	vrem	public	string $key, mixed $member	RedisCluster|int|false
 5.6		m	RedisCluster	vsetattr	public	string $key, mixed $member, array|string $attributes	RedisCluster|int|false
 5.6		m	RedisCluster	vsim	public	string $key, mixed $member, ?array $options = NULL	RedisCluster|array|false
+5.6		m	RedisCluster	wait	public	array|string $key_or_address, int $numreplicas, int $timeout	RedisCluster|int|false
 5.6		m	RedisCluster	waitaof	public	array|string $key_or_address, int $numlocal, int $numreplicas, int $timeout	RedisCluster|array|false
 5.6		m	RedisCluster	watch	public	string $key, string ...$other_keys	RedisCluster|bool
 5.6		m	RedisCluster	xack	public	string $key, string $group, array $ids	RedisCluster|int|false
+5.6		m	RedisCluster	xackdel	public	string $key, string $group, array $ids, ?string $mode = NULL	RedisCluster|array|false
 5.6		m	RedisCluster	xadd	public	string $key, string $id, array $values, int $maxlen = 0, bool $approx = false	RedisCluster|string|false
 5.6		m	RedisCluster	xautoclaim	public	string $key, string $group, string $consumer, int $min_idle, string $start, int $count = -1, bool $justid = false	RedisCluster|array|bool
 5.6		m	RedisCluster	xclaim	public	string $key, string $group, string $consumer, int $min_iddle, array $ids, array $options	RedisCluster|array|string|false
 5.6		m	RedisCluster	xdel	public	string $key, array $ids	RedisCluster|int|false
+5.6		m	RedisCluster	xdelex	public	string $key, array $ids, ?string $mode = NULL	RedisCluster|array|false
 5.6		m	RedisCluster	xgroup	public	string $operation, ?string $key = NULL, ?string $group = NULL, ?string $id_or_consumer = NULL, bool $mkstream = false, int $entries_read = -2	mixed
 5.6		m	RedisCluster	xinfo	public	string $operation, ?string $arg1 = NULL, ?string $arg2 = NULL, int $count = -1	mixed
 5.6		m	RedisCluster	xlen	public	string $key	RedisCluster|int|false
@@ -16278,6 +16349,7 @@ v	5.6,7.0,7.1,7.2,7.3,7.4,8.0,8.1,8.2,8.3,8.4,8.5,8.6
 5.6		p	AMQPConnection	channelMax	private	int
 5.6		p	AMQPConnection	connectionName	private	?string
 5.6		p	AMQPConnection	connectTimeout	private	float
+5.6		p	AMQPConnection	defaultCa	private	bool
 5.6		p	AMQPConnection	frameMax	private	int
 5.6		p	AMQPConnection	heartbeat	private	int
 5.6		p	AMQPConnection	host	private	string
@@ -16291,6 +16363,7 @@ v	5.6,7.0,7.1,7.2,7.3,7.4,8.0,8.1,8.2,8.3,8.4,8.5,8.6
 5.6		p	AMQPConnection	verify	private	bool
 5.6		p	AMQPConnection	vhost	private	string
 5.6		p	AMQPConnection	writeTimeout	private	float
+5.6		p	AMQPConnectionIO	connection	private	AMQPConnection
 5.6		p	AMQPDecimal	exponent	private	int
 5.6		p	AMQPDecimal	significand	private	int
 5.6		p	AMQPEnvelope	body	private	string
